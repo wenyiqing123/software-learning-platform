@@ -231,6 +231,36 @@ class AnswerStreamSessionTest {
         assertThat(deadlines.getQueue()).isEmpty();
     }
 
+    @Test void zeroTripleOnlineResponseStreamsDoneWithEmptyTriplesAndKnowledgeMatchedFalse() throws Exception {
+        var emptyKnowledge = new PythonKnowledgeResponse("前沿软件度量如何设计？", List.of(), List.of(), "", false, "make_qa4ft.prompt_template");
+        when(python.retrieve(anyString(), anyList(), anyList())).thenReturn(emptyKnowledge);
+        when(model.stream(any(Prompt.class))).thenReturn(Flux.just(text("目前课程图谱暂无该专题记录，可结合通用工程原则理解。")));
+
+        new AnswerStreamSession(service, new AnswerRequest("前沿软件度量如何设计？", QaMode.RANKED), emitter, workers, deadlines, Duration.ofSeconds(3)).start();
+        await(emitter.finished);
+
+        assertThat(emitter.names()).containsExactly("status", "knowledge", "delta", "done");
+        var knowledgePayload = (Map<?, ?>) emitter.events.get(1).payload();
+        assertThat(knowledgePayload.get("knowledgeMatched")).isEqualTo(false);
+        assertThat((List<?>) knowledgePayload.get("triples")).isEmpty();
+
+        AnswerResponse donePayload = (AnswerResponse) emitter.events.getLast().payload();
+        assertThat(donePayload.triples()).isEmpty();
+        assertThat(donePayload.hasEvidence()).isFalse();
+        assertThat(donePayload.knowledgeMatched()).isFalse();
+    }
+
+    @Test void offlineKnowledgeServiceEmitsErrorWithoutDoneSoClientDoesNotEscalate() throws Exception {
+        when(python.retrieve(anyString(), anyList(), anyList())).thenThrow(new KnowledgeServiceUnavailableException("503 down"));
+
+        start(QaMode.RANKED, Duration.ofSeconds(3));
+        await(emitter.finished);
+
+        assertThat(emitter.names()).containsExactly("status", "error");
+        assertThat(emitter.names()).doesNotContain("done");
+        assertThat(((Map<?, ?>) emitter.events.getLast().payload()).get("code")).isEqualTo("KNOWLEDGE_UNAVAILABLE");
+    }
+
     private static class RecordingEmitter extends SseEmitter {
         record Event(String name, Object payload) { }
         final List<Event> events = new CopyOnWriteArrayList<>();

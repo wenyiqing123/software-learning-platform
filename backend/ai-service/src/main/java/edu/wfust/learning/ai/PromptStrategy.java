@@ -18,9 +18,14 @@ public class PromptStrategy {
         if (mode == QaMode.DIRECT) return question;
         if (knowledge == null) throw AiFailure.knowledge(null);
         if (mode == QaMode.RANKED) {
-            if (knowledge.prompt() == null || knowledge.prompt().isBlank())
+            if (knowledge.prompt() == null || knowledge.prompt().isBlank()) {
+                if (knowledge.triples() == null || knowledge.triples().isEmpty()) {
+                    return "当前课程知识图谱暂未检索到与该问题直接相关的三元组。请基于软件工程基础常识做简明、审慎的初步解答，不要编造课程图谱出处。\n问题："
+                            + question;
+                }
                 throw new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "PYTHON_PROMPT_MISSING",
                         "Python 知识服务未返回原始 Prompt，无法运行 RANKED。", true);
+            }
             return knowledge.prompt();
         }
         List<PythonTriple> triples = orderedTriples(mode, knowledge.triples());

@@ -369,4 +369,27 @@ class AnswerServiceTest {
         assertThat(results.get(2).triples()).isEqualTo(evidence.triples());
         assertThat(results.get(2).prompt()).isEqualTo(evidence.prompt());
     }
+
+    @Test
+    void rankedZeroTripleResponseExposesEmptyTriplesAndKnowledgeMatchedFalseWithoutSystemPromptLeak() {
+        PythonKnowledgeResponse emptyKnowledge = new PythonKnowledgeResponse(
+                "量子计算如何重构软件生命周期？",
+                List.of(),
+                List.of(),
+                "  ",
+                false,
+                "make_qa4ft.prompt_template"
+        );
+        when(knowledge.retrieve(eq("量子计算如何重构软件生命周期？"), anyList(), anyList())).thenReturn(emptyKnowledge);
+
+        AnswerResponse response = service.answer(new AnswerRequest("量子计算如何重构软件生命周期？", QaMode.RANKED));
+
+        assertThat(response.triples()).isEmpty();
+        assertThat(response.hasEvidence()).isFalse();
+        assertThat(response.knowledgeMatched()).isFalse();
+        assertThat(response.answer()).isNotBlank();
+        var serialized = json.valueToTree(response).toString();
+        assertThat(serialized).contains("\"knowledgeMatched\":false");
+        assertThat(serialized).doesNotContain("[EVIDENCE_SELECTION_V1]", "[GROUNDED_ANSWER_V3]");
+    }
 }

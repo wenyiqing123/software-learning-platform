@@ -60,7 +60,14 @@ class GatewayRouteConfigurationTest {
                 "/api/knowledge/learning-path",
                 "/api/knowledge/mastery-map",
                 "/api/recommendations",
-                "/api/reports/learning");
+                "/api/reports/learning",
+                "/api/tutor/unresolved-questions",
+                "/api/tutor/unresolved-questions/mine",
+                "/api/tutor/unresolved-questions/unread-count",
+                "/api/tutor/unresolved-questions/1/read",
+                "/api/tutor/unresolved-questions/stream",
+                "/api/admin/unresolved-questions",
+                "/api/admin/unresolved-questions/1/reply");
 
         for (String path : paths) {
             assertThat(matchingRoute(routeDefinitions, path).getId())

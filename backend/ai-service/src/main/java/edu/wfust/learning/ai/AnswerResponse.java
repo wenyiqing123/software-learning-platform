@@ -10,10 +10,14 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
                              List<PythonTriple> triples, boolean hasEvidence, long latencyMs,
                              String prompt, String error, Provenance provenance, Timings timings,
                              TokenUsage usage, String errorCode, GroundedRankedAnswer.Trace grounding,
-                             String experimentType, String modelVariant, String resultKey) {
+                             String experimentType, String modelVariant, String resultKey,
+                             Boolean knowledgeMatched) {
     public AnswerResponse {
         entities = entities == null ? List.of() : List.copyOf(entities);
         triples = triples == null ? List.of() : List.copyOf(triples);
+        if (knowledgeMatched == null) {
+            knowledgeMatched = hasEvidence && !triples.isEmpty();
+        }
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -21,7 +25,18 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
                           String prompt, String error, Provenance provenance, Timings timings,
                           TokenUsage usage, String errorCode, GroundedRankedAnswer.Trace grounding) {
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
-                timings, usage, errorCode, grounding, null, null, mode == null ? null : mode.name());
+                timings, usage, errorCode, grounding, null, null, mode == null ? null : mode.name(),
+                hasEvidence && triples != null && !triples.isEmpty());
+    }
+
+    public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
+                          List<PythonTriple> triples, boolean hasEvidence, long latencyMs,
+                          String prompt, String error, Provenance provenance, Timings timings,
+                          TokenUsage usage, String errorCode, GroundedRankedAnswer.Trace grounding,
+                          String experimentType, String modelVariant, String resultKey) {
+        this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
+                timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
+                hasEvidence && triples != null && !triples.isEmpty());
     }
 
     public record Provenance(String runId, String comparisonId, String evidenceId, String retrievalId,

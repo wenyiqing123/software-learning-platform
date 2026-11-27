@@ -66,9 +66,12 @@ final class AnswerStreamSession {
                 if (terminal) return;
                 prepared = result;
                 var evidence = prepared.knowledge();
+                boolean matched = evidence != null && evidence.hasEvidence() && !evidence.triples().isEmpty();
                 if (!send("knowledge", Map.of("entities", evidence == null ? List.of() : evidence.entities(),
                         "triples", evidence == null ? List.of() : evidence.triples(),
-                        "hasEvidence", evidence != null && evidence.hasEvidence(), "provenance", prepared.provenance()))) return;
+                        "hasEvidence", evidence != null && evidence.hasEvidence(),
+                        "knowledgeMatched", matched,
+                        "provenance", prepared.provenance()))) return;
                 generationStartedAt = System.nanoTime();
             }
             if (service.usesDedicatedRankedModel(result)) {

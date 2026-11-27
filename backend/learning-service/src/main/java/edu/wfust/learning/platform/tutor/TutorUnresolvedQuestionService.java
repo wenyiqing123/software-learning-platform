@@ -1,0 +1,398 @@
+package edu.wfust.learning.platform.tutor;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.sql.Types;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * AI 未解决问题转交教师、管理端解答及已读状态流转服务。
+ */
+@Service
+public class TutorUnresolvedQuestionService {
+    private static final Pattern PROMPT_MARKER_PATTERN = Pattern.compile("\\[(?:EVIDENCE_SELECTION_V1|GROUNDED_ANSWER_V3|DIRECT|TRIPLES|RANKED|COMPARE)]");
+    private static final Set<String> VALID_FILTERS = Set.of("ALL", "PENDING", "RESOLVED");
+
+    private final JdbcTemplate db;
+    private final UnresolvedQuestionNotificationBroker broker;
+
+    public TutorUnresolvedQuestionService(JdbcTemplate db, UnresolvedQuestionNotificationBroker broker) {
+        this.db = db;
+        this.broker = broker;
+    }
+
+    public record CreateRequest(
+            @NotBlank @Size(max = 2000) String questionText,
+            @Positive Long sessionId,
+            @Positive Long messageId,
+            @Size(max = 20000) String aiFallbackAnswer,
+            @Size(max = 120) String knowledgePointHint
+    ) { }
+
+    public record ReplyRequest(
+            @NotBlank @Size(min = 2, max = 4000) String replyContent
+    ) { }
+
+    public record UnreadCountResponse(long unreadCount) { }
+
+    public record StudentQuestionView(
+            long id,
+            Long sessionId,
+            Long messageId,
+            String questionText,
+            String aiFallbackAnswer,
+            String knowledgePointHint,
+            String status,
+            String teacherReply,
+            Long repliedBy,
+            String teacherName,
+            LocalDateTime repliedAt,
+            boolean studentRead,
+            LocalDateTime studentReadAt,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt,
+            boolean duplicate
+    ) { }
+
+    public record AdminQuestionView(
+            long id,
+            long studentId,
+            String studentUsername,
+            String studentDisplayName,
+            Long sessionId,
+            Long messageId,
+            String questionText,
+            String aiFallbackAnswer,
+            String knowledgePointHint,
+            String status,
+            String teacherReply,
+            Long repliedBy,
+            String teacherName,
+            LocalDateTime repliedAt,
+            boolean studentRead,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) { }
+
+    public record AdminQuestionListResponse(
+            long pendingCount,
+            long resolvedCount,
+            long totalCount,
+            List<AdminQuestionView> items
+    ) { }
+
+    @Transactional
+    public StudentQuestionView submit(long studentId, CreateRequest request) {
+        if (request == null || request.questionText() == null || request.questionText().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "提问正文不能为空");
+        }
+        String questionText = request.questionText().strip();
+        if (questionText.length() > 2000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "提问正文不能超过 2000 个字符");
+        }
+        Long sessionId = request.sessionId();
+        if (sessionId != null) {
+            Integer ownedSession = db.queryForObject(
+                    "SELECT COUNT(*) FROM ai_session WHERE id = ? AND user_id = ?",
+                    Integer.class, sessionId, studentId);
+            if (ownedSession == null || ownedSession == 0) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "关联的助教会话不存在");
+            }
+        }
+        Long messageId = request.messageId();
+        if (messageId != null) {
+            var existingByMessage = findStudentQuestion(
+                    "WHERE q.student_id = ? AND q.tutor_message_id = ? ORDER BY q.id DESC LIMIT 1",
+                    true, studentId, messageId);
+            if (!existingByMessage.isEmpty()) {
+                return existingByMessage.getFirst();
+            }
+        }
+
+        List<Object> dedupArgs = new ArrayList<>();
+        dedupArgs.add(studentId);
+        dedupArgs.add(questionText);
+        String sessionClause = sessionId == null ? "AND q.tutor_session_id IS NULL" : "AND q.tutor_session_id = ?";
+        if (sessionId != null) {
+            dedupArgs.add(sessionId);
+        }
+        var existingPending = findStudentQuestion(
+                "WHERE q.student_id = ? AND q.status = 'PENDING' AND q.question_text = ? " + sessionClause + " ORDER BY q.id DESC LIMIT 1",
+                true, dedupArgs.toArray());
+        if (!existingPending.isEmpty()) {
+            return existingPending.getFirst();
+        }
+
+        String fallbackAnswer = sanitizeFallbackAnswer(request.aiFallbackAnswer());
+        String kpHint = sanitizeKnowledgePointHint(request.knowledgePointHint());
+
+        GeneratedKeyHolder keyHolder = new GeneratedKeyHolder();
+        db.update(connection -> {
+            var ps = connection.prepareStatement(
+                    "INSERT INTO tutor_unresolved_question (student_id, tutor_session_id, tutor_message_id, question_text, ai_fallback_answer, knowledge_point_hint, status, student_read) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, 'PENDING', 0)",
+                    new String[]{"id"});
+            ps.setLong(1, studentId);
+            if (sessionId != null) ps.setLong(2, sessionId);
+            else ps.setNull(2, Types.BIGINT);
+            if (messageId != null) ps.setLong(3, messageId);
+            else ps.setNull(3, Types.BIGINT);
+            ps.setString(4, questionText);
+            if (fallbackAnswer != null) ps.setString(5, fallbackAnswer);
+            else ps.setNull(5, Types.VARCHAR);
+            if (kpHint != null) ps.setString(6, kpHint);
+            else ps.setNull(6, Types.VARCHAR);
+            return ps;
+        }, keyHolder);
+
+        long createdId = Objects.requireNonNull(keyHolder.getKey()).longValue();
+        return findStudentQuestion("WHERE q.id = ? AND q.student_id = ?", false, createdId, studentId).getFirst();
+    }
+
+    public List<StudentQuestionView> listMine(long studentId, String statusFilter, String keyword) {
+        String normalizedFilter = normalizeFilter(statusFilter);
+        StringBuilder where = new StringBuilder("WHERE q.student_id = ?");
+        List<Object> params = new ArrayList<>();
+        params.add(studentId);
+        if (!"ALL".equals(normalizedFilter)) {
+            where.append(" AND q.status = ?");
+            params.add(normalizedFilter);
+        }
+        String trimmedKeyword = keyword == null ? "" : keyword.strip();
+        if (!trimmedKeyword.isEmpty()) {
+            String like = "%" + trimmedKeyword.toLowerCase(Locale.ROOT) + "%";
+            where.append(" AND (LOWER(q.question_text) LIKE ? OR LOWER(COALESCE(q.knowledge_point_hint, '')) LIKE ?)");
+            params.add(like);
+            params.add(like);
+        }
+        where.append(" ORDER BY CASE WHEN q.status = 'RESOLVED' AND q.student_read = 0 THEN 0 ELSE 1 END, q.created_at DESC, q.id DESC LIMIT 100");
+        return findStudentQuestion(where.toString(), false, params.toArray());
+    }
+
+    public long unreadCount(long studentId) {
+        Long count = db.queryForObject(
+                "SELECT COUNT(*) FROM tutor_unresolved_question WHERE student_id = ? AND status = 'RESOLVED' AND student_read = 0",
+                Long.class, studentId);
+        return count == null ? 0L : count;
+    }
+
+    @Transactional
+    public StudentQuestionView markRead(long studentId, long questionId) {
+        var rows = db.query("SELECT id, student_id, status FROM tutor_unresolved_question WHERE id = ?",
+                (rs, rowNum) -> new QuestionOwnership(rs.getLong("id"), rs.getLong("student_id"), rs.getString("status")),
+                questionId);
+        if (rows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未找到对应的提问记录");
+        }
+        QuestionOwnership record = rows.getFirst();
+        if (record.studentId() != studentId) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权操作其他学生的提问记录");
+        }
+        if (!"RESOLVED".equals(record.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "教师尚未回复该提问，暂不可标记已读");
+        }
+        db.update(
+                "UPDATE tutor_unresolved_question SET student_read = 1, student_read_at = COALESCE(student_read_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND student_id = ?",
+                questionId, studentId);
+        return findStudentQuestion("WHERE q.id = ? AND q.student_id = ?", false, questionId, studentId).getFirst();
+    }
+
+    public AdminQuestionListResponse adminList(String statusFilter, String keyword) {
+        String normalizedFilter = normalizeFilter(statusFilter);
+        var summary = db.queryForObject(
+                "SELECT COALESCE(SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END), 0) AS pending_cnt, " +
+                        "COALESCE(SUM(CASE WHEN status = 'RESOLVED' THEN 1 ELSE 0 END), 0) AS resolved_cnt, " +
+                        "COUNT(*) AS total_cnt FROM tutor_unresolved_question",
+                (rs, rowNum) -> new long[]{rs.getLong("pending_cnt"), rs.getLong("resolved_cnt"), rs.getLong("total_cnt")});
+        long pendingCount = summary == null ? 0L : summary[0];
+        long resolvedCount = summary == null ? 0L : summary[1];
+        long totalCount = summary == null ? 0L : summary[2];
+
+        StringBuilder sql = new StringBuilder(
+                "SELECT q.*, stu.username AS student_username, stu.display_name AS student_display_name, " +
+                        "COALESCE(NULLIF(teacher.display_name, ''), teacher.username) AS teacher_name " +
+                        "FROM tutor_unresolved_question q " +
+                        "JOIN sys_user stu ON q.student_id = stu.id " +
+                        "LEFT JOIN sys_user teacher ON q.replied_by = teacher.id WHERE 1 = 1");
+        List<Object> params = new ArrayList<>();
+        if (!"ALL".equals(normalizedFilter)) {
+            sql.append(" AND q.status = ?");
+            params.add(normalizedFilter);
+        }
+        String trimmedKeyword = keyword == null ? "" : keyword.strip();
+        if (!trimmedKeyword.isEmpty()) {
+            String like = "%" + trimmedKeyword.toLowerCase(Locale.ROOT) + "%";
+            sql.append(" AND (LOWER(q.question_text) LIKE ? OR LOWER(COALESCE(q.knowledge_point_hint, '')) LIKE ? OR LOWER(stu.username) LIKE ? OR LOWER(stu.display_name) LIKE ?)");
+            params.add(like);
+            params.add(like);
+            params.add(like);
+            params.add(like);
+        }
+        sql.append(" ORDER BY CASE WHEN q.status = 'PENDING' THEN 0 ELSE 1 END, q.created_at DESC, q.id DESC LIMIT 200");
+        List<AdminQuestionView> items = db.query(sql.toString(), this::mapAdminRow, params.toArray());
+        return new AdminQuestionListResponse(pendingCount, resolvedCount, totalCount, items);
+    }
+
+    @Transactional
+    public AdminQuestionView adminReply(long teacherId, long questionId, ReplyRequest request) {
+        if (request == null || request.replyContent() == null || request.replyContent().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "教师回复内容不能为空");
+        }
+        String reply = request.replyContent().strip();
+        if (reply.length() < 2 || reply.length() > 4000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "教师回复长度需在 2 至 4000 个字符之间");
+        }
+
+        int updated = db.update(
+                "UPDATE tutor_unresolved_question SET status = 'RESOLVED', teacher_reply = ?, replied_by = ?, " +
+                        "replied_at = CURRENT_TIMESTAMP, student_read = 0, student_read_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                reply, teacherId, questionId);
+        if (updated == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未找到对应的学生提问记录");
+        }
+
+        AdminQuestionView view = db.queryForObject(
+                "SELECT q.*, stu.username AS student_username, stu.display_name AS student_display_name, " +
+                        "COALESCE(NULLIF(teacher.display_name, ''), teacher.username) AS teacher_name " +
+                        "FROM tutor_unresolved_question q " +
+                        "JOIN sys_user stu ON q.student_id = stu.id " +
+                        "LEFT JOIN sys_user teacher ON q.replied_by = teacher.id WHERE q.id = ?",
+                this::mapAdminRow, questionId);
+        if (view == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未找到对应的学生提问记录");
+        }
+
+        long unread = unreadCount(view.studentId());
+        var notification = new UnresolvedQuestionNotificationBroker.TeacherReplyNotification(
+                view.id(),
+                summarizeQuestion(view.questionText()),
+                view.teacherReply(),
+                view.teacherName(),
+                view.repliedAt(),
+                unread);
+        publishAfterCommit(view.studentId(), notification);
+        return view;
+    }
+
+    private void publishAfterCommit(long studentId, UnresolvedQuestionNotificationBroker.TeacherReplyNotification notification) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    broker.publishTeacherReply(studentId, notification);
+                }
+            });
+            return;
+        }
+        broker.publishTeacherReply(studentId, notification);
+    }
+
+    private List<StudentQuestionView> findStudentQuestion(String whereAndOrder, boolean duplicate, Object... args) {
+        String sql = "SELECT q.*, COALESCE(NULLIF(teacher.display_name, ''), teacher.username) AS teacher_name " +
+                "FROM tutor_unresolved_question q " +
+                "LEFT JOIN sys_user teacher ON q.replied_by = teacher.id " + whereAndOrder;
+        return db.query(sql, (rs, rowNum) -> mapStudentRow(rs, duplicate), args);
+    }
+
+    private StudentQuestionView mapStudentRow(ResultSet rs, boolean duplicate) throws SQLException {
+        return new StudentQuestionView(
+                rs.getLong("id"),
+                nullableLong(rs, "tutor_session_id"),
+                nullableLong(rs, "tutor_message_id"),
+                rs.getString("question_text"),
+                rs.getString("ai_fallback_answer"),
+                rs.getString("knowledge_point_hint"),
+                rs.getString("status"),
+                rs.getString("teacher_reply"),
+                nullableLong(rs, "replied_by"),
+                rs.getString("teacher_name"),
+                nullableTime(rs, "replied_at"),
+                rs.getInt("student_read") == 1,
+                nullableTime(rs, "student_read_at"),
+                nullableTime(rs, "created_at"),
+                nullableTime(rs, "updated_at"),
+                duplicate
+        );
+    }
+
+    private AdminQuestionView mapAdminRow(ResultSet rs, int rowNum) throws SQLException {
+        return new AdminQuestionView(
+                rs.getLong("id"),
+                rs.getLong("student_id"),
+                rs.getString("student_username"),
+                rs.getString("student_display_name"),
+                nullableLong(rs, "tutor_session_id"),
+                nullableLong(rs, "tutor_message_id"),
+                rs.getString("question_text"),
+                rs.getString("ai_fallback_answer"),
+                rs.getString("knowledge_point_hint"),
+                rs.getString("status"),
+                rs.getString("teacher_reply"),
+                nullableLong(rs, "replied_by"),
+                rs.getString("teacher_name"),
+                nullableTime(rs, "replied_at"),
+                rs.getInt("student_read") == 1,
+                nullableTime(rs, "created_at"),
+                nullableTime(rs, "updated_at")
+        );
+    }
+
+    private static Long nullableLong(ResultSet rs, String column) throws SQLException {
+        long value = rs.getLong(column);
+        return rs.wasNull() ? null : value;
+    }
+
+    private static LocalDateTime nullableTime(ResultSet rs, String column) throws SQLException {
+        Timestamp ts = rs.getTimestamp(column);
+        return ts == null ? null : ts.toLocalDateTime();
+    }
+
+    private static String normalizeFilter(String raw) {
+        String candidate = raw == null || raw.isBlank() ? "ALL" : raw.strip().toUpperCase(Locale.ROOT);
+        if (!VALID_FILTERS.contains(candidate)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "状态筛选参数仅支持 ALL、PENDING 或 RESOLVED");
+        }
+        return candidate;
+    }
+
+    private static String sanitizeFallbackAnswer(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String cleaned = PROMPT_MARKER_PATTERN.matcher(raw).replaceAll("").strip();
+        if (cleaned.isEmpty()) return null;
+        return cleaned.length() > 4000 ? cleaned.substring(0, 4000) : cleaned;
+    }
+
+    private static String sanitizeKnowledgePointHint(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String cleaned = raw.strip();
+        return cleaned.length() > 120 ? cleaned.substring(0, 120) : cleaned;
+    }
+
+    private static String summarizeQuestion(String text) {
+        if (text == null) return "";
+        String stripped = text.strip().replaceAll("\\s+", " ");
+        return stripped.length() > 48 ? stripped.substring(0, 48) + "…" : stripped;
+    }
+
+    private record QuestionOwnership(long id, long studentId, String status) { }
+}
