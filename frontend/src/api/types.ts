@@ -203,3 +203,69 @@ export interface CoverageAuditReport {
   }
   items: CoverageAuditItem[]
 }
+
+export type UnresolvedQuestionStatus = 'PENDING' | 'RESOLVED'
+
+export interface SubmitUnresolvedQuestionRequest {
+  questionText: string
+  sessionId?: number
+  messageId?: number
+  aiFallbackAnswer?: string
+  knowledgePointHint?: string
+}
+
+export interface StudentUnresolvedQuestion {
+  id: number
+  studentId: number
+  tutorSessionId?: number | null
+  tutorMessageId?: number | null
+  questionText: string
+  aiFallbackAnswer?: string | null
+  knowledgePointHint?: string | null
+  status: UnresolvedQuestionStatus
+  teacherReply?: string | null
+  repliedBy?: number | null
+  repliedByName?: string | null
+  repliedAt?: string | null
+  studentRead: boolean
+  createdAt: string
+  updatedAt: string
+  duplicate?: boolean
+}
+
+export interface AdminUnresolvedQuestionItem {
+  id: number
+  studentId: number
+  studentUsername: string
+  studentDisplayName: string
+  tutorSessionId?: number | null
+  tutorMessageId?: number | null
+  questionText: string
+  aiFallbackAnswer?: string | null
+  knowledgePointHint?: string | null
+  status: UnresolvedQuestionStatus
+  teacherReply?: string | null
+  repliedBy?: number | null
+  repliedByName?: string | null
+  repliedAt?: string | null
+  studentRead: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AdminUnresolvedQuestionSummary {
+  pendingCount: number
+  resolvedCount: number
+  totalCount: number
+  items: AdminUnresolvedQuestionItem[]
+}
+
+export interface TeacherReplySsePayload {
+  questionId: number
+  questionSummary: string
+  teacherReply: string
+  teacherName: string
+  repliedAt: string
+  unreadCount: number
+}
+

@@ -1,6 +1,13 @@
 import { api, refreshAccessToken } from './http'
 import { SseDecoder } from '../domain/sse'
-import type { FeynmanEvaluateRequest, FeynmanEvaluateResponse, TutorHintResult } from './types'
+import type {
+  FeynmanEvaluateRequest,
+  FeynmanEvaluateResponse,
+  StudentUnresolvedQuestion,
+  SubmitUnresolvedQuestionRequest,
+  TutorHintResult,
+  UnresolvedQuestionStatus,
+} from './types'
 
 export interface TutorSession { id: number; title: string; createdAt?: string; updatedAt?: string }
 
@@ -69,3 +76,21 @@ export async function streamAsk(
   if (!completed) throw new Error('AI 流式响应未正常结束，请重试')
   return completed
 }
+
+export const submitUnresolvedQuestion = (payload: SubmitUnresolvedQuestionRequest) =>
+  api.post<StudentUnresolvedQuestion>('/tutor/unresolved-questions', payload).then((r) => r.data)
+
+export const listMyUnresolvedQuestions = (params?: { status?: 'ALL' | UnresolvedQuestionStatus; keyword?: string }) =>
+  api.get<StudentUnresolvedQuestion[]>('/tutor/unresolved-questions/mine', {
+    params: {
+      ...(params?.status && params.status !== 'ALL' ? { status: params.status } : {}),
+      ...(params?.keyword?.trim() ? { keyword: params.keyword.trim() } : {}),
+    },
+  }).then((r) => r.data)
+
+export const unresolvedUnreadCount = () =>
+  api.get<{ unreadCount: number }>('/tutor/unresolved-questions/unread-count').then((r) => r.data)
+
+export const markUnresolvedQuestionRead = (id: number) =>
+  api.patch<StudentUnresolvedQuestion>(`/tutor/unresolved-questions/${id}/read`).then((r) => r.data)
+

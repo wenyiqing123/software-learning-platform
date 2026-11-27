@@ -1,5 +1,16 @@
 import { api } from './http'
-import type { AdminExperimentAssignment, AdminUserPage, AdminUserProfile, AdminUserSummary, CoverageAuditReport, ExperimentGroup, ExperimentTask } from './types'
+import type {
+  AdminExperimentAssignment,
+  AdminUnresolvedQuestionItem,
+  AdminUnresolvedQuestionSummary,
+  AdminUserPage,
+  AdminUserProfile,
+  AdminUserSummary,
+  CoverageAuditReport,
+  ExperimentGroup,
+  ExperimentTask,
+  UnresolvedQuestionStatus,
+} from './types'
 
 export const adminExperimentTasks = () => api.get<ExperimentTask[]>('/admin/experiment-tasks').then((r) => r.data)
 export const createAdminExperimentTask = (payload: { title: string; description: string; experimentType: 'METHODS' | 'QWEN_MATRIX'; question: string; referenceAnswer: string; expectedEntities: string[]; includeAblations: boolean }) => api.post<ExperimentTask>('/admin/experiment-tasks', payload).then((r) => r.data)
@@ -33,3 +44,15 @@ export const getAdminUserProfile = (id: number) =>
 
 export const adminCoverageAudit = (courseId?: number) =>
   api.get<CoverageAuditReport>('/admin/content/coverage-audit', { params: courseId ? { courseId } : undefined }).then((r) => r.data)
+
+export const adminUnresolvedQuestions = (params?: { status?: 'ALL' | UnresolvedQuestionStatus; keyword?: string }) =>
+  api.get<AdminUnresolvedQuestionSummary>('/admin/unresolved-questions', {
+    params: {
+      ...(params?.status && params.status !== 'ALL' ? { status: params.status } : {}),
+      ...(params?.keyword?.trim() ? { keyword: params.keyword.trim() } : {}),
+    },
+  }).then((r) => r.data)
+
+export const replyAdminUnresolvedQuestion = (id: number, replyContent: string) =>
+  api.post<AdminUnresolvedQuestionItem>(`/admin/unresolved-questions/${id}/reply`, { replyContent }).then((r) => r.data)
+

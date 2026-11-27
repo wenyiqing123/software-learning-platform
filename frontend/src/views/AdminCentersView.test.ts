@@ -8,6 +8,8 @@ vi.mock('./AdminView.vue', () => ({ default: { template: '<div data-testid="cour
 vi.mock('./QuestionBankView.vue', () => ({ default: { template: '<div data-testid="question-center" />' } }))
 vi.mock('./AdminDiagnosisView.vue', () => ({ default: { template: '<div data-testid="diagnosis-center" />' } }))
 vi.mock('./MicroLessonAdminView.vue', () => ({ default: { template: '<div data-testid="micro-center" />' } }))
+vi.mock('./AdminCoverageAuditView.vue', () => ({ default: { template: '<div data-testid="coverage-center" />' } }))
+vi.mock('./AdminUnresolvedQuestionsView.vue', () => ({ default: { template: '<div data-testid="unresolved-center" />' } }))
 vi.mock('./ExperimentsView.vue', () => ({ default: { template: '<div data-testid="experiment-center" />' } }))
 vi.mock('./ExperimentTaskAdminView.vue', () => ({ default: { template: '<div data-testid="task-center" />' } }))
 vi.mock('./EvaluationAdminView.vue', () => ({ default: { template: '<div data-testid="evaluation-center" />' } }))
@@ -109,12 +111,13 @@ describe('administrator workbench centers', () => {
     expect(tablist.attributes('aria-label')).toBe('内容与题库中心')
 
     const tabs = wrapper.findAll('[role="tab"]')
-    expect(tabs).toHaveLength(5)
+    expect(tabs).toHaveLength(6)
     expect(tabs[0].attributes('aria-selected')).toBe('false')
     expect(tabs[1].attributes('aria-selected')).toBe('false')
     expect(tabs[2].attributes('aria-selected')).toBe('true')
     expect(tabs[3].attributes('aria-selected')).toBe('false')
     expect(tabs[4].attributes('aria-selected')).toBe('false')
+    expect(tabs[5].attributes('aria-selected')).toBe('false')
     wrapper.unmount()
   })
 

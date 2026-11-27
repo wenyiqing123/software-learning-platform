@@ -3,10 +3,11 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter, RouterLink, RouterView } from 'vue-router'
 import ElConfigProvider from 'element-plus/es/components/config-provider/index.mjs'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import { Activity, BarChart3, CalendarCheck, Check, ChevronDown, ChevronRight, CircleHelp, FlaskConical, GraduationCap, Keyboard, KeyRound, LayoutDashboard, LogOut, Moon, Network, PanelLeftClose, PanelLeftOpen, RefreshCw, BookOpenCheck, Search, Sun } from '@lucide/vue'
+import { Activity, BarChart3, Bell, CalendarCheck, Check, ChevronDown, ChevronRight, CircleHelp, FlaskConical, GraduationCap, Keyboard, KeyRound, LayoutDashboard, LogOut, Moon, Network, PanelLeftClose, PanelLeftOpen, RefreshCw, BookOpenCheck, Search, Sun, X } from '@lucide/vue'
 import { learningApi } from './api/client'
 import { resetLearningMetrics, useLearningMetrics } from './composables/useLearningMetrics'
 import { useSystemStatus } from './composables/useSystemStatus'
+import { useTeacherReplyNotifications } from './composables/useTeacherReplyNotifications'
 import { useTheme } from './composables/useTheme'
 import { statusLabel, statusTone } from './domain/systemStatus'
 import { resetSession, useSession } from './state/session'
@@ -35,8 +36,17 @@ const showChangePassword = ref(false)
 const commandPaletteOpen = ref(false)
 const shortcutsHelpOpen = ref(false)
 const { isDark, toggleTheme } = useTheme()
+const teacherNotifications = useTeacherReplyNotifications()
 const isAdmin = computed(() => session.user.value?.role === 'ADMIN')
 const isStudent = computed(() => session.user.value?.role === 'STUDENT')
+
+function openTeacherReplyFromToast(questionId: number) {
+  teacherNotifications.dismissToast()
+  void router.push({
+    path: '/tutor',
+    query: { activity: 'teacher', questionId: String(questionId) },
+  })
+}
 const activePath = computed(() => route.path)
 const activeNavPath = computed(() => activePath.value === '/experiments' ? '/admin/experiments' : activePath.value)
 const currentStudentGroupId = computed(() => {
@@ -259,6 +269,8 @@ async function logout() {
     localStorage.removeItem('slp-refresh-token')
     localStorage.removeItem('slp-user-name')
     localStorage.removeItem('slp-user-role')
+    teacherNotifications.stop()
+    teacherNotifications.dismissToast()
     resetSession()
     resetLearningMetrics()
     loggingOut.value = false
@@ -277,6 +289,13 @@ watch(() => route.fullPath, () => {
   breadcrumbMenuOpen.value = false
   refreshShell()
   ensureActiveSection()
+}, { immediate: true })
+watch([isStudent, activePath], ([student, path]) => {
+  if (student && path !== '/login') {
+    teacherNotifications.start()
+  } else {
+    teacherNotifications.stop()
+  }
 }, { immediate: true })
 watch([primaryNav, activeNavPath], ([nav]) => {
   const item = nav?.querySelector('.nav-item.active')
@@ -345,6 +364,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   cancelFlyoutClose()
+  teacherNotifications.stop()
   window.removeEventListener('storage', onStorage)
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('pointerdown', onGlobalOutsideInteract, true)
@@ -442,5 +462,41 @@ const currentYear = new Date().getFullYear()
   </Teleport>
   <CommandPalette v-if="activePath !== '/login'" v-model:open="commandPaletteOpen" :role="session.user.value?.role || 'STUDENT'" :is-dark="isDark" @toggle-theme="toggleTheme()" />
   <KeyboardShortcutsModal v-if="activePath !== '/login'" v-model:open="shortcutsHelpOpen" :role="session.user.value?.role || 'STUDENT'" />
+  <Teleport to="body">
+    <aside
+      v-if="isStudent && activePath !== '/login' && teacherNotifications.latestToast.value"
+      class="teacher-reply-toast"
+      role="status"
+      aria-live="polite"
+      data-testid="teacher-reply-toast"
+    >
+      <div class="teacher-reply-toast-icon" aria-hidden="true">
+        <Bell :size="16" />
+      </div>
+      <div class="teacher-reply-toast-copy">
+        <strong>{{ teacherNotifications.latestToast.value.teacherName || '任课教师' }} 已解答你的提问</strong>
+        <p>{{ teacherNotifications.latestToast.value.questionSummary }}</p>
+      </div>
+      <div class="teacher-reply-toast-actions">
+        <button
+          type="button"
+          class="button button-dark button-small"
+          data-testid="teacher-reply-toast-open"
+          @click="openTeacherReplyFromToast(teacherNotifications.latestToast.value.questionId)"
+        >
+          查看解答
+        </button>
+        <button
+          type="button"
+          class="teacher-reply-toast-close"
+          aria-label="关闭教师回复提醒"
+          data-testid="teacher-reply-toast-dismiss"
+          @click="teacherNotifications.dismissToast()"
+        >
+          <X :size="14" />
+        </button>
+      </div>
+    </aside>
+  </Teleport>
   </ElConfigProvider>
 </template>

@@ -1,0 +1,634 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { CheckCircle2, Clock3, MessageCircleQuestion, RotateCcw, Search, Send } from '@lucide/vue'
+import { apiError, learningApi } from '../api/client'
+import type { AdminUnresolvedQuestionItem, AdminUnresolvedQuestionSummary, UnresolvedQuestionStatus } from '../api/types'
+import { useUnsavedChanges } from '../composables/useUnsavedChanges'
+import ContentSkeleton from '../components/ContentSkeleton.vue'
+import MarkdownContent from '../components/MarkdownContent.vue'
+import SectionHeading from '../components/SectionHeading.vue'
+
+const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+const emit = defineEmits<{
+  'pending-change': [count: number]
+}>()
+
+const statusFilter = ref<'ALL' | UnresolvedQuestionStatus>('ALL')
+const keyword = ref('')
+const loading = ref(true)
+const error = ref('')
+const feedback = ref<{ type: 'ok' | 'err'; text: string } | null>(null)
+const summary = ref<AdminUnresolvedQuestionSummary>({
+  pendingCount: 0,
+  resolvedCount: 0,
+  totalCount: 0,
+  items: [],
+})
+
+const selectedId = ref<number | null>(null)
+const draftReply = ref('')
+const submitting = ref(false)
+
+let requestSeq = 0
+let active = true
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+
+const selectedItem = computed<AdminUnresolvedQuestionItem | null>(() => {
+  if (!summary.value.items.length) return null
+  return summary.value.items.find(item => item.id === selectedId.value) || summary.value.items[0] || null
+})
+
+const isDirty = computed(() => {
+  if (!selectedItem.value) return false
+  return draftReply.value.trim() !== (selectedItem.value.teacherReply || '').trim()
+})
+
+useUnsavedChanges(isDirty, {
+  message: '当前教师解答尚未保存推送，离开后已输入内容将会丢失，确定离开吗？',
+})
+
+function formatDateTime(value?: string | null): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)
+}
+
+function syncDraftToSelection(item: AdminUnresolvedQuestionItem | null) {
+  draftReply.value = item?.teacherReply || ''
+}
+
+function selectItem(item: AdminUnresolvedQuestionItem) {
+  if (item.id === selectedId.value) return
+  if (isDirty.value && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+    const confirmed = window.confirm('当前回复尚未提交，切换问题将丢失已输入内容，确定切换吗？')
+    if (!confirmed) return
+  }
+  selectedId.value = item.id
+  feedback.value = null
+  syncDraftToSelection(item)
+}
+
+async function loadQuestions() {
+  const seq = ++requestSeq
+  loading.value = true
+  error.value = ''
+  try {
+    const data = await learningApi.adminUnresolvedQuestions({
+      status: statusFilter.value,
+      keyword: keyword.value,
+    })
+    if (!active || seq !== requestSeq) return
+    summary.value = {
+      pendingCount: Number(data?.pendingCount ?? 0),
+      resolvedCount: Number(data?.resolvedCount ?? 0),
+      totalCount: Number(data?.totalCount ?? 0),
+      items: Array.isArray(data?.items) ? data.items : [],
+    }
+    emit('pending-change', summary.value.pendingCount)
+    const nextSelected = summary.value.items.find(item => item.id === selectedId.value) || summary.value.items[0] || null
+    selectedId.value = nextSelected?.id ?? null
+    if (!isDirty.value) {
+      syncDraftToSelection(nextSelected)
+    }
+  } catch (cause) {
+    if (!active || seq !== requestSeq) return
+    error.value = apiError(cause, '学生答疑列表加载失败，请确认管理员权限后重试。')
+  } finally {
+    if (active && seq === requestSeq) {
+      loading.value = false
+    }
+  }
+}
+
+async function submitReply() {
+  const current = selectedItem.value
+  const replyText = draftReply.value.trim()
+  if (!current || !replyText || submitting.value) return
+  submitting.value = true
+  feedback.value = null
+  try {
+    const updated = await learningApi.replyAdminUnresolvedQuestion(current.id, replyText)
+    const wasPending = current.status === 'PENDING'
+    const nextItems = summary.value.items.map(item => (item.id === updated.id ? updated : item))
+    summary.value = {
+      ...summary.value,
+      pendingCount: wasPending ? Math.max(0, summary.value.pendingCount - 1) : summary.value.pendingCount,
+      resolvedCount: wasPending ? summary.value.resolvedCount + 1 : summary.value.resolvedCount,
+      items: statusFilter.value === 'PENDING'
+        ? nextItems.filter(item => item.status === 'PENDING')
+        : nextItems,
+    }
+    emit('pending-change', summary.value.pendingCount)
+    const afterSelection = summary.value.items.find(item => item.id === updated.id) || summary.value.items[0] || null
+    selectedId.value = afterSelection?.id ?? null
+    syncDraftToSelection(afterSelection)
+    feedback.value = {
+      type: 'ok',
+      text: `已提交解答给「${updated.studentDisplayName}」，在线学生将立即收到实时推送提醒。`,
+    }
+  } catch (cause) {
+    feedback.value = {
+      type: 'err',
+      text: apiError(cause, '提交教师解答失败，请稍后重试。'),
+    }
+  } finally {
+    submitting.value = false
+  }
+}
+
+watch(statusFilter, () => {
+  void loadQuestions()
+})
+
+watch(keyword, () => {
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
+  searchDebounceTimer = setTimeout(() => {
+    void loadQuestions()
+  }, 240)
+})
+
+onMounted(() => {
+  void loadQuestions()
+})
+
+onBeforeUnmount(() => {
+  active = false
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
+})
+</script>
+
+<template>
+  <section class="page-stack unresolved-admin-page" data-testid="unresolved-admin-page">
+    <SectionHeading
+      v-if="!embedded"
+      eyebrow="管理员工作台 · 师生答疑闭环"
+      title="学生未解决问题答疑台"
+      description="集中受理 AI 助教因图谱知识暂未覆盖而自动转交的学生提问，提交解答后实时推送至对应学生。"
+    />
+
+    <div class="unresolved-kpi-grid" aria-label="学生答疑队列概览">
+      <article class="metric-tile">
+        <p>待教师解答</p>
+        <strong data-testid="unresolved-pending-count">{{ summary.pendingCount }}</strong>
+        <span>需优先人工答疑的问题</span>
+      </article>
+      <article class="metric-tile">
+        <p>已解答推送</p>
+        <strong data-testid="unresolved-resolved-count">{{ summary.resolvedCount }}</strong>
+        <span>已完成解答并推送学生</span>
+      </article>
+      <article class="metric-tile">
+        <p>累计转交问题</p>
+        <strong data-testid="unresolved-total-count">{{ summary.totalCount }}</strong>
+        <span>全量未覆盖提问留痕</span>
+      </article>
+    </div>
+
+    <div class="workspace-toolbar unresolved-toolbar">
+      <div class="unresolved-filter-group" role="group" aria-label="状态筛选">
+        <button
+          type="button"
+          class="button button-small"
+          :class="statusFilter === 'ALL' ? 'button-dark' : 'button-outline'"
+          data-testid="admin-unresolved-filter-all"
+          @click="statusFilter = 'ALL'"
+        >
+          全部 ({{ summary.totalCount }})
+        </button>
+        <button
+          type="button"
+          class="button button-small"
+          :class="statusFilter === 'PENDING' ? 'button-dark' : 'button-outline'"
+          data-testid="admin-unresolved-filter-pending"
+          @click="statusFilter = 'PENDING'"
+        >
+          待处理 ({{ summary.pendingCount }})
+        </button>
+        <button
+          type="button"
+          class="button button-small"
+          :class="statusFilter === 'RESOLVED' ? 'button-dark' : 'button-outline'"
+          data-testid="admin-unresolved-filter-resolved"
+          @click="statusFilter = 'RESOLVED'"
+        >
+          已解答 ({{ summary.resolvedCount }})
+        </button>
+      </div>
+
+      <label class="unresolved-search-box" aria-label="检索学生提问">
+        <Search :size="14" aria-hidden="true" />
+        <input
+          v-model="keyword"
+          type="search"
+          placeholder="搜索问题、学生姓名或知识点..."
+          data-testid="admin-unresolved-search"
+        >
+      </label>
+
+      <button
+        type="button"
+        class="button button-outline button-small"
+        :disabled="loading"
+        data-testid="admin-unresolved-refresh"
+        @click="loadQuestions"
+      >
+        <RotateCcw :size="14" aria-hidden="true" />
+        <span>刷新队列</span>
+      </button>
+    </div>
+
+    <p v-if="error" class="admin-message error" role="alert">
+      {{ error }}
+    </p>
+
+    <ContentSkeleton v-if="loading && !summary.items.length" :rows="4" />
+
+    <div v-else-if="!summary.items.length" class="admin-empty" data-testid="admin-unresolved-empty">
+      <MessageCircleQuestion :size="24" aria-hidden="true" />
+      <strong>暂无符合条件的学生未解决问题</strong>
+      <small>当学生在 AI 助教提问遇到知识图谱未覆盖概念时，系统会自动将问题推送至此工作台。</small>
+    </div>
+
+    <div v-else class="unresolved-workbench">
+      <aside class="unresolved-queue-pane" aria-label="待办问题队列">
+        <button
+          v-for="item in summary.items"
+          :key="item.id"
+          type="button"
+          class="unresolved-queue-item"
+          :class="{ active: selectedItem?.id === item.id }"
+          :data-testid="`admin-unresolved-item-${item.id}`"
+          @click="selectItem(item)"
+        >
+          <div class="unresolved-queue-head">
+            <span class="status-tag" :class="item.status === 'RESOLVED' ? 'completed' : 'draft'">
+              <CheckCircle2 v-if="item.status === 'RESOLVED'" :size="12" aria-hidden="true" />
+              <Clock3 v-else :size="12" aria-hidden="true" />
+              <span>{{ item.status === 'RESOLVED' ? '已解答' : '待处理' }}</span>
+            </span>
+            <span class="unresolved-queue-time">{{ formatDateTime(item.createdAt) }}</span>
+          </div>
+          <strong class="unresolved-queue-title">{{ item.questionText }}</strong>
+          <div class="unresolved-queue-meta">
+            <span>{{ item.studentDisplayName }} (@{{ item.studentUsername }})</span>
+            <span v-if="item.knowledgePointHint" class="unresolved-topic-pill">{{ item.knowledgePointHint }}</span>
+          </div>
+        </button>
+      </aside>
+
+      <article v-if="selectedItem" class="unresolved-detail-pane" data-testid="admin-unresolved-detail">
+        <header class="unresolved-detail-header">
+          <div class="unresolved-detail-title-group">
+            <span class="status-tag" :class="selectedItem.status === 'RESOLVED' ? 'completed' : 'draft'">
+              {{ selectedItem.status === 'RESOLVED' ? '已解答' : '待解答' }}
+            </span>
+            <span v-if="selectedItem.status === 'RESOLVED'" class="unresolved-read-chip">
+              {{ selectedItem.studentRead ? '学生已阅读' : '待学生查收' }}
+            </span>
+            <span v-if="selectedItem.knowledgePointHint" class="unresolved-topic-pill">
+              关联知识点：{{ selectedItem.knowledgePointHint }}
+            </span>
+          </div>
+          <small class="unresolved-detail-meta">
+            提问人：{{ selectedItem.studentDisplayName }}（@{{ selectedItem.studentUsername }}） · 提交时间：{{ formatDateTime(selectedItem.createdAt) }}
+          </small>
+        </header>
+
+        <div class="unresolved-question-box">
+          <span class="unresolved-block-label">学生原始提问</span>
+          <h2>{{ selectedItem.questionText }}</h2>
+        </div>
+
+        <div v-if="selectedItem.aiFallbackAnswer" class="unresolved-fallback-box">
+          <span class="unresolved-block-label">AI 助教当时给出的保守提示</span>
+          <p>{{ selectedItem.aiFallbackAnswer }}</p>
+        </div>
+
+        <form class="unresolved-reply-form" @submit.prevent="submitReply">
+          <label class="unresolved-reply-label" for="admin-teacher-reply-input">
+            <span>教师权威解答（支持 Markdown 排版）</span>
+            <small v-if="selectedItem.repliedAt">
+              最近解答：{{ selectedItem.repliedByName || '教师' }} · {{ formatDateTime(selectedItem.repliedAt) }}
+            </small>
+          </label>
+          <textarea
+            id="admin-teacher-reply-input"
+            v-model="draftReply"
+            rows="6"
+            maxlength="8000"
+            placeholder="请输入清晰、可操作的解答内容，例如概念辨析、课程章节点拨与示例说明..."
+            data-testid="admin-teacher-reply-input"
+          />
+          <div class="unresolved-reply-actions">
+            <button
+              type="submit"
+              class="button button-dark"
+              :disabled="submitting || !draftReply.trim()"
+              data-testid="admin-teacher-reply-submit"
+            >
+              <Send :size="14" aria-hidden="true" />
+              <span>{{ submitting ? '正在发送...' : (selectedItem.status === 'RESOLVED' ? '更新解答并再次推送' : '提交解答并实时推送给学生') }}</span>
+            </button>
+          </div>
+        </form>
+
+        <p
+          v-if="feedback"
+          class="admin-message"
+          :class="feedback.type === 'err' ? 'error' : 'success'"
+          role="status"
+          data-testid="admin-unresolved-feedback"
+        >
+          {{ feedback.text }}
+        </p>
+
+        <div v-if="selectedItem.teacherReply" class="unresolved-preview-box">
+          <span class="unresolved-block-label">已发布给学生的解答预览</span>
+          <MarkdownContent :content="selectedItem.teacherReply" />
+        </div>
+      </article>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.unresolved-admin-page {
+  min-width: 0;
+}
+
+.unresolved-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.unresolved-toolbar {
+  justify-content: space-between;
+}
+
+.unresolved-filter-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.unresolved-search-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 220px;
+  flex: 1 1 240px;
+  max-width: 360px;
+  padding: 0 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  color: var(--text-subtle);
+}
+
+.unresolved-search-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  min-height: 32px;
+  padding: 4px 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.unresolved-search-box input:focus {
+  outline: none;
+}
+
+.unresolved-workbench {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.unresolved-queue-pane {
+  display: grid;
+  gap: 8px;
+  max-height: 640px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.unresolved-queue-item {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 12px 13px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: border-color var(--motion), background-color var(--motion);
+}
+
+.unresolved-queue-item:hover {
+  background: var(--surface-soft);
+  border-color: var(--border-focus);
+}
+
+.unresolved-queue-item.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.unresolved-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.unresolved-queue-head .status-tag {
+  gap: 4px;
+}
+
+.unresolved-queue-time {
+  color: var(--text-subtle);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unresolved-queue-title {
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.unresolved-queue-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.unresolved-topic-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  background: var(--surface-tint);
+  color: var(--text-muted);
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.unresolved-detail-pane {
+  display: grid;
+  gap: 14px;
+  padding: 20px 22px;
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xs);
+}
+
+.unresolved-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.unresolved-detail-title-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.unresolved-read-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-tint);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.unresolved-detail-meta {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+
+.unresolved-block-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-subtle);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.unresolved-question-box h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 16.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.unresolved-fallback-box {
+  padding: 12px 14px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+
+.unresolved-fallback-box p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.unresolved-reply-form {
+  display: grid;
+  gap: 8px;
+}
+
+.unresolved-reply-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.unresolved-reply-label small {
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.unresolved-reply-form textarea {
+  width: 100%;
+  min-height: 132px;
+  padding: 10px 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.unresolved-reply-form textarea:focus {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: var(--focus-ring);
+}
+
+.unresolved-reply-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.unresolved-preview-box {
+  padding: 14px 16px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 960px) {
+  .unresolved-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .unresolved-workbench {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

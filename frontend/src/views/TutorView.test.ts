@@ -14,6 +14,10 @@ const learning = vi.hoisted(() => ({
   evaluateFeynmanExplanation: vi.fn(),
   deleteSession: vi.fn(),
   knowledgePoints: vi.fn(),
+  submitUnresolvedQuestion: vi.fn(),
+  listMyUnresolvedQuestions: vi.fn(),
+  unresolvedUnreadCount: vi.fn(),
+  markUnresolvedQuestionRead: vi.fn(),
 }))
 vi.mock('../api/client', () => ({
   learningApi: learning,
@@ -45,6 +49,31 @@ describe('TutorView', () => {
     learning.renameSession.mockResolvedValue({ id: 1, title: '重命名会话' })
     learning.sessionMessages.mockResolvedValue([])
     learning.knowledgePoints.mockResolvedValue([])
+    learning.listMyUnresolvedQuestions.mockResolvedValue([])
+    learning.unresolvedUnreadCount.mockResolvedValue({ unreadCount: 0 })
+    learning.submitUnresolvedQuestion.mockResolvedValue({
+      id: 77,
+      studentId: 8,
+      tutorSessionId: 1,
+      tutorMessageId: 1001,
+      questionText: '领域事件与集成事件的区别？',
+      aiFallbackAnswer: '当前课程知识图谱中暂无记录，已保守回答。',
+      status: 'PENDING',
+      studentRead: false,
+      createdAt: '2026-11-28T01:00:00Z',
+      updatedAt: '2026-11-28T01:00:00Z',
+    })
+    learning.markUnresolvedQuestionRead.mockImplementation(async (id: number) => ({
+      id,
+      studentId: 8,
+      questionText: '领域事件与集成事件的区别？',
+      status: 'RESOLVED',
+      teacherReply: '教师答疑详情。',
+      repliedByName: '张老师',
+      studentRead: true,
+      createdAt: '2026-11-28T01:00:00Z',
+      updatedAt: '2026-11-28T01:05:00Z',
+    }))
     learning.saveMessage.mockImplementation(async (_id: number, payload: any) => ({ id: Date.now(), ...payload }))
     learning.streamAsk.mockImplementation(async (_question: string, _mode: string, onEvent: (name: string, payload: any) => void) => {
       onEvent('knowledge', { triples: [{ subject: '加工', predicate: '命名', object: '动宾短语' }] })
@@ -502,6 +531,97 @@ describe('TutorView', () => {
 
     await wrapper.get('[data-testid="tutor-citation-close"]').trigger('click')
     expect(wrapper.find('[data-testid="tutor-citation-drawer"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('automatically escalates online zero-triple answers to teacher without leaking RANKED internals', async () => {
+    learning.streamAsk.mockImplementation(async (_question: string, _mode: string, onEvent: (name: string, payload: any) => void) => {
+      onEvent('knowledge', { triples: [], hasEvidence: false, knowledgeMatched: false })
+      onEvent('delta', { content: '当前课程知识图谱中暂无该知识点记录，请核对概念表述。' })
+      return {
+        mode: 'RANKED',
+        answer: '当前课程知识图谱中暂无该知识点记录，请核对概念表述。',
+        triples: [],
+        hasEvidence: false,
+        knowledgeMatched: false,
+        prompt: '[GROUNDED_ANSWER_V3] hidden constraint',
+      }
+    })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('#question-input').setValue('领域事件与集成事件的区别？')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.submitUnresolvedQuestion).toHaveBeenCalledTimes(1)
+    expect(learning.submitUnresolvedQuestion).toHaveBeenCalledWith(expect.objectContaining({
+      questionText: '领域事件与集成事件的区别？',
+      sessionId: 1,
+    }))
+    expect(wrapper.get('[data-testid="tutor-escalation-queued"]').text()).toContain('已自动转交任课教师解答')
+    expect(wrapper.text()).not.toContain('GROUNDED_ANSWER_V3')
+    expect(wrapper.text()).not.toContain('RANKED')
+    wrapper.unmount()
+  })
+
+  it('does not escalate when knowledge service is unavailable and stream errors out', async () => {
+    learning.streamAsk.mockRejectedValue(new Error('知识图谱检索服务暂不可用 (503 KNOWLEDGE_UNAVAILABLE)'))
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('#question-input').setValue('需求规格说明书的内容？')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.submitUnresolvedQuestion).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('503 KNOWLEDGE_UNAVAILABLE')
+    wrapper.unmount()
+  })
+
+  it('switches to teacher QA tab, renders resolved teacher reply, and marks unread item as read', async () => {
+    learning.listMyUnresolvedQuestions.mockResolvedValue([
+      {
+        id: 88,
+        studentId: 8,
+        questionText: '领域事件和集成事件有何区别？',
+        aiFallbackAnswer: '图谱暂未命中。',
+        knowledgePointHint: '领域建模',
+        status: 'RESOLVED',
+        teacherReply: '### 教师解答\n\n领域事件用于限界上下文内解耦，集成事件用于跨上下文发布。',
+        repliedByName: '张老师',
+        repliedAt: '2026-11-28T01:05:00Z',
+        studentRead: false,
+        createdAt: '2026-11-28T01:00:00Z',
+        updatedAt: '2026-11-28T01:05:00Z',
+      },
+    ])
+    learning.markUnresolvedQuestionRead.mockResolvedValue({
+      id: 88,
+      studentId: 8,
+      questionText: '领域事件和集成事件有何区别？',
+      aiFallbackAnswer: '图谱暂未命中。',
+      knowledgePointHint: '领域建模',
+      status: 'RESOLVED',
+      teacherReply: '### 教师解答\n\n领域事件用于限界上下文内解耦，集成事件用于跨上下文发布。',
+      repliedByName: '张老师',
+      repliedAt: '2026-11-28T01:05:00Z',
+      studentRead: true,
+      createdAt: '2026-11-28T01:00:00Z',
+      updatedAt: '2026-11-28T01:05:00Z',
+    })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="tutor-teacher-unread-badge"]').text()).toBe('1')
+    await wrapper.get('[data-testid="tutor-activity-teacher"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="tutor-teacher-qa-panel"]').text()).toContain('领域事件用于限界上下文内解耦')
+    expect(learning.markUnresolvedQuestionRead).toHaveBeenCalledWith(88)
     wrapper.unmount()
   })
 })

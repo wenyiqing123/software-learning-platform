@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { Check, ChevronDown, Copy, Database, Lightbulb, Network, RotateCcw } from '@lucide/vue'
+import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Lightbulb, Network, RotateCcw, Send } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
+import type { StudentUnresolvedQuestion } from '../api/types'
 import { buildCitationAlignment, type NormalizedCitationTriple } from '../domain/citationAlignment'
 import { stripLegacyModePrefix, type TutorAnswerResult } from '../domain/tutorChat'
 
@@ -9,9 +10,15 @@ const props = withDefaults(defineProps<{
   item: TutorAnswerResult
   canRegenerate?: boolean
   hintDisabled?: boolean
+  escalation?: StudentUnresolvedQuestion | null
+  escalationBusy?: boolean
+  escalationError?: string
 }>(), {
   canRegenerate: false,
   hintDisabled: false,
+  escalation: null,
+  escalationBusy: false,
+  escalationError: '',
 })
 
 const emit = defineEmits<{
@@ -20,6 +27,9 @@ const emit = defineEmits<{
   hint: []
   'open-graph': [entity?: string]
   'inspect-citation': [payload: { index: number; triple: NormalizedCitationTriple; allTriples: NormalizedCitationTriple[]; entity?: string }]
+  'open-teacher-qa': [questionId?: number]
+  'retry-escalate': []
+  'mark-escalation-read': [questionId: number]
 }>()
 
 const copied = ref(false)
@@ -163,6 +173,75 @@ onBeforeUnmount(() => {
         @select-citation="focusEvidenceCitation"
         @open-graph="entity => emit('open-graph', entity)"
       />
+    </div>
+
+    <!-- 0 三元组未覆盖问题：自动转交教师状态提示 / 重试 / 教师解答内联卡 -->
+    <div
+      v-if="!item.error && (escalationBusy || escalationError || escalation)"
+      class="tutor-escalation-box"
+      data-testid="tutor-escalation-box"
+    >
+      <div v-if="escalationBusy" class="tutor-escalation-pending" role="status">
+        <Clock3 :size="14" aria-hidden="true" />
+        <span>当前问题暂无图谱匹配证据，正在自动转交给任课教师...</span>
+      </div>
+      <div v-else-if="escalationError" class="tutor-escalation-failed" role="alert">
+        <div>
+          <strong>未能自动转交任课教师</strong>
+          <small>{{ escalationError }}</small>
+        </div>
+        <button
+          type="button"
+          class="button button-outline button-small"
+          data-testid="tutor-retry-escalate"
+          @click="emit('retry-escalate')"
+        >
+          <Send :size="13" aria-hidden="true" />
+          <span>一键重新提交给教师</span>
+        </button>
+      </div>
+      <div v-else-if="escalation?.status === 'RESOLVED'" class="tutor-escalation-resolved" data-testid="tutor-escalation-resolved">
+        <div class="tutor-escalation-head">
+          <span class="tutor-escalation-badge is-resolved">
+            <CheckCircle2 :size="13" aria-hidden="true" />
+            <span>教师已解答 · {{ escalation.repliedByName || '任课教师' }}</span>
+          </span>
+          <div class="tutor-escalation-head-actions">
+            <button
+              v-if="!escalation.studentRead"
+              type="button"
+              class="tutor-escalation-link"
+              data-testid="tutor-mark-escalation-read"
+              @click="emit('mark-escalation-read', escalation.id)"
+            >
+              标记已读
+            </button>
+            <button
+              type="button"
+              class="tutor-escalation-link"
+              data-testid="tutor-open-teacher-qa"
+              @click="emit('open-teacher-qa', escalation.id)"
+            >
+              在教师答疑中查看
+            </button>
+          </div>
+        </div>
+        <div class="tutor-escalation-reply-prose">
+          <MarkdownContent :content="escalation.teacherReply || ''" />
+        </div>
+      </div>
+      <div v-else-if="escalation" class="tutor-escalation-pending" data-testid="tutor-escalation-queued">
+        <Clock3 :size="14" aria-hidden="true" />
+        <span>当前课程知识图谱中暂无对应知识点记录，已自动转交任课教师解答，回复后将实时推送给你。</span>
+        <button
+          type="button"
+          class="tutor-escalation-link"
+          data-testid="tutor-open-teacher-qa"
+          @click="emit('open-teacher-qa', escalation.id)"
+        >
+          查看教师答疑队列
+        </button>
+      </div>
     </div>
 
     <!-- 回复底部轻量操作条（仅生成完成且无错时展示） -->
@@ -457,6 +536,94 @@ onBeforeUnmount(() => {
 .tutor-action-btn:hover:not(:disabled) {
   color: var(--accent-strong);
   background: var(--surface-tint);
+}
+
+.tutor-escalation-box {
+  min-width: 0;
+}
+
+.tutor-escalation-pending,
+.tutor-escalation-failed,
+.tutor-escalation-resolved {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.tutor-escalation-pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+  border: 1px solid var(--border-soft);
+}
+
+.tutor-escalation-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--danger-strong);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+}
+
+.tutor-escalation-failed strong {
+  display: block;
+  font-size: 13px;
+}
+
+.tutor-escalation-failed small {
+  display: block;
+  color: var(--text-muted);
+}
+
+.tutor-escalation-resolved {
+  display: grid;
+  gap: 8px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border-focus);
+}
+
+.tutor-escalation-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tutor-escalation-badge.is-resolved {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.tutor-escalation-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tutor-escalation-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.tutor-escalation-reply-prose {
+  color: var(--text);
 }
 
 @media (max-width: 560px) {

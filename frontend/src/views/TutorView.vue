@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Database, GraduationCap, MessageSquare, Network, PanelLeftOpen, Plus, Sparkles, X } from '@lucide/vue'
+import { Database, GraduationCap, MessageCircleQuestion, MessageSquare, Network, PanelLeftOpen, Plus, Sparkles, X } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiError, learningApi } from '../api/client'
 import type { TutorSession } from '../api/tutor'
-import type { TutorHintResult } from '../api/types'
+import type { StudentUnresolvedQuestion, TutorHintResult } from '../api/types'
+import { useTeacherReplyNotifications } from '../composables/useTeacherReplyNotifications'
 import type { NormalizedCitationTriple } from '../domain/citationAlignment'
 import {
   LOCKED_TUTOR_MODE,
@@ -22,9 +23,10 @@ import TutorConversationList from '../components/TutorConversationList.vue'
 import TutorMessageList from '../components/TutorMessageList.vue'
 import TutorComposer from '../components/TutorComposer.vue'
 import FeynmanTeachBackPanel from '../components/FeynmanTeachBackPanel.vue'
+import TutorTeacherQaPanel from '../components/TutorTeacherQaPanel.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
-type TutorActivity = 'chat' | 'feynman'
+type TutorActivity = 'chat' | 'feynman' | 'teacher'
 
 const route = useRoute()
 const router = useRouter()
@@ -32,14 +34,21 @@ const router = useRouter()
 const queryValue = (value: unknown) => typeof value === 'string' ? value : Array.isArray(value) ? String(value[0] || '') : ''
 const initialEntity = queryValue(route.query.entity)
 const initialPrompt = queryValue(route.query.prompt).trim()
-const activeActivity = ref<TutorActivity>(queryValue(route.query.activity) === 'feynman' ? 'feynman' : 'chat')
+const initialActivityQuery = queryValue(route.query.activity)
+const activeActivity = ref<TutorActivity>(
+  initialActivityQuery === 'feynman'
+    ? 'feynman'
+    : initialActivityQuery === 'teacher'
+      ? 'teacher'
+      : 'chat',
+)
 const feynmanReferenceExcerpt = computed(() => queryValue(route.query.prompt).trim())
 
 watch(
   () => route.query.activity,
   (next) => {
     const mode = queryValue(next)
-    if (mode === 'feynman' || mode === 'chat') {
+    if (mode === 'feynman' || mode === 'chat' || mode === 'teacher') {
       activeActivity.value = mode
     }
   },
@@ -264,14 +273,214 @@ watch(
   }
 )
 
+const teacherNotifications = useTeacherReplyNotifications()
+const myUnresolvedQuestions = ref<StudentUnresolvedQuestion[]>([])
+const unresolvedLoading = ref(false)
+const unresolvedError = ref('')
+const selectedUnresolvedId = ref<number | null>((() => {
+  const raw = queryValue(route.query.questionId)
+  return raw && /^[1-9]\d*$/.test(raw) ? Number(raw) : null
+})())
+const localEscalations = ref<Record<string, StudentUnresolvedQuestion>>({})
+const escalationBusyKeys = ref<Record<string, boolean>>({})
+const escalationErrorKeys = ref<Record<string, string>>({})
+const escalationPayloads = ref<Record<string, {
+  prompt: string
+  activeSessionId?: number
+  messageId?: number
+  content: string
+  knowledgePointHint?: string
+}>>({})
+
+const unreadTeacherCount = computed(() => {
+  const localUnread = myUnresolvedQuestions.value.filter(q => q.status === 'RESOLVED' && !q.studentRead).length
+  return Math.max(teacherNotifications.unreadCount.value, localUnread)
+})
+
+const unresolvedByKey = computed<Record<string, StudentUnresolvedQuestion>>(() => {
+  const map: Record<string, StudentUnresolvedQuestion> = { ...localEscalations.value }
+  messages.value.forEach((msg, index) => {
+    if (msg.role !== 'ASSISTANT') return
+    const key = msg.id != null ? `id:${msg.id}` : `idx:${index}`
+    if (map[key]) return
+    const matchedByMsg = msg.id != null
+      ? myUnresolvedQuestions.value.find(item => item.tutorMessageId === msg.id)
+      : undefined
+    if (matchedByMsg) {
+      map[key] = matchedByMsg
+      return
+    }
+    let userPrompt = ''
+    for (let i = index - 1; i >= 0; i--) {
+      if (messages.value[i].role === 'USER') {
+        userPrompt = messages.value[i].content.trim()
+        break
+      }
+    }
+    if (sessionId.value && userPrompt) {
+      const matchedByQuestion = myUnresolvedQuestions.value.find(
+        item => item.tutorSessionId === sessionId.value && item.questionText === userPrompt,
+      )
+      if (matchedByQuestion) map[key] = matchedByQuestion
+    }
+  })
+  return map
+})
+
+function mergeUnresolvedQuestion(item: StudentUnresolvedQuestion) {
+  const existingIdx = myUnresolvedQuestions.value.findIndex(q => q.id === item.id)
+  if (existingIdx >= 0) {
+    myUnresolvedQuestions.value = myUnresolvedQuestions.value.map(q => q.id === item.id ? item : q)
+  } else {
+    myUnresolvedQuestions.value = [item, ...myUnresolvedQuestions.value]
+  }
+  if (item.tutorMessageId != null) {
+    localEscalations.value = {
+      ...localEscalations.value,
+      [`id:${item.tutorMessageId}`]: item,
+    }
+  }
+  const unreadTotal = myUnresolvedQuestions.value.filter(q => q.status === 'RESOLVED' && !q.studentRead).length
+  teacherNotifications.setUnreadCount(unreadTotal)
+}
+
+async function loadMyUnresolvedQuestions() {
+  if (typeof learningApi?.listMyUnresolvedQuestions !== 'function') return
+  unresolvedLoading.value = true
+  unresolvedError.value = ''
+  try {
+    const items = await learningApi.listMyUnresolvedQuestions()
+    const list = Array.isArray(items) ? items : []
+    myUnresolvedQuestions.value = list
+    const unreadTotal = list.filter(q => q.status === 'RESOLVED' && !q.studentRead).length
+    teacherNotifications.setUnreadCount(unreadTotal)
+  } catch (cause) {
+    unresolvedError.value = apiError(cause, '教师答疑记录加载失败')
+  } finally {
+    unresolvedLoading.value = false
+  }
+}
+
+async function triggerEscalation(
+  msgKey: string,
+  payload: {
+    prompt: string
+    activeSessionId?: number
+    messageId?: number
+    content: string
+    knowledgePointHint?: string
+  },
+) {
+  if (typeof learningApi?.submitUnresolvedQuestion !== 'function') return
+  escalationPayloads.value = { ...escalationPayloads.value, [msgKey]: payload }
+  escalationBusyKeys.value = { ...escalationBusyKeys.value, [msgKey]: true }
+  escalationErrorKeys.value = { ...escalationErrorKeys.value, [msgKey]: '' }
+  try {
+    const ticket = await learningApi.submitUnresolvedQuestion({
+      questionText: payload.prompt,
+      sessionId: payload.activeSessionId,
+      messageId: payload.messageId,
+      aiFallbackAnswer: payload.content,
+      knowledgePointHint: payload.knowledgePointHint,
+    })
+    localEscalations.value = { ...localEscalations.value, [msgKey]: ticket }
+    mergeUnresolvedQuestion(ticket)
+  } catch (cause) {
+    escalationErrorKeys.value = {
+      ...escalationErrorKeys.value,
+      [msgKey]: apiError(cause, '网络异常，请点击下方按钮重试转交。'),
+    }
+  } finally {
+    escalationBusyKeys.value = { ...escalationBusyKeys.value, [msgKey]: false }
+  }
+}
+
+async function retryEscalation(messageIndex: number) {
+  const msg = messages.value[messageIndex]
+  if (!msg) return
+  const msgKey = msg.id != null ? `id:${msg.id}` : `idx:${messageIndex}`
+  const existingPayload = escalationPayloads.value[msgKey]
+  if (existingPayload) {
+    await triggerEscalation(msgKey, existingPayload)
+    return
+  }
+  let userPrompt = ''
+  for (let i = messageIndex - 1; i >= 0; i--) {
+    if (messages.value[i].role === 'USER' && messages.value[i].content.trim()) {
+      userPrompt = messages.value[i].content.trim()
+      break
+    }
+  }
+  if (!userPrompt) return
+  await triggerEscalation(msgKey, {
+    prompt: userPrompt,
+    activeSessionId: sessionId.value ?? undefined,
+    messageId: msg.id,
+    content: msg.content.slice(0, 4000),
+    knowledgePointHint: focusEntities.value[0] || resolvedPointName.value || undefined,
+  })
+}
+
+async function markQuestionAsRead(itemOrId: StudentUnresolvedQuestion | number) {
+  const id = typeof itemOrId === 'number' ? itemOrId : itemOrId.id
+  const target = myUnresolvedQuestions.value.find(q => q.id === id)
+  if (target && target.studentRead) return
+  if (typeof learningApi?.markUnresolvedQuestionRead !== 'function') return
+  try {
+    const updated = await learningApi.markUnresolvedQuestionRead(id)
+    mergeUnresolvedQuestion(updated)
+  } catch {
+    // 静默容错，下次进入时仍可同步已读状态
+  }
+}
+
+function openTeacherQaPanel(questionId?: number) {
+  if (questionId) selectedUnresolvedId.value = questionId
+  activeActivity.value = 'teacher'
+  void loadMyUnresolvedQuestions()
+}
+
+function askFollowupFromTeacherQa(promptText: string) {
+  activeActivity.value = 'chat'
+  question.value = promptText
+  composerRef.value?.focus()
+}
+
 onMounted(async () => {
   void resolvePointContext()
+  void loadMyUnresolvedQuestions()
   try {
     sessions.value = await learningApi.sessions()
   } catch (e) {
     historyError.value = apiError(e, '会话历史暂不可用')
   }
 })
+
+watch(
+  () => route.query.questionId,
+  (next) => {
+    const raw = queryValue(next)
+    if (raw && /^[1-9]\d*$/.test(raw)) {
+      selectedUnresolvedId.value = Number(raw)
+    }
+  },
+)
+
+watch(
+  () => teacherNotifications.lastReplyEvent.value,
+  (ev) => {
+    if (ev) void loadMyUnresolvedQuestions()
+  },
+)
+
+watch(
+  activeActivity,
+  (next) => {
+    if (next === 'teacher') {
+      void loadMyUnresolvedQuestions()
+    }
+  },
+)
 
 function stopGenerating() {
   abortController?.abort()
@@ -556,6 +765,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
       .join('\n\n')
 
     if (content.trim()) {
+      let savedMessage: TutorChatMessage
       try {
         const saved = await learningApi.saveMessage(activeSessionId, {
           role: 'ASSISTANT',
@@ -563,17 +773,30 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
           mode: LOCKED_TUTOR_MODE,
           metadata: { results: generatedResults },
         }) as TutorChatMessage
-        messages.value.push({
+        savedMessage = {
           ...saved,
           metadata: saved?.metadata && Object.keys(saved.metadata).length ? saved.metadata : { results: generatedResults },
-        })
+        }
       } catch (e) {
         historyError.value = apiError(e, '回答已生成，但历史记录保存失败')
-        messages.value.push({
+        savedMessage = {
           role: 'ASSISTANT',
           content: content.slice(0, 20000),
           mode: LOCKED_TUTOR_MODE,
           metadata: { results: generatedResults },
+        }
+      }
+      messages.value.push(savedMessage)
+      const pushedIndex = messages.value.length - 1
+      const zeroTriples = !data.error && Array.isArray(data.triples) && data.triples.length === 0
+      if (zeroTriples) {
+        const msgKey = savedMessage.id != null ? `id:${savedMessage.id}` : `idx:${pushedIndex}`
+        await triggerEscalation(msgKey, {
+          prompt,
+          activeSessionId,
+          messageId: savedMessage.id,
+          content: content.slice(0, 4000),
+          knowledgePointHint: focusEntities.value[0] || resolvedPointName.value || undefined,
         })
       }
     }
@@ -708,6 +931,23 @@ function toggleSidebarDesktop() {
                 <GraduationCap :size="14" aria-hidden="true" />
                 <span>费曼自检</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                class="tutor-activity-tab"
+                :class="{ active: activeActivity === 'teacher' }"
+                :aria-selected="activeActivity === 'teacher'"
+                data-testid="tutor-activity-teacher"
+                @click="activeActivity = 'teacher'"
+              >
+                <MessageCircleQuestion :size="14" aria-hidden="true" />
+                <span>教师答疑</span>
+                <em
+                  v-if="unreadTeacherCount > 0"
+                  class="tutor-tab-badge"
+                  data-testid="tutor-teacher-unread-badge"
+                >{{ unreadTeacherCount > 99 ? '99+' : unreadTeacherCount }}</em>
+              </button>
             </div>
             <div v-if="activeActivity === 'chat' && (messages.length || loading || hintLoading || error)" class="tutor-topbar-titles">
               <h1 class="tutor-heading-title">
@@ -735,6 +975,9 @@ function toggleSidebarDesktop() {
             :retry-question="failedQuestion"
             :quick-prompts="quickPrompts"
             :hint-loading="hintLoading"
+            :unresolved-by-key="unresolvedByKey"
+            :escalation-busy-keys="escalationBusyKeys"
+            :escalation-error-keys="escalationErrorKeys"
             @retry="retryQuestion"
             @copy="copyAnswer"
             @regenerate="regenerateQuestion"
@@ -742,6 +985,9 @@ function toggleSidebarDesktop() {
             @open-graph="openGraph"
             @quick-prompt="selectQuickPrompt"
             @inspect-citation="openCitationInspector"
+            @open-teacher-qa="openTeacherQaPanel"
+            @retry-escalate="retryEscalation"
+            @mark-escalation-read="markQuestionAsRead"
           />
 
           <div class="tutor-composer-dock">
@@ -770,6 +1016,16 @@ function toggleSidebarDesktop() {
             @open-graph="openGraph"
           />
         </KeepAlive>
+        <TutorTeacherQaPanel
+          v-if="activeActivity === 'teacher'"
+          :items="myUnresolvedQuestions"
+          :loading="unresolvedLoading"
+          :error="unresolvedError"
+          :selected-question-id="selectedUnresolvedId"
+          @refresh="loadMyUnresolvedQuestions"
+          @mark-read="markQuestionAsRead"
+          @ask-followup="askFollowupFromTeacherQa"
+        />
         <div
           v-if="copyFeedback"
           class="tutor-copy-toast"
@@ -1032,6 +1288,22 @@ function toggleSidebarDesktop() {
   background: var(--surface);
   box-shadow: var(--shadow-xs);
   font-weight: 600;
+}
+
+.tutor-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--warning-soft);
+  color: var(--warning-strong);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .tutor-composer-dock {

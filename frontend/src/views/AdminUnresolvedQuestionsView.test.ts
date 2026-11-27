@@ -1,0 +1,118 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import AdminUnresolvedQuestionsView from './AdminUnresolvedQuestionsView.vue'
+
+const mocks = vi.hoisted(() => ({
+  adminUnresolvedQuestions: vi.fn(),
+  replyAdminUnresolvedQuestion: vi.fn(),
+}))
+
+vi.mock('../api/client', () => ({
+  learningApi: {
+    adminUnresolvedQuestions: mocks.adminUnresolvedQuestions,
+    replyAdminUnresolvedQuestion: mocks.replyAdminUnresolvedQuestion,
+  },
+  apiError: vi.fn((err: any, fallback?: string) => err?.message || fallback || '请求失败'),
+}))
+
+async function mountView() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/admin/content', component: AdminUnresolvedQuestionsView }],
+  })
+  await router.push('/admin/content?tab=unresolved')
+  await router.isReady()
+  return mount(AdminUnresolvedQuestionsView, {
+    props: { embedded: true },
+    global: { plugins: [router] },
+  })
+}
+
+describe('AdminUnresolvedQuestionsView', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.adminUnresolvedQuestions.mockResolvedValue({
+      pendingCount: 1,
+      resolvedCount: 1,
+      totalCount: 2,
+      items: [
+        {
+          id: 101,
+          studentId: 8,
+          studentUsername: 'stu01',
+          studentDisplayName: '李同学',
+          questionText: '领域事件与集成事件该如何选型？',
+          aiFallbackAnswer: '当前课程知识图谱中暂无该知识点记录，已将问题转交给任课教师。',
+          knowledgePointHint: '领域建模',
+          status: 'PENDING',
+          teacherReply: null,
+          repliedBy: null,
+          repliedByName: null,
+          repliedAt: null,
+          studentRead: false,
+          createdAt: '2026-11-28T01:00:00Z',
+          updatedAt: '2026-11-28T01:00:00Z',
+        },
+        {
+          id: 100,
+          studentId: 9,
+          studentUsername: 'stu02',
+          studentDisplayName: '王同学',
+          questionText: '需求规格说明书为什么要区分功能性与非功能性需求？',
+          aiFallbackAnswer: '已记录转交教师。',
+          knowledgePointHint: '需求分析',
+          status: 'RESOLVED',
+          teacherReply: '非功能性需求决定系统架构质量边界。',
+          repliedBy: 1,
+          repliedByName: '张老师',
+          repliedAt: '2026-11-27T12:00:00Z',
+          studentRead: true,
+          createdAt: '2026-11-27T11:00:00Z',
+          updatedAt: '2026-11-27T12:00:00Z',
+        },
+      ],
+    })
+    mocks.replyAdminUnresolvedQuestion.mockResolvedValue({
+      id: 101,
+      studentId: 8,
+      studentUsername: 'stu01',
+      studentDisplayName: '李同学',
+      questionText: '领域事件与集成事件该如何选型？',
+      aiFallbackAnswer: '当前课程知识图谱中暂无该知识点记录，已将问题转交给任课教师。',
+      knowledgePointHint: '领域建模',
+      status: 'RESOLVED',
+      teacherReply: '领域事件面向同一限界上下文内部解耦，集成事件面向跨服务异步通信。',
+      repliedBy: 1,
+      repliedByName: '张老师',
+      repliedAt: '2026-11-28T01:10:00Z',
+      studentRead: false,
+      createdAt: '2026-11-28T01:00:00Z',
+      updatedAt: '2026-11-28T01:10:00Z',
+    })
+  })
+
+  it('loads queue metrics and submits teacher reply updating pending counter', async () => {
+    const wrapper = await mountView()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="unresolved-pending-count"]').text()).toBe('1')
+    expect(wrapper.get('[data-testid="unresolved-resolved-count"]').text()).toBe('1')
+    expect(wrapper.text()).toContain('领域事件与集成事件该如何选型？')
+
+    await wrapper
+      .get('[data-testid="admin-teacher-reply-input"]')
+      .setValue('领域事件面向同一限界上下文内部解耦，集成事件面向跨服务异步通信。')
+    await wrapper.get('.unresolved-reply-form').trigger('submit')
+    await flushPromises()
+
+    expect(mocks.replyAdminUnresolvedQuestion).toHaveBeenCalledWith(
+      101,
+      '领域事件面向同一限界上下文内部解耦，集成事件面向跨服务异步通信。',
+    )
+    expect(wrapper.get('[data-testid="unresolved-pending-count"]').text()).toBe('0')
+    expect(wrapper.get('[data-testid="unresolved-resolved-count"]').text()).toBe('2')
+    expect(wrapper.get('[data-testid="admin-unresolved-feedback"]').text()).toContain('李同学')
+    wrapper.unmount()
+  })
+})

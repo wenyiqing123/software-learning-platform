@@ -203,3 +203,13 @@
 .recommend-strip>.button{grid-column:2;justify-self:start}
 .recommend-check{display:none}
 }
+.teacher-reply-toast{position:fixed;right:22px;bottom:22px;z-index:120;display:flex;align-items:center;gap:12px;width:min(420px,calc(100vw - 28px));padding:12px 14px;background:var(--surface);border:1px solid var(--border-focus);border-radius:var(--radius-md);box-shadow:var(--shadow-lg)}
+.teacher-reply-toast-icon{width:34px;height:34px;flex-shrink:0;display:grid;place-items:center;border-radius:var(--radius-sm);color:var(--accent-strong);background:var(--accent-soft)}
+.teacher-reply-toast-copy{flex:1;min-width:0;display:grid;gap:2px}
+.teacher-reply-toast-copy strong{color:var(--text);font-size:13px;font-weight:650}
+.teacher-reply-toast-copy p{margin:0;color:var(--text-muted);font-size:12px;line-height:1.45;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.teacher-reply-toast-actions{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
+.teacher-reply-toast-close{width:28px;height:28px;display:grid;place-items:center;padding:0;color:var(--text-subtle);background:transparent;border:1px solid transparent;border-radius:6px;cursor:pointer}
+.teacher-reply-toast-close:hover{color:var(--text);background:var(--surface-tint)}
+@media (max-width:620px){.teacher-reply-toast{right:14px;left:14px;bottom:72px;width:auto}}
+
