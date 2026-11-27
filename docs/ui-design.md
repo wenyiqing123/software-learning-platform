@@ -230,3 +230,11 @@
 
 - **`NF-1` 双概念知识图谱结构化对比面板（`conceptComparison.ts` / `ConceptComparisonPanel.vue` / `GraphView.vue`）**：在 `GraphView.vue` 顶部视图分段切换新增第三标签 **“概念对比”**（不干扰既有 2D G6、3D Three.js、多跳扩展、最短桥接路径与先修学习路径），复用现有只读 `/knowledge/graph` 响应执行纯确定性集合运算，输出 **直接关联 / 共同关联节点 / 各自独有邻接关系** 三栏对比矩阵；提供 `结构化分析SA vs 面向对象分析OOA`、`需求分析 vs 系统设计`、`数据流图DFD vs 用例图` 预设与左右对调、同概念拦截提示、任一实体点击一键聚焦主图谱及携带对比上下文预填 `/tutor`（严禁自动发送）；任一侧图谱 503 或离线时诚实降级展示未连通提醒，绝不虚构伪造节点或关系。
 - **`NF-2` 管理端知识资产覆盖度体检面板（`AdminCoverageAuditView.vue` / `AdminContentCenterView.vue`）**：保持管理员 3 大顶层工作台与二级菜单结构不变，在“内容与题库中心”新增第 5 个标签页 **“覆盖体检”**（同步纳入 `navigation.ts` 左侧二级子菜单与面包屑切换）；顶部展示 `tabular-nums` 四维汇总卡片、支持按课程与缺口类型（全部 / 缺练习题 / 缺错因诊断 / 缺微课 / 缺闪卡支撑）过滤，展示透明规则说明与单层表格（无嵌套白卡），点击每行确定性缺口标签旁的补录按钮（如“补录题库”“配置错因”“管理微课”“补全知识点”）直接携 `courseId` 切换至对应管理 Tab，全程兼容暗黑模式、`1440×900` & `1280×800` 零横向溢出。
+
+### 师生答疑实时闭环与学生使用文档工作区（2026-11-28）
+
+- **AI 未覆盖问题转交与 `/tutor` 教师答疑全闭环（`TutorAnswerCard.vue` / `TutorTeacherQaPanel.vue` / `useTeacherReplyNotifications.ts`）**：
+  - 在 `/tutor` 顶部无边框活动分段切换增设第 3 标签 **“教师答疑”**（含未读回复徽章，支持 `/tutor?activity=teacher&questionId=...` 深链接定位），并在消息卡片底部针对图谱在线 `0` 三元组响应展示“已自动转交任课教师解答”提示或失败一键重试按钮；对图谱/模型 `503` 异常绝不误触发转交且严禁泄露任何后台提示词。
+  - `App.vue` 集成角色敏感的全局 SSE 通知监听器（仅在 `STUDENT` 登录态建连、支持 4s 退避重连与零阻塞 `networkidle`），老师解答后于窗口右下角弹出可直达 `/tutor?activity=teacher&questionId=...` 的实时通知浮窗；`TutorTeacherQaPanel.vue` 具备符合语义层级的 `<h1>` + `.section-description`、状态筛选与 Markdown 教师解答渲染，打开即自动同步已读并扣减未读角标。
+- **管理端“学生答疑”工作台（`AdminUnresolvedQuestionsView.vue` / `AdminContentCenterView.vue`）**：在“内容与题库中心”接入第 6 标签页与左侧二级子菜单 **“学生答疑”**，支持三项待办/已办/累计 KPI 统计、状态筛选与关键词检索、左侧提问队列 + 右侧详情/Markdown 教师解答编辑（附 `useUnsavedChanges` 未提交离开防丢确认），提交后即时更新待处理计数。
+- **学生端专属使用文档（`StudentGuideView.vue` / `/guide`）**：在 `App.vue` 顶栏 `快速检索 Ctrl K` **紧邻左侧**放置角色隔离的 **“使用文档”** 快捷入口（`ADMIN` 严格不可见，保持学生端左侧 5 组导航结构不变），提供吸顶目录 + 移动端下拉章节切换 + 7 个无学术越界措辞的核心功能使用指南章节与 `<KbdBadge>` 快捷键速查；全局四份 CSS（`styles-design-system.css` 34,750 B、`styles.css` 23,243 B、`styles-learning.css` 11,389 B、`styles-graph.css` 4,227 B）合计 **73,609 B**，全仓严格 **0 `!important`**、**0 missing classes**。

@@ -95,8 +95,8 @@ function formatDateTime(value?: string | null): string {
   <section class="teacher-qa-panel" data-testid="tutor-teacher-qa-panel">
     <div class="teacher-qa-head">
       <div>
-        <h2>教师答疑记录与实时解答</h2>
-        <p>当 AI 助教识别到问题超出当前课程知识图谱覆盖范围时，问题会自动转交任课教师；教师回复后将实时推送至此处。</p>
+        <h1>教师答疑记录与实时解答</h1>
+        <p class="section-description">当 AI 助教识别到问题超出当前课程知识图谱覆盖范围时，问题会自动转交任课教师；教师回复后将实时推送至此处。</p>
       </div>
       <button
         type="button"
@@ -258,13 +258,14 @@ function formatDateTime(value?: string | null): string {
   gap: 12px;
 }
 
-.teacher-qa-head h2 {
+.teacher-qa-head h1 {
   margin: 0;
-  font-size: 17px;
+  font-size: 20px;
+  font-weight: 700;
   color: var(--text);
 }
 
-.teacher-qa-head p {
+.teacher-qa-head .section-description {
   margin: 4px 0 0;
   color: var(--text-muted);
   font-size: 13px;

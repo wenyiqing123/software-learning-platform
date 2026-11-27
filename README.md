@@ -100,7 +100,7 @@ try {
 
 `.env.example` 覆盖本地 MySQL、Redis、RabbitMQ、JWT、Python Bridge、Gateway、模型超时、RANKED/Qwen 可选开关和管理员引导变量；服务器部署使用 `deploy/.env.server.example`，其中只放占位符。Compose 会显式传递 `RABBITMQ_VHOST`、Python 图谱超时、Gateway 地址、AI 生成参数和可选 RANKED 参数，实际密钥只写入服务器的受限 `.env.server`。
 
-当前专用数据库已通过 Flyway 应用至 **V18**（`V18__flashcard_review_state.sql` 新增概念闪卡主动回忆间隔状态表，并包含 V17 为 `knowledge_mastery` 增加并自动回填的单调历史峰值 `peak_mastery` 列，以及 V16 为实验组增加的可空 `task_order` 评估顺序字段）。已经执行的迁移（V1–V18）保持原样且严格不可变，未来扩展预留 V19+。不要修改已执行的 SQL 或清空 Flyway 历史。
+当前专用数据库已通过 Flyway 应用至 **V19**（`V19__tutor_unresolved_questions.sql` 新增 AI 未解决问题转交教师与实时推送工单表 `tutor_unresolved_question`，并包含 V18 概念闪卡主动回忆间隔状态表 `flashcard_review_state`、V17 `knowledge_mastery.peak_mastery` 单调历史峰值列及 V16 `task_order` 评估顺序字段）。已经执行的迁移（V1–V19）保持原样且严格不可变，未来扩展预留 V20+。不要修改已执行的 SQL 或清空 Flyway 历史。
 
 ## 账户、工作台与权限边界
 
@@ -110,13 +110,13 @@ try {
 
 - **学生学习空间（5 大核心学习分组）**：
   - 概览与课程：学习概览（`/dashboard`）、课程阅读（`/courses`，支持划词收藏与笔记）、笔记与收藏（`/notes`）；
-  - 图谱与助教：概念知识图谱与双概念结构化对比（`/knowledge`，含 2D G6、3D Three.js、先修路径与“概念对比”子视图）、掌握图谱（`/mastery-map`）、AI 交互助教（`/tutor`，含句子级 `[k]` 悬停证据气泡与费曼“以教促学”自检）、证据微课（`/micro-lessons`）；
+  - 图谱与助教：概念知识图谱与双概念结构化对比（`/knowledge`，含 2D G6、3D Three.js、先修路径与“概念对比”子视图）、掌握图谱（`/mastery-map`）、AI 交互助教（`/tutor`，集成 `自由答疑 / 费曼自检 / 教师答疑` 三分段活动，支持 `[k]` 悬停证据气泡、图谱在线 0 三元组未覆盖问题自动转交教师与 SSE 实时推送回复）、证据微课（`/micro-lessons`），以及顶部导航栏 `快速检索 Ctrl K` 左侧直达的专属 **使用文档** 页面（`/guide`）；
   - 练习与复习：基础章节练习（`/practice`）、自适应强化练习（`/adaptive-practice`）、错题整理（`/wrong-book`，含知识点确定性分布统计条与“带题干问助教”跳转）、到期复习（`/review`）、概念闪卡（`/flashcards`，V18 间隔回忆）；
   - 计划与推荐：今日动态学习计划（`/study-plan`）、可解释规则推荐（`/recommendations`）；
   - 实验与评估：指派实验任务入口（`/experiment-tasks`）、学习成效评估向导（`/evaluation`）、学情报告与雷达图（`/learning-report`）及受限实验运行页（`/experiment-run`）。
 - **管理员管理空间（3 大聚合工作台中心）**：
   - 教学与用户（`/teaching-dashboard` 教学总览工作台、`/admin/users` 用户与独立学情画像管理）；
-  - 内容与题库中心（`/admin/content`）：集成课程与知识点管理、题库版本与批次 JSON 导入、干扰项错因诊断配置、微课管理及只读知识资产 **覆盖体检**（`GET /api/admin/content/coverage-audit`）；
+  - 内容与题库中心（`/admin/content`）：集成课程与知识点管理、题库版本与批次 JSON 导入、干扰项错因诊断配置、微课管理、只读知识资产 **覆盖体检**（`GET /api/admin/content/coverage-audit`）以及 **学生答疑**（`GET /api/admin/unresolved-questions`、`POST /api/admin/unresolved-questions/{id}/reply` 实时推送师生答疑闭环）；
   - 实验与评价中心（`/admin/experiments`）：集成多模式问答对照实验、实验任务配组与学生派发、去标识化心理努力与成效统计；
   - 兼容保留独立问答实验入口（`/experiments`）以及多条 Legacy 管理端重定向路由。
 
@@ -202,3 +202,12 @@ Wave 4 将问答生成执行拆为显式策略选择器：普通聊天策略负�
 - AST 模板类名扫描：**67 个 Vue 文件 / 2,233 处类名用法 / 0 missing classes**；四份全局 CSS 共 **70,515 B**，全仓严格 **0 `!important`**；
 - 前端生产构建：**2.75s**（0 error / **0 chunk warning**）；
 - Playwright 双视口鉴权 UI 冒烟：**202/202 场景全部通过**（`1440×900` & `1280×800`，0 横向溢出，已清理临时目录）。
+
+## V19 师生答疑实时闭环与学生使用文档基线（2026-11-28）
+
+在 V18 基线之上新增 **V19** 数据库表 `tutor_unresolved_question`，完成「AI 未覆盖问题自动转交教师 -> 管理端解答 -> SSE 实时推送学生」全链路闭环及学生端专属使用文档（`/guide`）：
+- 后端三模块 Maven 全量回归（Temurin JDK 21.0.13+9）：**331/331 passed**（`learning-service` **209/209**、`ai-service` **117/117**、`learning-gateway` **5/5**）；
+- 前端全量测试（Vitest）：**83 个文件 / 318 项通过**（0 失败）；
+- AST 模板类名扫描：**71 个 Vue 文件 / 2,572 处类名用法 / 0 missing classes**；四份全局 CSS 共 **73,609 B**，全仓严格 **0 `!important`**；
+- 前端生产构建：**3.09s**（0 error / **0 chunk warning**）；
+- Playwright 双视口鉴权 UI 冒烟：**212/212 场景全部通过**（`1440×900` & `1280×800`，0 横向溢出，已清理临时目录）。

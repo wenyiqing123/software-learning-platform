@@ -45,6 +45,11 @@
 | GET / POST | /tutor/sessions/{id}/messages | 查询 / 保存 role、content、mode、metadata；每会话最多200条 |
 | PATCH | /tutor/sessions/{id} | 重命名本人会话；title 必须为1–120个非空字符；不属于当前用户时返回404 |
 | DELETE | /tutor/sessions/{id} | 仅删除本人会话，204 |
+| POST | /tutor/unresolved-questions | 仅 STUDENT；提交 AI 0-三元组未覆盖提问工单（`questionText`、可选 `sessionId`/`messageId`/`aiFallbackAnswer`/`knowledgePointHint`），按 `(studentId, tutorMessageId)` 与 `PENDING` 重复去重幂等返回 |
+| GET | /tutor/unresolved-questions/mine | 仅 STUDENT；查询本人转交记录，支持 `status=ALL/PENDING/RESOLVED` 与 `keyword` |
+| GET | /tutor/unresolved-questions/unread-count | 仅 STUDENT；返回已由教师解答且学生尚未查收的 `{ unreadCount }` |
+| PATCH | /tutor/unresolved-questions/{id}/read | 仅 STUDENT 且仅归属本人；标记教师回复已读，跨学生访问返回403 |
+| GET | /tutor/unresolved-questions/stream | 仅 STUDENT SSE 通知流（`text/event-stream`）；建连发送 `event: connected`，管理员回复提交事务提交后实时推送 `event: teacher-reply` |
 | POST | /ai/ask | question、mode；可带有界 historyMessages/historyEntities |
 | POST | /ai/micro-lesson | 内部微课生成接口；使用直接输出 system prompt 和 2048 token 专用上限，避免推理型模型耗尽默认 1024 token 后正文为空 |
 | POST | /ai/tutor/hint | question、level(1–3)、可选历史；一级思考方向、二级课程证据、三级完整解析；无证据时安全响应 |
@@ -76,7 +81,7 @@
 
 ### 学习助手多会话对话
 
-`/tutor` 仅允许 `STUDENT` 角色访问，并在顶栏支持“自由答疑”与“费曼自检”（`/tutor?activity=feynman&entity=...`）双活动切换。自由答疑继续复用 `/tutor/sessions` 会话列表和 `/tutor/sessions/{id}/messages` 历史消息，通过 `PATCH /tutor/sessions/{id}` 重命名；费曼自检调用 `POST /ai/feynman/evaluate` 仅展示真实图谱对照辅助建议与合规免责小字，绝不将对照诊断结果写入正式考核分数。所有读写、重命名和删除操作都按 JWT 当前用户校验 `ai_session.user_id`。
+`/tutor` 仅允许 `STUDENT` 角色访问，并在顶栏支持“自由答疑”、“费曼自检”（`/tutor?activity=feynman&entity=...`）与“教师答疑”（`/tutor?activity=teacher&questionId=...`）三分段活动切换。自由答疑继续复用 `/tutor/sessions` 会话列表和 `/tutor/sessions/{id}/messages` 历史消息，通过 `PATCH /tutor/sessions/{id}` 重命名；当图谱服务在线正常返回但命中 **0 条三元组证据**（`triples: []`, `knowledgeMatched: false`）时，AI 服务返回保守提示并由前端自动调用 `POST /tutor/unresolved-questions` 转交教师，而当知识图谱/模型服务离线返回 `503` 时保持诚实报错且**绝不**自动转交。费曼自检调用 `POST /ai/feynman/evaluate` 仅展示真实图谱对照辅助建议与合规免责小字，绝不将对照诊断结果写入正式考核分数。所有读写、重命名、删除及转交查询操作都按 JWT 当前用户校验归属。
 
 `POST /ai/ask/stream`、`POST /ai/ask` 与 `POST /ai/tutor/hint` 保持向后兼容，新增可选 `entities` 字符串列表（最多 10 个，供学习助教带入当前焦点实体，配合别名补全、有界 2 跳桥接扩展与相关性重排提升召回准确性；实验对照与消融路径保持原基线不变）。SSE 事件保持兼容：`status` 表示生成阶段，`knowledge` 返回真实实体/三元组证据，`delta` 返回增量回答，`done` 返回完成结果，`error` 返回结构化失败。学习助手支持停止生成和失败重试；中断或失败的回答不会被当作有效成功答案。课程/图谱页面可通过 `courseId`、`sectionId`、`knowledgePointId`、`entity` 查询参数进入助教，参数只用于显示学习上下文、注入可选 `entities` 和构造有限历史，不会把隐藏系统提示词发送到浏览器或保存到消息 metadata。
 | GET / POST | /admin/courses | 查询全部课程 / 创建课程 |
@@ -98,6 +103,8 @@
 | GET | /admin/questions/{id}/diagnostics | 查询该题已配置的干扰项错因关联；仅管理员 |
 | PUT | /admin/questions/{id}/diagnostics | entries: optionKey、knowledgePointId、rationale 数组；仅允许同课程启用知识点和非正确答案干扰项 |
 | GET | /admin/content/coverage-audit | 可选 courseId；基于 V18 课程/章节/知识点/题目/错因/微课/闪卡表执行只读 SQL 聚合与透明规则缺口审计（`ADMIN` 200、`STUDENT` 403、未登录 401；未知课程 404） |
+| GET | /admin/unresolved-questions | 仅 ADMIN；汇总查询学生转交的未解决问题队列（`pendingCount`、`resolvedCount`、`totalCount`、`items`），支持 `status` 与 `keyword` 筛选（兼容 MySQL 8 `ONLY_FULL_GROUP_BY`） |
+| POST | /admin/unresolved-questions/{id}/reply | 仅 ADMIN；提交或更新教师解答内容（`replyContent`），状态置为 `RESOLVED` 并重置 `studentRead=false`，事务提交后通过 `UnresolvedQuestionNotificationBroker` 实时推送 SSE 给目标学生 |
 
 题目管理输入：courseId、knowledgePointId、type（SINGLE/MULTIPLE/TRUE_FALSE）、stem、options（key/text数组）、answer（key数组）、explanation、difficulty（1–5）。判断题选项键为 TRUE 与 FALSE，选择题为 A–H。知识点必须属于题目的同一启用课程。学生提交无效选项返回400，不保存错误学习事件。
 
@@ -127,7 +134,7 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 
 - `GET /admin/experiments/fixed-suite` 为管理员提供只读的固定实验套件 manifest，包含 8 个由系统预置的典型案例（仅含 `caseId`、`question`、`sourceSection` 与 `knowledgePoint`），不含答案 key，也不构成教师审核过的参考答案 corpus。
 - 批次实验队列仅驻留浏览器内存（browser-only batch queue），逐项调用真实 `POST /experiments/run` 并独立保存，失败继续推进；队列与进度不声称服务端持久队列或刷新恢复；现有 compare endpoint 超时时间最长支持 600s。
-- 数据库 Flyway 迁移已应用至 **V18**（`V18__flashcard_review_state.sql` 新增概念闪卡主动回忆间隔状态表，连同 `V17__knowledge_mastery_peak.sql` 历史峰值 `peak_mastery` 与 `V16` 实验顺序字段），历史 V1–V18 迁移严格不可变，未来扩展预留 V19+；`GET /admin/content/coverage-audit` 在 V18 上严格采用只读 SQL 聚合，零新增迁移。
+- 数据库 Flyway 迁移已应用至 **V19**（`V19__tutor_unresolved_questions.sql` 新增学生未解决问题转交教师表 `tutor_unresolved_question`，连同 `V18__flashcard_review_state.sql`、`V17__knowledge_mastery_peak.sql` 与 `V16` 实验顺序字段），历史 V1–V19 迁移严格不可变，未来扩展预留 V20+。
 
 ## 最终合规守卫
 

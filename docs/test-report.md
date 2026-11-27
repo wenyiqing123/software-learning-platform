@@ -374,3 +374,19 @@ git diff --check:  pass
 | **前端生产构建与 CSS** | `npm run build` 及 `git grep -n "!important" frontend/src/` | 构建 **2.75s**（0 error / **0 chunk warning**）；四份全局 CSS 共 **70,515 B**，`!important` 为 **0** | **通过** |
 | **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（含 `tutor-history` 气泡悬停、`wrong-search` 分布筛选、`concept-comparison` 与 `admin-coverage-audit`，`1440×900` & `1280×800`） | **202/202 场景 passed**（`failures: []`、`overflowCount: 0`、`failedCount: 0`，截图抽检后已清空 `.ui-visual-review`） | **100% 通过** |
 | **工作区与代码规范卫生** | `git diff --check` | 退出码 **0**（0 处空白格式违规） | **通过** |
+
+## V19 师生答疑实时闭环与学生使用文档专项验收报告（2026-11-28）
+
+在 V18 终版基础上新增 **V19** 数据库迁移（`V19__tutor_unresolved_questions.sql`）并落地【AI 0-三元组未覆盖提问转交教师 -> 管理端解答 -> SSE 实时推送学生】闭环及【学生端专属使用文档（`/guide` + 顶栏 `使用文档` 按钮紧邻 `Ctrl K` 左侧）】，全仓实测验收数据如下：
+
+| 验收维度 | 执行命令与范围 | 实测通过结果 | 结论 |
+| --- | --- | ---: | --- |
+| **Java 后端三模块全量回归** | Temurin JDK `21.0.13+9`，`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"` | **331/331 passed** | **100% 通过** |
+| ├─ `learning-service` | 含 `TutorUnresolvedQuestionMigrationTest`（V18->V19 增量迁移）与 `TutorUnresolvedQuestionWorkflowTest`（401/403、去重幂等、跨生隔离、管理员回复及 SSE 推送验证）等全部测试 | **209/209 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `ai-service` | 含 `AnswerServiceTest` 与 `AnswerStreamSessionTest` 对在线 0-三元组（`knowledgeMatched: false`、零后台提示词泄露）及 503 离线降级的最新回归 | **117/117 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| └─ `learning-gateway` | `GatewayRouteConfigurationTest`（新增 7 个学生/管理员未解问题及 SSE 路由匹配断言） | **5/5 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| **前端单元与集成测试** | `cd frontend; npx vitest run --maxWorkers=2`（含 `useTeacherReplyNotifications`、`TutorView` 转交/不误转/已读同步、`AdminUnresolvedQuestionsView`、`AdminCentersView`、`StudentGuideView`、`AppRoleNavigation`、`CommandPalette`、`router-role`、`design-system-contract`、`compliance-guard`） | **83 文件 / 318 项 passed** | **100% 通过** |
+| **AST 模板类名扫描** | `cd frontend; node scripts/scan-vue-classes.mjs --check` | **71** 个 Vue 文件 / **2,572** 处用法 / **0 missing classes** | **100% 匹配** |
+| **前端生产构建与 CSS** | `npm run build` 及 `git grep -n "!important" frontend/src/` | 构建 **3.09s**（0 error / **0 chunk warning**）；四份全局 CSS 共 **73,609 B**，`!important` 为 **0** | **通过** |
+| **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（新增 `student-guide-topbar`、`tutor-unresolved-escalation`、`admin-unresolved-qa` 场景与 `/guide` 角色鉴权路由，`1440×900` & `1280×800`） | **212/212 场景 passed**（`failures: []`、0 按钮挤压、0 横向溢出，目视核检四组截图后已清空 `.ui-visual-review`） | **100% 通过** |
+| **工作区与代码规范卫生** | `git diff --check` | 退出码 **0**（0 处空白格式违规） | **通过** |

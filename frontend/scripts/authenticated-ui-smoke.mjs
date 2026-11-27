@@ -13,7 +13,7 @@ const routes = [
   '/admin/micro-lessons', '/admin/diagnostics', '/knowledge?entity=%E9%9C%80%E6%B1%82%E5%88%86%E6%9E%90',
   '/mastery-map', '/tutor', '/practice', '/adaptive-practice', '/wrong-book', '/review', '/flashcards', '/study-plan',
   '/micro-lessons', '/evaluation', '/learning-report', '/admin/evaluations', '/recommendations',
-  '/experiments', '/experiment-tasks', '/experiment-run', '/admin/experiment-tasks',
+  '/experiments', '/experiment-tasks', '/experiment-run', '/admin/experiment-tasks', '/guide',
 ]
 const roles = ['STUDENT', 'ADMIN', 'GUEST']
 const adminRoute = path => path === '/experiments' || path === '/teaching-dashboard' || path.startsWith('/admin')
@@ -96,7 +96,7 @@ const experimentTask = { id: 9, title: '对照观察加工命名的解释', desc
 const evaluationSummary = { conditionKey: 'METHODS', sampleCount: 12, meanPreScore: 64.5, medianPreScore: 65, stddevPreScore: 8.2, iqrPreScore: 11, meanPostScore: 73.75, medianPostScore: 75, stddevPostScore: 9.1, iqrPostScore: 12, meanDelayedScore: 68.25, medianDelayedScore: 70, iqrDelayedScore: 10, meanEffort: 4.2, medianEffort: 4, stddevEffort: 1.2, iqrEffort: 2, meanElapsedSeconds: 126, medianElapsedSeconds: 120, stddevElapsedSeconds: 12, iqrElapsedSeconds: 18, feedbackCount: 10 }
 const adminDraft = { id: 14, courseId: 3, sectionId: 31, title: '从业务问题到需求描述', status: 'DRAFT', generatedText: '先整理业务目标，再确认系统边界。为每项需求补写可观察的验收结果。', objectives: [], prerequisites: [], triples: evidence, commonErrors: [], selfTests: [], evidence: { graphEntity: '需求分析', tripleCount: evidence.length } }
 
-function apiResponse(url, role, scenario, method) {
+function apiResponse(url, role, scenario, method, body = null) {
   const path = new URL(url).pathname
   if (path === '/api/auth/me') return json({ id: role === 'ADMIN' ? 1 : 2, username: role === 'ADMIN' ? 'smoke-admin' : 'smoke-student', displayName: role === 'ADMIN' ? '封版巡检管理员' : '封版巡检学生', role })
   if (path === '/api/dashboard/overview') return json({ mastery: 42, peakMastery: 74, effectiveMastery: 46, daysSinceLastPractice: 6, reviewUrgency: 'DUE', completed: 4, wrongCount: 2, accuracy: 75, activity: [] })
@@ -288,11 +288,145 @@ function apiResponse(url, role, scenario, method) {
   }
   if (path === '/api/admin/evaluations/summary') return json([evaluationSummary, { ...evaluationSummary, conditionKey: 'LEARNING_TASK', sampleCount: 7, meanEffort: 5, medianEffort: 5, feedbackCount: 3 }])
   if (path === '/api/admin/evaluations/export') return { status: 200, contentType: 'text/csv', body: 'participant,condition\nanon-001,METHODS\n' }
-  if (path === '/api/tutor/sessions') return json(scenario === 'tutor-history' ? [{ id: 7, title: '需求规格说明书练习' }, { id: 8, title: '数据流图复习' }] : [])
-  if (path === '/api/tutor/sessions/7/messages') return json([
-    { id: 1, role: 'USER', content: chatQuestion, mode: 'TRIPLES' },
-    { id: 2, role: 'ASSISTANT', content: chatAnswer, mode: 'TRIPLES', metadata: { results: [{ mode: 'TRIPLES', answer: chatAnswer, triples: evidence, latencyMs: 920 }] } },
+  if (path === '/api/tutor/sessions') {
+    if (method === 'POST') return json({ id: 7, title: '领域事件讨论' }, 201)
+    return json(scenario === 'tutor-history' ? [{ id: 7, title: '需求规格说明书练习' }, { id: 8, title: '数据流图复习' }] : [])
+  }
+  if (/^\/api\/tutor\/sessions\/\d+\/messages$/.test(path)) {
+    if (method === 'POST') {
+      const msgRole = body?.role === 'USER' ? 'USER' : 'ASSISTANT'
+      return json({
+        id: msgRole === 'USER' ? 900 : 901,
+        role: msgRole,
+        content: body?.content || '',
+        mode: body?.mode || 'RANKED',
+        ...(body?.metadata ? { metadata: body.metadata } : {}),
+      }, 201)
+    }
+    return json([
+      { id: 1, role: 'USER', content: chatQuestion, mode: 'TRIPLES' },
+      { id: 2, role: 'ASSISTANT', content: chatAnswer, mode: 'TRIPLES', metadata: { results: [{ mode: 'TRIPLES', answer: chatAnswer, triples: evidence, latencyMs: 920 }] } },
+    ])
+  }
+  if (path === '/api/tutor/unresolved-questions/unread-count') return json({ unreadCount: 1 })
+  if (path === '/api/tutor/unresolved-questions/stream') return { status: 200, contentType: 'text/event-stream', body: ': connected\n\n' }
+  if (path === '/api/tutor/unresolved-questions/mine') return json([
+    {
+      id: 202,
+      studentId: 2,
+      tutorSessionId: 7,
+      tutorMessageId: 2,
+      questionText: '需求规格说明书如何界定验收边界？',
+      aiFallbackAnswer: '当前课程知识图谱中暂无该细粒度规则记录。',
+      knowledgePointHint: '需求分析',
+      status: 'RESOLVED',
+      teacherReply: '### 教师解答\n\n可采用前置条件、正常流程与可量化验收准则三段式描述。',
+      repliedBy: 1,
+      repliedByName: '张老师',
+      repliedAt: '2026-11-28T00:50:00Z',
+      studentRead: false,
+      createdAt: '2026-11-28T00:30:00Z',
+      updatedAt: '2026-11-28T00:50:00Z',
+    },
   ])
+  if (path === '/api/tutor/unresolved-questions' && method === 'POST') return json({
+    id: 203,
+    studentId: 2,
+    tutorSessionId: 7,
+    tutorMessageId: 901,
+    questionText: '领域事件与集成事件该如何划分边界？',
+    aiFallbackAnswer: '当前课程知识图谱中暂无该知识点记录，已给出保守提示。',
+    knowledgePointHint: '需求分析',
+    status: 'PENDING',
+    teacherReply: null,
+    repliedBy: null,
+    repliedByName: null,
+    repliedAt: null,
+    studentRead: false,
+    createdAt: '2026-11-28T01:15:00Z',
+    updatedAt: '2026-11-28T01:15:00Z',
+    duplicate: false,
+  }, 201)
+  if (/^\/api\/tutor\/unresolved-questions\/\d+\/read$/.test(path)) return json({
+    id: 202,
+    studentId: 2,
+    questionText: '需求规格说明书如何界定验收边界？',
+    status: 'RESOLVED',
+    teacherReply: '### 教师解答\n\n可采用前置条件、正常流程与可量化验收准则三段式描述。',
+    repliedBy: 1,
+    repliedByName: '张老师',
+    repliedAt: '2026-11-28T00:50:00Z',
+    studentRead: true,
+    createdAt: '2026-11-28T00:30:00Z',
+    updatedAt: '2026-11-28T00:50:00Z',
+  })
+  if (path === '/api/admin/unresolved-questions') return json({
+    pendingCount: 1,
+    resolvedCount: 1,
+    totalCount: 2,
+    items: [
+      {
+        id: 203,
+        studentId: 2,
+        studentUsername: 'smoke-student',
+        studentDisplayName: '张同学',
+        questionText: '领域事件与集成事件该如何划分边界？',
+        aiFallbackAnswer: '当前课程知识图谱中暂无该知识点记录，已给出保守提示。',
+        knowledgePointHint: '领域建模',
+        status: 'PENDING',
+        teacherReply: null,
+        repliedBy: null,
+        repliedByName: null,
+        repliedAt: null,
+        studentRead: false,
+        createdAt: '2026-11-28T01:15:00Z',
+        updatedAt: '2026-11-28T01:15:00Z',
+      },
+      {
+        id: 202,
+        studentId: 2,
+        studentUsername: 'smoke-student',
+        studentDisplayName: '张同学',
+        questionText: '需求规格说明书如何界定验收边界？',
+        aiFallbackAnswer: '图谱暂未命中。',
+        knowledgePointHint: '需求分析',
+        status: 'RESOLVED',
+        teacherReply: '可采用三段式验收描述。',
+        repliedBy: 1,
+        repliedByName: '封版巡检管理员',
+        repliedAt: '2026-11-28T00:50:00Z',
+        studentRead: true,
+        createdAt: '2026-11-28T00:30:00Z',
+        updatedAt: '2026-11-28T00:50:00Z',
+      },
+    ],
+  })
+  if (/^\/api\/admin\/unresolved-questions\/\d+\/reply$/.test(path)) return json({
+    id: 203,
+    studentId: 2,
+    studentUsername: 'smoke-student',
+    studentDisplayName: '张同学',
+    questionText: '领域事件与集成事件该如何划分边界？',
+    aiFallbackAnswer: '当前课程知识图谱中暂无该知识点记录，已给出保守提示。',
+    knowledgePointHint: '领域建模',
+    status: 'RESOLVED',
+    teacherReply: '领域事件面向单上下文内部解耦，集成事件面向跨服务通知。',
+    repliedBy: 1,
+    repliedByName: '封版巡检管理员',
+    repliedAt: '2026-11-28T01:20:00Z',
+    studentRead: false,
+    createdAt: '2026-11-28T01:15:00Z',
+    updatedAt: '2026-11-28T01:20:00Z',
+  })
+  if (path === '/api/ai/ask/stream') return {
+    status: 200,
+    contentType: 'text/event-stream',
+    body: [
+      'event: knowledge\ndata: {"triples":[],"hasEvidence":false,"knowledgeMatched":false}\n\n',
+      'event: delta\ndata: {"content":"当前课程知识图谱中暂无该知识点记录，已给出保守提示。"}\n\n',
+      'event: done\ndata: {"mode":"RANKED","answer":"当前课程知识图谱中暂无该知识点记录，已给出保守提示。","triples":[],"hasEvidence":false,"knowledgeMatched":false}\n\n',
+    ].join(''),
+  }
   if (path.startsWith('/api/learning/notes')) return json(scenario === 'course-notes' ? [{ id: 1, sectionId: 32, title: '先画系统边界', content: '先列出外部实体，再检查每条输入和输出。', tags: ['数据流图'] }] : [])
   if (path === '/api/learning/bookmarks/list') return json([{ targetType: 'SECTION', targetId: 32, title: '数据流图', courseId: 3, courseName: '软件工程', knowledgePointId: 12, knowledgePointName: '数据流图', graphEntity: '数据流图' }])
   if (path.startsWith('/api/learning/bookmarks')) return json({ bookmarked: method === 'PUT' })
@@ -530,6 +664,33 @@ const visualScenarios = {
       const details = page.getByTestId('feynman-evidence-details')
       if (await details.evaluate(el => el.open)) throw new Error('Feynman evidence details should be collapsed by default')
     } },
+    { route: '/dashboard', name: 'student-guide-topbar', async check(page) {
+      const orderOk = await page.evaluate(() => {
+        const guideBtn = document.querySelector('[data-testid="topbar-student-guide"]')
+        const cmdBtn = document.querySelector('[data-testid="command-palette-trigger"]')
+        return Boolean(guideBtn && cmdBtn && guideBtn.nextElementSibling === cmdBtn)
+      })
+      if (!orderOk) throw new Error('Student guide trigger is not placed strictly to the immediate left of Ctrl+K button')
+      await page.getByTestId('topbar-student-guide').click()
+      await page.getByTestId('student-guide-page').waitFor({ state: 'visible' })
+      if ((await page.locator('section.guide-section').count()) !== 7) {
+        throw new Error('Student guide page did not render all 7 core sections')
+      }
+      await page.getByTestId('guide-toc-tutor').click()
+      await page.screenshot({ path: path.join(auditDir, `student-guide-${page.viewportSize().width}x${page.viewportSize().height}.png`) })
+      await page.locator('.breadcrumb-root').click()
+      await page.waitForURL(url => url.pathname === '/dashboard')
+    } },
+    { route: '/tutor', name: 'tutor-unresolved-escalation', async check(page) {
+      await page.locator('#question-input').fill('领域事件与集成事件该如何划分边界？')
+      await page.getByTestId('tutor-send').click()
+      await page.getByTestId('tutor-escalation-queued').waitFor({ state: 'visible' })
+      await page.screenshot({ path: path.join(auditDir, `tutor-escalated-${page.viewportSize().width}x${page.viewportSize().height}.png`) })
+      await page.getByTestId('tutor-activity-teacher').click()
+      await page.getByTestId('tutor-teacher-qa-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-teacher-qa-panel').getByText('三段式描述').waitFor({ state: 'visible' })
+      await page.screenshot({ path: path.join(auditDir, `tutor-teacher-qa-${page.viewportSize().width}x${page.viewportSize().height}.png`) })
+    } },
     { route: '/practice', name: 'practice-selected', check: page => page.locator('.answer-option').nth(1).click() },
     { route: '/practice', name: 'practice-diagnosis', async check(page) {
       await page.locator('.answer-option').nth(1).click()
@@ -672,6 +833,22 @@ const visualScenarios = {
         throw new Error('Admin coverage audit reset filter did not restore all rows')
       }
     } },
+    { route: '/admin/content?tab=unresolved', name: 'admin-unresolved-qa', async check(page) {
+      if (await page.locator('[data-testid="topbar-student-guide"]').count()) {
+        throw new Error('Admin role must not render student user guide topbar trigger')
+      }
+      await page.getByTestId('unresolved-admin-page').waitFor({ state: 'visible' })
+      if ((await page.getByTestId('unresolved-pending-count').innerText()).trim() !== '1') {
+        throw new Error('Admin unresolved QA queue initial pending count mismatch')
+      }
+      await page.getByTestId('admin-teacher-reply-input').fill('领域事件面向单上下文内部解耦，集成事件面向跨服务通知。')
+      await page.getByTestId('admin-teacher-reply-submit').click()
+      await page.getByTestId('admin-unresolved-feedback').waitFor({ state: 'visible' })
+      if ((await page.getByTestId('unresolved-pending-count').innerText()).trim() !== '0') {
+        throw new Error('Admin unresolved QA queue pending count did not decrement after reply')
+      }
+      await page.screenshot({ path: path.join(auditDir, `admin-unresolved-qa-${page.viewportSize().width}x${page.viewportSize().height}.png`) })
+    } },
     { route: '/teaching-dashboard', name: 'teaching-empty', check: page => page.getByText('当前范围内暂无学习活动数据。').waitFor() },
     { route: '/admin/experiments', name: 'experiment-results', async check(page) {
       await page.locator('#tab-btn-history').click()
@@ -775,7 +952,11 @@ try {
       else consoleErrors.push(text)
     })
     page.on('pageerror', error => pageErrors.push(error.message))
-    await page.route('**/api/**', route => route.fulfill(apiResponse(route.request().url(), role, scenario, route.request().method())))
+    await page.route('**/api/**', (route) => {
+      let body = null
+      try { body = route.request().postDataJSON() } catch {}
+      return route.fulfill(apiResponse(route.request().url(), role, scenario, route.request().method(), body))
+    })
     await page.addInitScript((role) => {
       if (role === 'GUEST') return
       localStorage.setItem('slp-access-token', 'ui-smoke-access-token')

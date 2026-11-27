@@ -608,3 +608,17 @@
   - 样式与构建：`node scripts/scan-vue-classes.mjs --check` **67** 文件 **2,233** 处用法 **0 missing classes**；`git grep -n "!important" frontend/src/` 严格 **0** 命中；`npm run build` 耗时 **2.75s**（**0 error / 0 chunk warning**）。
   - Playwright 双视口 UI 冒烟（`node scripts/authenticated-ui-smoke.mjs`）：**202/202 场景 passed**（`failures: []`、`overflowCount: 0`、`1440×900` & `1280×800`），目视抽检 `admin-coverage-audit` 与 `knowledge` 截图无异常后已彻底清除 `frontend/.ui-visual-review`。
   - V18 文档对齐：`README.md`、`docs/api.md`、`docs/ui-design.md`、`docs/test-report.md`、`docs/毕业设计工程验收报告.md`、`docs/答辩现场演示剧本与故障应急清单.md` 与本账本已统一同步至 V18 及最新实测数据。
+
+### AI 未解问题转交教师闭环与学生使用文档（V19，2026-11-28）
+
+- **分支与工程范围**：基于 `master`（`2a1d0ea`）切出独立分支 `feat/teacher-qa-and-student-guide`（暂不推送远程），严格守住外部 Mecha-QA/Python Bridge/NebulaGraph/模型权重零修改红线、零 `RANKED` 后台提示词泄露及双角色权限隔离，按语义化 4 个本地提交完成：
+  1. **后端 V19 闭环（`5f26306`）**：
+     - `ai-service`：`AnswerResponse` 显式增加 `knowledgeMatched` 字段，`PromptStrategy` 对在线 `RANKED` `0` 三元组且 Python prompt 为空场景返回安全保守提示而不误抛 `PYTHON_PROMPT_MISSING`，`AnswerStreamSession` 通过 `knowledge` SSE 同步携带 `knowledgeMatched`，新增 `AnswerServiceTest` / `AnswerStreamSessionTest` 回归；
+     - `learning-service`：新增 `V19__tutor_unresolved_questions.sql` 建表迁移、`SecurityConfig` 放行 `DispatcherType.ASYNC`（保障 SSE 异步结束不误报 401/403）、`UnresolvedQuestionNotificationBroker` 学生定向 `SseEmitter`（120s 超时 < 网关 210s）、`TutorUnresolvedQuestionService` / `TutorUnresolvedQuestionController` / `AdminUnresolvedQuestionController`（严格跨生隔离、幂等去重、事务提交后推送及 MySQL 8 `ONLY_FULL_GROUP_BY` 汇总），补充 `TutorUnresolvedQuestionMigrationTest`、`TutorUnresolvedQuestionWorkflowTest` 与 `GatewayRouteConfigurationTest` 7 条路由断言。
+  2. **前端师生答疑 UI 与实时推送（`c31a913`）**：新增 `useTeacherReplyNotifications`（仅 `STUDENT` 建连、4s 断线退避重连与零阻塞 `networkidle`）、`TutorTeacherQaPanel.vue` 与 `AdminUnresolvedQuestionsView.vue`（含 `useUnsavedChanges` 防丢保护）；在 `/tutor` 落地 0-三元组自动转交/失败重试/内联解答/第 3 标签 **“教师答疑”**（注意不因 503 误转交），在 `App.vue` 落地右下角实时提醒浮窗，在 `AdminContentCenterView.vue` 与 `navigation.ts` 接入第 6 标签 **“学生答疑”**；补充单元测试并同步 `AppRoleNavigation.test.ts`、`AdminCentersView.test.ts` 与 `TutorView.test.ts`。
+  3. **学生端专属使用文档（`63d5999`）**：新增 `/guide` 路由（仅 `STUDENT` 角色可访）与 `StudentGuideView.vue`（吸顶目录 + 移动端下拉 + 7 大合规功能使用章节 + `<KbdBadge>` 快捷键速查 + 跨模块深链接），并在 `App.vue` 顶栏 `快速检索 Ctrl K` **紧邻左侧**放置 **“使用文档”** 按钮，同步更新 `CommandPalette.vue`、`router-role.test.ts`、`CommandPalette.test.ts` 与 `AppRoleNavigation.test.ts`。
+  4. **Playwright 场景扩容与全仓 V19 文档对齐**：扩充 `authenticated-ui-smoke.mjs`（新增 `student-guide-topbar`、`tutor-unresolved-escalation`、`admin-unresolved-qa` 与 `/guide` 路线）并修复 `TutorTeacherQaPanel` 语义化 `<h1>` 层级后全绿通关。
+- **V19 全仓终版复测实测结果**：
+  - 后端 Maven 全量（JDK 21 `21.0.13+9`）：`learning-service` **209/209**、`ai-service` **117/117**、`learning-gateway` **5/5**，合计 **331/331 passed**（0 失败 / 0 错误 / 0 跳过）；
+  - 前端 Vitest：`83 passed (83)` 测试文件、**318 passed (318)** 用例；
+  - 样式、构建与 Playwright：`scan-vue-classes.mjs --check` **71 文件 / 2,572 处类名 / 0 missing**；全仓 `0 !important`（4 份全局 CSS 共 `73,609 B`）；`npm run build` **3.09s**（`0 error / 0 chunk warning`）；Playwright 双视口 **212/212 场景 passed**（目视抽检 `student-guide`、`tutor-escalated`、`tutor-teacher-qa` 与 `admin-unresolved-qa` 截图后已清空 `.ui-visual-review`）；`git diff --check` 退出码 **0**。
