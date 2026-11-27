@@ -92,6 +92,7 @@ describe('App role navigation', () => {
       expect(flyout?.textContent).toContain('问答对照实验')
       expect(flyout?.textContent).toContain('任务与分组')
       expect(flyout?.textContent).toContain('评价统计')
+      expect(wrapper.find('[data-testid="topbar-student-guide"]').exists()).toBe(false)
     } finally {
       wrapper.unmount()
     }
@@ -356,5 +357,31 @@ describe('App role navigation', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+
+  it('places student user guide trigger immediately before Ctrl+K trigger in topbar for students and routes to /guide', async () => {
+    session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
+    const routes = [
+      { path: '/dashboard', component: { template: '<div />' } },
+      { path: '/guide', component: { template: '<div data-testid="guide-route-view" />' } },
+    ]
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/dashboard')
+    await router.isReady()
+    const wrapper = mount(App, { global: { plugins: [router] } })
+    await flushPromises()
+
+    expect(wrapper.findAll('.primary-nav .nav-item')).toHaveLength(5)
+    const guideBtn = wrapper.get('[data-testid="topbar-student-guide"]')
+    const cmdBtn = wrapper.get('[data-testid="command-palette-trigger"]')
+    expect(guideBtn.text()).toContain('使用文档')
+    expect(guideBtn.element.nextElementSibling).toBe(cmdBtn.element)
+
+    await guideBtn.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/guide')
+    expect(wrapper.get('.breadcrumb').text()).toContain('使用文档')
+    expect(guideBtn.classes()).toContain('active')
+    wrapper.unmount()
   })
 })

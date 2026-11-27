@@ -151,4 +151,34 @@ describe('CommandPalette', () => {
     expect(router.currentRoute.value.query.activity).toBe('feynman')
     wrapper.unmount()
   })
+
+  it('opens student user guide via command palette for student role', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/dashboard', component: { template: '<div />' } },
+        { path: '/guide', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/dashboard')
+    await router.isReady()
+
+    const wrapper = mount(CommandPalette, {
+      props: { open: true, role: 'STUDENT', isDark: false },
+      attachTo: document.body,
+      global: { plugins: [router] },
+    })
+    await flushPromises()
+
+    const input = document.body.querySelector('[data-testid="command-palette-input"]') as HTMLInputElement
+    input.value = '使用文档'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/guide')
+    wrapper.unmount()
+  })
 })

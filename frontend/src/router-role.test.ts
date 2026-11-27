@@ -20,6 +20,7 @@ const STUDENT_ROUTES = [
   '/learning-report',
   '/recommendations',
   '/experiment-tasks',
+  '/guide',
 ]
 
 const ADMIN_CANONICAL_ROUTES = [
@@ -117,7 +118,7 @@ describe('role-aware router', () => {
     }
   })
 
-  it('parameterized matrix: redirects admin from all 15 student routes', async () => {
+  it('parameterized matrix: redirects admin from all 16 student routes', async () => {
     localStorage.setItem('slp-access-token', 'admin-token')
     learning.currentUser.mockResolvedValue({ role: 'ADMIN', username: 'admin' })
 

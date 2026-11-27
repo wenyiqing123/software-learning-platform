@@ -146,6 +146,16 @@ const allItems = computed<PaletteItem[]>(() => {
       run: () => navigateTo('/tutor', { activity: 'feynman' }),
     })
 
+    items.push({
+      id: 'action:student-guide',
+      group: '快捷操作',
+      label: '打开学生端使用文档',
+      hint: '查看平台核心功能流程、教师实时答疑与快捷键',
+      keywords: '使用文档 帮助 指南 guide help doc',
+      kind: 'action',
+      run: () => navigateTo('/guide'),
+    })
+
     for (const kp of knowledgeItems.value) {
       const desc = (kp.description || '').trim()
       items.push({
