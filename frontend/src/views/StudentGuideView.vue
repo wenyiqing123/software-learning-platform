@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   ArrowRight,
@@ -31,13 +31,148 @@ const sections: GuideSectionNav[] = [
   { id: 'shortcuts', title: '7. 效率工具与快捷键速查', badge: '效率' },
 ]
 
+const SCROLL_SPY_THRESHOLD_PX = 160
+const BOTTOM_REACH_THRESHOLD_PX = 24
+const PROGRAMMATIC_SCROLL_LOCK_MS = 650
+
 const activeSectionId = ref('overview')
+const tocCardRef = ref<HTMLElement | null>(null)
+
+let scrollRafId: number | null = null
+let programmaticTargetId: string | null = null
+let programmaticTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearProgrammaticScrollLock() {
+  programmaticTargetId = null
+  if (programmaticTimer !== null) {
+    clearTimeout(programmaticTimer)
+    programmaticTimer = null
+  }
+}
+
+function getWindowScrollMetrics() {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || !document.documentElement) {
+    return null
+  }
+  const doc = document.documentElement
+  const viewportHeight = window.innerHeight || doc.clientHeight || 0
+  const scrollHeight = doc.scrollHeight || 0
+  const scrollTop = window.scrollY ?? window.pageYOffset ?? doc.scrollTop ?? 0
+  return { viewportHeight, scrollHeight, scrollTop, maxScroll: Math.max(0, scrollHeight - viewportHeight) }
+}
+
+function syncActiveTocIntoView() {
+  const container = tocCardRef.value
+  if (!container || container.scrollHeight <= container.clientHeight) return
+  const activeItem = container.querySelector('.guide-toc-item.active') as HTMLElement | null
+  if (!activeItem) return
+  const box = container.getBoundingClientRect()
+  const item = activeItem.getBoundingClientRect()
+  if (item.top < box.top + 8) {
+    container.scrollTop += item.top - box.top - 8
+  } else if (item.bottom > box.bottom - 8) {
+    container.scrollTop += item.bottom - box.bottom + 8
+  }
+}
+
+function resolveActiveSectionIdFromScroll(): string {
+  const metrics = getWindowScrollMetrics()
+  // 滚到底部时末尾章节可能无法顶到吸顶阈值线，直接激活最后一节避免遗漏。
+  if (metrics && metrics.maxScroll > 2 && metrics.scrollTop + metrics.viewportHeight >= metrics.scrollHeight - BOTTOM_REACH_THRESHOLD_PX) {
+    return sections[sections.length - 1].id
+  }
+
+  let current = sections[0].id
+  for (const sec of sections) {
+    const el = typeof document !== 'undefined' ? document.getElementById(`guide-section-${sec.id}`) : null
+    if (!el || typeof el.getBoundingClientRect !== 'function') continue
+    if (el.getBoundingClientRect().top <= SCROLL_SPY_THRESHOLD_PX) {
+      current = sec.id
+    }
+  }
+  return current
+}
+
+function syncActiveSectionFromScroll() {
+  if (programmaticTargetId !== null) return
+  const nextId = resolveActiveSectionIdFromScroll()
+  if (nextId !== activeSectionId.value) {
+    activeSectionId.value = nextId
+  }
+}
+
+watch(activeSectionId, () => {
+  syncActiveTocIntoView()
+}, { flush: 'post' })
+
+function onWindowScroll() {
+  if (typeof window === 'undefined') return
+  if (typeof window.requestAnimationFrame === 'function') {
+    if (scrollRafId !== null) return
+    let rafCompleted = false
+    const handle = window.requestAnimationFrame(() => {
+      rafCompleted = true
+      scrollRafId = null
+      syncActiveSectionFromScroll()
+    })
+    if (!rafCompleted) scrollRafId = handle
+    return
+  }
+  syncActiveSectionFromScroll()
+}
+
+function onScrollEnd() {
+  clearProgrammaticScrollLock()
+}
+
+function onUserKeyScroll(event: KeyboardEvent) {
+  if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key)) {
+    clearProgrammaticScrollLock()
+  }
+}
 
 function scrollToSection(id: string) {
   activeSectionId.value = id
+
+  // 防止平滑滚动过渡帧与触底吸附覆盖用户刚点击的目标序号。
+  clearProgrammaticScrollLock()
+  const metrics = getWindowScrollMetrics()
+  if (metrics && metrics.maxScroll > 2) {
+    programmaticTargetId = id
+    programmaticTimer = setTimeout(() => {
+      clearProgrammaticScrollLock()
+    }, PROGRAMMATIC_SCROLL_LOCK_MS)
+  }
+
   const target = typeof document !== 'undefined' ? document.getElementById(`guide-section-${id}`) : null
   target?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
 }
+
+onMounted(() => {
+  if (typeof window === 'undefined') return
+  window.addEventListener('scroll', onWindowScroll, { passive: true })
+  window.addEventListener('resize', onWindowScroll, { passive: true })
+  window.addEventListener('wheel', clearProgrammaticScrollLock, { passive: true })
+  window.addEventListener('touchstart', clearProgrammaticScrollLock, { passive: true })
+  window.addEventListener('keydown', onUserKeyScroll)
+  window.addEventListener('scrollend', onScrollEnd)
+  syncActiveSectionFromScroll()
+})
+
+onBeforeUnmount(() => {
+  clearProgrammaticScrollLock()
+  if (typeof window === 'undefined') return
+  window.removeEventListener('scroll', onWindowScroll)
+  window.removeEventListener('resize', onWindowScroll)
+  window.removeEventListener('wheel', clearProgrammaticScrollLock)
+  window.removeEventListener('touchstart', clearProgrammaticScrollLock)
+  window.removeEventListener('keydown', onUserKeyScroll)
+  window.removeEventListener('scrollend', onScrollEnd)
+  if (scrollRafId !== null && typeof window.cancelAnimationFrame === 'function') {
+    window.cancelAnimationFrame(scrollRafId)
+    scrollRafId = null
+  }
+})
 
 const currentSectionLabel = computed(() => sections.find(s => s.id === activeSectionId.value)?.title || sections[0].title)
 </script>
@@ -92,7 +227,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 
     <div class="guide-layout">
       <aside class="guide-toc" aria-label="文档目录导航">
-        <div class="guide-toc-card">
+        <div ref="tocCardRef" class="guide-toc-card">
           <strong class="guide-toc-heading">文档目录</strong>
           <nav class="guide-toc-list">
             <button
@@ -101,6 +236,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
               type="button"
               class="guide-toc-item"
               :class="{ active: activeSectionId === sec.id }"
+              :aria-current="activeSectionId === sec.id ? 'location' : undefined"
               :data-testid="`guide-toc-${sec.id}`"
               @click="scrollToSection(sec.id)"
             >
@@ -340,12 +476,14 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 
 .guide-toc {
   position: sticky;
-  top: 20px;
+  top: calc(var(--topbar-height, 64px) + 16px);
 }
 
 .guide-toc-card {
   display: grid;
   gap: 8px;
+  max-height: calc(100dvh - var(--topbar-height, 64px) - 32px);
+  overflow-y: auto;
   padding: 14px;
   background: var(--surface);
   border: 1px solid var(--border-default);
@@ -379,6 +517,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
+  transition: color var(--motion), background-color var(--motion), border-color var(--motion);
 }
 
 .guide-toc-item:hover {
@@ -400,6 +539,11 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   color: var(--text-subtle);
   font-size: 11px;
   flex-shrink: 0;
+}
+
+.guide-toc-item.active small {
+  background: var(--surface);
+  color: var(--accent-strong);
 }
 
 .guide-content {
