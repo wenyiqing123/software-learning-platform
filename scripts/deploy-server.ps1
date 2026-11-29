@@ -39,8 +39,15 @@ $remoteCheck = & ssh -o BatchMode=yes -o ConnectTimeout=10 $Server 'docker info 
 if ($LASTEXITCODE -ne 0) { throw 'The approved Ubuntu Docker server is unavailable or not prepared.' }
 
 foreach ($image in $images) {
-    $architecture = (& docker image inspect --format '{{.Os}}/{{.Architecture}}' $image 2>&1 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $architecture -ne 'linux/amd64') {
+    $prevPref = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $architecture = (& docker image inspect --format '{{.Os}}/{{.Architecture}}' $image 2>&1 | Out-String).Trim()
+        $inspectExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
+    if ($inspectExit -ne 0 -or $architecture -ne 'linux/amd64') {
         throw "Required linux/amd64 image is missing: $image"
     }
 }

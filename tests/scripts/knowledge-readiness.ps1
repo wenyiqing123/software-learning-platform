@@ -1,7 +1,13 @@
 ﻿# Regression: a successful launcher must leave the actual read-only graph retrieval usable.
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-& (Join-Path (Split-Path -Parent $projectRoot) 'start-all.ps1')
+$parentDir = Split-Path -Parent $projectRoot
+$launcher = @(
+    (Join-Path $parentDir '本地启动脚本\start-all.ps1'),
+    (Join-Path $parentDir 'start-all.ps1')
+) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $launcher) { throw "Missing one-click launcher under $parentDir" }
+& $launcher
 $body = @{ question='需求分析'; entities=@('需求分析'); historyEntities=@(); historyMessages=@(); spaceId=1; topK=200 } | ConvertTo-Json -Compress
 $result = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8999/api/knowledge/retrieve' -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 30
 if (-not $result.hasEvidence -or @($result.triples).Count -eq 0) { throw 'Launcher returned without usable software-engineering graph evidence.' }

@@ -28,13 +28,26 @@ if (-not [string]::IsNullOrWhiteSpace($JavaHome)) {
     $env:JAVA_HOME = $resolvedJavaHome
     $env:Path = "$resolvedJavaHome\bin;$env:Path"
 }
-$javaVersion = (& java -version 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0 -or $javaVersion -notmatch 'version "21\.') {
+$prevPref = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Continue'
+    $javaVersion = (& java -version 2>&1 | Out-String)
+    $javaExit = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $prevPref
+}
+if ($javaExit -ne 0 -or $javaVersion -notmatch 'version "21\.') {
     throw 'JDK 21 is required. Set JAVA_HOME or pass -JavaHome.'
 }
 
-$platform = (& docker info --format '{{.OSType}}/{{.Architecture}}' 2>&1 | Out-String).Trim()
-if ($LASTEXITCODE -ne 0 -or $platform -notmatch '^linux/(x86_64|amd64)$') {
+try {
+    $ErrorActionPreference = 'Continue'
+    $platform = (& docker info --format '{{.OSType}}/{{.Architecture}}' 2>&1 | Out-String).Trim()
+    $dockerExit = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = $prevPref
+}
+if ($dockerExit -ne 0 -or $platform -notmatch '^linux/(x86_64|amd64)$') {
     throw "A running Linux Docker Engine with amd64 support is required; found '$platform'."
 }
 
@@ -68,7 +81,7 @@ try {
             Select-Object -First 1
         if ($null -eq $jar) { throw "Packaged JAR not found for $($module.Name)." }
 
-        $jarFile = [System.IO.Path]::GetRelativePath($repoRoot, $jar.FullName).Replace('\', '/')
+        $jarFile = "backend/$($module.Name)/target/$($jar.Name)"
         & docker buildx build --platform linux/amd64 --load `
             --build-arg "JAR_FILE=$jarFile" --build-arg "APP_PORT=$($module.Port)" `
             --tag "software-learning/$($module.Name):$ImageTag" `
@@ -100,8 +113,14 @@ try {
         "software-learning/python-bridge:$ImageTag"
     )
     foreach ($image in $images) {
-        $architecture = (& docker image inspect --format '{{.Os}}/{{.Architecture}}' $image 2>&1 | Out-String).Trim()
-        if ($LASTEXITCODE -ne 0 -or $architecture -ne 'linux/amd64') {
+        try {
+            $ErrorActionPreference = 'Continue'
+            $architecture = (& docker image inspect --format '{{.Os}}/{{.Architecture}}' $image 2>&1 | Out-String).Trim()
+            $inspectExit = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevPref
+        }
+        if ($inspectExit -ne 0 -or $architecture -ne 'linux/amd64') {
             throw "Image architecture check failed for ${image}: $architecture"
         }
     }

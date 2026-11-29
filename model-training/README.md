@@ -1,5 +1,8 @@
 # 本地 Qwen3.5 模型与软件工程图谱微调数据
 
+> [!NOTE]
+> 当前平台本地推理统一通过 `start-qwen35-local.ps1` 加载 `qwen35-transfer-v1/base-model` 与 `local-adapter/best-adapter`（端口 `8998`）；早期 Ollama 临时便携包（`runtime/ollama-0.40.16/`、`start-ollama-local.ps1`、`pull-model.ps1`）已于 2026-11-29 清理，下文第 2 节为早期实验历史记录。
+
 本目录已完成模型下载、只读图谱导出和初版训练/验证/测试集构建，没有开始微调，也没有切换 Java 平台的 DeepSeek 配置。全部工作发生在本机，未部署服务器，未修改 Mecha-QA 源码、评分模型、图空间或数据卷。
 
 ## 当前可用文件

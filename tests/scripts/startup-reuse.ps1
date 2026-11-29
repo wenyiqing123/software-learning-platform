@@ -1,7 +1,11 @@
-# Integration check: run against a healthy local stack. Never stops services.
+﻿# Integration check: run against a healthy local stack. Never stops services.
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$launcher = Join-Path (Split-Path -Parent $projectRoot) 'start-all.ps1'
+$parentDir = Split-Path -Parent $projectRoot
+$launcher = @(
+    (Join-Path $parentDir '本地启动脚本\start-all.ps1'),
+    (Join-Path $parentDir 'start-all.ps1')
+) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 $ports = @(5173, 8080, 8081, 8082, 8999)
 function Get-Listeners {
     $result = @{}
