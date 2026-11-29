@@ -3,11 +3,12 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $parentDir = Split-Path -Parent $projectRoot
 $launcher = @(
-    (Join-Path $parentDir '本地启动脚本\start-all.ps1'),
-    (Join-Path $parentDir 'start-all.ps1')
+    (Join-Path $parentDir '本地启动脚本\一键启动学习平台.bat'),
+    (Join-Path $parentDir '一键启动学习平台.bat')
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not $launcher) { throw "Missing one-click launcher under $parentDir" }
-& $launcher
+& $launcher -NoPause
+if ($LASTEXITCODE -ne 0) { throw "One-click launcher failed with exit code $LASTEXITCODE" }
 $body = @{ question='需求分析'; entities=@('需求分析'); historyEntities=@(); historyMessages=@(); spaceId=1; topK=200 } | ConvertTo-Json -Compress
 $result = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8999/api/knowledge/retrieve' -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 30
 if (-not $result.hasEvidence -or @($result.triples).Count -eq 0) { throw 'Launcher returned without usable software-engineering graph evidence.' }

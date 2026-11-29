@@ -3,8 +3,8 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $parentDir = Split-Path -Parent $projectRoot
 $launcher = @(
-    (Join-Path $parentDir '本地启动脚本\start-all.ps1'),
-    (Join-Path $parentDir 'start-all.ps1')
+    (Join-Path $parentDir '本地启动脚本\一键启动学习平台.bat'),
+    (Join-Path $parentDir '一键启动学习平台.bat')
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 $ports = @(5173, 8080, 8081, 8082, 8999)
 function Get-Listeners {
@@ -22,8 +22,9 @@ foreach ($port in $ports) {
     if ((Get-Listeners)[$port] -ne $before[$port]) { throw "Service was unnecessarily restarted on port $port" }
 }
 Write-Output 'PASS: repeated backend/frontend startup keeps all existing process IDs.'
-if (-not (Test-Path -LiteralPath $launcher)) { throw "Missing one-click launcher: $launcher" }
-& $launcher
+if (-not $launcher -or -not (Test-Path -LiteralPath $launcher)) { throw "Missing one-click launcher: $launcher" }
+& $launcher -NoPause
+if ($LASTEXITCODE -ne 0) { throw "One-click launcher failed with exit code $LASTEXITCODE" }
 foreach ($port in $ports) {
     if ((Get-Listeners)[$port] -ne $before[$port]) { throw "One-click launcher unnecessarily restarted port $port" }
 }

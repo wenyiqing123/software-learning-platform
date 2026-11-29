@@ -71,8 +71,7 @@
 ```text
 毕设/
 ├── 本地启动脚本/
-│   ├── 一键启动学习平台.bat         # Windows 双击本地一键启动入口
-│   ├── start-all.ps1               # 依存服务、NebulaGraph、Python Bridge 与平台拉起脚本
+│   ├── 一键启动学习平台.bat         # Windows 双击本地一键启动入口（已融合依赖、NebulaGraph、Bridge、Qwen 与平台拉起逻辑）
 │   └── 一键启动说明.md
 ├── 服务器部署相关/
 │   ├── 服务器部署README.md          # Linux Docker 部署、校验、冒烟与回滚指南
@@ -95,7 +94,7 @@
 ### 1. 本机一键启动（推荐）
 - 双击运行上一级目录中的 **[一键启动学习平台.bat](../本地启动脚本/一键启动学习平台.bat)**（要求存在已配置本地凭据的 `.env.local`，可参考 `.env.example`）。
 - 默认访问地址：`http://127.0.0.1:5173/login`；运行日志输出至 `logs/`；停止本平台进程可在仓库根目录执行 `./scripts/stop.ps1`。
-- 如需手动分步启动或跳过本地 Qwen 服务，可在 PowerShell 中运行 `../本地启动脚本/start-all.ps1 -SkipQwen` 或 `./scripts/start.ps1`。
+- 如需手动分步启动或跳过本地 Qwen 服务，可运行 `../本地启动脚本/一键启动学习平台.bat -SkipQwen` 或 `./scripts/start.ps1`。
 
 ### 2. 全量回归与工程验收基线（V19 · `feat/teacher-qa-and-student-guide`）
 - **后端 Maven 全量测试**（Temurin JDK `21.0.13+9`：`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"`）：**331/331 passed**（`learning-service` **209**、`ai-service` **117**、`learning-gateway` **5**，0 失败 / 0 错误 / 0 跳过）。
