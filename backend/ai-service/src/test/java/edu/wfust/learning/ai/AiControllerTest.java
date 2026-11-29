@@ -148,4 +148,37 @@ class AiControllerTest {
         }
         verifyNoInteractions(model, python);
     }
+
+    @Test void streamAskWithDedicatedRankedZeroTriplesEmitsDoneWithoutErrorEvent() throws Exception {
+        setup("test-key");
+        ChatModel rankedChatModel = mock(ChatModel.class);
+        AiModelClient rankedClient = new AiModelClient(new ModelSettings("http://127.0.0.1:8998/v1",
+                "qwen-secret", "qwen35-ranked-lora", 0, 512, Duration.ofSeconds(2)), rankedChatModel);
+        AnswerService dedicatedService = new AnswerService(modelClient, python, new PromptStrategy(json), comparisons,
+                new GroundedRankedAnswer(modelClient, json), new GroundedRankedAnswer(rankedClient, json), rankedClient);
+        MockMvc dedicatedMvc = MockMvcBuilders.standaloneSetup(
+                        new AiController(dedicatedService, python, workers, deadlines, Duration.ofSeconds(2)),
+                        new AiMicroLessonController(modelClient))
+                .setControllerAdvice(new AiExceptionHandler()).build();
+
+        PythonKnowledgeResponse emptyKnowledge = new PythonKnowledgeResponse(
+                "领域事件与集成事件该如何选型？", List.of(), List.of(), "", false, "template");
+        when(python.retrieve(eq("领域事件与集成事件该如何选型？"), anyList(), anyList())).thenReturn(emptyKnowledge);
+
+        var started = dedicatedMvc.perform(post("/api/ai/ask/stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .content("{\"question\":\"领域事件与集成事件该如何选型？\",\"mode\":\"RANKED\"}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        started.getAsyncResult(2000);
+
+        var streamed = dedicatedMvc.perform(asyncDispatch(started))
+                .andExpect(status().isOk())
+                .andReturn();
+        String sseBody = streamed.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(sseBody).contains("event:knowledge", "event:delta", "event:done", "暂未查询到相关资料");
+        assertThat(sseBody).doesNotContain("event:error", "KNOWLEDGE_INSUFFICIENT");
+        verifyNoInteractions(rankedChatModel, model);
+    }
 }

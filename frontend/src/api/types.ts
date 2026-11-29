@@ -206,6 +206,25 @@ export interface CoverageAuditReport {
 
 export type UnresolvedQuestionStatus = 'PENDING' | 'RESOLVED'
 
+export type UnresolvedTriageOutcome = 'SKIPPED_CHITCHAT' | 'MATCHED_RESOLVED' | 'ESCALATED'
+
+export interface MatchedTeacherAnswer {
+  referenceQuestionId: number
+  matchedQuestionText: string
+  teacherReply: string
+  teacherName: string
+  knowledgePointHint?: string | null
+  repliedAt?: string | null
+  similarityScore: number
+}
+
+export interface UnresolvedTriageResult {
+  outcome: UnresolvedTriageOutcome
+  notice: string
+  ticket?: StudentUnresolvedQuestion | null
+  matchedAnswer?: MatchedTeacherAnswer | null
+}
+
 export interface SubmitUnresolvedQuestionRequest {
   questionText: string
   sessionId?: number

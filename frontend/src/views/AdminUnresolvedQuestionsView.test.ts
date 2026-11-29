@@ -99,6 +99,8 @@ describe('AdminUnresolvedQuestionsView', () => {
     expect(wrapper.get('[data-testid="unresolved-pending-count"]').text()).toBe('1')
     expect(wrapper.get('[data-testid="unresolved-resolved-count"]').text()).toBe('1')
     expect(wrapper.text()).toContain('领域事件与集成事件该如何选型？')
+    expect(wrapper.text()).not.toContain('AI 助教当时给出的保守提示')
+    expect(wrapper.text()).not.toContain('当前课程知识图谱中暂无该知识点记录')
 
     await wrapper
       .get('[data-testid="admin-teacher-reply-input"]')

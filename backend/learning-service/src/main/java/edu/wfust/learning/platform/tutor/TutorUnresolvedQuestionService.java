@@ -100,6 +100,109 @@ public class TutorUnresolvedQuestionService {
             List<AdminQuestionView> items
     ) { }
 
+    public record MatchedTeacherAnswer(
+            long referenceQuestionId,
+            String matchedQuestionText,
+            String teacherReply,
+            String teacherName,
+            String knowledgePointHint,
+            LocalDateTime repliedAt,
+            double similarityScore
+    ) { }
+
+    public record TriageResponse(
+            String outcome,
+            String notice,
+            StudentQuestionView ticket,
+            MatchedTeacherAnswer matchedAnswer
+    ) { }
+
+    /**
+     * 方案 2 零证据分级分流：
+     * 1) 校验会话归属与去重已有工单；
+     * 2) 过滤寒暄/无效短输入（不进教师队列）；
+     * 3) 优先匹配教师既往已解答库（脱敏复用权威回复）；
+     * 4) 仍未命中则自动提交为待处理工单（不保存多余 AI 保守文本）。
+     */
+    @Transactional
+    public TriageResponse triageZeroEvidence(long studentId, CreateRequest request) {
+        if (request == null || request.questionText() == null || request.questionText().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "提问正文不能为空");
+        }
+        String questionText = request.questionText().strip();
+        if (questionText.length() > 2000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "提问正文不能超过 2000 个字符");
+        }
+        Long sessionId = request.sessionId();
+        if (sessionId != null) {
+            Integer ownedSession = db.queryForObject(
+                    "SELECT COUNT(*) FROM ai_session WHERE id = ? AND user_id = ?",
+                    Integer.class, sessionId, studentId);
+            if (ownedSession == null || ownedSession == 0) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "关联的助教会话不存在");
+            }
+        }
+        Long messageId = request.messageId();
+        if (messageId != null) {
+            var existingByMessage = findStudentQuestion(
+                    "WHERE q.student_id = ? AND q.tutor_message_id = ? ORDER BY q.id DESC LIMIT 1",
+                    true, studentId, messageId);
+            if (!existingByMessage.isEmpty()) {
+                return new TriageResponse("ESCALATED", "当前内容暂未查询到相关资料，已同步关联教师答疑工单。",
+                        existingByMessage.getFirst(), null);
+            }
+        }
+
+        if (ResolvedQuestionMatcher.isNonQuestionOrChitchat(questionText)) {
+            return new TriageResponse(
+                    "SKIPPED_CHITCHAT",
+                    "检测到当前输入暂未包含具体的课程问题，未自动提交至教师队列；请补充软件工程概念或章节关键词后再试。",
+                    null,
+                    null);
+        }
+
+        List<ResolvedQuestionMatcher.ResolvedCandidate> resolvedPool = db.query(
+                "SELECT q.id, q.question_text, q.teacher_reply, q.replied_at, q.knowledge_point_hint, " +
+                        "COALESCE(NULLIF(teacher.display_name, ''), teacher.username, '任课教师') AS teacher_name " +
+                        "FROM tutor_unresolved_question q " +
+                        "LEFT JOIN sys_user teacher ON q.replied_by = teacher.id " +
+                        "WHERE q.status = 'RESOLVED' AND q.teacher_reply IS NOT NULL AND TRIM(q.teacher_reply) <> '' " +
+                        "ORDER BY q.replied_at DESC, q.id DESC LIMIT 200",
+                (rs, rowNum) -> new ResolvedQuestionMatcher.ResolvedCandidate(
+                        rs.getLong("id"),
+                        rs.getString("question_text"),
+                        rs.getString("teacher_reply"),
+                        rs.getString("teacher_name"),
+                        rs.getString("knowledge_point_hint"),
+                        nullableTime(rs, "replied_at")
+                ));
+        var matched = ResolvedQuestionMatcher.findBestMatch(questionText, resolvedPool);
+        if (matched.isPresent()) {
+            var cand = matched.get().candidate();
+            var matchView = new MatchedTeacherAnswer(
+                    cand.id(),
+                    cand.questionText(),
+                    cand.teacherReply(),
+                    cand.teacherName(),
+                    cand.knowledgePointHint(),
+                    cand.repliedAt(),
+                    matched.get().score());
+            return new TriageResponse(
+                    "MATCHED_RESOLVED",
+                    "已在教师答疑知识库中匹配到任课教师的既往解答。",
+                    null,
+                    matchView);
+        }
+
+        StudentQuestionView ticket = submit(studentId, new CreateRequest(
+                questionText, sessionId, messageId, null, request.knowledgePointHint()));
+        return new TriageResponse(
+                "ESCALATED",
+                "当前内容暂未查询到相关资料，已自动转交任课教师解答。",
+                ticket,
+                null);
+    }
+
     @Transactional
     public StudentQuestionView submit(long studentId, CreateRequest request) {
         if (request == null || request.questionText() == null || request.questionText().isBlank()) {

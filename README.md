@@ -98,8 +98,8 @@
 - 如需手动分步启动或跳过本地 Qwen 服务，可运行 `../本地启动脚本/一键启动学习平台.bat -SkipQwen` 或 `./scripts/start.ps1`。
 
 ### 2. 全量回归与工程验收基线（V19 · `feat/teacher-qa-and-student-guide`）
-- **后端 Maven 全量测试**（Temurin JDK `21.0.13+9`：`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"`）：**331/331 passed**（`learning-service` **209**、`ai-service` **117**、`learning-gateway` **5**，0 失败 / 0 错误 / 0 跳过）。
-- **前端单元测试**（`cd frontend; npx vitest run --maxWorkers=2`）：**83 文件 / 319 用例 passed**。
-- **静态规范与生产构建**：`node scripts/scan-vue-classes.mjs --check` **71 文件 / 2,572 处类名 / 0 missing classes**；全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**。
+- **后端 Maven 全量测试**（Temurin JDK `21.0.13+9`：`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"`）：**336/336 passed**（`learning-service` **212**、`ai-service` **119**、`learning-gateway` **5**，0 失败 / 0 错误 / 0 跳过）。
+- **前端单元测试**（`cd frontend; npx vitest run --maxWorkers=2`）：**83 文件 / 321 用例 passed**。
+- **静态规范与生产构建**：`node scripts/scan-vue-classes.mjs --check` **71 文件 / 2,581 处类名 / 0 missing classes**；全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**。
 - **双视口 UI 巡检**（`node scripts/authenticated-ui-smoke.mjs`）：`1440×900` 与 `1280×800` 共 **212/212 场景 passed**（0 横向溢出，0 按钮挤压）。
 - **服务器部署指引**：详见 [`../服务器部署相关/服务器部署README.md`](../服务器部署相关/服务器部署README.md) 及仓库内 [`docs/api.md`](docs/api.md)、[`docs/test-report.md`](docs/test-report.md)、[`docs/毕业设计工程验收报告.md`](docs/毕业设计工程验收报告.md)。

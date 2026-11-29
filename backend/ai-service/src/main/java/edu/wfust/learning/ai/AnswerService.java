@@ -112,6 +112,8 @@ public class AnswerService {
     }
 
     public AnswerResponse answer(AnswerRequest request) { return execution().execute(prepare(request), false); }
+    boolean isInteractiveZeroEvidence(PreparedAnswer prepared) { return execution().isInteractiveZeroEvidence(prepared); }
+    AnswerResponse zeroEvidenceResponse(PreparedAnswer prepared) { return execution().zeroEvidenceResponse(prepared); }
     boolean usesDedicatedRankedModel(PreparedAnswer prepared) { return execution().usesDedicatedRankedModel(prepared); }
     AnswerResponse executePrepared(PreparedAnswer prepared) { return execution().execute(prepared, false); }
     public Flux<ChatResponse> stream(PreparedAnswer prepared) { return execution().stream(prepared); }

@@ -74,6 +74,18 @@ final class AnswerStreamSession {
                         "provenance", prepared.provenance()))) return;
                 generationStartedAt = System.nanoTime();
             }
+            if (service.isInteractiveZeroEvidence(result)) {
+                AnswerResponse zeroResponse = service.zeroEvidenceResponse(result);
+                synchronized (this) {
+                    if (terminal) return;
+                    if (!send("delta", Map.of("content", zeroResponse.answer()))) return;
+                    if (!send("done", zeroResponse)) return;
+                    terminal = true;
+                    cleanup(false);
+                    emitter.complete();
+                }
+                return;
+            }
             if (service.usesDedicatedRankedModel(result)) {
                 AnswerResponse validated = service.executePrepared(result);
                 synchronized (this) {

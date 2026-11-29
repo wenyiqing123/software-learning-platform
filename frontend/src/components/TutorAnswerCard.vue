@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Lightbulb, Network, RotateCcw, Send } from '@lucide/vue'
+import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Info, Lightbulb, Network, RotateCcw, Send } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
-import type { StudentUnresolvedQuestion } from '../api/types'
+import type { StudentUnresolvedQuestion, UnresolvedTriageResult } from '../api/types'
 import { buildCitationAlignment, type NormalizedCitationTriple } from '../domain/citationAlignment'
 import { stripLegacyModePrefix, type TutorAnswerResult } from '../domain/tutorChat'
 
@@ -11,12 +11,14 @@ const props = withDefaults(defineProps<{
   canRegenerate?: boolean
   hintDisabled?: boolean
   escalation?: StudentUnresolvedQuestion | null
+  triageResult?: UnresolvedTriageResult | null
   escalationBusy?: boolean
   escalationError?: string
 }>(), {
   canRegenerate: false,
   hintDisabled: false,
   escalation: null,
+  triageResult: null,
   escalationBusy: false,
   escalationError: '',
 })
@@ -29,6 +31,7 @@ const emit = defineEmits<{
   'inspect-citation': [payload: { index: number; triple: NormalizedCitationTriple; allTriples: NormalizedCitationTriple[]; entity?: string }]
   'open-teacher-qa': [questionId?: number]
   'retry-escalate': []
+  'manual-escalate': []
   'mark-escalation-read': [questionId: number]
 }>()
 
@@ -175,15 +178,15 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- 0 三元组未覆盖问题：自动转交教师状态提示 / 重试 / 教师解答内联卡 -->
+    <!-- 0 三元组未覆盖问题：优先复用教师既往答疑 / 寒暄拦截 / 自动转交状态 -->
     <div
-      v-if="!item.error && (escalationBusy || escalationError || escalation)"
+      v-if="!item.error && (escalationBusy || escalationError || escalation || triageResult)"
       class="tutor-escalation-box"
       data-testid="tutor-escalation-box"
     >
       <div v-if="escalationBusy" class="tutor-escalation-pending" role="status">
         <Clock3 :size="14" aria-hidden="true" />
-        <span>当前问题暂无图谱匹配证据，正在自动转交给任课教师...</span>
+        <span>当前问题暂无图谱匹配证据，正在检索教师答疑知识库并准备转交...</span>
       </div>
       <div v-else-if="escalationError" class="tutor-escalation-failed" role="alert">
         <div>
@@ -232,7 +235,7 @@ onBeforeUnmount(() => {
       </div>
       <div v-else-if="escalation" class="tutor-escalation-pending" data-testid="tutor-escalation-queued">
         <Clock3 :size="14" aria-hidden="true" />
-        <span>当前课程知识图谱中暂无对应知识点记录，已自动转交任课教师解答，回复后将实时推送给你。</span>
+        <span>已自动转交任课教师解答，教师回复后将实时推送给你。</span>
         <button
           type="button"
           class="tutor-escalation-link"
@@ -241,6 +244,67 @@ onBeforeUnmount(() => {
         >
           查看教师答疑队列
         </button>
+      </div>
+      <div
+        v-else-if="triageResult?.outcome === 'MATCHED_RESOLVED' && triageResult.matchedAnswer"
+        class="tutor-escalation-resolved"
+        data-testid="tutor-escalation-matched"
+      >
+        <div class="tutor-escalation-head">
+          <span class="tutor-escalation-badge is-resolved">
+            <CheckCircle2 :size="13" aria-hidden="true" />
+            <span>来自教师答疑知识库 · {{ triageResult.matchedAnswer.teacherName || '任课教师' }}</span>
+          </span>
+          <div class="tutor-escalation-head-actions">
+            <button
+              type="button"
+              class="tutor-escalation-link"
+              data-testid="tutor-matched-open-graph"
+              @click="emit('open-graph', triageResult.matchedAnswer.knowledgePointHint || primaryEntity)"
+            >
+              在图谱中检索
+            </button>
+            <button
+              type="button"
+              class="tutor-escalation-link"
+              data-testid="tutor-manual-escalate"
+              @click="emit('manual-escalate')"
+            >
+              仍有疑问，转交教师
+            </button>
+          </div>
+        </div>
+        <small class="tutor-escalation-match-source">
+          匹配往期提问：{{ triageResult.matchedAnswer.matchedQuestionText }}
+        </small>
+        <div class="tutor-escalation-reply-prose">
+          <MarkdownContent :content="triageResult.matchedAnswer.teacherReply" />
+        </div>
+      </div>
+      <div
+        v-else-if="triageResult?.outcome === 'SKIPPED_CHITCHAT'"
+        class="tutor-escalation-skipped"
+        data-testid="tutor-escalation-skipped"
+      >
+        <Info :size="14" aria-hidden="true" />
+        <span>{{ triageResult.notice }}</span>
+        <div class="tutor-escalation-head-actions">
+          <button
+            type="button"
+            class="tutor-escalation-link"
+            @click="emit('open-graph', primaryEntity)"
+          >
+            前往知识图谱
+          </button>
+          <button
+            type="button"
+            class="tutor-escalation-link"
+            data-testid="tutor-manual-escalate"
+            @click="emit('manual-escalate')"
+          >
+            仍要提交给教师
+          </button>
+        </div>
       </div>
     </div>
 
@@ -544,11 +608,27 @@ onBeforeUnmount(() => {
 
 .tutor-escalation-pending,
 .tutor-escalation-failed,
-.tutor-escalation-resolved {
+.tutor-escalation-resolved,
+.tutor-escalation-skipped {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
   font-size: 12.5px;
   line-height: 1.55;
+}
+
+.tutor-escalation-skipped {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-default);
+}
+
+.tutor-escalation-match-source {
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .tutor-escalation-pending {

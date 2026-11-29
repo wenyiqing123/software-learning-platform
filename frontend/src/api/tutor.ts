@@ -7,6 +7,7 @@ import type {
   SubmitUnresolvedQuestionRequest,
   TutorHintResult,
   UnresolvedQuestionStatus,
+  UnresolvedTriageResult,
 } from './types'
 
 export interface TutorSession { id: number; title: string; createdAt?: string; updatedAt?: string }
@@ -79,6 +80,9 @@ export async function streamAsk(
 
 export const submitUnresolvedQuestion = (payload: SubmitUnresolvedQuestionRequest) =>
   api.post<StudentUnresolvedQuestion>('/tutor/unresolved-questions', payload).then((r) => r.data)
+
+export const triageUnresolvedQuestion = (payload: SubmitUnresolvedQuestionRequest) =>
+  api.post<UnresolvedTriageResult>('/tutor/unresolved-questions/triage', payload).then((r) => r.data)
 
 export const listMyUnresolvedQuestions = (params?: { status?: 'ALL' | UnresolvedQuestionStatus; keyword?: string }) =>
   api.get<StudentUnresolvedQuestion[]>('/tutor/unresolved-questions/mine', {

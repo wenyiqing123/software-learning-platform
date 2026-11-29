@@ -32,6 +32,16 @@ public class TutorUnresolvedQuestionController {
         return ResponseEntity.status(created.duplicate() ? HttpStatus.OK : HttpStatus.CREATED).body(created);
     }
 
+    @PostMapping("/triage")
+    public ResponseEntity<TutorUnresolvedQuestionService.TriageResponse> triage(
+            Authentication auth,
+            @Valid @RequestBody TutorUnresolvedQuestionService.CreateRequest body) {
+        var result = service.triageZeroEvidence(studentId(auth), body);
+        HttpStatus status = "ESCALATED".equals(result.outcome()) && result.ticket() != null && !result.ticket().duplicate()
+                ? HttpStatus.CREATED : HttpStatus.OK;
+        return ResponseEntity.status(status).body(result);
+    }
+
     @GetMapping("/mine")
     public List<TutorUnresolvedQuestionService.StudentQuestionView> mine(
             Authentication auth,

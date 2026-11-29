@@ -4,7 +4,7 @@ import { ArrowDown, ArrowRight, BookOpen, CircleAlert, Copy, Database, Graduatio
 import MarkdownContent from './MarkdownContent.vue'
 import TutorAnswerCard from './TutorAnswerCard.vue'
 import HintEvidenceTable from './HintEvidenceTable.vue'
-import type { StudentUnresolvedQuestion } from '../api/types'
+import type { StudentUnresolvedQuestion, UnresolvedTriageResult } from '../api/types'
 import type { NormalizedCitationTriple } from '../domain/citationAlignment'
 import { expandedHintLevelsInTurn, stripLegacyModePrefix, type TutorAnswerResult, type TutorChatMessage, type TutorQuickPrompt } from '../domain/tutorChat'
 
@@ -26,12 +26,14 @@ const props = withDefaults(defineProps<{
   quickPrompts?: TutorQuickPrompt[]
   hintLoading?: boolean
   unresolvedByKey?: Record<string, StudentUnresolvedQuestion>
+  triageByKey?: Record<string, UnresolvedTriageResult>
   escalationBusyKeys?: Record<string, boolean>
   escalationErrorKeys?: Record<string, string>
 }>(), {
   quickPrompts: () => [],
   hintLoading: false,
   unresolvedByKey: () => ({}),
+  triageByKey: () => ({}),
   escalationBusyKeys: () => ({}),
   escalationErrorKeys: () => ({}),
 })
@@ -46,6 +48,7 @@ const emit = defineEmits<{
   'inspect-citation': [payload: { index: number; triple: NormalizedCitationTriple; allTriples: NormalizedCitationTriple[]; entity?: string }]
   'open-teacher-qa': [questionId?: number]
   'retry-escalate': [messageIndex: number]
+  'manual-escalate': [messageIndex: number]
   'mark-escalation-read': [questionId: number]
 }>()
 
@@ -269,6 +272,7 @@ defineExpose({ scrollToBottom })
                   :can-regenerate="index === lastAssistantIndex && rIdx === resultsOf(message).length - 1 && !loading && Boolean(questionForMessage(index))"
                   :hint-disabled="hintLoading || loading || !questionForMessage(index) || expandedLevelsAt(index).has(1)"
                   :escalation="rIdx === 0 ? unresolvedByKey[messageEscalationKey(message, index)] : null"
+                  :triage-result="rIdx === 0 ? triageByKey[messageEscalationKey(message, index)] : null"
                   :escalation-busy="rIdx === 0 ? Boolean(escalationBusyKeys[messageEscalationKey(message, index)]) : false"
                   :escalation-error="rIdx === 0 ? (escalationErrorKeys[messageEscalationKey(message, index)] || '') : ''"
                   @copy="emit('copy', $event)"
@@ -278,6 +282,7 @@ defineExpose({ scrollToBottom })
                   @inspect-citation="emit('inspect-citation', $event)"
                   @open-teacher-qa="emit('open-teacher-qa', $event)"
                   @retry-escalate="emit('retry-escalate', index)"
+                  @manual-escalate="emit('manual-escalate', index)"
                   @mark-escalation-read="emit('mark-escalation-read', $event)"
                 />
               </template>

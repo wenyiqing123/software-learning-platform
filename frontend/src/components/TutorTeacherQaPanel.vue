@@ -207,11 +207,6 @@ function formatDateTime(value?: string | null): string {
           <h3>{{ selectedItem.questionText }}</h3>
         </div>
 
-        <div v-if="selectedItem.aiFallbackAnswer" class="teacher-qa-ai-block">
-          <span class="teacher-qa-block-label">AI 助教当时的保守说明</span>
-          <p>{{ selectedItem.aiFallbackAnswer }}</p>
-        </div>
-
         <div v-if="selectedItem.status === 'RESOLVED' && selectedItem.teacherReply" class="teacher-qa-reply-block" data-testid="teacher-qa-reply-content">
           <div class="teacher-qa-reply-header">
             <span class="teacher-qa-block-label">教师回复（{{ selectedItem.repliedByName || '任课教师' }}）</span>
@@ -453,21 +448,6 @@ function formatDateTime(value?: string | null): string {
   font-size: 16px;
   line-height: 1.5;
   overflow-wrap: anywhere;
-}
-
-.teacher-qa-ai-block {
-  padding: 10px 12px;
-  background: var(--surface-soft);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-sm);
-}
-
-.teacher-qa-ai-block p {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 13px;
-  line-height: 1.6;
-  white-space: pre-wrap;
 }
 
 .teacher-qa-reply-block {

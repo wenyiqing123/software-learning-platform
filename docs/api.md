@@ -46,6 +46,7 @@
 | PATCH | /tutor/sessions/{id} | 重命名本人会话；title 必须为1–120个非空字符；不属于当前用户时返回404 |
 | DELETE | /tutor/sessions/{id} | 仅删除本人会话，204 |
 | POST | /tutor/unresolved-questions | 仅 STUDENT；提交 AI 0-三元组未覆盖提问工单（`questionText`、可选 `sessionId`/`messageId`/`aiFallbackAnswer`/`knowledgePointHint`），按 `(studentId, tutorMessageId)` 与 `PENDING` 重复去重幂等返回 |
+| POST | /tutor/unresolved-questions/triage | 仅 STUDENT；方案 2 零证据分级分流：过滤寒暄/无效短句（`SKIPPED_CHITCHAT`），优先检索教师既往 `RESOLVED` 答疑知识库脱敏复用权威回复（`MATCHED_RESOLVED`，不泄露原提问学生身份），仍未命中则自动建单（`ESCALATED`，不写入多余 AI 保守文本） |
 | GET | /tutor/unresolved-questions/mine | 仅 STUDENT；查询本人转交记录，支持 `status=ALL/PENDING/RESOLVED` 与 `keyword` |
 | GET | /tutor/unresolved-questions/unread-count | 仅 STUDENT；返回已由教师解答且学生尚未查收的 `{ unreadCount }` |
 | PATCH | /tutor/unresolved-questions/{id}/read | 仅 STUDENT 且仅归属本人；标记教师回复已读，跨学生访问返回403 |
@@ -81,7 +82,7 @@
 
 ### 学习助手多会话对话
 
-`/tutor` 仅允许 `STUDENT` 角色访问，并在顶栏支持“自由答疑”、“费曼自检”（`/tutor?activity=feynman&entity=...`）与“教师答疑”（`/tutor?activity=teacher&questionId=...`）三分段活动切换。自由答疑继续复用 `/tutor/sessions` 会话列表和 `/tutor/sessions/{id}/messages` 历史消息，通过 `PATCH /tutor/sessions/{id}` 重命名；当图谱服务在线正常返回但命中 **0 条三元组证据**（`triples: []`, `knowledgeMatched: false`）时，AI 服务返回保守提示并由前端自动调用 `POST /tutor/unresolved-questions` 转交教师，而当知识图谱/模型服务离线返回 `503` 时保持诚实报错且**绝不**自动转交。费曼自检调用 `POST /ai/feynman/evaluate` 仅展示真实图谱对照辅助建议与合规免责小字，绝不将对照诊断结果写入正式考核分数。所有读写、重命名、删除及转交查询操作都按 JWT 当前用户校验归属。
+`/tutor` 仅允许 `STUDENT` 角色访问，并在顶栏支持“自由答疑”、“费曼自检”（`/tutor?activity=feynman&entity=...`）与“教师答疑”（`/tutor?activity=teacher&questionId=...`）三分段活动切换。自由答疑继续复用 `/tutor/sessions` 会话列表和 `/tutor/sessions/{id}/messages` 历史消息，通过 `PATCH /tutor/sessions/{id}` 重命名；当图谱服务在线正常返回但命中 **0 条三元组证据**（`triples: []`, `knowledgeMatched: false`）时，交互式问答（含 `RANKED_MODEL_ENABLED=true` 专有模型模式）短路返回统一提示“当前内容在课程知识图谱中暂未查询到相关资料...”而不生成无依据文本或抛出 `KNOWLEDGE_INSUFFICIENT`，并由前端调用 `POST /tutor/unresolved-questions/triage` 先过滤无效寒暄再匹配教师既往答疑库，未命中则自动转交教师工单；实验对比接口 `/api/ai/compare*` 仍保持严格证据筛选基线不变。当知识图谱/模型服务离线返回 `503` 时保持诚实报错且**绝不**自动转交。费曼自检调用 `POST /ai/feynman/evaluate` 仅展示真实图谱对照辅助建议与合规免责小字，绝不将对照诊断结果写入正式考核分数。所有读写、重命名、删除及转交查询操作都按 JWT 当前用户校验归属。
 
 `POST /ai/ask/stream`、`POST /ai/ask` 与 `POST /ai/tutor/hint` 保持向后兼容，新增可选 `entities` 字符串列表（最多 10 个，供学习助教带入当前焦点实体，配合别名补全、有界 2 跳桥接扩展与相关性重排提升召回准确性；实验对照与消融路径保持原基线不变）。SSE 事件保持兼容：`status` 表示生成阶段，`knowledge` 返回真实实体/三元组证据，`delta` 返回增量回答，`done` 返回完成结果，`error` 返回结构化失败。学习助手支持停止生成和失败重试；中断或失败的回答不会被当作有效成功答案。课程/图谱页面可通过 `courseId`、`sectionId`、`knowledgePointId`、`entity` 查询参数进入助教，参数只用于显示学习上下文、注入可选 `entities` 和构造有限历史，不会把隐藏系统提示词发送到浏览器或保存到消息 metadata。
 | GET / POST | /admin/courses | 查询全部课程 / 创建课程 |

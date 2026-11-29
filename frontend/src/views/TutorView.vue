@@ -4,7 +4,7 @@ import { Database, GraduationCap, MessageCircleQuestion, MessageSquare, Network,
 import { useRoute, useRouter } from 'vue-router'
 import { apiError, learningApi } from '../api/client'
 import type { TutorSession } from '../api/tutor'
-import type { StudentUnresolvedQuestion, TutorHintResult } from '../api/types'
+import type { StudentUnresolvedQuestion, TutorHintResult, UnresolvedTriageResult } from '../api/types'
 import { useTeacherReplyNotifications } from '../composables/useTeacherReplyNotifications'
 import type { NormalizedCitationTriple } from '../domain/citationAlignment'
 import {
@@ -282,13 +282,13 @@ const selectedUnresolvedId = ref<number | null>((() => {
   return raw && /^[1-9]\d*$/.test(raw) ? Number(raw) : null
 })())
 const localEscalations = ref<Record<string, StudentUnresolvedQuestion>>({})
+const localTriageResults = ref<Record<string, UnresolvedTriageResult>>({})
 const escalationBusyKeys = ref<Record<string, boolean>>({})
 const escalationErrorKeys = ref<Record<string, string>>({})
 const escalationPayloads = ref<Record<string, {
   prompt: string
   activeSessionId?: number
   messageId?: number
-  content: string
   knowledgePointHint?: string
 }>>({})
 
@@ -367,20 +367,40 @@ async function triggerEscalation(
     prompt: string
     activeSessionId?: number
     messageId?: number
-    content: string
     knowledgePointHint?: string
   },
+  forceDirectSubmit = false,
 ) {
-  if (typeof learningApi?.submitUnresolvedQuestion !== 'function') return
+  const canTriage = !forceDirectSubmit && typeof learningApi?.triageUnresolvedQuestion === 'function'
+  const canSubmit = typeof learningApi?.submitUnresolvedQuestion === 'function'
+  if (!canTriage && !canSubmit) return
+
   escalationPayloads.value = { ...escalationPayloads.value, [msgKey]: payload }
   escalationBusyKeys.value = { ...escalationBusyKeys.value, [msgKey]: true }
   escalationErrorKeys.value = { ...escalationErrorKeys.value, [msgKey]: '' }
   try {
+    if (canTriage) {
+      const result = await learningApi.triageUnresolvedQuestion({
+        questionText: payload.prompt,
+        sessionId: payload.activeSessionId,
+        messageId: payload.messageId,
+        knowledgePointHint: payload.knowledgePointHint,
+      })
+      if (result.outcome === 'ESCALATED' && result.ticket) {
+        const nextTriage = { ...localTriageResults.value }
+        delete nextTriage[msgKey]
+        localTriageResults.value = nextTriage
+        localEscalations.value = { ...localEscalations.value, [msgKey]: result.ticket }
+        mergeUnresolvedQuestion(result.ticket)
+      } else {
+        localTriageResults.value = { ...localTriageResults.value, [msgKey]: result }
+      }
+      return
+    }
     const ticket = await learningApi.submitUnresolvedQuestion({
       questionText: payload.prompt,
       sessionId: payload.activeSessionId,
       messageId: payload.messageId,
-      aiFallbackAnswer: payload.content,
       knowledgePointHint: payload.knowledgePointHint,
     })
     localEscalations.value = { ...localEscalations.value, [msgKey]: ticket }
@@ -395,13 +415,13 @@ async function triggerEscalation(
   }
 }
 
-async function retryEscalation(messageIndex: number) {
+async function resolvePromptAndEscalate(messageIndex: number, forceDirectSubmit: boolean) {
   const msg = messages.value[messageIndex]
   if (!msg) return
   const msgKey = msg.id != null ? `id:${msg.id}` : `idx:${messageIndex}`
   const existingPayload = escalationPayloads.value[msgKey]
   if (existingPayload) {
-    await triggerEscalation(msgKey, existingPayload)
+    await triggerEscalation(msgKey, existingPayload, forceDirectSubmit)
     return
   }
   let userPrompt = ''
@@ -416,9 +436,16 @@ async function retryEscalation(messageIndex: number) {
     prompt: userPrompt,
     activeSessionId: sessionId.value ?? undefined,
     messageId: msg.id,
-    content: msg.content.slice(0, 4000),
     knowledgePointHint: focusEntities.value[0] || resolvedPointName.value || undefined,
-  })
+  }, forceDirectSubmit)
+}
+
+async function retryEscalation(messageIndex: number) {
+  await resolvePromptAndEscalate(messageIndex, false)
+}
+
+async function manualEscalate(messageIndex: number) {
+  await resolvePromptAndEscalate(messageIndex, true)
 }
 
 async function markQuestionAsRead(itemOrId: StudentUnresolvedQuestion | number) {
@@ -795,7 +822,6 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
           prompt,
           activeSessionId,
           messageId: savedMessage.id,
-          content: content.slice(0, 4000),
           knowledgePointHint: focusEntities.value[0] || resolvedPointName.value || undefined,
         })
       }
@@ -976,6 +1002,7 @@ function toggleSidebarDesktop() {
             :quick-prompts="quickPrompts"
             :hint-loading="hintLoading"
             :unresolved-by-key="unresolvedByKey"
+            :triage-by-key="localTriageResults"
             :escalation-busy-keys="escalationBusyKeys"
             :escalation-error-keys="escalationErrorKeys"
             @retry="retryQuestion"
@@ -987,6 +1014,7 @@ function toggleSidebarDesktop() {
             @inspect-citation="openCitationInspector"
             @open-teacher-qa="openTeacherQaPanel"
             @retry-escalate="retryEscalation"
+            @manual-escalate="manualEscalate"
             @mark-escalation-read="markQuestionAsRead"
           />
 

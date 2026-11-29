@@ -8,6 +8,8 @@ import java.util.List;
 
 /** Owns model invocation, strategy dispatch and public response assembly. */
 final class AnswerExecutionCoordinator {
+    static final String ZERO_EVIDENCE_ANSWER = "当前内容在课程知识图谱中暂未查询到相关资料，为避免提供未经课程依据验证的信息，系统暂不直接生成解答。";
+
     private final AiModelClient modelClient;
     private final PromptStrategy promptStrategy;
     private final GroundedRankedAnswer groundedRanked;
@@ -42,9 +44,27 @@ final class AnswerExecutionCoordinator {
                 && prepared.provenance().comparisonId() == null;
     }
 
+    /** 交互式问答在图谱 0 三元组命中时统一短路返回诚实提示，避免自由模型幻觉与专有模型报错中断。 */
+    boolean isInteractiveZeroEvidence(AnswerService.PreparedAnswer prepared) {
+        if (prepared == null || prepared.provenance().comparisonId() != null
+                || prepared.request().mode() == QaMode.DIRECT) {
+            return false;
+        }
+        PythonKnowledgeResponse knowledge = prepared.knowledge();
+        return knowledge == null || !knowledge.hasEvidence()
+                || knowledge.triples() == null || knowledge.triples().isEmpty();
+    }
+
+    AnswerResponse zeroEvidenceResponse(AnswerService.PreparedAnswer prepared) {
+        return response(prepared, ZERO_EVIDENCE_ANSWER, prepared.retrievalMs(), 0L, null, null, null);
+    }
+
     AnswerResponse execute(AnswerService.PreparedAnswer prepared, boolean tolerateFailure) {
         long startedAt = System.nanoTime();
         try {
+            if (isInteractiveZeroEvidence(prepared)) {
+                return zeroEvidenceResponse(prepared);
+            }
             boolean dedicated = usesDedicatedRankedModel(prepared);
             AiModelClient generationModel = dedicated ? dedicatedRankedModel : modelClient;
             GroundedRankedAnswer generationGrounded = dedicated ? dedicatedGroundedRanked : groundedRanked;

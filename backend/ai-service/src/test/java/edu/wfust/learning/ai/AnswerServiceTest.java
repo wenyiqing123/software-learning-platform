@@ -392,4 +392,26 @@ class AnswerServiceTest {
         assertThat(serialized).contains("\"knowledgeMatched\":false");
         assertThat(serialized).doesNotContain("[EVIDENCE_SELECTION_V1]", "[GROUNDED_ANSWER_V3]");
     }
+
+    @Test
+    void dedicatedRankedZeroTripleShortCircuitsWithoutModelCallOrInsufficientError() {
+        ChatModel rankedChatModel = mock(ChatModel.class);
+        AiModelClient rankedClient = new AiModelClient(new ModelSettings("http://127.0.0.1:8998/v1",
+                "qwen-secret", "qwen35-ranked-lora", 0, 512, java.time.Duration.ofSeconds(2)), rankedChatModel);
+        AnswerService dedicatedService = new AnswerService(modelClient(), knowledge,
+                new PromptStrategy(json), comparisons, new GroundedRankedAnswer(modelClient(), json),
+                new GroundedRankedAnswer(rankedClient, json), rankedClient);
+        PythonKnowledgeResponse emptyKnowledge = new PythonKnowledgeResponse(
+                "领域事件与集成事件该如何选型？", List.of(), List.of(), "  ", false, "make_qa4ft.prompt_template");
+        when(knowledge.retrieve(eq("领域事件与集成事件该如何选型？"), anyList(), anyList())).thenReturn(emptyKnowledge);
+
+        AnswerResponse response = dedicatedService.answer(new AnswerRequest("领域事件与集成事件该如何选型？", QaMode.RANKED));
+
+        assertThat(response.error()).isNull();
+        assertThat(response.errorCode()).isNull();
+        assertThat(response.knowledgeMatched()).isFalse();
+        assertThat(response.triples()).isEmpty();
+        assertThat(response.answer()).contains("暂未查询到相关资料");
+        verifyNoInteractions(rankedChatModel, model);
+    }
 }

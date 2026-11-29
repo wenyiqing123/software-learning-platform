@@ -15,6 +15,7 @@ const learning = vi.hoisted(() => ({
   deleteSession: vi.fn(),
   knowledgePoints: vi.fn(),
   submitUnresolvedQuestion: vi.fn(),
+  triageUnresolvedQuestion: vi.fn(),
   listMyUnresolvedQuestions: vi.fn(),
   unresolvedUnreadCount: vi.fn(),
   markUnresolvedQuestionRead: vi.fn(),
@@ -57,11 +58,28 @@ describe('TutorView', () => {
       tutorSessionId: 1,
       tutorMessageId: 1001,
       questionText: '领域事件与集成事件的区别？',
-      aiFallbackAnswer: '当前课程知识图谱中暂无记录，已保守回答。',
+      aiFallbackAnswer: null,
       status: 'PENDING',
       studentRead: false,
       createdAt: '2026-11-28T01:00:00Z',
       updatedAt: '2026-11-28T01:00:00Z',
+    })
+    learning.triageUnresolvedQuestion.mockResolvedValue({
+      outcome: 'ESCALATED',
+      notice: '当前内容暂未查询到相关资料，已自动转交任课教师解答。',
+      ticket: {
+        id: 77,
+        studentId: 8,
+        tutorSessionId: 1,
+        tutorMessageId: 1001,
+        questionText: '领域事件与集成事件的区别？',
+        aiFallbackAnswer: null,
+        status: 'PENDING',
+        studentRead: false,
+        createdAt: '2026-11-28T01:00:00Z',
+        updatedAt: '2026-11-28T01:00:00Z',
+      },
+      matchedAnswer: null,
     })
     learning.markUnresolvedQuestionRead.mockImplementation(async (id: number) => ({
       id,
@@ -534,13 +552,13 @@ describe('TutorView', () => {
     wrapper.unmount()
   })
 
-  it('automatically escalates online zero-triple answers to teacher without leaking RANKED internals', async () => {
+  it('automatically escalates online zero-triple answers via triage without aiFallbackAnswer or RANKED leaks', async () => {
     learning.streamAsk.mockImplementation(async (_question: string, _mode: string, onEvent: (name: string, payload: any) => void) => {
       onEvent('knowledge', { triples: [], hasEvidence: false, knowledgeMatched: false })
-      onEvent('delta', { content: '当前课程知识图谱中暂无该知识点记录，请核对概念表述。' })
+      onEvent('delta', { content: '当前内容在课程知识图谱中暂未查询到相关资料，为避免提供未经课程依据验证的信息，系统暂不直接生成解答。' })
       return {
         mode: 'RANKED',
-        answer: '当前课程知识图谱中暂无该知识点记录，请核对概念表述。',
+        answer: '当前内容在课程知识图谱中暂未查询到相关资料，为避免提供未经课程依据验证的信息，系统暂不直接生成解答。',
         triples: [],
         hasEvidence: false,
         knowledgeMatched: false,
@@ -555,14 +573,85 @@ describe('TutorView', () => {
     await wrapper.get('[data-testid="tutor-send"]').trigger('click')
     await flushPromises()
 
-    expect(learning.submitUnresolvedQuestion).toHaveBeenCalledTimes(1)
-    expect(learning.submitUnresolvedQuestion).toHaveBeenCalledWith(expect.objectContaining({
+    expect(learning.triageUnresolvedQuestion).toHaveBeenCalledTimes(1)
+    const sentPayload = learning.triageUnresolvedQuestion.mock.calls[0][0]
+    expect(sentPayload).toEqual(expect.objectContaining({
       questionText: '领域事件与集成事件的区别？',
       sessionId: 1,
     }))
+    expect(sentPayload).not.toHaveProperty('aiFallbackAnswer')
     expect(wrapper.get('[data-testid="tutor-escalation-queued"]').text()).toContain('已自动转交任课教师解答')
     expect(wrapper.text()).not.toContain('GROUNDED_ANSWER_V3')
     expect(wrapper.text()).not.toContain('RANKED')
+    wrapper.unmount()
+  })
+
+  it('reuses resolved teacher knowledge base answers on zero triples and supports manual escalation', async () => {
+    learning.streamAsk.mockResolvedValue({
+      mode: 'RANKED',
+      answer: '当前内容在课程知识图谱中暂未查询到相关资料，为避免提供未经课程依据验证的信息，系统暂不直接生成解答。',
+      triples: [],
+      hasEvidence: false,
+      knowledgeMatched: false,
+    })
+    learning.triageUnresolvedQuestion.mockResolvedValueOnce({
+      outcome: 'MATCHED_RESOLVED',
+      notice: '已在教师答疑知识库中匹配到任课教师的既往解答。',
+      ticket: null,
+      matchedAnswer: {
+        referenceQuestionId: 66,
+        matchedQuestionText: '领域事件和集成事件有何区别？',
+        teacherReply: '领域事件用于上下文内部解耦，集成事件用于跨上下文集成。',
+        teacherName: '张老师',
+        knowledgePointHint: '领域建模',
+        similarityScore: 0.85,
+      },
+    })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('#question-input').setValue('领域事件与集成事件该如何选型？')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    const matchedBox = wrapper.get('[data-testid="tutor-escalation-matched"]')
+    expect(matchedBox.text()).toContain('来自教师答疑知识库')
+    expect(matchedBox.text()).toContain('领域事件用于上下文内部解耦')
+    expect(learning.submitUnresolvedQuestion).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="tutor-manual-escalate"]').trigger('click')
+    await flushPromises()
+    expect(learning.submitUnresolvedQuestion).toHaveBeenCalledTimes(1)
+    expect(learning.submitUnresolvedQuestion.mock.calls[0][0]).not.toHaveProperty('aiFallbackAnswer')
+    expect(wrapper.find('[data-testid="tutor-escalation-queued"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('skips teacher ticket submission for chitchat inputs while preserving manual fallback option', async () => {
+    learning.streamAsk.mockResolvedValue({
+      mode: 'RANKED',
+      answer: '当前内容在课程知识图谱中暂未查询到相关资料，为避免提供未经课程依据验证的信息，系统暂不直接生成解答。',
+      triples: [],
+      hasEvidence: false,
+      knowledgeMatched: false,
+    })
+    learning.triageUnresolvedQuestion.mockResolvedValueOnce({
+      outcome: 'SKIPPED_CHITCHAT',
+      notice: '检测到当前输入暂未包含具体的课程问题，未自动提交至教师队列；请补充软件工程概念或章节关键词后再试。',
+      ticket: null,
+      matchedAnswer: null,
+    })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('#question-input').setValue('你好呀')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="tutor-escalation-skipped"]').text()).toContain('未自动提交至教师队列')
+    expect(learning.submitUnresolvedQuestion).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -576,12 +665,13 @@ describe('TutorView', () => {
     await wrapper.get('[data-testid="tutor-send"]').trigger('click')
     await flushPromises()
 
+    expect(learning.triageUnresolvedQuestion).not.toHaveBeenCalled()
     expect(learning.submitUnresolvedQuestion).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('503 KNOWLEDGE_UNAVAILABLE')
     wrapper.unmount()
   })
 
-  it('switches to teacher QA tab, renders resolved teacher reply, and marks unread item as read', async () => {
+  it('switches to teacher QA tab, renders resolved teacher reply without conservative AI fallback block, and marks unread item as read', async () => {
     learning.listMyUnresolvedQuestions.mockResolvedValue([
       {
         id: 88,
@@ -621,6 +711,8 @@ describe('TutorView', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="tutor-teacher-qa-panel"]').text()).toContain('领域事件用于限界上下文内解耦')
+    expect(wrapper.get('[data-testid="tutor-teacher-qa-panel"]').text()).not.toContain('AI 助教当时的保守说明')
+    expect(wrapper.get('[data-testid="tutor-teacher-qa-panel"]').text()).not.toContain('图谱暂未命中')
     expect(learning.markUnresolvedQuestionRead).toHaveBeenCalledWith(88)
     wrapper.unmount()
   })

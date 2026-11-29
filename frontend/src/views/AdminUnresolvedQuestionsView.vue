@@ -305,11 +305,6 @@ onBeforeUnmount(() => {
           <h2>{{ selectedItem.questionText }}</h2>
         </div>
 
-        <div v-if="selectedItem.aiFallbackAnswer" class="unresolved-fallback-box">
-          <span class="unresolved-block-label">AI 助教当时给出的保守提示</span>
-          <p>{{ selectedItem.aiFallbackAnswer }}</p>
-        </div>
-
         <form class="unresolved-reply-form" @submit.prevent="submitReply">
           <label class="unresolved-reply-label" for="admin-teacher-reply-input">
             <span>教师权威解答（支持 Markdown 排版）</span>
@@ -549,22 +544,6 @@ onBeforeUnmount(() => {
   color: var(--text);
   font-size: 16.5px;
   line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.unresolved-fallback-box {
-  padding: 12px 14px;
-  background: var(--surface-soft);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-sm);
-}
-
-.unresolved-fallback-box p {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 13px;
-  line-height: 1.6;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
