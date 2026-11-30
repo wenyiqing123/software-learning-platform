@@ -170,6 +170,40 @@ class AuthApiIntegrationTest {
         assertThat(json.readTree(newLoginResp.body()).path("accessToken").asText()).isNotBlank();
     }
 
+    @Test void traceHeaderIsEchoedAndRevokedAccessTokensAreRejectedImmediatelyAfterPasswordChangeOrLogout() throws Exception {
+        String user = username();
+        var reg = post("/api/auth/register", Map.of("username", user, "password", "initial-pass-888"), null);
+        assertThat(reg.statusCode()).isEqualTo(201);
+        assertThat(reg.headers().firstValue("X-Request-Id")).isPresent();
+        String oldAccessToken = json.readTree(reg.body()).path("accessToken").asText();
+
+        // 自定义合法 X-Request-Id 在响应中按原样回传
+        var meResp = http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/me"))
+                        .header("Authorization", "Bearer " + oldAccessToken)
+                        .header("X-Request-Id", "integration-trace-001")
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(meResp.statusCode()).isEqualTo(200);
+        assertThat(meResp.headers().firstValue("X-Request-Id")).contains("integration-trace-001");
+
+        // 修改密码后历史 accessToken 即刻失效，重新登录后新 accessToken 可正常访问
+        assertThat(patch("/api/auth/password", Map.of("currentPassword", "initial-pass-888", "newPassword", "updated-pass-999"), oldAccessToken).statusCode())
+                .isEqualTo(204);
+        assertThat(get("/api/auth/me", oldAccessToken).statusCode()).isEqualTo(401);
+
+        var relogin = post("/api/auth/login", Map.of("username", user, "password", "updated-pass-999"), null);
+        assertThat(relogin.statusCode()).isEqualTo(200);
+        JsonNode reloginJson = json.readTree(relogin.body());
+        String freshAccessToken = reloginJson.path("accessToken").asText();
+        String freshRefreshToken = reloginJson.path("refreshToken").asText();
+        assertThat(get("/api/auth/me", freshAccessToken).statusCode()).isEqualTo(200);
+
+        // 登出后携带该 accessToken 访问受保护端点被拒绝
+        assertThat(post("/api/auth/logout", Map.of("refreshToken", freshRefreshToken), freshAccessToken).statusCode()).isEqualTo(204);
+        assertThat(get("/api/auth/me", freshAccessToken).statusCode()).isEqualTo(401);
+    }
+
     JsonNode register() throws Exception {
         var response = post("/api/auth/register", Map.of("username", username(), "password", "study-password"), null);
         assertThat(response.statusCode()).isEqualTo(201);

@@ -5,6 +5,9 @@ import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import edu.wfust.learning.platform.entity.WrongQuestionEntity;
 import edu.wfust.learning.platform.mapper.SpacedReviewMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionMapper;
+import edu.wfust.learning.platform.messaging.LearningEventPublisher;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,8 +26,21 @@ public class SpacedReviewService {
     private final WrongQuestionMapper wrongQuestions;
     private final ObjectMapper json;
     private final Clock clock;
+    private final LearningEventPublisher eventPublisher;
     private final SpacedReviewPolicy policy=new SpacedReviewPolicy();
-    public SpacedReviewService(SpacedReviewMapper reviews,QuizService quizzes,WrongQuestionMapper wrongQuestions,ObjectMapper json,Clock clock){this.reviews=reviews;this.quizzes=quizzes;this.wrongQuestions=wrongQuestions;this.json=json;this.clock=clock;}
+
+    public SpacedReviewService(SpacedReviewMapper reviews,QuizService quizzes,WrongQuestionMapper wrongQuestions,ObjectMapper json,Clock clock){
+        this(reviews,quizzes,wrongQuestions,json,clock,(LearningEventPublisher) null);
+    }
+
+    SpacedReviewService(SpacedReviewMapper reviews,QuizService quizzes,WrongQuestionMapper wrongQuestions,ObjectMapper json,Clock clock,LearningEventPublisher eventPublisher){
+        this.reviews=reviews;this.quizzes=quizzes;this.wrongQuestions=wrongQuestions;this.json=json;this.clock=clock;this.eventPublisher=eventPublisher;
+    }
+
+    @Autowired
+    public SpacedReviewService(SpacedReviewMapper reviews,QuizService quizzes,WrongQuestionMapper wrongQuestions,ObjectMapper json,Clock clock,ObjectProvider<LearningEventPublisher> publisherProvider){
+        this(reviews,quizzes,wrongQuestions,json,clock,publisherProvider==null?null:publisherProvider.getIfAvailable());
+    }
 
     @Transactional
     public List<ReviewCard> due(long userId,Long targetWrongId){
@@ -83,6 +99,7 @@ public class SpacedReviewService {
         synchronize(userId);
         if(reviews.setState(userId,wrongId,state,LocalDateTime.now(clock))==0) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"复习任务不存在");
         if("MASTERED".equals(state)) wrongQuestions.update(null,new UpdateWrapper<WrongQuestionEntity>().eq("id",wrongId).eq("user_id",userId).set("status","MASTERED").setSql("mastered_at=CURRENT_TIMESTAMP(6)"));
+        if(eventPublisher!=null) eventPublisher.publishWrongQuestionChanged(userId, wrongId);
     }
     private void synchronize(long userId){reviews.synchronizeOpenWrongQuestions(userId);reviews.reopenNewlyUnmastered(userId);reviews.resetAfterNewAttempt(userId);}
     private String requestJson(ReviewRequest request){try{return json.writeValueAsString(new RequestPayload(request.answer(),request.recallRating()));}catch(Exception e){throw new IllegalStateException("无法校验复习请求",e);}}

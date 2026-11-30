@@ -1,6 +1,8 @@
 package edu.wfust.learning.platform.course;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.entity.CourseEntity;
 import edu.wfust.learning.platform.entity.KnowledgeMasteryEntity;
 import edu.wfust.learning.platform.entity.KnowledgePointEntity;
@@ -8,6 +10,7 @@ import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.KnowledgeMasteryMapper;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
@@ -15,8 +18,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.core.type.TypeReference;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -25,30 +30,57 @@ import java.util.stream.Collectors;
 @RequestMapping("/api")
 @Validated
 public class CourseController {
+    private static final Duration COURSE_CACHE_TTL = Duration.ofMinutes(10);
+
     private final CourseMapper courseMapper;
     private final KnowledgePointMapper knowledgePointMapper;
     private final KnowledgeMasteryMapper masteryMapper;
     private final Clock clock;
+    private final RedisCacheClient cache;
     private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
 
     public CourseController(CourseMapper courseMapper, KnowledgePointMapper knowledgePointMapper, KnowledgeMasteryMapper masteryMapper) {
         this(courseMapper, knowledgePointMapper, masteryMapper, MasteryRetentionPolicy.DEFAULT_CLOCK);
     }
 
-    @Autowired
     public CourseController(CourseMapper courseMapper, KnowledgePointMapper knowledgePointMapper,
                             KnowledgeMasteryMapper masteryMapper, Clock clock) {
         this.courseMapper = courseMapper;
         this.knowledgePointMapper = knowledgePointMapper;
         this.masteryMapper = masteryMapper;
         this.clock = clock == null ? MasteryRetentionPolicy.DEFAULT_CLOCK : clock;
+        this.cache = null;
+    }
+
+    @Autowired
+    public CourseController(CourseMapper courseMapper, KnowledgePointMapper knowledgePointMapper,
+                            KnowledgeMasteryMapper masteryMapper,
+                            ObjectProvider<Clock> clockProvider,
+                            ObjectProvider<RedisCacheClient> cacheProvider) {
+        this.courseMapper = courseMapper;
+        this.knowledgePointMapper = knowledgePointMapper;
+        this.masteryMapper = masteryMapper;
+        Clock providedClock = clockProvider == null ? null : clockProvider.getIfAvailable();
+        this.clock = providedClock == null ? MasteryRetentionPolicy.DEFAULT_CLOCK : providedClock;
+        this.cache = cacheProvider == null ? null : cacheProvider.getIfAvailable();
     }
 
     @GetMapping("/courses")
     public List<CourseView> courses() {
-        return courseMapper.selectList(new QueryWrapper<CourseEntity>().eq("enabled", true).orderByAsc("id")).stream()
+        String key = RedisKeys.courseCatalog();
+        if (cache != null) {
+            var cached = cache.get(key, new TypeReference<List<CourseView>>() { });
+            if (cached.isPresent()) {
+                return cached.get();
+            }
+        }
+        List<CourseView> list = courseMapper.selectList(new QueryWrapper<CourseEntity>().eq("enabled", true).orderByAsc("id")).stream()
                 .map(course -> new CourseView(course.getId(), course.getCode(), course.getName(), course.getTerm(), course.getDescription(), course.getGraphSpaceId()))
                 .toList();
+        if (cache != null) {
+            cache.set(key, list, COURSE_CACHE_TTL);
+        }
+        return list;
     }
 
     @GetMapping("/knowledge/points")

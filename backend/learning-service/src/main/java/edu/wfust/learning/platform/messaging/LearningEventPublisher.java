@@ -11,6 +11,10 @@ import java.util.UUID;
 public class LearningEventPublisher {
     public static final String EXCHANGE = "slp.learning.events";
     public static final String ROUTING_KEY = "quiz.attempt.submitted";
+    public static final String ROUTING_KEY_WRONG_CHANGED = "wrong.question.changed";
+    public static final String ROUTING_KEY_COURSE_PROGRESS = "course.progress.updated";
+    public static final String ROUTING_KEY_FLASHCARD_REVIEWED = "flashcard.reviewed";
+
     private final LearningEventMapper eventMapper;
     private final ObjectMapper objectMapper;
 
@@ -20,11 +24,27 @@ public class LearningEventPublisher {
     }
 
     public void publishAfterCommit(Long userId, Long knowledgePointId, boolean correct, Long attemptId) {
-        LearningEvent event = new LearningEvent(UUID.randomUUID(), userId, knowledgePointId, correct, attemptId);
+        insertOutboxEvent(ROUTING_KEY, userId, knowledgePointId, correct, attemptId);
+    }
+
+    public void publishWrongQuestionChanged(Long userId, Long wrongQuestionId) {
+        insertOutboxEvent(ROUTING_KEY_WRONG_CHANGED, userId, null, false, wrongQuestionId);
+    }
+
+    public void publishCourseProgressUpdated(Long userId, Long sectionId, boolean completed) {
+        insertOutboxEvent(ROUTING_KEY_COURSE_PROGRESS, userId, null, completed, sectionId);
+    }
+
+    public void publishFlashcardReviewed(Long userId, Long knowledgePointId) {
+        insertOutboxEvent(ROUTING_KEY_FLASHCARD_REVIEWED, userId, knowledgePointId, true, null);
+    }
+
+    private void insertOutboxEvent(String eventType, Long userId, Long knowledgePointId, boolean flag, Long refId) {
+        LearningEvent event = new LearningEvent(UUID.randomUUID(), userId, knowledgePointId, flag, refId);
         LearningEventEntity row = new LearningEventEntity();
         row.setEventId(event.eventId().toString());
         row.setUserId(userId);
-        row.setEventType(ROUTING_KEY);
+        row.setEventType(eventType);
         try {
             row.setPayloadJson(objectMapper.writeValueAsString(event));
         } catch (Exception exception) {

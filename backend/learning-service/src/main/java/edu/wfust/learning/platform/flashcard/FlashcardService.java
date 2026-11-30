@@ -1,7 +1,10 @@
 package edu.wfust.learning.platform.flashcard;
 
 import edu.wfust.learning.platform.mapper.FlashcardMapper;
+import edu.wfust.learning.platform.messaging.LearningEventPublisher;
 import edu.wfust.learning.platform.quiz.SpacedReviewPolicy;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,12 +22,24 @@ public class FlashcardService {
     private final FlashcardMapper mapper;
     private final ObjectMapper json;
     private final Clock clock;
+    private final LearningEventPublisher eventPublisher;
     private final SpacedReviewPolicy policy = new SpacedReviewPolicy();
 
     public FlashcardService(FlashcardMapper mapper, ObjectMapper json, Clock clock) {
+        this(mapper, json, clock, (LearningEventPublisher) null);
+    }
+
+    FlashcardService(FlashcardMapper mapper, ObjectMapper json, Clock clock, LearningEventPublisher eventPublisher) {
         this.mapper = mapper;
         this.json = json;
         this.clock = clock;
+        this.eventPublisher = eventPublisher;
+    }
+
+    @Autowired
+    public FlashcardService(FlashcardMapper mapper, ObjectMapper json, Clock clock,
+                            ObjectProvider<LearningEventPublisher> publisherProvider) {
+        this(mapper, json, clock, publisherProvider == null ? null : publisherProvider.getIfAvailable());
     }
 
     public List<FlashcardView> list(long userId, Long courseId, boolean dueOnly) {
@@ -50,6 +65,9 @@ public class FlashcardService {
         int updated = mapper.updateState(userId, knowledgePointId, recallRating, intervalMinutes, nextDueAt, now);
         if (updated == 0) {
             mapper.insertState(userId, knowledgePointId, recallRating, intervalMinutes, nextDueAt, now);
+        }
+        if (eventPublisher != null) {
+            eventPublisher.publishFlashcardReviewed(userId, knowledgePointId);
         }
         List<FlashcardMapper.FlashcardRow> rows = mapper.findCards(userId, null, knowledgePointId, now);
         if (rows.isEmpty()) {

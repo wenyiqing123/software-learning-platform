@@ -1,6 +1,8 @@
 package edu.wfust.learning.platform.diagnosis;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.CycleSummaryView;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordRequest;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordResponse;
@@ -532,7 +534,9 @@ public class CognitiveDiagnosisService {
     private void evictUserRecommendationCache(long userId) {
         if (redis == null) return;
         try {
-            redis.delete("slp:recommendation:" + userId);
+            RedisCacheClient cache = new RedisCacheClient(redis, json, true);
+            cache.delete(RedisKeys.recommendation(userId), RedisKeys.dashboardOverview(userId));
+            cache.bumpVersion(RedisKeys.teachingDashboardVersion());
         } catch (RuntimeException ignored) {
             // Redis 不可用时不影响主流程事务
         }

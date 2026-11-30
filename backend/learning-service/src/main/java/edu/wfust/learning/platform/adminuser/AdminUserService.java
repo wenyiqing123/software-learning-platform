@@ -5,6 +5,9 @@ import edu.wfust.learning.platform.auth.RefreshTokenMapper;
 import edu.wfust.learning.platform.entity.SysUserEntity;
 import edu.wfust.learning.platform.mapper.AdminUserMapper;
 import edu.wfust.learning.platform.mapper.SysUserMapper;
+import edu.wfust.learning.platform.security.TokenRevocationService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -30,15 +33,40 @@ public class AdminUserService {
     private final AdminUserMapper adminUserMapper;
     private final RefreshTokenMapper refreshTokenMapper;
     private final PasswordEncoder passwordEncoder;
+    private final TokenRevocationService tokenRevocationService;
 
     public AdminUserService(SysUserMapper sysUserMapper,
                             AdminUserMapper adminUserMapper,
                             RefreshTokenMapper refreshTokenMapper,
                             PasswordEncoder passwordEncoder) {
+        this(sysUserMapper, adminUserMapper, refreshTokenMapper, passwordEncoder, (TokenRevocationService) null);
+    }
+
+    AdminUserService(SysUserMapper sysUserMapper,
+                     AdminUserMapper adminUserMapper,
+                     RefreshTokenMapper refreshTokenMapper,
+                     PasswordEncoder passwordEncoder,
+                     TokenRevocationService tokenRevocationService) {
         this.sysUserMapper = sysUserMapper;
         this.adminUserMapper = adminUserMapper;
         this.refreshTokenMapper = refreshTokenMapper;
         this.passwordEncoder = passwordEncoder;
+        this.tokenRevocationService = tokenRevocationService;
+    }
+
+    @Autowired
+    public AdminUserService(SysUserMapper sysUserMapper,
+                            AdminUserMapper adminUserMapper,
+                            RefreshTokenMapper refreshTokenMapper,
+                            PasswordEncoder passwordEncoder,
+                            ObjectProvider<TokenRevocationService> revocationProvider) {
+        this(
+                sysUserMapper,
+                adminUserMapper,
+                refreshTokenMapper,
+                passwordEncoder,
+                revocationProvider == null ? null : revocationProvider.getIfAvailable()
+        );
     }
 
     public UserPageView listUsers(String keyword, String role, Boolean enabled, Integer page, Integer size) {
@@ -146,6 +174,7 @@ public class AdminUserService {
 
         if (roleChanged) {
             refreshTokenMapper.revokeAllActiveByUserId(targetUserId, LocalDateTime.now());
+            revokeAccessTokens(targetUserId);
         }
         return loadSingleSummary(targetUserId);
     }
@@ -160,6 +189,7 @@ public class AdminUserService {
         sysUserMapper.updateById(existing);
         if (!enabled) {
             refreshTokenMapper.revokeAllActiveByUserId(targetUserId, LocalDateTime.now());
+            revokeAccessTokens(targetUserId);
         }
         return loadSingleSummary(targetUserId);
     }
@@ -171,6 +201,7 @@ public class AdminUserService {
         existing.setPasswordHash(passwordEncoder.encode(newPassword));
         sysUserMapper.updateById(existing);
         refreshTokenMapper.revokeAllActiveByUserId(targetUserId, LocalDateTime.now());
+        revokeAccessTokens(targetUserId);
     }
 
     @Transactional
@@ -179,7 +210,15 @@ public class AdminUserService {
         if (Objects.equals(operatorId, targetUserId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "当前账号请通过右上角退出登录结束会话");
         }
-        return refreshTokenMapper.revokeAllActiveByUserId(targetUserId, LocalDateTime.now());
+        int revoked = refreshTokenMapper.revokeAllActiveByUserId(targetUserId, LocalDateTime.now());
+        revokeAccessTokens(targetUserId);
+        return revoked;
+    }
+
+    private void revokeAccessTokens(Long targetUserId) {
+        if (tokenRevocationService != null && targetUserId != null) {
+            tokenRevocationService.revokeAllUserTokens(targetUserId);
+        }
     }
 
     /**

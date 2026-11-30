@@ -1,13 +1,16 @@
 package edu.wfust.learning.platform.recommendation;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.entity.*;
 import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.*;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import java.time.*;
@@ -16,13 +19,16 @@ import java.util.stream.Collectors;
 
 @Service
 public class RecommendationService {
+    private static final Duration CACHE_TTL = Duration.ofMinutes(5);
+
     private final KnowledgePointMapper points;
     private final KnowledgeMasteryMapper masteryMapper;
     private final WrongQuestionMapper wrongMapper;
-    private final StringRedisTemplate redis;
     private final ObjectMapper json;
     private final RecommendationSnapshotMapper snapshots;
     private final Clock clock;
+    private final RedisCacheClient cache;
+    private final TransactionTemplate txTemplate;
     private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
 
     public RecommendationService(KnowledgePointMapper points, KnowledgeMasteryMapper masteryMapper,
@@ -31,22 +37,69 @@ public class RecommendationService {
         this(points, masteryMapper, wrongMapper, redis, json, snapshots, MasteryRetentionPolicy.DEFAULT_CLOCK);
     }
 
-    @Autowired
     public RecommendationService(KnowledgePointMapper points, KnowledgeMasteryMapper masteryMapper,
                                  WrongQuestionMapper wrongMapper, StringRedisTemplate redis, ObjectMapper json,
                                  RecommendationSnapshotMapper snapshots, Clock clock) {
         this.points = points;
         this.masteryMapper = masteryMapper;
         this.wrongMapper = wrongMapper;
-        this.redis = redis;
         this.json = json;
         this.snapshots = snapshots;
         this.clock = clock == null ? MasteryRetentionPolicy.DEFAULT_CLOCK : clock;
+        this.cache = new RedisCacheClient(redis, json, true);
+        this.txTemplate = null;
     }
 
-    @Transactional public List<Recommendation> forUser(long userId) {
-        String key="slp:recommendation:"+userId;
-        try{String cached=redis.opsForValue().get(key);if(cached!=null)return json.readValue(cached,new TypeReference<>(){});}catch(RuntimeException ignored){}
+    @Autowired
+    public RecommendationService(KnowledgePointMapper points, KnowledgeMasteryMapper masteryMapper,
+                                 WrongQuestionMapper wrongMapper,
+                                 ObjectMapper json,
+                                 RecommendationSnapshotMapper snapshots,
+                                 ObjectProvider<Clock> clockProvider,
+                                 ObjectProvider<RedisCacheClient> cacheProvider,
+                                 ObjectProvider<StringRedisTemplate> redisProvider,
+                                 ObjectProvider<TransactionTemplate> txProvider) {
+        this.points = points;
+        this.masteryMapper = masteryMapper;
+        this.wrongMapper = wrongMapper;
+        this.json = json;
+        this.snapshots = snapshots;
+        Clock providedClock = clockProvider == null ? null : clockProvider.getIfAvailable();
+        this.clock = providedClock == null ? MasteryRetentionPolicy.DEFAULT_CLOCK : providedClock;
+        RedisCacheClient providedCache = cacheProvider == null ? null : cacheProvider.getIfAvailable();
+        this.cache = providedCache != null
+                ? providedCache
+                : new RedisCacheClient(redisProvider == null ? null : redisProvider.getIfAvailable(), json, true);
+        this.txTemplate = txProvider == null ? null : txProvider.getIfAvailable();
+    }
+
+    public List<Recommendation> forUser(long userId) {
+        String key = RedisKeys.recommendation(userId);
+        // 先读取 Redis 缓存再决定是否开启数据库事务，避免缓存命中时占用数据库连接
+        Optional<List<Recommendation>> cached = cache.get(key, new TypeReference<>() { });
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+
+        List<Recommendation> result = computeRecommendations(userId);
+        persistSnapshot(userId, result);
+        cache.set(key, result, CACHE_TTL);
+        return result;
+    }
+
+    private void persistSnapshot(long userId, List<Recommendation> result) {
+        Runnable saveAction = () -> {
+            snapshots.deleteForUser(userId);
+            result.forEach(r -> snapshots.save(userId, r.id(), r.score(), r.reason()));
+        };
+        if (txTemplate != null) {
+            txTemplate.executeWithoutResult(status -> saveAction.run());
+        } else {
+            saveAction.run();
+        }
+    }
+
+    private List<Recommendation> computeRecommendations(long userId) {
         Map<Long,KnowledgeMasteryEntity> mastery=masteryMapper.selectList(new QueryWrapper<KnowledgeMasteryEntity>().eq("user_id",userId)).stream().collect(Collectors.toMap(KnowledgeMasteryEntity::getKnowledgePointId,m->m));
         Map<Long,MasteryRetentionPolicy.RetentionSnapshot> retentionByPoint=new HashMap<>();
         mastery.forEach((pointId,row)->retentionByPoint.put(pointId,retentionPolicy.evaluate(row,clock)));
@@ -92,8 +145,6 @@ public class RecommendationService {
             }
             return new Recommendation(p.getId(),p.getName(),p.getGraphEntity(),kind,Math.round(Math.min(100,Math.max(0,score))*100)/100.0,reason,peak,learned,days,urgency);
         }).sorted(Comparator.comparingDouble(Recommendation::score).reversed().thenComparing(Recommendation::id)).limit(12).toList();
-        snapshots.deleteForUser(userId);result.forEach(r->snapshots.save(userId,r.id(),r.score(),r.reason()));
-        try{redis.opsForValue().set(key,json.writeValueAsString(result),Duration.ofMinutes(5));}catch(RuntimeException ignored){}
         return result;
     }
     private List<Long> prerequisites(KnowledgePointEntity point){try{return point.getPrerequisitesJson()==null?List.of():json.readValue(point.getPrerequisitesJson(),new TypeReference<>(){});}catch(RuntimeException invalid){return List.of();}}

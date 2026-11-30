@@ -2,6 +2,8 @@ package edu.wfust.learning.platform.messaging;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.config.RabbitConfig;
 import edu.wfust.learning.platform.entity.KnowledgeMasteryEntity;
 import edu.wfust.learning.platform.entity.LearningEventEntity;
@@ -9,7 +11,11 @@ import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.KnowledgeMasteryMapper;
 import edu.wfust.learning.platform.mapper.LearningEventMapper;
 import edu.wfust.learning.platform.mapper.RecommendationSnapshotMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,11 +26,13 @@ import java.time.LocalDateTime;
 
 @Component
 public class KnowledgeMasteryConsumer {
+    private static final Logger log = LoggerFactory.getLogger(KnowledgeMasteryConsumer.class);
+
     private final ObjectMapper objectMapper;
     private final LearningEventMapper eventMapper;
     private final KnowledgeMasteryMapper masteryMapper;
-    private final StringRedisTemplate redis;
     private final RecommendationSnapshotMapper snapshots;
+    private final RedisCacheClient cache;
 
     public KnowledgeMasteryConsumer(ObjectMapper objectMapper, LearningEventMapper eventMapper,
                                     KnowledgeMasteryMapper masteryMapper, StringRedisTemplate redis,
@@ -32,18 +40,48 @@ public class KnowledgeMasteryConsumer {
         this.objectMapper = objectMapper;
         this.eventMapper = eventMapper;
         this.masteryMapper = masteryMapper;
-        this.redis = redis;
         this.snapshots = snapshots;
+        this.cache = new RedisCacheClient(redis, objectMapper, true);
+    }
+
+    @Autowired
+    public KnowledgeMasteryConsumer(ObjectMapper objectMapper, LearningEventMapper eventMapper,
+                                    KnowledgeMasteryMapper masteryMapper,
+                                    RecommendationSnapshotMapper snapshots,
+                                    ObjectProvider<RedisCacheClient> cacheProvider,
+                                    ObjectProvider<StringRedisTemplate> redisProvider) {
+        this.objectMapper = objectMapper;
+        this.eventMapper = eventMapper;
+        this.masteryMapper = masteryMapper;
+        this.snapshots = snapshots;
+        RedisCacheClient provided = cacheProvider == null ? null : cacheProvider.getIfAvailable();
+        this.cache = provided != null
+                ? provided
+                : new RedisCacheClient(redisProvider == null ? null : redisProvider.getIfAvailable(), objectMapper, true);
     }
 
     @RabbitListener(queues = RabbitConfig.QUEUE)
     @Transactional
     public void consume(String payload) throws Exception {
-        LearningEvent event = objectMapper.readValue(payload, LearningEvent.class);
+        LearningEvent event;
+        try {
+            event = objectMapper.readValue(payload, LearningEvent.class);
+        } catch (Exception ex) {
+            log.error("Failed to deserialize learning event payload before DLQ/retry: {}", ex.getMessage());
+            throw ex;
+        }
         LearningEventEntity stored = eventMapper.findByEventId(event.eventId().toString());
-        if (stored == null) throw new IllegalStateException("learning event outbox row not found");
-        if (stored.getProcessedAt() != null) return;
-        if (event.knowledgePointId() != null) {
+        if (stored == null) {
+            log.warn("Learning event outbox row not found for eventId={}", event.eventId());
+            throw new IllegalStateException("learning event outbox row not found");
+        }
+        if (stored.getProcessedAt() != null) {
+            return;
+        }
+
+        boolean isQuizAttempt = stored.getEventType() == null
+                || LearningEventPublisher.ROUTING_KEY.equals(stored.getEventType());
+        if (isQuizAttempt && event.knowledgePointId() != null) {
             masteryMapper.recordAttempt(event.userId(), event.knowledgePointId(), Boolean.TRUE.equals(event.correct()));
             KnowledgeMasteryEntity current = masteryMapper.selectOne(new QueryWrapper<KnowledgeMasteryEntity>()
                     .eq("user_id", event.userId())
@@ -57,15 +95,16 @@ public class KnowledgeMasteryConsumer {
                 }
             }
         }
+
         eventMapper.update(null, new UpdateWrapper<LearningEventEntity>().eq("id", stored.getId()).set("processed_at", LocalDateTime.now()));
-        Runnable invalidate = () -> {
-            try { redis.delete("slp:recommendation:" + event.userId()); } catch (RuntimeException ignored) { /* Redis TTL bounds stale cache when unavailable. */ }
-            try { snapshots.deleteForUser(event.userId()); } catch (RuntimeException ignored) { /* MySQL snapshot is rebuilt on the next recommendation miss. */ }
-        };
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
-                @Override public void afterCommit() { invalidate.run(); }
-            });
-        } else invalidate.run();
+        cache.runAfterCommit(() -> {
+            cache.delete(RedisKeys.recommendation(event.userId()), RedisKeys.dashboardOverview(event.userId()));
+            cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+            try {
+                snapshots.deleteForUser(event.userId());
+            } catch (RuntimeException ignored) {
+                // MySQL snapshot is rebuilt on the next recommendation miss.
+            }
+        });
     }
 }

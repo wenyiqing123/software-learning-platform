@@ -1,11 +1,14 @@
 package edu.wfust.learning.platform.dashboard;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.LearnerProfileType;
 import edu.wfust.learning.platform.entity.CourseEntity;
 import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper;
 import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.TeachingDashboardMapper;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -13,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -22,22 +26,38 @@ import java.util.Map;
 @Service
 @PreAuthorize("hasRole('ADMIN')")
 public class TeachingDashboardService {
+    private static final Duration DASHBOARD_CACHE_TTL = Duration.ofMinutes(3);
+
     private final CourseMapper courses;
     private final TeachingDashboardMapper mapper;
     private final CognitiveDiagnosisMapper diagnosisMapper;
     private final Clock clock;
+    private final RedisCacheClient cache;
 
     public TeachingDashboardService(CourseMapper courses, TeachingDashboardMapper mapper, Clock clock) {
-        this(courses, mapper, clock, null);
+        this(courses, mapper, clock, (CognitiveDiagnosisMapper) null);
     }
 
-    @Autowired
     public TeachingDashboardService(CourseMapper courses, TeachingDashboardMapper mapper, Clock clock,
                                     CognitiveDiagnosisMapper diagnosisMapper) {
         this.courses = courses;
         this.mapper = mapper;
-        this.clock = clock;
+        this.clock = clock == null ? Clock.systemDefaultZone() : clock;
         this.diagnosisMapper = diagnosisMapper;
+        this.cache = null;
+    }
+
+    @Autowired
+    public TeachingDashboardService(CourseMapper courses, TeachingDashboardMapper mapper,
+                                    ObjectProvider<Clock> clockProvider,
+                                    ObjectProvider<CognitiveDiagnosisMapper> diagnosisMapperProvider,
+                                    ObjectProvider<RedisCacheClient> cacheProvider) {
+        this.courses = courses;
+        this.mapper = mapper;
+        Clock providedClock = clockProvider == null ? null : clockProvider.getIfAvailable();
+        this.clock = providedClock == null ? Clock.systemDefaultZone() : providedClock;
+        this.diagnosisMapper = diagnosisMapperProvider == null ? null : diagnosisMapperProvider.getIfAvailable();
+        this.cache = cacheProvider == null ? null : cacheProvider.getIfAvailable();
     }
 
     public DashboardView dashboard(Integer requestedDays, Long courseId) {
@@ -48,16 +68,31 @@ public class TeachingDashboardService {
         }
         int days = requestedDays == null ? (courseId == null ? 7 : defaultDays(courseId)) : requestedDays;
         if (days < 1 || days > 30) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"看板统计范围必须在1到30天之间");
+
+        String cacheKey = null;
+        if (cache != null) {
+            String version = cache.currentVersion(RedisKeys.teachingDashboardVersion());
+            cacheKey = RedisKeys.teachingDashboard(courseId, days, version);
+            var cached = cache.get(cacheKey, DashboardView.class);
+            if (cached.isPresent()) {
+                return cached.get();
+            }
+        }
+
         LocalDate to=LocalDate.now(clock).plusDays(1), from=to.minusDays(days); LocalDateTime start=from.atStartOfDay(), end=to.atStartOfDay();
         var overview=mapper.overview(courseId,start,end); Map<LocalDate,ActivityBuilder> activity=new LinkedHashMap<>();
         for(int i=0;i<days;i++) activity.put(from.plusDays(i),new ActivityBuilder());
         mapper.dailyPractice(courseId,start,end).forEach(row->activity.computeIfAbsent(row.day(),ignored->new ActivityBuilder()).practice(row));
         mapper.dailyReading(courseId,start,end).forEach(row->activity.computeIfAbsent(row.day(),ignored->new ActivityBuilder()).reading(row));
         List<DailyActivity> daily=activity.entrySet().stream().map(entry->entry.getValue().view(entry.getKey())).toList();
-        return new DashboardView(from,to.minusDays(1),days,courseId,course==null?"全部启用课程":course.getName(),
+        DashboardView result = new DashboardView(from,to.minusDays(1),days,courseId,course==null?"全部启用课程":course.getName(),
             new OverviewView(value(overview.activeLearners()),value(overview.totalSections()),value(overview.completedReads()),value(overview.attempts()),value(overview.correct()),value(overview.openWrong()),round(overview.averageMastery())),daily,
             mapper.weakPoints(courseId).stream().map(row->new WeakPointView(row.pointId(),row.pointName(),round(row.averageMastery()),value(row.attempts()),value(row.learners()))).toList(),
             buildDiagnosisSummary(courseId));
+        if (cache != null && cacheKey != null) {
+            cache.set(cacheKey, result, DASHBOARD_CACHE_TTL);
+        }
+        return result;
     }
     private DiagnosisSummaryView buildDiagnosisSummary(Long courseId) {
         if (diagnosisMapper == null) return new DiagnosisSummaryView(0L, 0.0, 0L, List.of());

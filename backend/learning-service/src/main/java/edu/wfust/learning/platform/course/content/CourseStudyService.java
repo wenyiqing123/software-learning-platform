@@ -1,6 +1,9 @@
 package edu.wfust.learning.platform.course.content;
 
 import edu.wfust.learning.platform.mapper.CourseMapper;
+import edu.wfust.learning.platform.messaging.LearningEventPublisher;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -17,8 +20,20 @@ public class CourseStudyService {
     private final CourseMapper courses;
     private final CourseStudyMapper content;
     private final ObjectMapper json;
+    private final LearningEventPublisher eventPublisher;
+
     public CourseStudyService(CourseMapper courses, CourseStudyMapper content, ObjectMapper json) {
-        this.courses = courses; this.content = content; this.json = json;
+        this(courses, content, json, (LearningEventPublisher) null);
+    }
+
+    CourseStudyService(CourseMapper courses, CourseStudyMapper content, ObjectMapper json, LearningEventPublisher eventPublisher) {
+        this.courses = courses; this.content = content; this.json = json; this.eventPublisher = eventPublisher;
+    }
+
+    @Autowired
+    public CourseStudyService(CourseMapper courses, CourseStudyMapper content, ObjectMapper json,
+                              ObjectProvider<LearningEventPublisher> publisherProvider) {
+        this(courses, content, json, publisherProvider == null ? null : publisherProvider.getIfAvailable());
     }
     public StudyView study(Long courseId, Long userId) {
         var course = enabledCourse(courseId);
@@ -39,6 +54,9 @@ public class CourseStudyService {
         if (content.sections(courseId).stream().noneMatch(s -> s.id().equals(sectionId)))
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "本课程中不存在此学习小节");
         content.saveProgress(userId, sectionId, completed);
+        if (eventPublisher != null) {
+            eventPublisher.publishCourseProgressUpdated(userId, sectionId, completed);
+        }
         return new ProgressView(sectionId, completed);
     }
     private edu.wfust.learning.platform.entity.CourseEntity enabledCourse(Long courseId) {

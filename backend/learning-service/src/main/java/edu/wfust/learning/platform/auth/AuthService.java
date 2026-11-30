@@ -3,6 +3,10 @@ package edu.wfust.learning.platform.auth;
 import edu.wfust.learning.platform.entity.SysUserEntity;
 import edu.wfust.learning.platform.mapper.SysUserMapper;
 import edu.wfust.learning.platform.security.JwtService;
+import edu.wfust.learning.platform.security.TokenRevocationService;
+import io.jsonwebtoken.Claims;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -20,13 +24,38 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final RefreshTokenMapper refreshTokenMapper;
+    private final TokenRevocationService tokenRevocationService;
+    private final LoginRateLimiter loginRateLimiter;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     public AuthService(SysUserMapper userMapper, PasswordEncoder passwordEncoder, JwtService jwtService, RefreshTokenMapper refreshTokenMapper) {
+        this(userMapper, passwordEncoder, jwtService, refreshTokenMapper, (TokenRevocationService) null, (LoginRateLimiter) null);
+    }
+
+    AuthService(SysUserMapper userMapper, PasswordEncoder passwordEncoder, JwtService jwtService,
+                RefreshTokenMapper refreshTokenMapper, TokenRevocationService tokenRevocationService,
+                LoginRateLimiter loginRateLimiter) {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.refreshTokenMapper = refreshTokenMapper;
+        this.tokenRevocationService = tokenRevocationService;
+        this.loginRateLimiter = loginRateLimiter;
+    }
+
+    @Autowired
+    public AuthService(SysUserMapper userMapper, PasswordEncoder passwordEncoder, JwtService jwtService,
+                       RefreshTokenMapper refreshTokenMapper,
+                       ObjectProvider<TokenRevocationService> revocationProvider,
+                       ObjectProvider<LoginRateLimiter> rateLimiterProvider) {
+        this(
+                userMapper,
+                passwordEncoder,
+                jwtService,
+                refreshTokenMapper,
+                revocationProvider == null ? null : revocationProvider.getIfAvailable(),
+                rateLimiterProvider == null ? null : rateLimiterProvider.getIfAvailable()
+        );
     }
 
     @Transactional
@@ -47,9 +76,18 @@ public class AuthService {
 
     @Transactional
     public AuthResponse login(LoginRequest request) {
+        if (loginRateLimiter != null) {
+            loginRateLimiter.checkAllowed(request.username());
+        }
         SysUserEntity user = userMapper.findByUsername(request.username());
         if (user == null || !Boolean.TRUE.equals(user.getEnabled()) || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            if (loginRateLimiter != null) {
+                loginRateLimiter.recordFailure(request.username());
+            }
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户名或密码不正确");
+        }
+        if (loginRateLimiter != null) {
+            loginRateLimiter.clearFailures(request.username());
         }
         return toResponse(user);
     }
@@ -68,11 +106,28 @@ public class AuthService {
 
     @Transactional
     public void logout(String rawToken) {
-        if (rawToken == null || rawToken.isBlank()) return;
-        RefreshTokenEntity existing = refreshTokenMapper.findActive(hash(rawToken));
-        if (existing != null) {
-            existing.setRevokedAt(LocalDateTime.now());
-            refreshTokenMapper.updateById(existing);
+        logout(rawToken, null);
+    }
+
+    @Transactional
+    public void logout(String rawToken, String authorizationHeader) {
+        if (rawToken != null && !rawToken.isBlank()) {
+            RefreshTokenEntity existing = refreshTokenMapper.findActive(hash(rawToken));
+            if (existing != null) {
+                existing.setRevokedAt(LocalDateTime.now());
+                refreshTokenMapper.updateById(existing);
+            }
+        }
+        if (authorizationHeader != null && authorizationHeader.startsWith("Bearer ") && tokenRevocationService != null) {
+            String bearer = authorizationHeader.substring(7);
+            try {
+                Claims claims = jwtService.parse(bearer);
+                if (claims.getExpiration() != null) {
+                    tokenRevocationService.blacklistToken(bearer, claims.getExpiration().toInstant());
+                }
+            } catch (RuntimeException ignored) {
+                // 无效或已过期令牌忽略即可
+            }
         }
     }
 
@@ -89,6 +144,9 @@ public class AuthService {
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         userMapper.updateById(user);
         refreshTokenMapper.revokeAllActiveByUserId(userId, LocalDateTime.now());
+        if (tokenRevocationService != null) {
+            tokenRevocationService.revokeAllUserTokens(userId, jwtService.maxTokenTtl());
+        }
     }
 
     public UserView currentUser(Long userId) {

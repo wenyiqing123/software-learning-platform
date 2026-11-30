@@ -1,8 +1,12 @@
 package edu.wfust.learning.platform.admin;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.entity.*;
 import edu.wfust.learning.platform.mapper.*;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -20,8 +24,17 @@ public class AdminService {
     private final QuizQuestionMapper questions;
     private final KnowledgePointMapper points;
     private final ObjectMapper json;
+    private final RedisCacheClient cache;
+
     public AdminService(CourseMapper courses, QuizQuestionMapper questions, KnowledgePointMapper points, ObjectMapper json) {
+        this(courses, questions, points, json, (ObjectProvider<RedisCacheClient>) null);
+    }
+
+    @Autowired
+    public AdminService(CourseMapper courses, QuizQuestionMapper questions, KnowledgePointMapper points,
+                        ObjectMapper json, ObjectProvider<RedisCacheClient> cacheProvider) {
         this.courses = courses; this.questions = questions; this.points = points; this.json = json;
+        this.cache = cacheProvider == null ? null : cacheProvider.getIfAvailable();
     }
     public List<CourseEntity> courses() { return courses.selectList(new QueryWrapper<CourseEntity>().orderByAsc("id")); }
     public List<PointView> knowledgePoints(Long courseId) {
@@ -39,6 +52,7 @@ public class AdminService {
         row.setEnabled(true);
         try { points.insert(row); }
         catch (DuplicateKeyException e) { throw new ResponseStatusException(HttpStatus.CONFLICT, "同一课程下图谱实体已存在"); }
+        evictCatalogCaches();
         return pointView(row);
     }
     @Transactional
@@ -49,6 +63,7 @@ public class AdminService {
         copyPoint(request, prereqIds, row);
         try { points.updateById(row); }
         catch (DuplicateKeyException e) { throw new ResponseStatusException(HttpStatus.CONFLICT, "同一课程下图谱实体已存在"); }
+        evictCatalogCaches();
         return pointView(row);
     }
     @Transactional
@@ -56,6 +71,7 @@ public class AdminService {
         var row = knowledgePoint(id);
         row.setEnabled(enabled);
         points.updateById(row);
+        evictCatalogCaches();
         return pointView(row);
     }
     @Transactional
@@ -63,17 +79,29 @@ public class AdminService {
         ensureUniqueCourse(request, null);
         var row = new CourseEntity(); copyCourse(request, row); row.setEnabled(true);
         try { courses.insert(row); } catch (DuplicateKeyException e) { throw conflict(); }
+        evictCatalogCaches();
         return row;
     }
     @Transactional
     public CourseEntity updateCourse(Long id, AdminPayloads.CourseRequest request) {
         var row = course(id); ensureUniqueCourse(request, id); copyCourse(request, row);
         try { courses.updateById(row); } catch (DuplicateKeyException e) { throw conflict(); }
+        evictCatalogCaches();
         return row;
     }
     @Transactional
     public CourseEntity setCourseEnabled(Long id, boolean enabled) {
-        var row = course(id); row.setEnabled(enabled); courses.updateById(row); return row;
+        var row = course(id); row.setEnabled(enabled); courses.updateById(row);
+        evictCatalogCaches();
+        return row;
+    }
+
+    private void evictCatalogCaches() {
+        if (cache == null) return;
+        cache.runAfterCommit(() -> {
+            cache.delete(RedisKeys.courseCatalog());
+            cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+        });
     }
     public List<QuestionView> questions(Long courseId) {
         var query = new QueryWrapper<QuizQuestionEntity>().orderByAsc("id");

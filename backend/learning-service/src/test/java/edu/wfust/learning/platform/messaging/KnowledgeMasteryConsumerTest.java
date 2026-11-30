@@ -95,5 +95,33 @@ class KnowledgeMasteryConsumerTest {
         verify(mastery).updateById(argThat((KnowledgeMasteryEntity updated) ->
                 updated.getPeakMastery().compareTo(new BigDecimal("88.00")) == 0));
     }
+
+    @Test
+    void nonQuizDomainEventEvictsUserAndDashboardCachesWithoutRecordingQuizAttempt() throws Exception {
+        var events = mock(LearningEventMapper.class);
+        var stored = new LearningEventEntity();
+        stored.setId(21L);
+        stored.setEventType(LearningEventPublisher.ROUTING_KEY_WRONG_CHANGED);
+        when(events.findByEventId(anyString())).thenReturn(stored);
+
+        var mastery = mock(KnowledgeMasteryMapper.class);
+        var redis = mock(StringRedisTemplate.class);
+        var snapshots = mock(RecommendationSnapshotMapper.class);
+        @SuppressWarnings("unchecked")
+        var ops = mock(org.springframework.data.redis.core.ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+
+        var consumer = new KnowledgeMasteryConsumer(new ObjectMapper(), events, mastery, redis, snapshots);
+        String payload = """
+                {"eventId":"%s","userId":15,"knowledgePointId":null,"correct":false,"attemptId":99}
+                """.formatted(UUID.randomUUID());
+        consumer.consume(payload);
+
+        verifyNoInteractions(mastery);
+        verify(redis).delete("slp:recommendation:15");
+        verify(redis).delete("slp:dashboard:overview:15");
+        verify(ops).set(eq("slp:teaching:dashboard:ver"), anyString(), any(java.time.Duration.class));
+        verify(snapshots).deleteForUser(15L);
+    }
 }
 

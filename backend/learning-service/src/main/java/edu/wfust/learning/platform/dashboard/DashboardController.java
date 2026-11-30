@@ -1,11 +1,14 @@
 package edu.wfust.learning.platform.dashboard;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.entity.KnowledgeMasteryEntity;
 import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.KnowledgeMasteryMapper;
 import edu.wfust.learning.platform.mapper.QuizAttemptMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionMapper;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -13,34 +16,58 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/dashboard")
 @PreAuthorize("hasRole('STUDENT')")
 public class DashboardController {
+    private static final Duration OVERVIEW_CACHE_TTL = Duration.ofMinutes(2);
+
     private final QuizAttemptMapper attempts;
     private final WrongQuestionMapper wrongQuestions;
     private final KnowledgeMasteryMapper mastery;
     private final Clock clock;
+    private final RedisCacheClient cache;
     private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
 
     public DashboardController(QuizAttemptMapper attempts, WrongQuestionMapper wrongQuestions, KnowledgeMasteryMapper mastery) {
         this(attempts, wrongQuestions, mastery, MasteryRetentionPolicy.DEFAULT_CLOCK);
     }
 
-    @Autowired
     public DashboardController(QuizAttemptMapper attempts, WrongQuestionMapper wrongQuestions,
                                KnowledgeMasteryMapper mastery, Clock clock) {
         this.attempts = attempts;
         this.wrongQuestions = wrongQuestions;
         this.mastery = mastery;
         this.clock = clock == null ? MasteryRetentionPolicy.DEFAULT_CLOCK : clock;
+        this.cache = null;
+    }
+
+    @Autowired
+    public DashboardController(QuizAttemptMapper attempts, WrongQuestionMapper wrongQuestions,
+                               KnowledgeMasteryMapper mastery,
+                               ObjectProvider<Clock> clockProvider,
+                               ObjectProvider<RedisCacheClient> cacheProvider) {
+        this.attempts = attempts;
+        this.wrongQuestions = wrongQuestions;
+        this.mastery = mastery;
+        Clock providedClock = clockProvider == null ? null : clockProvider.getIfAvailable();
+        this.clock = providedClock == null ? MasteryRetentionPolicy.DEFAULT_CLOCK : providedClock;
+        this.cache = cacheProvider == null ? null : cacheProvider.getIfAvailable();
     }
 
     @GetMapping("/overview")
     public Overview overview(Authentication authentication) {
         long userId = Long.parseLong(authentication.getName());
+        String key = RedisKeys.dashboardOverview(userId);
+        if (cache != null) {
+            var cached = cache.get(key, Overview.class);
+            if (cached.isPresent()) {
+                return cached.get();
+            }
+        }
         long total = attempts.countForUser(userId);
         long correct = attempts.countCorrectForUser(userId);
         List<DailyActivity> activity = attempts.activityLast7Days(userId).stream()
@@ -81,9 +108,13 @@ public class DashboardController {
                     : MasteryRetentionPolicy.ReviewUrgency.FRESH.name();
         }
 
-        return new Overview(rawMasteryAvg, total, wrongQuestions.countOpenForUser(userId),
+        Overview result = new Overview(rawMasteryAvg, total, wrongQuestions.countOpenForUser(userId),
                 total == 0 ? 0 : Math.round(correct * 100.0 / total), activity,
                 peakMasteryAvg, effectiveMasteryAvg, daysSinceLastPractice, reviewUrgency);
+        if (cache != null) {
+            cache.set(key, result, OVERVIEW_CACHE_TTL);
+        }
+        return result;
     }
 
     public record DailyActivity(String day, long attempts) { }

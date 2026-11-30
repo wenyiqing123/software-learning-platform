@@ -18,7 +18,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class QuizService {
@@ -45,7 +51,13 @@ public class QuizService {
         QueryWrapper<QuizQuestionEntity> query = new QueryWrapper<QuizQuestionEntity>().eq("enabled", true)
                 .inSql("course_id", "SELECT id FROM course WHERE enabled = 1").orderByAsc("id");
         if (knowledgePointId != null) query.eq("knowledge_point_id", knowledgePointId);
-        return questionMapper.selectList(query).stream().map(this::toView).toList();
+        List<QuizQuestionEntity> rows = questionMapper.selectList(query);
+        if (rows.isEmpty()) return List.of();
+        Map<Long, KnowledgePointEntity> pointMap = loadPointsByIds(rows.stream()
+                .map(QuizQuestionEntity::getKnowledgePointId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
+        return rows.stream().map(q -> toView(q, pointMap)).toList();
     }
 
     @Transactional
@@ -106,10 +118,23 @@ public class QuizService {
                     .sorted(java.util.Comparator.comparingInt(item -> "MASTERED".equals(item.getStatus()) ? 1 : 0))
                     .toList();
         }
+        if (wrongItems.isEmpty()) return List.of();
+
+        Set<Long> questionIds = wrongItems.stream()
+                .map(WrongQuestionEntity::getQuestionId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, QuizQuestionEntity> questionMap = loadQuestionsByIds(questionIds);
+        Set<Long> pointIds = questionMap.values().stream()
+                .map(QuizQuestionEntity::getKnowledgePointId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, KnowledgePointEntity> pointMap = loadPointsByIds(pointIds);
+
         return wrongItems.stream().map(item -> {
-            QuizQuestionEntity question = questionMapper.selectById(item.getQuestionId());
+            QuizQuestionEntity question = questionMap.get(item.getQuestionId());
             KnowledgePointEntity point = question == null || question.getKnowledgePointId() == null
-                    ? null : knowledgeMapper.selectById(question.getKnowledgePointId());
+                    ? null : pointMap.get(question.getKnowledgePointId());
             return new WrongQuestionView(item.getId(), item.getQuestionId(), question == null ? "题目已删除" : question.getStem(),
                     point == null ? "软件工程基础" : point.getName(), item.getWrongCount(), item.getStatus());
         }).toList();
@@ -122,6 +147,7 @@ public class QuizService {
         if (wrong == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "错题不存在");
         wrongMapper.update(null, new UpdateWrapper<WrongQuestionEntity>().eq("id", wrongItemId).eq("user_id", userId)
                 .set("status", "MASTERED").setSql("mastered_at = CURRENT_TIMESTAMP(6)"));
+        eventPublisher.publishWrongQuestionChanged(userId, wrongItemId);
     }
 
     @Transactional
@@ -154,10 +180,44 @@ public class QuizService {
                 .set("status", "MASTERED").setSql("mastered_at = CURRENT_TIMESTAMP(6)"));
     }
 
-    private QuestionView toView(QuizQuestionEntity question) {
-        KnowledgePointEntity point = question.getKnowledgePointId() == null ? null : knowledgeMapper.selectById(question.getKnowledgePointId());
+    private QuestionView toView(QuizQuestionEntity question, Map<Long, KnowledgePointEntity> pointMap) {
+        KnowledgePointEntity point = question.getKnowledgePointId() == null ? null : pointMap.get(question.getKnowledgePointId());
         return new QuestionView(question.getId(), question.getQuestionType(), question.getStem(), readOptions(question.getOptionsJson()),
                 point == null ? null : point.getName(), question.getDifficulty());
+    }
+
+    private Map<Long, KnowledgePointEntity> loadPointsByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) return Map.of();
+        Map<Long, KnowledgePointEntity> map = new HashMap<>();
+        List<KnowledgePointEntity> batch = knowledgeMapper.selectByIds(ids);
+        if (batch != null && !batch.isEmpty()) {
+            for (KnowledgePointEntity p : batch) {
+                if (p != null && p.getId() != null) map.put(p.getId(), p);
+            }
+            return map;
+        }
+        for (Long id : ids) {
+            KnowledgePointEntity fallback = knowledgeMapper.selectById(id);
+            if (fallback != null) map.put(id, fallback);
+        }
+        return map;
+    }
+
+    private Map<Long, QuizQuestionEntity> loadQuestionsByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) return Map.of();
+        Map<Long, QuizQuestionEntity> map = new HashMap<>();
+        List<QuizQuestionEntity> batch = questionMapper.selectByIds(ids);
+        if (batch != null && !batch.isEmpty()) {
+            for (QuizQuestionEntity q : batch) {
+                if (q != null && q.getId() != null) map.put(q.getId(), q);
+            }
+            return map;
+        }
+        for (Long id : ids) {
+            QuizQuestionEntity fallback = questionMapper.selectById(id);
+            if (fallback != null) map.put(id, fallback);
+        }
+        return map;
     }
 
     private List<OptionView> readOptions(String json) {

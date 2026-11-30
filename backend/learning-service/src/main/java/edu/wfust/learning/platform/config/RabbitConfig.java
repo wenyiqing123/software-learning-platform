@@ -22,5 +22,8 @@ public class RabbitConfig {
     @Bean Queue learningEventQueue() { return QueueBuilder.durable(QUEUE).deadLetterExchange(DEAD_EXCHANGE).deadLetterRoutingKey("dead").build(); }
     @Bean Queue learningDeadQueue() { return QueueBuilder.durable(DEAD_QUEUE).build(); }
     @Bean Binding learningEventBinding() { return BindingBuilder.bind(learningEventQueue()).to(learningExchange()).with(LearningEventPublisher.ROUTING_KEY); }
+    @Bean Binding wrongQuestionEventBinding() { return BindingBuilder.bind(learningEventQueue()).to(learningExchange()).with(LearningEventPublisher.ROUTING_KEY_WRONG_CHANGED); }
+    @Bean Binding courseProgressEventBinding() { return BindingBuilder.bind(learningEventQueue()).to(learningExchange()).with(LearningEventPublisher.ROUTING_KEY_COURSE_PROGRESS); }
+    @Bean Binding flashcardReviewedEventBinding() { return BindingBuilder.bind(learningEventQueue()).to(learningExchange()).with(LearningEventPublisher.ROUTING_KEY_FLASHCARD_REVIEWED); }
     @Bean Binding learningDeadBinding() { return BindingBuilder.bind(learningDeadQueue()).to(learningDeadExchange()).with("dead"); }
 }
