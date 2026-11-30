@@ -50,7 +50,7 @@ function buildSamplePathway(source: 'LLM_GROUNDED' | 'RULE_FALLBACK' = 'LLM_GROU
         actionType: 'STUDY_MICRO_LESSON',
         actionLabel: '学习证据微课',
         recommendedResource: '已发布证据微课：从真实问题到需求',
-        actionRoute: '/micro-lessons',
+        actionRoute: '/micro-lessons?courseId=1&sectionId=201',
         estimatedMinutes: 20,
         reviewUrgency: 'FRESH',
       },
@@ -152,6 +152,7 @@ describe('CognitivePathwayPanel integrated in RecommendationsView', () => {
     await wrapper.get('[data-testid="pathway-go-101"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/micro-lessons')
+    expect(router.currentRoute.value.query).toEqual({ courseId: '1', sectionId: '201' })
 
     wrapper.unmount()
   })
@@ -196,7 +197,7 @@ describe('CognitivePathwayPanel integrated in RecommendationsView', () => {
           outcomeLabel: '二次强化微调',
           adjustedActionLabel: '切换：费曼自检复述',
           adjustedResource: '先用自己的话复述「数据流图DFD」核心关联，排查概念误区',
-          adjustedRoute: '/tutor?tab=feynman&topic=%E6%95%B0%E6%8D%AE%E6%B5%81%E5%9B%BEDFD',
+          adjustedRoute: '/tutor?activity=feynman&entity=%E6%95%B0%E6%8D%AE%E6%B5%81%E5%9B%BEDFD&courseId=1',
           explanation: '本次增幅（+2%）暂不显著且仍低于 60%，系统已切换学习资源类型进行二次强化。',
         },
       ],
@@ -222,7 +223,9 @@ describe('CognitivePathwayPanel integrated in RecommendationsView', () => {
     await wrapper.get('[data-testid="rediagnosis-action-102"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/tutor')
-    expect(router.currentRoute.value.query.tab).toBe('feynman')
+    expect(router.currentRoute.value.query.activity).toBe('feynman')
+    expect(router.currentRoute.value.query.entity).toBe('数据流图DFD')
+    expect(router.currentRoute.value.query.courseId).toBe('1')
 
     wrapper.unmount()
   })

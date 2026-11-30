@@ -280,11 +280,14 @@ public final class KnowledgePathPlanner {
 
         if (state.theta() < 0.35 || !state.sectionCompleted()) {
             if (state.microLessonId() != null) {
+                String microLessonRoute = state.sectionId() != null
+                        ? "/micro-lessons?courseId=" + state.courseId() + "&sectionId=" + state.sectionId()
+                        : "/micro-lessons?courseId=" + state.courseId();
                 return new ResourceMatch(
                         "STUDY_MICRO_LESSON",
                         "学习证据微课",
                         "已发布证据微课：" + safeTitle(state.microLessonTitle(), state.name()),
-                        "/micro-lessons",
+                        microLessonRoute,
                         20
                 );
             }
@@ -305,7 +308,7 @@ public final class KnowledgePathPlanner {
                     "FEYNMAN_CHECK",
                     "费曼自检复述",
                     "AI 助教费曼自检与图谱证据核对",
-                    "/tutor?tab=feynman&topic=" + encodedEntity + "&courseId=" + state.courseId(),
+                    "/tutor?activity=feynman&entity=" + encodedEntity + "&courseId=" + state.courseId(),
                     15
             );
         }

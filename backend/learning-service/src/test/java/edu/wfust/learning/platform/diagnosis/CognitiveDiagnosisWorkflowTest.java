@@ -249,13 +249,27 @@ class CognitiveDiagnosisWorkflowTest {
         verify(redis).delete("slp:recommendation:11");
 
         // 5. 触发再诊断：101 应达标移出薄弱集（RESOLVED），102 增幅不足应触发资源切换二次强化（NEEDS_REINFORCEMENT）
-        mvc.perform(post("/api/diagnosis/cycles/{id}/rediagnose", cycleId).with(user("11").roles("STUDENT")))
+        String rediagBody = mvc.perform(post("/api/diagnosis/cycles/{id}/rediagnose", cycleId).with(user("11").roles("STUDENT")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.resolvedWeakCount").value(1))
                 .andExpect(jsonPath("$.nodeDeltas[0].knowledgePointId").value(101))
                 .andExpect(jsonPath("$.nodeDeltas[0].outcome").value("RESOLVED"))
                 .andExpect(jsonPath("$.nodeDeltas[1].knowledgePointId").value(102))
-                .andExpect(jsonPath("$.nodeDeltas[1].outcome").value("NEEDS_REINFORCEMENT"));
+                .andExpect(jsonPath("$.nodeDeltas[1].outcome").value("NEEDS_REINFORCEMENT"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        JsonNode rediagJson = JSON.readTree(rediagBody);
+        String switchedRoute = rediagJson.path("nodeDeltas").get(1).path("adjustedRoute").asText();
+        assertThat(switchedRoute).startsWith("/tutor?activity=feynman&entity=");
+
+        // 5.1 幂等重入校验：对已 COMPLETED 周期重复再诊断不改变历史快照并原样返回
+        jdbc.update("INSERT INTO quiz_attempt (user_id, question_id, is_correct) VALUES (11, 302, 1), (11, 302, 1), (11, 302, 1)");
+        String repeatedBody = mvc.perform(post("/api/diagnosis/cycles/{id}/rediagnose", cycleId).with(user("11").roles("STUDENT")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resolvedWeakCount").value(1))
+                .andExpect(jsonPath("$.nodeDeltas[1].outcome").value("NEEDS_REINFORCEMENT"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(JSON.readTree(repeatedBody)).isEqualTo(rediagJson);
 
         // 6. 验证 MasteryMapService、TeachingDashboardService、LearningReportService 联动扩展可用
         MasteryMapMapper mapMapper = mock(MasteryMapMapper.class);
@@ -290,9 +304,18 @@ class CognitiveDiagnosisWorkflowTest {
         assertThat(report.diagnosisClosure().resolvedWeakPoints()).isEqualTo(1L);
         assertThat(new String(reportService.csv(report), StandardCharsets.UTF_8)).contains("导学闭环");
 
-        // 7. 开启新一轮周期并将旧周期归档（仅校验请求成功且返回新 ACTIVE 周期）
+        // 7. 开启新一轮周期后再启动新周期令前周期变为 SUPERSEDED，对 SUPERSEDED 周期再诊断应返回 409 Conflict
+        String secondBody = mvc.perform(post("/api/diagnosis/cycles/start").param("courseId", "1").with(user("11").roles("STUDENT")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activeCycle.status").value("ACTIVE"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        long secondCycleId = JSON.readTree(secondBody).path("activeCycle").path("cycleId").asLong();
+
         mvc.perform(post("/api/diagnosis/cycles/start").param("courseId", "1").with(user("11").roles("STUDENT")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.activeCycle.status").value("ACTIVE"));
+
+        mvc.perform(post("/api/diagnosis/cycles/{id}/rediagnose", secondCycleId).with(user("11").roles("STUDENT")))
+                .andExpect(status().isConflict());
     }
 }

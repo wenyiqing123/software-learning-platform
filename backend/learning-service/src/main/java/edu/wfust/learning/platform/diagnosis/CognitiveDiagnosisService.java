@@ -203,6 +203,15 @@ public class CognitiveDiagnosisService {
         if (cycle == null || cycle.getUserId() == null || cycle.getUserId() != userId) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "认知诊断闭环周期不存在");
         }
+        if ("SUPERSEDED".equals(cycle.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "该诊断周期已被新周期替代，请刷新查看最新路径");
+        }
+        if ("COMPLETED".equals(cycle.getStatus())) {
+            RediagnosisReport archived = readRediagnosis(cycle.getRediagnosisStateJson());
+            if (archived != null) {
+                return archived;
+            }
+        }
 
         List<NodeState> currentStates = computeCourseStates(userId, cycle.getCourseId());
         Map<Long, NodeState> currentByPoint = new LinkedHashMap<>();
@@ -316,23 +325,26 @@ public class CognitiveDiagnosisService {
 
         if ("TARGETED_PRACTICE".equals(previousAction) || "WRONG_BOOK_PRACTICE".equals(previousAction)) {
             if (node.microLessonId() != null) {
+                String microLessonRoute = node.sectionId() != null
+                        ? "/micro-lessons?courseId=" + node.courseId() + "&sectionId=" + node.sectionId()
+                        : "/micro-lessons?courseId=" + node.courseId();
                 return new SwitchedResource(
                         "切换：证据微课精学",
                         "已发布证据微课：" + safeTitle(node.microLessonTitle(), node.name()) + "（补充理论理解）",
-                        "/micro-lessons"
+                        microLessonRoute
                 );
             }
             return new SwitchedResource(
                     "切换：费曼自检复述",
                     "先用自己的话复述「" + node.name() + "」核心关联，排查概念误区",
-                    "/tutor?tab=feynman&topic=" + encodedEntity + "&courseId=" + node.courseId()
+                    "/tutor?activity=feynman&entity=" + encodedEntity + "&courseId=" + node.courseId()
             );
         }
         if ("READ_SECTION".equals(previousAction) || "STUDY_MICRO_LESSON".equals(previousAction)) {
             return new SwitchedResource(
                     "切换：图谱探索+费曼自检",
                     "结合知识图谱查看前置关联并在费曼自检区复述核心逻辑",
-                    "/tutor?tab=feynman&topic=" + encodedEntity + "&courseId=" + node.courseId()
+                    "/tutor?activity=feynman&entity=" + encodedEntity + "&courseId=" + node.courseId()
             );
         }
         return new SwitchedResource(
