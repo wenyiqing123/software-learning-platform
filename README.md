@@ -1,6 +1,6 @@
 # 知序 · 基于知识图谱与大语言模型的智能化学习平台
 
-> 面向软件工程等学科的智能化学习平台（当前数据库架构 **Flyway V19**），融合 **Vue 3 / TypeScript**、**Spring Boot 4.1 / JDK 21**、**NebulaGraph 知识图谱检索（只读 Bridge）** 与 **大语言模型（DeepSeek + 可选本地 Qwen3.5 LoRA 对照）**，实现“课程研读 → 图谱探索 → 助教循证答疑与教师实时闭环 → 智能练习与错题归因 → SM-2 遗忘曲线复习 → 对照实验与学情报告”的完整数字化教学闭环。
+> 面向软件工程等学科的智能化学习平台（当前数据库架构 **Flyway V20**），融合 **Vue 3 / TypeScript**、**Spring Boot 4.1 / JDK 21**、**NebulaGraph 知识图谱检索（只读 Bridge）** 与 **大语言模型（DeepSeek + 可选本地 Qwen3.5 LoRA 对照）**，实现“课程研读 → 图谱探索 → 助教循证答疑与教师实时闭环 → 多源认知诊断与最简导学路径 → 智能练习与错题归因 → SM-2 遗忘曲线复习 → 对照实验与学情报告”的完整数字化教学闭环。
 
 ---
 
@@ -10,7 +10,7 @@
 | --- | ---: | --- | --- |
 | **前端工作台（`frontend`）** | `5173`（开发）/ `80`（容器） | Vue 3.5 + TypeScript 5.9 + Vite 8 + Element Plus + G6 / Three.js / ECharts / Mermaid | 双角色界面（学生学习空间 & 管理员工作台）、知识图谱 2D/3D 渲染、Markdown 与实时 SSE 流式交互 |
 | **API 网关（`learning-gateway`）** | `8080` | Spring Cloud Gateway（WebFlux） | 统一路由 `/api/ai/**` 与 `/api/**`、SSE 流式转发与 210s 响应超时控制 |
-| **核心业务服务（`learning-service`）** | `8081` | Spring Boot 4.1.2 + JDK 21 + MyBatis-Plus 3.5.18 + Flyway V19 + MySQL 8 + Redis + RabbitMQ | JWT 认证与 Refresh Token 轮换、课程/题库/错题/闪卡调度、未解疑问转交与 SSE 推送、实验评估与管理台 |
+| **核心业务服务（`learning-service`）** | `8081` | Spring Boot 4.1.2 + JDK 21 + MyBatis-Plus 3.5.18 + Flyway V20 + MySQL 8 + Redis + RabbitMQ | JWT 认证与 Refresh Token 轮换、课程/题库/错题/闪卡调度、多源认知诊断与最简路径规划、未解疑问转交与 SSE 推送、实验评估与管理台 |
 | **智能问答服务（`ai-service`）** | `8082` | Spring Boot 4.1.2 + Spring AI 2.0.2 + OpenAI 兼容协议 | 知识图谱增强问答（SSE 流式 `RANKED`）、1–3 级分步提示、费曼自检、多模式对照实验与 Qwen 2×3 矩阵 |
 | **既有知识检索桥接（外部只读 `Python Bridge`）** | `8999` | FastAPI + NebulaGraph + PyTorch 语义评分模型 | 只读提供 `/health` 与 `/api/knowledge/retrieve`（固定 `spaceId=1` / `air_ticket` 只读图空间） |
 | **可选本地模型服务（`model-training`）** | `8998` | Qwen3.5-0.8B 基座与 LoRA 适配器（本地推理） | 用于对照实验矩阵与交互式 `RANKED` 可选推理，默认关闭，不覆盖主配置 |
@@ -41,15 +41,15 @@
    - **掌握图谱（`/mastery-map`）**：拓扑展示个人对各知识点的客观答题掌握状态与先修依赖关系。
    - **AI 学习助教（`/tutor`）**：全视口双栏对话工作台，顶栏支持 **「自由答疑 / 费曼自检 / 教师答疑」** 三分段活动：
      - *自由答疑*：结合图谱三元组输出可溯源回答（正文 `[k]` 支持悬停/聚焦证据气泡与点击抽屉联动，支持按需 Mermaid 流程图渲染与 1–3 级**分步引导提示**）；
-     - *费曼自检*：学生用自己的话讲解概念，对照真实图谱三元组输出“已覆盖 / 遗漏关联 / 易混纠偏 / 启发追问”；
+     - *费曼自检*：学生用自己的话讲解概念，对照真实图谱三元组输出“已覆盖 / 遗漏关联 / 易混纠偏 / 启发追问”，并同步沉淀主观理解分至 V20 认知诊断画像；
      - *未解疑问转交教师 & 实时推送*：当图谱在线返回 **0 条三元组**（`knowledgeMatched=false`）时，AI 给出保守提示并自动生成教师答疑工单（`503` 服务异常时保持诚实报错、绝不误转）；任课教师解答后通过 **SSE（`/api/tutor/unresolved-questions/stream`）** 实时向学生端窗口右下角弹出提醒通知并在「教师答疑」中以 Markdown 展示与标记已读。
    - **证据微课（`/micro-lessons`）**：仅展示管理员已发布的知识点微课内容、先修与易错自测。
 3. **练习与复习**：
    - **课程练习（`/practice`）** 与 **专项练习（`/adaptive-practice`）**：学生获取题目接口严格剥离标准答案，提交后服务端权威判题并关联错因诊断。
    - **错题整理（`/wrong-book`）**：展示知识点错题确定性分布统计条，支持“带题干问助教”上下文预填跳转与四步错因归因重做。
    - **到期复习（`/review`）** 与 **概念闪卡（`/flashcards`）**：结合 Flyway V18 闪卡状态与 SM-2 / 14 天半衰期遗忘规则调度主动回忆（支持键盘 `Space` 翻面、`1–4` 快捷评分）。
-4. **计划与推荐**：
-   - **每日计划（`/study-plan`）** 与 **为我推荐（`/recommendations`）**：基于掌握度、先修关系与到期状态给出透明、可解释的学习排程建议。
+4. **计划与推荐（V20 多源认知诊断与闭环导学）**：
+   - **每日计划（`/study-plan`）** 与 **为我推荐（`/recommendations`）**：融合知识图谱先修拓扑约束、题目难度加权表现、费曼自检主观理解与 14 天半衰期保持规则生成可解释认知诊断画像（识别基础知识薄弱型、关键路径薄弱型等 6+1 类学情特征），按出度枢纽权重、掌握偏差度与先修就绪度计算优先级并经拓扑+BFS 裁剪输出 2–5 步最简先修路径；支持 LLM 循证导学建议（离线自动降级为确定性规则说明）与前后测「完成学习并再诊断」闭环（达标移出薄弱集，未显著提升自动切换资源类型二次强化）。
 5. **实验与评估**：
    - **实验任务（`/experiment-tasks`）**、**受限实验运行（`/experiment-run`）**、**学习评估（`/evaluation`）** 与 **学情报告（`/learning-report`）**：严格落实自愿知情同意、服务端权威状态机与组间任务顺序（`A→B` / `B→A`）、参考答案隔离、Paas 9 级心理努力度主观自评与多维学情雷达图导出。
 6. **学生专属使用文档（`/guide`）**：
@@ -57,7 +57,7 @@
 
 ### 3. 管理员管理空间（3 大聚合工作台中心）
 1. **教学与用户**：
-   - **教学总览（`/teaching-dashboard`）**：展示课程维度总体活跃、作答正确率与薄弱知识点分布。
+   - **教学总览（`/teaching-dashboard`）**：展示课程维度总体活跃、作答正确率、薄弱知识点分布以及匿名聚合班级认知诊断画像分布与导学闭环平均增益。
    - **用户管理（`/admin/users`）**：支持账户启停、重置密码、撤销 Token 与白名单脱敏学情画像抽屉。
 2. **内容与题库中心（`/admin/content`）**：
    - 聚合 **课程与知识点**、**题库与版本**（含 2MB JSON 批量导入与发布归档）、**错因诊断**、**微课管理**、只读 **覆盖体检**（按 SQL 聚合标注缺题/缺错因/缺微课/缺闪卡支撑）以及 **学生答疑**（受理 AI 转交工单、Markdown 解答并实时推送学生，带离开防丢保护）。
@@ -97,9 +97,9 @@
 - 默认访问地址：`http://127.0.0.1:5173/login`；运行日志输出至 `logs/`；停止前后端、模型服务与 NebulaGraph 可双击 **[一键停止学习平台.bat](../本地启动脚本/一键停止学习平台.bat)**（或仅停应用执行 `./scripts/stop.ps1`）。
 - 如需手动分步启动或跳过本地 Qwen 服务，可运行 `../本地启动脚本/一键启动学习平台.bat -SkipQwen` 或 `./scripts/start.ps1`。
 
-### 2. 全量回归与工程验收基线（V19 · `feat/teacher-qa-and-student-guide`）
-- **后端 Maven 全量测试**（Temurin JDK `21.0.13+9`：`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"`）：**336/336 passed**（`learning-service` **212**、`ai-service` **119**、`learning-gateway` **5**，0 失败 / 0 错误 / 0 跳过）。
-- **前端单元测试**（`cd frontend; npx vitest run --maxWorkers=2`）：**83 文件 / 321 用例 passed**。
-- **静态规范与生产构建**：`node scripts/scan-vue-classes.mjs --check` **71 文件 / 2,581 处类名 / 0 missing classes**；全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**。
+### 2. 全量回归与工程验收基线（V20 · `feat/cognitive-diagnosis-pathway-v20`）
+- **后端 Maven 全量测试**（Temurin JDK `21.0.13+9`：`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"`）：**345/345 passed**（`learning-service` **218**、`ai-service` **122**、`learning-gateway` **5**，0 失败 / 0 错误 / 0 跳过）。
+- **前端单元测试**（`cd frontend; npx vitest run --maxWorkers=2`）：**84 文件 / 325 用例 passed**。
+- **静态规范与生产构建**：`node scripts/scan-vue-classes.mjs --check` **72 文件 / 2,652 处类名 / 0 missing classes**；全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**。
 - **双视口 UI 巡检**（`node scripts/authenticated-ui-smoke.mjs`）：`1440×900` 与 `1280×800` 共 **212/212 场景 passed**（0 横向溢出，0 按钮挤压）。
 - **服务器部署指引**：详见 [`../服务器部署相关/服务器部署README.md`](../服务器部署相关/服务器部署README.md) 及仓库内 [`docs/api.md`](docs/api.md)、[`docs/test-report.md`](docs/test-report.md)、[`docs/毕业设计工程验收报告.md`](docs/毕业设计工程验收报告.md)。

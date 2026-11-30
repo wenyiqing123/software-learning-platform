@@ -17,7 +17,7 @@
 | GET | /knowledge/points | 可选 courseId；个人掌握度与可选双值保持字段（peakMastery、effectiveMastery、daysSinceLastPractice、reviewUrgency） |
 | GET | /knowledge/graph?entity=... | nodes、edges、evidence、available；2D G6 与 3D Three.js 共用该只读响应，离线503 |
 | GET | /knowledge/learning-path?targetId=... | 当前用户的传递先修路径；先修解锁严格以历史峰值 `max(peakMastery, mastery)` 为准；节点含 mastery/status/prerequisiteIds 及可选 peakMastery/effectiveMastery/daysSinceLastPractice/reviewUrgency，循环关系有界返回并标记 cycleDetected |
-| GET | /knowledge/mastery-map?courseId=... | 当前用户的知识点掌握图谱；返回节点掌握度、答题统计、到期复习数量、先修状态、边与可选双值保持字段（peakMastery/effectiveMastery/daysSinceLastPractice/reviewUrgency）；不写入图空间 |
+| GET | /knowledge/mastery-map?courseId=... | 当前用户的知识点掌握图谱；返回节点掌握度、答题统计、到期复习数量、先修状态、边与可选双值保持字段（peakMastery/effectiveMastery/daysSinceLastPractice/reviewUrgency）及可选费曼主观评估分 `feynmanScore`；不写入图空间 |
 | GET | /quizzes | 可选 knowledgePointId；不返回答案 |
 | POST | /quizzes/{id}/submit | answer: 字符串数组；返回 correct、correctAnswer、explanation |
 | POST | /quizzes/{id}/diagnosis | selected: 本次选择的选项键；只返回管理员已配置且与所选干扰项匹配的错因、课程小节和类似题，不根据一次错误答案臆测原因 |
@@ -35,7 +35,11 @@
 | PUT | /study-plans/tasks/{taskId} | action=COMPLETE 或 SKIP；完成需有课程阅读/正确答题/正确复习记录 |
 | GET | /dashboard/overview | 掌握度、总答题、正确率、未掌握错题、最近七日答题次数及可选汇总双值保持字段（peakMastery、effectiveMastery、daysSinceLastPractice、reviewUrgency） |
 | GET | /recommendations | 知识点、优先级、推荐类型、解释及可选保持度/预警字段；结合基于半衰期（14 天）的 FADING/DUE 遗忘预警纳入可解释排序与理由；五分钟缓存、MySQL快照 |
-| GET | /reports/learning?days=7&courseId=... | 当前用户阶段性学习报告；days 为1–30，按课程返回阅读、练习、复习、计划、每日活动、章节和知识点数据 |
+| POST | /diagnosis/feynman-records | 仅 STUDENT；将 AI 助教费曼自检结果（覆盖要点/遗漏/误区数）沉淀入 `feynman_diagnosis_record`，按服务端公式计算主观理解分 `comprehensionScore` 并失效个人推荐缓存 |
+| GET | /diagnosis/learning-pathway | 仅 STUDENT；可选 `courseId`、`refreshGuidance`；融合难度加权客观表现、14 天半衰期保持、费曼主观理解与未掌握错题计算多源认知状态 `theta`，判定 6+1 类典型学情画像，按公式(3)（`0.3*outdeg + 0.5*(1-theta) + 0.2*pre`）与拓扑+BFS 生成 2–5 步最简先修路径，调用 `/ai/learning-guidance` 生成循证导学建议（离线时自动降级 `RULE_FALLBACK`），并维护 `ACTIVE` 闭环周期快照 |
+| POST | /diagnosis/cycles/start | 仅 STUDENT；可选 `courseId`；归档既有 `ACTIVE` 周期为 `SUPERSEDED`，以当前认知状态作为新基线开启新一轮导学闭环 |
+| POST | /diagnosis/cycles/{cycleId}/rediagnose | 仅 STUDENT 且仅归属本人（越权返回 404）；对比初诊基线与当前多源认知状态计算增益 `averageGain`，达标（≥ 60%）节点标记 `RESOLVED` 移出薄弱集，增幅不显著（< 5%）节点标记 `NEEDS_REINFORCEMENT` 并自动切换推荐学习资源类型进行二次强化 |
+| GET | /reports/learning?days=7&courseId=... | 当前用户阶段性学习报告；days 为1–30，按课程返回阅读、练习、复习、计划、每日活动、章节、知识点数据及可选 `diagnosisClosure` 导学闭环汇总 |
 | GET | /reports/learning/export?days=7&courseId=... | 同口径 UTF-8 CSV 导出；仅导出当前用户可见汇总 |
 | GET | /learning/notes?sectionId=... | 当前用户的课程小节笔记；可选知识点筛选，结果按最近更新时间排序 |
 | POST | /learning/notes | 创建本人笔记；sectionId 与 knowledgePointId 必须二选一，支持标题、正文和最多10个标签 |
@@ -55,6 +59,7 @@
 | POST | /ai/micro-lesson | 内部微课生成接口；使用直接输出 system prompt 和 2048 token 专用上限，避免推理型模型耗尽默认 1024 token 后正文为空 |
 | POST | /ai/tutor/hint | question、level(1–3)、可选历史；一级思考方向、二级课程证据、三级完整解析；无证据时安全响应 |
 | POST | /ai/feynman/evaluate | knowledgePoint(非空、<=100字)、studentExplanation(10–2000字)、可选 courseId；**严格仅限 STUDENT 角色**（ADMIN 返回 403、未登录 401）；只读检索图谱并对比返回 coveredPoints、missingTriples（仅真实证据子集）、misconceptions、followUpQuestion 与 evidenceTriples；图谱离线返回 503 KNOWLEDGE_UNAVAILABLE，绝不泄露后台系统提示词 |
+| POST | /ai/learning-guidance | 仅 STUDENT 角色（ADMIN 返回 403、未登录 401）；接收学情画像与最简先修路径步骤，结合真实平台资源名称与可选图谱三元组输出 JSON 结构化自然语言导学建议（含 `<think>` 清洗与外链过滤；模型不可用时调用方降级为确定性 `RULE_FALLBACK`） |
 | POST | /ai/ask/stream | 相同输入，SSE状态、证据、文本片段与完成结果 |
 | POST | /ai/compare | question、includeAblations；共享检索证据，保持生成配置一致 |
 | GET | /ai/dependencies | 默认模型与Python依赖状态，以及 RANKED 专用模型的开关、配置状态和模型ID；不返回 Key、地址或凭据。`rankedModelStatus=CONFIGURED` 仅表示配置完整，不代表远端推理服务健康 |
@@ -135,7 +140,7 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 
 - `GET /admin/experiments/fixed-suite` 为管理员提供只读的固定实验套件 manifest，包含 8 个由系统预置的典型案例（仅含 `caseId`、`question`、`sourceSection` 与 `knowledgePoint`），不含答案 key，也不构成教师审核过的参考答案 corpus。
 - 批次实验队列仅驻留浏览器内存（browser-only batch queue），逐项调用真实 `POST /experiments/run` 并独立保存，失败继续推进；队列与进度不声称服务端持久队列或刷新恢复；现有 compare endpoint 超时时间最长支持 600s。
-- 数据库 Flyway 迁移已应用至 **V19**（`V19__tutor_unresolved_questions.sql` 新增学生未解决问题转交教师表 `tutor_unresolved_question`，连同 `V18__flashcard_review_state.sql`、`V17__knowledge_mastery_peak.sql` 与 `V16` 实验顺序字段），历史 V1–V19 迁移严格不可变，未来扩展预留 V20+。
+- 数据库 Flyway 迁移已应用至 **V20**（`V20__cognitive_diagnosis_closed_loop.sql` 新增 `feynman_diagnosis_record` 与 `cognitive_diagnosis_cycle` 表，连同 `V19__tutor_unresolved_questions.sql`、`V18__flashcard_review_state.sql`、`V17__knowledge_mastery_peak.sql` 与 `V16` 实验顺序字段），历史 V1–V20 迁移严格不可变，未来扩展预留 V21+。
 
 ## 最终合规守卫
 
