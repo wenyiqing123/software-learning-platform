@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import edu.wfust.learning.platform.entity.CourseEntity;
 import edu.wfust.learning.platform.entity.KnowledgeMasteryEntity;
 import edu.wfust.learning.platform.entity.KnowledgePointEntity;
+import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper;
 import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.KnowledgeMasteryMapper;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
@@ -32,22 +33,30 @@ public class MasteryMapService {
     private final KnowledgePointMapper points;
     private final KnowledgeMasteryMapper mastery;
     private final MasteryMapMapper due;
+    private final CognitiveDiagnosisMapper diagnosisMapper;
     private final ObjectMapper json;
     private final Clock clock;
     private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
 
     public MasteryMapService(CourseMapper courses, KnowledgePointMapper points, KnowledgeMasteryMapper mastery,
                              MasteryMapMapper due, ObjectMapper json) {
-        this(courses, points, mastery, due, json, MasteryRetentionPolicy.DEFAULT_CLOCK);
+        this(courses, points, mastery, due, json, MasteryRetentionPolicy.DEFAULT_CLOCK, null);
+    }
+
+    public MasteryMapService(CourseMapper courses, KnowledgePointMapper points, KnowledgeMasteryMapper mastery,
+                             MasteryMapMapper due, ObjectMapper json, Clock clock) {
+        this(courses, points, mastery, due, json, clock, null);
     }
 
     @Autowired
     public MasteryMapService(CourseMapper courses, KnowledgePointMapper points, KnowledgeMasteryMapper mastery,
-                             MasteryMapMapper due, ObjectMapper json, Clock clock) {
+                             MasteryMapMapper due, ObjectMapper json, Clock clock,
+                             CognitiveDiagnosisMapper diagnosisMapper) {
         this.courses = courses;
         this.points = points;
         this.mastery = mastery;
         this.due = due;
+        this.diagnosisMapper = diagnosisMapper;
         this.json = json;
         this.clock = clock == null ? MasteryRetentionPolicy.DEFAULT_CLOCK : clock;
     }
@@ -86,6 +95,14 @@ public class MasteryMapService {
         }
         Map<Long, Long> dueByPoint = new HashMap<>();
         due.dueCounts(userId).forEach(row -> dueByPoint.put(row.getPointId(), row.getDueCount() == null ? 0L : row.getDueCount()));
+        Map<Long, Double> feynmanByPoint = new HashMap<>();
+        if (diagnosisMapper != null) {
+            diagnosisMapper.latestFeynmanByUser(userId, courseId).forEach(row -> {
+                if (row.knowledgePointId() != null && row.comprehensionScore() != null) {
+                    feynmanByPoint.put(row.knowledgePointId(), row.comprehensionScore());
+                }
+            });
+        }
         Map<Long, List<Long>> prerequisites = new LinkedHashMap<>(); byId.values().forEach(row -> prerequisites.put(row.getId(), prerequisiteIds(row, byId)));
         List<Node> nodes = rows.stream().map(row -> {
             Score score = scoreByPoint.getOrDefault(row.getId(), Score.ZERO);
@@ -93,7 +110,8 @@ public class MasteryMapService {
             return new Node(row.getId(), row.getCourseId(), row.getChapterId(), row.getName(), row.getGraphEntity(),
                     score.mastery(), score.attempts(), score.correct(), dueByPoint.getOrDefault(row.getId(), 0L), status,
                     prerequisites.getOrDefault(row.getId(), List.of()),
-                    score.peakMastery(), score.effectiveMastery(), score.daysSinceLastPractice(), score.reviewUrgency());
+                    score.peakMastery(), score.effectiveMastery(), score.daysSinceLastPractice(), score.reviewUrgency(),
+                    feynmanByPoint.get(row.getId()));
         }).toList();
         List<Edge> edges = prerequisites.entrySet().stream().flatMap(entry -> entry.getValue().stream().map(source -> new Edge(source, entry.getKey(), "先修"))).toList();
         return new MapView(courseId, courseName, nodes, edges);
@@ -124,11 +142,19 @@ public class MasteryMapService {
     public record MapView(Long courseId, String courseName, List<Node> nodes, List<Edge> edges) { }
     public record Node(Long id, Long courseId, Long chapterId, String name, String graphEntity, double mastery,
                        int attemptCount, int correctCount, long dueReviewCount, String status, List<Long> prerequisiteIds,
-                       Double peakMastery, Double effectiveMastery, Long daysSinceLastPractice, String reviewUrgency) {
+                       Double peakMastery, Double effectiveMastery, Long daysSinceLastPractice, String reviewUrgency,
+                       Double feynmanScore) {
+        public Node(Long id, Long courseId, Long chapterId, String name, String graphEntity, double mastery,
+                    int attemptCount, int correctCount, long dueReviewCount, String status, List<Long> prerequisiteIds,
+                    Double peakMastery, Double effectiveMastery, Long daysSinceLastPractice, String reviewUrgency) {
+            this(id, courseId, chapterId, name, graphEntity, mastery, attemptCount, correctCount, dueReviewCount, status,
+                    prerequisiteIds, peakMastery, effectiveMastery, daysSinceLastPractice, reviewUrgency, null);
+        }
+
         public Node(Long id, Long courseId, Long chapterId, String name, String graphEntity, double mastery,
                     int attemptCount, int correctCount, long dueReviewCount, String status, List<Long> prerequisiteIds) {
             this(id, courseId, chapterId, name, graphEntity, mastery, attemptCount, correctCount, dueReviewCount, status,
-                    prerequisiteIds, mastery, mastery, 0L, "FRESH");
+                    prerequisiteIds, mastery, mastery, 0L, "FRESH", null);
         }
     }
     public record Edge(Long source, Long target, String relation) { }

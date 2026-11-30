@@ -1,0 +1,587 @@
+package edu.wfust.learning.platform.diagnosis;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.CycleSummaryView;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordRequest;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordResponse;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.GuidanceResult;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.InitialNodeSnapshot;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.LearningPathwayResponse;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.NodeState;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.PathNodePlan;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.PlannedPathway;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.ProfileResult;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.RediagnosisNodeDelta;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.RediagnosisReport;
+import edu.wfust.learning.platform.entity.CognitiveDiagnosisCycleEntity;
+import edu.wfust.learning.platform.entity.CourseEntity;
+import edu.wfust.learning.platform.entity.FeynmanDiagnosisRecordEntity;
+import edu.wfust.learning.platform.entity.KnowledgeMasteryEntity;
+import edu.wfust.learning.platform.entity.KnowledgePointEntity;
+import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
+import edu.wfust.learning.platform.mapper.CognitiveDiagnosisCycleMapper;
+import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper;
+import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper.DifficultyAttemptRow;
+import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper.FlashcardStateRow;
+import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper.LatestFeynmanRow;
+import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper.SectionResourceRow;
+import edu.wfust.learning.platform.mapper.CourseMapper;
+import edu.wfust.learning.platform.mapper.FeynmanDiagnosisRecordMapper;
+import edu.wfust.learning.platform.mapper.KnowledgeMasteryMapper;
+import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
+import edu.wfust.learning.platform.mapper.WrongQuestionMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+import java.math.BigDecimal;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * 融合多源学情与知识图谱约束的认知诊断、最简路径生成、LLM 循证导学与再诊断闭环服务。
+ */
+@Service
+public class CognitiveDiagnosisService {
+    private final CourseMapper courseMapper;
+    private final KnowledgePointMapper pointMapper;
+    private final KnowledgeMasteryMapper masteryMapper;
+    private final WrongQuestionMapper wrongQuestionMapper;
+    private final CognitiveDiagnosisMapper diagnosisMapper;
+    private final FeynmanDiagnosisRecordMapper feynmanRecordMapper;
+    private final CognitiveDiagnosisCycleMapper cycleMapper;
+    private final AiLearningGuidanceClient guidanceClient;
+    private final StringRedisTemplate redis;
+    private final ObjectMapper json;
+    private final Clock clock;
+
+    @Autowired
+    public CognitiveDiagnosisService(
+            CourseMapper courseMapper,
+            KnowledgePointMapper pointMapper,
+            KnowledgeMasteryMapper masteryMapper,
+            WrongQuestionMapper wrongQuestionMapper,
+            CognitiveDiagnosisMapper diagnosisMapper,
+            FeynmanDiagnosisRecordMapper feynmanRecordMapper,
+            CognitiveDiagnosisCycleMapper cycleMapper,
+            AiLearningGuidanceClient guidanceClient,
+            StringRedisTemplate redis,
+            ObjectMapper json,
+            Clock clock
+    ) {
+        this.courseMapper = courseMapper;
+        this.pointMapper = pointMapper;
+        this.masteryMapper = masteryMapper;
+        this.wrongQuestionMapper = wrongQuestionMapper;
+        this.diagnosisMapper = diagnosisMapper;
+        this.feynmanRecordMapper = feynmanRecordMapper;
+        this.cycleMapper = cycleMapper;
+        this.guidanceClient = guidanceClient;
+        this.redis = redis;
+        this.json = json;
+        this.clock = clock == null ? MasteryRetentionPolicy.DEFAULT_CLOCK : clock;
+    }
+
+    @Transactional
+    public FeynmanRecordResponse recordFeynman(long userId, FeynmanRecordRequest request) {
+        if (request == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请求体不能为空");
+        }
+        KnowledgePointEntity targetPoint = resolveEnabledKnowledgePoint(
+                request.knowledgePointId(), request.knowledgePointName(), request.courseId());
+        double score = CognitiveStateCalculator.computeFeynmanComprehensionScore(
+                request.coveredCount(), request.missingCount(), request.misconceptionCount());
+
+        LocalDateTime now = LocalDateTime.now(clock);
+        FeynmanDiagnosisRecordEntity entity = new FeynmanDiagnosisRecordEntity();
+        entity.setUserId(userId);
+        entity.setKnowledgePointId(targetPoint.getId());
+        entity.setCoveredCount(request.coveredCount());
+        entity.setMissingCount(request.missingCount());
+        entity.setMisconceptionCount(request.misconceptionCount());
+        entity.setComprehensionScore(BigDecimal.valueOf(score));
+        entity.setCreatedAt(now);
+        feynmanRecordMapper.insert(entity);
+
+        evictUserRecommendationCache(userId);
+
+        return new FeynmanRecordResponse(
+                entity.getId(),
+                targetPoint.getId(),
+                targetPoint.getName(),
+                score,
+                now
+        );
+    }
+
+    @Transactional
+    public LearningPathwayResponse learningPathway(
+            long userId,
+            Long requestedCourseId,
+            boolean refreshGuidance,
+            String authorization
+    ) {
+        CourseEntity course = resolveTargetCourse(requestedCourseId);
+        List<NodeState> states = computeCourseStates(userId, course.getId());
+        ProfileResult profile = LearnerProfileClassifier.classify(states);
+        PlannedPathway planned = KnowledgePathPlanner.plan(states, profile);
+
+        CognitiveDiagnosisCycleEntity active = findLatestCycle(userId, course.getId(), "ACTIVE");
+        GuidanceResult guidance;
+        if (active == null) {
+            guidance = guidanceClient.generate(authorization, profile, planned.steps(), planned.rankedWeakNodes());
+            active = createCycleRecord(userId, course.getId(), profile, planned.steps(), guidance);
+        } else {
+            GuidanceResult cached = readGuidance(active.getGuidanceJson());
+            if (refreshGuidance || cached == null) {
+                guidance = guidanceClient.generate(authorization, profile, planned.steps(), planned.rankedWeakNodes());
+            } else {
+                guidance = cached;
+            }
+            active.setProfileType(profile.profileType());
+            active.setRecommendedPathJson(writeJson(planned.steps()));
+            active.setGuidanceJson(writeJson(guidance));
+            active.setUpdatedAt(LocalDateTime.now(clock));
+            cycleMapper.updateById(active);
+        }
+
+        CognitiveDiagnosisCycleEntity latestCompleted = findLatestCycle(userId, course.getId(), "COMPLETED");
+        RediagnosisReport latestReport = latestCompleted == null
+                ? null
+                : readRediagnosis(latestCompleted.getRediagnosisStateJson());
+
+        CycleSummaryView cycleView = new CycleSummaryView(
+                active.getId(),
+                active.getStatus(),
+                CognitiveStateCalculator.WEAK_THRESHOLD_PERCENT,
+                active.getCreatedAt(),
+                latestCompleted != null ? latestCompleted.getRediagnosedAt() : null,
+                latestCompleted != null && latestCompleted.getAverageGain() != null
+                        ? latestCompleted.getAverageGain().doubleValue() : null,
+                latestCompleted != null && latestCompleted.getResolvedWeakCount() != null
+                        ? latestCompleted.getResolvedWeakCount() : 0,
+                latestReport
+        );
+
+        return new LearningPathwayResponse(
+                course.getId(),
+                course.getName(),
+                CognitiveStateCalculator.WEAK_THRESHOLD_PERCENT,
+                profile,
+                states,
+                planned.rankedWeakNodes(),
+                planned.steps(),
+                planned.cycleDetected(),
+                guidance,
+                cycleView
+        );
+    }
+
+    @Transactional
+    public LearningPathwayResponse startNewCycle(long userId, Long requestedCourseId, String authorization) {
+        CourseEntity course = resolveTargetCourse(requestedCourseId);
+        cycleMapper.supersedeActiveCycles(userId, course.getId());
+        return learningPathway(userId, course.getId(), true, authorization);
+    }
+
+    @Transactional
+    public RediagnosisReport rediagnose(long userId, long cycleId) {
+        CognitiveDiagnosisCycleEntity cycle = cycleMapper.selectById(cycleId);
+        if (cycle == null || cycle.getUserId() == null || cycle.getUserId() != userId) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "认知诊断闭环周期不存在");
+        }
+
+        List<NodeState> currentStates = computeCourseStates(userId, cycle.getCourseId());
+        Map<Long, NodeState> currentByPoint = new LinkedHashMap<>();
+        for (NodeState s : currentStates) {
+            currentByPoint.put(s.knowledgePointId(), s);
+        }
+
+        List<InitialNodeSnapshot> baselineSnapshots = readInitialSnapshots(cycle.getInitialStateJson());
+        if (baselineSnapshots.isEmpty()) {
+            List<PathNodePlan> fallbackSteps = readPathSteps(cycle.getRecommendedPathJson());
+            baselineSnapshots = fallbackSteps.stream()
+                    .map(s -> new InitialNodeSnapshot(
+                            s.knowledgePointId(), s.name(), s.thetaPercent(), s.actionType()))
+                    .toList();
+        }
+
+        List<RediagnosisNodeDelta> deltas = new ArrayList<>();
+        int resolvedCount = 0;
+        double deltaSum = 0.0;
+
+        for (InitialNodeSnapshot base : baselineSnapshots) {
+            NodeState current = currentByPoint.get(base.knowledgePointId());
+            if (current == null) continue;
+
+            double before = round1(base.initialThetaPercent());
+            double after = current.thetaPercent();
+            double delta = round1(after - before);
+            deltaSum += delta;
+
+            String outcome;
+            String outcomeLabel;
+            String adjustedActionLabel;
+            String adjustedResource;
+            String adjustedRoute;
+            String explanation;
+
+            if (after >= CognitiveStateCalculator.WEAK_THRESHOLD_PERCENT) {
+                resolvedCount++;
+                outcome = "RESOLVED";
+                outcomeLabel = "已达标（移出薄弱集）";
+                adjustedActionLabel = "间隔复习巩固";
+                adjustedResource = "已突破 60% 达标线，转入概念闪卡/间隔复习保持记忆";
+                adjustedRoute = "/flashcards?courseId=" + current.courseId();
+                explanation = "掌握度从 " + before + "% 提升至 " + after + "%（+" + delta + "%），已移出当前薄弱集合。";
+            } else if (delta < 5.0) {
+                outcome = "NEEDS_REINFORCEMENT";
+                outcomeLabel = "二次强化微调";
+                SwitchedResource switched = switchReinforcementResource(base.initialActionType(), current);
+                adjustedActionLabel = switched.label();
+                adjustedResource = switched.resource();
+                adjustedRoute = switched.route();
+                explanation = "本次增幅（" + (delta >= 0 ? "+" : "") + delta + "%）暂不显著且仍低于 60%，系统已切换学习资源类型进行二次强化。";
+            } else {
+                outcome = "IMPROVING";
+                outcomeLabel = "稳步提升中";
+                adjustedActionLabel = "继续靶向巩固";
+                adjustedResource = "专项练习巩固「" + current.name() + "」薄弱小题";
+                adjustedRoute = "/practice?knowledgePointId=" + current.knowledgePointId();
+                explanation = "掌握度已提升 +" + delta + "%，建议再完成 1 轮针对练习突破 60% 达标线。";
+            }
+
+            deltas.add(new RediagnosisNodeDelta(
+                    current.knowledgePointId(),
+                    current.name(),
+                    before,
+                    after,
+                    delta,
+                    outcome,
+                    outcomeLabel,
+                    adjustedActionLabel,
+                    adjustedResource,
+                    adjustedRoute,
+                    explanation
+            ));
+        }
+
+        double averageGain = deltas.isEmpty() ? 0.0 : round2(deltaSum / deltas.size());
+        LocalDateTime now = LocalDateTime.now(clock);
+        String summary = deltas.isEmpty()
+                ? "当前周期暂无可比对的目标知识点。"
+                : String.format(Locale.ROOT,
+                "共再诊断 %d 个核心目标节点：%d 个已达到 60%% 以上并移出薄弱集，平均掌握度变化 %s%.1f%%。",
+                deltas.size(), resolvedCount, averageGain >= 0 ? "+" : "", averageGain);
+
+        RediagnosisReport report = new RediagnosisReport(
+                cycle.getId(),
+                now,
+                averageGain,
+                resolvedCount,
+                deltas.size(),
+                summary,
+                deltas
+        );
+
+        cycle.setStatus("COMPLETED");
+        cycle.setAverageGain(BigDecimal.valueOf(averageGain));
+        cycle.setResolvedWeakCount(resolvedCount);
+        cycle.setRediagnosedAt(now);
+        cycle.setUpdatedAt(now);
+        cycle.setRediagnosisStateJson(writeJson(report));
+        cycleMapper.updateById(cycle);
+
+        evictUserRecommendationCache(userId);
+        return report;
+    }
+
+    private SwitchedResource switchReinforcementResource(String previousAction, NodeState node) {
+        String entity = node.graphEntity() != null && !node.graphEntity().isBlank()
+                ? node.graphEntity() : node.name();
+        String encodedEntity = URLEncoder.encode(entity, StandardCharsets.UTF_8);
+
+        if ("TARGETED_PRACTICE".equals(previousAction) || "WRONG_BOOK_PRACTICE".equals(previousAction)) {
+            if (node.microLessonId() != null) {
+                return new SwitchedResource(
+                        "切换：证据微课精学",
+                        "已发布证据微课：" + safeTitle(node.microLessonTitle(), node.name()) + "（补充理论理解）",
+                        "/micro-lessons"
+                );
+            }
+            return new SwitchedResource(
+                    "切换：费曼自检复述",
+                    "先用自己的话复述「" + node.name() + "」核心关联，排查概念误区",
+                    "/tutor?tab=feynman&topic=" + encodedEntity + "&courseId=" + node.courseId()
+            );
+        }
+        if ("READ_SECTION".equals(previousAction) || "STUDY_MICRO_LESSON".equals(previousAction)) {
+            return new SwitchedResource(
+                    "切换：图谱探索+费曼自检",
+                    "结合知识图谱查看前置关联并在费曼自检区复述核心逻辑",
+                    "/tutor?tab=feynman&topic=" + encodedEntity + "&courseId=" + node.courseId()
+            );
+        }
+        return new SwitchedResource(
+                "切换：专项靶向练习",
+                "围绕「" + node.name() + "」做题巩固并强化错因排查",
+                "/practice?knowledgePointId=" + node.knowledgePointId()
+        );
+    }
+
+    private CognitiveDiagnosisCycleEntity createCycleRecord(
+            long userId,
+            long courseId,
+            ProfileResult profile,
+            List<PathNodePlan> steps,
+            GuidanceResult guidance
+    ) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        List<InitialNodeSnapshot> initial = steps.stream()
+                .map(s -> new InitialNodeSnapshot(s.knowledgePointId(), s.name(), s.thetaPercent(), s.actionType()))
+                .toList();
+
+        CognitiveDiagnosisCycleEntity entity = new CognitiveDiagnosisCycleEntity();
+        entity.setUserId(userId);
+        entity.setCourseId(courseId);
+        entity.setProfileType(profile.profileType());
+        entity.setStatus("ACTIVE");
+        entity.setThresholdScore(BigDecimal.valueOf(CognitiveStateCalculator.WEAK_THRESHOLD_PERCENT));
+        entity.setInitialStateJson(writeJson(initial));
+        entity.setRecommendedPathJson(writeJson(steps));
+        entity.setGuidanceJson(writeJson(guidance));
+        entity.setResolvedWeakCount(0);
+        entity.setCreatedAt(now);
+        entity.setUpdatedAt(now);
+        cycleMapper.insert(entity);
+        return entity;
+    }
+
+    private List<NodeState> computeCourseStates(long userId, long courseId) {
+        List<KnowledgePointEntity> points = pointMapper.selectList(
+                new QueryWrapper<KnowledgePointEntity>()
+                        .eq("course_id", courseId)
+                        .eq("enabled", true)
+                        .orderByAsc("sort_order", "id"));
+
+        Map<Long, List<DifficultyAttemptRow>> attemptsByPoint = new HashMap<>();
+        for (DifficultyAttemptRow row : diagnosisMapper.difficultyAttemptsByUser(userId, courseId)) {
+            if (row.knowledgePointId() != null) {
+                attemptsByPoint.computeIfAbsent(row.knowledgePointId(), k -> new ArrayList<>()).add(row);
+            }
+        }
+
+        Map<Long, KnowledgeMasteryEntity> masteryByPoint = new HashMap<>();
+        for (KnowledgeMasteryEntity m : masteryMapper.selectList(
+                new QueryWrapper<KnowledgeMasteryEntity>().eq("user_id", userId))) {
+            if (m.getKnowledgePointId() != null) {
+                masteryByPoint.put(m.getKnowledgePointId(), m);
+            }
+        }
+
+        Map<Long, LatestFeynmanRow> feynmanByPoint = new HashMap<>();
+        for (LatestFeynmanRow row : diagnosisMapper.latestFeynmanByUser(userId, courseId)) {
+            if (row.knowledgePointId() != null) {
+                feynmanByPoint.put(row.knowledgePointId(), row);
+            }
+        }
+
+        Map<Long, Integer> unmasteredWrongByPoint = new HashMap<>();
+        for (Map<String, Object> row : wrongQuestionMapper.countByKnowledgePoint(userId)) {
+            Number id = (Number) row.get("knowledgePointId");
+            Number count = (Number) row.get("wrongCount");
+            if (id != null && count != null) {
+                unmasteredWrongByPoint.put(id.longValue(), count.intValue());
+            }
+        }
+
+        Map<Long, Long> highDiffErrorsByPoint = new HashMap<>();
+        for (var row : diagnosisMapper.highDifficultyErrorsByUser(userId, courseId)) {
+            if (row.knowledgePointId() != null && row.errorCount() != null) {
+                highDiffErrorsByPoint.put(row.knowledgePointId(), row.errorCount());
+            }
+        }
+
+        Map<Long, SectionResourceRow> resourcesByPoint = new HashMap<>();
+        for (SectionResourceRow row : diagnosisMapper.sectionResourcesByCourse(courseId, userId)) {
+            if (row.knowledgePointId() != null) {
+                resourcesByPoint.put(row.knowledgePointId(), row);
+            }
+        }
+
+        Map<Long, FlashcardStateRow> flashcardByPoint = new HashMap<>();
+        for (FlashcardStateRow row : diagnosisMapper.flashcardStatesByUser(userId, courseId, LocalDateTime.now(clock))) {
+            if (row.knowledgePointId() != null) {
+                flashcardByPoint.put(row.knowledgePointId(), row);
+            }
+        }
+
+        return CognitiveStateCalculator.computeStates(
+                points,
+                attemptsByPoint,
+                masteryByPoint,
+                feynmanByPoint,
+                unmasteredWrongByPoint,
+                highDiffErrorsByPoint,
+                resourcesByPoint,
+                flashcardByPoint,
+                json,
+                clock
+        );
+    }
+
+    private CourseEntity resolveTargetCourse(Long requestedCourseId) {
+        if (requestedCourseId != null) {
+            CourseEntity course = courseMapper.selectById(requestedCourseId);
+            if (course == null || !Boolean.TRUE.equals(course.getEnabled())) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "课程不存在或已停用");
+            }
+            return course;
+        }
+        CourseEntity first = courseMapper.selectOne(
+                new QueryWrapper<CourseEntity>().eq("enabled", true).orderByAsc("id").last("LIMIT 1"));
+        if (first == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "当前暂无可用课程");
+        }
+        return first;
+    }
+
+    private KnowledgePointEntity resolveEnabledKnowledgePoint(Long id, String name, Long courseId) {
+        if (id != null) {
+            KnowledgePointEntity point = pointMapper.selectById(id);
+            if (point == null || !Boolean.TRUE.equals(point.getEnabled())) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "知识点不存在或已停用");
+            }
+            CourseEntity course = courseMapper.selectById(point.getCourseId());
+            if (course == null || !Boolean.TRUE.equals(course.getEnabled())) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "所属课程不存在或已停用");
+            }
+            return point;
+        }
+
+        String trimmed = name == null ? "" : name.trim();
+        if (trimmed.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请提供知识点 ID 或名称");
+        }
+        List<CourseEntity> enabledCourses = courseMapper.selectList(
+                new QueryWrapper<CourseEntity>().eq("enabled", true).orderByAsc("id"));
+        List<Long> enabledCourseIds = enabledCourses.stream()
+                .map(CourseEntity::getId)
+                .filter(cid -> courseId == null || courseId.equals(cid))
+                .toList();
+        if (enabledCourseIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "所属课程不存在或已停用");
+        }
+
+        List<KnowledgePointEntity> candidates = pointMapper.selectList(
+                new QueryWrapper<KnowledgePointEntity>()
+                        .in("course_id", enabledCourseIds)
+                        .eq("enabled", true)
+                        .orderByAsc("course_id", "sort_order", "id"));
+
+        String normalizedTarget = normalizeName(trimmed);
+        for (KnowledgePointEntity kp : candidates) {
+            if (normalizeName(kp.getName()).equals(normalizedTarget)
+                    || normalizeName(kp.getGraphEntity()).equals(normalizedTarget)) {
+                return kp;
+            }
+        }
+        for (KnowledgePointEntity kp : candidates) {
+            if (normalizeName(kp.getName()).contains(normalizedTarget)
+                    || normalizeName(kp.getGraphEntity()).contains(normalizedTarget)) {
+                return kp;
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未匹配到启用的课程知识点：" + trimmed);
+    }
+
+    private CognitiveDiagnosisCycleEntity findLatestCycle(long userId, long courseId, String status) {
+        return cycleMapper.selectOne(new QueryWrapper<CognitiveDiagnosisCycleEntity>()
+                .eq("user_id", userId)
+                .eq("course_id", courseId)
+                .eq("status", status)
+                .orderByDesc("id")
+                .last("LIMIT 1"));
+    }
+
+    private void evictUserRecommendationCache(long userId) {
+        if (redis == null) return;
+        try {
+            redis.delete("slp:recommendation:" + userId);
+        } catch (RuntimeException ignored) {
+            // Redis 不可用时不影响主流程事务
+        }
+    }
+
+    private String writeJson(Object value) {
+        try {
+            return json.writeValueAsString(value);
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException("序列化诊断状态失败", ex);
+        }
+    }
+
+    private GuidanceResult readGuidance(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return json.readValue(raw, GuidanceResult.class);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private List<InitialNodeSnapshot> readInitialSnapshots(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        try {
+            List<InitialNodeSnapshot> list = json.readValue(raw, new TypeReference<>() { });
+            return list == null ? List.of() : list;
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
+    }
+
+    private List<PathNodePlan> readPathSteps(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        try {
+            List<PathNodePlan> list = json.readValue(raw, new TypeReference<>() { });
+            return list == null ? List.of() : list;
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
+    }
+
+    private RediagnosisReport readRediagnosis(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return json.readValue(raw, RediagnosisReport.class);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static String normalizeName(String text) {
+        return text == null ? "" : text.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
+    }
+
+    private static String safeTitle(String title, String fallback) {
+        return title == null || title.isBlank() ? fallback : title;
+    }
+
+    private static double round1(double v) { return Math.round(v * 10.0) / 10.0; }
+    private static double round2(double v) { return Math.round(v * 100.0) / 100.0; }
+
+    private record SwitchedResource(String label, String resource, String route) { }
+}

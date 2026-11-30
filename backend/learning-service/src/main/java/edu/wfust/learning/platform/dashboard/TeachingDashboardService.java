@@ -1,9 +1,12 @@
 package edu.wfust.learning.platform.dashboard;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.LearnerProfileType;
 import edu.wfust.learning.platform.entity.CourseEntity;
+import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper;
 import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.TeachingDashboardMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -21,8 +24,21 @@ import java.util.Map;
 public class TeachingDashboardService {
     private final CourseMapper courses;
     private final TeachingDashboardMapper mapper;
+    private final CognitiveDiagnosisMapper diagnosisMapper;
     private final Clock clock;
-    public TeachingDashboardService(CourseMapper courses, TeachingDashboardMapper mapper, Clock clock){this.courses=courses;this.mapper=mapper;this.clock=clock;}
+
+    public TeachingDashboardService(CourseMapper courses, TeachingDashboardMapper mapper, Clock clock) {
+        this(courses, mapper, clock, null);
+    }
+
+    @Autowired
+    public TeachingDashboardService(CourseMapper courses, TeachingDashboardMapper mapper, Clock clock,
+                                    CognitiveDiagnosisMapper diagnosisMapper) {
+        this.courses = courses;
+        this.mapper = mapper;
+        this.clock = clock;
+        this.diagnosisMapper = diagnosisMapper;
+    }
 
     public DashboardView dashboard(Integer requestedDays, Long courseId) {
         CourseEntity course = null;
@@ -40,15 +56,37 @@ public class TeachingDashboardService {
         List<DailyActivity> daily=activity.entrySet().stream().map(entry->entry.getValue().view(entry.getKey())).toList();
         return new DashboardView(from,to.minusDays(1),days,courseId,course==null?"全部启用课程":course.getName(),
             new OverviewView(value(overview.activeLearners()),value(overview.totalSections()),value(overview.completedReads()),value(overview.attempts()),value(overview.correct()),value(overview.openWrong()),round(overview.averageMastery())),daily,
-            mapper.weakPoints(courseId).stream().map(row->new WeakPointView(row.pointId(),row.pointName(),round(row.averageMastery()),value(row.attempts()),value(row.learners()))).toList());
+            mapper.weakPoints(courseId).stream().map(row->new WeakPointView(row.pointId(),row.pointName(),round(row.averageMastery()),value(row.attempts()),value(row.learners()))).toList(),
+            buildDiagnosisSummary(courseId));
+    }
+    private DiagnosisSummaryView buildDiagnosisSummary(Long courseId) {
+        if (diagnosisMapper == null) return new DiagnosisSummaryView(0L, 0.0, 0L, List.of());
+        var gainRow = diagnosisMapper.cycleGainSummary(courseId);
+        long completed = gainRow == null ? 0L : value(gainRow.completedCycles());
+        double avgGain = gainRow == null || gainRow.averageGain() == null ? 0.0 : Math.round(gainRow.averageGain() * 100.0) / 100.0;
+        long resolved = gainRow == null ? 0L : value(gainRow.totalResolvedWeakPoints());
+        var profiles = diagnosisMapper.profileDistribution(courseId).stream()
+                .map(row -> new ProfileCountView(row.profileType(), profileLabel(row.profileType()), value(row.learnerCount())))
+                .toList();
+        return new DiagnosisSummaryView(completed, avgGain, resolved, profiles);
+    }
+    private String profileLabel(String code) {
+        try { return LearnerProfileType.valueOf(code).label(); }
+        catch (RuntimeException ignored) { return code == null ? "未知画像" : code; }
     }
     private int defaultDays(Long courseId){Integer value=mapper.defaultDays(courseId);return value==null?7:value;}
     private long value(Long value){return value==null?0:value;}
     private double round(Double value){return value==null?0:Math.round(Math.max(0,Math.min(100,value))*100.0)/100.0;}
     private static final class ActivityBuilder {long learners,attempts,correct,reads;void practice(TeachingDashboardMapper.DailyPractice row){learners=Math.max(learners,value(row.activeLearners()));attempts+=value(row.attempts());correct+=value(row.correct());}void reading(TeachingDashboardMapper.DailyReading row){reads+=value(row.completedReads());}DailyActivity view(LocalDate day){return new DailyActivity(day,learners,attempts,correct,reads);}private long value(Long value){return value==null?0:value;}}
-    public record DashboardView(LocalDate from,LocalDate to,int days,Long courseId,String courseName,OverviewView overview,List<DailyActivity> dailyActivity,List<WeakPointView> weakPoints){ }
+    public record DashboardView(LocalDate from,LocalDate to,int days,Long courseId,String courseName,OverviewView overview,List<DailyActivity> dailyActivity,List<WeakPointView> weakPoints,DiagnosisSummaryView diagnosisSummary){
+        public DashboardView(LocalDate from,LocalDate to,int days,Long courseId,String courseName,OverviewView overview,List<DailyActivity> dailyActivity,List<WeakPointView> weakPoints){
+            this(from,to,days,courseId,courseName,overview,dailyActivity,weakPoints,null);
+        }
+    }
     public record OverviewView(long activeLearners,long totalSections,long completedReads,long attempts,long correct,long openWrong,double averageMastery){ }
     public record DailyActivity(LocalDate date,long activeLearners,long attempts,long correct,long completedReads){ }
     public record WeakPointView(Long pointId,String pointName,double averageMastery,long attempts,long learners){ }
+    public record ProfileCountView(String profileType,String profileLabel,long learnerCount){ }
+    public record DiagnosisSummaryView(long completedCycles,double averageGain,long totalResolvedWeakPoints,List<ProfileCountView> profiles){ }
 }
 

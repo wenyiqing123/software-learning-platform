@@ -1,9 +1,11 @@
 package edu.wfust.learning.platform.report;
 
 import edu.wfust.learning.platform.entity.CourseEntity;
+import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper;
 import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.LearningReportMapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -22,8 +24,21 @@ import java.util.Map;
 public class LearningReportService {
     private final LearningReportMapper mapper;
     private final CourseMapper courses;
+    private final CognitiveDiagnosisMapper diagnosisMapper;
     private final Clock clock;
-    public LearningReportService(LearningReportMapper mapper, CourseMapper courses, Clock clock) { this.mapper=mapper; this.courses=courses; this.clock=clock; }
+
+    public LearningReportService(LearningReportMapper mapper, CourseMapper courses, Clock clock) {
+        this(mapper, courses, clock, null);
+    }
+
+    @Autowired
+    public LearningReportService(LearningReportMapper mapper, CourseMapper courses, Clock clock,
+                                 CognitiveDiagnosisMapper diagnosisMapper) {
+        this.mapper = mapper;
+        this.courses = courses;
+        this.clock = clock;
+        this.diagnosisMapper = diagnosisMapper;
+    }
 
     public ReportView report(long userId, int days, Long courseId) {
         if (days < 1 || days > 30) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "报告时间范围必须在1到30天之间");
@@ -49,7 +64,16 @@ public class LearningReportService {
             new ReadingView(value(reading.totalSections()), value(reading.completedSections()), value(reading.completedInPeriod())),
             practiceView(practice), reviewView(reviews), planView(plans), daily,
             mapper.chapters(userId, courseId, start, end).stream().map(row -> new ChapterView(row.chapterId(), row.chapterName(), value(row.totalSections()), value(row.completedSections()), value(row.completedInPeriod()))).toList(),
-            mapper.knowledge(userId, courseId).stream().map(row -> new KnowledgeView(row.pointId(), row.pointName(), round(row.mastery()), value(row.attempts()), value(row.correct()), value(row.dueReviewCount()))).toList());
+            mapper.knowledge(userId, courseId).stream().map(row -> new KnowledgeView(row.pointId(), row.pointName(), round(row.mastery()), value(row.attempts()), value(row.correct()), value(row.dueReviewCount()))).toList(),
+            buildClosure(userId, courseId));
+    }
+
+    private DiagnosisClosureView buildClosure(long userId, Long courseId) {
+        if (diagnosisMapper == null) return new DiagnosisClosureView(0L, 0L, 0.0);
+        var row = diagnosisMapper.studentClosureSummary(userId, courseId);
+        if (row == null) return new DiagnosisClosureView(0L, 0L, 0.0);
+        double gain = row.averageGain() == null ? 0.0 : Math.round(row.averageGain() * 100.0) / 100.0;
+        return new DiagnosisClosureView(value(row.completedCycles()), value(row.resolvedWeakPoints()), gain);
     }
 
     public byte[] csv(ReportView report) {
@@ -57,6 +81,9 @@ public class LearningReportService {
         csv.append(row("报告", report.courseName(), "", "", "", "", report.from()+" 至 "+report.to())).append('\n');
         for (ChapterView chapter : report.chapters()) csv.append(row("章节", chapter.chapterName(), "", chapter.completedSections()+"/"+chapter.totalSections(), "", "", "周期完成 "+chapter.completedInPeriod()+" 节")).append('\n');
         for (KnowledgeView point : report.knowledge()) csv.append(row("知识点", point.pointName(), point.mastery(), point.attempts(), point.correct(), point.dueReviewCount(), "掌握度为答题记录估算")).append('\n');
+        if (report.diagnosisClosure() != null && report.diagnosisClosure().completedCycles() > 0) {
+            csv.append(row("导学闭环", "学习与再诊断汇总", "", report.diagnosisClosure().completedCycles(), report.diagnosisClosure().resolvedWeakPoints(), "", "平均掌握度增益 " + report.diagnosisClosure().averageGain() + "%")).append('\n');
+        }
         return csv.toString().getBytes(StandardCharsets.UTF_8);
     }
 
@@ -68,7 +95,12 @@ public class LearningReportService {
     private static double round(Double value){return value==null?0:Math.round(Math.max(0,Math.min(100,value))*100.0)/100.0;}
 
     private static final class ActivityBuilder { long attempts,correct,reading; void practice(LearningReportMapper.DailyPractice row){attempts=value(row.attempts());correct=value(row.correct());} void reading(LearningReportMapper.DailyReading row){reading=value(row.completed());} DailyActivity view(LocalDate date){return new DailyActivity(date,attempts,correct,reading);} }
-    public record ReportView(LocalDate from, LocalDate to, int days, Long courseId, String courseName, ReadingView reading, PracticeView practice, ReviewView reviews, PlanView plans, List<DailyActivity> dailyActivity, List<ChapterView> chapters, List<KnowledgeView> knowledge) { }
+    public record ReportView(LocalDate from, LocalDate to, int days, Long courseId, String courseName, ReadingView reading, PracticeView practice, ReviewView reviews, PlanView plans, List<DailyActivity> dailyActivity, List<ChapterView> chapters, List<KnowledgeView> knowledge, DiagnosisClosureView diagnosisClosure) {
+        public ReportView(LocalDate from, LocalDate to, int days, Long courseId, String courseName, ReadingView reading, PracticeView practice, ReviewView reviews, PlanView plans, List<DailyActivity> dailyActivity, List<ChapterView> chapters, List<KnowledgeView> knowledge) {
+            this(from, to, days, courseId, courseName, reading, practice, reviews, plans, dailyActivity, chapters, knowledge, null);
+        }
+    }
+    public record DiagnosisClosureView(long completedCycles, long resolvedWeakPoints, double averageGain) { }
     public record ReadingView(long totalSections,long completedSections,long completedInPeriod) { }
     public record PracticeView(long attempts,long correct,double accuracy) { }
     public record ReviewView(long reviews,long correct,double accuracy) { }
