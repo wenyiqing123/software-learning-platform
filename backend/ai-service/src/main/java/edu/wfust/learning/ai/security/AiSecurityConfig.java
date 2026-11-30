@@ -25,6 +25,7 @@ public class AiSecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.ASYNC).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/info", "/api/ai/matrix-health").permitAll()
                         .requestMatchers("/api/ai/feynman/**").hasRole("STUDENT")
+                        .requestMatchers("/api/ai/learning-guidance").hasRole("STUDENT")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
