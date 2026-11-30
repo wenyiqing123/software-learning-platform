@@ -1,7 +1,9 @@
 package edu.wfust.learning.ai.client;
 
 import edu.wfust.learning.ai.AiFailure;
+import edu.wfust.learning.common.TraceHeaders;
 import jakarta.annotation.PreDestroy;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -33,7 +35,19 @@ public class PythonKnowledgeClient implements AutoCloseable {
         this.httpClient = createHttpClient(connectTimeout);
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(readTimeout);
-        this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        this.client = RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(factory)
+                .requestInterceptor((request, body, execution) -> {
+                    if (request.getHeaders().getFirst(TraceHeaders.REQUEST_ID) == null) {
+                        String traceId = MDC.get(TraceHeaders.MDC_KEY);
+                        if (traceId != null && !traceId.isBlank()) {
+                            request.getHeaders().set(TraceHeaders.REQUEST_ID, traceId);
+                        }
+                    }
+                    return execution.execute(request, body);
+                })
+                .build();
         this.objectMapper = objectMapper;
         this.maxResponseBytes = maxResponseBytes;
         this.maxUntruncatedTriples = maxUntruncatedTriples;

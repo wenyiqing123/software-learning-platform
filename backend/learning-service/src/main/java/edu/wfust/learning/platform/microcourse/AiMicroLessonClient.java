@@ -1,5 +1,6 @@
 package edu.wfust.learning.platform.microcourse;
 
+import edu.wfust.learning.platform.config.TraceIdFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -20,7 +21,11 @@ public class AiMicroLessonClient {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(3));
         factory.setReadTimeout(Duration.ofSeconds(180));
-        client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        client = RestClient.builder()
+            .baseUrl(baseUrl)
+            .requestFactory(factory)
+            .requestInterceptor(TraceIdFilter.tracePropagationInterceptor())
+            .build();
     }
 
     public GenerationResult generate(String authorization, MicroLessonService.SourceBundle source) {

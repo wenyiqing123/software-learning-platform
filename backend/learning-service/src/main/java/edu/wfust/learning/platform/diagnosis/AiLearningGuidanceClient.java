@@ -1,5 +1,6 @@
 package edu.wfust.learning.platform.diagnosis;
 
+import edu.wfust.learning.platform.config.TraceIdFilter;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.GuidanceResult;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.GuidanceStepAdvice;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.PathNodePlan;
@@ -31,7 +32,11 @@ public class AiLearningGuidanceClient {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(3));
         factory.setReadTimeout(Duration.ofSeconds(25));
-        this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        this.client = RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(factory)
+                .requestInterceptor(TraceIdFilter.tracePropagationInterceptor())
+                .build();
     }
 
     AiLearningGuidanceClient(RestClient customClient) {

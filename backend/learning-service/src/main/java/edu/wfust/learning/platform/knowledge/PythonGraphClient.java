@@ -1,5 +1,6 @@
 package edu.wfust.learning.platform.knowledge;
 
+import edu.wfust.learning.platform.config.TraceIdFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -23,7 +24,11 @@ public class PythonGraphClient {
         var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeout);
         factory.setReadTimeout(readTimeout);
-        this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        this.client = RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(factory)
+                .requestInterceptor(TraceIdFilter.tracePropagationInterceptor())
+                .build();
     }
 
     public PythonGraphClient(String baseUrl) {

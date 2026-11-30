@@ -1,4 +1,5 @@
 package edu.wfust.learning.platform.experiment;
+import edu.wfust.learning.platform.config.TraceIdFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
@@ -11,7 +12,13 @@ import java.util.*;
 @Component
 public class AiComparisonClient {
     private final RestClient client;
-    public AiComparisonClient(@Value("${ai.service.base-url:http://127.0.0.1:8082}")String url){var factory=new SimpleClientHttpRequestFactory();factory.setConnectTimeout(Duration.ofSeconds(3));factory.setReadTimeout(Duration.ofSeconds(180));client=RestClient.builder().baseUrl(url).requestFactory(factory).build();}
+    public AiComparisonClient(@Value("${ai.service.base-url:http://127.0.0.1:8082}")String url){
+        var factory=new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(3));
+        factory.setReadTimeout(Duration.ofSeconds(180));
+        client=RestClient.builder().baseUrl(url).requestFactory(factory)
+                .requestInterceptor(TraceIdFilter.tracePropagationInterceptor()).build();
+    }
     public List<Map<String,Object>> compare(String question,boolean includeAblations,String authorization){
         try{
             var result=client.post().uri("/api/ai/compare").header("Authorization",authorization).body(Map.of("question",question,"includeAblations",includeAblations)).retrieve().body(new ParameterizedTypeReference<List<Map<String,Object>>>(){});
