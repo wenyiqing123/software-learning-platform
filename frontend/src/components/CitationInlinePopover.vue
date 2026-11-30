@@ -177,13 +177,18 @@ onBeforeUnmount(() => {
   line-height: 1.2;
   vertical-align: super;
   cursor: pointer;
-  transition: background-color var(--motion), border-color var(--motion);
+  transition: background-color var(--motion), border-color var(--motion), box-shadow var(--motion);
 }
 
-.inline-citation-btn:hover,
+.inline-citation-btn:hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  border-color: var(--border-focus);
+}
+
 .inline-citation-btn:focus-visible {
   background: color-mix(in srgb, var(--accent) 18%, var(--surface));
   border-color: var(--border-focus);
+  box-shadow: var(--focus-ring);
   outline: none;
 }
 
@@ -313,13 +318,18 @@ onBeforeUnmount(() => {
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color var(--motion), border-color var(--motion);
+  transition: background-color var(--motion), border-color var(--motion), box-shadow var(--motion);
 }
 
-.citation-popover-graph-link:hover,
+.citation-popover-graph-link:hover {
+  background: color-mix(in srgb, var(--accent) 20%, var(--surface));
+  border-color: var(--border-focus);
+}
+
 .citation-popover-graph-link:focus-visible {
   background: color-mix(in srgb, var(--accent) 20%, var(--surface));
   border-color: var(--border-focus);
+  box-shadow: var(--focus-ring);
   outline: none;
 }
 </style>

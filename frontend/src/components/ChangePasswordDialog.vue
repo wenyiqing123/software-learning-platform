@@ -42,6 +42,7 @@ function handleClose() {
 }
 
 let prevBodyOverflow: string | null = null
+let prevFocusedEl: HTMLElement | null = null
 
 function onDialogKeydown(event: KeyboardEvent) {
   if (!props.modelValue || event.key !== 'Escape') return
@@ -58,12 +59,17 @@ function restoreBodyScroll() {
     document.body.style.overflow = prevBodyOverflow
     prevBodyOverflow = null
   }
+  if (prevFocusedEl && typeof prevFocusedEl.focus === 'function') {
+    prevFocusedEl.focus()
+    prevFocusedEl = null
+  }
 }
 
 watch(() => props.modelValue, (isOpen) => {
   if (isOpen) {
     resetForm()
     if (typeof document !== 'undefined') {
+      prevFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
       if (prevBodyOverflow === null) prevBodyOverflow = document.body.style.overflow
       document.body.style.overflow = 'hidden'
     }
@@ -143,7 +149,7 @@ async function onSubmit() {
     >
       <header class="dialog-header">
         <div class="dialog-title-group">
-          <span class="dialog-icon"><KeyRound :size="18" /></span>
+          <span class="dialog-icon" aria-hidden="true"><KeyRound :size="18" /></span>
           <h2 id="change-password-title">修改密码</h2>
         </div>
         <button
@@ -153,13 +159,13 @@ async function onSubmit() {
           :disabled="submitting"
           @click="handleClose"
         >
-          <X :size="16" />
+          <X :size="16" aria-hidden="true" />
         </button>
       </header>
 
       <form class="dialog-form" @submit.prevent="onSubmit">
         <div v-if="errorMessage" class="dialog-error" role="alert">
-          <CircleAlert :size="16" />
+          <CircleAlert :size="16" aria-hidden="true" />
           <span>{{ errorMessage }}</span>
         </div>
 
@@ -232,16 +238,19 @@ async function onSubmit() {
   padding: 16px;
   background: var(--surface-overlay);
   backdrop-filter: blur(4px);
+  overscroll-behavior: contain;
 }
 
 .dialog-content {
   width: 100%;
   max-width: 440px;
+  max-height: min(88dvh, 620px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  overflow: hidden;
 }
 
 .dialog-header {

@@ -378,6 +378,8 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 2100;
   background: var(--surface-overlay);
+  backdrop-filter: blur(2px);
+  overscroll-behavior: contain;
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -403,6 +405,11 @@ onBeforeUnmount(() => {
   gap: 10px;
   padding: 12px 14px;
   border-bottom: 1px solid var(--border-soft);
+  transition: box-shadow var(--motion);
+}
+
+.command-palette-head:focus-within {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .command-palette-search-icon {
@@ -451,6 +458,7 @@ onBeforeUnmount(() => {
 .command-palette-list {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px;
   display: flex;
   flex-direction: column;

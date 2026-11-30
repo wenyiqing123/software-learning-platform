@@ -824,7 +824,7 @@ defineExpose({
   cursor: pointer;
   font-size: 13px;
   font-weight: 500;
-  transition: all var(--motion);
+  transition: background-color var(--motion), border-color var(--motion), color var(--motion);
 }
 
 .exp-tab-button:hover {

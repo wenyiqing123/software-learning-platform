@@ -384,4 +384,28 @@ describe('App role navigation', () => {
     expect(guideBtn.classes()).toContain('active')
     wrapper.unmount()
   })
+
+  it('provides skip-to-main accessibility link and syncs document title across routes', async () => {
+    session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
+    const routes = [
+      { path: '/dashboard', component: { template: '<div />' } },
+      { path: '/courses', component: { template: '<div />' } },
+    ]
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/dashboard')
+    await router.isReady()
+    const wrapper = mount(App, { global: { plugins: [router] } })
+    await flushPromises()
+
+    const skipLink = wrapper.find('a.skip-to-main')
+    expect(skipLink.exists()).toBe(true)
+    expect(skipLink.attributes('href')).toBe('#main-content')
+    expect(wrapper.find('#main-content.page-content').exists()).toBe(true)
+    expect(document.title).toContain('学习概览')
+
+    await router.push('/courses')
+    await flushPromises()
+    expect(document.title).toContain('课程阅读')
+    wrapper.unmount()
+  })
 })

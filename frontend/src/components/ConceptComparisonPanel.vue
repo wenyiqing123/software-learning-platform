@@ -410,13 +410,18 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color var(--motion), border-color var(--motion), color var(--motion);
+  transition: background-color var(--motion), border-color var(--motion), color var(--motion), box-shadow var(--motion);
 }
 
-.compare-preset-btn:hover,
+.compare-preset-btn:hover {
+  color: var(--accent-strong);
+  border-color: var(--border-focus);
+}
+
 .compare-preset-btn:focus-visible {
   color: var(--accent-strong);
   border-color: var(--border-focus);
+  box-shadow: var(--focus-ring);
   outline: none;
 }
 

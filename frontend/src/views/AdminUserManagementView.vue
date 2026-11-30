@@ -622,7 +622,8 @@ onBeforeUnmount(() => {
 .admin-users-page{min-width:0}
 .user-filters{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;padding:12px 14px;background:var(--surface-tint);border-radius:var(--radius-md)}
 .user-filters label{display:flex;align-items:center;gap:8px;color:var(--text-muted);font-size:13px}
-.user-search-field{flex:1 1 210px;min-width:0;padding:0 10px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm)}
+.user-search-field{flex:1 1 210px;min-width:0;padding:0 10px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);transition:border-color var(--motion),box-shadow var(--motion)}
+.user-search-field:focus-within{border-color:var(--border-focus);box-shadow:var(--focus-ring)}
 .user-search-field input{width:100%;min-height:var(--control-height-small);border:0;background:transparent;outline:0;font-size:13px}
 .user-filters select{min-height:var(--control-height-small)}
 .user-total-count{margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:var(--text-muted);font-size:13px;font-variant-numeric:tabular-nums}
@@ -646,8 +647,8 @@ onBeforeUnmount(() => {
 .user-row-actions{display:flex;align-items:center;gap:4px}
 .user-pagination{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-top:1px solid var(--border-soft);color:var(--text-muted);font-size:13px}
 .user-pagination-btns{display:flex;gap:8px}
-.user-modal-backdrop{position:fixed;inset:0;z-index:1150;display:grid;place-items:center;padding:16px;background:rgb(23 43 39 / .36)}
-.user-modal-card{width:min(440px,100%);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-md);overflow:hidden}
+.user-modal-backdrop{position:fixed;inset:0;z-index:1150;display:grid;place-items:center;padding:16px;background:var(--surface-overlay);backdrop-filter:blur(2px);overscroll-behavior:contain}
+.user-modal-card{width:min(440px,100%);max-height:min(88dvh,640px);overflow-y:auto;overscroll-behavior:contain;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-lg)}
 .user-modal-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border-soft)}
 .user-modal-head h3{margin:0;font-size:16px;color:var(--text)}
 .confirm-head-title{display:flex;align-items:center;gap:10px}

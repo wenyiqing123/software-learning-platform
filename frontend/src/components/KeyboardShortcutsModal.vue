@@ -137,6 +137,8 @@ onBeforeUnmount(restoreEnvironment)
   place-items: center;
   padding: 16px;
   background: var(--surface-overlay);
+  backdrop-filter: blur(2px);
+  overscroll-behavior: contain;
 }
 
 .shortcuts-card {
@@ -219,6 +221,7 @@ onBeforeUnmount(restoreEnvironment)
   gap: 12px;
   padding: 16px 18px 18px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .shortcuts-group {

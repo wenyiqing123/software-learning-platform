@@ -295,6 +295,12 @@ function formatDateTime(value?: string | null): string {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   color: var(--text-subtle);
+  transition: border-color var(--motion), box-shadow var(--motion);
+}
+
+.teacher-qa-search:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: var(--focus-ring);
 }
 
 .teacher-qa-search input {

@@ -418,7 +418,7 @@ onBeforeUnmount(() => {
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   min-width: 0;
-  transition: all var(--motion);
+  transition: background-color var(--motion), border-color var(--motion), color var(--motion);
 }
 
 .step-badge {

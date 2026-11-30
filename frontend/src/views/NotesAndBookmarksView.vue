@@ -524,6 +524,12 @@ function printHandout() {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
+  transition: border-color var(--motion), box-shadow var(--motion);
+}
+
+.notes-hub-search:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: var(--focus-ring);
 }
 
 .notes-hub-search input {

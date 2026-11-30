@@ -512,7 +512,7 @@ onBeforeUnmount(() => {
 .study-notice{color:var(--danger);background:var(--danger-soft)}
 .study-empty{color:var(--text-muted);text-align:center;background:var(--surface);border:1px solid var(--border-default)}
 @media(min-width:761px){
-  .study-rail{position:sticky;top:calc(var(--topbar-height) + 16px);max-height:calc(100dvh - var(--topbar-height) - 32px);overflow-y:auto;padding-right:2px}
+  .study-rail{position:sticky;top:calc(var(--topbar-height) + 16px);max-height:calc(100dvh - var(--topbar-height) - 32px);overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
   .study-outline{max-height:none;overflow:visible}
   .study-outline summary{cursor:default;pointer-events:none}
 }

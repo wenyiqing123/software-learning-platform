@@ -138,7 +138,14 @@ function formatScore2(value: number) {
             </div>
 
             <div class="pathway-progress-row">
-              <div class="pathway-progress-bar">
+              <div
+                class="pathway-progress-bar"
+                role="progressbar"
+                :aria-valuenow="Math.max(0, Math.min(100, step.thetaPercent))"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                :aria-label="`${step.name} 当前认知状态 ${step.thetaPercent}%`"
+              >
                 <i :style="{ width: Math.max(0, Math.min(100, step.thetaPercent)) + '%' }"></i>
               </div>
               <span class="pathway-score-nums">
@@ -396,6 +403,11 @@ function formatScore2(value: number) {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
+  transition: border-color var(--motion), background-color var(--motion);
+}
+
+.pathway-step-card:hover {
+  border-color: var(--border-strong);
 }
 
 .pathway-step-index {
@@ -476,6 +488,7 @@ function formatScore2(value: number) {
   height: 100%;
   background: var(--accent);
   border-radius: inherit;
+  transition: width 260ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .pathway-score-nums {
@@ -510,15 +523,19 @@ function formatScore2(value: number) {
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color var(--motion), opacity var(--motion);
+  transition: background-color var(--motion), opacity var(--motion), transform var(--motion);
 }
 
 .pathway-action-primary:hover:not(:disabled) {
   background: var(--accent-strong);
+}
+
+.pathway-action-primary:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .pathway-action-primary:disabled {

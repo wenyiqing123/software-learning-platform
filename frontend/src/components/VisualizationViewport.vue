@@ -156,7 +156,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .visualization-viewport{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr);grid-auto-rows:auto;min-width:0;overflow:hidden;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-xs)}
-.visualization-viewport.is-fullscreen,.visualization-viewport:fullscreen{position:fixed;inset:0;z-index:1200;display:block;width:100vw;height:100vh;height:100dvh;border:0;border-radius:0;box-shadow:none;background:var(--surface-soft)}
+.visualization-viewport.is-fullscreen,.visualization-viewport:fullscreen{position:fixed;inset:0;z-index:1200;display:block;width:100%;height:100vh;height:100dvh;border:0;border-radius:0;box-shadow:none;background:var(--surface-soft)}
 .visualization-toolbar{position:relative;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:12px 16px;border-bottom:1px solid var(--border-soft)}
 .visualization-viewport.is-fullscreen .visualization-toolbar,.visualization-viewport:fullscreen .visualization-toolbar{position:absolute;top:16px;left:16px;right:16px;z-index:4;padding:0;border-bottom:0;align-items:flex-start;justify-content:space-between;gap:12px;pointer-events:none}
 .visualization-heading,.visualization-title-row,.visualization-actions,.visualization-search{display:flex;align-items:center;gap:8px}

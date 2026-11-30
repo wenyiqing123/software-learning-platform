@@ -385,6 +385,12 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   color: var(--text-subtle);
+  transition: border-color var(--motion), box-shadow var(--motion);
+}
+
+.unresolved-search-box:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: var(--focus-ring);
 }
 
 .unresolved-search-box input {
@@ -414,6 +420,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   max-height: 640px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding-right: 2px;
 }
 

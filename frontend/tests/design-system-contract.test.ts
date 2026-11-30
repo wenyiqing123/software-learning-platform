@@ -75,6 +75,24 @@ describe('design system source contracts', () => {
     expect(learning).toContain('.answer-option')
   })
 
+  it('enforces accessibility, motion hygiene and theme contrast tokens without transition: all regressions', () => {
+    const designSystem = style('styles-design-system.css')
+    const styles = style('styles.css')
+    const compactDesign = designSystem.replace(/\s+/g, '')
+
+    expect(compactDesign).toContain('--on-accent:#ffffff')
+    expect(compactDesign).toContain('--on-accent:#0d1917')
+    expect(compactDesign).toContain('scroll-padding-block-start:')
+    expect(compactDesign).toContain('data-theme-switching="true"')
+    expect(compactDesign).toContain('text-wrap:balance')
+    expect(styles).toContain('.skip-to-main')
+    expect(styles).toContain('overscroll-behavior:contain')
+
+    for (const file of ['views/EvaluationView.vue', 'views/ExperimentsView.vue', 'styles-design-system.css', 'styles.css']) {
+      expect(style(file)).not.toMatch(/transition\s*:\s*all\b/i)
+    }
+  })
+
   it('validates all template class usages against defined CSS AST rules without genuine missing classes', () => {
     const result = spawnSync(process.execPath, ['scripts/scan-vue-classes.mjs', '--check'], {
       cwd: resolve(process.cwd()),

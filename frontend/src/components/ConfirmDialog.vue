@@ -155,6 +155,7 @@ onBeforeUnmount(restoreEnvironment)
   padding: 16px;
   background: var(--surface-overlay);
   backdrop-filter: blur(2px);
+  overscroll-behavior: contain;
 }
 
 .confirm-dialog-card {

@@ -1467,6 +1467,7 @@ function toggleSidebarDesktop() {
 .tutor-citation-drawer-body {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px;
   display: flex;
   flex-direction: column;
