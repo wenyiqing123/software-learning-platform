@@ -1,0 +1,30 @@
+import { api } from './http'
+import type {
+  CognitiveDiagnosisPathwayResponse,
+  FeynmanDiagnosisRecordPayload,
+  FeynmanDiagnosisRecordResponse,
+  RediagnosisReport,
+} from './types'
+
+export const cognitiveDiagnosisPathway = (courseId?: number, refreshGuidance = false) =>
+  api
+    .get<CognitiveDiagnosisPathwayResponse>('/diagnosis/learning-pathway', {
+      params: {
+        ...(courseId !== undefined ? { courseId } : {}),
+        ...(refreshGuidance ? { refreshGuidance: true } : {}),
+      },
+    })
+    .then(r => r.data)
+
+export const startDiagnosisCycle = (courseId?: number) =>
+  api
+    .post<CognitiveDiagnosisPathwayResponse>('/diagnosis/cycles/start', null, {
+      params: courseId !== undefined ? { courseId } : undefined,
+    })
+    .then(r => r.data)
+
+export const rediagnoseCycle = (cycleId: number) =>
+  api.post<RediagnosisReport>(`/diagnosis/cycles/${cycleId}/rediagnose`).then(r => r.data)
+
+export const recordFeynmanDiagnosis = (payload: FeynmanDiagnosisRecordPayload) =>
+  api.post<FeynmanDiagnosisRecordResponse>('/diagnosis/feynman-records', payload).then(r => r.data)

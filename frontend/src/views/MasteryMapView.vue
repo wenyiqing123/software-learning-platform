@@ -232,7 +232,7 @@ onBeforeUnmount(destroyGraph)
           <article v-if="selectedNode" class="fullscreen-node-card">
             <div class="fullscreen-node-head"><strong>{{ selectedNode.name }}</strong><span class="fullscreen-node-tag" :class="{ 'is-warning': selectedNode.status === 'IN_PROGRESS' || selectedNode.status === 'UP_NEXT', 'is-danger': selectedNode.status === 'BLOCKED' }">{{ statusLabel(selectedNode.status) }}</span></div>
             <p class="fullscreen-node-meta">
-              当前保持度 {{ effectiveMasteryPercent(selectedNode) }}% · 历史峰值 {{ peakMasteryPercent(selectedNode) }}% · {{ selectedNode.correctCount }} / {{ selectedNode.attemptCount }} 次答对
+              当前保持度 {{ effectiveMasteryPercent(selectedNode) }}% · 历史峰值 {{ peakMasteryPercent(selectedNode) }}% · {{ selectedNode.correctCount }} / {{ selectedNode.attemptCount }} 次答对<template v-if="typeof selectedNode.feynmanScore === 'number'"> · 费曼复述 {{ Math.round(selectedNode.feynmanScore) }}%</template>
             </p>
             <p v-if="retentionAlertLabel(selectedNode)" class="fullscreen-node-meta">
               <span class="retention-alert-badge" :class="'urgency-' + normalizeReviewUrgency(selectedNode).toLowerCase()"><Clock3 :size="12" aria-hidden="true" />{{ retentionAlertLabel(selectedNode) }}</span>
@@ -274,6 +274,7 @@ onBeforeUnmount(destroyGraph)
               <span>当前保持度 {{ effectiveMasteryPercent(node) }}%</span>
               <span>历史峰值 {{ peakMasteryPercent(node) }}%</span>
               <span>{{ node.correctCount }} / {{ node.attemptCount }} 次答对</span>
+              <span v-if="typeof node.feynmanScore === 'number'" :data-testid="`mastery-feynman-${node.id}`">费曼复述 {{ Math.round(node.feynmanScore) }}%</span>
               <span v-if="node.dueReviewCount">待复习 {{ node.dueReviewCount }}</span>
             </div>
             <LearningContextActions compact :context="{ courseId: node.courseId, knowledgePointId: node.id, entity: node.graphEntity }" />

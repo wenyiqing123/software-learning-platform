@@ -59,4 +59,43 @@ describe('TeachingDashboardView', () => {
     expect(wrapper.find('.teaching-kpis').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('renders anonymous class cognitive diagnosis profile distribution when available', async () => {
+    http.get.mockImplementation(async (path: string) => {
+      if (path === '/admin/courses') return { data: [{ id: 1, name: '软件工程', term: '2026 秋季' }] }
+      if (path === '/admin/teaching-dashboard') {
+        return {
+          data: {
+            from: '2026-11-13',
+            to: '2026-11-19',
+            days: 7,
+            courseId: 1,
+            courseName: '软件工程',
+            overview: { activeLearners: 4, totalSections: 8, completedReads: 3, attempts: 20, correct: 15, openWrong: 2, averageMastery: 62.5 },
+            dailyActivity: [],
+            weakPoints: [],
+            diagnosisSummary: {
+              completedCycles: 6,
+              averageGain: 14.5,
+              totalResolvedWeakPoints: 9,
+              profiles: [
+                { profileType: 'FOUNDATION_WEAK', profileLabel: '基础知识薄弱型', learnerCount: 3 },
+                { profileType: 'THRESHOLD_CRITICAL', profileLabel: '临界达标巩固型', learnerCount: 1 },
+              ],
+            },
+          },
+        }
+      }
+      throw new Error('unexpected path: ' + path)
+    })
+
+    const wrapper = mount(TeachingDashboardView)
+    await flushPromises()
+    const panel = wrapper.get('[data-testid="teaching-diagnosis-panel"]')
+    expect(panel.text()).toContain('6 次')
+    expect(panel.text()).toContain('+14.5%')
+    expect(panel.text()).toContain('基础知识薄弱型')
+    expect(panel.text()).toContain('3 人')
+    wrapper.unmount()
+  })
 })

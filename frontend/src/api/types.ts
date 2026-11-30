@@ -7,10 +7,11 @@ export interface PrerequisitePathNode { id: number; courseId: number; chapterId:
 export interface PrerequisitePath { targetId: number; courseId: number; nodes: PrerequisitePathNode[]; cycleDetected: boolean }
 export interface PrerequisiteQualityIssue { code: string; severity: 'ERROR' | 'WARNING'; pointId: number | null; pointName: string | null; relatedPointId: number | null; relatedPointName: string | null; message: string }
 export interface PrerequisiteQualityReport { courseId: number; pointCount: number; validEdgeCount: number; errorCount: number; warningCount: number; valid: boolean; issues: PrerequisiteQualityIssue[] }
-export interface MasteryMapNode { id: number; courseId: number; chapterId?: number; name: string; graphEntity: string; mastery: number; attemptCount: number; correctCount: number; dueReviewCount: number; status: 'MASTERED' | 'IN_PROGRESS' | 'BLOCKED' | 'UP_NEXT'; prerequisiteIds: number[]; peakMastery?: number; effectiveMastery?: number; daysSinceLastPractice?: number; reviewUrgency?: ReviewUrgency }
+export interface MasteryMapNode { id: number; courseId: number; chapterId?: number; name: string; graphEntity: string; mastery: number; attemptCount: number; correctCount: number; dueReviewCount: number; status: 'MASTERED' | 'IN_PROGRESS' | 'BLOCKED' | 'UP_NEXT'; prerequisiteIds: number[]; peakMastery?: number; effectiveMastery?: number; daysSinceLastPractice?: number; reviewUrgency?: ReviewUrgency; feynmanScore?: number | null }
 export interface MasteryMapEdge { source: number; target: number; relation: string }
 export interface MasteryMap { courseId: number; courseName: string; nodes: MasteryMapNode[]; edges: MasteryMapEdge[] }
-export interface LearningReport { from: string; to: string; days: number; courseId?: number; courseName: string; reading: { totalSections: number; completedSections: number; completedInPeriod: number }; practice: { attempts: number; correct: number; accuracy: number }; reviews: { reviews: number; correct: number; accuracy: number }; plans: { totalTasks: number; completedTasks: number; plannedMinutes: number; completedMinutes: number }; dailyActivity: { date: string; attempts: number; correct: number; readingCompleted: number }[]; chapters: { chapterId: number; chapterName: string; totalSections: number; completedSections: number; completedInPeriod: number }[]; knowledge: { pointId: number; pointName: string; mastery: number; attempts: number; correct: number; dueReviewCount: number }[] }
+export interface LearningReportDiagnosisClosure { completedCycles: number; resolvedWeakPoints: number; averageGain: number }
+export interface LearningReport { from: string; to: string; days: number; courseId?: number; courseName: string; reading: { totalSections: number; completedSections: number; completedInPeriod: number }; practice: { attempts: number; correct: number; accuracy: number }; reviews: { reviews: number; correct: number; accuracy: number }; plans: { totalTasks: number; completedTasks: number; plannedMinutes: number; completedMinutes: number }; dailyActivity: { date: string; attempts: number; correct: number; readingCompleted: number }[]; chapters: { chapterId: number; chapterName: string; totalSections: number; completedSections: number; completedInPeriod: number }[]; knowledge: { pointId: number; pointName: string; mastery: number; attempts: number; correct: number; dueReviewCount: number }[]; diagnosisClosure?: LearningReportDiagnosisClosure | null }
 export interface LearningNote { id: number; sectionId?: number; knowledgePointId?: number; title: string; content: string; tags: string[]; createdAt?: string; updatedAt?: string }
 export interface LearningBookmark { targetType: 'SECTION' | 'KNOWLEDGE_POINT'; targetId: number; bookmarked: boolean }
 export interface LearningBookmarkItem {
@@ -24,7 +25,18 @@ export interface LearningBookmarkItem {
   graphEntity?: string
   createdAt?: string
 }
-export interface TeachingDashboard { from: string; to: string; days: number; courseId?: number; courseName: string; overview: { activeLearners: number; totalSections: number; completedReads: number; attempts: number; correct: number; openWrong: number; averageMastery: number }; dailyActivity: { date: string; activeLearners: number; attempts: number; correct: number; completedReads: number }[]; weakPoints: { pointId: number; pointName: string; averageMastery: number; attempts: number; learners: number }[] }
+export interface TeachingDiagnosisProfileCount {
+  profileType: string
+  profileLabel: string
+  learnerCount: number
+}
+export interface TeachingDiagnosisSummary {
+  completedCycles: number
+  averageGain: number
+  totalResolvedWeakPoints: number
+  profiles: TeachingDiagnosisProfileCount[]
+}
+export interface TeachingDashboard { from: string; to: string; days: number; courseId?: number; courseName: string; overview: { activeLearners: number; totalSections: number; completedReads: number; attempts: number; correct: number; openWrong: number; averageMastery: number }; dailyActivity: { date: string; activeLearners: number; attempts: number; correct: number; completedReads: number }[]; weakPoints: { pointId: number; pointName: string; averageMastery: number; attempts: number; learners: number }[]; diagnosisSummary?: TeachingDiagnosisSummary | null }
 export interface Course { id: number; code: string; name: string; term: string; description?: string; graphSpaceId?: number; enabled?: boolean }
 export interface QuestionBankVersion { id: number; courseId: number; courseName: string; versionName: string; status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'; sourceFilename: string; createdBy?: number; createdAt?: string; publishedAt?: string; questionCount: number }
 export interface QuestionBankImportError { rowNumber: number; message: string }
@@ -287,4 +299,129 @@ export interface TeacherReplySsePayload {
   repliedAt: string
   unreadCount: number
 }
+
+export type DiagnosisProfileType =
+  | 'COLD_START'
+  | 'FOUNDATION_WEAK'
+  | 'CRITICAL_CHAIN_WEAK'
+  | 'SINGLE_CONCEPT_FUZZY'
+  | 'APPLICATION_GAP'
+  | 'IMBALANCED_STUDY'
+  | 'THRESHOLD_CRITICAL'
+  | 'STEADY_MASTERED'
+
+export interface DiagnosisProfileResult {
+  profileType: DiagnosisProfileType | string
+  profileLabel: string
+  reason: string
+  evidencePoints: string[]
+}
+
+export interface DiagnosisPriorityBreakdown {
+  rawOutdeg: number
+  outdegContribution: number
+  gapContribution: number
+  prereqReadyContribution: number
+}
+
+export interface CognitivePathNode {
+  stepOrder: number
+  knowledgePointId: number
+  courseId: number
+  name: string
+  graphEntity: string
+  thetaPercent: number
+  objectiveScorePercent: number
+  feynmanScorePercent?: number | null
+  roleCode: 'PREREQ_FIX' | 'WEAK_TARGET' | 'RETENTION_GUARD' | string
+  roleLabel: string
+  priorityScore: number
+  priorityBreakdown: DiagnosisPriorityBreakdown
+  prerequisiteNames: string[]
+  actionType: string
+  actionLabel: string
+  recommendedResource: string
+  actionRoute: string
+  estimatedMinutes: number
+  reviewUrgency: ReviewUrgency | string
+}
+
+export interface LearningGuidanceStepAdvice {
+  knowledgePoint: string
+  focus: string
+  resourceTip: string
+}
+
+export interface LearningGuidanceView {
+  overview: string
+  stepAdvice: LearningGuidanceStepAdvice[]
+  encouragement: string
+  source: 'LLM_GROUNDED' | 'RULE_FALLBACK' | string
+  evidenceHighlights: string[]
+}
+
+export interface RediagnosisNodeDelta {
+  knowledgePointId: number
+  knowledgePointName: string
+  beforePercent: number
+  afterPercent: number
+  deltaPercent: number
+  outcome: 'RESOLVED' | 'NEEDS_REINFORCEMENT' | 'IMPROVING' | string
+  outcomeLabel: string
+  adjustedActionLabel: string
+  adjustedResource: string
+  adjustedRoute: string
+  explanation: string
+}
+
+export interface RediagnosisReport {
+  cycleId: number
+  rediagnosedAt: string
+  averageGain: number
+  resolvedWeakCount: number
+  totalTargetCount: number
+  summary: string
+  nodeDeltas: RediagnosisNodeDelta[]
+}
+
+export interface DiagnosisCycleSummary {
+  cycleId: number
+  status: string
+  thresholdPercent: number
+  createdAt: string
+  rediagnosedAt?: string | null
+  averageGain?: number | null
+  resolvedWeakCount: number
+  latestRediagnosis?: RediagnosisReport | null
+}
+
+export interface CognitiveDiagnosisPathwayResponse {
+  courseId: number
+  courseName: string
+  thresholdPercent: number
+  profile: DiagnosisProfileResult
+  rankedWeakNodes: CognitivePathNode[]
+  pathwaySteps: CognitivePathNode[]
+  cycleDetected: boolean
+  guidance: LearningGuidanceView
+  activeCycle: DiagnosisCycleSummary
+}
+
+export interface FeynmanDiagnosisRecordPayload {
+  knowledgePointId?: number
+  knowledgePointName?: string
+  courseId?: number
+  coveredCount: number
+  missingCount: number
+  misconceptionCount: number
+}
+
+export interface FeynmanDiagnosisRecordResponse {
+  id: number
+  knowledgePointId: number
+  knowledgePointName: string
+  comprehensionScore: number
+  createdAt: string
+}
+
 

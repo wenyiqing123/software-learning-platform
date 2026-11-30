@@ -6,6 +6,7 @@ import FeynmanTeachBackPanel from './FeynmanTeachBackPanel.vue'
 const learning = vi.hoisted(() => ({
   knowledgePoints: vi.fn(),
   evaluateFeynmanExplanation: vi.fn(),
+  recordFeynmanDiagnosis: vi.fn(),
 }))
 
 vi.mock('../api/client', () => ({
@@ -127,6 +128,42 @@ describe('FeynmanTeachBackPanel', () => {
 
     expect(wrapper.get('[data-testid="feynman-error"]').text()).toContain('503 KNOWLEDGE_UNAVAILABLE')
     expect((wrapper.get('[data-testid="feynman-explanation-input"]').element as HTMLTextAreaElement).value).toBe(draftText)
+    wrapper.unmount()
+  })
+
+  it('syncs evaluated Feynman result into personal cognitive diagnosis record and links back to pathway', async () => {
+    learning.evaluateFeynmanExplanation.mockResolvedValueOnce({
+      knowledgePoint: '需求分析',
+      coveredPoints: ['说明了核心边界', '明确了验收条件'],
+      missingTriples: [],
+      misconceptions: [],
+      followUpQuestion: '能否举例说明非功能需求？',
+      evidenceTriples: [{ subject: '需求分析', predicate: '输出', object: '软件需求规格说明书', score: 0.9 }],
+    })
+    learning.recordFeynmanDiagnosis.mockResolvedValueOnce({
+      id: 1,
+      knowledgePointId: 11,
+      knowledgePointName: '需求分析',
+      comprehensionScore: 100,
+      createdAt: '2026-11-30T10:00:00',
+    })
+
+    const { wrapper } = await mountPanel({ initialKnowledgePoint: '需求分析', courseId: 3 })
+    await wrapper.get('[data-testid="feynman-explanation-input"]').setValue('需求分析需要明确业务边界并编写可验证的验收条件。')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(learning.recordFeynmanDiagnosis).toHaveBeenCalledWith({
+      knowledgePointId: 11,
+      knowledgePointName: '需求分析',
+      courseId: 3,
+      coveredCount: 2,
+      missingCount: 0,
+      misconceptionCount: 0,
+    })
+    const syncBar = wrapper.get('[data-testid="feynman-diagnosis-synced"]')
+    expect(syncBar.text()).toContain('100%')
+    expect(syncBar.text()).toContain('需求分析')
     wrapper.unmount()
   })
 })

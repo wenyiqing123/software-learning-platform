@@ -78,6 +78,7 @@ const pointsLoading = ref(false)
 const loading = ref(false)
 const error = ref('')
 const result = ref<FeynmanEvaluateResponse | null>(null)
+const diagnosisSynced = ref<{ knowledgePointName: string; comprehensionScore: number } | null>(null)
 const rounds = ref<FeynmanRoundSnapshot[]>([])
 const explanationRef = ref<HTMLTextAreaElement | null>(null)
 
@@ -148,6 +149,7 @@ function clearForm() {
   studentExplanation.value = ''
   error.value = ''
   result.value = null
+  diagnosisSynced.value = null
   try {
     window.sessionStorage?.removeItem(FEYNMAN_DRAFT_KEY)
   } catch {
@@ -190,10 +192,39 @@ const missingRemediations = computed(() => {
   )
 })
 
+async function syncDiagnosisRecord(response: FeynmanEvaluateResponse, topicKey: string) {
+  if (!response.evidenceTriples?.length || typeof learningApi?.recordFeynmanDiagnosis !== 'function') {
+    diagnosisSynced.value = null
+    return
+  }
+  const matchedPoint = points.value.find(
+    p => p.graphEntity === topicKey || p.name === topicKey || p.name.includes(topicKey) || topicKey.includes(p.name),
+  )
+  try {
+    const saved = await learningApi.recordFeynmanDiagnosis({
+      ...(matchedPoint?.id ? { knowledgePointId: matchedPoint.id } : {}),
+      knowledgePointName: topicKey,
+      ...(props.courseId ? { courseId: props.courseId } : {}),
+      coveredCount: response.coveredPoints?.length ?? 0,
+      missingCount: response.missingTriples?.length ?? 0,
+      misconceptionCount: response.misconceptions?.length ?? 0,
+    })
+    if (saved && typeof saved.comprehensionScore === 'number') {
+      diagnosisSynced.value = {
+        knowledgePointName: saved.knowledgePointName || topicKey,
+        comprehensionScore: saved.comprehensionScore,
+      }
+    }
+  } catch {
+    // 静默容错，不阻断费曼自检结果呈现
+  }
+}
+
 async function submit() {
   if (!canSubmit.value) return
   loading.value = true
   error.value = ''
+  diagnosisSynced.value = null
   try {
     const response = await learningApi.evaluateFeynmanExplanation({
       knowledgePoint: trimmedTopic.value,
@@ -211,6 +242,7 @@ async function submit() {
       misconceptionCount: response.misconceptions.length,
       time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
     })
+    void syncDiagnosisRecord(response, topicKey)
   } catch (cause) {
     error.value = apiError(cause, '费曼图谱自检服务或知识检索暂不可用，已保留你的讲解草稿，请稍后重试。')
   } finally {
@@ -515,6 +547,16 @@ function jumpToGraph(entity: string) {
             </div>
           </div>
         </details>
+
+        <div v-if="diagnosisSynced" class="feynman-diagnosis-sync" data-testid="feynman-diagnosis-synced">
+          <span>
+            <CircleCheck :size="14" aria-hidden="true" />
+            本次概念复述理解分（{{ Math.round(diagnosisSynced.comprehensionScore) }}%）已同步至「{{ diagnosisSynced.knowledgePointName }}」个人认知诊断画像
+          </span>
+          <RouterLink class="feynman-sync-link" to="/recommendations">
+            查看导学路径 <ArrowRight :size="13" aria-hidden="true" />
+          </RouterLink>
+        </div>
 
         <p class="feynman-disclaimer" data-testid="feynman-disclaimer">
           基于当前课程知识图谱三元组对照生成的辅助自检建议，仅供学习参考，不作为正式成绩评定。
@@ -1004,6 +1046,38 @@ function jumpToGraph(entity: string) {
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.6;
+}
+
+.feynman-diagnosis-sync {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12.5px;
+}
+
+.feynman-diagnosis-sync span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.feynman-sync-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-strong);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.feynman-sync-link:hover {
+  text-decoration: underline;
 }
 
 @media (max-width: 780px) {

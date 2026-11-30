@@ -12,6 +12,8 @@ const router=useRouter()
 const courses=ref<Course[]>([]);const courseId=ref<number|undefined>();const days=ref(7);const dashboard=ref<TeachingDashboard|null>(null);const loading=ref(true);const error=ref('')
 const accuracy=computed(()=>dashboard.value?.overview.attempts?Math.round(dashboard.value.overview.correct/dashboard.value.overview.attempts*100):0)
 const readingRate=computed(()=>dashboard.value?.overview.totalSections?Math.round(dashboard.value.overview.completedReads/dashboard.value.overview.totalSections*100):0)
+const diagnosisTotalLearners=computed(()=>dashboard.value?.diagnosisSummary?.profiles?.reduce((sum,p)=>sum+p.learnerCount,0)??0)
+const hasDiagnosisSummary=computed(()=>{const s=dashboard.value?.diagnosisSummary;return Boolean(s&&(s.completedCycles>0||s.profiles.length>0))})
 async function loadCourses(){try{courses.value=(await api.get<Course[]>('/admin/courses')).data}catch(cause){error.value=apiError(cause,'课程列表暂时无法加载。')}}
 async function load(){loading.value=true;error.value='';try{dashboard.value=(await api.get<TeachingDashboard>('/admin/teaching-dashboard',{params:{days:days.value,courseId:courseId.value}})).data}catch(cause){error.value=apiError(cause,'教学看板暂时无法加载。')}finally{loading.value=false}}
 function openGovernance(tab:'course'|'diagnosis'){void router?.push({path:'/admin/content',query:{tab,...(courseId.value?{courseId:String(courseId.value)}:{})}})}
@@ -37,6 +39,26 @@ onMounted(async()=>{await loadCourses();await load()})
           <div class="weak-point-list"><article v-for="point in dashboard.weakPoints" :key="point.pointId"><div><strong>{{ point.pointName }}</strong><span>{{ point.averageMastery }}%</span></div><div class="weak-progress"><i :style="{width:point.averageMastery+'%'}"></i></div><div class="weak-point-foot"><small>{{ point.learners }} 名学习者 · {{ point.attempts }} 次答题</small><div class="weak-actions"><button type="button" class="text-button" @click="openGovernance('course')">维护题目</button><button type="button" class="text-button" @click="openGovernance('diagnosis')">配置错因</button></div></div></article></div>
         </section>
       </section>
+      <section v-if="hasDiagnosisSummary && dashboard.diagnosisSummary" class="teaching-panel teaching-diagnosis-panel" data-testid="teaching-diagnosis-panel" aria-label="班级认知诊断画像分布">
+        <div class="teaching-panel-heading">
+          <p class="eyebrow">闭环统计 · 匿名聚合</p>
+          <h2>班级认知诊断画像分布与闭环增益</h2>
+        </div>
+        <div class="diagnosis-summary-metrics">
+          <span>已完成闭环周期：<strong>{{ dashboard.diagnosisSummary.completedCycles }} 次</strong></span>
+          <span>平均再诊断增益：<strong>{{ dashboard.diagnosisSummary.averageGain >= 0 ? '+' : '' }}{{ dashboard.diagnosisSummary.averageGain }}%</strong></span>
+          <span>累计攻克薄弱知识点：<strong>{{ dashboard.diagnosisSummary.totalResolvedWeakPoints }} 项</strong></span>
+        </div>
+        <div v-if="dashboard.diagnosisSummary.profiles.length" class="diagnosis-profile-bars">
+          <div v-for="item in dashboard.diagnosisSummary.profiles" :key="item.profileType" class="diagnosis-profile-row">
+            <div class="diagnosis-profile-head">
+              <strong>{{ item.profileLabel }}</strong>
+              <span>{{ item.learnerCount }} 人</span>
+            </div>
+            <div class="weak-progress"><i :style="{ width: (diagnosisTotalLearners ? Math.round(item.learnerCount / diagnosisTotalLearners * 100) : 0) + '%' }"></i></div>
+          </div>
+        </div>
+      </section>
     </template>
     <FeedbackState v-if="!loading && !dashboard && !error" :empty="true" empty-title="暂无教学聚合数据" empty-text="当前筛选范围内还没有可展示的课程学习记录。" />
   </div>
@@ -61,5 +83,11 @@ th:not(:first-child),td:not(:first-child){text-align:right}
 .weak-progress{height:5px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}.weak-progress i{display:block;height:100%;background:var(--accent);border-radius:inherit}
 .weak-point-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px}
 .weak-actions{display:flex;align-items:center;gap:12px;font-size:12px}
+.teaching-diagnosis-panel{padding:16px 18px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);display:grid;gap:12px}
+.diagnosis-summary-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:10px 24px;font-size:13px;color:var(--text-muted)}
+.diagnosis-summary-metrics strong{color:var(--accent-strong)}
+.diagnosis-profile-bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px 18px}
+.diagnosis-profile-row{display:grid;gap:6px}
+.diagnosis-profile-head{display:flex;justify-content:space-between;gap:8px;font-size:13px}
 @media(max-width:850px){.teaching-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.teaching-kpis article:nth-child(2n){border-right:0}.teaching-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}.dashboard-period{margin-left:0}}
 </style>

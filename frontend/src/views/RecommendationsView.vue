@@ -2,9 +2,15 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight, BrainCircuit, Clock3, Network, RotateCcw, Target } from '@lucide/vue'
-import { learningApi, type ReviewUrgency } from '../api/client'
+import {
+  learningApi,
+  type CognitiveDiagnosisPathwayResponse,
+  type RediagnosisReport,
+  type ReviewUrgency,
+} from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
+import CognitivePathwayPanel from '../components/CognitivePathwayPanel.vue'
 import {
   effectiveMasteryPercent,
   normalizeReviewUrgency,
@@ -30,18 +36,70 @@ const router = useRouter()
 const cards = ref<Recommendation[]>([])
 const loading = ref(true)
 const error = ref('')
+const pathway = ref<CognitiveDiagnosisPathwayResponse | null>(null)
+const rediagnosisReport = ref<RediagnosisReport | null>(null)
+const busyGuidance = ref(false)
+const busyRediagnose = ref(false)
+const busyStartCycle = ref(false)
+const pathwayError = ref('')
 const icons = [BrainCircuit, RotateCcw, Network, Target]
 let requestId = 0
 const hasCards = computed(() => !error.value && cards.value.length > 0)
+async function loadPathway(refreshGuidance = false) {
+  if (typeof learningApi?.cognitiveDiagnosisPathway !== 'function') return
+  pathwayError.value = ''
+  if (refreshGuidance) busyGuidance.value = true
+  try {
+    const data = await learningApi.cognitiveDiagnosisPathway(undefined, refreshGuidance)
+    pathway.value = data
+    if (data?.activeCycle?.latestRediagnosis && !rediagnosisReport.value) {
+      rediagnosisReport.value = data.activeCycle.latestRediagnosis
+    }
+  } catch {
+    if (refreshGuidance) pathwayError.value = '导学建议暂时无法刷新，请稍后重试。'
+  } finally {
+    busyGuidance.value = false
+  }
+}
+async function handleStartCycle() {
+  if (typeof learningApi?.startDiagnosisCycle !== 'function') return
+  busyStartCycle.value = true
+  pathwayError.value = ''
+  try {
+    pathway.value = await learningApi.startDiagnosisCycle()
+    rediagnosisReport.value = null
+  } catch {
+    pathwayError.value = '开启新一轮周期失败，请稍后重试。'
+  } finally {
+    busyStartCycle.value = false
+  }
+}
+async function handleRediagnose() {
+  const cycleId = pathway.value?.activeCycle?.cycleId
+  if (!cycleId || typeof learningApi?.rediagnoseCycle !== 'function') return
+  busyRediagnose.value = true
+  pathwayError.value = ''
+  try {
+    rediagnosisReport.value = await learningApi.rediagnoseCycle(cycleId)
+    await loadPathway(false)
+  } catch {
+    pathwayError.value = '再诊断暂时无法完成，请稍后重试。'
+  } finally {
+    busyRediagnose.value = false
+  }
+}
 async function reload() {
   const request = ++requestId
   loading.value = true
   error.value = ''
   try {
-    const response: Recommendation[] = await learningApi.recommendations()
+    const [recResponse] = await Promise.all([
+      learningApi.recommendations(),
+      loadPathway(false),
+    ])
     if (request !== requestId) return
-    if (!Array.isArray(response)) throw new Error('Invalid recommendation response')
-    cards.value = response
+    if (!Array.isArray(recResponse)) throw new Error('Invalid recommendation response')
+    cards.value = recResponse
   } catch {
     if (request === requestId) { cards.value = []; error.value = '个性化推荐服务暂不可用，请检查连接后重试。' }
   } finally {
@@ -73,6 +131,18 @@ onBeforeUnmount(() => {
 <template>
   <div class="page-stack">
     <SectionHeading eyebrow="基于你的学习记录" title="为你推荐" description="基于掌握度、错题与先修关系的可解释规则推荐。"><button class="button button-outline" :disabled="loading" @click="reload"><RotateCcw :size="15" />{{ loading ? '正在读取' : '刷新推荐' }}</button></SectionHeading>
+    <CognitivePathwayPanel
+      v-if="!loading && !error && pathway"
+      :pathway="pathway"
+      :busy-guidance="busyGuidance"
+      :busy-rediagnose="busyRediagnose"
+      :busy-start-cycle="busyStartCycle"
+      :rediagnosis-report="rediagnosisReport"
+      :error-message="pathwayError"
+      @refresh-guidance="loadPathway(true)"
+      @start-cycle="handleStartCycle"
+      @rediagnose="handleRediagnose"
+    />
     <FeedbackState v-if="loading" loading loading-title="正在读取学习建议" loading-text="正在整理当前账户的掌握度、错题与先修关系。" />
     <FeedbackState v-else-if="error" :error="error" error-title="暂时无法确认推荐内容" retry-label="重试" @retry="reload" />
     <section v-else-if="hasCards" class="recommendation-list" aria-label="学习建议">

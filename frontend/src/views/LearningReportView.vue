@@ -53,6 +53,10 @@ onMounted(async () => { await loadCourses(); await load() })
     <FeedbackState v-if="loading" :loading="loading" loading-title="正在汇总学习记录" loading-text="正在读取阅读、练习、复习和计划数据，请稍候。" />
     <template v-else-if="report">
       <section class="report-kpis"><article><span>课程阅读</span><strong>{{ report.reading.completedSections }} / {{ report.reading.totalSections }}</strong><small>总完成率 {{ completionRate }}% · 本期新增 {{ report.reading.completedInPeriod }} 节</small></article><article><span>练习正确率</span><strong>{{ report.practice.accuracy }}%</strong><small>{{ report.practice.correct }} / {{ report.practice.attempts }} 次答题</small></article><article><span>复习正确率</span><strong>{{ report.reviews.accuracy }}%</strong><small>{{ report.reviews.correct }} / {{ report.reviews.reviews }} 次到期复习</small></article><article><span>计划执行</span><strong>{{ report.plans.completedMinutes }} / {{ report.plans.plannedMinutes }} 分钟</strong><small>{{ report.plans.completedTasks }} / {{ report.plans.totalTasks }} 个任务 · {{ planRate }}%</small></article></section>
+      <div v-if="report.diagnosisClosure && report.diagnosisClosure.completedCycles > 0" class="report-closure-strip" data-testid="report-closure-strip">
+        <strong>认知诊断与再诊断闭环进展</strong>
+        <span>已完成 {{ report.diagnosisClosure.completedCycles }} 轮学习路径闭环 · 攻克薄弱知识点 {{ report.diagnosisClosure.resolvedWeakPoints }} 项 · 平均掌握度提升 {{ report.diagnosisClosure.averageGain >= 0 ? '+' : '' }}{{ report.diagnosisClosure.averageGain }}%</span>
+      </div>
       <LearningAnalyticsCharts :heatmap-days="reportHeatmapDays" :radar-points="reportRadarPoints" />
       <section class="report-columns">
         <div class="report-panel">
@@ -103,6 +107,7 @@ onMounted(async () => { await loadCourses(); await load() })
 .chapter-progress,.knowledge-progress{height:5px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
 .chapter-progress i,.knowledge-progress i{display:block;height:100%;background:var(--accent);border-radius:inherit}
 .knowledge-report-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+.report-closure-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:12px 16px;background:var(--accent-soft);border-radius:var(--radius-md);color:var(--accent-strong);font-size:13px}
 @media(max-width:900px){.report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis article:nth-child(2){border-inline-end:0}.report-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}}
 @media(max-width:700px){.report-columns,.knowledge-report-list{grid-template-columns:1fr}.report-period{width:100%;margin-left:0}.report-panel{padding:14px}.report-activity :is(th,td){padding-inline:7px}}
 </style>

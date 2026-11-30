@@ -347,6 +347,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
           <ul class="guide-bullet-list">
             <li><strong>课程常规练习与专项强化：</strong><RouterLink to="/practice">课程练习</RouterLink> 按章节测验巩固理解；<RouterLink to="/adaptive-practice">专项练习</RouterLink> 聚焦薄弱知识点定向加练。</li>
             <li><strong>错题整理与错因诊断：</strong>答错题目自动汇入 <RouterLink to="/wrong-book">错题整理</RouterLink>，支持标注四类错因、关联微课回看以及在线错题重做检验。</li>
+            <li><strong>多源认知诊断画像与最简导学路径：</strong>在 <RouterLink to="/recommendations">为你推荐</RouterLink> 中，平台融合课程知识图谱先修拓扑约束、多源主客观学情特征（客观答题难度加权与费曼主观复述）与 14 天半衰期保持规则生成可解释认知诊断画像，自动规划 2–5 步最简先修路径与循证导学建议；学完后点击「完成学习并再诊断」，达标节点将移出薄弱集，未显著提升节点会自动切换学习资源形态进行二次强化。</li>
             <li><strong>概念闪卡与到期复习：</strong>在 <RouterLink to="/flashcards">概念闪卡</RouterLink> 使用经典 SM-2 间隔重复评分（1–4 级），在 <RouterLink to="/review">到期复习</RouterLink> 中依据<strong>确定性规则（含 14 天记忆半衰期衰减计算）</strong>科学安排每天待复习卡片，避免盲目刷题。</li>
           </ul>
         </section>
