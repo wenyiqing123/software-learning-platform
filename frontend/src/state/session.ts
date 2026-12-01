@@ -2,31 +2,50 @@ import { readonly, ref } from 'vue'
 import { learningApi } from '../api/client'
 
 export interface SessionUser { id: number; username: string; displayName: string; role: string }
+export interface RefreshSessionOptions {
+  /** 是否忽略 15 秒缓存强制拉取 */
+  force?: boolean
+}
+
+const SESSION_STALE_WINDOW_MS = 15_000
+
 const user = ref<SessionUser | null>(null)
 const loading = ref(false)
 const error = ref('')
 let accessToken: string | null = null
 let requestId = 0
 let pending: Promise<void> | null = null
+let lastLoadedAt = 0
 
 export function resetSession() {
   requestId++
   accessToken = null
   pending = null
+  lastLoadedAt = 0
   user.value = null
   localStorage.removeItem('slp-user-role')
   loading.value = false
   error.value = ''
 }
 
-export function refreshSession(): Promise<void> {
+export function refreshSession(options: RefreshSessionOptions = {}): Promise<void> {
   const token = localStorage.getItem('slp-access-token')
   if (!token) { resetSession(); return Promise.resolve() }
   if (token === accessToken && pending) return pending
-  if (token !== accessToken) user.value = null
+
+  const force = options.force !== false
+  const hasSameUser = token === accessToken && user.value !== null
+  if (!force && hasSameUser && !error.value && Date.now() - lastLoadedAt < SESSION_STALE_WINDOW_MS) {
+    return Promise.resolve()
+  }
+
+  if (token !== accessToken) {
+    user.value = null
+    lastLoadedAt = 0
+  }
   accessToken = token
   const request = ++requestId
-  loading.value = true
+  if (!hasSameUser) loading.value = true
   error.value = ''
   pending = (async () => {
     try {
@@ -35,6 +54,7 @@ export function refreshSession(): Promise<void> {
       if (localStorage.getItem('slp-access-token') !== token) { pending = null; return refreshSession() }
       if (!account || !account.username || typeof account.role !== 'string') throw new Error('Invalid account response')
       user.value = account
+      lastLoadedAt = Date.now()
       localStorage.setItem('slp-user-role', account.role)
     } catch {
       if (request !== requestId) return

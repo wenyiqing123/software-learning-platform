@@ -92,7 +92,7 @@ onBeforeUnmount(() => {
 .teaching-panel-heading>div{min-width:0;overflow-wrap:anywhere}
 .teaching-panel-heading h2,.teaching-panel-heading p{margin:0}.teaching-panel-heading h2{font-size:16px}.teaching-panel-heading small{color:var(--text-muted);font-size:12px}
 .teaching-chart{width:100%;height:252px}
-.teaching-chart-empty{display:grid;place-items:center;min-height:80px;padding:12px;text-align:center;color:var(--text-muted);font-size:13px;background:var(--surface-soft);border-radius:var(--radius-sm)}
+.teaching-chart-empty{display:grid;place-items:center;min-height:252px;padding:12px;text-align:center;color:var(--text-muted);font-size:13px;background:var(--surface-soft);border-radius:var(--radius-sm)}
 @media(max-width:850px){.teaching-chart-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:620px){.teaching-chart-card{padding:var(--card-padding)}}
 </style>

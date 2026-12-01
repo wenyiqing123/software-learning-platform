@@ -20,6 +20,8 @@ import VisualizationViewport from '../components/VisualizationViewport.vue'
 import GraphEvidenceDrawer from '../components/GraphEvidenceDrawer.vue'
 import ThreeGraphCanvas from '../components/ThreeGraphCanvas.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
+import { useDelayedLoading } from '../composables/useDelayedLoading'
+import { vReveal } from '../directives/vReveal'
 
 interface Course { id: number; name: string; term: string }
 const router = useRouter()
@@ -30,6 +32,10 @@ const courseId = ref<number | undefined>(Number(route.query.courseId) || undefin
 const statusFilter = ref<'ALL' | 'WEAK' | 'DUE' | 'BLOCKED' | 'MASTERED'>('ALL')
 const map = ref<MasteryMap | null>(null)
 const loading = ref(true)
+const { showLoading: showColdLoading } = useDelayedLoading(() => loading.value && !map.value, {
+  delayMs: 150,
+  minDisplayMs: 220,
+})
 const error = ref('')
 const renderMode = ref<'2d' | '3d'>('2d')
 const mapViewMode = ref<'graph' | 'roadmap'>('graph')
@@ -191,12 +197,13 @@ onBeforeUnmount(destroyGraph)
 
 <template>
   <div class="page-stack mastery-page">
-    <SectionHeading eyebrow="个人学习状态" title="个性化掌握图谱" description="节点状态来自当前账户的答题记录与复习队列，先修边来自课程配置。">
+    <SectionHeading v-reveal eyebrow="个人学习状态" title="个性化掌握图谱" description="节点状态来自当前账户的答题记录与复习队列，先修边来自课程配置。">
       <button class="button button-outline" :disabled="loading" @click="load"><RotateCcw :size="15" />刷新</button>
     </SectionHeading>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16" />{{ error }}<button class="text-button" @click="load">重试</button></div>
-    <section class="mastery-controls"><label><Network :size="15" />课程<select v-model.number="courseId" @change="onCourseChange"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><div class="mastery-view-switch" role="tablist" aria-label="掌握视图形态"><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'graph' }" :aria-selected="mapViewMode === 'graph'" data-testid="mastery-view-graph" @click="switchMapViewMode('graph')"><GitFork :size="14" />关系画布</button><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'roadmap' }" :aria-selected="mapViewMode === 'roadmap'" data-testid="mastery-view-roadmap" @click="switchMapViewMode('roadmap')"><ListTree :size="14" />能力路线图</button></div><span v-if="map" class="mastery-summary">{{ map.courseName }} · {{ map.nodes.length }} 个知识点 · {{ map.edges.length }} 条先修关系</span></section>
-    <div v-if="loading" class="empty-state"><span class="spinner"></span><strong>正在汇总个人掌握记录</strong></div>
+    <section class="mastery-controls workspace-toolbar"><label><Network :size="15" />课程<select v-model.number="courseId" @change="onCourseChange"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><div class="mastery-view-switch" role="tablist" aria-label="掌握视图形态"><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'graph' }" :aria-selected="mapViewMode === 'graph'" data-testid="mastery-view-graph" @click="switchMapViewMode('graph')"><GitFork :size="14" />关系画布</button><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'roadmap' }" :aria-selected="mapViewMode === 'roadmap'" data-testid="mastery-view-roadmap" @click="switchMapViewMode('roadmap')"><ListTree :size="14" />能力路线图</button></div><span v-if="map" class="mastery-summary">{{ map.courseName }} · {{ map.nodes.length }} 个知识点 · {{ map.edges.length }} 条先修关系</span></section>
+    <div v-if="!map && showColdLoading" class="empty-state"><span class="spinner"></span><strong>正在汇总个人掌握记录</strong></div>
+    <div v-else-if="!map && loading" class="feedback-state-placeholder" style="min-height: 390px" role="status" aria-busy="true" aria-label="正在汇总个人掌握记录"></div>
     <template v-else-if="map">
       <section v-if="mapViewMode === 'roadmap'" class="roadmap-board" data-testid="mastery-roadmap-board" aria-label="先修分层能力路线图">
         <div v-if="!roadmapStages.length" class="empty-state"><strong>当前筛选条件下暂无路线图节点</strong></div>
@@ -294,7 +301,7 @@ onBeforeUnmount(destroyGraph)
 
 <style scoped>
 .mastery-controls,.mastery-node-list{border-radius:var(--radius-md)}
-.mastery-controls{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 16px;background:var(--surface-tint)}
+.mastery-controls{gap:12px}
 .mastery-controls label,.mastery-legend span{display:flex;align-items:center;gap:8px;color:var(--text-muted)}
 .mastery-controls select{min-height:var(--control-height-small)}
 .mastery-summary{margin-left:auto;color:var(--text-muted);font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}

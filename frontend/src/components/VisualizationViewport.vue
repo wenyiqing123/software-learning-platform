@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Box, Expand, LocateFixed, Minimize2, Network, RefreshCw, RotateCcw, Search } from '@lucide/vue'
 import ElButton from 'element-plus/es/components/button/index.mjs'
 import ElTag from 'element-plus/es/components/tag/index.mjs'
 import ElTooltip from 'element-plus/es/components/tooltip/index.mjs'
+import { useDelayedLoading } from '../composables/useDelayedLoading'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   title: string
   description?: string
   mode?: '2d' | '3d'
@@ -40,6 +41,11 @@ const emit = defineEmits<{
 }>()
 
 const viewport = ref<HTMLElement | null>(null)
+const { showLoading: showDelayedLoading } = useDelayedLoading(() => Boolean(props.loading), {
+  delayMs: 140,
+  minDisplayMs: 220,
+})
+const hasFeedbackState = computed(() => Boolean(showDelayedLoading.value || props.error || props.unavailable || props.empty))
 const isFullscreen = ref(false)
 const usedNativeFullscreen = ref(false)
 
@@ -142,12 +148,12 @@ onBeforeUnmount(() => {
         </ElTooltip>
       </div>
     </header>
-    <div class="visualization-stage" :class="{ 'has-feedback': loading || error || unavailable || empty }">
+    <div class="visualization-stage" :class="{ 'has-feedback': hasFeedbackState }">
       <slot :fullscreen="isFullscreen" />
-      <div v-if="loading" class="visualization-state" role="status"><RefreshCw class="spin" :size="23" /><strong>正在加载可视化数据</strong><span>请稍候，正在整理知识节点与关系。</span></div>
-      <div v-else-if="error" class="visualization-state visualization-error" role="alert"><Network :size="26" /><strong>可视化数据暂时不可用</strong><span>{{ error }}</span><ElButton type="primary" plain size="small" aria-label="重试图谱" @click="emit('retry')">重新连接</ElButton></div>
-      <div v-else-if="unavailable" class="visualization-state visualization-error" role="status"><Network :size="26" /><strong>等待知识服务连接</strong><span>图谱暂未返回数据，恢复连接后才能查看真实知识关系。</span><ElButton plain size="small" aria-label="重试图谱" @click="emit('retry')">检查连接</ElButton></div>
-      <div v-else-if="empty" class="visualization-state" role="status"><Network :size="26" /><strong>暂无可显示的知识关系</strong><span>尝试搜索其他课程概念或调整筛选条件。</span></div>
+      <div v-if="showDelayedLoading" class="visualization-state" role="status"><RefreshCw class="spin" :size="23" /><strong>正在加载可视化数据</strong><span>请稍候，正在整理知识节点与关系。</span></div>
+      <div v-else-if="error && !loading" class="visualization-state visualization-error" role="alert"><Network :size="26" /><strong>可视化数据暂时不可用</strong><span>{{ error }}</span><ElButton type="primary" plain size="small" aria-label="重试图谱" @click="emit('retry')">重新连接</ElButton></div>
+      <div v-else-if="unavailable && !loading" class="visualization-state visualization-error" role="status"><Network :size="26" /><strong>等待知识服务连接</strong><span>图谱暂未返回数据，恢复连接后才能查看真实知识关系。</span><ElButton plain size="small" aria-label="重试图谱" @click="emit('retry')">检查连接</ElButton></div>
+      <div v-else-if="empty && !loading" class="visualization-state" role="status"><Network :size="26" /><strong>暂无可显示的知识关系</strong><span>尝试搜索其他课程概念或调整筛选条件。</span></div>
     </div>
     <footer v-if="$slots.footer" class="visualization-footer"><slot name="footer" :fullscreen="isFullscreen" /></footer>
     <div v-if="isFullscreen && $slots.overlay" class="visualization-overlay"><slot name="overlay" :fullscreen="isFullscreen" /></div>
@@ -178,7 +184,7 @@ onBeforeUnmount(() => {
 .visualization-viewport.is-fullscreen .visualization-stage,.visualization-viewport:fullscreen .visualization-stage{position:absolute;inset:0;width:100%;height:100%;min-height:100%;z-index:0}
 .visualization-stage > :slotted(*){width:100%;height:100%;min-width:0}
 .visualization-viewport.is-fullscreen .visualization-stage > :slotted(*),.visualization-viewport:fullscreen .visualization-stage > :slotted(*){width:100%;height:100%;min-height:100%}
-.visualization-stage.has-feedback{min-height:240px;background:var(--surface-soft)}
+.visualization-stage.has-feedback{min-height:390px;background:var(--surface-soft)}
 .visualization-viewport.is-fullscreen .visualization-stage.has-feedback,.visualization-viewport:fullscreen .visualization-stage.has-feedback{min-height:100%}
 .visualization-state{display:grid;place-items:center;align-content:center;gap:8px;min-width:0;padding:24px;color:var(--text-muted);text-align:center;font-size:13px;overflow-wrap:anywhere}
 .visualization-stage:has(.visualization-state) > :slotted(*){display:none}

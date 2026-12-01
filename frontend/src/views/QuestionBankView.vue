@@ -196,9 +196,9 @@ onMounted(async () => { loading.value = true; await loadCourses(); await loadVer
     />
     <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>
     <div v-if="notice" class="inline-notice success" role="status">{{ notice }}</div>
-    <FeedbackState v-if="loading" :loading="loading" loading-title="正在加载题库配置" loading-text="正在读取课程版本和导入状态，请稍候。" />
+    <FeedbackState v-if="loading" :loading="loading" :delay-ms="150" skeleton="cards" :skeleton-rows="3" min-height="260px" loading-title="正在加载题库配置" loading-text="正在读取课程版本和导入状态，请稍候。" />
     <template v-else>
-      <section class="question-bank-toolbar">
+      <section class="question-bank-toolbar workspace-toolbar">
         <label>课程<select v-model.number="selectedCourseId" aria-label="题库课程"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label>
         <label>草稿版本<select v-model.number="selectedVersionId" aria-label="题库版本"><option :value="undefined">请选择版本</option><option v-for="version in versions" :key="version.id" :value="version.id">{{ version.versionName }} · {{ version.status }}</option></select></label>
         <div class="workspace-tabs" role="tablist" aria-label="工作区视图">
@@ -210,9 +210,9 @@ onMounted(async () => { loading.value = true; await loadCourses(); await loadVer
       <section v-if="workspaceView !== 'versions'" class="question-bank-columns">
         <article class="question-bank-panel">
           <div class="panel-heading"><div><p class="eyebrow">NEW VERSION</p><h2>创建导入草稿</h2></div></div>
-          <label>版本名称<input data-testid="version-name" v-model="versionName" maxlength="120" placeholder="例如：2026 秋季第一次题库" /></label>
-          <label>来源文件名<input data-testid="source-filename" v-model="sourceFilename" maxlength="255" placeholder="questions.json" /></label>
-          <button class="primary-button" aria-label="创建题库草稿" :disabled="working" @click="createVersion">创建草稿</button>
+          <label class="form-field"><span class="form-label">版本名称<span class="form-required" aria-hidden="true">*</span></span><input data-testid="version-name" v-model="versionName" maxlength="120" placeholder="例如：2026 秋季第一次题库" /></label>
+          <label class="form-field"><span class="form-label">来源文件名</span><input data-testid="source-filename" v-model="sourceFilename" maxlength="255" placeholder="questions.json" /></label>
+          <button class="primary-button" aria-label="创建题库草稿" :disabled="working" @click="createVersion">{{ working ? '正在处理…' : '创建草稿' }}</button>
         </article>
         <article class="question-bank-panel">
           <div class="panel-heading"><div><p class="eyebrow">BATCH IMPORT</p><h2>导入题目 JSON</h2></div><div class="import-head-actions"><button type="button" class="template-button" data-testid="download-bank-template" @click="downloadTemplate">下载 JSON 模板</button><label class="file-button">选择文件<input type="file" accept=".json,application/json" @change="readFile" /></label></div></div>

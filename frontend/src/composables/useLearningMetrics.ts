@@ -27,13 +27,22 @@ export interface OverviewMetric {
   reviewUrgency?: ReviewUrgency
 }
 
+export interface LoadMetricsOptions {
+  /** 是否强制向服务端重拉（路由背景同步传 false 以在 15s 内复用现有数据，主动/事件刷新默认 true） */
+  force?: boolean
+}
+
+const STALE_WINDOW_MS = 15_000
+
 const points = ref<KnowledgePointMetric[]>([])
 const overview = ref<OverviewMetric | null>(null)
 const loading = ref(false)
+const refreshing = ref(false)
 const error = ref('')
 let ownerToken: string | null = null
 let requestId = 0
 let pending: Promise<void> | null = null
+let lastLoadedAt = 0
 
 export function weeklyActivity(activity: DailyActivity[], now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -55,52 +64,76 @@ export function resetLearningMetrics() {
   requestId++
   ownerToken = null
   pending = null
+  lastLoadedAt = 0
   overview.value = null
   points.value = []
   loading.value = false
+  refreshing.value = false
   error.value = ''
 }
 
-function load(role?: Readonly<Ref<string | undefined>>): Promise<void> {
+function load(role?: Readonly<Ref<string | undefined>>, options: LoadMetricsOptions = {}): Promise<void> {
   if (role?.value === 'ADMIN') { resetLearningMetrics(); return Promise.resolve() }
   const token = localStorage.getItem('slp-access-token')
   if (!token) { resetLearningMetrics(); return Promise.resolve() }
   if (token === ownerToken && pending) return pending
-  if (token !== ownerToken) { overview.value = null; points.value = [] }
+
+  const force = options.force !== false
+  const hasExistingData = token === ownerToken && (overview.value !== null || points.value.length > 0)
+  if (!force && hasExistingData && !error.value && Date.now() - lastLoadedAt < STALE_WINDOW_MS) {
+    return Promise.resolve()
+  }
+
+  if (token !== ownerToken) {
+    overview.value = null
+    points.value = []
+    lastLoadedAt = 0
+  }
   ownerToken = token
   const request = ++requestId
-  loading.value = true
+  if (hasExistingData) {
+    refreshing.value = true
+  } else {
+    loading.value = true
+  }
   error.value = ''
   pending = (async () => {
     const [summary, knowledge] = await Promise.allSettled([learningApi.overview(), learningApi.knowledgePoints()])
     if (request !== requestId) return
     if (localStorage.getItem('slp-access-token') !== token) { pending = null; return load() }
-    overview.value = summary.status === 'fulfilled' ? summary.value : null
-    points.value = knowledge.status === 'fulfilled' && Array.isArray(knowledge.value) ? knowledge.value : []
+    overview.value = summary.status === 'fulfilled' ? summary.value : (hasExistingData ? overview.value : null)
+    points.value = knowledge.status === 'fulfilled' && Array.isArray(knowledge.value)
+      ? knowledge.value
+      : (hasExistingData ? points.value : [])
     const failures = []
     if (summary.status === 'rejected' || !overview.value) failures.push('学习统计暂不可用')
     if (knowledge.status === 'rejected') failures.push('知识点暂不可用')
     error.value = failures.length ? failures.join('，') + '，请检查连接后重试。' : ''
+    if (!failures.length) lastLoadedAt = Date.now()
     loading.value = false
+    refreshing.value = false
     pending = null
   })()
   return pending
 }
 
 export function useLearningMetrics(role?: Readonly<Ref<string | undefined>>) {
-  const reload = () => load(role)
+  const reload = (options?: LoadMetricsOptions) => load(role, options)
+  const onLearningChanged = () => { void load(role, { force: true }) }
   const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === 'slp-access-token' || event.key === 'slp-user-role') void load(role)
+    if (event.key === null || event.key === 'slp-access-token' || event.key === 'slp-user-role') {
+      void load(role, { force: true })
+    }
   }
   onMounted(() => {
-    void load(role)
-    window.addEventListener('learning:changed', reload)
+    void load(role, { force: false })
+    window.addEventListener('learning:changed', onLearningChanged)
     window.addEventListener('storage', onStorage)
   })
   onBeforeUnmount(() => {
-    window.removeEventListener('learning:changed', reload)
+    window.removeEventListener('learning:changed', onLearningChanged)
     window.removeEventListener('storage', onStorage)
   })
-  if (role) watch(role, () => void load(role))
-  return { points, overview, loading, error, reload }
+  if (role) watch(role, () => void load(role, { force: true }))
+  return { points, overview, loading, refreshing, error, reload }
 }

@@ -7,6 +7,8 @@ import { buildWrongBookMarkdown, triggerMarkdownDownload } from '../domain/study
 import SectionHeading from '../components/SectionHeading.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
+import RevealSection from '../components/RevealSection.vue'
+import { vReveal } from '../directives/vReveal'
 
 interface WrongQuestion { id: number; questionId: number; question: string; knowledgePoint?: string; wrongCount: number; status?: string }
 interface WrongKpStat { name: string; count: number; wrongSum: number; pct: number }
@@ -196,7 +198,7 @@ function printHandout() {
 
 <template>
   <div class="page-stack">
-    <SectionHeading eyebrow="复习巩固" title="错题复习" description="按知识点整理薄弱环节，及时回顾并记录掌握情况。">
+    <SectionHeading v-reveal eyebrow="复习巩固" title="错题复习" description="按知识点整理薄弱环节，及时回顾并记录掌握情况。">
       <div class="wrong-heading-actions no-print">
         <button type="button" class="button button-outline" :disabled="loading || !loaded || !items.length" data-testid="wrong-export-md" @click="exportMarkdown"><Download :size="15" />导出讲义</button>
         <button type="button" class="button button-outline" :disabled="loading || !loaded || !items.length" data-testid="wrong-print" @click="printHandout"><Printer :size="15" />打印清单</button>
@@ -206,8 +208,8 @@ function printHandout() {
     </SectionHeading>
     <div v-if="loadError" class="inline-notice" role="alert"><CircleAlert :size="16" /><span>{{ loadError }}</span><button class="text-button" :disabled="loading" @click="load()">重试加载</button></div>
     <div v-if="actionError" class="inline-notice" role="alert"><CircleAlert :size="16" /><span>{{ actionError }}</span><button v-if="retryId !== null" class="text-button" :disabled="busyId !== null" @click="markMastered(retryId)">重试更新</button></div>
-    <section class="wrong-summary"><div><p class="eyebrow">待处理错题</p><strong>{{ loaded ? pending.length : '—' }}</strong><span>{{ loaded ? '道题目待复习（不受搜索筛选影响）' : loading ? '正在读取个人错题记录' : '数量暂不可用' }}</span></div><div class="wrong-summary-note"><span class="summary-icon"><Sparkles :size="17" /></span><span>重新作答将记录复习结果；也可以在确认理解后标记为已掌握或从已掌握重新开启复习。</span></div></section>
-    <section v-if="loaded && wrongKpStats.length" class="wrong-kp-distribution" data-testid="wrong-kp-distribution" aria-label="知识点错题分布统计">
+    <RevealSection tag="section" class="wrong-summary" :delay="40"><div><p class="eyebrow">待处理错题</p><strong>{{ loaded ? pending.length : '—' }}</strong><span>{{ loaded ? '道题目待复习（不受搜索筛选影响）' : loading ? '正在读取个人错题记录' : '数量暂不可用' }}</span></div><div class="wrong-summary-note"><span class="summary-icon"><Sparkles :size="17" /></span><span>重新作答将记录复习结果；也可以在确认理解后标记为已掌握或从已掌握重新开启复习。</span></div></RevealSection>
+    <RevealSection v-if="loaded && wrongKpStats.length" tag="section" class="wrong-kp-distribution" :delay="75" data-testid="wrong-kp-distribution" aria-label="知识点错题分布统计">
       <div class="wrong-kp-dist-head">
         <div>
           <p class="eyebrow">知识点错题分布（确定性计数统计）</p>
@@ -235,11 +237,11 @@ function printHandout() {
           </span>
         </button>
       </div>
-    </section>
+    </RevealSection>
     <section class="content-section wrong-list-section"><div class="section-title-row"><div><p class="eyebrow">逐题巩固</p><h2>{{ filterStatus === 'MASTERED' ? '已掌握错题' : filterStatus === 'ALL' ? '全部错题记录' : '待复习题目' }}</h2></div><div class="wrong-tools"><div class="wrong-filter-pills" role="tablist" aria-label="错题状态筛选"><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'UNMASTERED' }" :aria-selected="filterStatus === 'UNMASTERED'" @click="setFilter('UNMASTERED')">待复习</button><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'MASTERED' }" :aria-selected="filterStatus === 'MASTERED'" @click="setFilter('MASTERED')">已掌握</button><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'ALL' }" :aria-selected="filterStatus === 'ALL'" @click="setFilter('ALL')">全部</button></div><label class="search-field"><Search :size="16" /><input v-model="search" placeholder="搜索题目或知识点" /></label></div></div>
-      <ContentSkeleton v-if="loading" variant="list" :rows="3" label="正在加载错题" />
+      <ContentSkeleton v-if="loading && !loaded" variant="list" :rows="3" label="正在加载错题" />
       <div v-else-if="loadError" class="empty-state"><CircleAlert :size="24" /><strong>暂时无法读取错题</strong><span>连接恢复后再查看真实待复习记录。</span><button class="text-button" @click="load()">重试加载 <RotateCcw :size="14" /></button></div>
-      <div v-else-if="items.length" class="wrong-list"><article v-for="item in items" :key="item.id" class="wrong-row"><span class="wrong-mark"><CircleAlert :size="18" /></span><div class="wrong-content"><strong>{{ item.question }}</strong><div><span v-if="item.knowledgePoint" class="topic-chip">{{ item.knowledgePoint }}</span><span v-if="item.status === 'MASTERED'" class="mastered-chip">已掌握</span><span class="wrong-meta"><RotateCcw :size="13" />答错 {{ item.wrongCount }} 次</span></div><LearningContextActions compact :context="{ entity: item.knowledgePoint }" /></div><div class="wrong-row-actions"><button type="button" class="wrong-ask-tutor-btn" :data-testid="`wrong-ask-tutor-${item.id}`" @click="askTutorWithStem(item)"><MessageSquarePlus :size="14" />带题干问助教</button><button v-if="item.status !== 'MASTERED'" class="button button-outline button-small" :disabled="busyId !== null" @click="review(item)">重新练习 <ArrowRight :size="14" /></button><button v-else class="button button-outline button-small" :disabled="busyId !== null" data-testid="wrong-reopen" @click="reopenWrong(item.id)">重新加入待复习</button></div><button v-if="item.status !== 'MASTERED'" class="icon-button mastered-button" :disabled="busyId !== null" :aria-label="'标记为已掌握：' + item.question" :title="busyId === item.id ? '正在保存' : '标记为已掌握'" @click="markMastered(item.id)"><Check :size="17" /></button></article></div>
+      <div v-else-if="items.length" class="wrong-list" :class="{ 'is-refreshing': loading && loaded }"><article v-for="item in items" :key="item.id" class="wrong-row"><span class="wrong-mark"><CircleAlert :size="18" /></span><div class="wrong-content"><strong>{{ item.question }}</strong><div><span v-if="item.knowledgePoint" class="topic-chip">{{ item.knowledgePoint }}</span><span v-if="item.status === 'MASTERED'" class="mastered-chip">已掌握</span><span class="wrong-meta"><RotateCcw :size="13" />答错 {{ item.wrongCount }} 次</span></div><LearningContextActions compact :context="{ entity: item.knowledgePoint }" /></div><div class="wrong-row-actions"><button type="button" class="wrong-ask-tutor-btn" :data-testid="`wrong-ask-tutor-${item.id}`" @click="askTutorWithStem(item)"><MessageSquarePlus :size="14" />带题干问助教</button><button v-if="item.status !== 'MASTERED'" class="button button-outline button-small" :disabled="busyId !== null" @click="review(item)">重新练习 <ArrowRight :size="14" /></button><button v-else class="button button-outline button-small" :disabled="busyId !== null" data-testid="wrong-reopen" @click="reopenWrong(item.id)">重新加入待复习</button></div><button v-if="item.status !== 'MASTERED'" class="icon-button mastered-button" :disabled="busyId !== null" :aria-label="'标记为已掌握：' + item.question" :title="busyId === item.id ? '正在保存' : '标记为已掌握'" @click="markMastered(item.id)"><Check :size="17" /></button></article></div>
       <div v-else class="empty-state"><span class="empty-check"><BookOpenCheck :size="24" /></span><strong>{{ search || selectedKnowledgePoint ? '没有匹配的错题' : filterStatus === 'MASTERED' ? '暂无已掌握的历史错题' : '当前没有待复习错题' }}</strong><span>{{ search || selectedKnowledgePoint ? '调整搜索词或清除知识点筛选以查看其他题目。' : filterStatus === 'MASTERED' ? '完成复习或手动确认掌握的错题会保留在此。' : '完成课程练习后，答错的题目会自动整理到这里。' }}</span><button v-if="search || selectedKnowledgePoint" type="button" class="text-button" @click="clearWrongFilters">重置筛选条件</button><button v-else class="text-button" @click="router.push('/practice')">去做练习 <ArrowRight :size="14" /></button></div>
     </section>
     <div class="review-tip"><Clock3 :size="16" /><span>建议隔一段时间重新作答，结合解析检查自己是否真正理解。</span></div>

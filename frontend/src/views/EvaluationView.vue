@@ -298,18 +298,18 @@ onBeforeUnmount(() => {
           <li>完成后测和 1–9 级心理努力评分；延后测验可在约定时间补录。</li>
         </ol>
       </div>
-      <div class="evaluation-form">
-        <label>实验条件
+      <div class="evaluation-form form-section">
+        <label class="form-field"><span class="form-label">实验条件</span>
           <select v-model="conditionKey">
             <option value="METHODS">问答方法对照</option>
             <option value="QWEN_MATRIX">Qwen 基座与 LoRA 对照</option>
             <option value="LEARNING_TASK">课程学习任务</option>
           </select>
         </label>
-        <label>任务编号<input v-model="taskKey" maxlength="120" /></label>
-        <label>任务顺序<input v-model="taskOrder" maxlength="120" placeholder="例如 A→B 或 先图谱后直答" /></label>
+        <label class="form-field"><span class="form-label">任务编号<span class="form-required" aria-hidden="true">*</span></span><input v-model="taskKey" maxlength="120" /></label>
+        <label class="form-field"><span class="form-label">任务顺序</span><input v-model="taskOrder" maxlength="120" placeholder="例如 A→B 或 先图谱后直答" /></label>
         <label class="consent-check"><input v-model="consentAccepted" type="checkbox" />我已阅读说明并同意记录本次评估数据</label>
-        <button class="button button-dark" :disabled="!consentAccepted || saving" @click="start"><FileCheck2 :size="16" />开始评估</button>
+        <button class="button button-dark" :disabled="!consentAccepted || saving" @click="start"><span v-if="saving" class="button-spinner" aria-hidden="true"></span><FileCheck2 v-else :size="16" /><span>开始评估</span></button>
       </div>
     </section>
 

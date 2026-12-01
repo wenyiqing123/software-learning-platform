@@ -22,7 +22,8 @@ import './styles-learning.css'
 import './styles-design-system.css'
 import router from './router'
 import { initTheme } from './composables/useTheme'
+import { vReveal } from './directives/vReveal'
 
 initTheme()
 
-createApp(App).use(createPinia()).use(router).mount('#app')
+createApp(App).directive('reveal', vReveal).use(createPinia()).use(router).mount('#app')

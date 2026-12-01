@@ -396,7 +396,7 @@ onBeforeUnmount(() => {
 
     <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>
 
-    <section class="user-filters" aria-label="用户筛选条件">
+    <section class="user-filters workspace-toolbar" aria-label="用户筛选条件">
       <label class="user-search-field">
         <Search :size="15" />
         <input v-model="keyword" type="search" placeholder="搜索用户名或姓名" aria-label="搜索用户" @keydown.enter.prevent="searchUsers" />
@@ -422,7 +422,7 @@ onBeforeUnmount(() => {
       <span class="user-total-count"><Users :size="14" />共 {{ total }} 位用户</span>
     </section>
 
-    <FeedbackState v-if="initialLoading" :loading="true" loading-title="正在加载用户与学习概览" loading-text="正在读取账号目录及汇总进度数据。" />
+    <FeedbackState v-if="initialLoading" :loading="true" :delay-ms="150" skeleton="list" :skeleton-rows="5" min-height="320px" loading-title="正在加载用户与学习概览" loading-text="正在读取账号目录及汇总进度数据。" />
     <FeedbackState v-else-if="!users.length" :empty="true" empty-title="没有匹配的用户记录" empty-text="尝试调整搜索关键词或角色筛选条件。" action-label="新建用户" @action="openCreateModal" />
     <section v-else class="user-table-card" :class="{ 'is-refreshing': refreshing }">
       <div class="user-table-wrap">
@@ -529,19 +529,24 @@ onBeforeUnmount(() => {
           </header>
 
           <form class="user-modal-form" @submit.prevent="submitModal">
-            <div v-if="modalError" class="inline-notice" role="alert">{{ modalError }}</div>
+            <div class="form-error-slot" :class="{ 'is-visible': Boolean(modalError) }" aria-live="polite">
+              <div class="form-error-inner">
+                <div v-if="modalError" class="form-error-banner" role="alert">{{ modalError }}</div>
+              </div>
+            </div>
 
             <template v-if="modalKind === 'create'">
-              <label>
-                <span>用户名（3~60 位字母/数字/._-）</span>
+              <label class="form-field">
+                <span class="form-label">用户名<span class="form-required" aria-hidden="true">*</span></span>
                 <input v-model="formState.username" type="text" required autocomplete="off" placeholder="例如 stu_2026_01" />
+                <p class="form-helper">支持 3~60 位字母、数字或 . _ - 符号。</p>
               </label>
-              <label>
-                <span>显示名称</span>
+              <label class="form-field">
+                <span class="form-label">显示名称</span>
                 <input v-model="formState.displayName" type="text" maxlength="80" placeholder="例如 张三" />
               </label>
-              <label>
-                <span>用户角色</span>
+              <label class="form-field">
+                <span class="form-label">用户角色<span class="form-required" aria-hidden="true">*</span></span>
                 <select v-model="formState.role">
                   <option value="STUDENT">学生 (STUDENT)</option>
                   <option value="ADMIN">管理员 (ADMIN)</option>
@@ -550,35 +555,39 @@ onBeforeUnmount(() => {
             </template>
 
             <template v-if="modalKind === 'edit'">
-              <label>
-                <span>显示名称</span>
+              <label class="form-field">
+                <span class="form-label">显示名称<span class="form-required" aria-hidden="true">*</span></span>
                 <input v-model="formState.displayName" type="text" required maxlength="80" />
               </label>
-              <label>
-                <span>用户角色</span>
+              <label class="form-field">
+                <span class="form-label">用户角色</span>
                 <select v-model="formState.role" :disabled="editingUser?.id === currentUserId">
                   <option value="STUDENT">学生 (STUDENT)</option>
                   <option value="ADMIN">管理员 (ADMIN)</option>
                 </select>
-                <small v-if="editingUser?.id === currentUserId" class="modal-hint">安全策略：不可修改当前登录管理员自身角色。</small>
+                <small v-if="editingUser?.id === currentUserId" class="modal-hint form-helper">安全策略：不可修改当前登录管理员自身角色。</small>
               </label>
             </template>
 
             <template v-if="modalKind === 'create' || modalKind === 'password'">
-              <label>
-                <span>{{ modalKind === 'create' ? '初始密码（8~72 字符）' : '新临时密码（8~72 字符）' }}</span>
-                <input v-model="formState.password" type="password" required autocomplete="new-password" />
+              <label class="form-field">
+                <span class="form-label">{{ modalKind === 'create' ? '初始密码' : '新临时密码' }}<span class="form-required" aria-hidden="true">*</span></span>
+                <input v-model="formState.password" type="password" required autocomplete="new-password" placeholder="至少 8 个字符" />
+                <p class="form-helper">长度 8~72 字符，建议包含字母与数字组合。</p>
               </label>
-              <label>
-                <span>确认密码</span>
-                <input v-model="formState.confirmPassword" type="password" required autocomplete="new-password" />
+              <label class="form-field">
+                <span class="form-label">确认密码<span class="form-required" aria-hidden="true">*</span></span>
+                <input v-model="formState.confirmPassword" type="password" required autocomplete="new-password" placeholder="请再次输入密码" />
               </label>
-              <p v-if="modalKind === 'password'" class="modal-hint">重置成功后将立刻吊销该账号的所有活跃登录会话。</p>
+              <p v-if="modalKind === 'password'" class="modal-hint form-helper">重置成功后将立刻吊销该账号的所有活跃登录会话。</p>
             </template>
 
-            <footer class="user-modal-actions">
+            <footer class="user-modal-actions form-actions">
               <button type="button" class="button button-outline" :disabled="working" @click="closeModal">取消</button>
-              <button type="submit" class="button button-dark" :disabled="working">{{ working ? '提交中...' : '确认提交' }}</button>
+              <button type="submit" class="button button-dark" :disabled="working">
+                <span v-if="working" class="button-spinner" aria-hidden="true"></span>
+                <span>{{ working ? '提交中...' : '确认提交' }}</span>
+              </button>
             </footer>
           </form>
         </div>
@@ -620,11 +629,12 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .admin-users-page{min-width:0}
-.user-filters{display:flex;align-items:center;flex-wrap:wrap;gap:12px 16px;padding:12px 16px;background:var(--surface-tint);border-radius:var(--radius-md)}
+.user-filters{gap:12px 16px}
 .user-filters label{display:flex;align-items:center;gap:8px;min-width:0;color:var(--text-muted);font-size:13px}
-.user-search-field{flex:1 1 210px;min-width:0;padding:0 12px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);transition:border-color var(--motion),box-shadow var(--motion)}
+.user-search-field{flex:1 1 210px;flex-wrap:nowrap;min-width:0;min-height:var(--control-height-small);padding:0 12px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);transition:border-color var(--motion),box-shadow var(--motion)}
 .user-search-field:focus-within{border-color:var(--border-focus);box-shadow:var(--focus-ring)}
-.user-search-field input{width:100%;min-height:var(--control-height-small);border:0;background:transparent;outline:0;font-size:13px}
+.user-search-field input{flex:1 1 auto;width:auto;min-width:0;min-height:calc(var(--control-height-small) - 2px);padding:0;border:0;background:transparent;outline:0;font-size:13px}
+.user-search-field input:focus{box-shadow:none}
 .user-filters select{min-height:var(--control-height-small)}
 .user-total-count{margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:var(--text-muted);font-size:13px;font-variant-numeric:tabular-nums}
 .user-table-card{background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-xs);overflow:hidden;transition:opacity var(--motion)}

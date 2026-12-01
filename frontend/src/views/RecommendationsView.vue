@@ -9,8 +9,11 @@ import {
   type ReviewUrgency,
 } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
-import FeedbackState from '../components/FeedbackState.vue'
+import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import CognitivePathwayPanel from '../components/CognitivePathwayPanel.vue'
+import RevealSection from '../components/RevealSection.vue'
+import StaggerGroup from '../components/StaggerGroup.vue'
+import { vReveal } from '../directives/vReveal'
 import {
   effectiveMasteryPercent,
   normalizeReviewUrgency,
@@ -130,50 +133,67 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-stack">
-    <SectionHeading eyebrow="基于你的学习记录" title="为你推荐" description="基于掌握度、错题与先修关系的可解释规则推荐。"><button class="button button-outline" :disabled="loading" @click="reload"><RotateCcw :size="15" />{{ loading ? '正在读取' : '刷新推荐' }}</button></SectionHeading>
-    <CognitivePathwayPanel
-      v-if="!loading && !error && pathway"
-      :pathway="pathway"
-      :busy-guidance="busyGuidance"
-      :busy-rediagnose="busyRediagnose"
-      :busy-start-cycle="busyStartCycle"
-      :rediagnosis-report="rediagnosisReport"
-      :error-message="pathwayError"
-      @refresh-guidance="loadPathway(true)"
-      @start-cycle="handleStartCycle"
-      @rediagnose="handleRediagnose"
-    />
-    <FeedbackState v-if="loading" loading loading-title="正在读取学习建议" loading-text="正在整理当前账户的掌握度、错题与先修关系。" />
-    <FeedbackState v-else-if="error" :error="error" error-title="暂时无法确认推荐内容" retry-label="重试" @retry="reload" />
-    <section v-else-if="hasCards" class="recommendation-list" aria-label="学习建议">
-      <article v-for="(item, index) in cards" :key="item.id" class="recommendation-row">
-        <span class="rec-icon"><component :is="icons[index % icons.length]" :size="18" /></span>
-        <div class="rec-copy">
-          <div>
-            <span class="recommend-kind">{{ item.kind || '学习建议' }}</span>
-            <span
-              v-if="retentionAlertLabel(item)"
-              class="rec-retention-badge"
-              :class="'urgency-' + normalizeReviewUrgency(item).toLowerCase()"
-            >
-              <Clock3 :size="12" aria-hidden="true" />
-              {{ retentionAlertLabel(item) }}
-            </span>
-            <span v-if="typeof item.effectiveMastery === 'number'" class="rec-retention-meta">
-              保持 {{ effectiveMasteryPercent(item) }}% / 峰值 {{ peakMasteryPercent(item) }}%
-            </span>
-            <span v-if="Number.isFinite(item.score)" class="rec-score" title="仅用于推荐排序，不代表掌握度">排序分 {{ item.score }}</span>
+    <SectionHeading v-reveal eyebrow="基于你的学习记录" title="为你推荐" description="基于掌握度、错题与先修关系的可解释规则推荐。"><button class="button button-outline" :disabled="loading" @click="reload"><RotateCcw :size="15" />{{ loading ? '正在读取' : '刷新推荐' }}</button></SectionHeading>
+    <RevealSection v-if="pathway && (!error || hasCards)" :delay="40" :class="{ 'is-refreshing': loading }">
+      <CognitivePathwayPanel
+        :pathway="pathway"
+        :busy-guidance="busyGuidance"
+        :busy-rediagnose="busyRediagnose"
+        :busy-start-cycle="busyStartCycle"
+        :rediagnosis-report="rediagnosisReport"
+        :error-message="pathwayError"
+        @refresh-guidance="loadPathway(true)"
+        @start-cycle="handleStartCycle"
+        @rediagnose="handleRediagnose"
+      />
+    </RevealSection>
+    <AsyncContentBoundary
+      :loading="loading"
+      :has-data="hasCards"
+      :error="error"
+      :empty="!loading && !error && !hasCards"
+      skeleton="cards"
+      :skeleton-rows="4"
+      min-height="260px"
+      loading-title="正在读取学习建议"
+      loading-text="正在整理当前账户的掌握度、错题与先修关系。"
+      error-title="暂时无法确认推荐内容"
+      retry-label="重试"
+      empty-title="当前暂无学习建议"
+      empty-text="可以先完成课程练习，再刷新查看服务端推荐。"
+      empty-action-label="开始练习"
+      @retry="reload"
+      @action="router.push('/practice')"
+    >
+      <StaggerGroup tag="section" class="recommendation-list" :step-ms="45" :max-delay-ms="225" aria-label="学习建议">
+        <article v-for="(item, index) in cards" :key="item.id" class="recommendation-row">
+          <span class="rec-icon"><component :is="icons[index % icons.length]" :size="18" /></span>
+          <div class="rec-copy">
+            <div>
+              <span class="recommend-kind">{{ item.kind || '学习建议' }}</span>
+              <span
+                v-if="retentionAlertLabel(item)"
+                class="rec-retention-badge"
+                :class="'urgency-' + normalizeReviewUrgency(item).toLowerCase()"
+              >
+                <Clock3 :size="12" aria-hidden="true" />
+                {{ retentionAlertLabel(item) }}
+              </span>
+              <span v-if="typeof item.effectiveMastery === 'number'" class="rec-retention-meta">
+                保持 {{ effectiveMasteryPercent(item) }}% / 峰值 {{ peakMasteryPercent(item) }}%
+              </span>
+              <span v-if="Number.isFinite(item.score)" class="rec-score" title="仅用于推荐排序，不代表掌握度">排序分 {{ item.score }}</span>
+            </div>
+            <h3>{{ item.title }}</h3><p>{{ item.reason }}</p>
           </div>
-          <h3>{{ item.title }}</h3><p>{{ item.reason }}</p>
-        </div>
-        <div class="rec-actions">
-          <button class="button button-dark button-small" :disabled="pointId(item) === undefined" @click="practice(item)">针对练习 <ArrowRight :size="14" /></button>
-          <button class="button button-outline button-small" :disabled="!item.knowledgePoint" @click="graph(item)">查看图谱 <Network :size="14" /></button>
-          <RouterLink v-if="normalizeReviewUrgency(item) !== 'FRESH'" class="button button-outline button-small" to="/review">间隔复习</RouterLink>
-        </div>
-      </article>
-    </section>
-    <FeedbackState v-else empty empty-title="当前暂无学习建议" empty-text="可以先完成课程练习，再刷新查看服务端推荐。" empty-action-label="开始练习" @action="router.push('/practice')" />
+          <div class="rec-actions">
+            <button class="button button-dark button-small" :disabled="pointId(item) === undefined" @click="practice(item)">针对练习 <ArrowRight :size="14" /></button>
+            <button class="button button-outline button-small" :disabled="!item.knowledgePoint" @click="graph(item)">查看图谱 <Network :size="14" /></button>
+            <RouterLink v-if="normalizeReviewUrgency(item) !== 'FRESH'" class="button button-outline button-small" to="/review">间隔复习</RouterLink>
+          </div>
+        </article>
+      </StaggerGroup>
+    </AsyncContentBoundary>
     <div v-if="hasCards" class="recommend-formula"><strong>可解释规则推荐依据</strong><span>{{ RETENTION_RULE_SUMMARY }} 排序分仅作优先级参考，不代表已验证的学习成效。</span></div>
   </div>
 </template>

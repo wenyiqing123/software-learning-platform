@@ -164,13 +164,17 @@ async function onSubmit() {
       </header>
 
       <form class="dialog-form" @submit.prevent="onSubmit">
-        <div v-if="errorMessage" class="dialog-error" role="alert">
-          <CircleAlert :size="16" aria-hidden="true" />
-          <span>{{ errorMessage }}</span>
+        <div class="form-error-slot" :class="{ 'is-visible': Boolean(errorMessage) }" aria-live="polite">
+          <div class="form-error-inner">
+            <div v-if="errorMessage" class="dialog-error form-error-banner" role="alert">
+              <CircleAlert :size="16" aria-hidden="true" />
+              <span>{{ errorMessage }}</span>
+            </div>
+          </div>
         </div>
 
-        <div class="form-item">
-          <label for="current-password-input">当前密码</label>
+        <div class="form-item form-field">
+          <label class="form-label" for="current-password-input">当前密码<span class="form-required" aria-hidden="true">*</span></label>
           <input
             id="current-password-input"
             ref="currentPasswordInput"
@@ -182,8 +186,8 @@ async function onSubmit() {
           />
         </div>
 
-        <div class="form-item">
-          <label for="new-password-input">新密码</label>
+        <div class="form-item form-field">
+          <label class="form-label" for="new-password-input">新密码<span class="form-required" aria-hidden="true">*</span></label>
           <input
             id="new-password-input"
             v-model="newPassword"
@@ -192,10 +196,11 @@ async function onSubmit() {
             placeholder="至少 8 个字符"
             :disabled="submitting"
           />
+          <p class="form-helper">建议使用字母、数字与符号组合，长度不少于 8 位（不超过 72 字节）。</p>
         </div>
 
-        <div class="form-item">
-          <label for="confirm-password-input">确认新密码</label>
+        <div class="form-item form-field">
+          <label class="form-label" for="confirm-password-input">确认新密码<span class="form-required" aria-hidden="true">*</span></label>
           <input
             id="confirm-password-input"
             v-model="confirmPassword"
@@ -206,7 +211,7 @@ async function onSubmit() {
           />
         </div>
 
-        <footer class="dialog-footer">
+        <footer class="dialog-footer form-actions">
           <button
             type="button"
             class="button button-outline"
@@ -220,7 +225,8 @@ async function onSubmit() {
             class="button button-dark"
             :disabled="submitting"
           >
-            {{ submitting ? '正在修改...' : '确认修改' }}
+            <span v-if="submitting" class="button-spinner" aria-hidden="true"></span>
+            <span>{{ submitting ? '正在修改...' : '确认修改' }}</span>
           </button>
         </footer>
       </form>
@@ -307,36 +313,16 @@ async function onSubmit() {
 
 .dialog-form {
   display: grid;
-  gap: 16px;
+  gap: 14px;
   padding: var(--card-padding);
 }
 
 .dialog-error {
-  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px;
-  font-size: 13px;
-  color: var(--danger);
-  background: var(--danger-soft);
-  border: 1px solid var(--danger-border);
-  border-radius: var(--radius-sm);
-  overflow-wrap: anywhere;
-}
-
-.form-item {
-  display: grid;
-  gap: 6px;
-}
-
-.form-item label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text);
 }
 
 .form-item input {
-  height: 38px;
+  height: var(--control-height);
   padding: 0 12px;
   font-size: 14px;
   color: var(--text);
@@ -344,22 +330,16 @@ async function onSubmit() {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   outline: none;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
 }
 
 .form-item input:focus {
-  border-color: var(--border-focus);
-  box-shadow: var(--shadow-focus, 0 0 0 2px var(--accent-soft));
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring-soft);
 }
 
 .dialog-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  margin-top: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-default);
+  margin-top: 4px;
 }
 
 @media (max-width: 620px) {

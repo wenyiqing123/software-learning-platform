@@ -8,10 +8,17 @@ import { buildNotesMarkdown, triggerMarkdownDownload } from '../domain/studyExpo
 import { parseNoteTags } from '../domain/noteTags'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SectionHeading from '../components/SectionHeading.vue'
+import { useDelayedLoading } from '../composables/useDelayedLoading'
+import { vReveal } from '../directives/vReveal'
 
 const notes = ref<LearningNote[]>([])
 const bookmarks = ref<LearningBookmarkItem[]>([])
 const loading = ref(true)
+const hasLoadedOnce = ref(false)
+const { showLoading: showColdLoading } = useDelayedLoading(() => loading.value && !hasLoadedOnce.value, {
+  delayMs: 150,
+  minDisplayMs: 220,
+})
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -94,6 +101,7 @@ async function loadAll() {
     if (activeTag.value && !allTags.value.some((item) => item.tag === activeTag.value)) {
       activeTag.value = ''
     }
+    hasLoadedOnce.value = true
   } catch (cause) {
     error.value = apiError(cause, '暂时无法读取个人笔记与收藏，请稍后重试。')
   } finally {
@@ -186,6 +194,7 @@ function printHandout() {
 <template>
   <div class="page-stack notes-hub-page">
     <SectionHeading
+      v-reveal
       eyebrow="个人知识沉淀"
       title="笔记与收藏"
       description="集中检索各课程小节记下的理解与标签，随时回到收藏小节或重点知识点继续巩固。"
@@ -221,7 +230,7 @@ function printHandout() {
     </div>
     <div v-if="notice" class="inline-notice success" role="status">{{ notice }}</div>
 
-    <div class="notes-hub-toolbar">
+    <div class="notes-hub-toolbar workspace-toolbar">
       <div class="notes-hub-tabs" role="tablist" aria-label="笔记与收藏分类">
         <button
           type="button"
@@ -268,7 +277,8 @@ function printHandout() {
       </label>
     </div>
 
-    <div v-if="loading" class="loading-row"><span class="spinner"></span>正在整理个人笔记与收藏</div>
+    <div v-if="!hasLoadedOnce && showColdLoading" class="loading-row"><span class="spinner"></span>正在整理个人笔记与收藏</div>
+    <div v-else-if="!hasLoadedOnce && loading" class="feedback-state-placeholder" style="min-height: 220px" role="status" aria-busy="true"></div>
 
     <template v-else-if="activeTab === 'notes'">
       <div v-if="allTags.length" class="notes-tag-bar" aria-label="按标签筛选">
@@ -303,7 +313,7 @@ function printHandout() {
         <RouterLink v-if="!notes.length" class="button button-dark" to="/courses">去课程阅读记笔记</RouterLink>
       </div>
 
-      <div v-else class="notes-hub-grid">
+      <div v-else class="notes-hub-grid" :class="{ 'is-refreshing': loading && hasLoadedOnce }">
         <article v-for="note in filteredNotes" :key="note.id" class="notes-hub-card" data-testid="notes-hub-card">
           <template v-if="editingNoteId === note.id">
             <form class="notes-hub-edit-form" @submit.prevent="saveEdit(note)">

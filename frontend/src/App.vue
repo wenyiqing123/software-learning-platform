@@ -23,7 +23,9 @@ import {
 } from './domain/navigation'
 import ChangePasswordDialog from './components/ChangePasswordDialog.vue'
 import CommandPalette from './components/CommandPalette.vue'
+import HoverMenu from './components/HoverMenu.vue'
 import KeyboardShortcutsModal from './components/KeyboardShortcutsModal.vue'
+import { prefetchRoute, prefetchRoutes } from './domain/routePrefetch'
 import { isEditableShortcutContext } from './domain/shortcuts'
 
 const router = useRouter()
@@ -31,7 +33,6 @@ const route = useRoute()
 const session = useSession()
 const loggingOut = ref(false)
 const userMenuOpen = ref(false)
-const userMenuRef = ref<HTMLElement | null>(null)
 const showChangePassword = ref(false)
 const commandPaletteOpen = ref(false)
 const shortcutsHelpOpen = ref(false)
@@ -102,10 +103,17 @@ function scheduleFlyoutClose() {
   cancelFlyoutClose()
   flyoutCloseTimer = setTimeout(() => {
     hoveredGroupId.value = null
-  }, 120)
+  }, 210)
+}
+
+function prefetchGroupRoutes(group: NavGroup) {
+  const paths = [group.path, ...subItemsOf(group.id).slice(0, 2).map(sub => sub.path)]
+  prefetchRoutes(paths)
 }
 
 function openFlyout(groupId: string, event: Event) {
+  const group = activeNavGroups.value.find(g => g.id === groupId)
+  if (group) prefetchGroupRoutes(group)
   if (!isSidebarCollapsed.value) return
   cancelFlyoutClose()
   const target = event.currentTarget as HTMLElement | null
@@ -179,7 +187,6 @@ function isSubItemActive(item: SectionItem) {
 
 // 顶栏面包屑与当前菜单项同步及快捷切页控制
 const breadcrumbMenuOpen = ref(false)
-const breadcrumbSwitcherRef = ref<HTMLElement | null>(null)
 const activeNavGroup = computed<NavGroup | null>(() => {
   const matched = activeNavGroups.value.find(item => item.subRoutes.includes(activeNavPath.value))
   if (matched) return matched
@@ -210,14 +217,10 @@ const breadcrumbCurrentLabel = computed(() => {
   if (matched) return matched.label
   return titles[activeNavPath.value] || titles[route.path] || (isAdmin.value ? '管理工作台' : '学习空间')
 })
-function toggleBreadcrumbMenu() {
-  if (!breadcrumbSiblings.value.length) return
-  const next = !breadcrumbMenuOpen.value
-  breadcrumbMenuOpen.value = next
-  if (next) {
-    healthOpen.value = false
-    userMenuOpen.value = false
-  }
+function onBreadcrumbMenuOpen() {
+  healthOpen.value = false
+  userMenuOpen.value = false
+  prefetchRoutes(breadcrumbSiblings.value.map(item => item.path))
 }
 function toggleHealthMenu() {
   const next = !healthOpen.value
@@ -227,13 +230,9 @@ function toggleHealthMenu() {
     breadcrumbMenuOpen.value = false
   }
 }
-function toggleUserMenu() {
-  const next = !userMenuOpen.value
-  userMenuOpen.value = next
-  if (next) {
-    healthOpen.value = false
-    breadcrumbMenuOpen.value = false
-  }
+function onUserMenuOpen() {
+  healthOpen.value = false
+  breadcrumbMenuOpen.value = false
 }
 const healthTone = computed(() => statusTone(systemStatus.value?.overallStatus || 'NOT_CHECKED'))
 const healthLabel = computed(() => statusLabel(systemStatus.value?.overallStatus || 'NOT_CHECKED'))
@@ -248,14 +247,15 @@ function navigate(view: string, entity?: string) {
   const paths: Record<string, string> = { dashboard: '/dashboard', courses: '/courses', knowledge: '/knowledge', tutor: '/tutor', practice: '/practice', 'adaptive-practice': '/adaptive-practice', 'wrong-book': '/wrong-book', review: '/review', 'study-plan': '/study-plan', evaluation: '/evaluation', recommendations: '/recommendations', experiments: '/admin/experiments' }
   void router.push({ path: paths[view] || (isAdmin.value ? '/teaching-dashboard' : '/dashboard'), query: entity ? { entity } : undefined })
 }
-function refreshShell() {
+function refreshShell(background = false) {
   if (route.path === '/login') { resetSession(); resetLearningMetrics(); return }
-  void session.refresh()
-  void reload()
-  void reloadStatus()
+  const opts = { force: !background }
+  void session.refresh(opts)
+  void reload(opts)
+  void reloadStatus(opts)
 }
 function onStorage(event: StorageEvent) {
-  if (event.key === null || event.key === 'slp-access-token') refreshShell()
+  if (event.key === null || event.key === 'slp-access-token') refreshShell(false)
 }
 async function logout() {
   if (loggingOut.value) return
@@ -292,7 +292,7 @@ watch(() => route.fullPath, () => {
   userMenuOpen.value = false
   healthOpen.value = false
   breadcrumbMenuOpen.value = false
-  refreshShell()
+  refreshShell(true)
   ensureActiveSection()
 }, { immediate: true })
 watch([isStudent, activePath], ([student, path]) => {
@@ -351,9 +351,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
 function onGlobalOutsideInteract(event: Event) {
   const target = event.target as Node | null
   const menus: Array<[Ref<boolean>, Ref<HTMLElement | null>]> = [
-    [breadcrumbMenuOpen, breadcrumbSwitcherRef],
     [healthOpen, healthWrapRef],
-    [userMenuOpen, userMenuRef],
   ]
   for (const [open, container] of menus) {
     if (open.value && (!container.value || !target || !container.value.contains(target))) {
@@ -375,6 +373,15 @@ onBeforeUnmount(() => {
   window.removeEventListener('pointerdown', onGlobalOutsideInteract, true)
   window.removeEventListener('click', onGlobalOutsideInteract, true)
 })
+function onRouteBeforeEnter() {
+  if (!route.hash && typeof window !== 'undefined' && !/jsdom/i.test(navigator.userAgent || '')) {
+    try {
+      window.scrollTo?.({ top: 0, left: 0, behavior: 'instant' })
+    } catch {
+      window.scrollTo?.(0, 0)
+    }
+  }
+}
 const currentYear = new Date().getFullYear()
 </script>
 
@@ -383,15 +390,16 @@ const currentYear = new Date().getFullYear()
   <div v-if="activePath !== '/login'" class="app-shell" :class="{ 'is-sidebar-collapsed': isSidebarCollapsed }">
     <a class="skip-to-main" href="#main-content">跳转到主内容</a>
     <aside class="sidebar">
-      <a class="brand" :href="homePath" @click.prevent="router.push(homePath)"><span class="brand-mark"><GraduationCap :size="21" /></span><span><strong>知序</strong><small>{{ isAdmin ? '管理工作台' : '学习平台' }}</small></span></a>
-      <button v-if="!isAdmin" class="course-switch" title="课程空间" @click="router.push('/courses')"><span class="course-badge"><BookOpenCheck :size="18" /></span><span class="course-switch-copy"><strong>课程空间</strong><small>查看与选择课程</small></span><ChevronDown :size="16" /></button>
+      <a class="brand" :href="homePath" @mouseenter="prefetchRoute(homePath)" @focus="prefetchRoute(homePath)" @click.prevent="router.push(homePath)"><span class="brand-mark"><GraduationCap :size="21" /></span><span><strong>知序</strong><small>{{ isAdmin ? '管理工作台' : '学习平台' }}</small></span></a>
+      <button v-if="!isAdmin" class="course-switch" title="课程空间" @mouseenter="prefetchRoute('/courses')" @focus="prefetchRoute('/courses')" @click="router.push('/courses')"><span class="course-badge"><BookOpenCheck :size="18" /></span><span class="course-switch-copy"><strong>课程空间</strong><small>查看与选择课程</small></span><ChevronDown :size="16" /></button>
       <nav ref="primaryNav" class="primary-nav" :aria-label="isAdmin ? '管理员主导航' : '学生主导航'">
         <div class="nav-group">
           <div class="nav-group-items">
             <div
-              v-for="item in activeNavGroups"
+              v-for="(item, navIdx) in activeNavGroups"
               :key="item.id"
-              class="nav-group-wrap"
+              class="nav-group-wrap sidebar-nav-enter"
+              :style="{ '--nav-index': navIdx }"
             >
               <button
                 class="nav-item"
@@ -424,6 +432,8 @@ const currentYear = new Date().getFullYear()
                   class="nav-subitem"
                   :class="{ active: isSubItemActive(sub) }"
                   :to="resolveSubItemTo(sub, route.query)"
+                  @mouseenter="prefetchRoute(sub.path)"
+                  @focus="prefetchRoute(sub.path)"
                 >
                   {{ sub.label }}
                 </RouterLink>
@@ -432,39 +442,269 @@ const currentYear = new Date().getFullYear()
           </div>
         </div>
       </nav>
-      <div class="sidebar-bottom"><div v-if="!isAdmin && activePath !== '/tutor'" class="help-box"><span class="help-icon"><CircleHelp :size="17" /></span><strong>需要学习帮助？</strong><small>让 AI 助教为你讲解知识点</small><button @click="navigate('tutor')">开始提问 <ChevronDown :size="14" /></button></div><small class="sidebar-version">知序学习平台 · {{ currentYear }}</small></div>
+      <div class="sidebar-bottom"><div v-if="!isAdmin && activePath !== '/tutor'" class="help-box"><span class="help-icon"><CircleHelp :size="17" /></span><strong>需要学习帮助？</strong><small>让 AI 助教为你讲解知识点</small><button @mouseenter="prefetchRoute('/tutor')" @click="navigate('tutor')">开始提问 <ChevronDown :size="14" /></button></div><small class="sidebar-version">知序学习平台 · {{ currentYear }}</small></div>
     </aside>
-    <main class="main-area"><header class="topbar"><div class="topbar-left"><button type="button" class="sidebar-toggle-btn" data-testid="sidebar-collapse-toggle" :title="isSidebarCollapsed ? '展开左侧主导航' : '收起左侧主导航'" :aria-label="isSidebarCollapsed ? '展开左侧主导航' : '收起左侧主导航'" @click="togglePlatformSidebar"><PanelLeftOpen v-if="isSidebarCollapsed" :size="16" /><PanelLeftClose v-else :size="16" /></button><span class="topbar-divider" aria-hidden="true"></span><nav class="breadcrumb" aria-label="页面导航路径"><RouterLink class="breadcrumb-link breadcrumb-root" :to="homePath">{{ isAdmin ? '管理空间' : '学习空间' }}</RouterLink><i v-if="breadcrumbGroup" class="breadcrumb-root-sep" aria-hidden="true">/</i><RouterLink v-if="breadcrumbGroup" class="breadcrumb-link" :to="breadcrumbGroup.to">{{ breadcrumbGroup.label }}</RouterLink><i aria-hidden="true">/</i><div v-if="breadcrumbSiblings.length" ref="breadcrumbSwitcherRef" class="breadcrumb-switcher"><button type="button" class="breadcrumb-current-btn" data-testid="breadcrumb-page-switcher" :aria-expanded="breadcrumbMenuOpen" aria-haspopup="menu" title="切换当前分组下的页面" @click="toggleBreadcrumbMenu"><span>{{ breadcrumbCurrentLabel }}</span><ChevronDown :size="13" aria-hidden="true" /></button><div v-if="breadcrumbMenuOpen" class="breadcrumb-menu" role="menu" data-testid="breadcrumb-menu" aria-label="切换页面"><RouterLink v-for="item in breadcrumbSiblings" :key="item.key" class="breadcrumb-menu-item" :class="{ active: item.active }" role="menuitem" :to="item.to" @click="breadcrumbMenuOpen = false"><span>{{ item.label }}</span><Check v-if="item.active" :size="13" aria-hidden="true" /></RouterLink></div></div><strong v-else>{{ breadcrumbCurrentLabel }}</strong></nav></div><div class="topbar-actions"><button v-if="isStudent" type="button" class="guide-trigger" :class="{ active: activePath === '/guide' }" data-testid="topbar-student-guide" title="查看学生端平台使用文档" aria-label="打开学生端平台使用文档" @click="router.push('/guide')"><BookOpen :size="14" aria-hidden="true" /><span class="guide-trigger-label">使用文档</span></button><button type="button" class="cmd-k-trigger" data-testid="command-palette-trigger" title="快速搜索与命令跳转 (Ctrl+K)" aria-label="打开全局快速检索 (Ctrl+K)" @click="commandPaletteOpen = true"><Search :size="14" aria-hidden="true" /><span class="cmd-k-label">快速检索</span><kbd class="cmd-k-kbd">Ctrl K</kbd></button><button type="button" class="theme-toggle-btn" data-testid="shortcuts-help-trigger" title="快捷键速查 (?)" aria-label="打开快捷键速查 (?)" :aria-expanded="shortcutsHelpOpen" @click="shortcutsHelpOpen = true"><Keyboard :size="17" aria-hidden="true" /></button><button type="button" class="theme-toggle-btn" data-testid="theme-toggle-btn" :title="isDark ? '切换到浅色模式' : '切换到深色护眼模式'" :aria-label="isDark ? '切换到浅色模式' : '切换到深色护眼模式'" :aria-pressed="isDark" @click="toggleTheme()"><Sun v-if="isDark" :size="17" /><Moon v-else :size="17" /></button><span class="course-status"><i></i>{{ session.user.value ? '已登录' : '账户待确认' }}</span><div ref="healthWrapRef" class="system-status-wrap"><button class="system-status-button" :class="'tone-' + healthTone" :aria-expanded="healthOpen" aria-haspopup="dialog" title="查看系统依赖状态" @click="toggleHealthMenu"><Activity :size="15" /><span>依赖 {{ healthLabel }}</span><ChevronDown :size="13" /></button><div v-if="healthOpen" class="system-status-panel" role="dialog" aria-label="系统依赖状态"><div class="system-status-heading"><strong>系统依赖状态</strong><button class="icon-button" title="重新检查依赖" aria-label="重新检查系统依赖" :disabled="statusLoading" @click="reloadStatus"><RefreshCw :size="15" :class="{ spinning: statusLoading }" /></button></div><p v-if="statusError" class="system-status-error">{{ statusError }}</p><ul v-if="systemStatus" class="system-status-list"><li v-for="item in systemStatus.dependencies" :key="item.key"><span class="system-status-item-name"><i :class="'status-dot tone-' + statusTone(item.status)"></i>{{ item.label }}</span><strong :class="'tone-text-' + statusTone(item.status)">{{ statusLabel(item.status) }}</strong><small v-if="item.status !== 'UP'">{{ item.impact }}</small></li></ul><p v-if="systemStatus && !healthIssues.length" class="system-status-ok">课程、题库、错题和推荐依赖均可访问。</p><p class="system-status-foot">最近检查 {{ healthCheckedAt }} · 状态异常时不会影响已加载的本地学习内容。</p></div></div><button v-if="!isAdmin && activePath !== '/tutor'" class="help-quick" title="学习帮助" aria-label="打开 AI 助教帮助" @click="navigate('tutor')"><CircleHelp :size="18" /></button><div ref="userMenuRef" class="user-menu-wrap"><button class="user-menu" :aria-expanded="userMenuOpen" aria-haspopup="menu" :title="loggingOut ? '正在退出' : '用户菜单'" :disabled="loggingOut" @click="toggleUserMenu"><span class="avatar">{{ avatar }}</span><span>{{ userName }}</span><ChevronDown :size="14" :class="{ rotated: userMenuOpen }" /></button><div v-if="userMenuOpen" class="user-menu-dropdown" role="menu"><button class="user-menu-item" role="menuitem" @click="userMenuOpen = false; showChangePassword = true"><KeyRound :size="15" /><span>修改密码</span></button><button class="user-menu-item" role="menuitem" :disabled="loggingOut" @click="userMenuOpen = false; logout()"><LogOut :size="15" /><span>{{ loggingOut ? '正在退出' : '退出登录' }}</span></button></div></div></div></header>
-<div id="main-content" class="page-content" tabindex="-1"><div v-if="roleNotice" class="inline-notice role-notice" role="status">{{ roleNotice }}</div><div v-if="session.error.value" class="inline-notice" role="alert">{{ session.error.value }}<button class="text-button" @click="session.refresh()">重试</button></div><RouterView v-slot="{ Component }"><component :is="Component" @navigate="navigate" /></RouterView></div><ChangePasswordDialog v-model="showChangePassword" /></main>
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button
+            type="button"
+            class="sidebar-toggle-btn"
+            data-testid="sidebar-collapse-toggle"
+            :title="isSidebarCollapsed ? '展开左侧主导航' : '收起左侧主导航'"
+            :aria-label="isSidebarCollapsed ? '展开左侧主导航' : '收起左侧主导航'"
+            @click="togglePlatformSidebar"
+          >
+            <PanelLeftOpen v-if="isSidebarCollapsed" :size="16" />
+            <PanelLeftClose v-else :size="16" />
+          </button>
+          <span class="topbar-divider" aria-hidden="true"></span>
+          <nav class="breadcrumb" aria-label="页面导航路径">
+            <RouterLink
+              class="breadcrumb-link breadcrumb-root"
+              :to="homePath"
+              @mouseenter="prefetchRoute(homePath)"
+              @focus="prefetchRoute(homePath)"
+            >
+              {{ isAdmin ? '管理空间' : '学习空间' }}
+            </RouterLink>
+            <i v-if="breadcrumbGroup" class="breadcrumb-root-sep" aria-hidden="true">/</i>
+            <RouterLink
+              v-if="breadcrumbGroup"
+              class="breadcrumb-link"
+              :to="breadcrumbGroup.to"
+              @mouseenter="prefetchRoute(breadcrumbGroup.to.path)"
+              @focus="prefetchRoute(breadcrumbGroup.to.path)"
+            >
+              {{ breadcrumbGroup.label }}
+            </RouterLink>
+            <i aria-hidden="true">/</i>
+            <HoverMenu
+              v-if="breadcrumbSiblings.length"
+              v-model:open="breadcrumbMenuOpen"
+              class="breadcrumb-switcher"
+              align="start"
+              menu-class="breadcrumb-menu"
+              menu-label="切换页面"
+              menu-test-id="breadcrumb-menu"
+              :open-delay="100"
+              :close-delay="210"
+              @open="onBreadcrumbMenuOpen"
+            >
+              <template #trigger="{ isOpen, toggle, onTriggerKeydown }">
+                <button
+                  type="button"
+                  class="breadcrumb-current-btn"
+                  data-testid="breadcrumb-page-switcher"
+                  :aria-expanded="isOpen"
+                  aria-haspopup="menu"
+                  title="切换当前分组下的页面"
+                  @mouseenter="prefetchRoutes(breadcrumbSiblings.map(item => item.path))"
+                  @click="toggle()"
+                  @keydown="onTriggerKeydown"
+                >
+                  <span>{{ breadcrumbCurrentLabel }}</span>
+                  <ChevronDown :size="13" aria-hidden="true" />
+                </button>
+              </template>
+              <template #default="{ close }">
+                <RouterLink
+                  v-for="item in breadcrumbSiblings"
+                  :key="item.key"
+                  class="breadcrumb-menu-item"
+                  :class="{ active: item.active }"
+                  role="menuitem"
+                  :to="item.to"
+                  @mouseenter="prefetchRoute(item.path)"
+                  @focus="prefetchRoute(item.path)"
+                  @click="close()"
+                >
+                  <span>{{ item.label }}</span>
+                  <Check v-if="item.active" :size="13" aria-hidden="true" />
+                </RouterLink>
+              </template>
+            </HoverMenu>
+            <strong v-else>{{ breadcrumbCurrentLabel }}</strong>
+          </nav>
+        </div>
+
+        <div class="topbar-actions">
+          <button
+            v-if="isStudent"
+            type="button"
+            class="guide-trigger"
+            :class="{ active: activePath === '/guide' }"
+            data-testid="topbar-student-guide"
+            title="查看学生端平台使用文档"
+            aria-label="打开学生端平台使用文档"
+            @mouseenter="prefetchRoute('/guide')"
+            @focus="prefetchRoute('/guide')"
+            @click="router.push('/guide')"
+          >
+            <BookOpen :size="14" aria-hidden="true" />
+            <span class="guide-trigger-label">使用文档</span>
+          </button>
+          <button
+            type="button"
+            class="cmd-k-trigger"
+            data-testid="command-palette-trigger"
+            title="快速搜索与命令跳转 (Ctrl+K)"
+            aria-label="打开全局快速检索 (Ctrl+K)"
+            @click="commandPaletteOpen = true"
+          >
+            <Search :size="14" aria-hidden="true" />
+            <span class="cmd-k-label">快速检索</span>
+            <kbd class="cmd-k-kbd">Ctrl K</kbd>
+          </button>
+          <button
+            type="button"
+            class="theme-toggle-btn"
+            data-testid="shortcuts-help-trigger"
+            title="快捷键速查 (?)"
+            aria-label="打开快捷键速查 (?)"
+            :aria-expanded="shortcutsHelpOpen"
+            @click="shortcutsHelpOpen = true"
+          >
+            <Keyboard :size="17" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            class="theme-toggle-btn"
+            data-testid="theme-toggle-btn"
+            :title="isDark ? '切换到浅色模式' : '切换到深色护眼模式'"
+            :aria-label="isDark ? '切换到浅色模式' : '切换到深色护眼模式'"
+            :aria-pressed="isDark"
+            @click="toggleTheme()"
+          >
+            <Sun v-if="isDark" :size="17" />
+            <Moon v-else :size="17" />
+          </button>
+          <span class="course-status"><i></i>{{ session.user.value ? '已登录' : '账户待确认' }}</span>
+          <div ref="healthWrapRef" class="system-status-wrap">
+            <button
+              class="system-status-button"
+              :class="'tone-' + healthTone"
+              :aria-expanded="healthOpen"
+              aria-haspopup="dialog"
+              title="查看系统依赖状态"
+              @click="toggleHealthMenu"
+            >
+              <Activity :size="15" />
+              <span>依赖 {{ healthLabel }}</span>
+              <ChevronDown :size="13" />
+            </button>
+            <div v-if="healthOpen" class="system-status-panel" role="dialog" aria-label="系统依赖状态">
+              <div class="system-status-heading">
+                <strong>系统依赖状态</strong>
+                <button class="icon-button" title="重新检查依赖" aria-label="重新检查系统依赖" :disabled="statusLoading" @click="reloadStatus()">
+                  <RefreshCw :size="15" :class="{ spinning: statusLoading }" />
+                </button>
+              </div>
+              <p v-if="statusError" class="system-status-error">{{ statusError }}</p>
+              <ul v-if="systemStatus" class="system-status-list">
+                <li v-for="item in systemStatus.dependencies" :key="item.key">
+                  <span class="system-status-item-name"><i :class="'status-dot tone-' + statusTone(item.status)"></i>{{ item.label }}</span>
+                  <strong :class="'tone-text-' + statusTone(item.status)">{{ statusLabel(item.status) }}</strong>
+                  <small v-if="item.status !== 'UP'">{{ item.impact }}</small>
+                </li>
+              </ul>
+              <p v-if="systemStatus && !healthIssues.length" class="system-status-ok">课程、题库、错题和推荐依赖均可访问。</p>
+              <p class="system-status-foot">最近检查 {{ healthCheckedAt }} · 状态异常时不会影响已加载的本地学习内容。</p>
+            </div>
+          </div>
+          <button
+            v-if="!isAdmin && activePath !== '/tutor'"
+            class="help-quick"
+            title="学习帮助"
+            aria-label="打开 AI 助教帮助"
+            @mouseenter="prefetchRoute('/tutor')"
+            @click="navigate('tutor')"
+          >
+            <CircleHelp :size="18" />
+          </button>
+          <HoverMenu
+            v-model:open="userMenuOpen"
+            class="user-menu-wrap"
+            align="end"
+            menu-class="user-menu-dropdown"
+            menu-label="用户菜单"
+            :open-delay="110"
+            :close-delay="210"
+            :disabled="loggingOut"
+            @open="onUserMenuOpen"
+          >
+            <template #trigger="{ isOpen, toggle, onTriggerKeydown }">
+              <button
+                class="user-menu"
+                :aria-expanded="isOpen"
+                aria-haspopup="menu"
+                :title="loggingOut ? '正在退出' : '用户菜单'"
+                :disabled="loggingOut"
+                @click="toggle()"
+                @keydown="onTriggerKeydown"
+              >
+                <span class="avatar">{{ avatar }}</span>
+                <span>{{ userName }}</span>
+                <ChevronDown :size="14" :class="{ rotated: isOpen }" />
+              </button>
+            </template>
+            <template #default="{ close }">
+              <button class="user-menu-item" role="menuitem" @click="close(); showChangePassword = true">
+                <KeyRound :size="15" />
+                <span>修改密码</span>
+              </button>
+              <button class="user-menu-item" role="menuitem" :disabled="loggingOut" @click="close(); logout()">
+                <LogOut :size="15" />
+                <span>{{ loggingOut ? '正在退出' : '退出登录' }}</span>
+              </button>
+            </template>
+          </HoverMenu>
+        </div>
+      </header>
+      <div id="main-content" class="page-content" tabindex="-1">
+        <div v-if="roleNotice" class="inline-notice role-notice" role="status">{{ roleNotice }}</div>
+        <div v-if="session.error.value" class="inline-notice" role="alert">{{ session.error.value }}<button class="text-button" @click="session.refresh()">重试</button></div>
+        <RouterView v-slot="{ Component }">
+          <Transition name="route-fade" mode="out-in" @before-enter="onRouteBeforeEnter">
+            <component :is="Component" :key="route.path" @navigate="navigate" />
+          </Transition>
+        </RouterView>
+      </div>
+      <ChangePasswordDialog v-model="showChangePassword" />
+    </main>
   </div>
   <RouterView v-else />
 
   <!-- 主导航折叠态下的悬浮弹出子菜单浮层 -->
   <Teleport to="body">
-    <div
-      v-if="isSidebarCollapsed && hoveredGroup && hoveredSubItems.length"
-      class="nav-flyout-menu"
-      role="menu"
-      :aria-label="`${hoveredGroup.label}菜单`"
-      :style="{ top: `${flyoutPosition.top}px`, left: `${flyoutPosition.left}px` }"
-      data-testid="sidebar-flyout-menu"
-      @mouseenter="cancelFlyoutClose"
-      @mouseleave="scheduleFlyoutClose"
-    >
-      <div class="nav-flyout-title">{{ hoveredGroup.label }}</div>
-      <RouterLink
-        v-for="sub in hoveredSubItems"
-        :key="subItemKey(sub)"
-        class="nav-flyout-item"
-        :class="{ active: isSubItemActive(sub) }"
-        role="menuitem"
-        :to="resolveSubItemTo(sub, route.query)"
-        @click="hoveredGroupId = null"
+    <Transition name="nav-flyout-pop">
+      <div
+        v-if="isSidebarCollapsed && hoveredGroup && hoveredSubItems.length"
+        class="nav-flyout-menu"
+        role="menu"
+        :aria-label="`${hoveredGroup.label}菜单`"
+        :style="{ top: `${flyoutPosition.top}px`, left: `${flyoutPosition.left}px` }"
+        data-testid="sidebar-flyout-menu"
+        @mouseenter="cancelFlyoutClose"
+        @mouseleave="scheduleFlyoutClose"
       >
-        <span>{{ sub.label }}</span>
-        <ChevronRight :size="13" aria-hidden="true" />
-      </RouterLink>
-    </div>
+        <div class="nav-flyout-title">{{ hoveredGroup.label }}</div>
+        <RouterLink
+          v-for="sub in hoveredSubItems"
+          :key="subItemKey(sub)"
+          class="nav-flyout-item"
+          :class="{ active: isSubItemActive(sub) }"
+          role="menuitem"
+          :to="resolveSubItemTo(sub, route.query)"
+          @mouseenter="prefetchRoute(sub.path)"
+          @focus="prefetchRoute(sub.path)"
+          @click="hoveredGroupId = null"
+        >
+          <span>{{ sub.label }}</span>
+          <ChevronRight :size="13" aria-hidden="true" />
+        </RouterLink>
+      </div>
+    </Transition>
   </Teleport>
   <CommandPalette v-if="activePath !== '/login'" v-model:open="commandPaletteOpen" :role="session.user.value?.role || 'STUDENT'" :is-dark="isDark" @toggle-theme="toggleTheme()" />
   <KeyboardShortcutsModal v-if="activePath !== '/login'" v-model:open="shortcutsHelpOpen" :role="session.user.value?.role || 'STUDENT'" />

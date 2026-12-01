@@ -4,8 +4,11 @@ import { useRouter } from 'vue-router'
 import { BarChart3, CircleAlert, RefreshCw, Users } from '@lucide/vue'
 import { api, apiError, type TeachingDashboard } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
-import FeedbackState from '../components/FeedbackState.vue'
+import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
+import RevealSection from '../components/RevealSection.vue'
+import StaggerGroup from '../components/StaggerGroup.vue'
 import TeachingDashboardCharts from '../components/TeachingDashboardCharts.vue'
+import { vReveal } from '../directives/vReveal'
 
 interface Course { id: number; name: string; term: string }
 const router=useRouter()
@@ -22,51 +25,70 @@ onMounted(async()=>{await loadCourses();await load()})
 
 <template>
   <div class="page-stack teaching-dashboard-page">
-    <SectionHeading eyebrow="管理员视角 · 匿名聚合" title="教学看板" description="只展示课程层面的学习趋势，不显示学生身份、私有笔记或原始评估文本。"><button class="button button-outline" aria-label="刷新教学看板" :disabled="loading" @click="load"><RefreshCw :size="15"/>刷新</button></SectionHeading>
+    <SectionHeading v-reveal eyebrow="管理员视角 · 匿名聚合" title="教学看板" description="只展示课程层面的学习趋势，不显示学生身份、私有笔记或原始评估文本。"><button class="button button-outline" aria-label="刷新教学看板" :disabled="loading" @click="load"><RefreshCw :size="15"/>刷新</button></SectionHeading>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16"/>{{ error }}<button class="text-button" @click="load">重试</button></div>
-    <section class="dashboard-filters"><label><Users :size="15"/>课程<select v-model="courseId" data-testid="dashboard-course" @change="load"><option :value="undefined">全部启用课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><label><BarChart3 :size="15"/>范围<select v-model.number="days" data-testid="dashboard-days" @change="load"><option :value="7">近 7 天</option><option :value="14">近 14 天</option><option :value="30">近 30 天</option></select></label><span v-if="dashboard" class="dashboard-period">{{ dashboard.from }} 至 {{ dashboard.to }} · {{ dashboard.courseName }}</span></section>
-    <FeedbackState v-if="loading" :loading="loading" loading-title="正在汇总课程学习数据" loading-text="正在读取匿名聚合指标和薄弱知识点，请稍候。" />
-    <template v-else-if="dashboard">
-      <section class="teaching-kpis"><article><span>活跃学习者</span><strong>{{ dashboard.overview.activeLearners }} 人</strong><small>统计周期内有答题记录的账户</small></article><article><span>练习正确率</span><strong>{{ accuracy }}%</strong><small>{{ dashboard.overview.correct }} / {{ dashboard.overview.attempts }} 次答题</small></article><article><span>阅读完成</span><strong>{{ dashboard.overview.completedReads }} / {{ dashboard.overview.totalSections }}</strong><small>周期完成率 {{ readingRate }}%</small></article><article><span>平均掌握度</span><strong>{{ dashboard.overview.averageMastery }}%</strong><small>基于已产生掌握记录的匿名平均值</small></article><article><span>待处理错题</span><strong>{{ dashboard.overview.openWrong }} 次</strong><small>当前课程未掌握错题</small></article></section>
-      <TeachingDashboardCharts :daily-activity="dashboard.dailyActivity" :weak-points="dashboard.weakPoints" />
-      <section v-if="dashboard.dailyActivity.length || dashboard.weakPoints.length" class="teaching-columns" aria-label="学情明细">
-        <section v-if="dashboard.dailyActivity.length" class="teaching-panel">
-          <div class="teaching-panel-heading"><p class="eyebrow">活动明细</p><h2>每日学习活动</h2></div>
-          <table aria-label="每日学习活动"><thead><tr><th scope="col">日期</th><th scope="col">活跃人数</th><th scope="col">答题</th><th scope="col">答对</th><th scope="col">阅读</th></tr></thead><tbody><tr v-for="row in dashboard.dailyActivity" :key="row.date"><td>{{ row.date }}</td><td>{{ row.activeLearners }}</td><td>{{ row.attempts }}</td><td>{{ row.correct }}</td><td>{{ row.completedReads }}</td></tr></tbody></table>
-        </section>
-        <section v-if="dashboard.weakPoints.length" class="teaching-panel">
-          <div class="teaching-panel-heading"><p class="eyebrow">掌握明细</p><h2>薄弱知识点</h2></div>
-          <div class="weak-point-list"><article v-for="point in dashboard.weakPoints" :key="point.pointId"><div><strong>{{ point.pointName }}</strong><span>{{ point.averageMastery }}%</span></div><div class="weak-progress"><i :style="{width:point.averageMastery+'%'}"></i></div><div class="weak-point-foot"><small>{{ point.learners }} 名学习者 · {{ point.attempts }} 次答题</small><div class="weak-actions"><button type="button" class="text-button" @click="openGovernance('course')">维护题目</button><button type="button" class="text-button" @click="openGovernance('diagnosis')">配置错因</button></div></div></article></div>
-        </section>
-      </section>
-      <section v-if="hasDiagnosisSummary && dashboard.diagnosisSummary" class="teaching-panel teaching-diagnosis-panel" data-testid="teaching-diagnosis-panel" aria-label="班级认知诊断画像分布">
-        <div class="teaching-panel-heading">
-          <p class="eyebrow">闭环统计 · 匿名聚合</p>
-          <h2>班级认知诊断画像分布与闭环增益</h2>
-        </div>
-        <div class="diagnosis-summary-metrics">
-          <span>已完成闭环周期：<strong>{{ dashboard.diagnosisSummary.completedCycles }} 次</strong></span>
-          <span>平均再诊断增益：<strong>{{ dashboard.diagnosisSummary.averageGain >= 0 ? '+' : '' }}{{ dashboard.diagnosisSummary.averageGain }}%</strong></span>
-          <span>累计攻克薄弱知识点：<strong>{{ dashboard.diagnosisSummary.totalResolvedWeakPoints }} 项</strong></span>
-        </div>
-        <div v-if="dashboard.diagnosisSummary.profiles.length" class="diagnosis-profile-bars">
-          <div v-for="item in dashboard.diagnosisSummary.profiles" :key="item.profileType" class="diagnosis-profile-row">
-            <div class="diagnosis-profile-head">
-              <strong>{{ item.profileLabel }}</strong>
-              <span>{{ item.learnerCount }} 人</span>
-            </div>
-            <div class="weak-progress"><i :style="{ width: (diagnosisTotalLearners ? Math.round(item.learnerCount / diagnosisTotalLearners * 100) : 0) + '%' }"></i></div>
+    <section class="dashboard-filters workspace-toolbar"><label><Users :size="15"/>课程<select v-model="courseId" data-testid="dashboard-course" @change="load"><option :value="undefined">全部启用课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><label><BarChart3 :size="15"/>范围<select v-model.number="days" data-testid="dashboard-days" @change="load"><option :value="7">近 7 天</option><option :value="14">近 14 天</option><option :value="30">近 30 天</option></select></label><span v-if="dashboard" class="dashboard-period">{{ dashboard.from }} 至 {{ dashboard.to }} · {{ dashboard.courseName }}</span></section>
+    <AsyncContentBoundary
+      :loading="loading"
+      :has-data="Boolean(dashboard)"
+      :empty="!loading && !dashboard && !error"
+      skeleton="cards"
+      :skeleton-rows="5"
+      min-height="360px"
+      loading-title="正在汇总课程学习数据"
+      loading-text="正在读取匿名聚合指标和薄弱知识点，请稍候。"
+      empty-title="暂无教学聚合数据"
+      empty-text="当前筛选范围内还没有可展示的课程学习记录。"
+    >
+      <div v-if="dashboard" class="page-stack">
+        <StaggerGroup tag="section" class="teaching-kpis" :step-ms="40" :max-delay-ms="160">
+          <article><span>活跃学习者</span><strong>{{ dashboard.overview.activeLearners }} 人</strong><small>统计周期内有答题记录的账户</small></article>
+          <article><span>练习正确率</span><strong>{{ accuracy }}%</strong><small>{{ dashboard.overview.correct }} / {{ dashboard.overview.attempts }} 次答题</small></article>
+          <article><span>阅读完成</span><strong>{{ dashboard.overview.completedReads }} / {{ dashboard.overview.totalSections }}</strong><small>周期完成率 {{ readingRate }}%</small></article>
+          <article><span>平均掌握度</span><strong>{{ dashboard.overview.averageMastery }}%</strong><small>基于已产生掌握记录的匿名平均值</small></article>
+          <article><span>待处理错题</span><strong>{{ dashboard.overview.openWrong }} 次</strong><small>当前课程未掌握错题</small></article>
+        </StaggerGroup>
+        <RevealSection :delay="60">
+          <TeachingDashboardCharts :daily-activity="dashboard.dailyActivity" :weak-points="dashboard.weakPoints" />
+        </RevealSection>
+        <RevealSection v-if="dashboard.dailyActivity.length || dashboard.weakPoints.length" tag="section" class="teaching-columns" :delay="95" aria-label="学情明细">
+          <section v-if="dashboard.dailyActivity.length" class="teaching-panel">
+            <div class="teaching-panel-heading"><p class="eyebrow">活动明细</p><h2>每日学习活动</h2></div>
+            <table aria-label="每日学习活动"><thead><tr><th scope="col">日期</th><th scope="col">活跃人数</th><th scope="col">答题</th><th scope="col">答对</th><th scope="col">阅读</th></tr></thead><tbody><tr v-for="row in dashboard.dailyActivity" :key="row.date"><td>{{ row.date }}</td><td>{{ row.activeLearners }}</td><td>{{ row.attempts }}</td><td>{{ row.correct }}</td><td>{{ row.completedReads }}</td></tr></tbody></table>
+          </section>
+          <section v-if="dashboard.weakPoints.length" class="teaching-panel">
+            <div class="teaching-panel-heading"><p class="eyebrow">掌握明细</p><h2>薄弱知识点</h2></div>
+            <div class="weak-point-list"><article v-for="point in dashboard.weakPoints" :key="point.pointId"><div><strong>{{ point.pointName }}</strong><span>{{ point.averageMastery }}%</span></div><div class="weak-progress"><i :style="{width:point.averageMastery+'%'}"></i></div><div class="weak-point-foot"><small>{{ point.learners }} 名学习者 · {{ point.attempts }} 次答题</small><div class="weak-actions"><button type="button" class="text-button" @click="openGovernance('course')">维护题目</button><button type="button" class="text-button" @click="openGovernance('diagnosis')">配置错因</button></div></div></article></div>
+          </section>
+        </RevealSection>
+        <RevealSection v-if="hasDiagnosisSummary && dashboard.diagnosisSummary" tag="section" class="teaching-panel teaching-diagnosis-panel" :delay="120" data-testid="teaching-diagnosis-panel" aria-label="班级认知诊断画像分布">
+          <div class="teaching-panel-heading">
+            <p class="eyebrow">闭环统计 · 匿名聚合</p>
+            <h2>班级认知诊断画像分布与闭环增益</h2>
           </div>
-        </div>
-      </section>
-    </template>
-    <FeedbackState v-if="!loading && !dashboard && !error" :empty="true" empty-title="暂无教学聚合数据" empty-text="当前筛选范围内还没有可展示的课程学习记录。" />
+          <div class="diagnosis-summary-metrics">
+            <span>已完成闭环周期：<strong>{{ dashboard.diagnosisSummary.completedCycles }} 次</strong></span>
+            <span>平均再诊断增益：<strong>{{ dashboard.diagnosisSummary.averageGain >= 0 ? '+' : '' }}{{ dashboard.diagnosisSummary.averageGain }}%</strong></span>
+            <span>累计攻克薄弱知识点：<strong>{{ dashboard.diagnosisSummary.totalResolvedWeakPoints }} 项</strong></span>
+          </div>
+          <div v-if="dashboard.diagnosisSummary.profiles.length" class="diagnosis-profile-bars">
+            <div v-for="item in dashboard.diagnosisSummary.profiles" :key="item.profileType" class="diagnosis-profile-row">
+              <div class="diagnosis-profile-head">
+                <strong>{{ item.profileLabel }}</strong>
+                <span>{{ item.learnerCount }} 人</span>
+              </div>
+              <div class="weak-progress"><i :style="{ width: (diagnosisTotalLearners ? Math.round(item.learnerCount / diagnosisTotalLearners * 100) : 0) + '%' }"></i></div>
+            </div>
+          </div>
+        </RevealSection>
+      </div>
+    </AsyncContentBoundary>
   </div>
 </template>
 
 <style scoped>
 .teaching-dashboard-page{min-width:0}
-.dashboard-filters{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;padding:12px 16px;background:var(--surface-tint);border-radius:var(--radius-md)}
+.dashboard-filters{gap:12px 20px}
 .dashboard-filters label{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;color:var(--text-muted);font-size:13px}
 .dashboard-filters select{min-width:0;max-width:100%}
 .dashboard-period{margin-left:auto;color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums}

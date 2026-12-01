@@ -21,6 +21,7 @@ const cards = ref<FlashcardItem[]>([])
 const currentIndex = ref(0)
 const flipped = ref(false)
 const loading = ref(true)
+const hasLoadedOnce = ref(false)
 const submitting = ref(false)
 const error = ref('')
 const feedbackNotice = ref('')
@@ -52,6 +53,7 @@ async function loadCards(keepIndex = false) {
       currentIndex.value = 0
     }
     flipped.value = false
+    hasLoadedOnce.value = true
   } catch (cause) {
     error.value = apiError(cause, '主动回忆闪卡暂时无法加载，请稍后重试。')
     cards.value = []
@@ -271,9 +273,11 @@ onBeforeUnmount(() => {
     </div>
 
     <FeedbackState
-      v-if="loading"
+      v-if="!hasLoadedOnce && loading"
       :loading="true"
+      :delay-ms="150"
       skeleton="flashcard"
+      min-height="300px"
       loading-title="正在整理知识点闪卡"
       loading-text="正在读取课程概念定义、学习目标与个人回忆记录…"
     />

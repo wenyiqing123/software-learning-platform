@@ -6,6 +6,7 @@ import { learningApi, type SpacedReviewCard, type SpacedReviewResult } from '../
 import { buildSevenDayReviewForecast, getSpacedRatingPreviews } from '../domain/graphAlgorithms'
 import SectionHeading from '../components/SectionHeading.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
+import { useDelayedLoading } from '../composables/useDelayedLoading'
 
 const router = useRouter()
 const route = useRoute()
@@ -17,6 +18,11 @@ const selected = ref<string[]>([])
 const rating = ref<number | null>(null)
 const result = ref<SpacedReviewResult | null>(null)
 const loading = ref(true)
+const hasLoadedOnce = ref(false)
+const { showLoading: showColdLoading } = useDelayedLoading(() => loading.value && !hasLoadedOnce.value, {
+  delayMs: 150,
+  minDisplayMs: 220,
+})
 const submitting = ref(false)
 const error = ref('')
 const cards = computed(() => showingPaused.value ? pausedCards.value : dueCards.value)
@@ -43,6 +49,7 @@ async function load() {
     showingPaused.value = false
     index.value = 0
     clearAnswer()
+    hasLoadedOnce.value = true
   } catch {
     error.value = '暂时无法读取复习题，请检查服务连接后重试。'
   } finally {
@@ -133,8 +140,9 @@ onBeforeUnmount(() => {
       <button class="button button-outline" :disabled="loading" @click="load"><RotateCcw :size="15" />刷新队列</button>
     </SectionHeading>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16" /><span>{{ error }}</span><button class="text-button" @click="load">重试</button></div>
-    <div v-if="loading" class="empty-state"><span class="spinner"></span><strong>正在读取复习题</strong></div>
-    <section v-else-if="current" class="review-workspace">
+    <div v-if="!hasLoadedOnce && showColdLoading" class="empty-state"><span class="spinner"></span><strong>正在读取复习题</strong></div>
+    <div v-else-if="!hasLoadedOnce && loading" class="feedback-state-placeholder" style="min-height: 220px" role="status" aria-busy="true" aria-label="正在读取复习题"></div>
+    <section v-else-if="current" class="review-workspace" :class="{ 'is-refreshing': loading && hasLoadedOnce }">
       <div class="review-progress"><span><Clock3 :size="15" />{{ showingPaused ? '已暂停' : '到期' }} {{ cards.length }} 题</span><span>{{ index + 1 }} / {{ cards.length }}</span></div>
       <div class="review-context"><span class="eyebrow">{{ current.knowledgePoint || '课程知识点' }}</span><span>此前答错 {{ current.wrongCount }} 次</span><span>上次间隔 {{ current.previousIntervalMinutes || 0 }} 分钟</span></div>
       <h2 class="review-question">{{ current.question }}</h2>

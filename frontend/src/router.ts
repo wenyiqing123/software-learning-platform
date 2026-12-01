@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { learningApi } from './api/client'
+import { ROUTE_VIEW_LOADERS } from './domain/routePrefetch'
 
 export type UserRole = 'STUDENT' | 'ADMIN'
 
@@ -8,32 +9,32 @@ export function homeForRole(role: string | null | undefined) {
 }
 
 const routes: RouteRecordRaw[] = [
-  { path: '/login', component: () => import('./views/LoginView.vue'), meta: { public: true } },
-  { path: '/', component: () => import('./views/DashboardView.vue'), meta: { roles: ['STUDENT', 'ADMIN'] } },
-  { path: '/dashboard', component: () => import('./views/DashboardView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/courses', component: () => import('./views/CourseView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/notes', component: () => import('./views/NotesAndBookmarksView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/knowledge', component: () => import('./views/GraphView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/mastery-map', component: () => import('./views/MasteryMapView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/tutor', component: () => import('./views/TutorView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/practice', component: () => import('./views/PracticeView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/adaptive-practice', component: () => import('./views/AdaptivePracticeView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/wrong-book', component: () => import('./views/WrongBookView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/review', component: () => import('./views/ReviewView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/flashcards', component: () => import('./views/FlashcardsView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/study-plan', component: () => import('./views/StudyPlanView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/micro-lessons', component: () => import('./views/MicroLessonView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/evaluation', component: () => import('./views/EvaluationView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/learning-report', component: () => import('./views/LearningReportView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/recommendations', component: () => import('./views/RecommendationsView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/experiment-tasks', component: () => import('./views/ExperimentTasksView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/experiment-run', component: () => import('./views/ExperimentsView.vue'), props: { studentTaskMode: true }, meta: { roles: ['STUDENT'] } },
-  { path: '/guide', component: () => import('./views/StudentGuideView.vue'), meta: { roles: ['STUDENT'] } },
-  { path: '/teaching-dashboard', component: () => import('./views/TeachingDashboardView.vue'), meta: { roles: ['ADMIN'] } },
-  { path: '/admin/content', component: () => import('./views/AdminContentCenterView.vue'), meta: { roles: ['ADMIN'] } },
-  { path: '/admin/experiments', component: () => import('./views/AdminExperimentCenterView.vue'), meta: { roles: ['ADMIN'] } },
-  { path: '/admin/users', component: () => import('./views/AdminUserManagementView.vue'), meta: { roles: ['ADMIN'] } },
-  { path: '/experiments', component: () => import('./views/ExperimentsView.vue'), meta: { roles: ['ADMIN'] } },
+  { path: '/login', component: ROUTE_VIEW_LOADERS['/login'], meta: { public: true } },
+  { path: '/', component: ROUTE_VIEW_LOADERS['/'], meta: { roles: ['STUDENT', 'ADMIN'] } },
+  { path: '/dashboard', component: ROUTE_VIEW_LOADERS['/dashboard'], meta: { roles: ['STUDENT'] } },
+  { path: '/courses', component: ROUTE_VIEW_LOADERS['/courses'], meta: { roles: ['STUDENT'] } },
+  { path: '/notes', component: ROUTE_VIEW_LOADERS['/notes'], meta: { roles: ['STUDENT'] } },
+  { path: '/knowledge', component: ROUTE_VIEW_LOADERS['/knowledge'], meta: { roles: ['STUDENT'] } },
+  { path: '/mastery-map', component: ROUTE_VIEW_LOADERS['/mastery-map'], meta: { roles: ['STUDENT'] } },
+  { path: '/tutor', component: ROUTE_VIEW_LOADERS['/tutor'], meta: { roles: ['STUDENT'] } },
+  { path: '/practice', component: ROUTE_VIEW_LOADERS['/practice'], meta: { roles: ['STUDENT'] } },
+  { path: '/adaptive-practice', component: ROUTE_VIEW_LOADERS['/adaptive-practice'], meta: { roles: ['STUDENT'] } },
+  { path: '/wrong-book', component: ROUTE_VIEW_LOADERS['/wrong-book'], meta: { roles: ['STUDENT'] } },
+  { path: '/review', component: ROUTE_VIEW_LOADERS['/review'], meta: { roles: ['STUDENT'] } },
+  { path: '/flashcards', component: ROUTE_VIEW_LOADERS['/flashcards'], meta: { roles: ['STUDENT'] } },
+  { path: '/study-plan', component: ROUTE_VIEW_LOADERS['/study-plan'], meta: { roles: ['STUDENT'] } },
+  { path: '/micro-lessons', component: ROUTE_VIEW_LOADERS['/micro-lessons'], meta: { roles: ['STUDENT'] } },
+  { path: '/evaluation', component: ROUTE_VIEW_LOADERS['/evaluation'], meta: { roles: ['STUDENT'] } },
+  { path: '/learning-report', component: ROUTE_VIEW_LOADERS['/learning-report'], meta: { roles: ['STUDENT'] } },
+  { path: '/recommendations', component: ROUTE_VIEW_LOADERS['/recommendations'], meta: { roles: ['STUDENT'] } },
+  { path: '/experiment-tasks', component: ROUTE_VIEW_LOADERS['/experiment-tasks'], meta: { roles: ['STUDENT'] } },
+  { path: '/experiment-run', component: ROUTE_VIEW_LOADERS['/experiment-run'], props: { studentTaskMode: true }, meta: { roles: ['STUDENT'] } },
+  { path: '/guide', component: ROUTE_VIEW_LOADERS['/guide'], meta: { roles: ['STUDENT'] } },
+  { path: '/teaching-dashboard', component: ROUTE_VIEW_LOADERS['/teaching-dashboard'], meta: { roles: ['ADMIN'] } },
+  { path: '/admin/content', component: ROUTE_VIEW_LOADERS['/admin/content'], meta: { roles: ['ADMIN'] } },
+  { path: '/admin/experiments', component: ROUTE_VIEW_LOADERS['/admin/experiments'], meta: { roles: ['ADMIN'] } },
+  { path: '/admin/users', component: ROUTE_VIEW_LOADERS['/admin/users'], meta: { roles: ['ADMIN'] } },
+  { path: '/experiments', component: ROUTE_VIEW_LOADERS['/experiments'], meta: { roles: ['ADMIN'] } },
   { path: '/admin', redirect: (to) => ({ path: '/teaching-dashboard', query: to.query }), meta: { roles: ['ADMIN'] } },
   { path: '/admin/teaching-dashboard', redirect: (to) => ({ path: '/teaching-dashboard', query: to.query }), meta: { roles: ['ADMIN'] } },
   { path: '/admin/question-bank', redirect: (to) => ({ path: '/admin/content', query: { ...to.query, tab: 'question-bank' } }), meta: { roles: ['ADMIN'] } },
@@ -47,7 +48,7 @@ const router = createRouter({
   history: createWebHistory(),
   scrollBehavior(to) {
     if (to.hash) return { el: to.hash, top: 84, behavior: 'smooth' }
-    return { top: 0 }
+    return { top: 0, left: 0, behavior: 'instant' }
   },
   routes,
 })
@@ -99,6 +100,16 @@ router.beforeEach(async (to) => {
   const allowed = (to.meta.roles as UserRole[] | undefined) || []
   if (allowed.includes(role)) return true
   return { path: homeForRole(role), query: { notice: role === 'ADMIN' ? 'admin' : 'student' } }
+})
+
+router.afterEach((to, from) => {
+  if (to.path !== from.path && !to.hash && typeof window !== 'undefined' && !/jsdom/i.test(navigator.userAgent || '')) {
+    try {
+      window.scrollTo?.({ top: 0, left: 0, behavior: 'instant' })
+    } catch {
+      window.scrollTo?.(0, 0)
+    }
+  }
 })
 
 export default router

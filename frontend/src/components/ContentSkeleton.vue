@@ -8,21 +8,28 @@ const props = withDefaults(
     variant?: SkeletonVariant
     rows?: number
     label?: string
+    /** 视觉淡入延迟（毫秒）：保留占位防止 CLS，但在阈值内返回的快请求不会闪现骨架条 */
+    delayMs?: number
   }>(),
   {
     variant: 'cards',
     rows: 3,
     label: '正在加载内容…',
+    delayMs: 140,
   },
 )
 
 const rowIndices = computed(() => Array.from({ length: Math.max(1, Math.min(8, props.rows)) }, (_, idx) => idx))
+const skeletonStyle = computed(() => (
+  props.delayMs > 0 ? { '--skeleton-delay': `${props.delayMs}ms` } : undefined
+))
 </script>
 
 <template>
   <section
     class="content-skeleton"
     :class="`is-${variant}`"
+    :style="skeletonStyle"
     role="status"
     aria-busy="true"
     aria-live="polite"
@@ -85,6 +92,16 @@ const rowIndices = computed(() => Array.from({ length: Math.max(1, Math.min(8, p
 <style scoped>
 .content-skeleton {
   min-width: 0;
+  animation: skeleton-soft-enter 180ms var(--ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)) var(--skeleton-delay, 140ms) backwards;
+}
+
+@keyframes skeleton-soft-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .skeleton-sr {
@@ -285,6 +302,9 @@ const rowIndices = computed(() => Array.from({ length: Math.max(1, Math.min(8, p
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .content-skeleton {
+    animation: none;
+  }
   .skeleton-block {
     animation: none;
     background: var(--surface-tint);

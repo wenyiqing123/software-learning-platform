@@ -8,6 +8,8 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
 import SectionHeading from '../components/SectionHeading.vue'
+import StaggerGroup from '../components/StaggerGroup.vue'
+import { vReveal } from '../directives/vReveal'
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const emit = defineEmits<{
@@ -210,12 +212,13 @@ onBeforeUnmount(() => {
   <section class="page-stack unresolved-admin-page" data-testid="unresolved-admin-page">
     <SectionHeading
       v-if="!embedded"
+      v-reveal
       eyebrow="管理员工作台 · 师生答疑闭环"
       title="学生未解决问题答疑台"
       description="集中受理 AI 助教因图谱知识暂未覆盖而自动转交的学生提问，提交解答后实时推送至对应学生。"
     />
 
-    <div class="unresolved-kpi-grid" aria-label="学生答疑队列概览">
+    <StaggerGroup tag="div" class="unresolved-kpi-grid" :step-ms="45" :max-delay-ms="135" aria-label="学生答疑队列概览">
       <article class="metric-tile">
         <p>待教师解答</p>
         <strong data-testid="unresolved-pending-count">{{ summary.pendingCount }}</strong>
@@ -231,7 +234,7 @@ onBeforeUnmount(() => {
         <strong data-testid="unresolved-total-count">{{ summary.totalCount }}</strong>
         <span>全量未覆盖提问留痕</span>
       </article>
-    </div>
+    </StaggerGroup>
 
     <div class="workspace-toolbar unresolved-toolbar">
       <div class="unresolved-filter-group" role="group" aria-label="状态筛选">
@@ -298,7 +301,7 @@ onBeforeUnmount(() => {
       <small>当学生在 AI 助教提问遇到知识图谱未覆盖概念时，系统会自动将问题推送至此工作台。</small>
     </div>
 
-    <div v-else class="unresolved-workbench">
+    <div v-else class="unresolved-workbench" :class="{ 'is-refreshing': loading && summary.items.length > 0 }">
       <aside class="unresolved-queue-pane" aria-label="待办问题队列">
         <button
           v-for="item in summary.items"
@@ -348,9 +351,9 @@ onBeforeUnmount(() => {
           <h2>{{ selectedItem.questionText }}</h2>
         </div>
 
-        <form class="unresolved-reply-form" @submit.prevent="submitReply">
-          <label class="unresolved-reply-label" for="admin-teacher-reply-input">
-            <span>教师权威解答（支持 Markdown 排版）</span>
+        <form class="unresolved-reply-form form-section" @submit.prevent="submitReply">
+          <label class="unresolved-reply-label form-label" for="admin-teacher-reply-input">
+            <span>教师权威解答（支持 Markdown 排版）<span class="form-required" aria-hidden="true">*</span></span>
             <small v-if="selectedItem.repliedAt">
               最近解答：{{ selectedItem.repliedByName || '教师' }} · {{ formatDateTime(selectedItem.repliedAt) }}
             </small>
@@ -363,6 +366,7 @@ onBeforeUnmount(() => {
             placeholder="请输入清晰、可操作的解答内容，例如概念辨析、课程章节点拨与示例说明..."
             data-testid="admin-teacher-reply-input"
           />
+          <p class="form-helper">提交后将立即把教师解答状态同步并推送至对应学生端通知。</p>
           <div class="unresolved-reply-actions">
             <button
               type="submit"
@@ -370,7 +374,8 @@ onBeforeUnmount(() => {
               :disabled="submitting || !draftReply.trim()"
               data-testid="admin-teacher-reply-submit"
             >
-              <Send :size="14" aria-hidden="true" />
+              <span v-if="submitting" class="button-spinner" aria-hidden="true"></span>
+              <Send v-else :size="14" aria-hidden="true" />
               <span>{{ submitting ? '正在发送...' : (selectedItem.status === 'RESOLVED' ? '更新解答并再次推送' : '提交解答并实时推送给学生') }}</span>
             </button>
           </div>

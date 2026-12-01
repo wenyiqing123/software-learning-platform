@@ -3,8 +3,11 @@ import { computed, onMounted, ref } from 'vue'
 import { BarChart3, BookOpenCheck, CircleAlert, Download, RotateCcw, Target } from '@lucide/vue'
 import { api, apiError, learningApi, type LearningReport } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
-import FeedbackState from '../components/FeedbackState.vue'
+import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
+import RevealSection from '../components/RevealSection.vue'
+import StaggerGroup from '../components/StaggerGroup.vue'
 import LearningAnalyticsCharts from '../components/LearningAnalyticsCharts.vue'
+import { vReveal } from '../directives/vReveal'
 
 interface Course { id: number; name: string; term: string }
 const courses = ref<Course[]>([])
@@ -45,39 +48,57 @@ onMounted(async () => { await loadCourses(); await load() })
 
 <template>
   <div class="page-stack report-page">
-    <SectionHeading eyebrow="学习过程记录" title="阶段性学习报告" description="按时间范围汇总可追溯的阅读、练习、复习和计划执行数据，不用单一分数给学习者贴标签。">
+    <SectionHeading v-reveal eyebrow="学习过程记录" title="阶段性学习报告" description="按时间范围汇总可追溯的阅读、练习、复习和计划执行数据，不用单一分数给学习者贴标签。">
       <div class="report-actions"><button class="button button-outline" aria-label="刷新学习报告" :disabled="loading" @click="load"><RotateCcw :size="15" />刷新</button><button class="button button-dark" :disabled="!report || exporting" @click="download"><Download :size="15" />{{ exporting ? '导出中…' : '导出 CSV' }}</button></div>
     </SectionHeading>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16" />{{ error }}<button class="text-button" @click="load">重试</button></div>
-    <section class="report-controls"><label><BarChart3 :size="15" />统计范围<select v-model.number="days" data-testid="report-days" @change="load"><option :value="7">近 7 天</option><option :value="14">近 14 天</option><option :value="30">近 30 天</option></select></label><label><BookOpenCheck :size="15" />课程<select v-model.number="courseId" @change="load"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><span v-if="report" class="report-period">{{ report.from }} 至 {{ report.to }} · {{ report.courseName }}</span></section>
-    <FeedbackState v-if="loading" :loading="loading" loading-title="正在汇总学习记录" loading-text="正在读取阅读、练习、复习和计划数据，请稍候。" />
-    <template v-else-if="report">
-      <section class="report-kpis"><article><span>课程阅读</span><strong>{{ report.reading.completedSections }} / {{ report.reading.totalSections }}</strong><small>总完成率 {{ completionRate }}% · 本期新增 {{ report.reading.completedInPeriod }} 节</small></article><article><span>练习正确率</span><strong>{{ report.practice.accuracy }}%</strong><small>{{ report.practice.correct }} / {{ report.practice.attempts }} 次答题</small></article><article><span>复习正确率</span><strong>{{ report.reviews.accuracy }}%</strong><small>{{ report.reviews.correct }} / {{ report.reviews.reviews }} 次到期复习</small></article><article><span>计划执行</span><strong>{{ report.plans.completedMinutes }} / {{ report.plans.plannedMinutes }} 分钟</strong><small>{{ report.plans.completedTasks }} / {{ report.plans.totalTasks }} 个任务 · {{ planRate }}%</small></article></section>
-      <div v-if="report.diagnosisClosure && report.diagnosisClosure.completedCycles > 0" class="report-closure-strip" data-testid="report-closure-strip">
-        <strong>认知诊断与再诊断闭环进展</strong>
-        <span>已完成 {{ report.diagnosisClosure.completedCycles }} 轮学习路径闭环 · 攻克薄弱知识点 {{ report.diagnosisClosure.resolvedWeakPoints }} 项 · 平均掌握度提升 {{ report.diagnosisClosure.averageGain >= 0 ? '+' : '' }}{{ report.diagnosisClosure.averageGain }}%</span>
-      </div>
-      <LearningAnalyticsCharts :heatmap-days="reportHeatmapDays" :radar-points="reportRadarPoints" />
-      <section class="report-columns">
-        <div class="report-panel">
-          <div class="report-panel-heading"><h2 id="report-activity-title">每日学习活动</h2><Target :size="18" /></div>
-          <div v-if="report.dailyActivity.length" class="report-table-wrap">
-            <table class="report-activity" aria-labelledby="report-activity-title">
-              <thead><tr><th scope="col">日期</th><th scope="col">答题</th><th scope="col">答对</th><th scope="col">读完</th></tr></thead>
-              <tbody><tr v-for="day in report.dailyActivity" :key="day.date"><td>{{ day.date }}</td><td>{{ day.attempts }}</td><td>{{ day.correct }}</td><td>{{ day.readingCompleted }}</td></tr></tbody>
-            </table>
+    <section class="report-controls workspace-toolbar"><label><BarChart3 :size="15" />统计范围<select v-model.number="days" data-testid="report-days" @change="load"><option :value="7">近 7 天</option><option :value="14">近 14 天</option><option :value="30">近 30 天</option></select></label><label><BookOpenCheck :size="15" />课程<select v-model.number="courseId" @change="load"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><span v-if="report" class="report-period">{{ report.from }} 至 {{ report.to }} · {{ report.courseName }}</span></section>
+    <AsyncContentBoundary
+      :loading="loading"
+      :has-data="Boolean(report)"
+      :empty="!loading && !report && !error"
+      skeleton="cards"
+      :skeleton-rows="4"
+      min-height="340px"
+      loading-title="正在汇总学习记录"
+      loading-text="正在读取阅读、练习、复习和计划数据，请稍候。"
+      empty-title="暂无学习报告"
+      empty-text="完成一次阅读或练习后，这里会显示阶段性记录。"
+    >
+      <div v-if="report" class="page-stack">
+        <StaggerGroup tag="section" class="report-kpis" :step-ms="40" :max-delay-ms="160">
+          <article><span>课程阅读</span><strong>{{ report.reading.completedSections }} / {{ report.reading.totalSections }}</strong><small>总完成率 {{ completionRate }}% · 本期新增 {{ report.reading.completedInPeriod }} 节</small></article>
+          <article><span>练习正确率</span><strong>{{ report.practice.accuracy }}%</strong><small>{{ report.practice.correct }} / {{ report.practice.attempts }} 次答题</small></article>
+          <article><span>复习正确率</span><strong>{{ report.reviews.accuracy }}%</strong><small>{{ report.reviews.correct }} / {{ report.reviews.reviews }} 次到期复习</small></article>
+          <article><span>计划执行</span><strong>{{ report.plans.completedMinutes }} / {{ report.plans.plannedMinutes }} 分钟</strong><small>{{ report.plans.completedTasks }} / {{ report.plans.totalTasks }} 个任务 · {{ planRate }}%</small></article>
+        </StaggerGroup>
+        <div v-if="report.diagnosisClosure && report.diagnosisClosure.completedCycles > 0" class="report-closure-strip" data-testid="report-closure-strip">
+          <strong>认知诊断与再诊断闭环进展</strong>
+          <span>已完成 {{ report.diagnosisClosure.completedCycles }} 轮学习路径闭环 · 攻克薄弱知识点 {{ report.diagnosisClosure.resolvedWeakPoints }} 项 · 平均掌握度提升 {{ report.diagnosisClosure.averageGain >= 0 ? '+' : '' }}{{ report.diagnosisClosure.averageGain }}%</span>
+        </div>
+        <RevealSection :delay="60">
+          <LearningAnalyticsCharts :heatmap-days="reportHeatmapDays" :radar-points="reportRadarPoints" />
+        </RevealSection>
+        <RevealSection tag="section" class="report-columns" :delay="95">
+          <div class="report-panel">
+            <div class="report-panel-heading"><h2 id="report-activity-title">每日学习活动</h2><Target :size="18" /></div>
+            <div v-if="report.dailyActivity.length" class="report-table-wrap">
+              <table class="report-activity" aria-labelledby="report-activity-title">
+                <thead><tr><th scope="col">日期</th><th scope="col">答题</th><th scope="col">答对</th><th scope="col">读完</th></tr></thead>
+                <tbody><tr v-for="day in report.dailyActivity" :key="day.date"><td>{{ day.date }}</td><td>{{ day.attempts }}</td><td>{{ day.correct }}</td><td>{{ day.readingCompleted }}</td></tr></tbody>
+              </table>
+            </div>
+            <p v-else class="report-empty">当前范围内暂无学习活动。</p>
           </div>
-          <p v-else class="report-empty">当前范围内暂无学习活动。</p>
-        </div>
-        <div class="report-panel">
-          <div class="report-panel-heading"><h2>章节阅读进度</h2><BookOpenCheck :size="18" /></div>
-          <div v-if="report.chapters.length" class="chapter-list"><article v-for="chapter in report.chapters" :key="chapter.chapterId"><div><strong>{{ chapter.chapterName }}</strong><span>{{ chapter.completedSections }} / {{ chapter.totalSections }}</span></div><div class="chapter-progress"><i :style="{ width: (chapter.totalSections ? chapter.completedSections / chapter.totalSections * 100 : 0) + '%' }"></i></div><small>本期完成 {{ chapter.completedInPeriod }} 节</small></article></div>
-          <p v-else class="report-empty">当前范围内暂无章节进度。</p>
-        </div>
-      </section>
-      <section class="report-panel knowledge-report"><div class="report-panel-heading"><div><p class="eyebrow">BY KNOWLEDGE POINT</p><h2>知识点掌握记录</h2></div><span>掌握度来自答题统计</span></div><div class="knowledge-report-list"><article v-for="point in report.knowledge" :key="point.pointId"><div class="knowledge-name"><strong>{{ point.pointName }}</strong><span>{{ Math.round(point.mastery) }}%</span></div><div class="knowledge-progress"><i :style="{ width: point.mastery + '%' }"></i></div><small>{{ point.correct }} / {{ point.attempts }} 次答对<span v-if="point.dueReviewCount"> · 待复习 {{ point.dueReviewCount }}</span></small></article></div></section>
-    </template>
-    <FeedbackState v-if="!loading && !report && !error" :empty="true" empty-title="暂无学习报告" empty-text="完成一次阅读或练习后，这里会显示阶段性记录。" />
+          <div class="report-panel">
+            <div class="report-panel-heading"><h2>章节阅读进度</h2><BookOpenCheck :size="18" /></div>
+            <div v-if="report.chapters.length" class="chapter-list"><article v-for="chapter in report.chapters" :key="chapter.chapterId"><div><strong>{{ chapter.chapterName }}</strong><span>{{ chapter.completedSections }} / {{ chapter.totalSections }}</span></div><div class="chapter-progress"><i :style="{ width: (chapter.totalSections ? chapter.completedSections / chapter.totalSections * 100 : 0) + '%' }"></i></div><small>本期完成 {{ chapter.completedInPeriod }} 节</small></article></div>
+            <p v-else class="report-empty">当前范围内暂无章节进度。</p>
+          </div>
+        </RevealSection>
+        <RevealSection tag="section" class="report-panel knowledge-report" :delay="125"><div class="report-panel-heading"><div><p class="eyebrow">BY KNOWLEDGE POINT</p><h2>知识点掌握记录</h2></div><span>掌握度来自答题统计</span></div><div class="knowledge-report-list"><article v-for="point in report.knowledge" :key="point.pointId"><div class="knowledge-name"><strong>{{ point.pointName }}</strong><span>{{ Math.round(point.mastery) }}%</span></div><div class="knowledge-progress"><i :style="{ width: point.mastery + '%' }"></i></div><small>{{ point.correct }} / {{ point.attempts }} 次答对<span v-if="point.dueReviewCount"> · 待复习 {{ point.dueReviewCount }}</span></small></article></div></RevealSection>
+      </div>
+    </AsyncContentBoundary>
   </div>
 </template>
 

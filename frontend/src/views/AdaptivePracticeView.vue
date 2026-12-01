@@ -4,7 +4,9 @@ import { ArrowRight, Clock3, RotateCcw, Target, TriangleAlert } from '@lucide/vu
 import { useRouter } from 'vue-router'
 import { api, apiError, learningApi, type AdaptivePracticeItem } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
-import FeedbackState from '../components/FeedbackState.vue'
+import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
+import StaggerGroup from '../components/StaggerGroup.vue'
+import { vReveal } from '../directives/vReveal'
 
 interface CourseOption { id: number; name: string }
 
@@ -76,7 +78,7 @@ onMounted(() => {
 
 <template>
   <div class="page-stack">
-    <SectionHeading eyebrow="规则式选题" title="自适应专项练习" description="从真实题库中优先安排到期错题、薄弱知识点和先修关系相关题目。">
+    <SectionHeading v-reveal eyebrow="规则式选题" title="自适应专项练习" description="从真实题库中优先安排到期错题、薄弱知识点和先修关系相关题目。">
       <div class="adaptive-heading-actions">
         <button
           v-if="items.length"
@@ -91,7 +93,7 @@ onMounted(() => {
       </div>
     </SectionHeading>
 
-    <section class="adaptive-controls" aria-label="专项练习筛选">
+    <section class="adaptive-controls workspace-toolbar" aria-label="专项练习筛选">
       <label><Target :size="15" />练习数量<select v-model.number="limit" data-testid="adaptive-limit"><option :value="5">5 题</option><option :value="10">10 题</option><option :value="15">15 题</option><option :value="20">20 题</option><option :value="30">30 题</option></select></label>
       <label><TriangleAlert :size="15" />课程<select v-model.number="courseId" data-testid="adaptive-course" :disabled="courseLoading"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }}</option></select></label>
       <button class="button button-dark" :disabled="loading" @click="loadCandidates"><Target :size="15" />生成专项题单</button>
@@ -99,21 +101,34 @@ onMounted(() => {
     </section>
     <p v-if="courseError" class="field-note">{{ courseError }}</p>
 
-    <FeedbackState v-if="loading" loading loading-title="正在分析学习记录" loading-text="只读取当前账户可见的题库、错题和掌握度。" />
-    <FeedbackState v-else-if="error" :error="error" error-title="专项练习暂时不可用" @retry="loadCandidates" />
-    <section v-else-if="hasItems" class="adaptive-list">
-      <article v-for="(item, index) in items" :key="item.questionId" class="adaptive-item">
-        <div class="adaptive-index">{{ String(index + 1).padStart(2, '0') }}</div>
-        <div class="adaptive-copy">
-          <div class="adaptive-top"><span class="eyebrow">{{ item.knowledgePointName || '课程知识点' }}</span><span class="adaptive-score">排序分 {{ item.score }}</span></div>
-          <h2>{{ item.stem }}</h2>
-          <div class="adaptive-meta"><span>{{ reasonLabel(item) }}</span><span>掌握度 {{ mastery(item) }}%</span><span>答错 {{ item.wrongCount }} 次</span><span>{{ difficulty(item.difficulty) }}</span><span v-if="item.due" class="due-label"><Clock3 :size="12" />已到期</span></div>
+    <AsyncContentBoundary
+      :loading="loading"
+      :has-data="hasItems"
+      :error="error"
+      :empty="!loading && !error && !hasItems"
+      skeleton="list"
+      :skeleton-rows="5"
+      min-height="280px"
+      loading-title="正在分析学习记录"
+      loading-text="只读取当前账户可见的题库、错题和掌握度。"
+      error-title="专项练习暂时不可用"
+      empty-title="当前暂无可生成的专项题单"
+      empty-text="完成更多课程练习或切换筛选条件后再试。"
+      @retry="loadCandidates"
+    >
+      <StaggerGroup v-if="hasItems" tag="section" class="adaptive-list" :step-ms="40" :max-delay-ms="200">
+        <article v-for="(item, index) in items" :key="item.questionId" class="adaptive-item">
+          <div class="adaptive-index">{{ String(index + 1).padStart(2, '0') }}</div>
+          <div class="adaptive-copy">
+            <div class="adaptive-top"><span class="eyebrow">{{ item.knowledgePointName || '课程知识点' }}</span><span class="adaptive-score">排序分 {{ item.score }}</span></div>
+            <h2>{{ item.stem }}</h2>
+            <div class="adaptive-meta"><span>{{ reasonLabel(item) }}</span><span>掌握度 {{ mastery(item) }}%</span><span>答错 {{ item.wrongCount }} 次</span><span>{{ difficulty(item.difficulty) }}</span><span v-if="item.due" class="due-label"><Clock3 :size="12" />已到期</span></div>
           <p>{{ item.reason }}</p>
-        </div>
-        <button class="button button-dark button-small" :data-testid="'adaptive-start-' + item.questionId" @click="start(item)">开始练习<ArrowRight :size="14" /></button>
-      </article>
-    </section>
-    <FeedbackState v-else empty empty-title="当前没有可安排的专项题目" empty-text="先完成课程练习，或调整课程和题目数量后重试。" empty-action-label="进入课程练习" @action="router.push('/practice')" />
+          </div>
+          <button class="button button-dark button-small" :data-testid="'adaptive-start-' + item.questionId" @click="start(item)">开始练习<ArrowRight :size="14" /></button>
+        </article>
+      </StaggerGroup>
+    </AsyncContentBoundary>
   </div>
 </template>
 

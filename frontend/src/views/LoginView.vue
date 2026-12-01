@@ -46,11 +46,15 @@ async function submit() {
     <section class="login-panel" aria-labelledby="login-title">
       <p class="eyebrow">软件工程 · 课程学习空间</p><h2 id="login-title">{{ mode === 'login' ? '欢迎回来' : '创建学习账户' }}</h2><p class="login-subtitle">{{ mode === 'login' ? '继续你的课程、图谱与练习记录。' : '注册后即可保存个人学习进度与答题记录。' }}</p>
       <form class="login-form" @submit.prevent="submit">
-        <label v-if="mode === 'register'" class="login-field"><span>显示名称</span><div><UserRound :size="17" aria-hidden="true" /><input v-model="displayName" required maxlength="80" autocomplete="nickname" :aria-invalid="Boolean(error)" :aria-describedby="error ? 'login-error-alert' : undefined" placeholder="你的称呼" /></div></label>
-        <label class="login-field"><span>用户名</span><div><UserRound :size="17" aria-hidden="true" /><input v-model="username" required minlength="3" maxlength="60" autocomplete="username" autocapitalize="off" spellcheck="false" :aria-invalid="Boolean(error)" :aria-describedby="error ? 'login-error-alert' : undefined" placeholder="3–60 位用户名" /></div></label>
-        <label class="login-field"><span>密码</span><div><LockKeyhole :size="17" aria-hidden="true" /><input v-model="password" required :minlength="mode === 'register' ? 8 : 1" maxlength="72" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" spellcheck="false" :aria-invalid="Boolean(error)" :aria-describedby="error ? 'login-error-alert' : undefined" type="password" :placeholder="mode === 'register' ? '至少 8 位' : '输入密码'" /></div></label>
-        <p v-if="error" id="login-error-alert" class="login-error" role="alert">{{ error }}</p>
-        <button class="button button-dark login-submit" type="submit" :disabled="busy"><span>{{ busy ? '正在连接学习空间' : mode === 'login' ? '登录学习平台' : '创建账户' }}</span><ArrowRight :size="17" aria-hidden="true" /></button>
+        <label v-if="mode === 'register'" class="login-field form-field"><span class="form-label">显示名称<span class="form-required" aria-hidden="true">*</span></span><div><UserRound :size="17" aria-hidden="true" /><input v-model="displayName" required maxlength="80" autocomplete="nickname" :aria-invalid="Boolean(error)" :aria-describedby="error ? 'login-error-alert' : undefined" placeholder="你的称呼" /></div></label>
+        <label class="login-field form-field"><span class="form-label">用户名<span class="form-required" aria-hidden="true">*</span></span><div><UserRound :size="17" aria-hidden="true" /><input v-model="username" required minlength="3" maxlength="60" autocomplete="username" autocapitalize="off" spellcheck="false" :aria-invalid="Boolean(error)" :aria-describedby="error ? 'login-error-alert' : undefined" placeholder="3–60 位用户名" /></div></label>
+        <label class="login-field form-field"><span class="form-label">密码<span class="form-required" aria-hidden="true">*</span></span><div><LockKeyhole :size="17" aria-hidden="true" /><input v-model="password" required :minlength="mode === 'register' ? 8 : 1" maxlength="72" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" spellcheck="false" :aria-invalid="Boolean(error)" :aria-describedby="error ? 'login-error-alert' : undefined" type="password" :placeholder="mode === 'register' ? '至少 8 位' : '输入密码'" /></div></label>
+        <div class="form-error-slot" :class="{ 'is-visible': Boolean(error) }" aria-live="polite">
+          <div class="form-error-inner">
+            <p v-if="error" id="login-error-alert" class="login-error form-error-banner" role="alert">{{ error }}</p>
+          </div>
+        </div>
+        <button class="button button-dark login-submit" type="submit" :disabled="busy"><span v-if="busy" class="button-spinner" aria-hidden="true"></span><span>{{ busy ? '正在连接学习空间' : mode === 'login' ? '登录学习平台' : '创建账户' }}</span><ArrowRight :size="17" aria-hidden="true" /></button>
       </form>
       <p class="login-switch">{{ mode === 'login' ? '还没有学习账户？' : '已经注册过？' }} <button type="button" @click="mode = mode === 'login' ? 'register' : 'login'; error = ''">{{ mode === 'login' ? '立即注册' : '返回登录' }}</button></p>
       <div class="login-panel-foot">
@@ -91,11 +95,11 @@ async function submit() {
 .login-field{display:grid;gap:7px;min-width:0;color:var(--text-muted);font-size:13px}
 .login-field>div{display:flex;align-items:center;gap:9px;min-height:44px;padding:0 12px;color:var(--accent-strong);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);transition:border-color 150ms cubic-bezier(0.2,0,0,1),box-shadow 150ms cubic-bezier(0.2,0,0,1)}
 .login-field>div:hover{border-color:var(--border-strong)}
-.login-field>div:focus-within{border-color:var(--border-focus);box-shadow:var(--focus-ring)}
+.login-field>div:focus-within{border-color:var(--accent);box-shadow:var(--focus-ring-soft)}
 .login-field input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--text);font-size:14px}
 .login-submit{width:100%;justify-content:space-between;min-height:46px;margin-top:4px;color:var(--on-accent);background:var(--accent)}
 .login-submit:hover:not(:disabled){background:var(--accent-strong)}
-.login-error{margin:0;padding:12px;color:var(--danger);background:var(--danger-soft);border:1px solid var(--danger-border);border-radius:var(--radius-sm);font-size:12px;line-height:1.6}
+.login-error{margin:0}
 .login-switch{margin:22px 0 0;color:var(--text-muted);font-size:12px;text-align:center}
 .login-switch button{padding:2px 6px;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--accent-strong);font-weight:700;cursor:pointer;transition:color var(--motion)}
 .login-switch button:hover{text-decoration:underline}

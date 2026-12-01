@@ -14,6 +14,8 @@ import {
 } from '@lucide/vue'
 import KbdBadge from '../components/KbdBadge.vue'
 import SectionHeading from '../components/SectionHeading.vue'
+import StaggerGroup from '../components/StaggerGroup.vue'
+import { vReveal } from '../directives/vReveal'
 
 interface GuideSectionNav {
   id: string
@@ -180,12 +182,13 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 <template>
   <div class="page-stack guide-page" data-testid="student-guide-page">
     <SectionHeading
+      v-reveal
       eyebrow="学生端平台使用文档"
       title="知序智能化学习平台 · 使用指南"
       description="帮助你快速掌握课程研读、知识图谱探索、AI 助教与教师实时答疑、间隔重复复习及效率快捷键的完整学习闭环。"
     />
 
-    <div class="guide-quick-strip" aria-label="高频直达入口">
+    <StaggerGroup tag="div" class="guide-quick-strip" :step-ms="45" :max-delay-ms="135" aria-label="高频直达入口">
       <RouterLink class="guide-quick-link" to="/courses">
         <BookOpen :size="16" aria-hidden="true" />
         <div>
@@ -210,7 +213,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
         </div>
         <ArrowRight :size="14" aria-hidden="true" />
       </RouterLink>
-    </div>
+    </StaggerGroup>
 
     <div class="guide-mobile-nav">
       <label class="guide-mobile-select-label" for="guide-mobile-toc">当前章节（{{ currentSectionLabel }}）</label>
@@ -248,7 +251,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
       </aside>
 
       <div class="guide-content">
-        <section id="guide-section-overview" class="content-section guide-section">
+        <section id="guide-section-overview" v-reveal class="content-section guide-section">
           <div class="guide-section-head">
             <Compass :size="18" aria-hidden="true" />
             <h2>1. 快速上手与推荐学习闭环</h2>
@@ -278,7 +281,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
           </div>
         </section>
 
-        <section id="guide-section-courses" class="content-section guide-section">
+        <section id="guide-section-courses" v-reveal class="content-section guide-section">
           <div class="guide-section-head">
             <BookOpen :size="18" aria-hidden="true" />
             <h2>2. 课程研读、划词交互、笔记与微课</h2>
@@ -291,7 +294,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
           </ul>
         </section>
 
-        <section id="guide-section-knowledge" class="content-section guide-section">
+        <section id="guide-section-knowledge" v-reveal class="content-section guide-section">
           <div class="guide-section-head">
             <Network :size="18" aria-hidden="true" />
             <h2>3. 知识图谱探索与掌握状态诊断</h2>
@@ -304,7 +307,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
           </ul>
         </section>
 
-        <section id="guide-section-tutor" class="content-section guide-section">
+        <section id="guide-section-tutor" v-reveal class="content-section guide-section">
           <div class="guide-section-head">
             <MessageCircleQuestion :size="18" aria-hidden="true" />
             <h2>4. AI 学习助教与「未解疑问 -> 教师答疑」实时闭环</h2>
@@ -339,7 +342,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
           </div>
         </section>
 
-        <section id="guide-section-practice" class="content-section guide-section">
+        <section id="guide-section-practice" v-reveal class="content-section guide-section">
           <div class="guide-section-head">
             <Layers :size="18" aria-hidden="true" />
             <h2>5. 课程练习、错题归因与 SM-2 遗忘曲线复习</h2>
@@ -352,7 +355,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
           </ul>
         </section>
 
-        <section id="guide-section-experiments" class="content-section guide-section">
+        <section id="guide-section-experiments" v-reveal class="content-section guide-section">
           <div class="guide-section-head">
             <FlaskConical :size="18" aria-hidden="true" />
             <h2>6. 学习实验任务与阶段性学习报告</h2>
@@ -367,7 +370,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
           </ul>
         </section>
 
-        <section id="guide-section-shortcuts" class="content-section guide-section">
+        <section id="guide-section-shortcuts" v-reveal class="content-section guide-section">
           <div class="guide-section-head">
             <Keyboard :size="18" aria-hidden="true" />
             <h2>7. 效率工具与常用快捷键速查</h2>

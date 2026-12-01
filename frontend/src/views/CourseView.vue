@@ -9,6 +9,8 @@ import LearningNotesPanel from '../components/LearningNotesPanel.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
+import { useDelayedLoading } from '../composables/useDelayedLoading'
+import { vReveal } from '../directives/vReveal'
 import { rememberLearningContext } from '../domain/learningContext'
 
 interface Course { id: number; name: string; term: string; description: string }
@@ -23,6 +25,8 @@ const courseId = ref<number | null>(null)
 const study = ref<Study | null>(null)
 const activeId = ref<number | null>(null)
 const loading = ref(true)
+const { showLoading: showColdSkeleton } = useDelayedLoading(() => loading.value && !study.value, { delayMs: 150, minDisplayMs: 220 })
+const isCourseRefreshing = computed(() => loading.value && Boolean(study.value))
 const saving = ref(false)
 const error = ref('')
 const progressError = ref('')
@@ -63,7 +67,7 @@ function failure(cause: unknown) { const e = cause as { response?: { status?: nu
 function safeUrl(value: string) { try { const url = new URL(value); return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined } catch { return undefined } }
 async function loadCourse(id: number) {
   const version = ++requestVersion
-  loading.value = true; error.value = ''; progressError.value = ''; study.value = null
+  loading.value = true; error.value = ''; progressError.value = ''
   try {
     const { data } = await api.get<Study>('/courses/' + id + '/study')
     if (version !== requestVersion) return
@@ -350,14 +354,16 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-stack">
-    <SectionHeading eyebrow="理解概念 · 建立联系 · 检验所学" title="课程学习" description="按章节阅读课程内容，再前往知识图谱与配套练习。">
+    <SectionHeading v-reveal eyebrow="理解概念 · 建立联系 · 检验所学" title="课程学习" description="按章节阅读课程内容，再前往知识图谱与配套练习。">
       <label class="course-picker">当前课程 <select v-model="courseId" aria-label="当前课程" :disabled="loading || saving" @change="chooseCourse"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label>
     </SectionHeading>
     <div v-if="error" class="study-notice" role="alert">{{ error }} <button class="text-button" @click="loadCourses">重新加载</button></div>
-    <ContentSkeleton v-if="loading" variant="reading" label="正在加载课程与阅读进度…" />
+    <ContentSkeleton v-if="!study && showColdSkeleton" variant="reading" :delay-ms="0" label="正在加载课程与阅读进度…" />
+    <div v-else-if="!study && loading" class="feedback-state-placeholder" style="min-height: 420px" role="status" aria-busy="true" aria-label="正在加载课程与阅读进度…"></div>
     <div v-else-if="!courses.length && !error" class="study-empty">暂无可学习的课程。课程启用后会显示在这里。</div>
     <template v-else-if="study">
-      <section class="study-summary" aria-label="课程阅读进度">
+      <div v-if="isCourseRefreshing" class="async-boundary-bar" aria-hidden="true"></div>
+      <section class="study-summary" :class="{ 'is-refreshing': isCourseRefreshing }" aria-label="课程阅读进度">
         <div><p class="eyebrow">{{ study.code }} · {{ study.term }}</p><h2>{{ study.name }}</h2><p>{{ study.description }}</p></div>
         <div class="study-progress" v-if="study.totalSections">
           <span>阅读进度 <strong>{{ study.completedSections }} / {{ study.totalSections }} 小节</strong></span>
@@ -366,7 +372,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
       <FeedbackState v-if="!sections.length" empty empty-title="本课程的阅读内容正在准备中。" empty-text="可先查看课程知识关系。" empty-action-label="浏览知识图谱" @action="router.push({ path: '/knowledge', query: { courseId } })" />
-      <div v-else class="study-layout">
+      <div v-else class="study-layout" :class="{ 'is-refreshing': isCourseRefreshing }">
         <div class="study-rail">
           <details id="course-outline" class="study-outline" :open="outlineOpen" @toggle="outlineOpen = ($event.target as HTMLDetailsElement).open" aria-label="章节目录"><summary class="outline-heading"><h2>章节目录</h2><span>{{ sections.length }} 节</span></summary><div><section v-for="(chapter, index) in study.chapters" :key="chapter.id"><h3>{{ String(index + 1).padStart(2, '0') }} {{ chapter.name }}</h3><p>{{ chapter.description }}</p><button v-for="section in chapter.sections" :key="section.id" class="outline-item" :class="{ active: active?.id === section.id }" :aria-current="active?.id === section.id ? 'page' : undefined" :aria-controls="'section-' + section.id" @click="chooseSection(section)"><span class="outline-status" aria-hidden="true">{{ section.completed ? '✓' : '○' }}</span><span>{{ section.title }}<small>{{ section.completed ? '已完成阅读' : section.knowledgePointName }}</small></span></button></section></div></details>
           <LearningNotesPanel v-if="active" ref="notesPanelRef" :section-id="active.id" :knowledge-point-id="active.knowledgePointId" :knowledge-point-name="active.knowledgePointName" :section-title="active.title" start-collapsed @bookmark-change="onPanelBookmarkChange" @notes-count-change="onPanelNotesCountChange" />

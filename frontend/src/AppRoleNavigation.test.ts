@@ -222,6 +222,51 @@ describe('App role navigation', () => {
     wrapper.unmount()
   })
 
+  it('opens breadcrumb menu via hover intent, keeps open on menu hover, and closes on Escape', async () => {
+    vi.useFakeTimers()
+    try {
+      session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
+      const routes = [
+        { path: '/dashboard', component: { template: '<div />' } },
+        { path: '/courses', component: { template: '<div />' } },
+        { path: '/notes', component: { template: '<div />' } },
+      ]
+      const router = createRouter({ history: createMemoryHistory(), routes })
+      await router.push('/courses')
+      await router.isReady()
+      const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+      await flushPromises()
+
+      try {
+        const switcher = wrapper.get('.breadcrumb-switcher')
+        await switcher.trigger('mouseenter')
+        vi.advanceTimersByTime(100)
+        await flushPromises()
+
+        const menu = wrapper.get('[data-testid="breadcrumb-menu"]')
+        expect(menu.text()).toContain('学习概览')
+        expect(menu.text()).toContain('笔记与收藏')
+
+        // 离开触发器后经过 100ms 移入下拉面板 -> 菜单应保持可见
+        await switcher.trigger('mouseleave')
+        vi.advanceTimersByTime(100)
+        await menu.trigger('mouseenter')
+        vi.advanceTimersByTime(220)
+        await flushPromises()
+        expect(wrapper.find('[data-testid="breadcrumb-menu"]').exists()).toBe(true)
+
+        // 按 Esc 立即收起面包屑下拉
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        await flushPromises()
+        expect(wrapper.find('[data-testid="breadcrumb-menu"]').exists()).toBe(false)
+      } finally {
+        wrapper.unmount()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('highlights the corresponding top-level group for each subroute', async () => {
     session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
     const routes = [

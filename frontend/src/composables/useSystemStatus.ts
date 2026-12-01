@@ -2,12 +2,20 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { apiError, learningApi } from '../api/client'
 import { mergeAiDependency, type SystemStatus } from '../domain/systemStatus'
 
+export interface ReloadStatusOptions {
+  /** 是否强制重查系统依赖（路由切换时传入 false 避免重复轮询） */
+  force?: boolean
+}
+
+const STATUS_STALE_WINDOW_MS = 30_000
+
 const status = ref<SystemStatus | null>(null)
 const loading = ref(false)
 const error = ref('')
 let timer: ReturnType<typeof setInterval> | null = null
 let pending: Promise<void> | null = null
 let requestId = 0
+let lastLoadedAt = 0
 
 export function resetSystemStatus() {
   requestId++
@@ -15,12 +23,19 @@ export function resetSystemStatus() {
   loading.value = false
   error.value = ''
   pending = null
+  lastLoadedAt = 0
 }
 
-async function load() {
+async function load(options: ReloadStatusOptions = {}) {
   const token = localStorage.getItem('slp-access-token')
   if (!token) { resetSystemStatus(); return }
   if (pending) return pending
+
+  const force = options.force !== false
+  if (!force && status.value && !error.value && Date.now() - lastLoadedAt < STATUS_STALE_WINDOW_MS) {
+    return
+  }
+
   const request = ++requestId
   loading.value = true
   error.value = ''
@@ -29,6 +44,7 @@ async function load() {
     if (systemResult.status === 'fulfilled') {
       const ai = aiResult.status === 'fulfilled' ? aiResult.value : null
       status.value = mergeAiDependency(systemResult.value, ai)
+      lastLoadedAt = Date.now()
       if (aiResult.status === 'rejected') error.value = '大模型配置状态暂不可确认。'
     } else {
       status.value = null
@@ -42,17 +58,18 @@ async function load() {
 }
 
 export function useSystemStatus() {
-  const reload = () => load()
+  const reload = (options?: ReloadStatusOptions) => load(options)
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key === 'slp-access-token') {
       requestId++
       pending = null
-      void load()
+      lastLoadedAt = 0
+      void load({ force: true })
     }
   }
   onMounted(() => {
-    void load()
-    timer = window.setInterval(() => void load(), 60_000)
+    void load({ force: false })
+    timer = window.setInterval(() => void load({ force: true }), 60_000)
     window.addEventListener('storage', onStorage)
   })
   onBeforeUnmount(() => {

@@ -406,34 +406,38 @@ onMounted(load)
     </header>
     <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>
     <div v-if="notice" class="inline-notice success" role="status">{{ notice }}</div>
-    <FeedbackState v-if="loading" :loading="loading" loading-title="正在加载实验任务" loading-text="正在读取任务、实验组和参与者状态。" />
+    <FeedbackState v-if="loading && !tasks.length" :loading="loading" :delay-ms="150" skeleton="cards" :skeleton-rows="3" min-height="240px" loading-title="正在加载实验任务" loading-text="正在读取任务、实验组和参与者状态。" />
     <template v-else>
-      <section class="task-create">
+      <section class="task-create form-section">
+        <div class="form-section-head">
+          <h3 class="form-section-title">新建对照实验任务</h3>
+          <p class="form-section-desc">配置任务题干、实验类型（方法对照或模型矩阵）及关键考察实体后保存草稿。</p>
+        </div>
         <div class="task-create-row">
-          <label>任务名称<input data-testid="task-title" v-model="title" maxlength="160" /></label>
-          <label>实验类型
+          <label class="form-field"><span class="form-label">任务名称<span class="form-required" aria-hidden="true">*</span></span><input data-testid="task-title" v-model="title" maxlength="160" placeholder="例如：需求分析与数据流图辨析" /></label>
+          <label class="form-field"><span class="form-label">实验类型</span>
             <select data-testid="task-experiment-type" v-model="experimentType" class="form-select">
               <option value="METHODS">方法对照（METHODS）</option>
               <option value="QWEN_MATRIX">Qwen 模型矩阵（QWEN_MATRIX）</option>
             </select>
           </label>
         </div>
-        <label>指定问题<textarea data-testid="task-question" v-model="question" rows="2" maxlength="2000"></textarea></label>
+        <label class="form-field"><span class="form-label">指定问题<span class="form-required" aria-hidden="true">*</span></span><textarea data-testid="task-question" v-model="question" rows="2" maxlength="2000" placeholder="输入统一的实验提问文本"></textarea></label>
         <div class="task-create-row">
-          <label>任务说明<textarea v-model="description" rows="2" maxlength="1000"></textarea></label>
-          <label>参考答案<textarea v-model="referenceAnswer" rows="2" maxlength="4000"></textarea></label>
+          <label class="form-field"><span class="form-label">任务说明</span><textarea v-model="description" rows="2" maxlength="1000"></textarea></label>
+          <label class="form-field"><span class="form-label">参考答案</span><textarea v-model="referenceAnswer" rows="2" maxlength="4000"></textarea></label>
         </div>
         <div class="task-create-row">
-          <label>期望关键实体（逗号分隔，可选）<input data-testid="task-expected-entities" v-model="expectedEntitiesText" placeholder="例如：需求分析, 数据流图DFD" /></label>
+          <label class="form-field"><span class="form-label">期望关键实体（逗号分隔，可选）</span><input data-testid="task-expected-entities" v-model="expectedEntitiesText" placeholder="例如：需求分析, 数据流图DFD" /></label>
           <label class="ablation-checkbox">
             <input v-model="includeAblations" type="checkbox" :disabled="experimentType === 'QWEN_MATRIX'" data-testid="task-include-ablations" />
             <span>包含消融对照条件{{ experimentType === 'QWEN_MATRIX' ? '（Qwen 矩阵不含消融）' : '' }}</span>
           </label>
         </div>
-        <button class="primary-button" aria-label="创建实验任务" :disabled="working" @click="create">创建任务草稿</button>
+        <button class="primary-button" aria-label="创建实验任务" :disabled="working" @click="create">{{ working ? '正在保存…' : '创建任务草稿' }}</button>
       </section>
 
-      <section class="task-admin-list">
+      <section class="task-admin-list" :class="{ 'is-refreshing': loading }">
         <article v-for="task in tasks" :key="task.id" class="task-admin-row">
           <div class="task-info">
             <div class="task-header-row">
