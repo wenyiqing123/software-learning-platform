@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, apiError, type Course, type MicroLessonDraft } from '../api/client'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
+import RealProgressBar from '../components/RealProgressBar.vue'
 import SectionHeading from '../components/SectionHeading.vue'
+import { useObservableProgress } from '../composables/useObservableProgress'
 
 const props = withDefaults(defineProps<{
   embedded?: boolean
@@ -20,6 +22,30 @@ const courseId = ref<number>()
 const sectionId = ref<number>()
 const loading = ref(true)
 const working = ref(false)
+const workingActionLabel = ref('')
+const workingElapsed = ref(0)
+let workingTimer: ReturnType<typeof setInterval> | null = null
+const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
+
+function beginWorking(actionLabel: string) {
+  working.value = true
+  workingActionLabel.value = actionLabel
+  workingElapsed.value = 0
+  if (workingTimer) clearInterval(workingTimer)
+  const startedAt = Date.now()
+  workingTimer = setInterval(() => {
+    workingElapsed.value = Math.floor((Date.now() - startedAt) / 1000)
+  }, 1000)
+}
+
+function endWorking() {
+  working.value = false
+  workingActionLabel.value = ''
+  if (workingTimer) {
+    clearInterval(workingTimer)
+    workingTimer = null
+  }
+}
 const confirmPublishLessonId = ref<number | null>(null)
 const editingDraftId = ref<number | null>(null)
 const editTitle = ref('')
@@ -51,10 +77,10 @@ async function loadDrafts() {
 }
 async function generate() {
   if (!courseId.value || !sectionId.value) { error.value = '请选择课程小节。'; return }
-  working.value = true; error.value = ''; notice.value = ''
+  beginWorking('正在服务端生成证据微课草稿…'); error.value = ''; notice.value = ''
   try { await api.post('/admin/micro-lessons/generate', { courseId: courseId.value, sectionId: sectionId.value }); notice.value = '证据微课草稿已生成，发布前不会影响正式课程正文。'; await loadDrafts() }
   catch (cause) { error.value = apiError(cause, '证据微课生成失败。') }
-  finally { working.value = false }
+  finally { endWorking() }
 }
 function startEditDraft(draft: MicroLessonDraft) {
   editingDraftId.value = draft.id
@@ -74,7 +100,7 @@ async function saveEditDraft() {
     error.value = '微课标题和正文内容不能为空。'
     return
   }
-  working.value = true; error.value = ''; notice.value = ''
+  beginWorking('正在保存微课草稿修订…'); error.value = ''; notice.value = ''
   try {
     await api.put('/admin/micro-lessons/' + editingDraftId.value, {
       title: editTitle.value.trim(),
@@ -84,7 +110,7 @@ async function saveEditDraft() {
     notice.value = '微课草稿内容已更新。'
     await loadDrafts()
   } catch (cause) { error.value = apiError(cause, '微课草稿保存失败。') }
-  finally { working.value = false }
+  finally { endWorking() }
 }
 function publish(id: number) {
   confirmPublishLessonId.value = id
@@ -92,7 +118,7 @@ function publish(id: number) {
 async function executePublish() {
   const id = confirmPublishLessonId.value
   if (!id || working.value) return
-  working.value = true; error.value = ''; notice.value = ''
+  beginWorking('正在发布证据微课…'); error.value = ''; notice.value = ''
   try {
     await api.put('/admin/micro-lessons/' + id + '/publish')
     confirmPublishLessonId.value = null
@@ -100,10 +126,33 @@ async function executePublish() {
     await loadDrafts()
   }
   catch (cause) { error.value = apiError(cause, '微课发布失败。') }
-  finally { working.value = false }
+  finally { endWorking() }
 }
 watch(courseId, async () => { sectionId.value = undefined; await loadSections(); await loadDrafts() })
-onMounted(async () => { await loadCourses(); await loadSections(); await loadDrafts(); loading.value = false })
+onMounted(async () => {
+  initProgress.start({ mode: 'stepped', totalSteps: 3, label: '正在加载课程列表…' })
+  try {
+    await loadCourses()
+    initProgress.setSteps(1, 3, '正在读取课程小节…')
+    await loadSections()
+    initProgress.setSteps(2, 3, '正在读取微课草稿记录…')
+    await loadDrafts()
+    initProgress.setSteps(3, 3, '微课工作台加载完成')
+    if (error.value) {
+      initProgress.fail('微课工作台部分加载失败', error.value)
+    } else {
+      initProgress.complete({ label: '微课工作台加载完成' })
+    }
+  } finally {
+    loading.value = false
+  }
+})
+onBeforeUnmount(() => {
+  if (workingTimer) {
+    clearInterval(workingTimer)
+    workingTimer = null
+  }
+})
 </script>
 
 <template>
@@ -116,7 +165,37 @@ onMounted(async () => { await loadCourses(); await loadSections(); await loadDra
     />
     <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>
     <div v-if="notice" class="inline-notice success" role="status">{{ notice }}</div>
-    <FeedbackState v-if="loading" :loading="loading" loading-title="正在加载课程内容" loading-text="正在读取课程小节和微课草稿，请稍候。" />
+    <RealProgressBar
+      :visible="initProgress.visible.value"
+      :mode="initProgress.mode.value"
+      :status="initProgress.status.value"
+      :value="initProgress.displayProgress.value"
+      :current-step="initProgress.completedSteps.value"
+      :total-steps="initProgress.totalSteps.value"
+      :label="initProgress.label.value"
+      :detail="initProgress.detail.value"
+      size="compact"
+    />
+    <RealProgressBar
+      v-if="!loading"
+      data-testid="micro-lesson-working-progress"
+      :visible="working"
+      mode="indeterminate"
+      size="compact"
+      :show-percentage="false"
+      :label="workingActionLabel || '正在处理请求…'"
+      :detail="`已等待 ${workingElapsed}s`"
+    />
+    <FeedbackState
+      v-if="loading"
+      :loading="loading"
+      :delay-ms="150"
+      skeleton="lesson"
+      :skeleton-rows="3"
+      min-height="260px"
+      loading-title="正在加载课程内容"
+      loading-text="正在读取课程小节和微课草稿，请稍候。"
+    />
     <template v-else>
       <section class="micro-toolbar">
         <label>课程

@@ -3,7 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type * as echarts from 'echarts'
 import { Download, TrendingUp } from '@lucide/vue'
 import { useTheme } from '../composables/useTheme'
-import { exportChartAsPng, safeDisposeChart, safeInitChart } from '../domain/chartExport'
+import { useInViewOnce } from '../composables/useInViewOnce'
+import AnimatedNumber from './AnimatedNumber.vue'
+import { exportChartAsPng, safeDisposeChart, syncChartInstance } from '../domain/chartExport'
 import {
   buildExperimentBarOption,
   computeBaselineDeltas,
@@ -23,7 +25,9 @@ const props = withDefaults(
 )
 
 const { isDark } = useTheme()
+const sectionRef = ref<HTMLElement | null>(null)
 const chartHost = ref<HTMLElement | null>(null)
+const { inView } = useInViewOnce(sectionRef, { threshold: 0.2 })
 let chartInstance: echarts.ECharts | null = null
 
 const deltaSummary = computed(() => computeBaselineDeltas(props.results, props.metrics, props.modeNames))
@@ -38,16 +42,16 @@ function exportComparisonChart() {
 }
 
 function renderChart() {
-  safeDisposeChart(chartInstance)
-  chartInstance = null
-  if (!hasMetricValues.value || !chartHost.value) return
-  chartInstance = safeInitChart(chartHost.value)
-  try {
-    chartInstance?.setOption(buildExperimentBarOption(deltaSummary.value.rows, isDark.value))
-  } catch {
-    safeDisposeChart(chartInstance)
-    chartInstance = null
+  if (!hasMetricValues.value || !chartHost.value) {
+    chartInstance = syncChartInstance(chartInstance, null, null)
+    return
   }
+  if (!inView.value) return
+  chartInstance = syncChartInstance(
+    chartInstance,
+    chartHost.value,
+    buildExperimentBarOption(deltaSummary.value.rows, isDark.value),
+  )
 }
 
 function resizeChart() {
@@ -58,13 +62,8 @@ function resizeChart() {
   }
 }
 
-function formatDelta(val?: number): string {
-  if (val === undefined) return '—'
-  return val >= 0 ? `+${val}%` : `${val}%`
-}
-
 watch(
-  () => [props.results, props.metrics, isDark.value],
+  () => [props.results, props.metrics, isDark.value, inView.value],
   () => {
     void nextTick(renderChart)
   },
@@ -86,6 +85,7 @@ onBeforeUnmount(() => {
 <template>
   <section
     v-if="deltaSummary.rows.length && hasMetricValues"
+    ref="sectionRef"
     class="exp-compare-visual"
     data-testid="experiment-comparison-charts"
     aria-label="多条件自动指标对比图"
@@ -119,10 +119,10 @@ onBeforeUnmount(() => {
         <span class="exp-delta-name">{{ row.label }}</span>
         <div class="exp-delta-metrics">
           <span v-if="row.rougeDeltaPct !== undefined" :class="{ positive: row.rougeDeltaPct > 0, negative: row.rougeDeltaPct < 0 }">
-            ROUGE-L {{ formatDelta(row.rougeDeltaPct) }}
+            ROUGE-L <AnimatedNumber :value="row.rougeDeltaPct" :in-view="inView" decimals="auto" suffix="%" show-plus-sign />
           </span>
           <span v-if="row.entityRecallDeltaPct !== undefined" :class="{ positive: row.entityRecallDeltaPct > 0, negative: row.entityRecallDeltaPct < 0 }">
-            实体召回 {{ formatDelta(row.entityRecallDeltaPct) }}
+            实体召回 <AnimatedNumber :value="row.entityRecallDeltaPct" :in-view="inView" decimals="auto" suffix="%" show-plus-sign />
           </span>
         </div>
       </article>

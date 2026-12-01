@@ -3,6 +3,8 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, CircleAlert, Code2, Copy, Download, GitBranch, Maximize2, RotateCcw, X, ZoomIn, ZoomOut } from '@lucide/vue'
 import { useTheme } from '../composables/useTheme'
 import { mermaidThemeVariables } from '../domain/vizPalette'
+import BlurReveal from './BlurReveal.vue'
+import ShimmerSkeleton from './ShimmerSkeleton.vue'
 import SpringModal from './SpringModal.vue'
 
 const props = defineProps<{
@@ -16,6 +18,7 @@ const loading = ref(true)
 const syntaxError = ref(false)
 const copyState = ref<'idle' | 'copied' | 'failed'>('idle')
 const svgMarkup = ref('')
+const svgRenderSeq = ref(0)
 const zoomOpen = ref(false)
 const zoomScale = ref(1)
 
@@ -113,6 +116,7 @@ async function renderDiagram() {
       if (zoomOpen.value) {
         mountSvgInto(zoomContainer.value, svgMarkup.value)
       }
+      svgRenderSeq.value++
     }
   } catch {
     if (seq !== renderSequence) return
@@ -134,6 +138,7 @@ async function switchMode(next: ViewMode) {
   if (next === 'diagram' && svgMarkup.value) {
     await nextTick()
     mountSvgInto(inlineContainer.value, svgMarkup.value)
+    svgRenderSeq.value++
   }
 }
 
@@ -280,10 +285,20 @@ onBeforeUnmount(() => {
 
     <div v-if="viewMode === 'diagram' && !syntaxError" class="mermaid-canvas-wrap">
       <div v-if="loading" class="mermaid-loading" role="status">
-        <span class="spinner"></span>
+        <ShimmerSkeleton shape="chart" height="160px" />
         <span>正在加载并渲染 Mermaid 图表…</span>
       </div>
-      <div v-show="!loading" ref="inlineContainer" class="mermaid-svg-stage" data-testid="mermaid-svg-stage"></div>
+      <BlurReveal
+        v-show="!loading"
+        class="mermaid-blur-wrap"
+        :active="!loading && Boolean(svgMarkup)"
+        :reveal-key="svgRenderSeq"
+        :blur-px="14"
+        :duration-ms="700"
+        clip-mode="always"
+      >
+        <div ref="inlineContainer" class="mermaid-svg-stage" data-testid="mermaid-svg-stage"></div>
+      </BlurReveal>
     </div>
 
     <pre v-else class="mermaid-source-pre" data-testid="mermaid-source-view"><code class="language-mermaid">{{ code }}</code></pre>
@@ -343,11 +358,12 @@ onBeforeUnmount(() => {
 .mermaid-tool-btn:hover:not(:disabled){color:var(--accent-strong);background:var(--surface);border-color:var(--border-default)}
 .mermaid-tool-btn:disabled{opacity:.4;cursor:not-allowed}
 .mermaid-fallback-banner{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 16px;color:var(--warning);background:var(--warning-soft);border-bottom:1px solid var(--border-soft);font-size:13px;overflow-wrap:anywhere}
-.mermaid-canvas-wrap{min-width:0;padding:16px;background:var(--surface);overflow-x:auto}
-.mermaid-loading{display:flex;align-items:center;justify-content:center;gap:12px;min-height:96px;color:var(--text-muted);font-size:13px}
+.mermaid-canvas-wrap{min-width:0;padding:16px;background:var(--surface);overflow-x:auto;animation:mermaid-view-enter 180ms var(--ease-out-expo)}
+.mermaid-loading{display:grid;justify-items:center;gap:10px;min-height:184px;color:var(--text-muted);font-size:13px}
+.mermaid-blur-wrap{display:block;width:100%;min-width:0}
 .mermaid-svg-stage{display:flex;justify-content:center;min-width:0}
 .mermaid-svg-stage :deep(svg){max-width:100%;height:auto}
-.mermaid-source-pre{margin:0;padding:16px;background:var(--surface-soft);overflow-x:auto;font-size:13px;line-height:1.6}
+.mermaid-source-pre{margin:0;padding:16px;background:var(--surface-soft);overflow-x:auto;font-size:13px;line-height:1.6;animation:mermaid-view-enter 180ms var(--ease-out-expo)}
 .mermaid-source-pre .language-mermaid{font-family:ui-monospace,monospace}
 .mermaid-zoom-card{width:min(1120px,96vw);height:min(84vh,820px);min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-md);overflow:hidden}
 .mermaid-zoom-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:var(--surface-soft);border-bottom:1px solid var(--border-soft)}
@@ -355,5 +371,7 @@ onBeforeUnmount(() => {
 .mermaid-zoom-stage{overflow:auto;display:grid;place-items:center;padding:24px;background:var(--surface-soft)}
 .mermaid-zoom-canvas{transform-origin:center center;transition:transform var(--motion)}
 .mermaid-zoom-canvas :deep(svg){display:block;max-width:none;height:auto}
+@keyframes mermaid-view-enter{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:620px){.mermaid-canvas-wrap{padding:var(--card-padding)}.mermaid-zoom-header{flex-wrap:wrap;padding:12px var(--card-padding)}.mermaid-zoom-stage{padding:var(--card-padding)}}
+@media(prefers-reduced-motion:reduce){.mermaid-canvas-wrap,.mermaid-source-pre{animation:none}}
 </style>

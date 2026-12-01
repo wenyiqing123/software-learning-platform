@@ -1,3 +1,4 @@
+import type { AxiosProgressEvent } from 'axios'
 import { api } from './http'
 import type { EvaluationSession, EvaluationSummary } from './types'
 
@@ -7,4 +8,11 @@ export const recordEvaluationMeasurement = (id: number, payload: { phase: 'PRE' 
 export const completeEvaluation = (id: number, payload: { elapsedSeconds: number; psychologicalEffort: number; feedback: string }) => api.post<EvaluationSession>('/evaluations/sessions/' + id + '/complete', payload).then((r) => r.data)
 export const abandonEvaluation = (id: number) => api.delete('/evaluations/sessions/' + id).then((r) => r.data)
 export const evaluationSummary = (conditionKey?: string) => api.get<EvaluationSummary[]>('/admin/evaluations/summary', { params: conditionKey ? { conditionKey } : undefined }).then((r) => r.data)
-export const exportEvaluationSummary = (conditionKey?: string) => api.get('/admin/evaluations/export', { params: conditionKey ? { conditionKey } : undefined, responseType: 'blob' }).then((r) => r.data)
+export const exportEvaluationSummary = (
+  conditionKey?: string,
+  onDownloadProgress?: (event: AxiosProgressEvent) => void,
+) => api.get('/admin/evaluations/export', {
+  params: conditionKey ? { conditionKey } : undefined,
+  responseType: 'blob',
+  ...(onDownloadProgress ? { onDownloadProgress } : {}),
+}).then((r) => r.data)

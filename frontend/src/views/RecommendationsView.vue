@@ -14,6 +14,7 @@ import CognitivePathwayPanel from '../components/CognitivePathwayPanel.vue'
 import CycleExpandCards from '../components/CycleExpandCards.vue'
 import RevealSection from '../components/RevealSection.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
+import { useDeckViewMode } from '../composables/useDeckViewMode'
 import { vReveal } from '../directives/vReveal'
 import {
   effectiveMasteryPercent,
@@ -48,7 +49,7 @@ const busyStartCycle = ref(false)
 const pathwayError = ref('')
 const icons = [BrainCircuit, RotateCcw, Network, Target]
 let requestId = 0
-const viewMode = ref<'deck' | 'list'>('deck')
+const { viewMode } = useDeckViewMode('slp-view-mode-recommendations', 'deck')
 const hasCards = computed(() => !error.value && cards.value.length > 0)
 async function loadPathway(refreshGuidance = false) {
   if (typeof learningApi?.cognitiveDiagnosisPathway !== 'function') return
@@ -138,7 +139,7 @@ onBeforeUnmount(() => {
     <SectionHeading v-reveal eyebrow="基于你的学习记录" title="为你推荐" description="基于掌握度、错题与先修关系的可解释规则推荐。">
       <div class="rec-header-tools">
         <div class="rec-mode-switch" role="tablist" aria-label="推荐展示模式">
-          <button type="button" role="tab" class="rec-mode-btn" :class="{ active: viewMode === 'deck' }" :aria-selected="viewMode === 'deck'" data-testid="rec-mode-deck" @click="viewMode = 'deck'">聚焦卡组</button>
+          <button type="button" role="tab" class="rec-mode-btn" :class="{ active: viewMode === 'deck' }" :aria-selected="viewMode === 'deck'" data-testid="rec-mode-deck" @click="viewMode = 'deck'">滚轮聚焦</button>
           <button type="button" role="tab" class="rec-mode-btn" :class="{ active: viewMode === 'list' }" :aria-selected="viewMode === 'list'" data-testid="rec-mode-list" @click="viewMode = 'list'">全部列表</button>
         </div>
         <button class="button button-outline" :disabled="loading" @click="reload"><RotateCcw :size="15" />{{ loading ? '正在读取' : '刷新推荐' }}</button>
@@ -178,7 +179,9 @@ onBeforeUnmount(() => {
       <CycleExpandCards
         v-if="viewMode === 'deck'"
         :items="cards"
+        :item-key="(item) => item.id"
         :expanded-height="232"
+        :enable-wheel="true"
         aria-label="学习建议聚焦卡片组"
       >
         <template #header="{ item, index, isActive }">

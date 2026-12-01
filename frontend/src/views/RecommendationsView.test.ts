@@ -22,6 +22,7 @@ async function mountPage() {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  localStorage.clear()
   learning.recommendations.mockResolvedValue([
     { id: 7, knowledgePointId: 17, title: '先复习数据流图', reason: '当前掌握度较低，且存在待处理错题；建议先完成本节练习。', kind: '薄弱点巩固', score: 0.91, knowledgePoint: '数据流图' },
   ])
@@ -72,5 +73,18 @@ describe('RecommendationsView', () => {
     expect(wrapper.text()).toContain('保持 40% / 峰值 80%')
     expect(wrapper.get('a[href="/review"]').text()).toContain('间隔复习')
     wrapper.unmount()
+  })
+
+  it('switches between wheel deck and list view and remembers preference', async () => {
+    const { wrapper } = await mountPage()
+    expect(wrapper.find('[data-testid="cycle-expand-cards"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="rec-mode-list"]').trigger('click')
+    expect(wrapper.find('.recommendation-list').exists()).toBe(true)
+    wrapper.unmount()
+
+    const { wrapper: remounted } = await mountPage()
+    expect(remounted.find('.recommendation-list').exists()).toBe(true)
+    remounted.unmount()
   })
 })

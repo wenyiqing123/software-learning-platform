@@ -9,7 +9,11 @@ import {
   type ComparisonPreset,
   type ConceptComparisonResult,
 } from '../domain/conceptComparison'
+import BlurReveal from './BlurReveal.vue'
 import ContentSkeleton from './ContentSkeleton.vue'
+import RealProgressBar from './RealProgressBar.vue'
+import SkeletonCrossfade from './SkeletonCrossfade.vue'
+import { useObservableProgress } from '../composables/useObservableProgress'
 
 const props = withDefaults(defineProps<{
   coursePoints?: KnowledgePoint[]
@@ -36,6 +40,8 @@ const loading = ref(false)
 const sameEntityWarning = ref('')
 const serviceError = ref('')
 const comparison = ref<ConceptComparisonResult | null>(null)
+const compareSeq = ref(0)
+const compareProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
 
 let requestSeq = 0
 let active = true
@@ -83,11 +89,13 @@ async function runComparison() {
   serviceError.value = ''
 
   if (!left || !right) {
+    compareProgress.reset()
     sameEntityWarning.value = '请同时输入两个课程概念名称后再执行对比。'
     comparison.value = null
     return
   }
   if (left === right) {
+    compareProgress.reset()
     sameEntityWarning.value = '请选择或输入两个不同的概念进行结构化对比。'
     comparison.value = null
     return
@@ -96,11 +104,23 @@ async function runComparison() {
   sameEntityWarning.value = ''
   const seq = ++requestSeq
   loading.value = true
+  let doneCount = 0
+  compareProgress.start({ mode: 'stepped', totalSteps: 2, label: '正在并发检索双概念图谱…' })
 
   try {
     const [leftSettled, rightSettled] = await Promise.allSettled([
-      learningApi.graph(left),
-      learningApi.graph(right),
+      learningApi.graph(left).finally(() => {
+        if (active && seq === requestSeq) {
+          doneCount++
+          compareProgress.setSteps(doneCount, 2, `正在检索对比概念（${doneCount}/2）…`)
+        }
+      }),
+      learningApi.graph(right).finally(() => {
+        if (active && seq === requestSeq) {
+          doneCount++
+          compareProgress.setSteps(doneCount, 2, `正在检索对比概念（${doneCount}/2）…`)
+        }
+      }),
     ])
     if (!active || seq !== requestSeq) return
 
@@ -111,6 +131,7 @@ async function runComparison() {
     if (leftFailed && rightFailed) {
       comparison.value = null
       serviceError.value = '知识图谱服务暂时不可用，请确认 Python Bridge 与 NebulaGraph 已启动后重试。'
+      compareProgress.fail('知识图谱服务暂时不可用')
       return
     }
 
@@ -120,10 +141,13 @@ async function runComparison() {
     if (leftFailed || rightFailed) {
       serviceError.value = '部分概念图谱查询失败（知识服务可能离线），已停止生成对比矩阵以避免不完整对比。'
       comparison.value = null
+      compareProgress.fail('部分概念图谱查询失败')
       return
     }
 
     comparison.value = compareConcepts(left, leftRes, right, rightRes)
+    compareSeq.value++
+    compareProgress.complete({ label: '双概念结构化对比完成' })
   } finally {
     if (active && seq === requestSeq) {
       loading.value = false
@@ -248,111 +272,141 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <ContentSkeleton v-if="loading" variant="cards" :rows="3" label="正在查询两侧图谱并计算关系交并集" />
+    <RealProgressBar
+      data-testid="compare-real-progress"
+      :visible="compareProgress.visible.value"
+      :mode="compareProgress.mode.value"
+      :status="compareProgress.status.value"
+      :value="compareProgress.displayProgress.value"
+      :current-step="compareProgress.completedSteps.value"
+      :total-steps="compareProgress.totalSteps.value"
+      :label="compareProgress.label.value"
+      :detail="compareProgress.detail.value"
+      size="thin"
+    />
 
-    <template v-else-if="canShowMatrix && comparison">
-      <div class="compare-matrix-grid" data-testid="compare-matrix">
-        <article class="compare-column-card" data-testid="compare-col-direct">
-          <header class="compare-col-head">
-            <div>
-              <p class="eyebrow">栏 1 / 3</p>
-              <h3>直接关联</h3>
-            </div>
-            <span class="compare-count-pill">{{ comparison.directLinks.length }} 条</span>
-          </header>
-          <ul v-if="comparison.directLinks.length" class="compare-triple-list">
-            <li v-for="(edge, idx) in comparison.directLinks" :key="`d-${idx}`" class="compare-triple-item">
-              <span class="compare-node-tag">{{ edge.subject }}</span>
-              <span class="compare-predicate-text">— {{ edge.predicate }} →</span>
-              <span class="compare-node-tag">{{ edge.object }}</span>
-            </li>
-          </ul>
-          <p v-else class="compare-empty-note">两概念在当前 1 跳邻域中暂无直接连边，可借助右侧共同关联节点观察间接桥梁。</p>
-        </article>
+    <SkeletonCrossfade
+      :loading="loading"
+      :has-content="!loading"
+      :delay-ms="140"
+      :min-display-ms="220"
+      min-height="260px"
+      label="正在查询两侧图谱并计算关系交并集"
+    >
+      <template #skeleton="{ exiting }">
+        <ContentSkeleton variant="graph-compare" :delay-ms="0" :exiting="exiting" label="正在查询两侧图谱并计算关系交并集" />
+      </template>
 
-        <article class="compare-column-card" data-testid="compare-col-shared">
-          <header class="compare-col-head">
-            <div>
-              <p class="eyebrow">栏 2 / 3</p>
-              <h3>共同关联节点</h3>
-            </div>
-            <span class="compare-count-pill">{{ comparison.sharedNeighbors.length }} 个</span>
-          </header>
-          <ul v-if="comparison.sharedNeighbors.length" class="compare-shared-list">
-            <li v-for="shared in comparison.sharedNeighbors" :key="shared.entity" class="compare-shared-item">
-              <button
-                type="button"
-                class="compare-entity-btn"
-                :data-testid="`compare-focus-shared-${shared.entity}`"
-                @click="emit('focus-entity', shared.entity)"
-              >
-                <Network :size="13" aria-hidden="true" />
-                <span>{{ shared.entity }}</span>
-              </button>
-              <div class="compare-shared-edges">
-                <span><strong>{{ comparison.leftEntity }}</strong>：{{ shared.leftPredicates.join(' / ') }}</span>
-                <span><strong>{{ comparison.rightEntity }}</strong>：{{ shared.rightPredicates.join(' / ') }}</span>
+      <BlurReveal
+        v-if="canShowMatrix && comparison"
+        :active="!loading && canShowMatrix"
+        :reveal-key="compareSeq"
+        :blur-px="14"
+        :duration-ms="700"
+      >
+        <div class="compare-matrix-grid" data-testid="compare-matrix">
+          <article class="compare-column-card" data-testid="compare-col-direct">
+            <header class="compare-col-head">
+              <div>
+                <p class="eyebrow">栏 1 / 3</p>
+                <h3>直接关联</h3>
               </div>
-            </li>
-          </ul>
-          <p v-else class="compare-empty-note">当前 1 跳邻域内暂无同时连接两个概念的共同交集节点。</p>
-        </article>
+              <span class="compare-count-pill">{{ comparison.directLinks.length }} 条</span>
+            </header>
+            <ul v-if="comparison.directLinks.length" class="compare-triple-list">
+              <li v-for="(edge, idx) in comparison.directLinks" :key="`d-${idx}`" class="compare-triple-item">
+                <span class="compare-node-tag">{{ edge.subject }}</span>
+                <span class="compare-predicate-text">— {{ edge.predicate }} →</span>
+                <span class="compare-node-tag">{{ edge.object }}</span>
+              </li>
+            </ul>
+            <p v-else class="compare-empty-note">两概念在当前 1 跳邻域中暂无直接连边，可借助右侧共同关联节点观察间接桥梁。</p>
+          </article>
 
-        <article class="compare-column-card" data-testid="compare-col-exclusive">
-          <header class="compare-col-head">
-            <div>
-              <p class="eyebrow">栏 3 / 3</p>
-              <h3>各自独有邻接关系</h3>
-            </div>
-            <span class="compare-count-pill">{{ comparison.leftExclusive.length }} / {{ comparison.rightExclusive.length }}</span>
-          </header>
-          <div class="compare-exclusive-split">
-            <div class="compare-exclusive-group">
-              <h4>{{ comparison.leftEntity }} 独有（{{ comparison.leftExclusive.length }}）</h4>
-              <ul v-if="comparison.leftExclusive.length" class="compare-exclusive-list">
-                <li v-for="(rel, idx) in comparison.leftExclusive" :key="`le-${idx}`">
-                  <span class="compare-predicate-text">{{ rel.predicateLabel }}</span>
-                  <button
-                    type="button"
-                    class="compare-entity-link"
-                    @click="emit('focus-entity', rel.counterpart)"
-                  >{{ rel.counterpart }}</button>
-                </li>
-              </ul>
-              <p v-else class="compare-empty-note">暂无独有邻接实体。</p>
-            </div>
-            <div class="compare-exclusive-group">
-              <h4>{{ comparison.rightEntity }} 独有（{{ comparison.rightExclusive.length }}）</h4>
-              <ul v-if="comparison.rightExclusive.length" class="compare-exclusive-list">
-                <li v-for="(rel, idx) in comparison.rightExclusive" :key="`re-${idx}`">
-                  <span class="compare-predicate-text">{{ rel.predicateLabel }}</span>
-                  <button
-                    type="button"
-                    class="compare-entity-link"
-                    @click="emit('focus-entity', rel.counterpart)"
-                  >{{ rel.counterpart }}</button>
-                </li>
-              </ul>
-              <p v-else class="compare-empty-note">暂无独有邻接实体。</p>
-            </div>
-          </div>
-        </article>
-      </div>
+          <article class="compare-column-card" data-testid="compare-col-shared">
+            <header class="compare-col-head">
+              <div>
+                <p class="eyebrow">栏 2 / 3</p>
+                <h3>共同关联节点</h3>
+              </div>
+              <span class="compare-count-pill">{{ comparison.sharedNeighbors.length }} 个</span>
+            </header>
+            <ul v-if="comparison.sharedNeighbors.length" class="compare-shared-list">
+              <li v-for="shared in comparison.sharedNeighbors" :key="shared.entity" class="compare-shared-item">
+                <button
+                  type="button"
+                  class="compare-entity-btn"
+                  :data-testid="`compare-focus-shared-${shared.entity}`"
+                  @click="emit('focus-entity', shared.entity)"
+                >
+                  <Network :size="13" aria-hidden="true" />
+                  <span>{{ shared.entity }}</span>
+                </button>
+                <div class="compare-shared-edges">
+                  <span><strong>{{ comparison.leftEntity }}</strong>：{{ shared.leftPredicates.join(' / ') }}</span>
+                  <span><strong>{{ comparison.rightEntity }}</strong>：{{ shared.rightPredicates.join(' / ') }}</span>
+                </div>
+              </li>
+            </ul>
+            <p v-else class="compare-empty-note">当前 1 跳邻域内暂无同时连接两个概念的共同交集节点。</p>
+          </article>
 
-      <footer class="compare-footer-bar">
-        <div class="compare-footer-focus">
-          <button type="button" class="button button-outline button-small" @click="emit('focus-entity', comparison.leftEntity)">
-            <Network :size="14" />在主图谱聚焦「{{ comparison.leftEntity }}」
-          </button>
-          <button type="button" class="button button-outline button-small" @click="emit('focus-entity', comparison.rightEntity)">
-            <Network :size="14" />在主图谱聚焦「{{ comparison.rightEntity }}」
-          </button>
+          <article class="compare-column-card" data-testid="compare-col-exclusive">
+            <header class="compare-col-head">
+              <div>
+                <p class="eyebrow">栏 3 / 3</p>
+                <h3>各自独有邻接关系</h3>
+              </div>
+              <span class="compare-count-pill">{{ comparison.leftExclusive.length }} / {{ comparison.rightExclusive.length }}</span>
+            </header>
+            <div class="compare-exclusive-split">
+              <div class="compare-exclusive-group">
+                <h4>{{ comparison.leftEntity }} 独有（{{ comparison.leftExclusive.length }}）</h4>
+                <ul v-if="comparison.leftExclusive.length" class="compare-exclusive-list">
+                  <li v-for="(rel, idx) in comparison.leftExclusive" :key="`le-${idx}`">
+                    <span class="compare-predicate-text">{{ rel.predicateLabel }}</span>
+                    <button
+                      type="button"
+                      class="compare-entity-link"
+                      @click="emit('focus-entity', rel.counterpart)"
+                    >{{ rel.counterpart }}</button>
+                  </li>
+                </ul>
+                <p v-else class="compare-empty-note">暂无独有邻接实体。</p>
+              </div>
+              <div class="compare-exclusive-group">
+                <h4>{{ comparison.rightEntity }} 独有（{{ comparison.rightExclusive.length }}）</h4>
+                <ul v-if="comparison.rightExclusive.length" class="compare-exclusive-list">
+                  <li v-for="(rel, idx) in comparison.rightExclusive" :key="`re-${idx}`">
+                    <span class="compare-predicate-text">{{ rel.predicateLabel }}</span>
+                    <button
+                      type="button"
+                      class="compare-entity-link"
+                      @click="emit('focus-entity', rel.counterpart)"
+                    >{{ rel.counterpart }}</button>
+                  </li>
+                </ul>
+                <p v-else class="compare-empty-note">暂无独有邻接实体。</p>
+              </div>
+            </div>
+          </article>
         </div>
-        <button type="button" class="button button-dark button-small" data-testid="compare-ask-tutor" @click="triggerAskTutor">
-          <Sparkles :size="14" /><span>带对比上下文问助教</span>
-        </button>
-      </footer>
-    </template>
+
+        <footer class="compare-footer-bar">
+          <div class="compare-footer-focus">
+            <button type="button" class="button button-outline button-small" @click="emit('focus-entity', comparison.leftEntity)">
+              <Network :size="14" />在主图谱聚焦「{{ comparison.leftEntity }}」
+            </button>
+            <button type="button" class="button button-outline button-small" @click="emit('focus-entity', comparison.rightEntity)">
+              <Network :size="14" />在主图谱聚焦「{{ comparison.rightEntity }}」
+            </button>
+          </div>
+          <button type="button" class="button button-dark button-small" data-testid="compare-ask-tutor" @click="triggerAskTutor">
+            <Sparkles :size="14" /><span>带对比上下文问助教</span>
+          </button>
+        </footer>
+      </BlurReveal>
+    </SkeletonCrossfade>
   </section>
 </template>
 

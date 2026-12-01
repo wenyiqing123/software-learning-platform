@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, apiError, type Course, type QuestionBankImportResult, type QuestionBankPreviewQuestion, type QuestionBankVersion } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackState from '../components/FeedbackState.vue'
+import RealProgressBar from '../components/RealProgressBar.vue'
+import { formatBytes, useObservableProgress } from '../composables/useObservableProgress'
 import { useFormBaseline, useUnsavedChanges } from '../composables/useUnsavedChanges'
 
 const courses = ref<Course[]>([])
@@ -18,12 +20,21 @@ const notice = ref('')
 const error = ref('')
 const loading = ref(true)
 const working = ref(false)
+const publishing = ref(false)
+const publishElapsed = ref(0)
+let publishTimer: ReturnType<typeof setInterval> | null = null
 const confirmPublishVersionId = ref<number | null>(null)
 const workspaceView = ref<'all' | 'import' | 'versions'>('all')
 const previewVersionId = ref<number | null>(null)
 const previewQuestions = ref<QuestionBankPreviewQuestion[]>([])
 const previewLoading = ref(false)
 const previewError = ref('')
+const importProgress = useObservableProgress({
+  mode: 'determinate',
+  delayMs: 150,
+  completeHoldMs: 420,
+  autoHideOnComplete: true,
+})
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
 const jsonPrecheck = computed(() => {
@@ -143,13 +154,63 @@ async function importQuestions() {
   const questions = Array.isArray(parsed) ? parsed : (parsed as { questions?: unknown })?.questions
   if (!Array.isArray(questions) || !questions.length) { error.value = '导入内容必须是非空题目数组。'; return }
   working.value = true; error.value = ''; notice.value = ''
+  importProgress.start({ mode: 'determinate', delayMs: 150, label: '正在上传题库数据…' })
   try {
-    importResult.value = (await api.post<QuestionBankImportResult>('/admin/question-bank/versions/' + selectedVersionId.value + '/import', { questions })).data
+    importResult.value = (await api.post<QuestionBankImportResult>(
+      '/admin/question-bank/versions/' + selectedVersionId.value + '/import',
+      { questions },
+      {
+        onUploadProgress: (ev) => {
+          const total = typeof ev.total === 'number' && ev.total > 0 ? ev.total : undefined
+          importProgress.setBytesProgress(ev.loaded, total, '正在上传题库数据…')
+          const finishedUpload = (total !== undefined && ev.loaded >= total)
+            || (typeof ev.progress === 'number' && ev.progress >= 1)
+          if (finishedUpload) {
+            importProgress.setIndeterminate(
+              '数据已上传，服务端正在逐行校验与入库…',
+              formatBytes(ev.loaded),
+            )
+          }
+        },
+      },
+    )).data
     notice.value = '题目批次已导入，合法题目仍需发布后才对学生可见。'
     resetBaseline()
+    const totalRows = importResult.value.totalRows
+    const successCount = importResult.value.successCount
+    const errorCount = importResult.value.errorCount
+    if (totalRows > 0) {
+      importProgress.setSegments(
+        [
+          { key: 'success', count: successCount, tone: 'success', label: '导入成功' },
+          { key: 'error', count: errorCount, tone: 'danger', label: '校验失败' },
+        ],
+        totalRows,
+        '导入校验完成',
+        `成功 ${successCount} / 共 ${totalRows} 条`,
+      )
+      importProgress.complete({
+        autoHide: false,
+        forceShow: true,
+        label: '导入校验完成',
+        detail: `成功 ${successCount} / 共 ${totalRows} 条`,
+      })
+    } else {
+      importProgress.complete({ label: '导入完成' })
+    }
     await loadVersions()
-  } catch (cause) { error.value = apiError(cause, '题库导入失败。') }
-  finally { working.value = false }
+  } catch (cause) {
+    const msg = apiError(cause, '题库导入失败。')
+    error.value = msg
+    importProgress.fail('题库导入失败', msg)
+  } finally { working.value = false }
+}
+
+function clearPublishTimer() {
+  if (publishTimer !== null) {
+    clearInterval(publishTimer)
+    publishTimer = null
+  }
 }
 
 function publishVersion(id: number) {
@@ -158,7 +219,12 @@ function publishVersion(id: number) {
 async function executePublishVersion() {
   const id = confirmPublishVersionId.value
   if (!id || working.value) return
-  working.value = true; error.value = ''; notice.value = ''
+  working.value = true; publishing.value = true; publishElapsed.value = 0; error.value = ''; notice.value = ''
+  clearPublishTimer()
+  const startedAt = Date.now()
+  publishTimer = setInterval(() => {
+    publishElapsed.value = Math.floor((Date.now() - startedAt) / 1000)
+  }, 1000)
   try {
     await api.put('/admin/question-bank/versions/' + id + '/publish')
     confirmPublishVersionId.value = null
@@ -166,8 +232,12 @@ async function executePublishVersion() {
     await loadVersions()
   }
   catch (cause) { error.value = apiError(cause, '题库版本发布失败。') }
-  finally { working.value = false }
+  finally { clearPublishTimer(); publishing.value = false; working.value = false }
 }
+
+onBeforeUnmount(() => {
+  clearPublishTimer()
+})
 
 async function readFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -179,10 +249,41 @@ async function readFile(event: Event) {
     return
   }
   sourceFilename.value = file.name
-  questionsJson.value = await file.text()
+  importProgress.start({ mode: 'determinate', delayMs: 150, label: '正在读取本地 JSON 文件…' })
+  if (typeof FileReader !== 'undefined' && file instanceof Blob) {
+    try {
+      const content = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onprogress = (ev) => {
+          const total = ev.lengthComputable && ev.total > 0 ? ev.total : file.size
+          importProgress.setBytesProgress(ev.loaded, total, '正在读取本地 JSON 文件…')
+        }
+        reader.onload = () => {
+          resolve(typeof reader.result === 'string' ? reader.result : '')
+        }
+        reader.onerror = () => {
+          reject(reader.error || new Error('读取失败'))
+        }
+        reader.readAsText(file, 'utf-8')
+      })
+      questionsJson.value = content
+      importProgress.complete({ label: 'JSON 文件读取完成', detail: formatBytes(file.size), autoHide: true })
+      return
+    } catch {
+      // 模拟对象未完整实现 FileReader 时尝试回退 file.text()
+    }
+  }
+  try {
+    questionsJson.value = await file.text()
+    importProgress.complete({ label: 'JSON 文件读取完成', detail: formatBytes(file.size), autoHide: true })
+  } catch (cause) {
+    const msg = apiError(cause, '本地 JSON 文件读取失败。')
+    error.value = msg
+    importProgress.fail('本地 JSON 文件读取失败', msg)
+  }
 }
 
-watch(selectedCourseId, () => { selectedVersionId.value = undefined; importResult.value = undefined; void loadVersions() })
+watch(selectedCourseId, () => { selectedVersionId.value = undefined; importResult.value = undefined; importProgress.reset(); void loadVersions() })
 onMounted(async () => { loading.value = true; await loadCourses(); await loadVersions(); loading.value = false })
 </script>
 
@@ -225,12 +326,23 @@ onMounted(async () => { loading.value = true; await loadCourses(); await loadVer
               <span v-if="jsonPrecheck.extraErrorCount">另有 {{ jsonPrecheck.extraErrorCount }} 处格式提醒</span>
             </template>
           </div>
+          <RealProgressBar
+            data-testid="question-bank-import-progress"
+            :visible="importProgress.visible.value"
+            :mode="importProgress.mode.value"
+            :status="importProgress.status.value"
+            :value="importProgress.displayProgress.value"
+            :segments="importProgress.segments.value"
+            :label="importProgress.label.value"
+            :detail="importProgress.detail.value"
+            size="compact"
+          />
           <button class="primary-button" aria-label="导入题目" :disabled="working || !selectedVersionId" @click="importQuestions">导入到当前草稿</button>
           <p class="field-hint">每行题目需要包含 courseId、knowledgePointId、type、stem、options、answer、explanation 和 difficulty。错误行不会阻断同批合法题目。</p>
         </article>
       </section>
       <section v-if="importResult" class="import-result" aria-live="polite"><strong>本批次：共 {{ importResult.totalRows }} 条，成功 {{ importResult.successCount }} 条，错误 {{ importResult.errorCount }} 条</strong><ul><li v-for="item in importResult.errors" :key="item.rowNumber">第 {{ item.rowNumber }} 行：{{ item.message }}</li></ul></section>
-      <section v-if="workspaceView !== 'import'" class="version-list"><div class="panel-heading"><div><p class="eyebrow">VERSION HISTORY</p><h2>版本记录</h2></div></div><div v-if="!versions.length" class="empty-state">暂无题库版本，请先创建导入草稿。</div><div v-else class="version-table"><div v-for="version in versions" :key="version.id" class="version-row"><div><strong>{{ version.versionName }}</strong><small>{{ version.sourceFilename || '未填写来源文件' }} · {{ version.questionCount }} 条题目</small></div><span :class="['status-tag', version.status.toLowerCase()]">{{ version.status === 'DRAFT' ? '草稿' : version.status === 'PUBLISHED' ? '已发布' : '已归档' }}</span><div class="version-row-actions"><button type="button" class="text-button" :data-testid="'preview-version-' + version.id" @click="togglePreview(version.id)">{{ previewVersionId === version.id ? '收起题目' : '预览题目' }}</button><button v-if="version.status === 'DRAFT'" class="text-button" :aria-label="'发布题库版本 ' + version.id" :disabled="working || version.questionCount === 0" @click="publishVersion(version.id)">发布版本</button></div></div></div>
+      <section v-if="workspaceView !== 'import'" class="version-list"><div class="panel-heading"><div><p class="eyebrow">VERSION HISTORY</p><h2>版本记录</h2></div></div><RealProgressBar data-testid="question-bank-publish-progress" :visible="publishing" mode="indeterminate" size="compact" :show-percentage="false" label="正在发布题库版本并归档旧版本…" :detail="`已等待 ${publishElapsed}s`" /><div v-if="!versions.length" class="empty-state">暂无题库版本，请先创建导入草稿。</div><div v-else class="version-table"><div v-for="version in versions" :key="version.id" class="version-row"><div><strong>{{ version.versionName }}</strong><small>{{ version.sourceFilename || '未填写来源文件' }} · {{ version.questionCount }} 条题目</small></div><span :class="['status-tag', version.status.toLowerCase()]">{{ version.status === 'DRAFT' ? '草稿' : version.status === 'PUBLISHED' ? '已发布' : '已归档' }}</span><div class="version-row-actions"><button type="button" class="text-button" :data-testid="'preview-version-' + version.id" @click="togglePreview(version.id)">{{ previewVersionId === version.id ? '收起题目' : '预览题目' }}</button><button v-if="version.status === 'DRAFT'" class="text-button" :aria-label="'发布题库版本 ' + version.id" :disabled="working || version.questionCount === 0" @click="publishVersion(version.id)">发布版本</button></div></div></div>
       <div v-if="previewVersionId !== null" class="version-preview-panel" data-testid="version-preview-panel">
         <h3>版本 #{{ previewVersionId }} 题目明细</h3>
         <p v-if="previewLoading" class="field-hint">正在读取题目列表…</p>

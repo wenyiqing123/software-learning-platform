@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowRight, BookOpenCheck, Check, CircleAlert, Clock3, Download, MessageSquarePlus, Printer, RotateCcw, Search, Sparkles } from '@lucide/vue'
+import { ArrowRight, BookOpenCheck, Check, CircleAlert, Clock3, Download, Layers, List, MessageSquarePlus, Printer, RotateCcw, Search, Sparkles } from '@lucide/vue'
 import { learningApi } from '../api/client'
 import { buildWrongBookMarkdown, triggerMarkdownDownload } from '../domain/studyExport'
 import SectionHeading from '../components/SectionHeading.vue'
@@ -9,12 +9,17 @@ import LearningContextActions from '../components/LearningContextActions.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import RevealSection from '../components/RevealSection.vue'
+import AnimatedNumber from '../components/AnimatedNumber.vue'
+import CycleExpandCards from '../components/CycleExpandCards.vue'
+import { useInViewOnce } from '../composables/useInViewOnce'
+import { useDeckViewMode } from '../composables/useDeckViewMode'
 import { vReveal } from '../directives/vReveal'
 
 interface WrongQuestion { id: number; questionId: number; question: string; knowledgePoint?: string; wrongCount: number; status?: string }
 interface WrongKpStat { name: string; count: number; wrongSum: number; pct: number }
 
 const router = useRouter()
+const { viewMode } = useDeckViewMode('slp-view-mode-wrong-book', 'list')
 const rows = ref<WrongQuestion[]>([])
 const filterStatus = ref<'UNMASTERED' | 'MASTERED' | 'ALL'>('UNMASTERED')
 const selectedKnowledgePoint = ref('')
@@ -26,6 +31,8 @@ const actionError = ref('')
 const search = ref('')
 const busyId = ref<number | null>(null)
 const retryId = ref<number | null>(null)
+const wrongDistRef = ref<HTMLElement | null>(null)
+const { inView: wrongDistInView } = useInViewOnce(wrongDistRef, { threshold: 0.2 })
 let requestId = 0
 let active = true
 const pending = computed(() => rows.value.filter(item => item.status !== 'MASTERED'))
@@ -209,37 +216,39 @@ function printHandout() {
     </SectionHeading>
     <div v-if="loadError" class="inline-notice" role="alert"><CircleAlert :size="16" /><span>{{ loadError }}</span><button class="text-button" :disabled="loading" @click="load()">重试加载</button></div>
     <div v-if="actionError" class="inline-notice" role="alert"><CircleAlert :size="16" /><span>{{ actionError }}</span><button v-if="retryId !== null" class="text-button" :disabled="busyId !== null" @click="markMastered(retryId)">重试更新</button></div>
-    <RevealSection tag="section" class="wrong-summary" :delay="40"><div><p class="eyebrow">待处理错题</p><strong>{{ loaded ? pending.length : '—' }}</strong><span>{{ loaded ? '道题目待复习（不受搜索筛选影响）' : loading ? '正在读取个人错题记录' : '数量暂不可用' }}</span></div><div class="wrong-summary-note"><span class="summary-icon"><Sparkles :size="17" /></span><span>重新作答将记录复习结果；也可以在确认理解后标记为已掌握或从已掌握重新开启复习。</span></div></RevealSection>
+    <RevealSection tag="section" class="wrong-summary" :delay="40"><div><p class="eyebrow">待处理错题</p><strong><AnimatedNumber :value="loaded ? pending.length : null" :ready="loaded" /></strong><span>{{ loaded ? '道题目待复习（不受搜索筛选影响）' : loading ? '正在读取个人错题记录' : '数量暂不可用' }}</span></div><div class="wrong-summary-note"><span class="summary-icon"><Sparkles :size="17" /></span><span>重新作答将记录复习结果；也可以在确认理解后标记为已掌握或从已掌握重新开启复习。</span></div></RevealSection>
     <RevealSection v-if="loaded && wrongKpStats.length" tag="section" class="wrong-kp-distribution" :delay="75" data-testid="wrong-kp-distribution" aria-label="知识点错题分布统计">
-      <div class="wrong-kp-dist-head">
-        <div>
-          <p class="eyebrow">知识点错题分布（确定性计数统计）</p>
-          <span class="wrong-kp-summary-note">当前共 {{ statusRows.length }} 题分布于 {{ wrongKpStats.length }} 个知识点，点击标签可筛选对应错题。</span>
+      <div ref="wrongDistRef" class="wrong-kp-dist-inner" :class="{ 'is-chart-in-view': wrongDistInView }">
+        <div class="wrong-kp-dist-head">
+          <div>
+            <p class="eyebrow">知识点错题分布（确定性计数统计）</p>
+            <span class="wrong-kp-summary-note">当前共 <AnimatedNumber :value="statusRows.length" :ready="loaded" :in-view="wrongDistInView" /> 题分布于 <AnimatedNumber :value="wrongKpStats.length" :ready="loaded" :in-view="wrongDistInView" /> 个知识点，点击标签可筛选对应错题。</span>
+          </div>
+          <button v-if="selectedKnowledgePoint" type="button" class="text-button wrong-kp-clear-btn" data-testid="wrong-kp-clear" @click="selectedKnowledgePoint = ''">显示全部</button>
         </div>
-        <button v-if="selectedKnowledgePoint" type="button" class="text-button wrong-kp-clear-btn" data-testid="wrong-kp-clear" @click="selectedKnowledgePoint = ''">显示全部</button>
-      </div>
-      <div class="wrong-kp-pills" role="group" aria-label="按知识点筛选错题">
-        <button
-          v-for="kp in wrongKpStats"
-          :key="kp.name"
-          type="button"
-          class="wrong-kp-pill"
-          :class="{ active: selectedKnowledgePoint === kp.name }"
-          :aria-pressed="selectedKnowledgePoint === kp.name"
-          :data-testid="`wrong-kp-pill-${kp.name}`"
-          @click="toggleKnowledgePointFilter(kp.name)"
-        >
-          <span class="wrong-kp-pill-top">
-            <span class="wrong-kp-name">{{ kp.name }}</span>
-            <span class="wrong-kp-count">{{ kp.count }} 题 · {{ kp.pct }}%（错 {{ kp.wrongSum }} 次）</span>
-          </span>
-          <span class="wrong-kp-track" aria-hidden="true">
-            <span class="wrong-kp-fill" :style="{ width: `${Math.max(kp.pct, 6)}%` }" />
-          </span>
-        </button>
+        <div class="wrong-kp-pills" role="group" aria-label="按知识点筛选错题">
+          <button
+            v-for="(kp, kpIdx) in wrongKpStats"
+            :key="kp.name"
+            type="button"
+            class="wrong-kp-pill"
+            :class="{ active: selectedKnowledgePoint === kp.name }"
+            :aria-pressed="selectedKnowledgePoint === kp.name"
+            :data-testid="`wrong-kp-pill-${kp.name}`"
+            @click="toggleKnowledgePointFilter(kp.name)"
+          >
+            <span class="wrong-kp-pill-top">
+              <span class="wrong-kp-name">{{ kp.name }}</span>
+              <span class="wrong-kp-count"><AnimatedNumber :value="kp.count" :ready="loaded" :in-view="wrongDistInView" suffix=" 题" /> · <AnimatedNumber :value="kp.pct" :ready="loaded" :in-view="wrongDistInView" suffix="%" />（错 <AnimatedNumber :value="kp.wrongSum" :ready="loaded" :in-view="wrongDistInView" /> 次）</span>
+            </span>
+            <span class="wrong-kp-track" aria-hidden="true">
+              <span class="wrong-kp-fill" :style="{ width: `${Math.max(kp.pct, 6)}%`, '--bar-delay': `${Math.min(kpIdx * 45, 270)}ms` }" />
+            </span>
+          </button>
+        </div>
       </div>
     </RevealSection>
-    <section class="content-section wrong-list-section"><div class="section-title-row"><div><p class="eyebrow">逐题巩固</p><h2>{{ filterStatus === 'MASTERED' ? '已掌握错题' : filterStatus === 'ALL' ? '全部错题记录' : '待复习题目' }}</h2></div><div class="wrong-tools"><div class="wrong-filter-pills" role="tablist" aria-label="错题状态筛选"><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'UNMASTERED' }" :aria-selected="filterStatus === 'UNMASTERED'" @click="setFilter('UNMASTERED')">待复习</button><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'MASTERED' }" :aria-selected="filterStatus === 'MASTERED'" @click="setFilter('MASTERED')">已掌握</button><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'ALL' }" :aria-selected="filterStatus === 'ALL'" @click="setFilter('ALL')">全部</button></div><label class="search-field"><Search :size="16" /><input v-model="search" placeholder="搜索题目或知识点" /></label></div></div>
+    <section class="content-section wrong-list-section"><div class="section-title-row"><div><p class="eyebrow">逐题巩固</p><h2>{{ filterStatus === 'MASTERED' ? '已掌握错题' : filterStatus === 'ALL' ? '全部错题记录' : '待复习题目' }}</h2></div><div class="wrong-tools"><div class="deck-view-switch no-print" role="group" aria-label="错题展示视图"><button type="button" class="deck-view-btn" :class="{ active: viewMode === 'deck' }" :aria-pressed="viewMode === 'deck'" data-testid="wrong-mode-deck" @click="viewMode = 'deck'"><Layers :size="13" />滚轮聚焦</button><button type="button" class="deck-view-btn" :class="{ active: viewMode === 'list' }" :aria-pressed="viewMode === 'list'" data-testid="wrong-mode-list" @click="viewMode = 'list'"><List :size="13" />全部列表</button></div><div class="wrong-filter-pills" role="tablist" aria-label="错题状态筛选"><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'UNMASTERED' }" :aria-selected="filterStatus === 'UNMASTERED'" @click="setFilter('UNMASTERED')">待复习</button><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'MASTERED' }" :aria-selected="filterStatus === 'MASTERED'" @click="setFilter('MASTERED')">已掌握</button><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'ALL' }" :aria-selected="filterStatus === 'ALL'" @click="setFilter('ALL')">全部</button></div><label class="search-field"><Search :size="16" /><input v-model="search" placeholder="搜索题目或知识点" /></label></div></div>
       <SkeletonCrossfade
         :loading="loading && !loaded"
         :has-content="loaded"
@@ -252,7 +261,43 @@ function printHandout() {
           <ContentSkeleton variant="list" :rows="3" :delay-ms="0" :exiting="exiting" label="正在加载错题" />
         </template>
         <div v-if="loadError" class="empty-state"><CircleAlert :size="24" /><strong>暂时无法读取错题</strong><span>连接恢复后再查看真实待复习记录。</span><button class="text-button" @click="load()">重试加载 <RotateCcw :size="14" /></button></div>
-        <div v-else-if="items.length" class="wrong-list" :class="{ 'is-refreshing': loading && loaded }"><article v-for="item in items" :key="item.id" class="wrong-row"><span class="wrong-mark"><CircleAlert :size="18" /></span><div class="wrong-content"><strong>{{ item.question }}</strong><div><span v-if="item.knowledgePoint" class="topic-chip">{{ item.knowledgePoint }}</span><span v-if="item.status === 'MASTERED'" class="mastered-chip">已掌握</span><span class="wrong-meta"><RotateCcw :size="13" />答错 {{ item.wrongCount }} 次</span></div><LearningContextActions compact :context="{ entity: item.knowledgePoint }" /></div><div class="wrong-row-actions"><button type="button" class="wrong-ask-tutor-btn" :data-testid="`wrong-ask-tutor-${item.id}`" @click="askTutorWithStem(item)"><MessageSquarePlus :size="14" />带题干问助教</button><button v-if="item.status !== 'MASTERED'" class="button button-outline button-small" :disabled="busyId !== null" @click="review(item)">重新练习 <ArrowRight :size="14" /></button><button v-else class="button button-outline button-small" :disabled="busyId !== null" data-testid="wrong-reopen" @click="reopenWrong(item.id)">重新加入待复习</button></div><button v-if="item.status !== 'MASTERED'" class="icon-button mastered-button" :disabled="busyId !== null" :aria-label="'标记为已掌握：' + item.question" :title="busyId === item.id ? '正在保存' : '标记为已掌握'" @click="markMastered(item.id)"><Check :size="17" /></button></article></div>
+        <template v-else-if="items.length">
+          <CycleExpandCards
+            v-if="viewMode === 'deck'"
+            :items="items"
+            :item-key="(item) => item.id"
+            :expanded-height="264"
+            :enable-wheel="true"
+            aria-label="错题滚轮聚焦卡片组"
+          >
+            <template #header="{ item, index }">
+              <div class="wrong-deck-head">
+                <span class="wrong-deck-index">{{ String(index + 1).padStart(2, '0') }}</span>
+                <span v-if="item.knowledgePoint" class="topic-chip">{{ item.knowledgePoint }}</span>
+                <strong class="wrong-deck-title">{{ item.question }}</strong>
+                <div class="wrong-deck-head-meta">
+                  <span v-if="item.status === 'MASTERED'" class="mastered-chip">已掌握</span>
+                  <span class="wrong-meta"><RotateCcw :size="12" />答错 {{ item.wrongCount }} 次</span>
+                </div>
+              </div>
+            </template>
+            <template #body="{ item }">
+              <div class="wrong-deck-body">
+                <p class="wrong-deck-question">{{ item.question }}</p>
+                <div class="wrong-deck-context" @click.stop>
+                  <LearningContextActions compact :context="{ entity: item.knowledgePoint }" />
+                </div>
+                <div class="wrong-deck-actions">
+                  <button type="button" class="wrong-ask-tutor-btn" :data-testid="`wrong-ask-tutor-${item.id}`" @click.stop="askTutorWithStem(item)"><MessageSquarePlus :size="14" />带题干问助教</button>
+                  <button v-if="item.status !== 'MASTERED'" type="button" class="button button-outline button-small" :disabled="busyId !== null" @click.stop="review(item)">重新练习 <ArrowRight :size="14" /></button>
+                  <button v-else type="button" class="button button-outline button-small" :disabled="busyId !== null" data-testid="wrong-reopen" @click.stop="reopenWrong(item.id)">重新加入待复习</button>
+                  <button v-if="item.status !== 'MASTERED'" type="button" class="button button-dark button-small" :disabled="busyId !== null" :aria-label="'标记为已掌握：' + item.question" @click.stop="markMastered(item.id)"><Check :size="14" />{{ busyId === item.id ? '正在保存' : '标记已掌握' }}</button>
+                </div>
+              </div>
+            </template>
+          </CycleExpandCards>
+          <div v-else class="wrong-list" :class="{ 'is-refreshing': loading && loaded }"><article v-for="item in items" :key="item.id" class="wrong-row"><span class="wrong-mark"><CircleAlert :size="18" /></span><div class="wrong-content"><strong>{{ item.question }}</strong><div><span v-if="item.knowledgePoint" class="topic-chip">{{ item.knowledgePoint }}</span><span v-if="item.status === 'MASTERED'" class="mastered-chip">已掌握</span><span class="wrong-meta"><RotateCcw :size="13" />答错 {{ item.wrongCount }} 次</span></div><LearningContextActions compact :context="{ entity: item.knowledgePoint }" /></div><div class="wrong-row-actions"><button type="button" class="wrong-ask-tutor-btn" :data-testid="`wrong-ask-tutor-${item.id}`" @click="askTutorWithStem(item)"><MessageSquarePlus :size="14" />带题干问助教</button><button v-if="item.status !== 'MASTERED'" class="button button-outline button-small" :disabled="busyId !== null" @click="review(item)">重新练习 <ArrowRight :size="14" /></button><button v-else class="button button-outline button-small" :disabled="busyId !== null" data-testid="wrong-reopen" @click="reopenWrong(item.id)">重新加入待复习</button></div><button v-if="item.status !== 'MASTERED'" class="icon-button mastered-button" :disabled="busyId !== null" :aria-label="'标记为已掌握：' + item.question" :title="busyId === item.id ? '正在保存' : '标记为已掌握'" @click="markMastered(item.id)"><Check :size="17" /></button></article></div>
+        </template>
         <div v-else class="empty-state"><span class="empty-check"><BookOpenCheck :size="24" /></span><strong>{{ search || selectedKnowledgePoint ? '没有匹配的错题' : filterStatus === 'MASTERED' ? '暂无已掌握的历史错题' : '当前没有待复习错题' }}</strong><span>{{ search || selectedKnowledgePoint ? '调整搜索词或清除知识点筛选以查看其他题目。' : filterStatus === 'MASTERED' ? '完成复习或手动确认掌握的错题会保留在此。' : '完成课程练习后，答错的题目会自动整理到这里。' }}</span><button v-if="search || selectedKnowledgePoint" type="button" class="text-button" @click="clearWrongFilters">重置筛选条件</button><button v-else class="text-button" @click="router.push('/practice')">去做练习 <ArrowRight :size="14" /></button></div>
       </SkeletonCrossfade>
     </section>
@@ -266,6 +311,7 @@ function printHandout() {
 .wrong-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-width: 0; }
 .wrong-heading-actions { font-variant-numeric: tabular-nums; }
 .wrong-kp-distribution { display: grid; gap: 12px; min-width: 0; padding: 16px; background: var(--surface-soft); border: 1px solid var(--border-default); border-radius: var(--radius-md); }
+.wrong-kp-dist-inner { display: grid; gap: 12px; min-width: 0; }
 .wrong-kp-dist-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
 .wrong-kp-dist-head > div { min-width: 0; }
 .wrong-kp-dist-head .eyebrow { margin: 0 0 2px; }
@@ -281,7 +327,8 @@ function printHandout() {
 .wrong-kp-pill.active .wrong-kp-name { color: var(--accent-strong); }
 .wrong-kp-count { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wrong-kp-track { display: block; width: 100%; height: 4px; background: var(--surface-tint); border-radius: var(--radius-pill); overflow: hidden; }
-.wrong-kp-fill { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-pill); }
+.wrong-kp-fill { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-pill); transform: scaleX(0); transform-origin: left center; transition: transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms), width 520ms var(--ease-out-expo); }
+.is-chart-in-view .wrong-kp-fill { transform: scaleX(1); }
 .wrong-filter-pills { display: inline-flex; gap: 4px; padding: 3px; background: var(--surface-soft); border: 1px solid var(--border-default); border-radius: var(--radius-sm); }
 .wrong-filter-pill { min-height: 28px; padding: 4px 12px; color: var(--text-muted); background: transparent; border: 0; border-radius: var(--radius-xs); font-size: 12px; font-weight: 600; cursor: pointer; }
 .wrong-filter-pill.active { color: var(--accent-strong); background: var(--surface); box-shadow: var(--shadow-xs); }
@@ -290,6 +337,14 @@ function printHandout() {
 .wrong-ask-tutor-btn:hover { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); border-color: var(--border-focus); }
 .wrong-ask-tutor-btn:focus-visible { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); border-color: var(--border-focus); box-shadow: var(--focus-ring); outline: none; }
 .mastered-chip { display: inline-flex; align-items: center; padding: 2px 8px; color: var(--success); background: var(--success-soft); border-radius: var(--radius-pill); font-size: 12px; font-weight: 600; }
+.wrong-deck-head { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; }
+.wrong-deck-index { flex: none; color: var(--text-subtle); font-size: 12px; font-variant-numeric: tabular-nums; }
+.wrong-deck-title { flex: 1 1 auto; min-width: 0; color: var(--text); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wrong-deck-head-meta { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.wrong-deck-body { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; height: 100%; min-width: 0; padding-top: 10px; }
+.wrong-deck-question { margin: 0; color: var(--text); font-size: 14px; font-weight: 600; line-height: 1.55; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.wrong-deck-context { min-width: 0; }
+.wrong-deck-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; }
 @media (max-width: 720px) {
   .wrong-row > .wrong-row-actions { grid-column: 2; justify-self: start; justify-content: flex-start; }
 }
@@ -298,5 +353,9 @@ function printHandout() {
   .wrong-kp-pills { grid-template-columns: 1fr; }
   .wrong-tools { width: 100%; }
   .wrong-tools .search-field { width: 100%; }
+  .wrong-deck-head-meta { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wrong-kp-fill { transform: none; transition: none; }
 }
 </style>

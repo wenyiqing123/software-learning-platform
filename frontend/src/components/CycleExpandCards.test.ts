@@ -36,7 +36,8 @@ describe('CycleExpandCards', () => {
   let rafQueue: FrameRequestCallback[] = []
   let nowMs = 0
 
-  beforeEach(() => {
+  function setupManualRaf() {
+    const cancelSpy = vi.fn()
     rafQueue = []
     nowMs = 0
     vi.stubGlobal('performance', { ...performance, now: () => nowMs })
@@ -44,10 +45,16 @@ describe('CycleExpandCards', () => {
       rafQueue.push(cb)
       return rafQueue.length
     })
-    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    vi.stubGlobal('cancelAnimationFrame', cancelSpy)
+    return cancelSpy
+  }
+
+  beforeEach(() => {
+    setupManualRaf()
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
@@ -136,5 +143,131 @@ describe('CycleExpandCards', () => {
     await nextBtn.trigger('click')
     w.unmount()
     expect(cancelSpy).toHaveBeenCalled()
+  })
+
+  it('renders sliding window indicator dots, progress bar, and seamless wrap for long lists (> 12 items)', async () => {
+    const w = mountDeck(makeCards(18), { enableWheel: true })
+
+    // 无论列表长度如何，DOM 始终只渲染 5 个虚拟槽位卡片
+    expect(w.findAll('.cycle-card')).toHaveLength(5)
+    expect(w.get('[data-testid="cycle-deck-counter"]').text()).toBe('1 / 18')
+    expect(w.find('[data-testid="cycle-deck-progress"]').exists()).toBe(true)
+    // 长列表开启滑动窗口圆点（最多 7 个，绝不平铺 18 个）
+    expect(w.findAll('.cycle-deck-dots .cycle-deck-dot')).toHaveLength(7)
+
+    // 从第 1 张向上无缝跨越到第 18 张（0 -> 17）
+    await w.get('[data-testid="cycle-deck-prev"]').trigger('click')
+    flushSpringFrames()
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('17')
+    expect(w.get('[data-testid="cycle-deck-counter"]').text()).toBe('18 / 18')
+
+    // 再向下无缝绕回第 1 张（17 -> 0）
+    await w.get('[data-testid="cycle-deck-next"]').trigger('click')
+    flushSpringFrames()
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('0')
+    expect(w.get('[data-testid="cycle-deck-counter"]').text()).toBe('1 / 18')
+    w.unmount()
+  })
+
+  it('supports scrubbed wheel progression, inertia snap after settling, and isolates page scroll', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(10_000)
+    setupManualRaf()
+
+    const w = mountDeck(makeCards(10), { enableWheel: true })
+    const stageEl = w.get('.cycle-deck-stage').element
+
+    // 1. 纵向细腻滚轮先推进半格（48px），应处于跟手过渡态而非直接跳停
+    const wheelHalf = new WheelEvent('wheel', { deltaY: 48, cancelable: true })
+    const halfPreventSpy = vi.spyOn(wheelHalf, 'preventDefault')
+    stageEl.dispatchEvent(wheelHalf)
+    await nextTick()
+    expect(halfPreventSpy).toHaveBeenCalledTimes(1)
+    expect(w.get('.cycle-deck-stage').classes()).toContain('is-scrubbing')
+
+    // 2. 继续向下滚动并停止滚轮，等待 110ms 停滚广告触发阻尼弹簧吸附
+    vi.setSystemTime(10_020)
+    const wheelMore = new WheelEvent('wheel', { deltaY: 60, cancelable: true })
+    stageEl.dispatchEvent(wheelMore)
+    await nextTick()
+
+    vi.advanceTimersByTime(120)
+    flushSpringFrames()
+    await nextTick()
+
+    const activeCard = w.get('.cycle-card.is-active')
+    expect(activeCard.attributes('data-index')).toBe('1')
+    expect(w.get('.cycle-deck-stage').classes()).not.toContain('is-scrubbing')
+    expect((activeCard.element as HTMLElement).style.filter).toBe('')
+
+    // 3. 横向滚轮或按住 Ctrl 缩放不拦截页面原生手势
+    const horizontalWheel = new WheelEvent('wheel', { deltaX: 120, deltaY: 12, cancelable: true })
+    const horizPreventSpy = vi.spyOn(horizontalWheel, 'preventDefault')
+    stageEl.dispatchEvent(horizontalWheel)
+    expect(horizPreventSpy).not.toHaveBeenCalled()
+
+    const zoomWheel = new WheelEvent('wheel', { deltaY: 120, ctrlKey: true, cancelable: true })
+    const zoomPreventSpy = vi.spyOn(zoomWheel, 'preventDefault')
+    stageEl.dispatchEvent(zoomWheel)
+    expect(zoomPreventSpy).not.toHaveBeenCalled()
+    w.unmount()
+
+    // 4. enableWheel 关闭时不拦截页面纵向滚动
+    const wLocked = mountDeck(makeCards(6), { enableWheel: false })
+    const disabledWheel = new WheelEvent('wheel', { deltaY: 120, cancelable: true })
+    const disabledPreventSpy = vi.spyOn(disabledWheel, 'preventDefault')
+    wLocked.get('.cycle-deck-stage').element.dispatchEvent(disabledWheel)
+    expect(disabledPreventSpy).not.toHaveBeenCalled()
+    expect(wLocked.get('.cycle-card.is-active').attributes('data-index')).toBe('0')
+    wLocked.unmount()
+  })
+
+  it('debounces rapid clicks on inactive capsules and cleans up pending snap timer on unmount', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(20_000)
+    setupManualRaf()
+
+    const onChange = vi.fn()
+    const w = mountDeck(makeCards(6), { enableWheel: true, onChange })
+    const capsule = w.get('.cycle-card[data-slot="1"]')
+    // 在 140ms 防抖窗口内连点两次同一非激活胶囊，仅切换 1 次
+    await capsule.trigger('click')
+    await capsule.trigger('click')
+    flushSpringFrames()
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('1')
+    expect(onChange).toHaveBeenCalledTimes(1)
+
+    // 挂起停滚定时器后立即卸载，清理 rAF 与 timer 且无异常、不再触发延迟 emit
+    const clearTimerSpy = vi.spyOn(globalThis, 'clearTimeout')
+    w.get('.cycle-deck-stage').element.dispatchEvent(new WheelEvent('wheel', { deltaY: 80, cancelable: true }))
+    w.unmount()
+    expect(clearTimerSpy).toHaveBeenCalled()
+    expect(() => vi.advanceTimersByTime(500)).not.toThrow()
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('safely clamps active index when filtered or deleted items shrink', async () => {
+    const w = mountDeck(makeCards(5))
+    // 跳转到最后一张（index 4）
+    await w.get('.cycle-deck-dots button:nth-child(5)').trigger('click')
+    flushSpringFrames()
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('4')
+
+    // 列表删除最后一项（5 -> 4）时，安全收敛到 index 3，不跳回首项也不越界
+    await w.setProps({ items: makeCards(4) })
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('3')
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual([3])
+
+    // 筛选大幅缩减（4 -> 2）时安全收敛到 index 1
+    await w.setProps({ items: makeCards(2) })
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('1')
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual([1])
+    w.unmount()
   })
 })

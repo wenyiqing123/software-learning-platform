@@ -101,6 +101,13 @@ watch(
       return
     }
 
+    if (!rawLoading && skeletonMounted.value && !ready) {
+      skeletonMounted.value = false
+      skeletonExiting.value = false
+      contentEntering.value = false
+      return
+    }
+
     if (!rawLoading && !skeletonMounted.value) {
       skeletonExiting.value = false
       contentEntering.value = false

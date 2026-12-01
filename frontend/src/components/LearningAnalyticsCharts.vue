@@ -3,7 +3,8 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type * as echarts from 'echarts'
 import { Download } from '@lucide/vue'
 import { useTheme } from '../composables/useTheme'
-import { exportChartAsPng, safeDisposeChart, safeInitChart } from '../domain/chartExport'
+import { useInViewOnce } from '../composables/useInViewOnce'
+import { exportChartAsPng, safeDisposeChart, syncChartInstance } from '../domain/chartExport'
 import {
   buildHeatmapActivityOption,
   buildMasteryRadarOption,
@@ -31,8 +32,12 @@ const props = withDefaults(
 )
 
 const { isDark } = useTheme()
+const heatmapCardRef = ref<HTMLElement | null>(null)
+const radarCardRef = ref<HTMLElement | null>(null)
 const heatmapHost = ref<HTMLElement | null>(null)
 const radarHost = ref<HTMLElement | null>(null)
+const { inView: heatmapInView } = useInViewOnce(heatmapCardRef, { threshold: 0.2 })
+const { inView: radarInView } = useInViewOnce(radarCardRef, { threshold: 0.2 })
 let heatmapChart: echarts.ECharts | null = null
 let radarChart: echarts.ECharts | null = null
 
@@ -45,26 +50,28 @@ function exportRadar() {
 }
 
 function renderCharts() {
-  safeDisposeChart(heatmapChart)
-  safeDisposeChart(radarChart)
-  heatmapChart = null
-  radarChart = null
-
-  if (props.showHeatmap && props.heatmapDays.length && heatmapHost.value) {
-    heatmapChart = safeInitChart(heatmapHost.value)
-    try {
-      heatmapChart?.setOption(buildHeatmapActivityOption(props.heatmapDays, isDark.value))
-    } catch {
-      // 忽略受限渲染上下文
+  if (!props.showHeatmap || !props.heatmapDays.length || !heatmapHost.value) {
+    if (heatmapChart) {
+      heatmapChart = syncChartInstance(heatmapChart, null, null)
     }
+  } else if (heatmapInView.value) {
+    heatmapChart = syncChartInstance(
+      heatmapChart,
+      heatmapHost.value,
+      buildHeatmapActivityOption(props.heatmapDays, isDark.value),
+    )
   }
-  if (props.showRadar && props.radarPoints.length >= 3 && radarHost.value) {
-    radarChart = safeInitChart(radarHost.value)
-    try {
-      radarChart?.setOption(buildMasteryRadarOption(props.radarPoints, isDark.value))
-    } catch {
-      // 忽略受限渲染上下文
+
+  if (!props.showRadar || props.radarPoints.length < 3 || !radarHost.value) {
+    if (radarChart) {
+      radarChart = syncChartInstance(radarChart, null, null)
     }
+  } else if (radarInView.value) {
+    radarChart = syncChartInstance(
+      radarChart,
+      radarHost.value,
+      buildMasteryRadarOption(props.radarPoints, isDark.value),
+    )
   }
 }
 
@@ -78,7 +85,7 @@ function resizeCharts() {
 }
 
 watch(
-  () => [props.heatmapDays, props.radarPoints, props.showHeatmap, props.showRadar, isDark.value],
+  () => [props.heatmapDays, props.radarPoints, props.showHeatmap, props.showRadar, isDark.value, heatmapInView.value, radarInView.value],
   () => {
     void nextTick(renderCharts)
   },
@@ -107,7 +114,7 @@ onBeforeUnmount(() => {
     aria-label="学习趋势与能力分布图表"
     data-testid="learning-analytics-charts"
   >
-    <article v-if="showHeatmap && heatmapDays.length" class="analytics-chart-card">
+    <article v-if="showHeatmap && heatmapDays.length" ref="heatmapCardRef" class="analytics-chart-card">
       <header class="analytics-chart-head">
         <div>
           <p class="eyebrow">ACTIVITY HEATMAP</p>
@@ -130,7 +137,7 @@ onBeforeUnmount(() => {
       <div ref="heatmapHost" class="analytics-chart-canvas" role="img" :aria-label="heatmapTitle" data-testid="analytics-heatmap-chart"></div>
     </article>
 
-    <article v-if="showRadar && radarPoints.length >= 3" class="analytics-chart-card">
+    <article v-if="showRadar && radarPoints.length >= 3" ref="radarCardRef" class="analytics-chart-card">
       <header class="analytics-chart-head">
         <div>
           <p class="eyebrow">MASTERY RADAR</p>

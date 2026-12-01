@@ -8,6 +8,8 @@ import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import RevealSection from '../components/RevealSection.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
 import TeachingDashboardCharts from '../components/TeachingDashboardCharts.vue'
+import AnimatedNumber from '../components/AnimatedNumber.vue'
+import { useInViewOnce } from '../composables/useInViewOnce'
 import { vReveal } from '../directives/vReveal'
 
 interface Course { id: number; name: string; term: string }
@@ -17,6 +19,10 @@ const accuracy=computed(()=>dashboard.value?.overview.attempts?Math.round(dashbo
 const readingRate=computed(()=>dashboard.value?.overview.totalSections?Math.round(dashboard.value.overview.completedReads/dashboard.value.overview.totalSections*100):0)
 const diagnosisTotalLearners=computed(()=>dashboard.value?.diagnosisSummary?.profiles?.reduce((sum,p)=>sum+p.learnerCount,0)??0)
 const hasDiagnosisSummary=computed(()=>{const s=dashboard.value?.diagnosisSummary;return Boolean(s&&(s.completedCycles>0||s.profiles.length>0))})
+const weakListRef=ref<HTMLElement|null>(null)
+const diagnosisInnerRef=ref<HTMLElement|null>(null)
+const {inView:weakListInView}=useInViewOnce(weakListRef,{threshold:0.2})
+const {inView:diagnosisInView}=useInViewOnce(diagnosisInnerRef,{threshold:0.2})
 async function loadCourses(){try{courses.value=(await api.get<Course[]>('/admin/courses')).data}catch(cause){error.value=apiError(cause,'课程列表暂时无法加载。')}}
 async function load(){loading.value=true;error.value='';try{dashboard.value=(await api.get<TeachingDashboard>('/admin/teaching-dashboard',{params:{days:days.value,courseId:courseId.value}})).data}catch(cause){error.value=apiError(cause,'教学看板暂时无法加载。')}finally{loading.value=false}}
 function openGovernance(tab:'course'|'diagnosis'){void router?.push({path:'/admin/content',query:{tab,...(courseId.value?{courseId:String(courseId.value)}:{})}})}
@@ -42,11 +48,11 @@ onMounted(async()=>{await loadCourses();await load()})
     >
       <div v-if="dashboard" class="page-stack">
         <StaggerGroup tag="section" class="teaching-kpis" :step-ms="40" :max-delay-ms="160">
-          <article><span>活跃学习者</span><strong>{{ dashboard.overview.activeLearners }} 人</strong><small>统计周期内有答题记录的账户</small></article>
-          <article><span>练习正确率</span><strong>{{ accuracy }}%</strong><small>{{ dashboard.overview.correct }} / {{ dashboard.overview.attempts }} 次答题</small></article>
-          <article><span>阅读完成</span><strong>{{ dashboard.overview.completedReads }} / {{ dashboard.overview.totalSections }}</strong><small>周期完成率 {{ readingRate }}%</small></article>
-          <article><span>平均掌握度</span><strong>{{ dashboard.overview.averageMastery }}%</strong><small>基于已产生掌握记录的匿名平均值</small></article>
-          <article><span>待处理错题</span><strong>{{ dashboard.overview.openWrong }} 次</strong><small>当前课程未掌握错题</small></article>
+          <article><span>活跃学习者</span><strong><AnimatedNumber :value="dashboard.overview.activeLearners" :ready="Boolean(dashboard)" suffix=" 人" /></strong><small>统计周期内有答题记录的账户</small></article>
+          <article><span>练习正确率</span><strong><AnimatedNumber :value="accuracy" :ready="Boolean(dashboard)" suffix="%" /></strong><small><AnimatedNumber :value="dashboard.overview.correct" :ready="Boolean(dashboard)" /> / <AnimatedNumber :value="dashboard.overview.attempts" :ready="Boolean(dashboard)" /> 次答题</small></article>
+          <article><span>阅读完成</span><strong><AnimatedNumber :value="dashboard.overview.completedReads" :ready="Boolean(dashboard)" /> / <AnimatedNumber :value="dashboard.overview.totalSections" :ready="Boolean(dashboard)" /></strong><small>周期完成率 <AnimatedNumber :value="readingRate" :ready="Boolean(dashboard)" suffix="%" /></small></article>
+          <article><span>平均掌握度</span><strong><AnimatedNumber :value="dashboard.overview.averageMastery" :ready="Boolean(dashboard)" decimals="auto" suffix="%" /></strong><small>基于已产生掌握记录的匿名平均值</small></article>
+          <article><span>待处理错题</span><strong><AnimatedNumber :value="dashboard.overview.openWrong" :ready="Boolean(dashboard)" suffix=" 次" /></strong><small>当前课程未掌握错题</small></article>
         </StaggerGroup>
         <RevealSection :delay="60">
           <TeachingDashboardCharts :daily-activity="dashboard.dailyActivity" :weak-points="dashboard.weakPoints" />
@@ -58,26 +64,28 @@ onMounted(async()=>{await loadCourses();await load()})
           </section>
           <section v-if="dashboard.weakPoints.length" class="teaching-panel">
             <div class="teaching-panel-heading"><p class="eyebrow">掌握明细</p><h2>薄弱知识点</h2></div>
-            <div class="weak-point-list"><article v-for="point in dashboard.weakPoints" :key="point.pointId"><div><strong>{{ point.pointName }}</strong><span>{{ point.averageMastery }}%</span></div><div class="weak-progress"><i :style="{width:point.averageMastery+'%'}"></i></div><div class="weak-point-foot"><small>{{ point.learners }} 名学习者 · {{ point.attempts }} 次答题</small><div class="weak-actions"><button type="button" class="text-button" @click="openGovernance('course')">维护题目</button><button type="button" class="text-button" @click="openGovernance('diagnosis')">配置错因</button></div></div></article></div>
+            <div ref="weakListRef" class="weak-point-list" :class="{'is-chart-in-view':weakListInView}"><article v-for="(point,pIdx) in dashboard.weakPoints" :key="point.pointId"><div><strong>{{ point.pointName }}</strong><span><AnimatedNumber :value="point.averageMastery" :ready="Boolean(dashboard)" :in-view="weakListInView" decimals="auto" suffix="%" /></span></div><div class="weak-progress"><i :style="{width:point.averageMastery+'%','--bar-delay':`${Math.min(pIdx*45,270)}ms`}"></i></div><div class="weak-point-foot"><small>{{ point.learners }} 名学习者 · {{ point.attempts }} 次答题</small><div class="weak-actions"><button type="button" class="text-button" @click="openGovernance('course')">维护题目</button><button type="button" class="text-button" @click="openGovernance('diagnosis')">配置错因</button></div></div></article></div>
           </section>
         </RevealSection>
         <RevealSection v-if="hasDiagnosisSummary && dashboard.diagnosisSummary" tag="section" class="teaching-panel teaching-diagnosis-panel" :delay="120" data-testid="teaching-diagnosis-panel" aria-label="班级认知诊断画像分布">
-          <div class="teaching-panel-heading">
-            <p class="eyebrow">闭环统计 · 匿名聚合</p>
-            <h2>班级认知诊断画像分布与闭环增益</h2>
-          </div>
-          <div class="diagnosis-summary-metrics">
-            <span>已完成闭环周期：<strong>{{ dashboard.diagnosisSummary.completedCycles }} 次</strong></span>
-            <span>平均再诊断增益：<strong>{{ dashboard.diagnosisSummary.averageGain >= 0 ? '+' : '' }}{{ dashboard.diagnosisSummary.averageGain }}%</strong></span>
-            <span>累计攻克薄弱知识点：<strong>{{ dashboard.diagnosisSummary.totalResolvedWeakPoints }} 项</strong></span>
-          </div>
-          <div v-if="dashboard.diagnosisSummary.profiles.length" class="diagnosis-profile-bars">
-            <div v-for="item in dashboard.diagnosisSummary.profiles" :key="item.profileType" class="diagnosis-profile-row">
-              <div class="diagnosis-profile-head">
-                <strong>{{ item.profileLabel }}</strong>
-                <span>{{ item.learnerCount }} 人</span>
+          <div ref="diagnosisInnerRef" class="diagnosis-panel-inner" :class="{'is-chart-in-view':diagnosisInView}">
+            <div class="teaching-panel-heading">
+              <p class="eyebrow">闭环统计 · 匿名聚合</p>
+              <h2>班级认知诊断画像分布与闭环增益</h2>
+            </div>
+            <div class="diagnosis-summary-metrics">
+              <span>已完成闭环周期：<strong><AnimatedNumber :value="dashboard.diagnosisSummary.completedCycles" :ready="Boolean(dashboard)" :in-view="diagnosisInView" suffix=" 次" /></strong></span>
+              <span>平均再诊断增益：<strong><AnimatedNumber :value="dashboard.diagnosisSummary.averageGain" :ready="Boolean(dashboard)" :in-view="diagnosisInView" decimals="auto" show-plus-sign suffix="%" /></strong></span>
+              <span>累计攻克薄弱知识点：<strong><AnimatedNumber :value="dashboard.diagnosisSummary.totalResolvedWeakPoints" :ready="Boolean(dashboard)" :in-view="diagnosisInView" suffix=" 项" /></strong></span>
+            </div>
+            <div v-if="dashboard.diagnosisSummary.profiles.length" class="diagnosis-profile-bars">
+              <div v-for="(item,dIdx) in dashboard.diagnosisSummary.profiles" :key="item.profileType" class="diagnosis-profile-row">
+                <div class="diagnosis-profile-head">
+                  <strong>{{ item.profileLabel }}</strong>
+                  <span><AnimatedNumber :value="item.learnerCount" :ready="Boolean(dashboard)" :in-view="diagnosisInView" suffix=" 人" /></span>
+                </div>
+                <div class="weak-progress"><i :style="{ width: (diagnosisTotalLearners ? Math.round(item.learnerCount / diagnosisTotalLearners * 100) : 0) + '%', '--bar-delay': `${Math.min(dIdx * 45, 270)}ms` }"></i></div>
               </div>
-              <div class="weak-progress"><i :style="{ width: (diagnosisTotalLearners ? Math.round(item.learnerCount / diagnosisTotalLearners * 100) : 0) + '%' }"></i></div>
             </div>
           </div>
         </RevealSection>
@@ -104,10 +112,11 @@ th:not(:first-child),td:not(:first-child){text-align:right}
 .weak-point-list{min-width:0;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);padding:4px 16px}
 .weak-point-list article{display:grid;gap:7px;min-width:0;padding:12px 0;overflow-wrap:anywhere}.weak-point-list article+article{border-top:1px solid var(--border-soft)}
 .weak-point-list article>div:first-child{display:flex;justify-content:space-between;gap:8px}.weak-point-list small{color:var(--text-muted);font-size:12px}
-.weak-progress{height:5px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}.weak-progress i{display:block;height:100%;background:var(--accent);border-radius:inherit}
+.weak-progress{height:5px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}.weak-progress i{display:block;height:100%;background:var(--accent);border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform 800ms var(--ease-out-expo) var(--bar-delay,0ms),width 520ms var(--ease-out-expo)}.is-chart-in-view .weak-progress i{transform:scaleX(1)}
 .weak-point-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px}
 .weak-actions{display:flex;align-items:center;gap:12px;font-size:12px}
 .teaching-diagnosis-panel{min-width:0;padding:var(--card-padding);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);display:grid;gap:12px;font-variant-numeric:tabular-nums}
+.diagnosis-panel-inner{display:grid;gap:12px;min-width:0}
 .diagnosis-summary-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;font-size:13px;color:var(--text-muted)}
 .diagnosis-summary-metrics strong{color:var(--accent-strong)}
 .diagnosis-profile-bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 16px}
@@ -115,4 +124,5 @@ th:not(:first-child),td:not(:first-child){text-align:right}
 .diagnosis-profile-head{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-variant-numeric:tabular-nums}
 @media(max-width:850px){.teaching-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.teaching-kpis article:nth-child(2n){border-right:0}.teaching-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}.dashboard-period{margin-left:0}}
 @media(max-width:620px){.teaching-kpis article,.weak-point-list,.teaching-diagnosis-panel{padding:var(--card-padding)}}
+@media(prefers-reduced-motion:reduce){.weak-progress i{transform:none;transition:none}}
 </style>

@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDownToLine, CircleHelp, FlaskConical, Play, Plus, Timer, X } from '@lucide/vue'
+import { ArrowDownToLine, CircleHelp, FlaskConical, Layers, List, Play, Plus, Timer, X } from '@lucide/vue'
 import { apiError, learningApi, type ExperimentAssignment, type FixedExperimentCase, type FixedExperimentSuite } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import { experimentCsv, experimentJson, type ExperimentExportRun } from '../domain/experimentExport'
+import CycleExpandCards from '../components/CycleExpandCards.vue'
+import ContentSkeleton from '../components/ContentSkeleton.vue'
 import ExperimentComparisonCharts from '../components/ExperimentComparisonCharts.vue'
 import ExperimentResultGrid from '../components/ExperimentResultGrid.vue'
+import RealProgressBar from '../components/RealProgressBar.vue'
+import { useDeckViewMode } from '../composables/useDeckViewMode'
+import { useObservableProgress } from '../composables/useObservableProgress'
 
 const props = withDefaults(defineProps<{ embedded?: boolean; studentTaskMode?: boolean }>(), {
   embedded: false,
@@ -99,8 +104,53 @@ const currentBatchIndex = ref<number>(-1)
 const batchSuccessCount = computed(() => batchItems.value.filter(i => i.status === 'SUCCESS').length)
 const batchFailedCount = computed(() => batchItems.value.filter(i => i.status === 'FAILED').length)
 
+const batchProgress = useObservableProgress({ mode: 'segmented', delayMs: 0, autoHideOnComplete: false })
+const exportProgress = useObservableProgress({ mode: 'determinate', delayMs: 150, completeHoldMs: 420 })
+const exportingCsv = ref(false)
+
+function syncBatchProgress() {
+  const total = batchItems.value.length
+  if (!total) {
+    batchProgress.reset()
+    return
+  }
+  const success = batchSuccessCount.value
+  const failed = batchFailedCount.value
+  const runningItem = batchItems.value.find(i => i.status === 'RUNNING')
+  const runningCount = runningItem ? 1 : 0
+  const pendingCount = Math.max(0, total - success - failed - runningCount)
+  const done = success + failed
+  const labelText = runningItem
+    ? `正在串行评测 ${runningItem.caseId}（已完成 ${done} / ${total}）`
+    : batchCanceled.value
+      ? '批量运行已停止'
+      : '串行批量运行进度'
+  const detailText = `成功 ${success} · 失败 ${failed} · 已运行 ${batchElapsedSeconds.value}s`
+  batchProgress.setSegments(
+    [
+      { key: 'success', count: success, tone: 'success', label: '成功' },
+      { key: 'failed', count: failed, tone: 'danger', label: '失败' },
+      { key: 'running', count: runningCount, tone: 'active', label: '运行中' },
+      { key: 'pending', count: pendingCount, tone: 'pending', label: '待执行' },
+    ],
+    total,
+    labelText,
+    detailText,
+  )
+}
+
+watch(batchElapsedSeconds, () => {
+  if (batchRunning.value && batchItems.value.length) {
+    batchProgress.setMeta(
+      undefined,
+      `成功 ${batchSuccessCount.value} · 失败 ${batchFailedCount.value} · 已运行 ${batchElapsedSeconds.value}s`,
+    )
+  }
+})
+
 // Tab 分段支持：run（实验与结果）、summary（个人统计）、history（实验历史）
 type ExperimentTab = 'run' | 'summary' | 'history'
+const { viewMode: historyViewMode } = useDeckViewMode('slp-view-mode-exp-history', 'list')
 const activeTab = ref<ExperimentTab>(
   typeof route?.query?.expTab === 'string' && ['run', 'summary', 'history'].includes(route.query.expTab)
     ? (route.query.expTab as ExperimentTab)
@@ -286,6 +336,7 @@ async function runBatchItems(itemsToRun: BatchRunItem[]) {
     }
   }, 1000)
 
+  syncBatchProgress()
   try {
     for (let i = 0; i < itemsToRun.length; i++) {
       if (batchCanceled.value) break
@@ -295,6 +346,7 @@ async function runBatchItems(itemsToRun: BatchRunItem[]) {
       currentBatchIndex.value = batchItems.value.findIndex(b => b.caseId === item.caseId)
       item.status = 'RUNNING'
       item.error = undefined
+      syncBatchProgress()
 
       try {
         const saved = await learningApi.runExperiment({
@@ -311,6 +363,8 @@ async function runBatchItems(itemsToRun: BatchRunItem[]) {
       } catch (err) {
         item.status = 'FAILED'
         item.error = apiError(err, '运行异常')
+      } finally {
+        syncBatchProgress()
       }
     }
   } finally {
@@ -319,6 +373,20 @@ async function runBatchItems(itemsToRun: BatchRunItem[]) {
     if (batchTimer) {
       clearInterval(batchTimer)
       batchTimer = null
+    }
+    syncBatchProgress()
+    if (batchCanceled.value) {
+      batchProgress.cancel(
+        '批量运行已停止',
+        `已中止，成功 ${batchSuccessCount.value} / 失败 ${batchFailedCount.value} · 用时 ${batchElapsedSeconds.value}s`,
+      )
+    } else if (batchItems.value.length) {
+      batchProgress.complete({
+        autoHide: false,
+        forceShow: true,
+        label: batchFailedCount.value > 0 ? '批量运行结束（含失败项）' : '批量运行完成',
+        detail: `成功 ${batchSuccessCount.value} / 共 ${batchItems.value.length} 项 · 用时 ${batchElapsedSeconds.value}s`,
+      })
     }
   }
 }
@@ -453,16 +521,25 @@ async function exportResults() {
 }
 
 async function exportCsv() {
+  if (exportingCsv.value) return
+  exportingCsv.value = true
+  exportProgress.start({ mode: 'determinate', delayMs: 150, label: '正在导出实验结果 CSV…' })
   try {
-    const blob = await learningApi.exportExperimentsCsv()
+    const blob = await learningApi.exportExperimentsCsv((ev) => {
+      exportProgress.setBytesProgress(ev.loaded, ev.total, '正在导出实验结果 CSV…')
+    })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
     link.download = 'software-engineering-experiments.csv'
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
+    exportProgress.complete({ label: 'CSV 导出完成' })
   } catch {
     download(experimentCsv(history.value as unknown as ExperimentExportRun[]), 'software-engineering-experiments.csv', 'text/csv;charset=utf-8')
+    exportProgress.complete({ label: '已生成本地 CSV 导出' })
+  } finally {
+    exportingCsv.value = false
   }
 }
 
@@ -484,9 +561,18 @@ defineExpose({
     >
       <div v-if="!isStudentMode" class="experiment-export-actions">
         <button class="button button-outline" :disabled="!history.length" @click="exportResults"><ArrowDownToLine :size="16" />导出 JSON</button>
-        <button class="button button-outline" :disabled="!history.length" @click="exportCsv"><ArrowDownToLine :size="16" />导出 CSV</button>
+        <button class="button button-outline" :disabled="!history.length || exportingCsv" @click="exportCsv"><ArrowDownToLine :size="16" />{{ exportingCsv ? '导出中…' : '导出 CSV' }}</button>
       </div>
     </SectionHeading>
+    <RealProgressBar
+      :visible="exportProgress.visible.value"
+      :mode="exportProgress.mode.value"
+      :status="exportProgress.status.value"
+      :value="exportProgress.displayProgress.value"
+      :label="exportProgress.label.value"
+      :detail="exportProgress.detail.value"
+      size="compact"
+    />
 
     <!-- Query/Tab 分段栏：仅在管理端完整模式下展示 -->
     <div v-if="!isStudentMode" role="tablist" class="experiment-tabs-nav" aria-label="实验功能分段">
@@ -542,7 +628,7 @@ defineExpose({
           </div>
         </div>
 
-        <div v-if="fixedSuiteLoading" class="suite-loading">正在加载固定实验案例目录…</div>
+        <ContentSkeleton v-if="fixedSuiteLoading" variant="cards" :rows="2" :delay-ms="150" label="正在加载固定实验案例目录" />
         <div v-else-if="fixedSuiteError" class="inline-notice" role="alert">
           <CircleHelp :size="16" />
           <span>{{ fixedSuiteError }}</span>
@@ -618,6 +704,17 @@ defineExpose({
         </div>
 
         <!-- 批次运行列表状态（如有运行记录） -->
+        <RealProgressBar
+          v-if="batchItems.length"
+          data-testid="batch-real-progress"
+          :visible="batchProgress.visible.value"
+          :mode="batchProgress.mode.value"
+          :status="batchProgress.status.value"
+          :value="batchProgress.displayProgress.value"
+          :segments="batchProgress.segments.value"
+          :label="batchProgress.label.value"
+          :detail="batchProgress.detail.value"
+        />
         <div v-if="batchItems.length" class="batch-items-list">
           <div
             v-for="b in batchItems"
@@ -704,6 +801,15 @@ defineExpose({
           <span v-if="latest">实际返回 {{ latest.results.length }} 条</span>
         </div>
         <small v-if="executionPhase === 'running'">失败条件会保留为失败状态，不会生成或参与答案评分。</small>
+        <RealProgressBar
+          v-if="running"
+          :visible="running"
+          mode="indeterminate"
+          size="compact"
+          :show-percentage="false"
+          label="正在服务端执行多条件对照实验…"
+          :detail="`已运行 ${executionElapsed}s`"
+        />
       </section>
       <div v-if="error" class="inline-notice" role="alert"><CircleHelp :size="16" />{{ error }}</div>
       <section v-if="latest" class="content-section experiment-history">
@@ -783,14 +889,76 @@ defineExpose({
         <section class="content-section experiment-history">
           <div class="section-title-row">
             <h2>实验历史</h2>
-            <span class="history-count">{{ history.length }} 条</span>
+            <div class="history-head-tools">
+              <div class="deck-view-switch" role="group" aria-label="实验历史展示视图">
+                <button
+                  type="button"
+                  class="deck-view-btn"
+                  :class="{ active: historyViewMode === 'list' }"
+                  :aria-pressed="historyViewMode === 'list'"
+                  data-testid="exp-history-mode-list"
+                  @click="historyViewMode = 'list'"
+                >
+                  <List :size="13" />标准列表
+                </button>
+                <button
+                  type="button"
+                  class="deck-view-btn"
+                  :class="{ active: historyViewMode === 'deck' }"
+                  :aria-pressed="historyViewMode === 'deck'"
+                  data-testid="exp-history-mode-deck"
+                  @click="historyViewMode = 'deck'"
+                >
+                  <Layers :size="13" />聚焦卡组
+                </button>
+              </div>
+              <span class="history-count">{{ history.length }} 条</span>
+            </div>
           </div>
-          <div v-if="history.length" class="saved-experiment-list">
-            <button v-for="run in history" :key="run.id" @click="selectRun(run)">
-              <span>{{ run.question }}</span>
-              <small>{{ new Date(run.createdAt).toLocaleString('zh-CN') }}</small>
-            </button>
-          </div>
+          <template v-if="history.length">
+            <CycleExpandCards
+              v-if="historyViewMode === 'deck'"
+              :items="history"
+              :item-key="(run) => run.id"
+              :expanded-height="216"
+              :enable-wheel="true"
+              aria-label="实验历史聚焦卡片组"
+            >
+              <template #header="{ item, index }">
+                <div class="exp-history-deck-head">
+                  <span class="exp-history-deck-index">{{ String(index + 1).padStart(2, '0') }}</span>
+                  <strong class="exp-history-deck-title">{{ item.question }}</strong>
+                  <small class="exp-history-deck-time">{{ new Date(item.createdAt).toLocaleString('zh-CN') }}</small>
+                </div>
+              </template>
+              <template #body="{ item }">
+                <div class="exp-history-deck-body">
+                  <p class="exp-history-deck-question">{{ item.question }}</p>
+                  <div class="exp-history-deck-meta">
+                    <span>{{ item.evaluation?.experimentType === 'QWEN_MATRIX' ? 'Qwen 矩阵实验' : '方法对比实验' }}</span>
+                    <span>共 {{ item.results?.length || 0 }} 组对比条件</span>
+                    <span>{{ new Date(item.createdAt).toLocaleString('zh-CN') }}</span>
+                  </div>
+                  <div class="exp-history-deck-actions">
+                    <button
+                      type="button"
+                      class="button button-dark button-small"
+                      data-testid="exp-history-deck-open"
+                      @click.stop="selectRun(item)"
+                    >
+                      查看本次结果
+                    </button>
+                  </div>
+                </div>
+              </template>
+            </CycleExpandCards>
+            <div v-else class="saved-experiment-list">
+              <button v-for="run in history" :key="run.id" @click="selectRun(run)">
+                <span>{{ run.question }}</span>
+                <small>{{ new Date(run.createdAt).toLocaleString('zh-CN') }}</small>
+              </button>
+            </div>
+          </template>
           <div v-else class="empty-state compact-empty">
             <FlaskConical :size="24" />
             <strong>还没有实验记录</strong>
@@ -1287,6 +1455,86 @@ defineExpose({
   color: var(--warning-strong);
 }
 
+.history-head-tools {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.exp-history-deck-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.exp-history-deck-index {
+  flex: none;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.exp-history-deck-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exp-history-deck-time {
+  flex: none;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.exp-history-deck-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  height: 100%;
+  min-width: 0;
+  padding-top: 10px;
+}
+
+.exp-history-deck-question {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.exp-history-deck-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.exp-history-deck-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
+
 @media (max-width: 700px) {
   .experiment-methods dl,
   .experiment-input-pair,
@@ -1304,6 +1552,9 @@ defineExpose({
   }
   .exp-tab-button {
     padding: 8px 12px;
+  }
+  .exp-history-deck-time {
+    display: none;
   }
   .batch-case-id {
     min-width: 0;

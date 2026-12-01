@@ -22,6 +22,7 @@ async function mountPage() {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  localStorage.clear()
   learning.wrongBook.mockResolvedValue([
     { id: 21, questionId: 101, question: '数据流图加工如何命名？', knowledgePoint: '数据流图', wrongCount: 2, status: 'UNMASTERED' },
     { id: 22, questionId: 102, question: '需求分析的交付文档是什么？', knowledgePoint: '需求分析', wrongCount: 1, status: 'UNMASTERED' },
@@ -114,5 +115,25 @@ describe('WrongBookView', () => {
 
     vi.restoreAllMocks()
     wrapper.unmount()
+  })
+
+  it('switches between full list and wheel deck view and persists choice', async () => {
+    const { wrapper } = await mountPage()
+    expect(wrapper.findAll('article.wrong-row')).toHaveLength(2)
+    expect(wrapper.get('[data-testid="wrong-mode-list"]').attributes('aria-pressed')).toBe('true')
+
+    await wrapper.get('[data-testid="wrong-mode-deck"]').trigger('click')
+    expect(wrapper.find('[data-testid="cycle-expand-cards"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="wrong-ask-tutor-21"]').exists()).toBe(true)
+    wrapper.unmount()
+
+    // 重新挂载应记忆上次“滚轮聚焦”选择
+    const { wrapper: remounted } = await mountPage()
+    expect(remounted.find('[data-testid="cycle-expand-cards"]').exists()).toBe(true)
+    expect(remounted.get('[data-testid="wrong-mode-deck"]').attributes('aria-pressed')).toBe('true')
+
+    await remounted.get('[data-testid="wrong-mode-list"]').trigger('click')
+    expect(remounted.findAll('article.wrong-row')).toHaveLength(2)
+    remounted.unmount()
   })
 })

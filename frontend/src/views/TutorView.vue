@@ -85,6 +85,7 @@ const contextDismissed = ref(false)
 const loading = ref(false)
 const streamingAnswer = ref('')
 const streamingEvidence = ref<{ triples?: unknown[] } | null>(null)
+const streamingStage = ref<'idle' | 'connecting' | 'knowledge' | 'streaming' | 'done'>('idle')
 const error = ref('')
 const failedQuestion = ref('')
 
@@ -760,6 +761,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
   failedAsHint.value = false
   streamingAnswer.value = ''
   streamingEvidence.value = null
+  streamingStage.value = 'connecting'
   abortController = new AbortController()
   messageListRef.value?.scrollToBottom(false)
 
@@ -775,8 +777,17 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
       prompt,
       LOCKED_TUTOR_MODE,
       (name, payload) => {
-        if (name === 'knowledge') streamingEvidence.value = payload
-        if (name === 'delta') streamingAnswer.value += payload.content || ''
+        if (name === 'knowledge') {
+          streamingEvidence.value = payload
+          if (streamingStage.value === 'connecting') streamingStage.value = 'knowledge'
+        }
+        if (name === 'delta') {
+          streamingAnswer.value += payload.content || ''
+          streamingStage.value = 'streaming'
+        }
+        if (name === 'done') {
+          streamingStage.value = 'done'
+        }
       },
       abortController.signal,
       {
@@ -785,6 +796,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
         ...(focusEntities.value.length ? { entities: focusEntities.value } : {}),
       }
     )
+    streamingStage.value = 'done'
 
     const generatedResults: TutorAnswerResult[] = [data]
     const content = generatedResults
@@ -843,6 +855,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
     failedQuestion.value = prompt
   } finally {
     loading.value = false
+    streamingStage.value = 'idle'
     streamingAnswer.value = ''
     streamingEvidence.value = null
     abortController = null
@@ -996,6 +1009,7 @@ function toggleSidebarDesktop() {
             :messages="messages"
             :streaming-answer="streamingAnswer"
             :streaming-evidence="streamingEvidence"
+            :streaming-stage="streamingStage"
             :loading="loading"
             :error="error"
             :retry-question="failedQuestion"

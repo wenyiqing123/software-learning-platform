@@ -20,7 +20,11 @@ import VisualizationViewport from '../components/VisualizationViewport.vue'
 import GraphEvidenceDrawer from '../components/GraphEvidenceDrawer.vue'
 import ThreeGraphCanvas from '../components/ThreeGraphCanvas.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
-import { useDelayedLoading } from '../composables/useDelayedLoading'
+import BlurReveal from '../components/BlurReveal.vue'
+import ContentSkeleton from '../components/ContentSkeleton.vue'
+import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
+import AnimatedNumber from '../components/AnimatedNumber.vue'
+import { useInViewOnce } from '../composables/useInViewOnce'
 import { vReveal } from '../directives/vReveal'
 
 interface Course { id: number; name: string; term: string }
@@ -31,17 +35,16 @@ const courses = ref<Course[]>([])
 const courseId = ref<number | undefined>(Number(route.query.courseId) || undefined)
 const statusFilter = ref<'ALL' | 'WEAK' | 'DUE' | 'BLOCKED' | 'MASTERED'>('ALL')
 const map = ref<MasteryMap | null>(null)
+const mapRenderSeq = ref(0)
 const loading = ref(true)
-const { showLoading: showColdLoading } = useDelayedLoading(() => loading.value && !map.value, {
-  delayMs: 150,
-  minDisplayMs: 220,
-})
 const error = ref('')
 const renderMode = ref<'2d' | '3d'>('2d')
 const mapViewMode = ref<'graph' | 'roadmap'>('graph')
 const isFullscreen = ref(false)
 const selectedNodeId = ref<number | undefined>()
 const evidenceOpen = ref(false)
+const masteryListRef = ref<HTMLElement | null>(null)
+const { inView: masteryListInView } = useInViewOnce(masteryListRef, { threshold: 0.2 })
 const { isDark } = useTheme()
 let graph: GraphViewportInstance | null = null
 let viewportSync: ReturnType<typeof bindGraphViewportSync> | null = null
@@ -144,6 +147,9 @@ async function load() {
       await nextTick()
       await draw()
     }
+    if (map.value) {
+      mapRenderSeq.value++
+    }
   }
 }
 const graphNodes = computed(() => map.value?.nodes.map(node => ({ id: String(node.id), label: node.name })) || [])
@@ -156,13 +162,23 @@ const nodeNameById = computed(() => {
 })
 function switchMapViewMode(next: 'graph' | 'roadmap') {
   mapViewMode.value = next
-  if (next === 'roadmap') destroyGraph()
-  else if (renderMode.value === '2d' && map.value) void draw()
+  if (next === 'roadmap') {
+    destroyGraph()
+    if (map.value) mapRenderSeq.value++
+  } else if (renderMode.value === '2d' && map.value) {
+    void draw()
+    mapRenderSeq.value++
+  }
 }
 watch(isDark, () => {
   if (mapViewMode.value === 'graph' && renderMode.value === '2d' && map.value) void draw()
 })
-function switchRenderMode(next: '2d' | '3d') { renderMode.value = next; if (next === '3d') destroyGraph(); else void draw() }
+function switchRenderMode(next: '2d' | '3d') {
+  renderMode.value = next
+  if (next === '3d') destroyGraph()
+  else void draw()
+  if (map.value) mapRenderSeq.value++
+}
 function onFullscreenChange(fullscreen: boolean) {
   isFullscreen.value = fullscreen
   if (renderMode.value === '2d') viewportSync?.syncFit(true)
@@ -202,100 +218,133 @@ onBeforeUnmount(destroyGraph)
     </SectionHeading>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16" />{{ error }}<button class="text-button" @click="load">重试</button></div>
     <section class="mastery-controls workspace-toolbar"><label><Network :size="15" />课程<select v-model.number="courseId" @change="onCourseChange"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><div class="mastery-view-switch" role="tablist" aria-label="掌握视图形态"><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'graph' }" :aria-selected="mapViewMode === 'graph'" data-testid="mastery-view-graph" @click="switchMapViewMode('graph')"><GitFork :size="14" />关系画布</button><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'roadmap' }" :aria-selected="mapViewMode === 'roadmap'" data-testid="mastery-view-roadmap" @click="switchMapViewMode('roadmap')"><ListTree :size="14" />能力路线图</button></div><span v-if="map" class="mastery-summary">{{ map.courseName }} · {{ map.nodes.length }} 个知识点 · {{ map.edges.length }} 条先修关系</span></section>
-    <div v-if="!map && showColdLoading" class="empty-state"><span class="spinner"></span><strong>正在汇总个人掌握记录</strong></div>
-    <div v-else-if="!map && loading" class="feedback-state-placeholder" style="min-height: 390px" role="status" aria-busy="true" aria-label="正在汇总个人掌握记录"></div>
-    <template v-else-if="map">
-      <section v-if="mapViewMode === 'roadmap'" class="roadmap-board" data-testid="mastery-roadmap-board" aria-label="先修分层能力路线图">
-        <div v-if="!roadmapStages.length" class="empty-state"><strong>当前筛选条件下暂无路线图节点</strong></div>
-        <div v-for="stage in roadmapStages" :key="stage.stageIndex" class="roadmap-stage">
-          <div class="roadmap-stage-rail">
-            <span class="roadmap-stage-badge">{{ stage.stageIndex }}</span>
-            <h3>{{ stage.title }}</h3>
-            <small>{{ stage.nodes.length }} 个知识点</small>
-          </div>
-          <div class="roadmap-stage-cards">
-            <article v-for="node in stage.nodes" :key="node.id" class="roadmap-card" :class="[statusClass(node.status), { selected: selectedNodeId === node.id }]" @click="selectedNodeId = node.id; evidenceOpen = true">
-              <div class="roadmap-card-head">
-                <strong>{{ node.name }}</strong>
-                <span class="roadmap-status-pill">{{ statusLabel(node.status) }}</span>
+    <SkeletonCrossfade
+      :loading="loading && !map"
+      :has-content="Boolean(map) || Boolean(error)"
+      :delay-ms="140"
+      :min-display-ms="220"
+      min-height="460px"
+      label="正在汇总个人掌握记录"
+    >
+      <template #skeleton="{ exiting }">
+        <ContentSkeleton variant="graph-mastery" :delay-ms="0" :exiting="exiting" label="正在汇总个人掌握记录" />
+      </template>
+      <div v-if="map" class="page-stack">
+        <BlurReveal v-if="mapViewMode === 'roadmap'" :active="Boolean(map) && !loading" :reveal-key="mapRenderSeq" :blur-px="14" :duration-ms="700">
+          <section class="roadmap-board" data-testid="mastery-roadmap-board" aria-label="先修分层能力路线图">
+            <div v-if="!roadmapStages.length" class="empty-state"><strong>当前筛选条件下暂无路线图节点</strong></div>
+            <div v-for="stage in roadmapStages" :key="stage.stageIndex" class="roadmap-stage">
+              <div class="roadmap-stage-rail">
+                <span class="roadmap-stage-badge">{{ stage.stageIndex }}</span>
+                <h3>{{ stage.title }}</h3>
+                <small>{{ stage.nodes.length }} 个知识点</small>
               </div>
-              <div class="mastery-progress">
-                <span class="mastery-progress-peak" :style="{ width: peakMasteryPercent(node) + '%' }"></span>
-                <i :style="{ width: effectiveMasteryPercent(node) + '%' }"></i>
+              <div class="roadmap-stage-cards">
+                <article v-for="node in stage.nodes" :key="node.id" class="roadmap-card" :class="[statusClass(node.status), { selected: selectedNodeId === node.id }]" @click="selectedNodeId = node.id; evidenceOpen = true">
+                  <div class="roadmap-card-head">
+                    <strong>{{ node.name }}</strong>
+                    <span class="roadmap-status-pill">{{ statusLabel(node.status) }}</span>
+                  </div>
+                  <div class="mastery-progress">
+                    <span class="mastery-progress-peak" :style="{ width: peakMasteryPercent(node) + '%' }"></span>
+                    <i :style="{ width: effectiveMasteryPercent(node) + '%' }"></i>
+                  </div>
+                  <p class="roadmap-card-meta">保持度 {{ effectiveMasteryPercent(node) }}% · 峰值 {{ peakMasteryPercent(node) }}%<template v-if="node.prerequisiteIds.length"> · 先修: {{ node.prerequisiteIds.map(pid => nodeNameById.get(pid) || `#${pid}`).join('、') }}</template></p>
+                  <div class="roadmap-card-actions">
+                    <button type="button" class="text-button" @click.stop="study(node)">课程阅读<ArrowRight :size="13" /></button>
+                    <button type="button" class="text-button" @click.stop="practice(node)">专项练习<ArrowRight :size="13" /></button>
+                    <button v-if="retentionAlertLabel(node) || node.dueReviewCount > 0" type="button" class="text-button mastery-review-btn" @click.stop="review()">间隔复习<ArrowRight :size="13" /></button>
+                  </div>
+                </article>
               </div>
-              <p class="roadmap-card-meta">保持度 {{ effectiveMasteryPercent(node) }}% · 峰值 {{ peakMasteryPercent(node) }}%<template v-if="node.prerequisiteIds.length"> · 先修: {{ node.prerequisiteIds.map(pid => nodeNameById.get(pid) || `#${pid}`).join('、') }}</template></p>
-              <div class="roadmap-card-actions">
-                <button type="button" class="text-button" @click.stop="study(node)">课程阅读<ArrowRight :size="13" /></button>
-                <button type="button" class="text-button" @click.stop="practice(node)">专项练习<ArrowRight :size="13" /></button>
-                <button v-if="retentionAlertLabel(node) || node.dueReviewCount > 0" type="button" class="text-button mastery-review-btn" @click.stop="review()">间隔复习<ArrowRight :size="13" /></button>
-              </div>
+            </div>
+          </section>
+        </BlurReveal>
+        <VisualizationViewport
+          v-else
+          title="个人掌握关系"
+          description="颜色表示当前掌握状态；可切换 2D/3D 视图并从节点继续学习。"
+          :mode="renderMode"
+          :status="renderMode === '3d' ? 'Three.js 3D' : 'G6 2D'"
+          :loading="loading"
+          loading-label="正在汇总个人掌握关系图谱"
+          skeleton-variant="graph-canvas"
+          :reveal-key="mapRenderSeq"
+          :error="error"
+          :empty="!map.nodes.length"
+          @retry="load"
+          @reset="load"
+          @focus="focusSelected"
+          @mode-change="switchRenderMode"
+          @fullscreen-change="onFullscreenChange"
+        >
+          <ThreeGraphCanvas v-if="renderMode === '3d'" :nodes="graphNodes" :edges="graphEdges" :selected-id="selectedNodeId ? String(selectedNodeId) : undefined" @select="selectedNodeId = Number($event)" />
+          <div v-else ref="host" class="mastery-canvas" aria-label="个人掌握关系图"></div>
+          <template #footer><div class="mastery-legend"><strong class="mastery-legend-title">掌握程度</strong><span><i class="legend-dot legend-mastered"></i>已掌握</span><span><i class="legend-dot legend-in-progress"></i>学习中/下一步</span><span><i class="legend-dot legend-blocked"></i>先修阻塞</span></div></template>
+          <template #overlay>
+            <article v-if="selectedNode" class="fullscreen-node-card">
+              <div class="fullscreen-node-head"><strong>{{ selectedNode.name }}</strong><span class="fullscreen-node-tag" :class="{ 'is-warning': selectedNode.status === 'IN_PROGRESS' || selectedNode.status === 'UP_NEXT', 'is-danger': selectedNode.status === 'BLOCKED' }">{{ statusLabel(selectedNode.status) }}</span></div>
+              <p class="fullscreen-node-meta">
+                当前保持度 {{ effectiveMasteryPercent(selectedNode) }}% · 历史峰值 {{ peakMasteryPercent(selectedNode) }}% · {{ selectedNode.correctCount }} / {{ selectedNode.attemptCount }} 次答对<template v-if="typeof selectedNode.feynmanScore === 'number'"> · 费曼复述 {{ Math.round(selectedNode.feynmanScore) }}%</template>
+              </p>
+              <p v-if="retentionAlertLabel(selectedNode)" class="fullscreen-node-meta">
+                <span class="retention-alert-badge" :class="'urgency-' + normalizeReviewUrgency(selectedNode).toLowerCase()"><Clock3 :size="12" aria-hidden="true" />{{ retentionAlertLabel(selectedNode) }}</span>
+              </p>
+              <div class="fullscreen-node-actions"><button class="text-button" type="button" @click="study(selectedNode)">课程阅读<ArrowRight :size="13" /></button><button class="text-button" type="button" @click="practice(selectedNode)">专项练习<ArrowRight :size="13" /></button><button v-if="retentionAlertLabel(selectedNode) || selectedNode.dueReviewCount > 0" class="text-button" type="button" @click="review()">间隔复习<ArrowRight :size="13" /></button></div>
             </article>
+          </template>
+        </VisualizationViewport>
+        <BlurReveal :active="Boolean(map) && !loading" :reveal-key="mapRenderSeq" :blur-px="10" :duration-ms="560" :delay-ms="110">
+          <div class="page-stack">
+            <GraphEvidenceDrawer v-model="evidenceOpen" :node="selectedNode?.name || ''" title="掌握图谱证据" empty-text="掌握图谱只使用当前账户的 MySQL 学习记录和课程先修配置；本视图不伪造 NebulaGraph 证据。" />
+            <p class="mastery-retention-rule" data-testid="mastery-retention-rule"><Clock3 :size="14" aria-hidden="true" /><span>{{ RETENTION_RULE_SUMMARY }}</span></p>
+            <div class="mastery-filter-bar" role="tablist" aria-label="知识点状态筛选">
+              <button v-for="tab in [{ id: 'ALL', label: '全部节点' }, { id: 'WEAK', label: '薄弱待巩固' }, { id: 'DUE', label: '遗忘预警/待复习' }, { id: 'BLOCKED', label: '先修阻塞' }, { id: 'MASTERED', label: '已掌握' }]" :key="tab.id" type="button" role="tab" class="mastery-filter-chip" :class="{ active: statusFilter === tab.id }" :aria-selected="statusFilter === tab.id" :data-testid="`mastery-filter-${tab.id}`" @click="statusFilter = tab.id as any">{{ tab.label }}</button>
+            </div>
+            <div v-if="!filteredNodes.length" class="empty-state"><strong>当前筛选条件下暂无知识点</strong><button class="text-button" @click="statusFilter = 'ALL'">查看全部节点</button></div>
+            <section v-else ref="masteryListRef" class="mastery-node-list" :class="{ 'is-chart-in-view': masteryListInView }">
+              <article v-for="(node, mIdx) in filteredNodes" :key="node.id" role="button" tabindex="0" class="mastery-node" :class="[statusClass(node.status), { selected: selectedNodeId === node.id }]" @click="selectedNodeId = node.id; evidenceOpen = true" @keydown.enter.prevent="selectedNodeId = node.id; evidenceOpen = true" @keydown.space.prevent="selectedNodeId = node.id; evidenceOpen = true">
+                <div class="mastery-node-main">
+                  <div class="mastery-node-top">
+                    <span class="eyebrow">{{ node.graphEntity }}</span>
+                    <div class="mastery-node-badges">
+                      <span
+                        v-if="retentionAlertLabel(node)"
+                        class="retention-alert-badge"
+                        :class="'urgency-' + normalizeReviewUrgency(node).toLowerCase()"
+                        :data-testid="`mastery-retention-alert-${node.id}`"
+                      >
+                        <Clock3 :size="12" aria-hidden="true" />
+                        {{ retentionAlertLabel(node) }}
+                      </span>
+                      <strong>{{ statusLabel(node.status) }}</strong>
+                    </div>
+                  </div>
+                  <h2>{{ node.name }}</h2>
+                  <div class="mastery-progress" :aria-label="`${node.name} 当前保持度 ${effectiveMasteryPercent(node)}%，历史峰值 ${peakMasteryPercent(node)}%`">
+                    <span class="mastery-progress-peak" :style="{ width: peakMasteryPercent(node) + '%', '--bar-delay': `${Math.min(mIdx * 45, 270)}ms` }"></span>
+                    <i :style="{ width: effectiveMasteryPercent(node) + '%', '--bar-delay': `${Math.min(mIdx * 45, 270)}ms` }"></i>
+                  </div>
+                  <div class="mastery-meta">
+                    <span>当前保持度 <AnimatedNumber :value="effectiveMasteryPercent(node)" :ready="!loading" :in-view="masteryListInView" suffix="%" /></span>
+                    <span>历史峰值 <AnimatedNumber :value="peakMasteryPercent(node)" :ready="!loading" :in-view="masteryListInView" suffix="%" /></span>
+                    <span>{{ node.correctCount }} / {{ node.attemptCount }} 次答对</span>
+                    <span v-if="typeof node.feynmanScore === 'number'" :data-testid="`mastery-feynman-${node.id}`">费曼复述 <AnimatedNumber :value="Math.round(node.feynmanScore)" :ready="!loading" :in-view="masteryListInView" suffix="%" /></span>
+                    <span v-if="node.dueReviewCount">待复习 {{ node.dueReviewCount }}</span>
+                  </div>
+                  <LearningContextActions compact :context="{ courseId: node.courseId, knowledgePointId: node.id, entity: node.graphEntity }" />
+                </div>
+                <div class="mastery-actions">
+                  <button class="text-button" :data-testid="`mastery-study-${node.id}`" @click.stop="study(node)">课程阅读<ArrowRight :size="13" /></button>
+                  <button class="text-button" :data-testid="`mastery-practice-${node.id}`" @click.stop="practice(node)">专项练习<ArrowRight :size="13" /></button>
+                  <button v-if="retentionAlertLabel(node) || node.dueReviewCount > 0" class="text-button mastery-review-btn" :data-testid="`mastery-review-${node.id}`" @click.stop="review()">间隔复习<ArrowRight :size="13" /></button>
+                </div>
+              </article>
+            </section>
           </div>
-        </div>
-      </section>
-      <VisualizationViewport v-else title="个人掌握关系" description="颜色表示当前掌握状态；可切换 2D/3D 视图并从节点继续学习。" :mode="renderMode" :status="renderMode === '3d' ? 'Three.js 3D' : 'G6 2D'" :loading="loading" :error="error" :empty="!map.nodes.length" @retry="load" @reset="load" @focus="focusSelected" @mode-change="switchRenderMode" @fullscreen-change="onFullscreenChange">
-        <ThreeGraphCanvas v-if="renderMode === '3d'" :nodes="graphNodes" :edges="graphEdges" :selected-id="selectedNodeId ? String(selectedNodeId) : undefined" @select="selectedNodeId = Number($event)" />
-        <div v-else ref="host" class="mastery-canvas" aria-label="个人掌握关系图"></div>
-        <template #footer><div class="mastery-legend"><strong class="mastery-legend-title">掌握程度</strong><span><i class="legend-dot legend-mastered"></i>已掌握</span><span><i class="legend-dot legend-in-progress"></i>学习中/下一步</span><span><i class="legend-dot legend-blocked"></i>先修阻塞</span></div></template>
-        <template #overlay>
-          <article v-if="selectedNode" class="fullscreen-node-card">
-            <div class="fullscreen-node-head"><strong>{{ selectedNode.name }}</strong><span class="fullscreen-node-tag" :class="{ 'is-warning': selectedNode.status === 'IN_PROGRESS' || selectedNode.status === 'UP_NEXT', 'is-danger': selectedNode.status === 'BLOCKED' }">{{ statusLabel(selectedNode.status) }}</span></div>
-            <p class="fullscreen-node-meta">
-              当前保持度 {{ effectiveMasteryPercent(selectedNode) }}% · 历史峰值 {{ peakMasteryPercent(selectedNode) }}% · {{ selectedNode.correctCount }} / {{ selectedNode.attemptCount }} 次答对<template v-if="typeof selectedNode.feynmanScore === 'number'"> · 费曼复述 {{ Math.round(selectedNode.feynmanScore) }}%</template>
-            </p>
-            <p v-if="retentionAlertLabel(selectedNode)" class="fullscreen-node-meta">
-              <span class="retention-alert-badge" :class="'urgency-' + normalizeReviewUrgency(selectedNode).toLowerCase()"><Clock3 :size="12" aria-hidden="true" />{{ retentionAlertLabel(selectedNode) }}</span>
-            </p>
-            <div class="fullscreen-node-actions"><button class="text-button" type="button" @click="study(selectedNode)">课程阅读<ArrowRight :size="13" /></button><button class="text-button" type="button" @click="practice(selectedNode)">专项练习<ArrowRight :size="13" /></button><button v-if="retentionAlertLabel(selectedNode) || selectedNode.dueReviewCount > 0" class="text-button" type="button" @click="review()">间隔复习<ArrowRight :size="13" /></button></div>
-          </article>
-        </template>
-      </VisualizationViewport>
-      <GraphEvidenceDrawer v-model="evidenceOpen" :node="selectedNode?.name || ''" title="掌握图谱证据" empty-text="掌握图谱只使用当前账户的 MySQL 学习记录和课程先修配置；本视图不伪造 NebulaGraph 证据。" />
-      <p class="mastery-retention-rule" data-testid="mastery-retention-rule"><Clock3 :size="14" aria-hidden="true" /><span>{{ RETENTION_RULE_SUMMARY }}</span></p>
-      <div class="mastery-filter-bar" role="tablist" aria-label="知识点状态筛选">
-        <button v-for="tab in [{ id: 'ALL', label: '全部节点' }, { id: 'WEAK', label: '薄弱待巩固' }, { id: 'DUE', label: '遗忘预警/待复习' }, { id: 'BLOCKED', label: '先修阻塞' }, { id: 'MASTERED', label: '已掌握' }]" :key="tab.id" type="button" role="tab" class="mastery-filter-chip" :class="{ active: statusFilter === tab.id }" :aria-selected="statusFilter === tab.id" :data-testid="`mastery-filter-${tab.id}`" @click="statusFilter = tab.id as any">{{ tab.label }}</button>
+        </BlurReveal>
       </div>
-      <div v-if="!filteredNodes.length" class="empty-state"><strong>当前筛选条件下暂无知识点</strong><button class="text-button" @click="statusFilter = 'ALL'">查看全部节点</button></div>
-      <section v-else class="mastery-node-list">
-        <article v-for="node in filteredNodes" :key="node.id" role="button" tabindex="0" class="mastery-node" :class="[statusClass(node.status), { selected: selectedNodeId === node.id }]" @click="selectedNodeId = node.id; evidenceOpen = true" @keydown.enter.prevent="selectedNodeId = node.id; evidenceOpen = true" @keydown.space.prevent="selectedNodeId = node.id; evidenceOpen = true">
-          <div class="mastery-node-main">
-            <div class="mastery-node-top">
-              <span class="eyebrow">{{ node.graphEntity }}</span>
-              <div class="mastery-node-badges">
-                <span
-                  v-if="retentionAlertLabel(node)"
-                  class="retention-alert-badge"
-                  :class="'urgency-' + normalizeReviewUrgency(node).toLowerCase()"
-                  :data-testid="`mastery-retention-alert-${node.id}`"
-                >
-                  <Clock3 :size="12" aria-hidden="true" />
-                  {{ retentionAlertLabel(node) }}
-                </span>
-                <strong>{{ statusLabel(node.status) }}</strong>
-              </div>
-            </div>
-            <h2>{{ node.name }}</h2>
-            <div class="mastery-progress" :aria-label="`${node.name} 当前保持度 ${effectiveMasteryPercent(node)}%，历史峰值 ${peakMasteryPercent(node)}%`">
-              <span class="mastery-progress-peak" :style="{ width: peakMasteryPercent(node) + '%' }"></span>
-              <i :style="{ width: effectiveMasteryPercent(node) + '%' }"></i>
-            </div>
-            <div class="mastery-meta">
-              <span>当前保持度 {{ effectiveMasteryPercent(node) }}%</span>
-              <span>历史峰值 {{ peakMasteryPercent(node) }}%</span>
-              <span>{{ node.correctCount }} / {{ node.attemptCount }} 次答对</span>
-              <span v-if="typeof node.feynmanScore === 'number'" :data-testid="`mastery-feynman-${node.id}`">费曼复述 {{ Math.round(node.feynmanScore) }}%</span>
-              <span v-if="node.dueReviewCount">待复习 {{ node.dueReviewCount }}</span>
-            </div>
-            <LearningContextActions compact :context="{ courseId: node.courseId, knowledgePointId: node.id, entity: node.graphEntity }" />
-          </div>
-          <div class="mastery-actions">
-            <button class="text-button" :data-testid="`mastery-study-${node.id}`" @click.stop="study(node)">课程阅读<ArrowRight :size="13" /></button>
-            <button class="text-button" :data-testid="`mastery-practice-${node.id}`" @click.stop="practice(node)">专项练习<ArrowRight :size="13" /></button>
-            <button v-if="retentionAlertLabel(node) || node.dueReviewCount > 0" class="text-button mastery-review-btn" :data-testid="`mastery-review-${node.id}`" @click.stop="review()">间隔复习<ArrowRight :size="13" /></button>
-          </div>
-        </article>
-      </section>
-    </template>
+    </SkeletonCrossfade>
   </div>
 </template>
 
@@ -329,8 +378,9 @@ onBeforeUnmount(destroyGraph)
 .mastery-retention-rule svg{flex:none;margin-top:2px;color:var(--accent-strong)}
 .mastery-node h2{margin:4px 0 8px;font-size:16px;overflow-wrap:anywhere}
 .mastery-progress{position:relative;height:6px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
-.mastery-progress-peak{position:absolute;inset:0 auto 0 0;height:100%;background:color-mix(in srgb,var(--accent) 26%,transparent);border-radius:inherit}
-.mastery-progress i{position:relative;z-index:1;display:block;height:100%;background:var(--accent);border-radius:inherit}
+.mastery-progress-peak{position:absolute;inset:0 auto 0 0;height:100%;background:color-mix(in srgb,var(--accent) 26%,transparent);border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform 800ms var(--ease-out-expo) var(--bar-delay,0ms),width 520ms var(--ease-out-expo)}
+.mastery-progress i{position:relative;z-index:1;display:block;height:100%;background:var(--accent);border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform 800ms var(--ease-out-expo) var(--bar-delay,0ms),width 520ms var(--ease-out-expo)}
+.is-chart-in-view .mastery-progress-peak,.is-chart-in-view .mastery-progress i{transform:scaleX(1)}
 .mastery-meta{margin-top:8px;color:var(--text-muted);font-size:12px}
 .mastery-review-btn{color:var(--warning-strong)}
 .mastery-filter-bar{display:flex;flex-wrap:wrap;gap:8px;font-variant-numeric:tabular-nums}
@@ -357,4 +407,5 @@ onBeforeUnmount(destroyGraph)
 .roadmap-card-actions{display:flex;flex-wrap:wrap;gap:8px}
 @media(max-width:700px){.mastery-summary{width:100%;margin-left:0}.mastery-node{grid-template-columns:minmax(0,1fr)}.mastery-canvas{min-height:320px}.roadmap-stage{grid-template-columns:1fr}.roadmap-stage-rail{padding-right:0;padding-bottom:12px;border-right:0;border-bottom:1px solid var(--border-soft)}}
 @media(max-width:620px){.mastery-node,.roadmap-stage{padding:var(--card-padding)}}
+@media(prefers-reduced-motion:reduce){.mastery-progress-peak,.mastery-progress i{transform:none;transition:none}}
 </style>

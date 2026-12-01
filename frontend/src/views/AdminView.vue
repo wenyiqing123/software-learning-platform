@@ -6,6 +6,8 @@ import FeedbackState from '../components/FeedbackState.vue'
 import AdminCoursePanel from '../components/AdminCoursePanel.vue'
 import AdminQuestionPanel from '../components/AdminQuestionPanel.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import RealProgressBar from '../components/RealProgressBar.vue'
+import { useObservableProgress } from '../composables/useObservableProgress'
 import { useFormBaseline, useUnsavedChanges } from '../composables/useUnsavedChanges'
 
 interface Course { id: number; code: string; name: string; term: string; description: string; graphSpaceId: number; enabled: boolean }
@@ -15,6 +17,7 @@ type QuestionType = 'SINGLE' | 'MULTIPLE' | 'TRUE_FALSE'
 interface Question { id: number; courseId: number; knowledgePointId: number; type: QuestionType; stem: string; options: Option[]; answer: string[]; explanation: string; difficulty: number; enabled: boolean; source: string }
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const loading = ref(true)
+const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
 const courseLoading = ref(false)
 const saving = ref(false)
 const authorized = ref(false)
@@ -130,16 +133,17 @@ async function selectCourse(value: number) {
 function updateSearch(value: string) { search.value = value }
 function addOption() { const key = 'ABCDEFGH'.split('').find(k => !questionDraft.options.some(o => o.key === k)); if (key) questionDraft.options.push({ key, text: '' }) }
 let listVersion = 0
-async function loadCourse() {
+async function loadCourse(onStep?: (label: string) => void) {
   const version = ++listVersion
+  const notifyStep = typeof onStep === 'function' ? onStep : undefined
   points.value = []; questions.value = []; prerequisiteQuality.value = null; qualityError.value = ''; newPoint(); resetQuestion(); error.value = ''
   if (!courseId.value) return
   courseLoading.value = true
   try {
     qualityLoading.value = true
     const [pointResponse, questionResponse] = await Promise.all([
-      api.get<Point[]>('/admin/knowledge-points', { params: { courseId: courseId.value } }),
-      api.get<Question[]>('/admin/questions', { params: { courseId: courseId.value } }),
+      api.get<Point[]>('/admin/knowledge-points', { params: { courseId: courseId.value } }).finally(() => notifyStep?.('正在加载知识点与题库…')),
+      api.get<Question[]>('/admin/questions', { params: { courseId: courseId.value } }).finally(() => notifyStep?.('正在加载知识点与题库…')),
     ])
     if (version !== listVersion) return
     points.value = pointResponse.data; questions.value = questionResponse.data
@@ -149,20 +153,50 @@ async function loadCourse() {
     } catch {
       prerequisiteQuality.value = null
       qualityError.value = '先修关系检查暂时不可用，请重试。'
+    } finally {
+      notifyStep?.('先修关系质量校验完成')
     }
   } catch (cause) { if (version === listVersion) error.value = failure(cause) }
   finally { if (version === listVersion) { courseLoading.value = false; qualityLoading.value = false } }
 }
 async function initialize() {
   loading.value = true; error.value = ''; forbidden.value = false
+  let doneSteps = 0
+  const totalSteps = 5
+  initProgress.start({ mode: 'stepped', totalSteps, label: '正在校验管理员权限…' })
   try {
     const me = (await api.get<{ role: string }>('/auth/me')).data
-    if (me.role !== 'ADMIN') { forbidden.value = true; authorized.value = false; return }
+    doneSteps = 1
+    initProgress.setSteps(doneSteps, totalSteps, '正在读取课程清单…')
+    if (me.role !== 'ADMIN') {
+      forbidden.value = true
+      authorized.value = false
+      initProgress.complete({ label: '权限校验完成' })
+      return
+    }
     authorized.value = true
     courses.value = (await api.get<Course[]>('/admin/courses')).data
+    doneSteps = 2
+    initProgress.setSteps(doneSteps, totalSteps, '正在加载知识点与题库…')
     if (!courses.value.some(c => c.id === courseId.value)) courseId.value = courses.value[0]?.id ?? null
-    await loadCourse()
-  } catch (cause) { error.value = failure(cause) }
+    if (!courseId.value) {
+      initProgress.complete({ label: '课程配置加载完成' })
+      return
+    }
+    await loadCourse((stepLabel) => {
+      doneSteps = Math.min(totalSteps, doneSteps + 1)
+      initProgress.setSteps(doneSteps, totalSteps, stepLabel)
+    })
+    if (error.value) {
+      initProgress.fail('部分课程配置加载失败', error.value)
+    } else {
+      initProgress.complete({ label: '课程与题库配置加载完成' })
+    }
+  } catch (cause) {
+    const msg = failure(cause)
+    error.value = msg
+    initProgress.fail('管理后台加载失败', msg)
+  }
   finally { loading.value = false }
 }
 async function saveCourse() {
@@ -260,7 +294,27 @@ onMounted(initialize)
 <template>
   <div class="page-stack admin-page">
     <SectionHeading :embedded="props.embedded" eyebrow="教学管理" title="课程与题库管理" description="维护课程信息、知识点映射与客观题。所有更改均由管理员权限校验。"><span class="admin-badge">ADMIN</span></SectionHeading>
-    <FeedbackState v-if="loading" :loading="loading" loading-title="正在校验管理员权限" loading-text="正在读取课程、知识点和题库配置，请稍候。" />
+    <RealProgressBar
+      :visible="initProgress.visible.value"
+      :mode="initProgress.mode.value"
+      :status="initProgress.status.value"
+      :value="initProgress.displayProgress.value"
+      :current-step="initProgress.completedSteps.value"
+      :total-steps="initProgress.totalSteps.value"
+      :label="initProgress.label.value"
+      :detail="initProgress.detail.value"
+      size="compact"
+    />
+    <FeedbackState
+      v-if="loading"
+      :loading="loading"
+      :delay-ms="150"
+      skeleton="cards"
+      :skeleton-rows="3"
+      min-height="260px"
+      loading-title="正在校验管理员权限"
+      loading-text="正在读取课程、知识点和题库配置，请稍候。"
+    />
     <div v-else-if="forbidden" class="admin-empty" role="alert"><strong>需要管理员权限</strong><p>请使用本地环境配置的管理员账号登录。</p><RouterLink to="/courses">返回课程学习</RouterLink></div>
     <div v-if="error" class="admin-message error" role="alert">{{ error }} <button v-if="!authorized" class="text-button" @click="initialize">重试</button></div>
     <div v-if="notice" class="admin-message success" role="status">{{ notice }}</div>

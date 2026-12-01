@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ArrowRight, Clock3, RotateCcw, Target, TriangleAlert } from '@lucide/vue'
+import { ArrowRight, Clock3, Layers, List, RotateCcw, Target, TriangleAlert } from '@lucide/vue'
 import { useRouter } from 'vue-router'
 import { api, apiError, learningApi, type AdaptivePracticeItem } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
+import CycleExpandCards from '../components/CycleExpandCards.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
+import { useDeckViewMode } from '../composables/useDeckViewMode'
 import { vReveal } from '../directives/vReveal'
 
 interface CourseOption { id: number; name: string }
 
 const router = useRouter()
+const { viewMode } = useDeckViewMode('slp-view-mode-adaptive', 'deck')
 const items = ref<AdaptivePracticeItem[]>([])
 const courses = ref<CourseOption[]>([])
 const limit = ref(10)
@@ -98,6 +101,28 @@ onMounted(() => {
       <label><TriangleAlert :size="15" />课程<select v-model.number="courseId" data-testid="adaptive-course" :disabled="courseLoading"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }}</option></select></label>
       <button class="button button-dark" :disabled="loading" @click="loadCandidates"><Target :size="15" />生成专项题单</button>
       <span class="adaptive-filter-note">{{ selectedCourseName || '全部课程' }} · 最多 {{ limit }} 题</span>
+      <div class="deck-view-switch" role="group" aria-label="专项题单展示视图">
+        <button
+          type="button"
+          class="deck-view-btn"
+          :class="{ active: viewMode === 'deck' }"
+          :aria-pressed="viewMode === 'deck'"
+          data-testid="adaptive-mode-deck"
+          @click="viewMode = 'deck'"
+        >
+          <Layers :size="13" />滚轮聚焦
+        </button>
+        <button
+          type="button"
+          class="deck-view-btn"
+          :class="{ active: viewMode === 'list' }"
+          :aria-pressed="viewMode === 'list'"
+          data-testid="adaptive-mode-list"
+          @click="viewMode = 'list'"
+        >
+          <List :size="13" />全部列表
+        </button>
+      </div>
     </section>
     <p v-if="courseError" class="field-note">{{ courseError }}</p>
 
@@ -116,7 +141,51 @@ onMounted(() => {
       empty-text="完成更多课程练习或切换筛选条件后再试。"
       @retry="loadCandidates"
     >
-      <StaggerGroup v-if="hasItems" tag="section" class="adaptive-list" :step-ms="40" :max-delay-ms="200">
+      <CycleExpandCards
+        v-if="hasItems && viewMode === 'deck'"
+        :items="items"
+        :item-key="(item) => item.questionId"
+        :expanded-height="252"
+        :enable-wheel="true"
+        aria-label="自适应专项题单滚轮聚焦卡片组"
+      >
+        <template #header="{ item, index }">
+          <div class="adaptive-deck-head">
+            <span class="adaptive-deck-index">{{ String(index + 1).padStart(2, '0') }}</span>
+            <span class="adaptive-deck-kp">{{ item.knowledgePointName || '课程知识点' }}</span>
+            <strong class="adaptive-deck-summary">{{ item.stem }}</strong>
+            <div class="adaptive-deck-head-meta">
+              <span v-if="item.due" class="due-label"><Clock3 :size="12" />已到期</span>
+              <span class="adaptive-score">排序分 {{ item.score }}</span>
+            </div>
+          </div>
+        </template>
+        <template #body="{ item }">
+          <div class="adaptive-deck-body">
+            <h2 class="adaptive-deck-stem">{{ item.stem }}</h2>
+            <div class="adaptive-meta">
+              <span>{{ reasonLabel(item) }}</span>
+              <span>掌握度 {{ mastery(item) }}%</span>
+              <span>答错 {{ item.wrongCount }} 次</span>
+              <span>{{ difficulty(item.difficulty) }}</span>
+              <span v-if="item.due" class="due-label"><Clock3 :size="12" />已到期</span>
+            </div>
+            <p class="adaptive-deck-reason">{{ item.reason }}</p>
+            <div class="adaptive-deck-actions">
+              <button
+                type="button"
+                class="button button-dark button-small"
+                :data-testid="'adaptive-start-' + item.questionId"
+                @click.stop="start(item)"
+              >
+                开始练习<ArrowRight :size="14" />
+              </button>
+            </div>
+          </div>
+        </template>
+      </CycleExpandCards>
+
+      <StaggerGroup v-else-if="hasItems" tag="section" class="adaptive-list" :step-ms="40" :max-delay-ms="200">
         <article v-for="(item, index) in items" :key="item.questionId" class="adaptive-item">
           <div class="adaptive-index">{{ String(index + 1).padStart(2, '0') }}</div>
           <div class="adaptive-copy">
@@ -148,10 +217,91 @@ onMounted(() => {
   max-width: 100%;
   min-width: 0;
 }
+.adaptive-deck-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.adaptive-deck-index {
+  flex: none;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.adaptive-deck-kp {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.adaptive-deck-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.adaptive-deck-head-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.adaptive-deck-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  height: 100%;
+  min-width: 0;
+  padding-top: 10px;
+}
+.adaptive-deck-stem {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.adaptive-deck-reason {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.adaptive-deck-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
 @media (max-width: 620px) {
   .adaptive-controls,
   .adaptive-item {
     padding: var(--card-padding);
+  }
+  .adaptive-deck-head-meta {
+    display: none;
   }
 }
 </style>

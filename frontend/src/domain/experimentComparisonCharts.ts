@@ -1,5 +1,5 @@
 import { buildCitationAlignment, type RawCitationTriple } from './citationAlignment'
-import { buildAriaConfig, buildSaveAsImageToolbox } from './chartExport'
+import { buildAriaConfig, buildChartAnimationConfig, buildSaveAsImageToolbox } from './chartExport'
 import { getVizPalette } from './vizPalette'
 
 export interface ExperimentMetricScores {
@@ -132,6 +132,7 @@ export function buildExperimentBarOption(rows: ReadonlyArray<BaselineDeltaRow>, 
   const palette = getVizPalette(isDark)
 
   return {
+    ...buildChartAnimationConfig({ staggerStepMs: 45, maxStaggerMs: 270 }),
     aria: buildAriaConfig('多条件自动指标 ROUGE-L、BLEU 与实体召回率对比分组柱状图', true),
     toolbox: buildSaveAsImageToolbox('slp-experiment-comparison', isDark),
     tooltip: {

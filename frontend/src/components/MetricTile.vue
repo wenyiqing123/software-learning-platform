@@ -5,7 +5,7 @@ defineProps<{ label: string; value: string | number; detail: string; tone?: 'gre
 <template>
   <article class="metric-tile" :class="tone || 'green'">
     <p>{{ label }}</p>
-    <strong>{{ value }}</strong>
+    <strong><slot name="value">{{ value }}</slot></strong>
     <span>{{ detail }}</span>
   </article>
 </template>

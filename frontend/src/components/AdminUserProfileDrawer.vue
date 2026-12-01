@@ -5,6 +5,8 @@ import type { AdminUserProfile } from '../api/types'
 import FeedbackState from './FeedbackState.vue'
 import ContentSkeleton from './ContentSkeleton.vue'
 import SkeletonCrossfade from './SkeletonCrossfade.vue'
+import AnimatedNumber from './AnimatedNumber.vue'
+import { useInViewOnce } from '../composables/useInViewOnce'
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -30,6 +32,8 @@ const emit = defineEmits<{
 
 type ProfileTab = 'overview' | 'mastery' | 'wrong' | 'ai'
 const activeTab = ref<ProfileTab>('overview')
+const courseListRef = ref<HTMLElement | null>(null)
+const { inView: courseListInView } = useInViewOnce(courseListRef, { threshold: 0.2 })
 
 watch(() => props.open, (opened) => {
   if (opened) activeTab.value = 'overview'
@@ -124,22 +128,22 @@ function coursePercent(completed: number, total: number) {
             <section class="profile-kpis" aria-label="核心学习指标">
               <article class="profile-kpi-card">
                 <span>章节完成</span>
-                <strong>{{ profile.summary.completedSections }} / {{ profile.summary.totalSections }}</strong>
+                <strong><AnimatedNumber :value="profile.summary.completedSections" :ready="Boolean(profile) && open" /> / <AnimatedNumber :value="profile.summary.totalSections" :ready="Boolean(profile) && open" /></strong>
                 <small>累计完成阅读小节</small>
               </article>
               <article class="profile-kpi-card">
                 <span>答题正确率</span>
-                <strong>{{ profile.summary.accuracy }}%</strong>
+                <strong><AnimatedNumber :value="profile.summary.accuracy" :ready="Boolean(profile) && open" decimals="auto" suffix="%" /></strong>
                 <small>{{ profile.summary.correctCount }} / {{ profile.summary.attemptCount }} 次答题</small>
               </article>
               <article class="profile-kpi-card">
                 <span>平均掌握度</span>
-                <strong>{{ profile.summary.averageMastery }}%</strong>
+                <strong><AnimatedNumber :value="profile.summary.averageMastery" :ready="Boolean(profile) && open" decimals="auto" suffix="%" /></strong>
                 <small>基于已测评知识点</small>
               </article>
               <article class="profile-kpi-card">
                 <span>错题 / 待复习</span>
-                <strong>{{ profile.summary.openWrongCount }} / {{ profile.summary.dueReviewCount }}</strong>
+                <strong><AnimatedNumber :value="profile.summary.openWrongCount" :ready="Boolean(profile) && open" /> / <AnimatedNumber :value="profile.summary.dueReviewCount" :ready="Boolean(profile) && open" /></strong>
                 <small>未掌握错题与到期队列</small>
               </article>
             </section>
@@ -215,13 +219,13 @@ function coursePercent(completed: number, total: number) {
                 <div class="profile-section-head">
                   <h3><BookOpen :size="15" />分课程阅读进度</h3>
                 </div>
-                <div v-if="profile.courses.length" class="course-progress-list">
-                  <article v-for="course in profile.courses" :key="course.courseId" class="course-progress-row">
+                <div v-if="profile.courses.length" ref="courseListRef" class="course-progress-list" :class="{ 'is-chart-in-view': courseListInView }">
+                  <article v-for="(course, cIdx) in profile.courses" :key="course.courseId" class="course-progress-row">
                     <div class="course-progress-top">
                       <strong>{{ course.courseName }}</strong>
-                      <span>{{ course.completedSections }} / {{ course.totalSections }} 节 ({{ coursePercent(course.completedSections, course.totalSections) }}%)</span>
+                      <span>{{ course.completedSections }} / {{ course.totalSections }} 节 (<AnimatedNumber :value="coursePercent(course.completedSections, course.totalSections)" :ready="Boolean(profile)" :in-view="courseListInView" suffix="%" />)</span>
                     </div>
-                    <div class="progress-track"><i :style="{ width: coursePercent(course.completedSections, course.totalSections) + '%' }"></i></div>
+                    <div class="progress-track"><i :style="{ width: coursePercent(course.completedSections, course.totalSections) + '%', '--bar-delay': `${Math.min(cIdx * 45, 225)}ms` }"></i></div>
                     <small>最近阅读：{{ formatTime(course.lastStudiedAt) }}</small>
                   </article>
                 </div>
@@ -367,7 +371,8 @@ function coursePercent(completed: number, total: number) {
 .course-progress-top{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:13px;font-variant-numeric:tabular-nums}
 .course-progress-row small{color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums}
 .progress-track{height:6px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
-.progress-track i{display:block;height:100%;background:var(--accent);border-radius:inherit}
+.progress-track i{display:block;height:100%;background:var(--accent);border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform 800ms var(--ease-out-expo) var(--bar-delay,0ms),width 520ms var(--ease-out-expo)}
+.is-chart-in-view .progress-track i{transform:scaleX(1)}
 .role-badge,.status-pill,.assignment-pill,.mastery-score-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;white-space:nowrap}
 .role-badge.is-admin{color:var(--info);background:var(--info-soft)}
 .role-badge.is-student{color:var(--accent-strong);background:var(--accent-soft)}
@@ -385,4 +390,5 @@ function coursePercent(completed: number, total: number) {
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(max-width:720px){.profile-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.profile-meta-grid{grid-template-columns:1fr}}
 @media(max-width:620px){.profile-drawer-header,.profile-drawer-body,.profile-section-card{padding:var(--card-padding)}}
+@media(prefers-reduced-motion:reduce){.progress-track i{transform:none;transition:none}}
 </style>

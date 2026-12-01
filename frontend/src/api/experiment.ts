@@ -1,3 +1,4 @@
+import type { AxiosProgressEvent } from 'axios'
 import { api } from './http'
 import type { ExperimentAssignment, FixedExperimentSuite } from './types'
 
@@ -8,6 +9,9 @@ export const experimentAssignments = () => api.get<ExperimentAssignment[]>('/exp
 export const studentAssignments = () => api.get<ExperimentAssignment[]>('/experiment-tasks').then((r) => r.data)
 export const startExperimentTask = (assignmentId: number) => api.post<ExperimentAssignment>('/experiment-tasks/' + assignmentId + '/start').then((r) => r.data)
 export const rateExperiment = (id: string, ratings: Record<string, number>) => api.put('/experiments/' + id + '/ratings', { ratings }).then((r) => r.data)
-export const exportExperimentsCsv = () => api.get('/experiments/export', { responseType: 'blob' }).then((r) => r.data)
+export const exportExperimentsCsv = (onDownloadProgress?: (event: AxiosProgressEvent) => void) => api.get('/experiments/export', {
+  responseType: 'blob',
+  ...(onDownloadProgress ? { onDownloadProgress } : {}),
+}).then((r) => r.data)
 export const exportExperimentsJson = () => api.get('/experiments/export/json').then((r) => r.data)
 export const getFixedExperimentSuite = () => api.get<FixedExperimentSuite>('/admin/experiments/fixed-suite').then((r) => r.data)

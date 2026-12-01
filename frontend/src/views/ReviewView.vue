@@ -1,12 +1,19 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ArrowRight, BookOpen, Check, CircleAlert, CircleCheck, CircleX, Clock3, Pause, RotateCcw } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type * as echarts from 'echarts'
+import { ArrowRight, BookOpen, Check, CircleAlert, CircleCheck, CircleX, Clock3, Download, Pause, RotateCcw } from '@lucide/vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { learningApi, type SpacedReviewCard, type SpacedReviewResult } from '../api/client'
 import { buildSevenDayReviewForecast, getSpacedRatingPreviews } from '../domain/graphAlgorithms'
+import { exportChartAsPng, safeDisposeChart, syncChartInstance } from '../domain/chartExport'
+import { buildReviewForecastChartOption } from '../domain/learningAnalyticsCharts'
 import SectionHeading from '../components/SectionHeading.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
-import { useDelayedLoading } from '../composables/useDelayedLoading'
+import AnimatedNumber from '../components/AnimatedNumber.vue'
+import ContentSkeleton from '../components/ContentSkeleton.vue'
+import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
+import { useInViewOnce } from '../composables/useInViewOnce'
+import { useTheme } from '../composables/useTheme'
 
 const router = useRouter()
 const route = useRoute()
@@ -19,10 +26,6 @@ const rating = ref<number | null>(null)
 const result = ref<SpacedReviewResult | null>(null)
 const loading = ref(true)
 const hasLoadedOnce = ref(false)
-const { showLoading: showColdLoading } = useDelayedLoading(() => loading.value && !hasLoadedOnce.value, {
-  delayMs: 150,
-  minDisplayMs: 220,
-})
 const submitting = ref(false)
 const error = ref('')
 const cards = computed(() => showingPaused.value ? pausedCards.value : dueCards.value)
@@ -30,7 +33,45 @@ const current = computed(() => cards.value[index.value])
 const answers = computed(() => result.value?.correctAnswer ?? [])
 const ratingPreviews = getSpacedRatingPreviews()
 const forecast = computed(() => buildSevenDayReviewForecast(dueCards.value, pausedCards.value))
-const maxForecastCount = computed(() => Math.max(1, ...forecast.value.buckets.map((b) => b.dueCount)))
+const { isDark } = useTheme()
+const forecastCardRef = ref<HTMLElement | null>(null)
+const forecastHost = ref<HTMLElement | null>(null)
+const { inView: forecastInView } = useInViewOnce(forecastCardRef, { threshold: 0.2 })
+let forecastChart: echarts.ECharts | null = null
+
+function renderForecastChart() {
+  const visible = !loading.value && Boolean(dueCards.value.length || pausedCards.value.length)
+  if (!visible || !forecastHost.value) {
+    forecastChart = syncChartInstance(forecastChart, null, null)
+    return
+  }
+  if (!forecastInView.value) return
+  forecastChart = syncChartInstance(
+    forecastChart,
+    forecastHost.value,
+    buildReviewForecastChartOption(forecast.value.buckets, isDark.value),
+  )
+}
+
+function exportForecastChart() {
+  exportChartAsPng(forecastChart, 'slp-review-forecast', isDark.value)
+}
+
+function resizeForecastChart() {
+  try {
+    forecastChart?.resize()
+  } catch {
+    // 忽略隐藏容器 resize
+  }
+}
+
+watch(
+  [forecast, isDark, forecastInView, loading],
+  () => {
+    void nextTick(renderForecastChart)
+  },
+  { deep: true },
+)
 
 function clearAnswer() {
   selected.value = []
@@ -127,9 +168,13 @@ function onReviewKey(event: KeyboardEvent) {
 onMounted(() => {
   void load()
   window.addEventListener('keydown', onReviewKey)
+  window.addEventListener('resize', resizeForecastChart)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onReviewKey)
+  window.removeEventListener('resize', resizeForecastChart)
+  safeDisposeChart(forecastChart)
+  forecastChart = null
 })
 </script>
 
@@ -140,9 +185,18 @@ onBeforeUnmount(() => {
       <button class="button button-outline" :disabled="loading" @click="load"><RotateCcw :size="15" />刷新队列</button>
     </SectionHeading>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16" /><span>{{ error }}</span><button class="text-button" @click="load">重试</button></div>
-    <div v-if="!hasLoadedOnce && showColdLoading" class="empty-state"><span class="spinner"></span><strong>正在读取复习题</strong></div>
-    <div v-else-if="!hasLoadedOnce && loading" class="feedback-state-placeholder" style="min-height: 220px" role="status" aria-busy="true" aria-label="正在读取复习题"></div>
-    <section v-else-if="current" class="review-workspace" :class="{ 'is-refreshing': loading && hasLoadedOnce }">
+    <SkeletonCrossfade
+      :loading="!hasLoadedOnce && loading"
+      :has-content="hasLoadedOnce || !loading"
+      :delay-ms="150"
+      :min-display-ms="220"
+      min-height="240px"
+      label="正在读取复习题"
+    >
+      <template #skeleton="{ exiting }">
+        <ContentSkeleton variant="flashcard" :rows="1" :delay-ms="0" :exiting="exiting" label="正在读取复习题" />
+      </template>
+      <section v-if="current" class="review-workspace" :class="{ 'is-refreshing': loading && hasLoadedOnce }">
       <div class="review-progress"><span><Clock3 :size="15" />{{ showingPaused ? '已暂停' : '到期' }} {{ cards.length }} 题</span><span>{{ index + 1 }} / {{ cards.length }}</span></div>
       <div class="review-context"><span class="eyebrow">{{ current.knowledgePoint || '课程知识点' }}</span><span>此前答错 {{ current.wrongCount }} 次</span><span>上次间隔 {{ current.previousIntervalMinutes || 0 }} 分钟</span></div>
       <h2 class="review-question">{{ current.question }}</h2>
@@ -185,23 +239,41 @@ onBeforeUnmount(() => {
       </div>
     </section>
     <section v-else class="empty-state"><CircleCheck :size="25" /><strong>{{ showingPaused ? '没有暂停的错题' : dueCards.length ? '本次到期复习已完成' : '目前没有到期复习' }}</strong><span>{{ dueCards.length ? '稍后刷新查看新到期任务。' : '错题答错后会进入复习队列。' }}</span><button v-if="showingPaused" class="button button-outline" @click="showDue">返回到期队列</button><button v-else class="button button-outline" @click="router.push('/study-plan')">查看每日计划<ArrowRight :size="15" /></button></section>
-    <section v-if="!loading && (dueCards.length || pausedCards.length)" class="review-forecast-card" data-testid="review-forecast-chart" aria-label="未来七天到期复习分布">
+    </SkeletonCrossfade>
+    <section
+      v-if="!loading && (dueCards.length || pausedCards.length)"
+      ref="forecastCardRef"
+      class="review-forecast-card"
+      data-testid="review-forecast-chart"
+      aria-label="未来七天到期复习分布"
+    >
       <div class="review-forecast-head">
         <div>
           <p class="eyebrow">REVIEW LOAD FORECAST</p>
           <h3>未来 7 天到期复习分布</h3>
         </div>
-        <span class="review-forecast-meta">当前到期 {{ dueCards.length }} 题 · 已暂停 {{ forecast.pausedCount }} 题</span>
-      </div>
-      <div class="review-forecast-bars" role="img" aria-label="按到期日期统计的未来七天待复习题目数量">
-        <div v-for="(bucket, bIdx) in forecast.buckets" :key="bucket.key" class="review-forecast-col">
-          <span class="review-forecast-num">{{ bucket.dueCount }}</span>
-          <div class="review-forecast-track">
-            <i :class="{ 'is-today': bIdx === 0 }" :style="{ height: (bucket.dueCount / maxForecastCount * 100) + '%' }"></i>
-          </div>
-          <span class="review-forecast-day">{{ bucket.label }}</span>
+        <div class="chart-head-actions no-print">
+          <span class="review-forecast-meta">
+            当前到期 <AnimatedNumber :value="dueCards.length" :ready="!loading" :in-view="forecastInView" /> 题 · 已暂停 <AnimatedNumber :value="forecast.pausedCount" :ready="!loading" :in-view="forecastInView" /> 题
+          </span>
+          <button
+            type="button"
+            class="chart-export-btn"
+            data-testid="export-review-forecast-png"
+            aria-label="导出未来 7 天到期复习分布 PNG"
+            @click="exportForecastChart"
+          >
+            <Download :size="13" aria-hidden="true" />
+            <span>导出 PNG</span>
+          </button>
         </div>
       </div>
+      <div
+        ref="forecastHost"
+        class="review-forecast-canvas"
+        role="img"
+        aria-label="按到期日期统计的未来七天待复习题目数量"
+      ></div>
     </section>
   </div>
 </template>
@@ -253,50 +325,15 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.review-forecast-bars {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 12px;
-  align-items: end;
-}
-.review-forecast-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-.review-forecast-num,
-.review-forecast-day {
-  font-size: 12px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-.review-forecast-track {
-  width: min(26px, 85%);
-  height: 64px;
-  display: flex;
-  align-items: flex-end;
-  background: var(--surface-tint);
-  border-radius: var(--radius-xs);
-  overflow: hidden;
-}
-.review-forecast-track i {
+.review-forecast-canvas {
   width: 100%;
-  display: block;
-  background: color-mix(in srgb, var(--accent) 52%, var(--surface));
-  border-radius: inherit;
-}
-.review-forecast-track i.is-today {
-  background: var(--accent);
+  min-width: 0;
+  height: 196px;
 }
 @media (max-width: 620px) {
   .review-workspace,
   .review-forecast-card {
     padding: var(--card-padding);
-  }
-  .review-forecast-bars {
-    gap: 6px;
   }
 }
 </style>

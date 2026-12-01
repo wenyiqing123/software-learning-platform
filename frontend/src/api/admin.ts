@@ -1,3 +1,4 @@
+import type { AxiosProgressEvent } from 'axios'
 import { api } from './http'
 import type {
   AdminExperimentAssignment,
@@ -17,7 +18,14 @@ export const createAdminExperimentTask = (payload: { title: string; description:
 export const setAdminExperimentTaskStatus = (id: number, status: 'DRAFT' | 'OPEN' | 'CLOSED') => api.put<ExperimentTask>('/admin/experiment-tasks/' + id + '/status', { status }).then((r) => r.data)
 export const listExperimentGroups = (taskId: number) => api.get<ExperimentGroup[]>('/admin/experiment-tasks/' + taskId + '/groups').then((r) => r.data)
 export const listExperimentAssignments = (taskId: number) => api.get<AdminExperimentAssignment[]>('/admin/experiment-tasks/' + taskId + '/assignments').then((r) => r.data)
-export const exportExperimentTasksCsv = (taskId?: number) => api.get('/admin/experiment-tasks/export', { params: taskId ? { taskId } : undefined, responseType: 'blob' }).then((r) => r.data as Blob)
+export const exportExperimentTasksCsv = (
+  taskId?: number,
+  onDownloadProgress?: (event: AxiosProgressEvent) => void,
+) => api.get('/admin/experiment-tasks/export', {
+  params: taskId ? { taskId } : undefined,
+  responseType: 'blob',
+  ...(onDownloadProgress ? { onDownloadProgress } : {}),
+}).then((r) => r.data as Blob)
 export const createExperimentGroup = (taskId: number, payload: { name: string; conditionKey: string; sortOrder?: number; taskOrder: 'A→B' | 'B→A' }) => api.post<ExperimentGroup>('/admin/experiment-tasks/' + taskId + '/groups', payload).then((r) => r.data)
 export const assignExperimentGroup = (taskId: number, payload: { groupId: number; userIds: number[] }) => api.post<void>('/admin/experiment-tasks/' + taskId + '/assign', payload).then((r) => r.data)
 

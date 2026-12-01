@@ -74,7 +74,11 @@ describe('QuestionBankView', () => {
     await wrapper.get('[data-testid="questions-json"]').setValue('[{"courseId":1,"knowledgePointId":2,"type":"SINGLE","stem":"题目","options":[],"answer":["A"],"explanation":"解析","difficulty":2},{"courseId":1}]')
     await wrapper.get('button[aria-label="导入题目"]').trigger('click')
     await flushPromises()
-    expect(http.post).toHaveBeenLastCalledWith('/admin/question-bank/versions/11/import', { questions: expect.any(Array) })
+    expect(http.post).toHaveBeenLastCalledWith(
+      '/admin/question-bank/versions/11/import',
+      { questions: expect.any(Array) },
+      expect.objectContaining({ onUploadProgress: expect.any(Function) }),
+    )
     expect(wrapper.text()).toContain('成功 1 条')
     expect(wrapper.text()).toContain('第 2 行')
     await wrapper.get('button[aria-label="发布题库版本 11"]').trigger('click')
@@ -204,5 +208,50 @@ describe('QuestionBankView', () => {
     expect(http.get).toHaveBeenCalledWith('/admin/question-bank/versions/11/questions')
     expect(wrapper.get('[data-testid="version-preview-panel"]').text()).toContain('需求工程首要环节是什么？')
     wrapper.unmount()
+  })
+
+  it('tracks real upload progress, switches to indeterminate during server validation, and displays result segments', async () => {
+    vi.useFakeTimers()
+    let resolveImport!: (value: unknown) => void
+    http.post.mockImplementation(async (path: string, _body: unknown, config?: { onUploadProgress?: (e: { loaded: number; total?: number; progress?: number }) => void }) => {
+      if (path === '/admin/question-bank/versions/11/import') {
+        config?.onUploadProgress?.({ loaded: 500, total: 1000, progress: 0.5 })
+        return await new Promise((resolve) => {
+          resolveImport = () => {
+            imported = true
+            resolve({ data: { importId: 30, versionId: 11, totalRows: 4, successCount: 3, errorCount: 1, errors: [{ rowNumber: 4, message: '知识点无效' }] } })
+          }
+        })
+      }
+      throw new Error('unexpected post: ' + path)
+    })
+
+    const wrapper = mount(QuestionBankView)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="questions-json"]').setValue('[{"courseId":1,"knowledgePointId":2,"type":"SINGLE","stem":"题目","options":[{"key":"A","text":"一"},{"key":"B","text":"二"}],"answer":["A"],"explanation":"解析","difficulty":2}]')
+    await wrapper.get('button[aria-label="导入题目"]').trigger('click')
+
+    // 超过 150ms 防频闪阈值后显现真实上传百分比进度条
+    await vi.advanceTimersByTimeAsync(180)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="question-bank-import-progress"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="question-bank-import-progress"]').text()).toContain('正在上传题库数据')
+
+    // 模拟真实上传到达 100%，切换为服务端逐行校验不确定态
+    const lastCallConfig = http.post.mock.calls.at(-1)?.[2] as { onUploadProgress?: (e: { loaded: number; total?: number; progress?: number }) => void }
+    lastCallConfig.onUploadProgress?.({ loaded: 1000, total: 1000, progress: 1 })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="real-progress-indeterminate"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="question-bank-import-progress"]').text()).toContain('逐行校验')
+
+    // 服务端返回后展示成功/失败真实分段
+    resolveImport(undefined)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="real-progress-segmented"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="question-bank-import-progress"]').text()).toContain('成功 3 / 共 4 条')
+
+    wrapper.unmount()
+    vi.useRealTimers()
   })
 })

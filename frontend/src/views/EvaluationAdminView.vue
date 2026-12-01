@@ -4,6 +4,8 @@ import { Download, RefreshCw } from '@lucide/vue'
 import { apiError, learningApi, type EvaluationSummary } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
+import RealProgressBar from '../components/RealProgressBar.vue'
+import { useObservableProgress } from '../composables/useObservableProgress'
 
 defineProps<{ embedded?: boolean }>()
 
@@ -11,6 +13,8 @@ const rows = ref<EvaluationSummary[]>([])
 const condition = ref('')
 const knownConditions = ref<string[]>(['METHODS', 'QWEN_MATRIX', 'LEARNING_TASK'])
 const loading = ref(true)
+const exporting = ref(false)
+const exportProgress = useObservableProgress({ mode: 'determinate', delayMs: 150, completeHoldMs: 420 })
 const error = ref('')
 
 const CONDITION_LABELS: Record<string, string> = {
@@ -41,16 +45,27 @@ async function load() {
 }
 
 async function download() {
+  if (exporting.value) return
+  exporting.value = true
+  error.value = ''
+  exportProgress.start({ mode: 'determinate', delayMs: 150, label: '正在导出匿名学习评估 CSV…' })
   try {
-    const blob = await learningApi.exportEvaluationSummary(condition.value || undefined)
+    const blob = await learningApi.exportEvaluationSummary(condition.value || undefined, (ev) => {
+      exportProgress.setBytesProgress(ev.loaded, ev.total, '正在导出匿名学习评估 CSV…')
+    })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
     link.download = 'learning-evaluation-anonymized.csv'
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
+    exportProgress.complete({ label: '匿名学习评估 CSV 导出完成' })
   } catch (cause) {
-    error.value = apiError(cause, '去标识化导出失败')
+    const msg = apiError(cause, '去标识化导出失败')
+    error.value = msg
+    exportProgress.fail('去标识化导出失败', msg)
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -62,9 +77,18 @@ onMounted(() => void load())
     <SectionHeading :embedded="embedded" title="去标识化学习评估汇总" description="按条件展示描述性统计；导出仅包含匿名编号及评估记录。">
       <div class="row-actions">
         <button class="button button-outline" :disabled="loading" @click="load"><RefreshCw :size="15" />刷新</button>
-        <button class="button button-dark" :disabled="loading" @click="download"><Download :size="15" />导出匿名 CSV</button>
+        <button class="button button-dark" :disabled="loading || exporting" @click="download"><Download :size="15" />{{ exporting ? '导出中…' : '导出匿名 CSV' }}</button>
       </div>
     </SectionHeading>
+    <RealProgressBar
+      :visible="exportProgress.visible.value"
+      :mode="exportProgress.mode.value"
+      :status="exportProgress.status.value"
+      :value="exportProgress.displayProgress.value"
+      :label="exportProgress.label.value"
+      :detail="exportProgress.detail.value"
+      size="compact"
+    />
     <div v-if="error" class="inline-notice error-notice" role="alert">{{ error }}</div>
     <section class="workspace-toolbar evaluation-admin-filter" aria-label="评估筛选">
       <label>条件筛选
@@ -75,7 +99,15 @@ onMounted(() => void load())
       </label>
       <span>成绩、心理努力与用时分开呈现。</span>
     </section>
-    <FeedbackState v-if="loading" loading loading-title="正在读取汇总" />
+    <FeedbackState
+      v-if="loading"
+      loading
+      :delay-ms="150"
+      skeleton="list"
+      :skeleton-rows="4"
+      min-height="240px"
+      loading-title="正在读取汇总"
+    />
     <div v-else-if="rows.length" class="evaluation-table" role="region" aria-label="按条件统计" tabindex="0">
       <table>
         <caption>去标识化学习评估分组描述性统计（均值/中位数，SD 标准差，IQR 四分位距）</caption>

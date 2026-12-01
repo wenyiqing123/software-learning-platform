@@ -1,5 +1,5 @@
 import type { ForecastDayBucket } from './graphAlgorithms'
-import { buildAriaConfig, buildSaveAsImageToolbox } from './chartExport'
+import { buildAriaConfig, buildChartAnimationConfig, buildSaveAsImageToolbox } from './chartExport'
 import { getVizPalette } from './vizPalette'
 
 export interface HeatmapActivityPoint {
@@ -55,6 +55,7 @@ export function buildHeatmapActivityOption(days: ReadonlyArray<HeatmapActivityPo
   })
 
   return {
+    ...buildChartAnimationConfig({ staggerStepMs: 18, maxStaggerMs: 220 }),
     aria: buildAriaConfig('每周按日期分布的学习活跃度热力图', false),
     toolbox: buildSaveAsImageToolbox('slp-learning-heatmap', isDark),
     tooltip: {
@@ -129,6 +130,7 @@ export function buildMasteryRadarOption(points: ReadonlyArray<MasteryRadarPoint>
   const values = limited.map((p) => Math.max(0, Math.min(100, Math.round(p.value))))
 
   return {
+    ...buildChartAnimationConfig({ staggerStepMs: 0 }),
     aria: buildAriaConfig('核心知识点当前保持度多维雷达图', false),
     toolbox: buildSaveAsImageToolbox('slp-mastery-radar', isDark),
     tooltip: {
@@ -168,6 +170,7 @@ export function buildMasteryRadarOption(points: ReadonlyArray<MasteryRadarPoint>
 export function buildReviewForecastChartOption(buckets: ReadonlyArray<ForecastDayBucket>, isDark = false) {
   const palette = chartPalette(isDark)
   return {
+    ...buildChartAnimationConfig({ staggerStepMs: 55, maxStaggerMs: 330 }),
     aria: buildAriaConfig('未来 7 天到期复习题量分布柱状图', true),
     toolbox: buildSaveAsImageToolbox('slp-review-forecast', isDark),
     tooltip: {

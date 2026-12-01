@@ -1,4 +1,4 @@
-import { buildAriaConfig, buildSaveAsImageToolbox } from './chartExport'
+import { buildAriaConfig, buildChartAnimationConfig, buildSaveAsImageToolbox } from './chartExport'
 import { getVizPalette } from './vizPalette'
 
 export interface TeachingActivityPoint {
@@ -23,7 +23,7 @@ export function buildActivityChartOption(points: TeachingActivityPoint[], isDark
   const sorted = [...points].sort((left, right) => left.date.localeCompare(right.date))
   const palette = getVizPalette(isDark)
   return {
-    animationDuration: 360,
+    ...buildChartAnimationConfig({ staggerStepMs: 35, maxStaggerMs: 240 }),
     aria: buildAriaConfig('每日答题次数、答对次数与阅读完成量趋势对比图', true),
     toolbox: buildSaveAsImageToolbox('slp-teaching-activity', isDark),
     grid: { top: 34, right: 18, bottom: 28, left: 42, containLabel: true },
@@ -48,7 +48,7 @@ export function buildWeakPointChartOption(points: TeachingWeakPoint[], isDark = 
   const sorted = [...points].sort((left, right) => left.averageMastery - right.averageMastery).slice(0, 8)
   const palette = getVizPalette(isDark)
   return {
-    animationDuration: 360,
+    ...buildChartAnimationConfig({ staggerStepMs: 50, maxStaggerMs: 320 }),
     aria: buildAriaConfig('薄弱知识点平均掌握度排行横向柱状图', true),
     toolbox: buildSaveAsImageToolbox('slp-teaching-weakpoints', isDark),
     grid: { top: 28, right: 28, bottom: 16, left: 8, containLabel: true },

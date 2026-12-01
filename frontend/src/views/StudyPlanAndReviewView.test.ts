@@ -62,13 +62,16 @@ describe('spaced review page', () => {
     wrapper.unmount()
   })
 
-  it('displays fixed interval previews per rating and 7-day forecast histogram', async () => {
+  it('displays fixed interval previews per rating and ECharts 7-day forecast histogram with PNG export', async () => {
     const wrapper = await mountWithRouter(ReviewView, '/review'); await flushPromises()
     const previews = wrapper.findAll('[data-testid="review-interval-preview"]').map((el) => el.text())
     expect(previews).toEqual(['答对 10 分钟后', '答对 1 天后', '答对 3 天后', '答对 7 天后'])
     const chart = wrapper.get('[data-testid="review-forecast-chart"]')
     expect(chart.text()).toContain('未来 7 天到期复习分布')
     expect(chart.text()).toContain('当前到期 1 题')
+    expect(chart.text()).toContain('已暂停 0 题')
+    expect(chart.find('[role="img"][aria-label*="未来七天"]').exists()).toBe(true)
+    expect(chart.find('[data-testid="export-review-forecast-png"]').exists()).toBe(true)
     wrapper.unmount()
   })
 

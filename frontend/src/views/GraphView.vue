@@ -16,8 +16,16 @@ import ThreeGraphCanvas from '../components/ThreeGraphCanvas.vue'
 import GraphEvidenceDrawer, { type EvidenceTriple } from '../components/GraphEvidenceDrawer.vue'
 import ConceptComparisonPanel from '../components/ConceptComparisonPanel.vue'
 import GraphTripleQuizPanel from '../components/GraphTripleQuizPanel.vue'
+import BlurReveal from '../components/BlurReveal.vue'
+import ContentSkeleton from '../components/ContentSkeleton.vue'
+import RealProgressBar from '../components/RealProgressBar.vue'
+import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
+import AnimatedNumber from '../components/AnimatedNumber.vue'
+import { useInViewOnce } from '../composables/useInViewOnce'
+import { useObservableProgress } from '../composables/useObservableProgress'
 
 const graphHost = ref<HTMLElement | null>(null)
+const graphRenderSeq = ref(0)
 const route = useRoute()
 const router = useRouter()
 const mode = ref<'graph' | 'path' | 'compare' | 'quiz'>(
@@ -37,6 +45,9 @@ const graphData = ref<GraphResponse>({ nodes: [], edges: [], evidence: [], avail
 const coursePoints = ref<KnowledgePoint[]>([])
 const loading = ref(false)
 const error = ref('')
+const entityPanelRef = ref<HTMLElement | null>(null)
+const { inView: entityPanelInView } = useInViewOnce(entityPanelRef, { threshold: 0.2 })
+const expandProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 const graphUnavailable = computed(() => !loading.value && !error.value && !graphData.value.available)
 const renderMode = ref<'2d' | '3d'>('2d')
@@ -155,13 +166,29 @@ async function searchEntity(value = entity.value) {
   selectedNode.value = normalized
   loading.value = true
   error.value = ''
+  const isTwoHop = hopDepth.value === 2
+  if (isTwoHop) {
+    expandProgress.start({ mode: 'stepped', totalSteps: 2, label: `正在检索「${normalized}」一跳子图…` })
+  } else {
+    expandProgress.reset()
+  }
   try {
     const base = await learningApi.graph(normalized)
     let merged = base
-    if (hopDepth.value === 2 && base.available && base.nodes.length) {
+    if (isTwoHop && base.available && base.nodes.length) {
       const neighbors = base.nodes.filter((n) => n.id !== normalized).slice(0, 3)
       if (neighbors.length) {
-        const expansions = await Promise.allSettled(neighbors.map((n) => learningApi.graph(n.id)))
+        const total = 1 + neighbors.length
+        let done = 1
+        expandProgress.setSteps(done, total, `正在扩展 2 跳邻域（1/${total}）…`)
+        const expansions = await Promise.allSettled(
+          neighbors.map((n) =>
+            learningApi.graph(n.id).finally(() => {
+              done++
+              expandProgress.setSteps(done, total, `正在扩展 2 跳邻域（${done}/${total}）…`)
+            }),
+          ),
+        )
         for (const res of expansions) {
           if (res.status === 'fulfilled' && res.value?.available) {
             merged = mergeGraphResponses(merged, res.value)
@@ -171,9 +198,12 @@ async function searchEntity(value = entity.value) {
     }
     graphData.value = merged
     if (renderMode.value === '2d') void drawGraph()
+    if (merged.available) graphRenderSeq.value++
+    if (isTwoHop) expandProgress.complete({ label: '2 跳邻域图谱检索完成' })
   } catch {
     graphData.value = { nodes: [], edges: [], evidence: [], available: false }
     error.value = '知识服务暂时不可用，请确认 Python Bridge 与 NebulaGraph 已启动。'
+    if (isTwoHop) expandProgress.fail('2 跳邻域图谱检索失败')
     destroyGraph()
   } finally {
     loading.value = false
@@ -257,8 +287,15 @@ function askTutorComparison(payload: { entity: string; prompt: string }) {
 async function switchRenderMode(next: '2d' | '3d') {
   if (renderMode.value === next) return
   renderMode.value = next
-  if (next === '3d') { destroyGraph(); return }
-  if (graphData.value.available && graphData.value.nodes.length) await drawGraph()
+  if (next === '3d') {
+    destroyGraph()
+    if (graphData.value.available) graphRenderSeq.value++
+    return
+  }
+  if (graphData.value.available && graphData.value.nodes.length) {
+    await drawGraph()
+    graphRenderSeq.value++
+  }
 }
 async function expandSelectedNode() {
   const target = selectedNode.value.trim()
@@ -269,6 +306,7 @@ async function expandSelectedNode() {
     if (expansion?.available) {
       graphData.value = mergeGraphResponses(graphData.value, expansion)
       if (renderMode.value === '2d') void drawGraph()
+      graphRenderSeq.value++
     }
   } finally {
     expandingHop.value = false
@@ -301,7 +339,10 @@ function setHopDepth(depth: 1 | 2) {
   if (mode.value === 'graph') void searchEntity(entity.value)
 }
 
-watch(relationFilter, () => { if (renderMode.value === '2d') void drawGraph() })
+watch(relationFilter, () => {
+  if (renderMode.value === '2d') void drawGraph()
+  if (graphData.value.available) graphRenderSeq.value++
+})
 watch(isDark, () => { if (mode.value === 'graph' && renderMode.value === '2d' && graphData.value.available) void drawGraph() })
 
 onMounted(() => {
@@ -337,9 +378,9 @@ onBeforeUnmount(() => {
     <GraphTripleQuizPanel v-else-if="mode === 'quiz'" id="kg-triple-quiz-panel" role="tabpanel" :graph-data="graphData" :selected-entity="selectedNode" :graph-error="error" :expanding="expandingHop" :loading="loading" @expand-hop="expandSelectedNode" @focus-entity="focusComparedEntity" @retry="searchEntity()" />
     <div v-else id="knowledge-graph-panel" class="graph-browser" role="tabpanel">
     <section class="graph-toolbar" aria-label="图谱数据概况">
-      <span class="graph-count"><Network :size="16" />{{ graphData.nodes.length }} 个实体</span>
-      <span class="graph-count">{{ graphData.edges.length }} 条关系</span>
-      <span class="graph-count">当前查询：{{ selectedNode }}</span>
+      <span class="graph-count" :class="{ 'is-loading-stat': loading }"><Network :size="16" />{{ graphData.nodes.length }} 个实体</span>
+      <span class="graph-count" :class="{ 'is-loading-stat': loading }">{{ graphData.edges.length }} 条关系</span>
+      <span class="graph-count" :class="{ 'is-loading-stat': loading }">当前查询：{{ selectedNode }}</span>
       <div class="graph-hop-controls">
         <div class="graph-hop-pills" role="group" aria-label="图谱探索跳数">
           <button type="button" class="graph-hop-btn" :class="{ active: hopDepth === 1 }" data-testid="graph-hop-1" @click="setHopDepth(1)">1 跳邻域</button>
@@ -352,7 +393,39 @@ onBeforeUnmount(() => {
     </section>
     <section class="graph-explore-layout">
       <div class="graph-panel">
-        <VisualizationViewport title="课程知识关系" description="拖动节点、缩放画布，或切换实体查看相邻关系。" :mode="renderMode" :status="renderMode === '3d' ? 'Three.js 3D' : 'G6 2D'" :loading="loading" :error="error" :unavailable="graphUnavailable" :empty="!graphData.nodes.length && graphData.available" searchable :search-value="entity" @search="scheduleSearch" @focus="focusGraph" @retry="searchEntity()" @reset="searchEntity('需求分析')" @mode-change="switchRenderMode" @fullscreen-change="onFullscreenChange">
+        <RealProgressBar
+          data-testid="graph-expand-progress"
+          :visible="expandProgress.visible.value"
+          :mode="expandProgress.mode.value"
+          :status="expandProgress.status.value"
+          :value="expandProgress.displayProgress.value"
+          :current-step="expandProgress.completedSteps.value"
+          :total-steps="expandProgress.totalSteps.value"
+          :label="expandProgress.label.value"
+          :detail="expandProgress.detail.value"
+          size="thin"
+        />
+        <VisualizationViewport
+          title="课程知识关系"
+          description="拖动节点、缩放画布，或切换实体查看相邻关系。"
+          :mode="renderMode"
+          :status="renderMode === '3d' ? 'Three.js 3D' : 'G6 2D'"
+          :loading="loading"
+          loading-label="正在从知识图谱检索实体与三元组关系"
+          skeleton-variant="graph-canvas"
+          :reveal-key="graphRenderSeq"
+          :error="error"
+          :unavailable="graphUnavailable"
+          :empty="!graphData.nodes.length && graphData.available"
+          searchable
+          :search-value="entity"
+          @search="scheduleSearch"
+          @focus="focusGraph"
+          @retry="searchEntity()"
+          @reset="searchEntity('需求分析')"
+          @mode-change="switchRenderMode"
+          @fullscreen-change="onFullscreenChange"
+        >
           <ThreeGraphCanvas v-if="renderMode === '3d'" :nodes="graphData.nodes" :edges="visibleEdges" :selected-id="selectedNode" @select="selectedNode = $event" />
           <div v-else ref="graphHost" class="graph-canvas" data-testid="knowledge-graph"></div>
           <template #footer>
@@ -367,55 +440,75 @@ onBeforeUnmount(() => {
         </VisualizationViewport>
       </div>
       <aside class="entity-panel">
-        <p class="eyebrow">{{ graphData.available ? '当前选中实体' : '查询实体' }}</p><h2>{{ selectedNode }}</h2><span v-if="graphData.available" class="entity-type">软件工程知识点</span>
-        <div class="entity-stats"><div><strong>{{ selectedRelations.length }}</strong><span>关联关系</span></div><div><strong>{{ graphData.evidence.length }}</strong><span>证据三元组</span></div></div>
-        <div v-if="selectedMasteryPoint" class="entity-mastery-card" data-testid="entity-mastery-card">
-          <div class="entity-mastery-head">
-            <span>个人掌握保持度</span>
-            <strong>{{ effectiveMasteryPercent(selectedMasteryPoint) }}%</strong>
+        <SkeletonCrossfade
+          :loading="loading"
+          :has-content="!loading"
+          :delay-ms="140"
+          :min-display-ms="220"
+          min-height="360px"
+          label="正在整理实体关联与证据三元组"
+        >
+          <template #skeleton="{ exiting }">
+            <ContentSkeleton variant="graph-sidebar" :delay-ms="0" :exiting="exiting" label="正在整理实体关联与证据三元组" />
+          </template>
+          <div v-if="!loading" ref="entityPanelRef" class="entity-panel-body" :class="{ 'is-chart-in-view': entityPanelInView }">
+            <BlurReveal :active="!loading" :reveal-key="graphRenderSeq" :blur-px="10" :duration-ms="540" :delay-ms="80">
+              <p class="eyebrow">{{ graphData.available ? '当前选中实体' : '查询实体' }}</p><h2>{{ selectedNode }}</h2><span v-if="graphData.available" class="entity-type">软件工程知识点</span>
+              <div class="entity-stats"><div><strong><AnimatedNumber :value="selectedRelations.length" :ready="!loading" :in-view="entityPanelInView" /></strong><span>关联关系</span></div><div><strong><AnimatedNumber :value="graphData.evidence.length" :ready="!loading" :in-view="entityPanelInView" /></strong><span>证据三元组</span></div></div>
+              <div v-if="selectedMasteryPoint" class="entity-mastery-card" data-testid="entity-mastery-card">
+                <div class="entity-mastery-head">
+                  <span>个人掌握保持度</span>
+                  <strong><AnimatedNumber :value="effectiveMasteryPercent(selectedMasteryPoint)" :ready="!loading" :in-view="entityPanelInView" suffix="%" /></strong>
+                </div>
+                <div class="entity-mastery-bar">
+                  <i :style="{ width: effectiveMasteryPercent(selectedMasteryPoint) + '%' }"></i>
+                </div>
+                <div class="entity-mastery-meta">
+                  <span>历史峰值 <AnimatedNumber :value="peakMasteryPercent(selectedMasteryPoint)" :ready="!loading" :in-view="entityPanelInView" suffix="%" /></span>
+                  <span v-if="retentionAlertLabel(selectedMasteryPoint)" class="entity-mastery-alert">
+                    <Clock3 :size="12" aria-hidden="true" />{{ retentionAlertLabel(selectedMasteryPoint) }}
+                  </span>
+                </div>
+                <div class="entity-mastery-actions">
+                  <button type="button" class="text-button" @click="router.push({ path: '/courses', query: { courseId: String(selectedMasteryPoint.courseId), knowledgePointId: String(selectedMasteryPoint.id) } })"><BookOpen :size="13" />阅读小节</button>
+                  <button type="button" class="text-button" @click="router.push({ path: '/practice', query: { knowledgePointId: String(selectedMasteryPoint.id) } })"><CheckSquare :size="13" />专项练习</button>
+                  <button type="button" class="text-button" @click="router.push({ path: '/tutor', query: { activity: 'feynman', entity: selectedMasteryPoint.graphEntity || selectedMasteryPoint.name, courseId: String(selectedMasteryPoint.courseId) } })"><GraduationCap :size="13" />费曼自检</button>
+                </div>
+              </div>
+            </BlurReveal>
+            <BlurReveal :active="!loading" :reveal-key="graphRenderSeq" :blur-px="10" :duration-ms="540" :delay-ms="160">
+              <div v-if="renderMode === '3d'" class="graph-analysis"><p class="mini-heading">交互分析</p><label>关系筛选<select v-model="relationFilter" aria-label="关系类型筛选"><option value="ALL">全部关系</option><option v-for="item in relationOptions" :key="item" :value="item">{{ item }}</option></select></label><div><span>节点度数</span><strong>{{ selectedRelations.length }}</strong></div><div><span>平均证据分</span><strong>{{ averageEvidenceScore }}</strong></div></div>
+              <div class="relation-list"><p class="mini-heading">相邻知识</p><div v-if="selectedRelations.length === 0" class="empty-relations">搜索并加载图谱后查看相邻知识。</div><button v-for="edge in selectedRelations" :key="edge.source + edge.label + edge.target" class="relation-item" @click="searchEntity(edge.source === selectedNode ? edge.target : edge.source)"><span>{{ edge.source === selectedNode ? edge.label + ' →' : '← ' + edge.label }}</span><strong>{{ edge.source === selectedNode ? edge.target : edge.source }}</strong><ArrowUpRight :size="14" /></button></div>
+              <div class="graph-bridge-panel" data-testid="graph-bridge-panel">
+                <p class="mini-heading"><GitCommitHorizontal :size="14" /> 概念桥梁路径发现</p>
+                <div class="graph-bridge-form">
+                  <input v-model="bridgeTarget" type="text" list="graph-bridge-suggestions" placeholder="输入目标概念（如 数据字典）" aria-label="桥梁发现目标概念" data-testid="graph-bridge-input" @keyup.enter="analyzeBridgePath(false)" />
+                  <datalist id="graph-bridge-suggestions">
+                    <option v-for="n in graphData.nodes" :key="n.id" :value="n.id" />
+                    <option v-for="kp in coursePoints" :key="'kp-' + kp.id" :value="kp.graphEntity || kp.name" />
+                  </datalist>
+                  <button type="button" class="button button-outline button-small" :disabled="!bridgeTarget.trim() || expandingHop" data-testid="graph-bridge-btn" @click="analyzeBridgePath(true)">查找桥接</button>
+                </div>
+                <div v-if="bridgeResult" class="graph-bridge-result" data-testid="graph-bridge-result">
+                  <template v-if="bridgeResult.found">
+                    <p v-if="!bridgeResult.steps.length">「{{ selectedNode }}」与目标概念为同一节点。</p>
+                    <ol v-else class="graph-bridge-steps">
+                      <li v-for="(step, sIdx) in bridgeResult.steps" :key="sIdx">
+                        <strong>{{ step.from }}</strong>
+                        <span>{{ step.relation }}</span>
+                        <strong>{{ step.to }}</strong>
+                      </li>
+                    </ol>
+                  </template>
+                  <p v-else class="graph-bridge-empty">当前已加载子图中暂未发现「{{ selectedNode }}」到「{{ bridgeTarget }}」的连通路径，可点击上方扩展邻域或切换 2 跳后再试。</p>
+                </div>
+              </div>
+            </BlurReveal>
+            <BlurReveal :active="!loading" :reveal-key="graphRenderSeq" :blur-px="8" :duration-ms="500" :delay-ms="230">
+              <GraphEvidenceDrawer v-model="evidenceOpen" :node="selectedNode" :triples="selectedEvidence" @ask="emit('navigate', 'tutor', $event)" />
+            </BlurReveal>
           </div>
-          <div class="entity-mastery-bar">
-            <i :style="{ width: effectiveMasteryPercent(selectedMasteryPoint) + '%' }"></i>
-          </div>
-          <div class="entity-mastery-meta">
-            <span>历史峰值 {{ peakMasteryPercent(selectedMasteryPoint) }}%</span>
-            <span v-if="retentionAlertLabel(selectedMasteryPoint)" class="entity-mastery-alert">
-              <Clock3 :size="12" aria-hidden="true" />{{ retentionAlertLabel(selectedMasteryPoint) }}
-            </span>
-          </div>
-          <div class="entity-mastery-actions">
-            <button type="button" class="text-button" @click="router.push({ path: '/courses', query: { courseId: String(selectedMasteryPoint.courseId), knowledgePointId: String(selectedMasteryPoint.id) } })"><BookOpen :size="13" />阅读小节</button>
-            <button type="button" class="text-button" @click="router.push({ path: '/practice', query: { knowledgePointId: String(selectedMasteryPoint.id) } })"><CheckSquare :size="13" />专项练习</button>
-            <button type="button" class="text-button" @click="router.push({ path: '/tutor', query: { activity: 'feynman', entity: selectedMasteryPoint.graphEntity || selectedMasteryPoint.name, courseId: String(selectedMasteryPoint.courseId) } })"><GraduationCap :size="13" />费曼自检</button>
-          </div>
-        </div>
-        <div v-if="renderMode === '3d'" class="graph-analysis"><p class="mini-heading">交互分析</p><label>关系筛选<select v-model="relationFilter" aria-label="关系类型筛选"><option value="ALL">全部关系</option><option v-for="item in relationOptions" :key="item" :value="item">{{ item }}</option></select></label><div><span>节点度数</span><strong>{{ selectedRelations.length }}</strong></div><div><span>平均证据分</span><strong>{{ averageEvidenceScore }}</strong></div></div>
-        <div class="relation-list"><p class="mini-heading">相邻知识</p><div v-if="selectedRelations.length === 0" class="empty-relations">搜索并加载图谱后查看相邻知识。</div><button v-for="edge in selectedRelations" :key="edge.source + edge.label + edge.target" class="relation-item" @click="searchEntity(edge.source === selectedNode ? edge.target : edge.source)"><span>{{ edge.source === selectedNode ? edge.label + ' →' : '← ' + edge.label }}</span><strong>{{ edge.source === selectedNode ? edge.target : edge.source }}</strong><ArrowUpRight :size="14" /></button></div>
-        <div class="graph-bridge-panel" data-testid="graph-bridge-panel">
-          <p class="mini-heading"><GitCommitHorizontal :size="14" /> 概念桥梁路径发现</p>
-          <div class="graph-bridge-form">
-            <input v-model="bridgeTarget" type="text" list="graph-bridge-suggestions" placeholder="输入目标概念（如 数据字典）" aria-label="桥梁发现目标概念" data-testid="graph-bridge-input" @keyup.enter="analyzeBridgePath(false)" />
-            <datalist id="graph-bridge-suggestions">
-              <option v-for="n in graphData.nodes" :key="n.id" :value="n.id" />
-              <option v-for="kp in coursePoints" :key="'kp-' + kp.id" :value="kp.graphEntity || kp.name" />
-            </datalist>
-            <button type="button" class="button button-outline button-small" :disabled="!bridgeTarget.trim() || expandingHop" data-testid="graph-bridge-btn" @click="analyzeBridgePath(true)">查找桥接</button>
-          </div>
-          <div v-if="bridgeResult" class="graph-bridge-result" data-testid="graph-bridge-result">
-            <template v-if="bridgeResult.found">
-              <p v-if="!bridgeResult.steps.length">「{{ selectedNode }}」与目标概念为同一节点。</p>
-              <ol v-else class="graph-bridge-steps">
-                <li v-for="(step, sIdx) in bridgeResult.steps" :key="sIdx">
-                  <strong>{{ step.from }}</strong>
-                  <span>{{ step.relation }}</span>
-                  <strong>{{ step.to }}</strong>
-                </li>
-              </ol>
-            </template>
-            <p v-else class="graph-bridge-empty">当前已加载子图中暂未发现「{{ selectedNode }}」到「{{ bridgeTarget }}」的连通路径，可点击上方扩展邻域或切换 2 跳后再试。</p>
-          </div>
-        </div>
-         <GraphEvidenceDrawer v-model="evidenceOpen" :node="selectedNode" :triples="selectedEvidence" @ask="emit('navigate', 'tutor', $event)" />
+        </SkeletonCrossfade>
       </aside>
     </section>
     </div>
@@ -423,6 +516,15 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.entity-panel-body {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+.graph-count.is-loading-stat {
+  opacity: 0.65;
+  transition: opacity var(--motion);
+}
 .entity-mastery-card {
   display: grid;
   gap: 8px;
@@ -464,6 +566,12 @@ onBeforeUnmount(() => {
   height: 100%;
   background: var(--accent);
   border-radius: inherit;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 800ms var(--ease-out-expo), width 520ms var(--ease-out-expo);
+}
+.is-chart-in-view .entity-mastery-bar i {
+  transform: scaleX(1);
 }
 .entity-mastery-meta {
   font-size: 12px;
@@ -567,6 +675,12 @@ onBeforeUnmount(() => {
   .entity-mastery-card,
   .graph-bridge-panel {
     padding: var(--card-padding);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .entity-mastery-bar i {
+    transform: none;
+    transition: none;
   }
 }
 </style>

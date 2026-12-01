@@ -165,14 +165,16 @@
 .path-main strong{font-size:14px;font-weight:600}
 .path-main small{margin-top:3px;color:var(--text-muted);font-size:12px}
 .mini-progress{height:3px;display:block;margin-top:8px;overflow:hidden;background:var(--surface-tint);border-radius:3px}
-.mini-progress i{height:100%;display:block;background:var(--accent);border-radius:inherit}
+.mini-progress i{height:100%;display:block;background:var(--accent);border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms),width 520ms var(--ease-out-expo)}
+.is-chart-in-view .mini-progress i{transform:scaleX(1)}
 .path-percent{color:var(--text-muted);font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
 .week-total{display:inline-flex;align-items:center;gap:5px;color:var(--text-subtle);font-size:12px;font-variant-numeric:tabular-nums}
 .weekly-chart{height:142px;display:grid;grid-template-columns:repeat(7,1fr);gap:12px;margin-top:11px;padding:0 4px}
 .bar-column{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:5px}
 .bar-value,.bar-day{color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums}
-.bar-track{width:min(22px,80%);height:84px;display:flex;align-items:flex-end;background:var(--surface-tint);border-radius:5px}
-.bar-track i{width:100%;display:block;background:color-mix(in srgb,var(--accent) 45%,var(--surface));border-radius:5px;transition:height 260ms cubic-bezier(0.2,0,0,1)}
+.bar-track{width:min(22px,80%);height:84px;display:flex;align-items:flex-end;background:var(--surface-tint);border-radius:5px;overflow:hidden}
+.bar-track i{width:100%;display:block;background:color-mix(in srgb,var(--accent) 45%,var(--surface));border-radius:5px;transform:scaleY(0);transform-origin:bottom center;transition:transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms),height 520ms var(--ease-out-expo)}
+.is-chart-in-view .bar-track i{transform:scaleY(1)}
 .bar-track i.today{background:var(--accent)}
 .activity-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:11px;padding-top:12px;border-top:1px solid var(--border-soft)}
 .activity-footer>span{display:inline-flex;align-items:center;gap:5px;color:var(--text-subtle);font-size:12px}
@@ -234,4 +236,5 @@
 .teacher-reply-toast-close{width:28px;height:28px;display:grid;place-items:center;padding:0;color:var(--text-subtle);background:transparent;border:1px solid transparent;border-radius:6px;cursor:pointer}
 .teacher-reply-toast-close:hover{color:var(--text);background:var(--surface-tint)}
 @media (max-width:620px){.teacher-reply-toast{right:14px;left:14px;bottom:72px;width:auto}}
+@media (prefers-reduced-motion:reduce){.mini-progress i,.bar-track i{transform:none;transition:none}}
 

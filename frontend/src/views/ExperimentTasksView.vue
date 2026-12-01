@@ -2,6 +2,8 @@
 import { onMounted, ref } from 'vue'
 import { api, apiError, type ExperimentAssignment } from '../api/client'
 import { useRouter } from 'vue-router'
+import ContentSkeleton from '../components/ContentSkeleton.vue'
+import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 
 const router = useRouter()
 const assignments = ref<ExperimentAssignment[]>([])
@@ -58,8 +60,18 @@ onMounted(load)
       </div>
     </header>
     <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>
-    <section v-if="loading" class="empty-state">正在加载实验任务…</section>
-    <section v-else class="task-list">
+    <SkeletonCrossfade
+      :loading="loading"
+      :has-content="!loading"
+      :delay-ms="150"
+      :min-display-ms="220"
+      min-height="240px"
+      label="正在加载实验任务"
+    >
+      <template #skeleton="{ exiting }">
+        <ContentSkeleton variant="cards" :rows="2" :delay-ms="0" :exiting="exiting" label="正在加载实验任务" />
+      </template>
+      <section class="task-list">
       <article v-for="task in assignments" :key="task.id" class="task-card">
         <div class="task-card-heading">
           <div>
@@ -96,7 +108,8 @@ onMounted(load)
         </div>
       </article>
       <div v-if="!assignments.length" class="empty-state">当前账户还没有被分配实验任务。</div>
-    </section>
+      </section>
+    </SkeletonCrossfade>
   </div>
 </template>
 

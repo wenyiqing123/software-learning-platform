@@ -60,4 +60,27 @@ describe('ContentSkeleton', () => {
     expect(el.attributes('role')).toBeUndefined()
     exiting.unmount()
   })
+
+  it('supports isomorphic graph & triple variants cleanly', () => {
+    const graphVariants: Array<{
+      variant: 'graph-canvas' | 'graph-sidebar' | 'graph-mastery' | 'graph-compare' | 'graph-path' | 'graph-quiz'
+      selector: string
+    }> = [
+      { variant: 'graph-canvas', selector: '.skeleton-graph-stage' },
+      { variant: 'graph-sidebar', selector: '.skeleton-graph-sidebar' },
+      { variant: 'graph-mastery', selector: '.skeleton-graph-mastery' },
+      { variant: 'graph-compare', selector: '.skeleton-compare-grid' },
+      { variant: 'graph-path', selector: '.skeleton-graph-path' },
+      { variant: 'graph-quiz', selector: '.skeleton-graph-quiz' },
+    ]
+
+    for (const entry of graphVariants) {
+      const w = mount(ContentSkeleton, {
+        props: { variant: entry.variant, label: `加载-${entry.variant}` },
+      })
+      expect(w.find(entry.selector).exists()).toBe(true)
+      expect(w.find('[data-testid="content-skeleton"]').exists()).toBe(true)
+      w.unmount()
+    }
+  })
 })

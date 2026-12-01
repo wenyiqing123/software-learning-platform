@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ArrowUpRight, Bookmark, BookmarkX, BookOpen, CheckSquare, Download, FileText, Network, Pencil, Printer, RotateCcw, Save, Search, Trash2, X } from '@lucide/vue'
+import { ArrowUpRight, Bookmark, BookmarkX, BookOpen, CheckSquare, Download, FileText, Layers, List, Network, Pencil, Printer, RotateCcw, Save, Search, Trash2, X } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import { apiError, type LearningBookmarkItem, type LearningNote } from '../api/client'
 import * as notesApi from '../api/notes'
 import { buildNotesMarkdown, triggerMarkdownDownload } from '../domain/studyExport'
 import { parseNoteTags } from '../domain/noteTags'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import CycleExpandCards from '../components/CycleExpandCards.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
+import { useDeckViewMode } from '../composables/useDeckViewMode'
 import { vReveal } from '../directives/vReveal'
 
 const notes = ref<LearningNote[]>([])
@@ -22,6 +24,8 @@ const notice = ref('')
 const keyword = ref('')
 const activeTag = ref('')
 const activeTab = ref<'notes' | 'bookmarks'>('notes')
+const { viewMode } = useDeckViewMode('slp-view-mode-notes-hub', 'list')
+const restoreDeckAfterEdit = ref(false)
 const editingNoteId = ref<number | null>(null)
 const confirmDeleteNote = ref<LearningNote | null>(null)
 const editDraft = reactive({ title: '', content: '', tags: '' })
@@ -70,6 +74,10 @@ function formatTimestamp(value?: string) {
 }
 
 function startEdit(note: LearningNote) {
+  if (viewMode.value === 'deck') {
+    restoreDeckAfterEdit.value = true
+    viewMode.value = 'list'
+  }
   editingNoteId.value = note.id
   editDraft.title = note.title || ''
   editDraft.content = note.content
@@ -83,6 +91,10 @@ function cancelEdit() {
   editDraft.title = ''
   editDraft.content = ''
   editDraft.tags = ''
+  if (restoreDeckAfterEdit.value) {
+    restoreDeckAfterEdit.value = false
+    viewMode.value = 'deck'
+  }
 }
 
 async function loadAll() {
@@ -255,6 +267,29 @@ function printHandout() {
         </button>
       </div>
 
+      <div class="deck-view-switch no-print" role="group" aria-label="笔记与收藏展示视图">
+        <button
+          type="button"
+          class="deck-view-btn"
+          :class="{ active: viewMode === 'deck' }"
+          :aria-pressed="viewMode === 'deck'"
+          data-testid="notes-mode-deck"
+          @click="restoreDeckAfterEdit = false; viewMode = 'deck'"
+        >
+          <Layers :size="13" />滚轮聚焦
+        </button>
+        <button
+          type="button"
+          class="deck-view-btn"
+          :class="{ active: viewMode === 'list' }"
+          :aria-pressed="viewMode === 'list'"
+          data-testid="notes-mode-list"
+          @click="restoreDeckAfterEdit = false; viewMode = 'list'"
+        >
+          <List :size="13" />全部列表
+        </button>
+      </div>
+
       <label class="notes-hub-search">
         <Search :size="15" />
         <input
@@ -317,6 +352,78 @@ function printHandout() {
         </span>
         <RouterLink v-if="!notes.length" class="button button-dark" to="/courses">去课程阅读记笔记</RouterLink>
       </div>
+
+      <CycleExpandCards
+        v-else-if="viewMode === 'deck'"
+        :items="filteredNotes"
+        :item-key="(note) => note.id"
+        :expanded-height="268"
+        :enable-wheel="true"
+        aria-label="学习笔记滚轮聚焦卡片组"
+      >
+        <template #header="{ item }">
+          <div class="notes-deck-head">
+            <strong class="notes-deck-title">{{ item.title || '未命名笔记' }}</strong>
+            <small v-if="item.updatedAt || item.createdAt" class="notes-deck-date">
+              更新于 {{ formatTimestamp(item.updatedAt || item.createdAt) }}
+            </small>
+          </div>
+        </template>
+        <template #body="{ item }">
+          <div class="notes-deck-body">
+            <p class="notes-deck-content">{{ item.content }}</p>
+            <div v-if="item.tags?.length" class="notes-hub-tags">
+              <button
+                v-for="tag in item.tags"
+                :key="tag"
+                type="button"
+                class="notes-tag-chip"
+                @click.stop="activeTag = tag"
+              >
+                #{{ tag }}
+              </button>
+            </div>
+            <div class="notes-deck-footer">
+              <div class="notes-hub-links">
+                <RouterLink
+                  v-if="item.sectionId"
+                  class="text-button"
+                  :to="{ path: '/courses', query: { sectionId: String(item.sectionId) } }"
+                  @click.stop
+                >
+                  <BookOpen :size="14" />回到对应小节<ArrowUpRight :size="13" />
+                </RouterLink>
+                <RouterLink
+                  v-if="item.knowledgePointId"
+                  class="text-button"
+                  :to="{ path: '/practice', query: { knowledgePointId: String(item.knowledgePointId) } }"
+                  @click.stop
+                >
+                  <CheckSquare :size="14" />专项练习<ArrowUpRight :size="13" />
+                </RouterLink>
+              </div>
+              <div class="notes-hub-card-tools">
+                <button
+                  type="button"
+                  class="icon-button"
+                  :aria-label="'编辑笔记 ' + (item.title || item.id)"
+                  @click.stop="startEdit(item)"
+                >
+                  <Pencil :size="15" />
+                </button>
+                <button
+                  type="button"
+                  class="icon-button"
+                  :aria-label="'删除笔记 ' + (item.title || item.id)"
+                  @click.stop="confirmDeleteNote = item"
+                >
+                  <Trash2 :size="15" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </template>
+      </CycleExpandCards>
 
       <div v-else class="notes-hub-grid" :class="{ 'is-refreshing': loading && hasLoadedOnce }">
         <article v-for="note in filteredNotes" :key="note.id" class="notes-hub-card" data-testid="notes-hub-card">
@@ -410,6 +517,69 @@ function printHandout() {
         </span>
         <RouterLink v-if="!bookmarks.length" class="button button-dark" to="/courses">浏览课程内容</RouterLink>
       </div>
+
+      <CycleExpandCards
+        v-else-if="viewMode === 'deck'"
+        :items="filteredBookmarks"
+        :item-key="(item) => item.targetType + '-' + item.targetId"
+        :expanded-height="216"
+        :enable-wheel="true"
+        aria-label="收藏内容滚轮聚焦卡片组"
+      >
+        <template #header="{ item }">
+          <div class="bookmark-deck-head">
+            <span class="bookmark-kind-badge">
+              {{ item.targetType === 'SECTION' ? '课程小节' : '知识点' }}
+            </span>
+            <strong class="bookmark-deck-title">{{ item.title }}</strong>
+            <small v-if="item.courseName" class="bookmark-deck-sub">{{ item.courseName }}</small>
+          </div>
+        </template>
+        <template #body="{ item }">
+          <div class="bookmark-deck-body">
+            <p class="bookmark-deck-meta">
+              {{ item.courseName || '课程收藏内容' }}{{ item.knowledgePointName ? ' · 关联知识点：' + item.knowledgePointName : '' }}
+            </p>
+            <div class="bookmark-deck-footer">
+              <div class="notes-hub-links">
+                <RouterLink
+                  v-if="item.targetType === 'SECTION'"
+                  class="text-button"
+                  :to="{ path: '/courses', query: { ...(item.courseId ? { courseId: String(item.courseId) } : {}), sectionId: String(item.targetId) } }"
+                  @click.stop
+                >
+                  <BookOpen :size="14" />打开课程阅读<ArrowUpRight :size="13" />
+                </RouterLink>
+                <RouterLink
+                  v-if="item.knowledgePointId"
+                  class="text-button"
+                  :to="{ path: '/practice', query: { knowledgePointId: String(item.knowledgePointId) } }"
+                  @click.stop
+                >
+                  <CheckSquare :size="14" />对应练习<ArrowUpRight :size="13" />
+                </RouterLink>
+                <RouterLink
+                  v-if="item.graphEntity"
+                  class="text-button"
+                  :to="{ path: '/knowledge', query: { entity: item.graphEntity } }"
+                  @click.stop
+                >
+                  <Network :size="14" />查看图谱<ArrowUpRight :size="13" />
+                </RouterLink>
+              </div>
+              <button
+                type="button"
+                class="icon-button"
+                :aria-label="'取消收藏 ' + item.title"
+                :disabled="busy"
+                @click.stop="unbookmark(item)"
+              >
+                <BookmarkX :size="16" />
+              </button>
+            </div>
+          </div>
+        </template>
+      </CycleExpandCards>
 
       <div v-else class="bookmarks-hub-grid">
         <article
@@ -707,6 +877,84 @@ function printHandout() {
   gap: 8px;
 }
 
+.notes-deck-head,
+.bookmark-deck-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.bookmark-deck-head .bookmark-kind-badge {
+  margin-bottom: 0;
+  flex: none;
+}
+
+.notes-deck-title,
+.bookmark-deck-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-deck-date,
+.bookmark-deck-sub {
+  flex: none;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.notes-deck-body,
+.bookmark-deck-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  height: 100%;
+  min-width: 0;
+  padding-top: 10px;
+}
+
+.notes-deck-content,
+.bookmark-deck-meta {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.notes-deck-footer,
+.bookmark-deck-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.notes-deck-footer .notes-hub-links,
+.bookmark-deck-footer .notes-hub-links {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 @media (max-width: 620px) {
   .notes-hub-tabs {
     width: 100%;
@@ -720,6 +968,11 @@ function printHandout() {
   .notes-hub-search {
     max-width: none;
     flex-basis: 100%;
+  }
+
+  .notes-deck-date,
+  .bookmark-deck-sub {
+    display: none;
   }
 }
 </style>

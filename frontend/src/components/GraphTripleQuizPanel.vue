@@ -3,6 +3,9 @@ import { computed, ref, watch } from 'vue'
 import { ArrowRight, CircleAlert, CircleCheck, CircleX, Database, Network, Plus, RotateCcw } from '@lucide/vue'
 import type { GraphResponse } from '../api/client'
 import { buildDeterministicKgTripleQuiz } from '../domain/kgTripleQuiz'
+import BlurReveal from './BlurReveal.vue'
+import ContentSkeleton from './ContentSkeleton.vue'
+import SkeletonCrossfade from './SkeletonCrossfade.vue'
 
 const props = defineProps<{
   graphData: GraphResponse
@@ -20,6 +23,7 @@ const emit = defineEmits<{
 
 const quizResult = computed(() => buildDeterministicKgTripleQuiz(props.graphData, 5))
 const currentIdx = ref(0)
+const quizRevealSeq = ref(0)
 const selectedKeyByQuestion = ref<Record<string, string>>({})
 const checkedByQuestion = ref<Record<string, boolean>>({})
 
@@ -29,6 +33,16 @@ watch(
     currentIdx.value = 0
     selectedKeyByQuestion.value = {}
     checkedByQuestion.value = {}
+    quizRevealSeq.value++
+  },
+)
+
+watch(
+  () => props.loading,
+  (isLoading, wasLoading) => {
+    if (wasLoading && !isLoading && quizResult.value.ready) {
+      quizRevealSeq.value++
+    }
   },
 )
 
@@ -100,147 +114,163 @@ function resetQuiz() {
       </div>
     </header>
 
-    <div v-if="loading" class="kg-quiz-state" role="status">
-      <span class="spinner"></span>
-      <span>正在从 NebulaGraph 检索「{{ selectedEntity }}」真实子图三元组…</span>
-    </div>
+    <SkeletonCrossfade
+      :loading="Boolean(loading)"
+      :has-content="!loading"
+      :delay-ms="140"
+      :min-display-ms="220"
+      min-height="260px"
+      label="正在从知识图谱检索三元组"
+    >
+      <template #skeleton="{ exiting }">
+        <ContentSkeleton variant="graph-quiz" :delay-ms="0" :exiting="exiting" label="正在从知识图谱检索三元组" />
+      </template>
 
-    <div v-else-if="graphError || !quizResult.ready" class="kg-quiz-unavailable" data-testid="kg-quiz-unavailable" role="status">
-      <CircleAlert :size="18" aria-hidden="true" />
-      <div>
-        <strong>当前暂不可开启关系辨析快测</strong>
-        <p>{{ graphError || quizResult.reason }}</p>
-        <div class="kg-quiz-unavailable-actions">
-          <button v-if="graphError" type="button" class="text-button" @click="emit('retry')">重新检查图谱服务</button>
-          <button type="button" class="text-button" @click="emit('focus-entity', selectedEntity)">
-            <Network :size="14" aria-hidden="true" />
-            <span>返回图谱浏览</span>
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <div v-else-if="currentQuestion" class="kg-quiz-body">
-      <div class="kg-quiz-progress-bar">
-        <div class="kg-quiz-pills">
-          <button
-            v-for="(item, idx) in quizResult.questions"
-            :key="item.id"
-            type="button"
-            class="kg-quiz-pill"
-            :class="{
-              active: idx === currentIdx,
-              correct: Boolean(checkedByQuestion[item.id] && item.options.find(o => o.key === selectedKeyByQuestion[item.id])?.value === item.correctValue),
-              wrong: Boolean(checkedByQuestion[item.id] && item.options.find(o => o.key === selectedKeyByQuestion[item.id])?.value !== item.correctValue),
-            }"
-            :data-testid="`kg-quiz-step-${idx + 1}`"
-            @click="currentIdx = idx"
-          >
-            {{ String(idx + 1).padStart(2, '0') }}
-          </button>
-        </div>
-        <span class="kg-quiz-score" data-testid="kg-quiz-score">
-          已核对 {{ checkedCount }}/{{ quizResult.questions.length }} · 正确 {{ correctCount }} 题
-        </span>
-      </div>
-
-      <article class="kg-quiz-card" data-testid="kg-quiz-card">
-        <span class="kg-quiz-kind-badge">
-          {{ currentQuestion.kind === 'object' ? '补全目标实体（Subject — Predicate — ?）' : '辨析知识关系（Subject — ? — Object）' }}
-        </span>
-        <div class="kg-triple-prompt" data-testid="kg-triple-prompt">
-          <span class="kg-triple-node">{{ currentQuestion.promptParts.left }}</span>
-          <span class="kg-triple-arrow" :class="{ missing: currentQuestion.kind === 'predicate' }">
-            — {{ currentQuestion.promptParts.middle }} —
-          </span>
-          <span class="kg-triple-node" :class="{ missing: currentQuestion.kind === 'object' }">
-            {{ currentQuestion.promptParts.right }}
-          </span>
-        </div>
-
-        <div class="kg-option-grid">
-          <button
-            v-for="opt in currentQuestion.options"
-            :key="opt.key"
-            type="button"
-            class="kg-option-btn"
-            :class="{
-              selected: selectedKey === opt.key,
-              correct: isChecked && opt.value === currentQuestion.correctValue,
-              wrong: isChecked && selectedKey === opt.key && opt.value !== currentQuestion.correctValue,
-            }"
-            :disabled="isChecked"
-            :data-testid="`kg-quiz-option-${opt.key}`"
-            @click="chooseOption(opt.key)"
-          >
-            <span class="kg-opt-key">{{ opt.key }}</span>
-            <span>{{ opt.value }}</span>
-          </button>
-        </div>
-
-        <div class="kg-quiz-actions">
-          <button
-            v-if="!isChecked"
-            type="button"
-            class="button button-dark button-small"
-            :disabled="!selectedKey"
-            data-testid="kg-quiz-submit"
-            @click="submitCheck"
-          >
-            <span>核对真实图谱证据</span>
-          </button>
-          <template v-else>
-            <button
-              v-if="currentIdx + 1 < quizResult.questions.length"
-              type="button"
-              class="button button-dark button-small"
-              data-testid="kg-quiz-next"
-              @click="currentIdx += 1"
-            >
-              <span>下一组三元组</span>
-              <ArrowRight :size="14" aria-hidden="true" />
+      <div v-if="graphError || !quizResult.ready" class="kg-quiz-unavailable" data-testid="kg-quiz-unavailable" role="status">
+        <CircleAlert :size="18" aria-hidden="true" />
+        <div>
+          <strong>当前暂不可开启关系辨析快测</strong>
+          <p>{{ graphError || quizResult.reason }}</p>
+          <div class="kg-quiz-unavailable-actions">
+            <button v-if="graphError" type="button" class="text-button" @click="emit('retry')">重新检查图谱服务</button>
+            <button type="button" class="text-button" @click="emit('focus-entity', selectedEntity)">
+              <Network :size="14" aria-hidden="true" />
+              <span>返回图谱浏览</span>
             </button>
-            <button
-              type="button"
-              class="button button-outline button-small"
-              @click="resetQuiz"
-            >
-              <RotateCcw :size="14" aria-hidden="true" />
-              <span>重新作答</span>
-            </button>
-          </template>
-          <button
-            type="button"
-            class="text-button"
-            data-testid="kg-quiz-focus-node"
-            @click="emit('focus-entity', currentQuestion.sourceTriple.subject)"
-          >
-            <Network :size="14" aria-hidden="true" />
-            <span>在图谱中查看「{{ currentQuestion.sourceTriple.subject }}」</span>
-          </button>
-        </div>
-
-        <div
-          v-if="isChecked"
-          class="kg-quiz-feedback"
-          :class="isCurrentCorrect ? 'is-correct' : 'is-wrong'"
-          data-testid="kg-quiz-feedback"
-        >
-          <component :is="isCurrentCorrect ? CircleCheck : CircleX" :size="18" aria-hidden="true" />
-          <div>
-            <strong>{{ isCurrentCorrect ? '辨析准确，符合图谱真值记录' : `再对照一次：真实值为「${currentQuestion.correctValue}」` }}</strong>
-            <p>
-              溯源三元组：{{ currentQuestion.sourceTriple.subject }} — {{ currentQuestion.sourceTriple.predicate }} — {{ currentQuestion.sourceTriple.object }}
-              <span v-if="typeof currentQuestion.sourceTriple.score === 'number'">（证据置信分 {{ currentQuestion.sourceTriple.score.toFixed(2) }}）</span>
-            </p>
           </div>
         </div>
-      </article>
+      </div>
 
-      <p class="kg-quiz-disclaimer">
-        题目与干扰项全部确定性抽取自当前在线图谱子图的真实三元组，仅作知识关联自测，不写入成绩。
-      </p>
-    </div>
+      <BlurReveal
+        v-else-if="currentQuestion"
+        :active="!loading && Boolean(currentQuestion)"
+        :reveal-key="quizRevealSeq"
+        :blur-px="14"
+        :duration-ms="700"
+      >
+        <div class="kg-quiz-body">
+          <div class="kg-quiz-progress-bar">
+            <div class="kg-quiz-pills">
+              <button
+                v-for="(item, idx) in quizResult.questions"
+                :key="item.id"
+                type="button"
+                class="kg-quiz-pill"
+                :class="{
+                  active: idx === currentIdx,
+                  correct: Boolean(checkedByQuestion[item.id] && item.options.find(o => o.key === selectedKeyByQuestion[item.id])?.value === item.correctValue),
+                  wrong: Boolean(checkedByQuestion[item.id] && item.options.find(o => o.key === selectedKeyByQuestion[item.id])?.value !== item.correctValue),
+                }"
+                :data-testid="`kg-quiz-step-${idx + 1}`"
+                @click="currentIdx = idx"
+              >
+                {{ String(idx + 1).padStart(2, '0') }}
+              </button>
+            </div>
+            <span class="kg-quiz-score" data-testid="kg-quiz-score">
+              已核对 {{ checkedCount }}/{{ quizResult.questions.length }} · 正确 {{ correctCount }} 题
+            </span>
+          </div>
+
+          <article class="kg-quiz-card" data-testid="kg-quiz-card">
+            <span class="kg-quiz-kind-badge">
+              {{ currentQuestion.kind === 'object' ? '补全目标实体（Subject — Predicate — ?）' : '辨析知识关系（Subject — ? — Object）' }}
+            </span>
+            <div class="kg-triple-prompt" data-testid="kg-triple-prompt">
+              <span class="kg-triple-node">{{ currentQuestion.promptParts.left }}</span>
+              <span class="kg-triple-arrow" :class="{ missing: currentQuestion.kind === 'predicate' }">
+                — {{ currentQuestion.promptParts.middle }} —
+              </span>
+              <span class="kg-triple-node" :class="{ missing: currentQuestion.kind === 'object' }">
+                {{ currentQuestion.promptParts.right }}
+              </span>
+            </div>
+
+            <div class="kg-option-grid">
+              <button
+                v-for="opt in currentQuestion.options"
+                :key="opt.key"
+                type="button"
+                class="kg-option-btn"
+                :class="{
+                  selected: selectedKey === opt.key,
+                  correct: isChecked && opt.value === currentQuestion.correctValue,
+                  wrong: isChecked && selectedKey === opt.key && opt.value !== currentQuestion.correctValue,
+                }"
+                :disabled="isChecked"
+                :data-testid="`kg-quiz-option-${opt.key}`"
+                @click="chooseOption(opt.key)"
+              >
+                <span class="kg-opt-key">{{ opt.key }}</span>
+                <span>{{ opt.value }}</span>
+              </button>
+            </div>
+
+            <div class="kg-quiz-actions">
+              <button
+                v-if="!isChecked"
+                type="button"
+                class="button button-dark button-small"
+                :disabled="!selectedKey"
+                data-testid="kg-quiz-submit"
+                @click="submitCheck"
+              >
+                <span>核对真实图谱证据</span>
+              </button>
+              <template v-else>
+                <button
+                  v-if="currentIdx + 1 < quizResult.questions.length"
+                  type="button"
+                  class="button button-dark button-small"
+                  data-testid="kg-quiz-next"
+                  @click="currentIdx += 1"
+                >
+                  <span>下一组三元组</span>
+                  <ArrowRight :size="14" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  class="button button-outline button-small"
+                  @click="resetQuiz"
+                >
+                  <RotateCcw :size="14" aria-hidden="true" />
+                  <span>重新作答</span>
+                </button>
+              </template>
+              <button
+                type="button"
+                class="text-button"
+                data-testid="kg-quiz-focus-node"
+                @click="emit('focus-entity', currentQuestion.sourceTriple.subject)"
+              >
+                <Network :size="14" aria-hidden="true" />
+                <span>在图谱中查看「{{ currentQuestion.sourceTriple.subject }}」</span>
+              </button>
+            </div>
+
+            <div
+              v-if="isChecked"
+              class="kg-quiz-feedback"
+              :class="isCurrentCorrect ? 'is-correct' : 'is-wrong'"
+              data-testid="kg-quiz-feedback"
+            >
+              <component :is="isCurrentCorrect ? CircleCheck : CircleX" :size="18" aria-hidden="true" />
+              <div>
+                <strong>{{ isCurrentCorrect ? '辨析准确，符合图谱真值记录' : `再对照一次：真实值为「${currentQuestion.correctValue}」` }}</strong>
+                <p>
+                  溯源三元组：{{ currentQuestion.sourceTriple.subject }} — {{ currentQuestion.sourceTriple.predicate }} — {{ currentQuestion.sourceTriple.object }}
+                  <span v-if="typeof currentQuestion.sourceTriple.score === 'number'">（证据置信分 {{ currentQuestion.sourceTriple.score.toFixed(2) }}）</span>
+                </p>
+              </div>
+            </div>
+          </article>
+
+          <p class="kg-quiz-disclaimer">
+            题目与干扰项全部确定性抽取自当前在线图谱子图的真实三元组，仅作知识关联自测，不写入成绩。
+          </p>
+        </div>
+      </BlurReveal>
+    </SkeletonCrossfade>
   </section>
 </template>
 

@@ -13,6 +13,12 @@ export type SkeletonVariant =
   | 'lesson'
   | 'notes'
   | 'drawer'
+  | 'graph-canvas'
+  | 'graph-sidebar'
+  | 'graph-mastery'
+  | 'graph-compare'
+  | 'graph-path'
+  | 'graph-quiz'
 
 const props = withDefaults(
   defineProps<{
@@ -240,6 +246,142 @@ const skeletonStyle = computed(() => (
       </div>
     </div>
 
+    <div v-else-if="variant === 'graph-canvas'" class="skeleton-graph-canvas">
+      <div class="skeleton-graph-summary">
+        <span class="skeleton-block sk-pill"></span>
+        <span class="skeleton-block sk-pill"></span>
+        <span class="skeleton-block sk-pill sk-pill-sm"></span>
+      </div>
+      <div class="skeleton-graph-stage">
+        <span class="skeleton-block sk-graph-link sk-link-nw"></span>
+        <span class="skeleton-block sk-graph-link sk-link-ne"></span>
+        <span class="skeleton-block sk-graph-link sk-link-sw"></span>
+        <span class="skeleton-block sk-graph-link sk-link-se"></span>
+        <span class="skeleton-block sk-node-sat sk-sat-1"></span>
+        <span class="skeleton-block sk-node-sat sk-sat-2"></span>
+        <span class="skeleton-block sk-node-sat sk-sat-3"></span>
+        <span class="skeleton-block sk-node-sat sk-sat-4"></span>
+        <span class="skeleton-block sk-node-sat sk-sat-5"></span>
+        <div class="skeleton-graph-hub-wrap">
+          <span class="skeleton-block sk-node-hub"></span>
+          <span class="skeleton-block sk-eyebrow"></span>
+        </div>
+      </div>
+      <div class="skeleton-graph-footer-bar">
+        <span class="skeleton-block sk-pill sk-pill-sm"></span>
+        <span class="skeleton-block sk-pill sk-pill-sm"></span>
+        <span class="skeleton-block sk-line sk-short"></span>
+      </div>
+    </div>
+
+    <div v-else-if="variant === 'graph-sidebar'" class="skeleton-graph-sidebar">
+      <div class="skeleton-graph-head">
+        <span class="skeleton-block sk-eyebrow"></span>
+        <span class="skeleton-block sk-heading"></span>
+        <span class="skeleton-block sk-pill sk-pill-sm"></span>
+      </div>
+      <div class="skeleton-graph-stats">
+        <div class="skeleton-graph-stat-cell">
+          <span class="skeleton-block sk-title"></span>
+          <span class="skeleton-block sk-line sk-short"></span>
+        </div>
+        <div class="skeleton-graph-stat-cell">
+          <span class="skeleton-block sk-title"></span>
+          <span class="skeleton-block sk-line sk-short"></span>
+        </div>
+      </div>
+      <div class="skeleton-graph-relations">
+        <span class="skeleton-block sk-eyebrow"></span>
+        <div v-for="idx in 4" :key="idx" class="skeleton-graph-rel-row">
+          <span class="skeleton-block sk-pill sk-pill-sm"></span>
+          <span class="skeleton-block sk-line sk-medium"></span>
+          <span class="skeleton-block sk-dot"></span>
+        </div>
+      </div>
+      <div class="skeleton-callout">
+        <span class="skeleton-block sk-title"></span>
+        <span class="skeleton-block sk-line"></span>
+        <span class="skeleton-block sk-line sk-medium"></span>
+      </div>
+    </div>
+
+    <div v-else-if="variant === 'graph-mastery'" class="skeleton-graph-mastery">
+      <div class="skeleton-panel skeleton-graph-canvas">
+        <div class="skeleton-graph-summary">
+          <span class="skeleton-block sk-pill"></span>
+          <span class="skeleton-block sk-pill"></span>
+        </div>
+        <div class="skeleton-graph-stage">
+          <span class="skeleton-block sk-graph-link sk-link-nw"></span>
+          <span class="skeleton-block sk-graph-link sk-link-ne"></span>
+          <span class="skeleton-block sk-node-sat sk-sat-1"></span>
+          <span class="skeleton-block sk-node-sat sk-sat-2"></span>
+          <span class="skeleton-block sk-node-sat sk-sat-3"></span>
+          <div class="skeleton-graph-hub-wrap">
+            <span class="skeleton-block sk-node-hub"></span>
+            <span class="skeleton-block sk-eyebrow"></span>
+          </div>
+        </div>
+      </div>
+      <div class="skeleton-pills-row">
+        <span v-for="idx in 5" :key="idx" class="skeleton-block sk-pill"></span>
+      </div>
+      <div class="skeleton-list">
+        <div v-for="idx in 3" :key="idx" class="skeleton-panel skeleton-mastery-row">
+          <div class="skeleton-deck-head">
+            <span class="skeleton-block sk-title"></span>
+            <span class="skeleton-block sk-pill sk-pill-sm"></span>
+          </div>
+          <span class="skeleton-block sk-line"></span>
+          <span class="skeleton-block sk-line sk-medium"></span>
+        </div>
+      </div>
+    </div>
+
+    <div v-else-if="variant === 'graph-compare'" class="skeleton-compare-grid">
+      <div v-for="col in 3" :key="col" class="skeleton-panel skeleton-compare-col">
+        <div class="skeleton-deck-head">
+          <div class="skeleton-copy">
+            <span class="skeleton-block sk-eyebrow"></span>
+            <span class="skeleton-block sk-title"></span>
+          </div>
+          <span class="skeleton-block sk-pill sk-pill-sm"></span>
+        </div>
+        <div v-for="row in 3" :key="row" class="skeleton-compare-row">
+          <span class="skeleton-block sk-pill sk-pill-sm"></span>
+          <span class="skeleton-block sk-line sk-medium"></span>
+        </div>
+      </div>
+    </div>
+
+    <div v-else-if="variant === 'graph-path'" class="skeleton-panel skeleton-graph-path">
+      <div v-for="idx in 4" :key="idx" class="skeleton-path-step">
+        <span class="skeleton-block sk-path-num"></span>
+        <div class="skeleton-copy">
+          <div class="skeleton-deck-head">
+            <span class="skeleton-block sk-title"></span>
+            <span class="skeleton-block sk-pill sk-pill-sm"></span>
+          </div>
+          <span class="skeleton-block sk-line sk-medium"></span>
+          <span class="skeleton-block sk-line sk-short"></span>
+        </div>
+      </div>
+    </div>
+
+    <div v-else-if="variant === 'graph-quiz'" class="skeleton-graph-quiz">
+      <div class="skeleton-pills-row">
+        <span v-for="idx in 5" :key="idx" class="skeleton-block sk-pill sk-pill-sm"></span>
+      </div>
+      <div class="skeleton-panel skeleton-quiz-card">
+        <span class="skeleton-block sk-pill"></span>
+        <span class="skeleton-block sk-heading"></span>
+        <div class="skeleton-quiz-options">
+          <span v-for="idx in 4" :key="idx" class="skeleton-block sk-outline-item"></span>
+        </div>
+        <span class="skeleton-block sk-btn"></span>
+      </div>
+    </div>
+
     <div v-else-if="variant === 'cards'" class="skeleton-cards-grid">
       <div v-for="idx in rowIndices" :key="idx" class="skeleton-card-item">
         <span class="skeleton-block sk-icon"></span>
@@ -303,7 +445,7 @@ const skeletonStyle = computed(() => (
     var(--shimmer-highlight, color-mix(in srgb, var(--surface) 76%, transparent)) 48%,
     transparent 100%
   );
-  animation: skeleton-sweep 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: skeleton-sweep 1.45s linear infinite;
   will-change: transform;
   pointer-events: none;
 }
@@ -551,6 +693,185 @@ const skeletonStyle = computed(() => (
 .sk-btn-sm { width: 78px; }
 .sk-cta { width: 168px; height: 34px; margin-top: 6px; }
 
+/* 三元组图谱 / 掌握图谱 / 概念对比 / 先修路径 / 关系辨析同构骨架 */
+.skeleton-graph-canvas {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  min-width: 0;
+  min-height: 360px;
+  padding: 16px;
+}
+
+.skeleton-graph-summary,
+.skeleton-graph-footer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.skeleton-graph-stage {
+  position: relative;
+  min-height: 248px;
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.skeleton-graph-hub-wrap {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.sk-node-hub {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+}
+
+.sk-node-sat {
+  position: absolute;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+}
+
+.sk-sat-1 { top: 22%; left: 20%; }
+.sk-sat-2 { top: 20%; right: 20%; }
+.sk-sat-3 { bottom: 20%; left: 22%; }
+.sk-sat-4 { bottom: 22%; right: 18%; }
+.sk-sat-5 { top: 46%; left: 10%; width: 32px; height: 32px; }
+
+.sk-graph-link {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 118px;
+  height: 2px;
+  border-radius: var(--radius-pill);
+  transform-origin: left center;
+}
+
+.sk-link-nw { transform: rotate(-146deg); }
+.sk-link-ne { transform: rotate(-32deg); }
+.sk-link-sw { transform: rotate(146deg); }
+.sk-link-se { transform: rotate(34deg); }
+
+.skeleton-graph-sidebar {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.skeleton-graph-head {
+  display: grid;
+  gap: 8px;
+}
+
+.skeleton-graph-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 0;
+  border-block: 1px solid var(--border-soft);
+}
+
+.skeleton-graph-stat-cell {
+  display: grid;
+  gap: 6px;
+}
+
+.skeleton-graph-relations {
+  display: grid;
+  gap: 8px;
+}
+
+.skeleton-graph-rel-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.skeleton-graph-mastery {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.skeleton-mastery-row {
+  gap: 10px;
+}
+
+.skeleton-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  min-width: 0;
+}
+
+.skeleton-compare-col {
+  align-content: start;
+}
+
+.skeleton-compare-row {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+
+.skeleton-graph-path {
+  gap: 14px;
+}
+
+.skeleton-path-step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 8px 4px;
+}
+
+.sk-path-num {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+.skeleton-graph-quiz {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.skeleton-quiz-card {
+  gap: 14px;
+}
+
+.skeleton-quiz-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 960px) {
+  .skeleton-compare-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 900px) {
   .skeleton-kpi-4,
   .skeleton-kpi-5 {
@@ -561,8 +882,18 @@ const skeletonStyle = computed(() => (
 @media (max-width: 760px) {
   .skeleton-reading-layout,
   .skeleton-two-cols,
-  .skeleton-notes-grid {
+  .skeleton-notes-grid,
+  .skeleton-quiz-options {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .skeleton-graph-canvas {
+    min-height: 300px;
+  }
+  .skeleton-graph-stage {
+    min-height: 200px;
   }
 }
 

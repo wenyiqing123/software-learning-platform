@@ -4,6 +4,8 @@ import { ArrowDown, ArrowRight, BookOpen, CircleAlert, Copy, Database, Graduatio
 import MarkdownContent from './MarkdownContent.vue'
 import TutorAnswerCard from './TutorAnswerCard.vue'
 import HintEvidenceTable from './HintEvidenceTable.vue'
+import RealProgressBar from './RealProgressBar.vue'
+import type { ProgressStepMilestone } from '../composables/useObservableProgress'
 import type { StudentUnresolvedQuestion, UnresolvedTriageResult } from '../api/types'
 import type { NormalizedCitationTriple } from '../domain/citationAlignment'
 import { expandedHintLevelsInTurn, stripLegacyModePrefix, type TutorAnswerResult, type TutorChatMessage, type TutorQuickPrompt } from '../domain/tutorChat'
@@ -19,6 +21,7 @@ const props = withDefaults(defineProps<{
   messages: TutorChatMessage[]
   streamingAnswer: string
   streamingEvidence: { triples?: unknown[] } | null
+  streamingStage?: 'idle' | 'connecting' | 'knowledge' | 'streaming' | 'done'
   loading: boolean
   error: string
   retryQuestion?: string
@@ -30,6 +33,7 @@ const props = withDefaults(defineProps<{
   escalationBusyKeys?: Record<string, boolean>
   escalationErrorKeys?: Record<string, string>
 }>(), {
+  streamingStage: 'idle',
   quickPrompts: () => [],
   hintLoading: false,
   unresolvedByKey: () => ({}),
@@ -59,6 +63,46 @@ function messageEscalationKey(message: TutorChatMessage, index: number): string 
 const scrollContainer = ref<HTMLElement | null>(null)
 const isUserScrolledUp = ref(false)
 const activePrompts = computed(() => props.quickPrompts.length ? props.quickPrompts : DEFAULT_PROMPTS)
+
+const streamingMilestones = computed<ProgressStepMilestone[]>(() => {
+  const effectiveStage = props.streamingStage && props.streamingStage !== 'idle'
+    ? props.streamingStage
+    : (props.streamingAnswer ? 'streaming' : props.streamingEvidence ? 'knowledge' : 'connecting')
+  const tripleCount = props.streamingEvidence?.triples?.length || 0
+  const charCount = props.streamingAnswer.length
+
+  return [
+    {
+      key: 'connect',
+      label: '连接服务',
+      detail: effectiveStage === 'connecting' ? '正在建立流式通道' : '已连接',
+      state: effectiveStage === 'connecting' ? 'active' : 'done',
+    },
+    {
+      key: 'knowledge',
+      label: '图谱检索',
+      detail: props.streamingEvidence
+        ? `命中 ${tripleCount} 条证据`
+        : (effectiveStage === 'connecting' ? '等待检索' : '完成'),
+      state: effectiveStage === 'connecting'
+        ? 'pending'
+        : (effectiveStage === 'knowledge' && !props.streamingAnswer ? 'active' : 'done'),
+    },
+    {
+      key: 'delta',
+      label: '流式生成',
+      detail: charCount > 0 ? `已接收 ${charCount} 字` : '准备组织回答',
+      state: effectiveStage === 'done'
+        ? 'done'
+        : (effectiveStage === 'streaming' ? 'active' : 'pending'),
+    },
+    {
+      key: 'done',
+      label: '整理完成',
+      state: effectiveStage === 'done' ? 'done' : 'pending',
+    },
+  ]
+})
 
 const lastAssistantIndex = computed(() => {
   for (let i = props.messages.length - 1; i >= 0; i--) {
@@ -320,6 +364,14 @@ defineExpose({ scrollToBottom })
               </span>
               <span v-else>正在检索课程知识图谱…</span>
             </div>
+            <RealProgressBar
+              data-testid="tutor-sse-progress"
+              mode="stepped"
+              size="compact"
+              :show-percentage="false"
+              :milestones="streamingMilestones"
+              aria-label="AI 助教实时回答阶段"
+            />
             <div v-if="streamingAnswer" class="tutor-streaming-prose">
               <MarkdownContent :content="streamingAnswer" />
               <span class="streaming-cursor" aria-hidden="true"></span>

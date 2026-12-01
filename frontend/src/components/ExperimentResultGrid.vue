@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { computeExperimentCitationCoverage, computeTimingBreakdown } from '../domain/experimentComparisonCharts'
+import AnimatedNumber from './AnimatedNumber.vue'
+import { useInViewOnce } from '../composables/useInViewOnce'
 
 interface ExperimentResult {
   mode?: string
@@ -33,6 +36,9 @@ const emit = defineEmits<{
   rate: [key: string, value: number]
 }>()
 
+const gridRef = ref<HTMLElement | null>(null)
+const { inView } = useInViewOnce(gridRef, { threshold: 0.2 })
+
 function isRankedMode(mode?: string, resultKey?: string): boolean {
   const m = (mode || '').toUpperCase()
   const r = (resultKey || '').toUpperCase()
@@ -41,9 +47,9 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
 </script>
 
 <template>
-  <div class="experiment-result-grid" role="region" aria-label="实验条件结果对比网格">
+  <div ref="gridRef" class="experiment-result-grid" :class="{ 'is-chart-in-view': inView }" role="region" aria-label="实验条件结果对比网格">
     <article
-      v-for="result in results"
+      v-for="(result, rIdx) in results"
       :key="result.resultKey || result.mode"
       class="compare-result-card"
       :class="{ 'result-failed': result.error }"
@@ -54,7 +60,7 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
           <span class="status-tag" :class="result.error ? 'failed' : 'completed'">
             {{ result.error ? '失败' : '成功' }}
           </span>
-          <small>{{ result.latencyMs ?? 0 }} ms</small>
+          <small><AnimatedNumber :value="result.latencyMs ?? 0" :in-view="inView" suffix=" ms" /></small>
         </div>
       </header>
 
@@ -78,11 +84,11 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
           </span>
           <div v-if="computeTimingBreakdown(result).hasBreakdown" class="timing-breakdown" data-testid="experiment-timing-breakdown">
             <div class="timing-bar" aria-hidden="true">
-              <i class="timing-seg-select" :style="{ width: computeTimingBreakdown(result).selectionPct + '%' }"></i>
-              <i class="timing-seg-answer" :style="{ width: computeTimingBreakdown(result).answerPct + '%' }"></i>
+              <i class="timing-seg-select" :style="{ width: computeTimingBreakdown(result).selectionPct + '%', '--bar-delay': `${Math.min(rIdx * 45, 225)}ms` }"></i>
+              <i class="timing-seg-answer" :style="{ width: computeTimingBreakdown(result).answerPct + '%', '--bar-delay': `${Math.min(rIdx * 45 + 60, 270)}ms` }"></i>
             </div>
             <small>
-              检索筛选 {{ computeTimingBreakdown(result).selectionMs }}ms · 生成 {{ computeTimingBreakdown(result).answerMs }}ms
+              检索筛选 <AnimatedNumber :value="computeTimingBreakdown(result).selectionMs" :in-view="inView" suffix="ms" /> · 生成 <AnimatedNumber :value="computeTimingBreakdown(result).answerMs" :in-view="inView" suffix="ms" />
             </small>
           </div>
         </div>
@@ -227,12 +233,23 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
   display: block;
   height: 100%;
   background: var(--info);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms), width 520ms var(--ease-out-expo);
 }
 
 .timing-seg-answer {
   display: block;
   height: 100%;
   background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms), width 520ms var(--ease-out-expo);
+}
+
+.is-chart-in-view .timing-seg-select,
+.is-chart-in-view .timing-seg-answer {
+  transform: scaleX(1);
 }
 
 .timing-breakdown small {
@@ -328,6 +345,14 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
   }
   .compare-result-card {
     padding: var(--card-padding);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timing-seg-select,
+  .timing-seg-answer {
+    transform: none;
+    transition: none;
   }
 }
 </style>

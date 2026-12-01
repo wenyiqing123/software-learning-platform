@@ -57,12 +57,27 @@ const currentPos = ref(normalizeIndex(props.modelValue, props.items.length))
 const targetPos = ref(currentPos.value)
 const velocity = ref(0)
 const isMoving = ref(false)
+const isScrubbing = ref(false)
 const lastDirection = ref<1 | -1>(1)
 
 let rafId: number | null = null
 let lastTs = 0
-let lastWheelAt = 0
-let touchStartY: number | null = null
+let wheelThrottleAt = -1000
+let wheelSnapTimer: ReturnType<typeof setTimeout> | null = null
+let lastWheelTs = 0
+let lastEmittedIndex = normalizeIndex(props.modelValue, props.items.length)
+let lastCardClickAt = -1000
+let suppressClickUntil = -1000
+let dragStartY: number | null = null
+let dragLastY = 0
+let dragLastTs = 0
+let dragMoved = false
+let dragVelocity = 0
+let pointerDragging = false
+let dragPointerId: number | null = null
+
+const MAX_FULL_DOTS = 8
+const WINDOW_HALF = 3
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -86,17 +101,88 @@ function prefersReducedMotion(): boolean {
   }
 }
 
-function stopAnimation() {
+function clearWheelSnapTimer() {
+  if (wheelSnapTimer !== null) {
+    clearTimeout(wheelSnapTimer)
+    wheelSnapTimer = null
+  }
+}
+
+function stopSpringLoop() {
   if (rafId !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
     window.cancelAnimationFrame(rafId)
   }
   rafId = null
   lastTs = 0
+}
+
+function stopAnimation() {
+  clearWheelSnapTimer()
+  stopSpringLoop()
+  isScrubbing.value = false
   isMoving.value = false
   velocity.value = 0
 }
 
-const activeIndex = computed(() => normalizeIndex(targetPos.value, props.items.length))
+const activeIndex = computed(() =>
+  isScrubbing.value
+    ? normalizeIndex(Math.round(currentPos.value), props.items.length)
+    : normalizeIndex(targetPos.value, props.items.length),
+)
+
+const isLongList = computed(() => props.items.length > MAX_FULL_DOTS)
+
+const progressRatio = computed(() => {
+  const len = props.items.length
+  if (len <= 0) return 0
+  return (activeIndex.value + 1) / len
+})
+
+interface IndicatorDot {
+  key: string
+  index: number
+  label: string
+  edgeLevel: 0 | 1 | 2
+}
+
+const visibleIndicatorDots = computed<IndicatorDot[]>(() => {
+  const items = props.items
+  const len = items.length
+  if (len <= 0) return []
+  if (!isLongList.value) {
+    return items.map((entry, idx) => ({
+      key: String(props.itemKey?.(entry, idx) ?? idx),
+      index: idx,
+      label: `切换到第 ${idx + 1} 张卡片`,
+      edgeLevel: 0,
+    }))
+  }
+  const current = activeIndex.value
+  const dots: IndicatorDot[] = []
+  for (let offset = -WINDOW_HALF; offset <= WINDOW_HALF; offset++) {
+    const idx = normalizeIndex(current + offset, len)
+    const absOff = Math.abs(offset)
+    const edgeLevel: 0 | 1 | 2 = absOff >= 3 ? 2 : absOff === 2 ? 1 : 0
+    dots.push({
+      key: `win-${offset}`,
+      index: idx,
+      label: `切换到第 ${idx + 1} 张卡片`,
+      edgeLevel,
+    })
+  }
+  return dots
+})
+
+function emitIndexIfChanged(nextIndex: number) {
+  const len = props.items.length
+  if (len <= 0) return
+  const normalized = normalizeIndex(nextIndex, len)
+  if (normalized === lastEmittedIndex) return
+  lastEmittedIndex = normalized
+  emit('update:modelValue', normalized)
+  const targetItem = props.items[normalized]
+  if (targetItem !== undefined) emit('change', normalized, targetItem)
+}
 
 const stageHeight = computed(() => {
   const count = props.items.length
@@ -150,13 +236,18 @@ function wrapDelta(index: number, pos: number, len: number): number {
 function step(delta: -1 | 1) {
   const len = props.items.length
   if (len <= 1) return
+  const wasScrubbing = isScrubbing.value
+  clearWheelSnapTimer()
+  isScrubbing.value = false
   lastDirection.value = delta
   if (len === 2) {
     targetPos.value = activeIndex.value === 0 ? 1 : 0
   } else {
-    targetPos.value += delta
+    const base = wasScrubbing ? Math.round(currentPos.value) : Math.round(targetPos.value)
+    targetPos.value = base + delta
   }
   const nextActive = normalizeIndex(targetPos.value, len)
+  lastEmittedIndex = nextActive
   emit('update:modelValue', nextActive)
   const targetItem = props.items[nextActive]
   if (targetItem !== undefined) emit('change', nextActive, targetItem)
@@ -167,16 +258,23 @@ function goToIndex(nextRaw: number) {
   const len = props.items.length
   if (len <= 1) return
   const next = normalizeIndex(nextRaw, len)
-  if (next === activeIndex.value) return
+  if (!isScrubbing.value && next === activeIndex.value) return
+  const wasScrubbing = isScrubbing.value
+  clearWheelSnapTimer()
+  isScrubbing.value = false
   if (len === 2) {
     lastDirection.value = next > activeIndex.value ? 1 : -1
     targetPos.value = next
   } else {
-    const delta = wrapDelta(next, activeIndex.value, len)
-    const dir: 1 | -1 = delta >= 0 ? 1 : -1
-    lastDirection.value = dir
-    targetPos.value += delta
+    const fromIndex = wasScrubbing
+      ? normalizeIndex(Math.round(currentPos.value), len)
+      : normalizeIndex(targetPos.value, len)
+    const delta = wrapDelta(next, fromIndex, len)
+    lastDirection.value = delta >= 0 ? 1 : -1
+    const base = wasScrubbing ? Math.round(currentPos.value) : Math.round(targetPos.value)
+    targetPos.value = base + delta
   }
+  lastEmittedIndex = next
   emit('update:modelValue', next)
   const targetItem = props.items[next]
   if (targetItem !== undefined) emit('change', next, targetItem)
@@ -197,16 +295,89 @@ watch(
 
 watch(
   () => props.items.length,
-  (len) => {
+  (len, oldLen) => {
     stopAnimation()
-    const safe = normalizeIndex(props.modelValue ?? 0, len)
+    if (len <= 0) {
+      currentPos.value = 0
+      targetPos.value = 0
+      lastEmittedIndex = 0
+      return
+    }
+    let safe = 0
+    if ((oldLen ?? 0) <= 0) {
+      safe = normalizeIndex(props.modelValue ?? 0, len)
+    } else {
+      const prevActive = normalizeIndex(targetPos.value, oldLen!)
+      safe = clamp(prevActive, 0, len - 1)
+    }
     currentPos.value = safe
     targetPos.value = safe
+    lastEmittedIndex = safe
+    if (props.modelValue !== safe) {
+      emit('update:modelValue', safe)
+    }
   },
 )
 
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest('button, a, input, textarea, select, label, [role="button"]'))
+}
+
+function snapToNearestSlot(releaseVel = 0) {
+  clearWheelSnapTimer()
+  isScrubbing.value = false
+  lastWheelTs = 0
+  const len = props.items.length
+  if (len <= 1) {
+    stopAnimation()
+    return
+  }
+  if (len === 2) {
+    const projected = currentPos.value + clamp(releaseVel * 0.05, -0.35, 0.35)
+    targetPos.value = projected >= 0.5 ? 1 : 0
+  } else {
+    const momentum = clamp(releaseVel * 0.06, -0.42, 0.42)
+    targetPos.value = Math.round(currentPos.value + momentum)
+  }
+  velocity.value = clamp(releaseVel * 0.32, -6, 6)
+  emitIndexIfChanged(normalizeIndex(targetPos.value, len))
+  startAnimationLoop()
+}
+
+function applyDragDelta(currentY: number) {
+  const stepPx = Math.max(84, (props.expandedHeight + props.capsuleHeight) * 0.42)
+  const dy = currentY - dragLastY
+  dragLastY = currentY
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  const dtSec = dragLastTs > 0 ? clamp((now - dragLastTs) / 1000, 0.008, 0.1) : 0.016
+  dragLastTs = now
+  const slotDelta = clamp(-dy / stepPx, -1.25, 1.25)
+  if (Math.abs(slotDelta) < 0.0001) return
+
+  clearWheelSnapTimer()
+  stopSpringLoop()
+  isScrubbing.value = true
+  isMoving.value = true
+  lastDirection.value = slotDelta >= 0 ? 1 : -1
+
+  if (props.items.length === 2) {
+    currentPos.value = clamp(currentPos.value + slotDelta, 0, 1)
+    targetPos.value = currentPos.value
+  } else {
+    currentPos.value += slotDelta
+    targetPos.value = currentPos.value
+  }
+
+  dragVelocity = clamp(slotDelta / dtSec, -12, 12)
+  velocity.value = dragVelocity
+}
+
 function onCardClick(slot: ComputedSlot) {
   if (props.items.length <= 1 || slot.isActive) return
+  if (Date.now() < suppressClickUntil) return
+  const now = Date.now()
+  if (now - lastCardClickAt < 140) return
+  lastCardClickAt = now
   if (props.items.length === 2) {
     step(1)
     return
@@ -227,27 +398,171 @@ function onStageKeydown(event: KeyboardEvent) {
 
 function onStageWheel(event: WheelEvent) {
   if (!props.enableWheel || props.items.length <= 1) return
-  if (Math.abs(event.deltaY) < 12) return
-  const now = Date.now()
-  if (now - lastWheelAt < 180) return
-  lastWheelAt = now
+  if (event.ctrlKey || event.metaKey) return
+  if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
+
+  const rawPx = event.deltaMode === 1
+    ? event.deltaY * 32
+    : event.deltaMode === 2
+      ? event.deltaY * 180
+      : event.deltaY
+  if (Math.abs(rawPx) < 0.5) return
+
   event.preventDefault()
-  step(event.deltaY > 0 ? 1 : -1)
+
+  if (prefersReducedMotion()) {
+    const now = Date.now()
+    if (now - wheelThrottleAt < 140) return
+    wheelThrottleAt = now
+    step(rawPx > 0 ? 1 : -1)
+    return
+  }
+
+  stopSpringLoop()
+  const slotDelta = clamp(rawPx / 120, -1.25, 1.25)
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  const dtSec = lastWheelTs > 0 ? clamp((now - lastWheelTs) / 1000, 0.008, 0.12) : 0.016
+  lastWheelTs = now
+  isScrubbing.value = true
+  isMoving.value = true
+  lastDirection.value = slotDelta >= 0 ? 1 : -1
+
+  if (props.items.length === 2) {
+    currentPos.value = clamp(currentPos.value + slotDelta, 0, 1)
+    targetPos.value = currentPos.value
+  } else {
+    currentPos.value += slotDelta
+    targetPos.value = currentPos.value
+  }
+
+  velocity.value = clamp(slotDelta / dtSec, -12, 12)
+  clearWheelSnapTimer()
+  wheelSnapTimer = setTimeout(() => snapToNearestSlot(velocity.value), 110)
 }
 
 function onTouchStart(event: TouchEvent) {
   if (props.items.length <= 1) return
-  touchStartY = event.touches[0]?.clientY ?? null
+  const y = event.touches[0]?.clientY
+  if (y === undefined) return
+  dragStartY = y
+  dragLastY = y
+  dragLastTs = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  dragMoved = false
+  dragVelocity = 0
+}
+
+function onTouchMove(event: TouchEvent) {
+  if (dragStartY === null || props.items.length <= 1) return
+  const currentY = event.touches[0]?.clientY
+  if (currentY === undefined) return
+  if (!dragMoved && Math.abs(currentY - dragStartY) < 6) return
+  if (prefersReducedMotion()) {
+    dragMoved = true
+    dragLastY = currentY
+    return
+  }
+  if (event.cancelable) event.preventDefault()
+  dragMoved = true
+  applyDragDelta(currentY)
 }
 
 function onTouchEnd(event: TouchEvent) {
-  if (touchStartY === null || props.items.length <= 1) return
-  const endY = event.changedTouches[0]?.clientY ?? touchStartY
-  const dy = endY - touchStartY
-  touchStartY = null
-  if (Math.abs(dy) >= 28) {
-    step(dy < 0 ? 1 : -1)
+  if (dragStartY === null || props.items.length <= 1) {
+    dragStartY = null
+    return
   }
+  const endY = event.changedTouches[0]?.clientY ?? dragLastY
+  const totalDy = endY - dragStartY
+  const wasScrubbing = dragMoved && !prefersReducedMotion() && isScrubbing.value
+  dragStartY = null
+  dragMoved = false
+  if (wasScrubbing) {
+    suppressClickUntil = Date.now() + 220
+    snapToNearestSlot(dragVelocity)
+  } else if (Math.abs(totalDy) >= 28) {
+    suppressClickUntil = Date.now() + 220
+    step(totalDy < 0 ? 1 : -1)
+  }
+  dragVelocity = 0
+}
+
+function onTouchCancel() {
+  const wasScrubbing = isScrubbing.value
+  const vel = dragVelocity
+  dragStartY = null
+  dragMoved = false
+  dragVelocity = 0
+  if (wasScrubbing) {
+    snapToNearestSlot(vel)
+  }
+}
+
+function onPointerDown(event: PointerEvent) {
+  if (props.items.length <= 1) return
+  if (event.pointerType !== 'mouse' || event.button !== 0) return
+  if (isInteractiveTarget(event.target)) return
+  pointerDragging = true
+  dragPointerId = event.pointerId
+  dragStartY = event.clientY
+  dragLastY = event.clientY
+  dragLastTs = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  dragMoved = false
+  dragVelocity = 0
+}
+
+function onPointerMove(event: PointerEvent) {
+  if (!pointerDragging || event.pointerId !== dragPointerId || dragStartY === null) return
+  if (!dragMoved && Math.abs(event.clientY - dragStartY) < 6) return
+  if (!dragMoved) {
+    dragMoved = true
+    if (event.currentTarget instanceof Element && typeof event.currentTarget.setPointerCapture === 'function') {
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId)
+      } catch {
+        // JSDOM 等环境无完整 Pointer Capture 支持时忽略
+      }
+    }
+  }
+  if (!prefersReducedMotion()) {
+    applyDragDelta(event.clientY)
+  }
+}
+
+function finishPointerDrag(event: PointerEvent, canceled = false) {
+  if (!pointerDragging || (dragPointerId !== null && event.pointerId !== dragPointerId)) return
+  if (event.currentTarget instanceof Element && typeof event.currentTarget.releasePointerCapture === 'function') {
+    try {
+      if (typeof event.currentTarget.hasPointerCapture === 'function' && event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+    } catch {
+      // 忽略释放捕获异常
+    }
+  }
+  const totalDy = dragStartY !== null ? event.clientY - dragStartY : 0
+  const wasScrubbing = dragMoved && !prefersReducedMotion() && isScrubbing.value
+  const wasMoved = dragMoved
+  pointerDragging = false
+  dragPointerId = null
+  dragStartY = null
+  dragMoved = false
+  const vel = dragVelocity
+  dragVelocity = 0
+  if (wasScrubbing) {
+    suppressClickUntil = Date.now() + 220
+    snapToNearestSlot(vel)
+  } else if (!canceled && wasMoved && Math.abs(totalDy) >= 28) {
+    suppressClickUntil = Date.now() + 220
+    step(totalDy < 0 ? 1 : -1)
+  }
+}
+
+function onPointerUp(event: PointerEvent) {
+  finishPointerDrag(event, false)
+}
+
+function onPointerCancel(event: PointerEvent) {
+  finishPointerDrag(event, true)
 }
 
 const currentBlurPx = computed(() => {
@@ -268,7 +583,7 @@ function resolveSlotGeometry(
     : lerp(props.capsuleHeight, Math.max(40, props.capsuleHeight - 4), absRel - 1)
 
   const borderRadius = absRel <= 1 ? lerp(14, 28, absRel) : 28
-  const scale = absRel <= 1 ? lerp(1, 0.94, absRel) : lerp(0.94, 0.88, absRel - 1)
+  const scale = absRel <= 1 ? lerp(1, 0.935, absRel) : lerp(0.935, 0.86, absRel - 1)
 
   const d1 = props.expandedHeight / 2 + props.gap + props.capsuleHeight / 2
   const d2 = d1 + props.gap + props.capsuleHeight * 0.72
@@ -280,8 +595,8 @@ function resolveSlotGeometry(
     y = sign * (absRel <= 1 ? lerp(0, d1, absRel) : lerp(d1, d2, absRel - 1))
   }
 
-  const opacity = absRel <= 1 ? lerp(1, 0.86, absRel) : lerp(0.86, 0, absRel - 1)
-  const zIndex = absRel < 0.5 ? 5 : absRel < 1.5 ? 2 : 1
+  const opacity = absRel <= 1 ? lerp(1, 0.84, absRel) : lerp(0.84, 0, absRel - 1)
+  const zIndex = absRel < 0.5 ? 6 : absRel < 1.5 ? 3 : 1
   return { height, borderRadius, scale, y, opacity, zIndex }
 }
 
@@ -404,6 +719,7 @@ onBeforeUnmount(stopAnimation)
     <template v-else>
       <div
         class="cycle-deck-stage"
+        :class="{ 'is-wheel-enabled': enableWheel && items.length > 1, 'is-scrubbing': isScrubbing }"
         :style="{ height: `${stageHeight}px`, '--deck-header-h': `${headerHeight}px` }"
         tabindex="0"
         role="region"
@@ -411,7 +727,13 @@ onBeforeUnmount(stopAnimation)
         @keydown="onStageKeydown"
         @wheel="onStageWheel"
         @touchstart.passive="onTouchStart"
+        @touchmove="onTouchMove"
         @touchend.passive="onTouchEnd"
+        @touchcancel.passive="onTouchCancel"
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerUp"
+        @pointercancel="onPointerCancel"
       >
         <article
           v-for="slot in renderedSlots"
@@ -478,23 +800,45 @@ onBeforeUnmount(stopAnimation)
             <span>下一条</span>
             <ChevronDown :size="15" aria-hidden="true" />
           </button>
+          <span v-if="enableWheel" class="cycle-deck-hint">滚轮 / 拖拽 / 方向键循环切换</span>
         </div>
 
         <div class="cycle-deck-indicators" aria-label="卡片进度指示">
-          <span class="cycle-deck-counter" aria-live="polite">
+          <span class="cycle-deck-counter" data-testid="cycle-deck-counter" aria-live="polite">
             {{ activeIndex + 1 }} / {{ items.length }}
           </span>
-          <div class="cycle-deck-dots" role="tablist" aria-label="切换卡片槽位">
+          <div
+            v-if="isLongList"
+            class="cycle-deck-progress"
+            data-testid="cycle-deck-progress"
+            aria-hidden="true"
+          >
+            <span
+              class="cycle-deck-progress-fill"
+              :style="{ transform: `scaleX(${progressRatio.toFixed(4)})` }"
+            ></span>
+          </div>
+          <div
+            class="cycle-deck-dots"
+            :class="{ 'is-long-list': isLongList }"
+            role="tablist"
+            aria-label="切换卡片槽位"
+            data-testid="cycle-deck-dots"
+          >
             <button
-              v-for="(entry, idx) in items"
-              :key="String(itemKey?.(entry, idx) ?? idx)"
+              v-for="dot in visibleIndicatorDots"
+              :key="dot.key"
               type="button"
               role="tab"
               class="cycle-deck-dot"
-              :class="{ active: idx === activeIndex }"
-              :aria-selected="idx === activeIndex"
-              :aria-label="`切换到第 ${idx + 1} 张卡片`"
-              @click="goToIndex(idx)"
+              :class="{
+                active: dot.index === activeIndex,
+                'is-near-edge': dot.edgeLevel === 1,
+                'is-edge': dot.edgeLevel === 2,
+              }"
+              :aria-selected="dot.index === activeIndex"
+              :aria-label="dot.label"
+              @click="goToIndex(dot.index)"
             ></button>
           </div>
         </div>
@@ -520,6 +864,16 @@ onBeforeUnmount(stopAnimation)
   min-width: 0;
   overflow: hidden;
   outline: none;
+  touch-action: pan-x pinch-zoom;
+}
+
+.cycle-deck-stage.is-wheel-enabled {
+  cursor: grab;
+}
+
+.cycle-deck-stage.is-scrubbing {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .cycle-deck-stage:focus-visible {
@@ -548,6 +902,7 @@ onBeforeUnmount(stopAnimation)
 .cycle-card.is-capsule {
   background: var(--surface-soft);
   border-color: var(--border-soft);
+  box-shadow: var(--shadow-xs);
   cursor: pointer;
 }
 
@@ -558,11 +913,12 @@ onBeforeUnmount(stopAnimation)
 
 .cycle-card.is-active {
   border-color: var(--border-focus);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-md);
 }
 
 .cycle-card.is-hidden-slot {
   pointer-events: none;
+  box-shadow: none;
 }
 
 .cycle-card-header {
@@ -599,7 +955,14 @@ onBeforeUnmount(stopAnimation)
 .cycle-deck-nav-buttons {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.cycle-deck-hint {
+  color: var(--text-subtle);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .cycle-deck-indicators {
@@ -614,10 +977,32 @@ onBeforeUnmount(stopAnimation)
   font-variant-numeric: tabular-nums;
 }
 
+.cycle-deck-progress {
+  width: 64px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-tint);
+  overflow: hidden;
+}
+
+.cycle-deck-progress-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform 200ms var(--ease-out-expo);
+}
+
 .cycle-deck-dots {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.cycle-deck-dots.is-long-list {
+  gap: 5px;
 }
 
 .cycle-deck-dot {
@@ -629,11 +1014,28 @@ onBeforeUnmount(stopAnimation)
   border-radius: var(--radius-pill);
   background: var(--border-default);
   cursor: pointer;
-  transition: width 180ms var(--ease-out-expo), background-color 180ms var(--ease-out-expo);
+  transition: width 180ms var(--ease-out-expo), height 180ms var(--ease-out-expo), opacity 180ms var(--ease-out-expo), background-color 180ms var(--ease-out-expo);
+}
+
+.cycle-deck-dot.is-near-edge {
+  width: 6px;
+  height: 6px;
+  min-height: 6px;
+  opacity: 0.78;
+}
+
+.cycle-deck-dot.is-edge {
+  width: 5px;
+  height: 5px;
+  min-height: 5px;
+  opacity: 0.52;
 }
 
 .cycle-deck-dot.active {
   width: 20px;
+  height: 8px;
+  min-height: 8px;
+  opacity: 1;
   background: var(--accent);
 }
 
@@ -650,6 +1052,10 @@ onBeforeUnmount(stopAnimation)
   .cycle-card-body {
     padding: 2px 14px 14px;
   }
+
+  .cycle-deck-hint {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -658,7 +1064,8 @@ onBeforeUnmount(stopAnimation)
     will-change: auto;
   }
 
-  .cycle-deck-dot {
+  .cycle-deck-dot,
+  .cycle-deck-progress-fill {
     transition: none;
   }
 }

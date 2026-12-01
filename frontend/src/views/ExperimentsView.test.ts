@@ -60,6 +60,7 @@ async function renderStudentExperiments(path = '/experiment-run?taskId=101&assig
 
 beforeEach(() => {
   vi.resetAllMocks()
+  localStorage.clear()
   experimentApi.listExperiments.mockResolvedValue([])
   experimentApi.runExperiment.mockResolvedValue(savedRun())
   experimentApi.experimentAssignments.mockResolvedValue([])
@@ -466,6 +467,39 @@ describe('serial batch runner (M3-T13)', () => {
     expect(deltaStrip.text()).toContain('+50%')
     expect(wrapper.get('[data-testid="experiment-citation-coverage"]').text()).toContain('引用覆盖 1/1 条检索证据')
     expect(wrapper.get('[data-testid="experiment-timing-breakdown"]').text()).toContain('检索筛选 210ms')
+    wrapper.unmount()
+  })
+
+  it('keeps Tab 3 experiment history in standard list by default and allows optional deck focus view', async () => {
+    experimentApi.listExperiments.mockResolvedValueOnce([
+      {
+        ...savedRun(),
+        id: 'run-history-deck-1',
+        question: '什么是加工平衡规则？',
+        createdAt: '2026-11-26T10:00:00Z',
+        results: [{ mode: 'DIRECT', answer: '父图子图输入输出守恒', latencyMs: 32 }],
+        ratings: {},
+        evaluation: { source: 'SERVER_AI_SERVICE', experimentType: 'METHODS', metricsByMode: {} },
+      },
+    ])
+    const wrapper = await renderExperiments()
+    const tabs = wrapper.findAll('.experiment-tabs-nav [role="tab"]')
+    await tabs[2].trigger('click')
+    await flushPromises()
+
+    // 默认保留标准列表
+    expect(wrapper.get('[data-testid="exp-history-mode-list"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('.saved-experiment-list').exists()).toBe(true)
+
+    // 切换为聚焦卡组浏览历史记录并点开查看详情
+    await wrapper.get('[data-testid="exp-history-mode-deck"]').trigger('click')
+    expect(wrapper.find('[data-testid="cycle-expand-cards"]').exists()).toBe(true)
+    expect(wrapper.get('.cycle-card.is-active').text()).toContain('什么是加工平衡规则？')
+
+    await wrapper.get('[data-testid="exp-history-deck-open"]').trigger('click')
+    await flushPromises()
+    expect(tabs[0].attributes('aria-selected')).toBe('true')
+    expect(wrapper.text()).toContain('父图子图输入输出守恒')
     wrapper.unmount()
   })
 })

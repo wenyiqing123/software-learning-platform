@@ -33,6 +33,7 @@ async function mountPage() {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  localStorage.clear()
   apiMock.notes.mockResolvedValue([
     {
       id: 11,
@@ -132,6 +133,34 @@ describe('NotesAndBookmarksView', () => {
     expect(printSpy).toHaveBeenCalledTimes(1)
 
     vi.restoreAllMocks()
+    wrapper.unmount()
+  })
+
+  it('supports deck view for notes and bookmarks, and switches smoothly for unclipped inline editing', async () => {
+    const { wrapper } = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="notes-mode-deck"]').trigger('click')
+    expect(wrapper.find('[data-testid="cycle-expand-cards"]').exists()).toBe(true)
+    expect(wrapper.get('.cycle-card.is-active').text()).toContain('数据流图分解原则')
+
+    // 聚焦卡组内点击编辑，自动展开为完整表单，取消编辑后恢复聚焦视图
+    await wrapper.get('button[aria-label="编辑笔记 数据流图分解原则"]').trigger('click')
+    expect(wrapper.find('.notes-hub-edit-form').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="cycle-expand-cards"]').exists()).toBe(false)
+
+    await wrapper.get('textarea[aria-label="编辑笔记正文"]').setValue('更新父子图平衡说明')
+    await wrapper.get('.notes-hub-edit-form').trigger('submit')
+    await flushPromises()
+    expect(apiMock.updateNote).toHaveBeenCalledWith(11, expect.objectContaining({
+      content: '更新父子图平衡说明',
+    }))
+    expect(wrapper.find('[data-testid="cycle-expand-cards"]').exists()).toBe(true)
+
+    // 切换至收藏选项卡，延续滚轮聚焦卡片展示
+    await wrapper.get('[data-testid="notes-hub-tab-bookmarks"]').trigger('click')
+    expect(wrapper.find('[data-testid="cycle-expand-cards"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('2.1 数据流图建模')
     wrapper.unmount()
   })
 })

@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import AnimatedNumber from './AnimatedNumber.vue'
+import { useInViewOnce } from '../composables/useInViewOnce'
 import {
   ArrowRight,
   CheckCircle2,
@@ -36,6 +38,9 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+
+const stepListRef = ref<HTMLElement | null>(null)
+const { inView: pathwayInView } = useInViewOnce(stepListRef, { threshold: 0.2 })
 
 const activeReport = computed(() => props.rediagnosisReport ?? props.pathway.activeCycle?.latestRediagnosis ?? null)
 
@@ -113,9 +118,9 @@ function formatScore2(value: number) {
         </span>
       </div>
 
-      <ol class="pathway-step-list">
+      <ol ref="stepListRef" class="pathway-step-list" :class="{ 'is-chart-in-view': pathwayInView }">
         <li
-          v-for="step in pathway.pathwaySteps"
+          v-for="(step, sIdx) in pathway.pathwaySteps"
           :key="step.knowledgePointId"
           class="pathway-step-card"
           :data-testid="`pathway-step-${step.knowledgePointId}`"
@@ -146,12 +151,12 @@ function formatScore2(value: number) {
                 aria-valuemax="100"
                 :aria-label="`${step.name} 当前认知状态 ${step.thetaPercent}%`"
               >
-                <i :style="{ width: Math.max(0, Math.min(100, step.thetaPercent)) + '%' }"></i>
+                <i :style="{ width: Math.max(0, Math.min(100, step.thetaPercent)) + '%', '--bar-delay': `${Math.min(sIdx * 45, 270)}ms` }"></i>
               </div>
               <span class="pathway-score-nums">
-                当前认知状态 {{ step.thetaPercent }}%
+                当前认知状态 <AnimatedNumber :value="step.thetaPercent" :in-view="pathwayInView" suffix="%" />
                 <template v-if="typeof step.feynmanScorePercent === 'number'">
-                  · 费曼复述 {{ Math.round(step.feynmanScorePercent) }}%
+                  · 费曼复述 <AnimatedNumber :value="Math.round(step.feynmanScorePercent)" :in-view="pathwayInView" suffix="%" />
                 </template>
               </span>
             </div>
@@ -495,7 +500,13 @@ function formatScore2(value: number) {
   height: 100%;
   background: var(--accent);
   border-radius: inherit;
-  transition: width 260ms cubic-bezier(0.2, 0, 0, 1);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms), width 520ms var(--ease-out-expo);
+}
+
+.is-chart-in-view .pathway-progress-bar i {
+  transform: scaleX(1);
 }
 
 .pathway-score-nums {
@@ -764,6 +775,13 @@ function formatScore2(value: number) {
   .pathway-guidance-box,
   .pathway-rediagnosis-report {
     padding: var(--card-padding);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pathway-progress-bar i {
+    transform: none;
+    transition: none;
   }
 }
 </style>

@@ -20,6 +20,7 @@ import {
 import { apiError, learningApi, type FeynmanEvaluateResponse, type KnowledgePoint } from '../api/client'
 import { buildMissingTripleRemediations } from '../domain/feynmanRemediation'
 import MarkdownContent from './MarkdownContent.vue'
+import RealProgressBar from './RealProgressBar.vue'
 
 const props = withDefaults(defineProps<{
   initialKnowledgePoint?: string
@@ -380,10 +381,15 @@ function jumpToGraph(entity: string) {
         <button type="button" class="text-button" :disabled="!canSubmit" @click="submit">重试</button>
       </div>
 
-      <div v-if="loading" class="feynman-loading-bar" role="status" data-testid="feynman-loading">
-        <span class="spinner"></span>
-        <span>正在只读检索「{{ trimmedTopic }}」课程知识图谱并生成诊断…</span>
-      </div>
+      <RealProgressBar
+        :visible="loading"
+        mode="indeterminate"
+        size="compact"
+        :show-percentage="false"
+        :label="`正在只读检索「${trimmedTopic}」课程知识图谱并生成诊断…`"
+        detail="黑盒语义评估中，完成后将自动展开图谱对照反馈"
+        data-testid="feynman-loading"
+      />
 
       <section v-if="result" class="feynman-report" aria-label="费曼自检诊断结果" data-testid="feynman-result">
         <div class="feynman-report-head">

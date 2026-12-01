@@ -1,5 +1,55 @@
 import * as echarts from 'echarts'
+import { prefersReducedMotion } from '../composables/useScrollReveal'
 import { fontFamily, getVizPalette } from './vizPalette'
+
+export interface ChartAnimationOptions {
+  duration?: number
+  updateDuration?: number
+  easing?: string
+  staggerStepMs?: number
+  maxStaggerMs?: number
+}
+
+export interface ChartAnimationConfig {
+  animation: boolean
+  animationDuration: number
+  animationDurationUpdate: number
+  animationEasing?: string
+  animationEasingUpdate?: string
+  animationDelay?: (idx: number) => number
+}
+
+/**
+ * 构建全站统一的 ECharts 生长与更新动效配置：
+ * - 统一初次进屏从 0 生长时长（800ms）与增量更新时长（520ms）及减速曲线（cubicOut）；
+ * - 柱状/分类图按索引附加错峰延迟；
+ * - 尊重系统 prefers-reduced-motion 自动关闭动效。
+ */
+export function buildChartAnimationConfig(options: ChartAnimationOptions = {}): ChartAnimationConfig {
+  if (prefersReducedMotion()) {
+    return {
+      animation: false,
+      animationDuration: 0,
+      animationDurationUpdate: 0,
+    }
+  }
+  const duration = Math.max(0, options.duration ?? 800)
+  const updateDuration = Math.max(0, options.updateDuration ?? 520)
+  const easing = options.easing ?? 'cubicOut'
+  const staggerStep = Math.max(0, options.staggerStepMs ?? 0)
+  const maxStagger = Math.max(0, options.maxStaggerMs ?? 300)
+
+  return {
+    animation: true,
+    animationDuration: duration,
+    animationEasing: easing,
+    animationDurationUpdate: updateDuration,
+    animationEasingUpdate: easing,
+    ...(staggerStep > 0
+      ? { animationDelay: (idx: number) => Math.min(Math.max(0, idx) * staggerStep, maxStagger) }
+      : {}),
+  }
+}
 
 export interface ChartSurfacePalette {
   text: string
@@ -110,6 +160,38 @@ export function safeInitChart(el: HTMLElement | null): echarts.ECharts | null {
   } catch {
     return null
   }
+}
+
+/**
+ * 复用已有 ECharts 实例并增量应用配置，实现丝滑过渡补间；
+ * 当宿主节点变化或 option 缺失时自动销毁旧实例释放资源。
+ */
+export function syncChartInstance(
+  current: echarts.ECharts | null,
+  el: HTMLElement | null,
+  option: Record<string, unknown> | null,
+): echarts.ECharts | null {
+  if (!el || !option) {
+    safeDisposeChart(current)
+    return null
+  }
+  let instance = current
+  const sameHost = Boolean(
+    instance
+    && (typeof instance.isDisposed !== 'function' || !instance.isDisposed())
+    && (typeof instance.getDom !== 'function' || instance.getDom() === el),
+  )
+  if (!sameHost) {
+    safeDisposeChart(instance)
+    instance = safeInitChart(el)
+  }
+  if (!instance) return null
+  try {
+    instance.setOption(option as echarts.EChartsCoreOption, { notMerge: true, lazyUpdate: false })
+  } catch {
+    // 忽略无 Canvas 上下文的受限环境
+  }
+  return instance
 }
 
 /**

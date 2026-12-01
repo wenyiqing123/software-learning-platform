@@ -7,7 +7,8 @@ import { useLearningMetrics } from '../composables/useLearningMetrics'
 import SectionHeading from '../components/SectionHeading.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
 import PracticeQuestionCard from '../components/PracticeQuestionCard.vue'
-import { useDelayedLoading } from '../composables/useDelayedLoading'
+import ContentSkeleton from '../components/ContentSkeleton.vue'
+import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import {
   buildNavigatorSlots,
   computeReviewMatrix,
@@ -29,10 +30,6 @@ const index = ref(0)
 const selected = ref<string[]>([])
 const result = ref<SubmitResult | null>(null)
 const loadingQuestions = ref(true)
-const { showLoading: showDelayedQuestionsLoading } = useDelayedLoading(loadingQuestions, {
-  delayMs: 150,
-  minDisplayMs: 220,
-})
 const submitting = ref(false)
 const serviceError = ref('')
 const submitError = ref('')
@@ -317,9 +314,18 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
   <div class="page-stack">
     <SectionHeading :eyebrow="wrongItemId !== undefined ? '错题定向复习' : '课程练习'" :title="wrongItemId !== undefined ? '重新练习这道错题' : '课程练习'" description="提交后由服务端判分，答题记录和错题状态以保存结果为准。" />
     <div v-if="serviceError" class="inline-notice" role="alert"><CircleHelp :size="16" />{{ serviceError }}<button class="text-button" @click="loadQuestions">重试</button><button v-if="targeted" class="text-button" @click="router.push('/wrong-book')">返回错题列表</button></div>
-    <div v-if="showDelayedQuestionsLoading" class="loading-row"><span class="spinner"></span>正在加载练习题目</div>
-    <div v-else-if="loadingQuestions" class="feedback-state-placeholder" style="min-height: 220px" role="status" aria-busy="true" aria-label="正在加载练习题目"></div>
-    <section v-else-if="batchCompleted" class="content-section practice-batch-summary" data-testid="practice-batch-summary">
+    <SkeletonCrossfade
+      :loading="loadingQuestions"
+      :has-content="!loadingQuestions"
+      :delay-ms="150"
+      :min-display-ms="220"
+      min-height="260px"
+      label="正在加载练习题目"
+    >
+      <template #skeleton="{ exiting }">
+        <ContentSkeleton variant="cards" :rows="1" :delay-ms="0" :exiting="exiting" label="正在加载练习题目" />
+      </template>
+      <section v-if="batchCompleted" class="content-section practice-batch-summary" data-testid="practice-batch-summary">
       <div class="batch-summary-header">
         <div>
           <p class="eyebrow">连续练习总结</p>
@@ -484,6 +490,7 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
       </section>
     </template>
     <div v-else-if="!serviceError" class="empty-state"><CircleHelp :size="24" /><strong>当前范围暂无可用题目</strong><span>可返回课程列表选择其他知识点。</span><button class="text-button" @click="router.push('/courses')">查看课程 <ArrowRight :size="14" /></button></div>
+    </SkeletonCrossfade>
   </div>
 </template>
 

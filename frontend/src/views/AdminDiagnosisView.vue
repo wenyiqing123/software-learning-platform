@@ -4,6 +4,8 @@ import { CircleAlert, Plus, Save, Trash2 } from '@lucide/vue'
 import { api, apiError, type ConfiguredQuizDiagnosis } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
+import RealProgressBar from '../components/RealProgressBar.vue'
+import { useObservableProgress } from '../composables/useObservableProgress'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 
 interface Course { id: number; name: string; term: string }
@@ -15,6 +17,7 @@ interface Draft { optionKey: string; knowledgePointId: number | null; rationale:
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
 const loading = ref(true)
+const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
 const saving = ref(false)
 const authorized = ref(false)
 const forbidden = ref(false)
@@ -39,13 +42,13 @@ const availablePoints = computed(() => points.value.filter(point => point.enable
 function failure(cause: unknown) { return apiError(cause, '错因关联配置暂时不可用，请稍后重试。') }
 function clearEditor() { configurations.value = []; drafts.value = []; baselineDrafts.value = ''; questionId.value = null }
 
-async function loadQuestionData() {
+async function loadQuestionData(onStep?: (label: string) => void) {
   if (!courseId.value) { points.value = []; questions.value = []; clearEditor(); return }
   clearEditor(); error.value = ''
   try {
     const [pointResponse, questionResponse] = await Promise.all([
-      api.get<Point[]>('/admin/knowledge-points', { params: { courseId: courseId.value } }),
-      api.get<Question[]>('/admin/questions', { params: { courseId: courseId.value } }),
+      api.get<Point[]>('/admin/knowledge-points', { params: { courseId: courseId.value } }).finally(() => onStep?.('正在加载知识点与题目…')),
+      api.get<Question[]>('/admin/questions', { params: { courseId: courseId.value } }).finally(() => onStep?.('正在加载知识点与题目…')),
     ])
     points.value = pointResponse.data
     questions.value = questionResponse.data.filter(question => question.enabled)
@@ -53,13 +56,14 @@ async function loadQuestionData() {
   } catch (cause) { error.value = failure(cause) }
 }
 
-async function loadConfiguration() {
-  if (!questionId.value) { configurations.value = []; drafts.value = []; baselineDrafts.value = '[]'; return }
+async function loadConfiguration(onStep?: (label: string) => void) {
+  if (!questionId.value) { configurations.value = []; drafts.value = []; baselineDrafts.value = '[]'; onStep?.('错因配置初始化完成'); return }
   try {
     configurations.value = (await api.get<ConfiguredQuizDiagnosis[]>('/admin/questions/' + questionId.value + '/diagnostics')).data
     drafts.value = configurations.value.map(item => ({ optionKey: item.optionKey, knowledgePointId: item.knowledgePointId, rationale: item.rationale }))
     baselineDrafts.value = JSON.stringify(drafts.value)
   } catch (cause) { error.value = failure(cause) }
+  finally { onStep?.('已读取错因关联配置') }
 }
 
 function addDraft() {
@@ -113,15 +117,41 @@ async function onQuestionSelect(event: Event) {
 
 async function initialize() {
   loading.value = true; error.value = ''; forbidden.value = false
+  let doneSteps = 0
+  const totalSteps = 5
+  const advance = (stepLabel: string) => {
+    doneSteps = Math.min(totalSteps, doneSteps + 1)
+    initProgress.setSteps(doneSteps, totalSteps, stepLabel)
+  }
+  initProgress.start({ mode: 'stepped', totalSteps, label: '正在校验管理员权限…' })
   try {
     const me = (await api.get<{ role: string }>('/auth/me')).data
-    if (me.role !== 'ADMIN') { forbidden.value = true; return }
+    advance('正在读取课程清单…')
+    if (me.role !== 'ADMIN') {
+      forbidden.value = true
+      initProgress.complete({ label: '权限校验完成' })
+      return
+    }
     authorized.value = true
     courses.value = (await api.get<Course[]>('/admin/courses')).data
+    advance('正在加载知识点与启用题目…')
     courseId.value = courses.value[0]?.id ?? null
-    await loadQuestionData()
-    await loadConfiguration()
-  } catch (cause) { error.value = failure(cause) }
+    if (!courseId.value) {
+      initProgress.complete({ label: '错因配置加载完成' })
+      return
+    }
+    await loadQuestionData(advance)
+    await loadConfiguration(advance)
+    if (error.value) {
+      initProgress.fail('错因配置加载失败', error.value)
+    } else {
+      initProgress.complete({ label: '错因配置加载完成' })
+    }
+  } catch (cause) {
+    const msg = failure(cause)
+    error.value = msg
+    initProgress.fail('错因配置加载失败', msg)
+  }
   finally { loading.value = false }
 }
 
@@ -133,7 +163,27 @@ onMounted(initialize)
     <SectionHeading :embedded="props.embedded" eyebrow="教学管理" title="错因关联配置" description="为课程干扰项配置混淆知识点和补救依据；未配置项不会被系统确定性解释。">
       <span class="admin-badge">ADMIN</span>
     </SectionHeading>
-    <FeedbackState v-if="loading" :loading="loading" loading-title="正在加载错因配置" loading-text="正在读取课程题目和已配置的混淆关系，请稍候。" />
+    <RealProgressBar
+      :visible="initProgress.visible.value"
+      :mode="initProgress.mode.value"
+      :status="initProgress.status.value"
+      :value="initProgress.displayProgress.value"
+      :current-step="initProgress.completedSteps.value"
+      :total-steps="initProgress.totalSteps.value"
+      :label="initProgress.label.value"
+      :detail="initProgress.detail.value"
+      size="compact"
+    />
+    <FeedbackState
+      v-if="loading"
+      :loading="loading"
+      :delay-ms="150"
+      skeleton="cards"
+      :skeleton-rows="3"
+      min-height="260px"
+      loading-title="正在加载错因配置"
+      loading-text="正在读取课程题目和已配置的混淆关系，请稍候。"
+    />
     <div v-else-if="forbidden" class="admin-empty" role="alert"><strong>需要管理员权限</strong><span>请使用管理员账号登录。</span></div>
     <template v-else-if="authorized">
       <div v-if="error" class="admin-message error" role="alert"><CircleAlert :size="16" />{{ error }}</div>

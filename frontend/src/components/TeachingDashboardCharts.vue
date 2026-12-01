@@ -3,13 +3,18 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type * as echarts from 'echarts'
 import { Download } from '@lucide/vue'
 import { useTheme } from '../composables/useTheme'
-import { exportChartAsPng, safeDisposeChart, safeInitChart } from '../domain/chartExport'
+import { useInViewOnce } from '../composables/useInViewOnce'
+import { exportChartAsPng, safeDisposeChart, syncChartInstance } from '../domain/chartExport'
 import { buildActivityChartOption, buildWeakPointChartOption, type TeachingActivityPoint, type TeachingWeakPoint } from '../domain/teachingDashboardCharts'
 
 const props = defineProps<{ dailyActivity: TeachingActivityPoint[]; weakPoints: TeachingWeakPoint[] }>()
 const { isDark } = useTheme()
+const activityCardRef = ref<HTMLElement | null>(null)
+const weakCardRef = ref<HTMLElement | null>(null)
 const activityHost = ref<HTMLElement | null>(null)
 const weakHost = ref<HTMLElement | null>(null)
+const { inView: activityInView } = useInViewOnce(activityCardRef, { threshold: 0.2 })
+const { inView: weakInView } = useInViewOnce(weakCardRef, { threshold: 0.2 })
 let activityChart: echarts.ECharts | null = null
 let weakChart: echarts.ECharts | null = null
 
@@ -22,15 +27,28 @@ function exportWeakPoints() {
 }
 
 function renderCharts() {
-  safeDisposeChart(activityChart)
-  safeDisposeChart(weakChart)
-  activityChart = safeInitChart(activityHost.value)
-  weakChart = safeInitChart(weakHost.value)
-  try {
-    activityChart?.setOption(buildActivityChartOption(props.dailyActivity, isDark.value))
-    weakChart?.setOption(buildWeakPointChartOption(props.weakPoints, isDark.value))
-  } catch {
-    // 忽略无 Canvas 上下文的受限环境
+  if (!props.dailyActivity.length || !activityHost.value) {
+    if (activityChart) {
+      activityChart = syncChartInstance(activityChart, null, null)
+    }
+  } else if (activityInView.value) {
+    activityChart = syncChartInstance(
+      activityChart,
+      activityHost.value,
+      buildActivityChartOption(props.dailyActivity, isDark.value),
+    )
+  }
+
+  if (!props.weakPoints.length || !weakHost.value) {
+    if (weakChart) {
+      weakChart = syncChartInstance(weakChart, null, null)
+    }
+  } else if (weakInView.value) {
+    weakChart = syncChartInstance(
+      weakChart,
+      weakHost.value,
+      buildWeakPointChartOption(props.weakPoints, isDark.value),
+    )
   }
 }
 function resizeCharts() {
@@ -41,7 +59,11 @@ function resizeCharts() {
     // 忽略隐藏容器 resize
   }
 }
-watch(() => [props.dailyActivity, props.weakPoints, isDark.value], () => void nextTick(renderCharts), { deep: true })
+watch(
+  () => [props.dailyActivity, props.weakPoints, isDark.value, activityInView.value, weakInView.value],
+  () => void nextTick(renderCharts),
+  { deep: true },
+)
 onMounted(() => { void nextTick(renderCharts); window.addEventListener('resize', resizeCharts) })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resizeCharts)
@@ -54,7 +76,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="teaching-chart-grid" aria-label="教学数据可视化">
-    <article class="teaching-chart-card">
+    <article ref="activityCardRef" class="teaching-chart-card">
       <div class="teaching-panel-heading">
         <div><p class="eyebrow">LEARNING ACTIVITY</p><h2>学习活动趋势</h2></div>
         <div class="chart-head-actions no-print">
@@ -68,7 +90,7 @@ onBeforeUnmount(() => {
       <div v-if="dailyActivity.length" ref="activityHost" class="teaching-chart" role="img" aria-label="每日学习活动趋势图"></div>
       <div v-else class="teaching-chart-empty">当前范围内暂无学习活动数据。</div>
     </article>
-    <article class="teaching-chart-card">
+    <article ref="weakCardRef" class="teaching-chart-card">
       <div class="teaching-panel-heading">
         <div><p class="eyebrow">MASTERY DISTRIBUTION</p><h2>薄弱知识点掌握度</h2></div>
         <div class="chart-head-actions no-print">

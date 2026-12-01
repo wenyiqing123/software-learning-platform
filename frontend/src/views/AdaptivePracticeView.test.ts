@@ -37,6 +37,7 @@ async function mountPage() {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  localStorage.clear()
   http.get.mockResolvedValue({ data: [{ id: 3, name: '\u8f6f\u4ef6\u5de5\u7a0b\u8bfe\u7a0b' }] })
   learning.adaptivePractice.mockResolvedValue(candidates)
 })
@@ -66,5 +67,25 @@ describe('adaptive practice page', () => {
     await flushPromises()
     expect(learning.adaptivePractice).toHaveBeenLastCalledWith({ limit: 20, courseId: 3 })
     wrapper.unmount()
+  })
+
+  it('defaults to wheel deck view, keeps batch start action, and persists switch to full list', async () => {
+    const { wrapper } = await mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="start-adaptive-batch"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="cycle-expand-cards"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="adaptive-mode-deck"]').attributes('aria-pressed')).toBe('true')
+
+    await wrapper.get('[data-testid="adaptive-mode-list"]').trigger('click')
+    expect(wrapper.find('.adaptive-list').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="cycle-expand-cards"]').exists()).toBe(false)
+    wrapper.unmount()
+
+    const { wrapper: remounted } = await mountPage()
+    await flushPromises()
+    expect(remounted.find('.adaptive-list').exists()).toBe(true)
+    expect(remounted.get('[data-testid="adaptive-mode-list"]').attributes('aria-pressed')).toBe('true')
+    remounted.unmount()
   })
 })

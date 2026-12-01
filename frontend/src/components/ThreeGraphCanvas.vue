@@ -18,8 +18,23 @@ let graphGroup: THREE.Group | null = null
 let ambientLight: THREE.AmbientLight | null = null
 let directionalLight: THREE.DirectionalLight | null = null
 let nodeMeshes: THREE.Mesh[] = []
+const nodeMeshMap = new Map<string, THREE.Mesh>()
+const nodePositions = new Map<string, THREE.Vector3>()
+const nodeTargetScale = new Map<string, number>()
+const edgeEntries: Array<{ line: THREE.Line; edge: GraphEdge }> = []
+let focusTargetPos: THREE.Vector3 | null = null
+let focusCameraPos: THREE.Vector3 | null = null
 let resizeObserver: ResizeObserver | null = null
 let frame = 0
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  } catch {
+    return false
+  }
+}
 
 function disposeGraphGroup() {
   if (!graphGroup) return
@@ -35,6 +50,59 @@ function disposeGraphGroup() {
   }
   graphGroup.clear()
   nodeMeshes = []
+  nodeMeshMap.clear()
+  nodePositions.clear()
+  nodeTargetScale.clear()
+  edgeEntries.length = 0
+}
+
+function updateSelectionVisuals(focusCamera = true) {
+  const palette = resolveThreeGraphPalette(isDark.value)
+  const reduced = prefersReducedMotion()
+
+  for (const [id, mesh] of nodeMeshMap.entries()) {
+    const selected = id === props.selectedId
+    const mat = mesh.material
+    if (mat instanceof THREE.MeshStandardMaterial) {
+      mat.color.set(selected ? palette.nodeSelected : palette.nodeDefault)
+      mat.emissive.set(selected ? palette.nodeSelected : palette.background)
+      mat.emissiveIntensity = selected ? 0.25 : 0
+    }
+    const targetScale = selected ? 1.28 : 1
+    nodeTargetScale.set(id, targetScale)
+    if (reduced) {
+      mesh.scale.setScalar(targetScale)
+    }
+  }
+
+  for (const entry of edgeEntries) {
+    const adjacent = selectedEdge(entry.edge)
+    const mat = entry.line.material
+    if (mat instanceof THREE.LineBasicMaterial) {
+      mat.color.set(adjacent ? palette.edgeSelected : palette.edgeDefault)
+      mat.opacity = adjacent ? 0.95 : 0.38
+    }
+  }
+
+  if (focusCamera && props.selectedId && controls && camera) {
+    const pos = nodePositions.get(props.selectedId)
+    if (pos) {
+      const offset = camera.position.clone().sub(controls.target)
+      const currentDist = Math.max(150, Math.min(480, offset.length() || 300))
+      const dir = offset.lengthSq() > 0.001 ? offset.normalize() : new THREE.Vector3(0, 0, 1)
+      const idealCam = pos.clone().add(dir.multiplyScalar(Math.min(currentDist, 280)))
+      if (reduced) {
+        controls.target.copy(pos)
+        camera.position.copy(idealCam)
+        controls.update()
+        focusTargetPos = null
+        focusCameraPos = null
+      } else {
+        focusTargetPos = pos.clone()
+        focusCameraPos = idealCam
+      }
+    }
+  }
 }
 
 function applySceneTheme() {
@@ -68,35 +136,49 @@ function rebuild() {
   if (!graphGroup) return
   const group = graphGroup
   disposeGraphGroup()
+  focusTargetPos = null
+  focusCameraPos = null
   const palette = resolveThreeGraphPalette(isDark.value)
-  const positions = new Map<string, THREE.Vector3>()
   const radius = Math.max(105, props.nodes.length * 15)
   props.nodes.forEach((node, index) => {
     const phi = Math.acos(1 - (2 * (index + 0.5)) / Math.max(1, props.nodes.length))
     const theta = Math.PI * (1 + Math.sqrt(5)) * index
     const position = new THREE.Vector3(radius * Math.cos(theta) * Math.sin(phi), radius * Math.cos(phi), radius * Math.sin(theta) * Math.sin(phi))
-    positions.set(node.id, position)
+    nodePositions.set(node.id, position)
     const selected = node.id === props.selectedId
     const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(selected ? 13 : 10, 20, 14),
-      new THREE.MeshStandardMaterial({ color: selected ? palette.nodeSelected : palette.nodeDefault, roughness: .75 }),
+      new THREE.SphereGeometry(10, 20, 14),
+      new THREE.MeshStandardMaterial({
+        color: selected ? palette.nodeSelected : palette.nodeDefault,
+        emissive: selected ? palette.nodeSelected : palette.background,
+        emissiveIntensity: selected ? 0.25 : 0,
+        roughness: 0.72,
+      }),
     )
-    mesh.position.copy(position); mesh.userData.id = node.id; nodeMeshes.push(mesh); group.add(mesh)
+    mesh.position.copy(position)
+    mesh.scale.setScalar(selected ? 1.28 : 1)
+    mesh.userData.id = node.id
+    nodeMeshes.push(mesh)
+    nodeMeshMap.set(node.id, mesh)
+    nodeTargetScale.set(node.id, selected ? 1.28 : 1)
+    group.add(mesh)
     const label = labelSprite(node.label, palette.labelFill)
     if (label) { label.position.copy(position).add(new THREE.Vector3(0, -18, 0)); group.add(label) }
   })
   for (const edge of props.edges) {
-    const source = positions.get(edge.source); const target = positions.get(edge.target)
+    const source = nodePositions.get(edge.source); const target = nodePositions.get(edge.target)
     if (!source || !target) continue
     const geometry = new THREE.BufferGeometry().setFromPoints([source, target])
-    group.add(new THREE.Line(
+    const line = new THREE.Line(
       geometry,
       new THREE.LineBasicMaterial({
         color: selectedEdge(edge) ? palette.edgeSelected : palette.edgeDefault,
         transparent: true,
-        opacity: selectedEdge(edge) ? .95 : .58,
+        opacity: selectedEdge(edge) ? 0.95 : 0.38,
       }),
-    ))
+    )
+    edgeEntries.push({ line, edge })
+    group.add(line)
   }
 }
 
@@ -114,7 +196,34 @@ function onPointerDown(event: PointerEvent) {
   const hit = raycaster.intersectObjects(nodeMeshes)[0]?.object.userData.id
   if (typeof hit === 'string') emit('select', hit)
 }
-function animate() { frame = requestAnimationFrame(animate); controls?.update(); if (renderer && scene && camera) renderer.render(scene, camera) }
+function onControlStart() {
+  focusTargetPos = null
+  focusCameraPos = null
+}
+function animate() {
+  frame = requestAnimationFrame(animate)
+  for (const [id, mesh] of nodeMeshMap.entries()) {
+    const targetScale = nodeTargetScale.get(id) ?? 1
+    if (Math.abs(mesh.scale.x - targetScale) > 0.002) {
+      const nextScale = mesh.scale.x + (targetScale - mesh.scale.x) * 0.14
+      mesh.scale.setScalar(nextScale)
+    } else if (mesh.scale.x !== targetScale) {
+      mesh.scale.setScalar(targetScale)
+    }
+  }
+  if (focusTargetPos && focusCameraPos && controls && camera) {
+    controls.target.lerp(focusTargetPos, 0.12)
+    camera.position.lerp(focusCameraPos, 0.12)
+    if (controls.target.distanceToSquared(focusTargetPos) < 0.25 && camera.position.distanceToSquared(focusCameraPos) < 0.25) {
+      controls.target.copy(focusTargetPos)
+      camera.position.copy(focusCameraPos)
+      focusTargetPos = null
+      focusCameraPos = null
+    }
+  }
+  controls?.update()
+  if (renderer && scene && camera) renderer.render(scene, camera)
+}
 
 onMounted(() => {
   if (!host.value) return
@@ -123,6 +232,7 @@ onMounted(() => {
   camera = new THREE.PerspectiveCamera(45, 1, 1, 1600); camera.position.set(0, 0, 360)
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); host.value.appendChild(renderer.domElement)
   controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.dampingFactor = .08; controls.minDistance = 140; controls.maxDistance = 700
+  controls.addEventListener('start', onControlStart)
   ambientLight = new THREE.AmbientLight(palette.ambientLight, palette.ambientIntensity)
   scene.add(ambientLight)
   directionalLight = new THREE.DirectionalLight(palette.directionalLight, palette.directionalIntensity)
@@ -130,9 +240,10 @@ onMounted(() => {
   scene.add(directionalLight)
   graphGroup = new THREE.Group(); scene.add(graphGroup); rebuild(); resize(); resizeObserver = new ResizeObserver(resize); resizeObserver.observe(host.value); renderer.domElement.addEventListener('pointerdown', onPointerDown); animate()
 })
-watch(() => [props.nodes, props.edges, props.selectedId], rebuild, { deep: true })
-watch(isDark, () => { applySceneTheme(); rebuild() })
-onBeforeUnmount(() => { cancelAnimationFrame(frame); resizeObserver?.disconnect(); renderer?.domElement.removeEventListener('pointerdown', onPointerDown); disposeGraphGroup(); controls?.dispose(); renderer?.dispose(); renderer?.domElement.remove(); renderer = null; scene = null; camera = null; controls = null; graphGroup = null; ambientLight = null; directionalLight = null })
+watch(() => [props.nodes, props.edges], rebuild, { deep: true })
+watch(() => props.selectedId, () => { updateSelectionVisuals(true) })
+watch(isDark, () => { applySceneTheme(); updateSelectionVisuals(false) })
+onBeforeUnmount(() => { cancelAnimationFrame(frame); resizeObserver?.disconnect(); renderer?.domElement.removeEventListener('pointerdown', onPointerDown); controls?.removeEventListener('start', onControlStart); disposeGraphGroup(); controls?.dispose(); renderer?.dispose(); renderer?.domElement.remove(); renderer = null; scene = null; camera = null; controls = null; graphGroup = null; ambientLight = null; directionalLight = null; focusTargetPos = null; focusCameraPos = null })
 </script>
 
 <template><div ref="host" class="three-graph-canvas" data-testid="three-graph-canvas" aria-label="Three.js 三维知识图谱"><span class="three-graph-hint">拖拽旋转 · 滚轮缩放 · 点击节点查看证据</span></div></template>

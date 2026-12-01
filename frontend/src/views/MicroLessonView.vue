@@ -5,7 +5,9 @@ import { ArrowRight } from '@lucide/vue'
 import { api, apiError, type Course, type MicroLessonDraft } from '../api/client'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
+import RealProgressBar from '../components/RealProgressBar.vue'
 import SectionHeading from '../components/SectionHeading.vue'
+import { useObservableProgress } from '../composables/useObservableProgress'
 
 interface StudySection { id: number; title: string }
 interface StudyResponse { chapters?: { sections?: StudySection[] }[] }
@@ -20,6 +22,7 @@ const sectionId = ref<number | undefined>(Number.isInteger(querySectionId) && qu
 const lesson = ref<MicroLessonDraft>()
 const loading = ref(true)
 const error = ref('')
+const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
 
 async function loadCourses() { try { courses.value = (await api.get<Course[]>('/courses')).data; if (!courseId.value || !courses.value.some(c => c.id === courseId.value)) courseId.value = courses.value[0]?.id } catch (cause) { error.value = apiError(cause, '课程列表暂时无法加载。') } }
 async function loadSections() {
@@ -44,12 +47,36 @@ function openSelfTest(questionId: number) {
 }
 watch(courseId, async (next, prev) => { if (prev !== undefined && next !== prev) sectionId.value = undefined; await loadSections(); await loadLesson() })
 watch(sectionId, () => { void loadLesson() })
-onMounted(async () => { await loadCourses(); await loadSections(); await loadLesson(); loading.value = false })
+onMounted(async () => {
+  initProgress.start({ mode: 'stepped', totalSteps: 3, label: '正在加载课程列表…' })
+  try {
+    await loadCourses()
+    initProgress.setSteps(1, 3, '正在读取课程小节…')
+    await loadSections()
+    initProgress.setSteps(2, 3, '正在加载已发布微课与图谱证据…')
+    await loadLesson()
+    initProgress.setSteps(3, 3, '证据微课加载完成')
+    initProgress.complete({ label: '证据微课加载完成' })
+  } finally {
+    loading.value = false
+  }
+})
 </script>
 
 <template>
   <div class="page-stack micro-lesson-page">
     <SectionHeading eyebrow="课程学习" title="证据微课" description="只展示已审核发布的课程微课，内容来源和图谱证据会一并保留。" />
+    <RealProgressBar
+      :visible="initProgress.visible.value"
+      :mode="initProgress.mode.value"
+      :status="initProgress.status.value"
+      :value="initProgress.displayProgress.value"
+      :current-step="initProgress.completedSteps.value"
+      :total-steps="initProgress.totalSteps.value"
+      :label="initProgress.label.value"
+      :detail="initProgress.detail.value"
+      size="thin"
+    />
     <section class="micro-selector"><label>课程<select v-model.number="courseId" aria-label="微课课程"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><label>小节<select v-model.number="sectionId" aria-label="微课小节"><option v-for="section in sections" :key="section.id" :value="section.id">{{ section.title }}</option></select></label></section>
     <AsyncContentBoundary
       :loading="loading"

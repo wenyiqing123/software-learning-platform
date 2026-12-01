@@ -158,13 +158,25 @@ const { showLoading } = useDelayedLoading(() => loading.value && !hasData.value,
 通用交互聚焦卡组位于 `src/components/CycleExpandCards.vue`，基于 5 槽位状态机（`slot -2` 隐藏、`slot -1` 紧凑胶囊、`slot 0` 居中展开、`slot +1` 紧凑胶囊、`slot +2` 隐藏）与 `requestAnimationFrame` 阻尼弹簧插值构建。
 
 ### 关键特性
-- **固定舞台与标题栏**：舞台总高度锁定，卡片切换与展开绝不牵动页面下方内容跳动；顶部 `#header` 在胶囊态与展开态之间高度保持一致（默认 `56px`），避免标题折行突变。
-- **错峰正文献隐与动态模糊**：离开 `slot 0` 的正文在前 30% 行程快速淡出，进入 `slot 0` 时在展开过半后柔顺淡入；移动期速度耦合 `filter: blur(...)`（默认峰值 `2.4px`），静止瞬间自动清除 `filter` 样式确保文字 100% 锐利。
-- **边界数据兜底**：支持 `0`、`1`、`2`、`3`、`4` 及 `5+` 条数据的自适应槽位映射与无限循环；支持连续快速点击重定目标（Retargeting）、方向键切换与 `@media (prefers-reduced-motion: reduce)` 降级。
+- **固定舞台与标题栏**：舞台总高度锁定，卡片切换与展开绝不牵动页面下方内容跳动；顶部 `#header` 在胶囊态与展开态之间高度保持一致（默认 `56px`），避免标题折行突变，且不同槽位通过缩放（`scale`）、透明度（`opacity`）、层级（`z-index`）与盒阴影区分视差纵深。
+- **跟手滚动 / 拖拽与惯性阻尼吸附**：开启 `:enable-wheel="true"` 后，支持鼠标刻度滚轮与触控板细腻滚动，以及触控/鼠标指针拖拽，滚动/拖动过程实时驱动连续虚拟偏移量与各槽位同步插值；停滚 `110ms` 或松手后依据释放速度惯性吸附到最近整数槽位。点击非激活胶囊带 `140ms` 防抖且拖拽后抑制误触。
+- **页面滚动防锁死隔离**：仅当指针明确位于舞台内部、`:enable-wheel="true"` 且为有效纵向滚轮事件时拦截页面滚动；横向滚动（`|deltaX| > |deltaY|`）、缩放手势（`ctrlKey`/`metaKey`）与舞台外围滚动全部放行，绝不锁死整页滚动。
+- **错峰正文显隐与速度耦合动态模糊**：离开 `slot 0` 的正文在前 30% 行程快速淡出，进入 `slot 0` 时在展开过半后柔顺淡入；移动期按实时速度施加 `filter: blur(...)`（默认峰值 `2.4px`），静止瞬间自动移除 `filter` 与 `will-change` 确保文字 100% 锐利，并遵循 `@media (prefers-reduced-motion: reduce)` 降级。
+- **长列表指示器与安全索引收敛**：`items.length <= 8` 时展示全部指示圆点；超过 8 条自动切换为 **7 点滑动窗口圆点（两侧边缘渐小指示更多项）+ `当前 / 总数` 计数 + 迷你进度条**，结合 O(1) 模运算首尾零接缝循环支持 10~200+ 条长列表。当筛选/搜索/删除导致 `items.length` 缩减时，自动将激活索引安全收敛到 `[0, items.length - 1]` 避免越界或误跳回首项；同时做好 `0 / 1 / 2 / 3 / 4` 条数据兜底。
+
+### 视图切换与状态记忆规范
+- 浏览型长列表统一搭配 `src/composables/useDeckViewMode.ts`（`useDeckViewMode(storageKey, defaultMode)`）与 `src/styles-design-system.css` 中的 `.deck-view-switch` / `.deck-view-btn` 控件，提供`滚轮聚焦 / 全部列表`双向切换与 `localStorage` 记忆。
+- 若页面存在卡片内多行内联编辑表单（如笔记编辑），进入编辑态前应自动切回列表视图或提供无裁切编辑区，保存/取消后优雅恢复。
 
 ### 调用示例
 ```vue
-<CycleExpandCards :items="cards" :expanded-height="232" aria-label="学习建议聚焦卡片组">
+<CycleExpandCards
+  :items="cards"
+  :item-key="(item) => item.id"
+  :expanded-height="232"
+  :enable-wheel="true"
+  aria-label="学习建议聚焦卡片组"
+>
   <template #header="{ item, index, isActive }">
     <div class="my-card-head">
       <strong>{{ item.title }}</strong>
@@ -178,8 +190,8 @@ const { showLoading } = useDelayedLoading(() => loading.value && !hasData.value,
 ```
 
 ### 适用边界（严禁滥用）
-- **适用**：个性化推荐聚焦、仪表盘重点知识点轮巡、概念提示/阶段洞察等卡片流。
-- **严禁**：数据表格、复杂多字段表单、AI 助教实时流式对话区或高密度日志列表。
+- **适用**：个性化推荐聚焦、仪表盘重点知识点轮巡、错题巩固、自适应专项题单、个人笔记与收藏浏览、实验历史卡片浏览。
+- **严禁**：管理端数据表格（如微课发布台、评测题库、用户/课程管理表）、复杂多字段表单、AI 助教实时流式对话区或高密度日志明细表。
 
 ---
 
@@ -236,3 +248,78 @@ const { showLoading } = useDelayedLoading(() => loading.value && !hasData.value,
   </section>
 </SpringModal>
 ```
+
+---
+
+## 9. 模糊转清晰入场与图谱同构骨架规范（`<BlurReveal>` / `<BlurRevealImage>`）
+
+- **纯 GPU 匀速扫光与三元组同构骨架**：
+  - `<ShimmerSkeleton>` 与 `<ContentSkeleton>` 统一采用 `transform: translateX(-100%) -> translateX(100%)`、`1.45s linear infinite` 匀速循环扫光，`prefers-reduced-motion` 自动停用。
+  - `<ContentSkeleton>` 新增 `graph-canvas`、`graph-sidebar`、`graph-mastery`、`graph-compare`、`graph-path`、`graph-quiz` 六种图谱与三元组同构骨架，统一由 `<SkeletonCrossfade>`（或 `<VisualizationViewport>` 延迟叠层）驱动平滑交叉退出。
+- **`<BlurReveal>`**（`src/components/BlurReveal.vue`）：
+  - 接收 `active`、`revealKey`、`blurPx`（默认 `14`）、`durationMs`（默认 `700`）、`delayMs` 与 `clipMode`（默认 `'animating'` 防止 `blur(14px)` 边缘溢散白边）。
+  - 内容就绪后经双 `requestAnimationFrame` 从 `filter: blur(14px)` 沿 `cubic-bezier(0.22, 1, 0.36, 1)` 在 `700ms` 内平滑转清至 `blur(0px)`；动画完成（`transitionend` 或兜底计时）后立即彻底清除 `filter`、`will-change` 与 `transition` 内联样式，保证画布缩放、拖拽与文字绝对锐利。
+- **`<BlurRevealImage>`**（`src/components/BlurRevealImage.vue`）：
+  - 外层锁定 `aspectRatio`/`width`/`height` + `overflow: hidden` 防 CLS 与白边；加载期使用 `<ShimmerSkeleton>` 扫光占位，兼容 `img.complete && naturalWidth > 0` 浏览器缓存命中，就绪后执行 `14px -> 0px` (`700ms`) 模糊转清并在收尾清理 `filter` 与 `will-change`，失败时诚实展示兜底占位；开启 `prefers-reduced-motion: reduce` 时跳过模糊过渡直接清晰呈现。
+
+---
+
+## 10. 真实平滑进度条与严禁假进度规范（`useObservableProgress` + `<RealProgressBar>`）
+
+- **唯一真实数据源原则与红线**：
+  - 所有进度呈现统一接入 `src/composables/useObservableProgress.ts` 与 `src/components/RealProgressBar.vue`。
+  - **绝对禁止使用 `setInterval` 或假计时器模拟匀速递增到 90% / 99% 的虚假进度**。仅在无真实百分比回报的黑盒长耗时单接口（如微课生成/发布、题库版本发布、单题多条件实验）中允许展示 `mode="indeterminate"`（并配合 `:show-percentage="false"` 与真实等待秒数），绝不伪造百分比。
+- **四种诚实模式**：
+  1. `determinate`：真实 `loaded / total` 字节或明确 `0 ~ 100` 占比（如本地 `FileReader.onprogress`、Axios `onUploadProgress` / 有 `Content-Length` 的 `onDownloadProgress`）。
+  2. `segmented`：多状态分段批处理（`success` / `danger` / `active` / `pending`），如固定实验套件串行运行或题库批量导入结果占比。
+  3. `stepped`：多请求并发/串行步进（`completedSteps / totalSteps`）或传 `milestones` 离散里程碑（如 AI 助教 SSE `连接服务 -> 图谱检索命中 N 条 -> 流式生成已接收 M 字 -> 整理完成`）。
+  4. `indeterminate`：无法预知总大小/总时长的阶段（如题库上传达 100% 后的服务端逐行校验、缺失 `Content-Length` 的 Blob 流下载显示已接收字节、黑盒生成接口）。
+- **平滑追赶与防频闪**：
+  - `useObservableProgress` 内部维护 `displayProgress`，仅在真实 `targetProgress` 更新后通过 `requestAnimationFrame` 做帧率无关指数阻尼追赶（零跳格、不自增）；默认集成 `150ms` 防快响应频闪与 `420ms` 到达 100% 停留收起；响应 `@media (prefers-reduced-motion: reduce)` 立即吸附且停用流动扫光；`onScopeDispose` 完整释放所有 `rAF` 与定时器。
+
+---
+
+## 11. 全站图表进屏生长与同步数字计数规范（`useInViewOnce` / `<AnimatedNumber>` / ECharts 复用补间）
+
+- **视口进屏一次性触发（`src/composables/useInViewOnce.ts`）**：
+  - 使用 `IntersectionObserver`（默认 `threshold: 0.2`），自动调用 `findScrollableParent(el)` 定位项目实际可滚动父容器，触发一次后即刻 `unobserve` 与 `disconnect`；首屏可见元素经双 `rAF` 延时触发，保证原生 CSS 条形图先渲染 `scale(0)` 初始帧；不支持 `IntersectionObserver`（如 JSDOM 默认测试环境）自动降级为就绪。
+- **同步计数原语（`src/composables/useSyncedCountUp.ts` + `src/components/AnimatedNumber.vue`）**：
+  - 与图表生长共用 `800ms` 初始时长、`520ms` 更新时长及 `cubicOut` 减速曲线；实行“**数据已就绪 AND 容器已进屏**”双重门控。
+  - 首次满足条件时从 `0` 计数至目标，支持 `decimals="auto"`、千分位、`showPlusSign` 与前后缀；数据因筛选/周期变化更新时从当前值平滑过渡，不闪烁归零重播；在 `prefers-reduced-motion: reduce` 或默认 JSDOM 测试环境中直接渲染终值（组件单测传 `forceAnimate` 验证中间帧）。
+- **ECharts 动效底座（`src/domain/chartExport.ts`）**：
+  - 全部 ECharts Option 构造器统一混入 `buildChartAnimationConfig(...)`（`animationDuration: 800`, `animationEasing: 'cubicOut'`, `animationDurationUpdate: 520`, 柱条错峰 `animationDelay`），减弱动态模式自动关闭。
+  - 图表组件统一使用 `syncChartInstance(current, el, option)` 原地复用实例并增量 `setOption`，禁止每次筛选更新都 `safeDisposeChart` 销毁重建。
+- **原生 CSS 条形/分布图生长约定**：
+  - 容器绑定 `:class="{ 'is-chart-in-view': inView }"`；横向条初始 `transform: scaleX(0)`（`transform-origin: left center`），竖向柱初始 `scaleY(0)`（`bottom center`），进屏后切换至 `scale(1)`，过渡显式声明 `transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms)` 与 `width`/`height 520ms var(--ease-out-expo)`；在 `@media (prefers-reduced-motion: reduce)` 中关闭过渡直接展现终态。
+
+### 调用示例
+```vue
+<section ref="cardRef" :class="{ 'is-chart-in-view': inView }">
+  <strong><AnimatedNumber :value="score" :ready="loaded" :in-view="inView" suffix="%" /></strong>
+  <div class="bar-track"><i :style="{ width: `${score}%`, '--bar-delay': '45ms' }"></i></div>
+</section>
+```
+
+---
+
+## 12. 全套组合加载与交互动效速查矩阵
+
+后续新增或迭代业务模块时，直接按场景对照下表组装基础设施，保持全站加载节奏、物理动效与主题兜底高度一致：
+
+| 业务场景 | 标准组件组合 | 核心参数与减速曲线 | 静止态 / 交互收尾要求 |
+| :--- | :--- | :--- | :--- |
+| **页面冷启动与二次刷新** | `<SkeletonCrossfade>`（或 `<AsyncContentBoundary>`）+ `<ContentSkeleton>` / `<ShimmerSkeleton>` + `<RevealSection>` / `v-reveal` | `delayMs: 150` 防快响应频闪、`minDisplayMs: 220`、交叉淡入 `240ms`、`transform/opacity` GPU 扫光 `1.45s linear` | 有旧数据时保持挂起 `.is-refreshing`，严禁销毁图表与列表；完成后移除骨架 DOM |
+| **三元组搜索与图谱 / 图片出图** | 同构骨架（`graph-*` / `<VisualizationViewport>`）+ `<BlurReveal>` / `<BlurRevealImage>` | 初始 `blur(14px)`、`opacity: 0.18`，`700ms cubic-bezier(0.22, 1, 0.36, 1)` 转清 | `settled` 瞬间必须彻底清除 `filter`、`transition` 与 `will-change` |
+| **文件上传 / 下载与批处理** | `useObservableProgress` + `<RealProgressBar>` | `determinate` / `segmented` / `stepped`（真实数据源）；黑盒单接口用 `indeterminate` + `:show-percentage="false"` | 仅随真实数据经 `rAF` 平滑追赶，到达 `100%` 停留确认后优雅收起并释放合成层 |
+| **全站图表与配套 KPI** | `useInViewOnce` + `<AnimatedNumber>` / `buildChartAnimationConfig` + `syncChartInstance` | `threshold: 0.2`，初始 `800ms`、更新 `520ms` 共用 `cubicOut` 曲线 | 实行 `ready && inView` 双重门控；筛选变更从旧值平滑过渡，禁止销毁实例重播 |
+| **浏览型长列表** | `<CycleExpandCards>` + `useDeckViewMode` + `.deck-view-switch` | 5 槽位视差纵深 + `220/26` 阻尼弹簧；`:enable-wheel="true"` 停滚 `110ms` 惯性吸附；`> 8` 条启 7 点滑动窗口 + 进度条 | 静止清除 `filter` / `.is-moving`；`items.length` 缩减安全收敛索引；管理端表格禁用 |
+| **居中弹窗与确认框** | `<SpringModal>` + `springModalMotion` / `<ConfirmDialog>` | 遮罩纯色底层 `0 -> 0.45`（`220ms`），卡片 `scale(0.8) -> 1` 弹簧（`260/20`），离场 `180ms` 无回弹轻缩至 `0.95` | 栈式管理层级、`Tab` 焦点陷阱与防 `body` 滚动抖动；抽屉与气泡保留原生方向动效 |
+
+### 三条不可突破的工程红线
+1. **严禁伪造假进度条**：全站任何位置禁止使用 `setInterval` 或假计时器匀速递增至 `90%` / `99%`；黑盒长耗时请求只能诚实呈现 `mode="indeterminate"` 与真实已等待秒数。
+2. **静止后彻底清理 `filter` 与 `will-change`**：`<BlurReveal>`、`<BlurRevealImage>`、`<CycleExpandCards>`、`<SpringModal>` 及已完成进度条在静止状态下不得残留内联 `filter`、临时 `transform` 或 `will-change`。
+3. **滚轮舞台绝不劫持外围页面滚动**：`<CycleExpandCards :enable-wheel="true">` 仅在指针明确位于卡片舞台内且为有效纵向滚轮时拦截事件；横向手势、缩放与外围页面留白滚动必须顺畅放行。
+
+### 主题与无障碍核对清单
+- **深浅色主题**：所有背景、高亮扫光（`--shimmer-base` / `--shimmer-highlight`）、遮罩底色（`--modal-scrim-color`）、进度语义色与卡片阴影均引用 `styles-design-system.css` 变量（`.vue` `<style>` 中严格保持 `0` 个 `#hex`）。
+- **减弱动态效果（`prefers-reduced-motion: reduce`）**：停用扫光与流光动画，跳过 `14px` 模糊与弹簧位移直接呈现最终清晰稳态，同步关闭图表与数字补间，所有文本与内容保持 `opacity: 1` 可见可交互。

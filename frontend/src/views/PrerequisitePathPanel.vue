@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ArrowRight, CircleAlert, CircleCheck, Clock3, LoaderCircle, RotateCcw } from '@lucide/vue'
+import { ArrowRight, CircleAlert, CircleCheck, Clock3, RotateCcw } from '@lucide/vue'
 import { learningApi, type KnowledgePoint, type PrerequisitePath } from '../api/client'
+import BlurReveal from '../components/BlurReveal.vue'
+import ContentSkeleton from '../components/ContentSkeleton.vue'
+import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import {
   effectiveMasteryPercent,
   normalizeReviewUrgency,
@@ -15,6 +18,7 @@ const emit = defineEmits<{ targetChange: [graphEntity: string] }>()
 const points = ref<KnowledgePoint[]>([])
 const targetId = ref<number | null>(props.initialTargetId ?? null)
 const path = ref<PrerequisitePath | null>(null)
+const pathRevealSeq = ref(0)
 const loading = ref(false)
 const pointLoading = ref(false)
 const error = ref('')
@@ -53,6 +57,7 @@ async function loadPath() {
   error.value = ''
   try {
     path.value = await learningApi.learningPath(targetId.value) as PrerequisitePath
+    pathRevealSeq.value++
     const selected = path.value.nodes.find(node => node.id === path.value?.targetId)
     if (selected) emit('targetChange', selected.graphEntity)
   }
@@ -92,47 +97,64 @@ onMounted(async () => { await loadPoints(); await loadPath() })
       </label>
       <span v-if="target" class="path-target-note">围绕“{{ target.name }}”安排学习顺序</span>
     </div>
-    <div v-if="loading" class="path-state" role="status"><LoaderCircle class="spin" :size="20" />正在整理先修路径…</div>
-    <div v-else-if="error" class="path-state path-error" role="alert"><CircleAlert :size="20" /><span>{{ error }}</span><button class="button button-outline button-small" aria-label="重试读取先修路径" @click="retry"><RotateCcw :size="14" />重试</button></div>
-    <div v-else-if="!path?.nodes.length" class="path-state"><CircleAlert :size="20" />当前知识点暂无可用的先修路径。</div>
-    <template v-else>
-      <div v-if="path.cycleDetected" class="path-warning" role="alert"><CircleAlert :size="16" />先修关系存在循环，系统已去重并停止递归；请联系管理员检查课程关系。</div>
-      <ol class="path-list">
-        <li v-for="(node, index) in path.nodes" :key="node.id" data-testid="path-node" class="path-node" :class="['path-' + node.status.toLowerCase(), { 'path-target': node.id === path.targetId }]">
-          <div class="path-node-index">{{ index + 1 }}</div>
-          <div class="path-node-main">
-            <div class="path-node-heading">
-              <strong>{{ node.name }}</strong>
-              <span v-if="node.id === path.targetId" class="path-target-badge" aria-label="当前目标知识点">★ 当前目标</span>
-              <span class="path-status"><CircleCheck v-if="node.status === 'MASTERED'" :size="13" />{{ statusText(node.status) }}</span>
-              <span
-                v-if="retentionAlertLabel(node)"
-                class="path-retention-badge"
-                :class="'urgency-' + normalizeReviewUrgency(node).toLowerCase()"
-                :data-testid="`path-retention-alert-${node.id}`"
-              >
-                <Clock3 :size="12" aria-hidden="true" />
-                {{ retentionAlertLabel(node) }}
-              </span>
+    <SkeletonCrossfade
+      :loading="loading"
+      :has-content="!loading"
+      :delay-ms="140"
+      :min-display-ms="220"
+      min-height="240px"
+      label="正在整理先修路径"
+    >
+      <template #skeleton="{ exiting }">
+        <ContentSkeleton variant="graph-path" :delay-ms="0" :exiting="exiting" label="正在整理先修路径" />
+      </template>
+      <div v-if="error" class="path-state path-error" role="alert"><CircleAlert :size="20" /><span>{{ error }}</span><button class="button button-outline button-small" aria-label="重试读取先修路径" @click="retry"><RotateCcw :size="14" />重试</button></div>
+      <div v-else-if="!path?.nodes.length" class="path-state"><CircleAlert :size="20" />当前知识点暂无可用的先修路径。</div>
+      <BlurReveal
+        v-else
+        :active="!loading && Boolean(path?.nodes.length)"
+        :reveal-key="pathRevealSeq"
+        :blur-px="14"
+        :duration-ms="700"
+      >
+        <div v-if="path.cycleDetected" class="path-warning" role="alert"><CircleAlert :size="16" />先修关系存在循环，系统已去重并停止递归；请联系管理员检查课程关系。</div>
+        <ol class="path-list">
+          <li v-for="(node, index) in path.nodes" :key="node.id" data-testid="path-node" class="path-node" :class="['path-' + node.status.toLowerCase(), { 'path-target': node.id === path.targetId }]">
+            <div class="path-node-index">{{ index + 1 }}</div>
+            <div class="path-node-main">
+              <div class="path-node-heading">
+                <strong>{{ node.name }}</strong>
+                <span v-if="node.id === path.targetId" class="path-target-badge" aria-label="当前目标知识点">★ 当前目标</span>
+                <span class="path-status"><CircleCheck v-if="node.status === 'MASTERED'" :size="13" />{{ statusText(node.status) }}</span>
+                <span
+                  v-if="retentionAlertLabel(node)"
+                  class="path-retention-badge"
+                  :class="'urgency-' + normalizeReviewUrgency(node).toLowerCase()"
+                  :data-testid="`path-retention-alert-${node.id}`"
+                >
+                  <Clock3 :size="12" aria-hidden="true" />
+                  {{ retentionAlertLabel(node) }}
+                </span>
+              </div>
+              <div class="path-node-meta">
+                <span>当前保持度 {{ effectiveMasteryPercent(node) }}%</span>
+                <span>历史峰值 {{ peakMasteryPercent(node) }}%<template v-if="peakMasteryPercent(node) >= 60">（峰值达标已解锁）</template></span>
+                <span v-if="node.prerequisiteIds.length">先修 {{ node.prerequisiteIds.length }} 项</span>
+                <span v-else>基础节点</span>
+              </div>
+              <div class="path-node-actions">
+                <RouterLink :to="courseHref(node)" :aria-label="'学习' + node.name + '课程内容'">课程阅读</RouterLink>
+                <RouterLink :to="practiceHref(node)" :aria-label="'练习' + node.name">专项练习</RouterLink>
+                <RouterLink :to="graphHref(node)" :aria-label="'查看' + node.name + '图谱'">查看图谱</RouterLink>
+                <RouterLink v-if="retentionAlertLabel(node)" to="/review" :aria-label="'去复习' + node.name">间隔复习</RouterLink>
+              </div>
             </div>
-            <div class="path-node-meta">
-              <span>当前保持度 {{ effectiveMasteryPercent(node) }}%</span>
-              <span>历史峰值 {{ peakMasteryPercent(node) }}%<template v-if="peakMasteryPercent(node) >= 60">（峰值达标已解锁）</template></span>
-              <span v-if="node.prerequisiteIds.length">先修 {{ node.prerequisiteIds.length }} 项</span>
-              <span v-else>基础节点</span>
-            </div>
-            <div class="path-node-actions">
-              <RouterLink :to="courseHref(node)" :aria-label="'学习' + node.name + '课程内容'">课程阅读</RouterLink>
-              <RouterLink :to="practiceHref(node)" :aria-label="'练习' + node.name">专项练习</RouterLink>
-              <RouterLink :to="graphHref(node)" :aria-label="'查看' + node.name + '图谱'">查看图谱</RouterLink>
-              <RouterLink v-if="retentionAlertLabel(node)" to="/review" :aria-label="'去复习' + node.name">间隔复习</RouterLink>
-            </div>
-          </div>
-          <ArrowRight v-if="index < path.nodes.length - 1" class="path-arrow" :size="16" />
-        </li>
-      </ol>
-      <p class="path-retention-rule" data-testid="path-retention-rule"><Clock3 :size="14" aria-hidden="true" /><span>{{ RETENTION_RULE_SUMMARY }}</span></p>
-    </template>
+            <ArrowRight v-if="index < path.nodes.length - 1" class="path-arrow" :size="16" />
+          </li>
+        </ol>
+        <p class="path-retention-rule" data-testid="path-retention-rule"><Clock3 :size="14" aria-hidden="true" /><span>{{ RETENTION_RULE_SUMMARY }}</span></p>
+      </BlurReveal>
+    </SkeletonCrossfade>
   </section>
 </template>
 

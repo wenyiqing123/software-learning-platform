@@ -1,8 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import VisualizationViewport from './VisualizationViewport.vue'
 
 describe('VisualizationViewport', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
   it('provides a stable viewport with 2D/3D controls and retry state', async () => {
     const wrapper = mount(VisualizationViewport, {
       props: { title: '个人掌握图谱', mode: '2d', error: '图谱暂不可用' },
@@ -43,6 +49,55 @@ describe('VisualizationViewport', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.classes()).not.toContain('is-fullscreen')
     expect(wrapper.emitted('fullscreen-change')?.[1]).toEqual([false])
+    wrapper.unmount()
+  })
+
+  it('shows isomorphic graph shimmer skeleton after delay threshold and reveals canvas from blur(14px) to clear', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      return setTimeout(() => cb(performance.now()), 16) as unknown as number
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+      clearTimeout(id)
+    })
+
+    const wrapper = mount(VisualizationViewport, {
+      props: {
+        title: '课程知识关系',
+        mode: '2d',
+        loading: true,
+        revealKey: 0,
+      },
+      slots: {
+        default: '<div data-testid="canvas">canvas</div>',
+      },
+    })
+
+    // < 140ms 不闪现骨架
+    expect(wrapper.find('[data-testid="visualization-skeleton-overlay"]').exists()).toBe(false)
+
+    // 超过延迟阈值显现 graph-canvas 扫光骨架
+    vi.advanceTimersByTime(160)
+    await nextTick()
+    expect(wrapper.find('[data-testid="visualization-skeleton-overlay"]').exists()).toBe(true)
+    expect(wrapper.find('.skeleton-graph-stage').exists()).toBe(true)
+
+    // 数据加载完成并满足最短停留后骨架退出，画布从 blur(14px) 转清晰
+    await wrapper.setProps({ loading: false, revealKey: 1 })
+    vi.advanceTimersByTime(220)
+    await nextTick()
+    expect(wrapper.find('.visualization-skeleton-overlay.is-exiting').exists()).toBe(true)
+
+    const revealEl = wrapper.get('.visualization-canvas-reveal').element as HTMLElement
+    vi.advanceTimersByTime(40)
+    await nextTick()
+    expect(revealEl.getAttribute('data-blur-phase')).toBe('revealing')
+
+    vi.advanceTimersByTime(760)
+    await nextTick()
+    expect(wrapper.find('[data-testid="visualization-skeleton-overlay"]').exists()).toBe(false)
+    expect(revealEl.getAttribute('data-blur-phase')).toBe('settled')
+    expect(revealEl.style.filter).toBe('')
     wrapper.unmount()
   })
 })

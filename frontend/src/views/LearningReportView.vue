@@ -7,6 +7,10 @@ import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import RevealSection from '../components/RevealSection.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
 import LearningAnalyticsCharts from '../components/LearningAnalyticsCharts.vue'
+import AnimatedNumber from '../components/AnimatedNumber.vue'
+import RealProgressBar from '../components/RealProgressBar.vue'
+import { useInViewOnce } from '../composables/useInViewOnce'
+import { useObservableProgress } from '../composables/useObservableProgress'
 import { vReveal } from '../directives/vReveal'
 
 interface Course { id: number; name: string; term: string }
@@ -16,6 +20,7 @@ const days = ref(7)
 const report = ref<LearningReport | null>(null)
 const loading = ref(true)
 const exporting = ref(false)
+const exportProgress = useObservableProgress({ mode: 'determinate', delayMs: 150, completeHoldMs: 420 })
 const error = ref('')
 const completionRate = computed(() => report.value?.reading.totalSections ? Math.round(report.value.reading.completedSections / report.value.reading.totalSections * 100) : 0)
 const planRate = computed(() => report.value?.plans.totalTasks ? Math.round(report.value.plans.completedTasks / report.value.plans.totalTasks * 100) : 0)
@@ -33,15 +38,29 @@ const reportRadarPoints = computed(() =>
     value: kp.mastery,
   })),
 )
+const chapterPanelRef = ref<HTMLElement | null>(null)
+const knowledgePanelRef = ref<HTMLElement | null>(null)
+const { inView: chapterInView } = useInViewOnce(chapterPanelRef, { threshold: 0.2 })
+const { inView: knowledgeInView } = useInViewOnce(knowledgePanelRef, { threshold: 0.2 })
 
 async function loadCourses() { try { courses.value = (await api.get<Course[]>('/courses')).data } catch { courses.value = [] } }
 async function load() { loading.value = true; error.value = ''; try { report.value = await learningApi.learningReport(days.value, courseId.value) } catch (cause) { error.value = apiError(cause, '阶段性学习报告暂时无法加载。') } finally { loading.value = false } }
 async function download() {
+  if (exporting.value) return
   exporting.value = true
+  error.value = ''
+  exportProgress.start({ mode: 'determinate', delayMs: 150, label: '正在导出阶段性学习报告 CSV…' })
   try {
-    const blob = await learningApi.exportLearningReport(days.value, courseId.value)
+    const blob = await learningApi.exportLearningReport(days.value, courseId.value, (ev) => {
+      exportProgress.setBytesProgress(ev.loaded, ev.total, '正在导出阶段性学习报告 CSV…')
+    })
     const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `learning-report-${report.value?.from || 'export'}.csv`; link.click(); URL.revokeObjectURL(url)
-  } catch (cause) { error.value = apiError(cause, '报告导出失败，请稍后重试。') } finally { exporting.value = false }
+    exportProgress.complete({ label: '学习报告 CSV 导出完成' })
+  } catch (cause) {
+    const msg = apiError(cause, '报告导出失败，请稍后重试。')
+    error.value = msg
+    exportProgress.fail('报告导出失败', msg)
+  } finally { exporting.value = false }
 }
 onMounted(async () => { await loadCourses(); await load() })
 </script>
@@ -51,6 +70,15 @@ onMounted(async () => { await loadCourses(); await load() })
     <SectionHeading v-reveal eyebrow="学习过程记录" title="阶段性学习报告" description="按时间范围汇总可追溯的阅读、练习、复习和计划执行数据，不用单一分数给学习者贴标签。">
       <div class="report-actions"><button class="button button-outline" aria-label="刷新学习报告" :disabled="loading" @click="load"><RotateCcw :size="15" />刷新</button><button class="button button-dark" :disabled="!report || exporting" @click="download"><Download :size="15" />{{ exporting ? '导出中…' : '导出 CSV' }}</button></div>
     </SectionHeading>
+    <RealProgressBar
+      :visible="exportProgress.visible.value"
+      :mode="exportProgress.mode.value"
+      :status="exportProgress.status.value"
+      :value="exportProgress.displayProgress.value"
+      :label="exportProgress.label.value"
+      :detail="exportProgress.detail.value"
+      size="compact"
+    />
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16" />{{ error }}<button class="text-button" @click="load">重试</button></div>
     <section class="report-controls workspace-toolbar"><label><BarChart3 :size="15" />统计范围<select v-model.number="days" data-testid="report-days" @change="load"><option :value="7">近 7 天</option><option :value="14">近 14 天</option><option :value="30">近 30 天</option></select></label><label><BookOpenCheck :size="15" />课程<select v-model.number="courseId" @change="load"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><span v-if="report" class="report-period">{{ report.from }} 至 {{ report.to }} · {{ report.courseName }}</span></section>
     <AsyncContentBoundary
@@ -67,14 +95,14 @@ onMounted(async () => { await loadCourses(); await load() })
     >
       <div v-if="report" class="page-stack">
         <StaggerGroup tag="section" class="report-kpis" :step-ms="40" :max-delay-ms="160">
-          <article><span>课程阅读</span><strong>{{ report.reading.completedSections }} / {{ report.reading.totalSections }}</strong><small>总完成率 {{ completionRate }}% · 本期新增 {{ report.reading.completedInPeriod }} 节</small></article>
-          <article><span>练习正确率</span><strong>{{ report.practice.accuracy }}%</strong><small>{{ report.practice.correct }} / {{ report.practice.attempts }} 次答题</small></article>
-          <article><span>复习正确率</span><strong>{{ report.reviews.accuracy }}%</strong><small>{{ report.reviews.correct }} / {{ report.reviews.reviews }} 次到期复习</small></article>
-          <article><span>计划执行</span><strong>{{ report.plans.completedMinutes }} / {{ report.plans.plannedMinutes }} 分钟</strong><small>{{ report.plans.completedTasks }} / {{ report.plans.totalTasks }} 个任务 · {{ planRate }}%</small></article>
+          <article><span>课程阅读</span><strong><AnimatedNumber :value="report.reading.completedSections" :ready="Boolean(report)" /> / <AnimatedNumber :value="report.reading.totalSections" :ready="Boolean(report)" /></strong><small>总完成率 <AnimatedNumber :value="completionRate" :ready="Boolean(report)" suffix="%" /> · 本期新增 <AnimatedNumber :value="report.reading.completedInPeriod" :ready="Boolean(report)" /> 节</small></article>
+          <article><span>练习正确率</span><strong><AnimatedNumber :value="report.practice.accuracy" :ready="Boolean(report)" decimals="auto" suffix="%" /></strong><small><AnimatedNumber :value="report.practice.correct" :ready="Boolean(report)" /> / <AnimatedNumber :value="report.practice.attempts" :ready="Boolean(report)" /> 次答题</small></article>
+          <article><span>复习正确率</span><strong><AnimatedNumber :value="report.reviews.accuracy" :ready="Boolean(report)" decimals="auto" suffix="%" /></strong><small><AnimatedNumber :value="report.reviews.correct" :ready="Boolean(report)" /> / <AnimatedNumber :value="report.reviews.reviews" :ready="Boolean(report)" /> 次到期复习</small></article>
+          <article><span>计划执行</span><strong><AnimatedNumber :value="report.plans.completedMinutes" :ready="Boolean(report)" /> / <AnimatedNumber :value="report.plans.plannedMinutes" :ready="Boolean(report)" /> 分钟</strong><small><AnimatedNumber :value="report.plans.completedTasks" :ready="Boolean(report)" /> / <AnimatedNumber :value="report.plans.totalTasks" :ready="Boolean(report)" /> 个任务 · <AnimatedNumber :value="planRate" :ready="Boolean(report)" suffix="%" /></small></article>
         </StaggerGroup>
         <div v-if="report.diagnosisClosure && report.diagnosisClosure.completedCycles > 0" class="report-closure-strip" data-testid="report-closure-strip">
           <strong>认知诊断与再诊断闭环进展</strong>
-          <span>已完成 {{ report.diagnosisClosure.completedCycles }} 轮学习路径闭环 · 攻克薄弱知识点 {{ report.diagnosisClosure.resolvedWeakPoints }} 项 · 平均掌握度提升 {{ report.diagnosisClosure.averageGain >= 0 ? '+' : '' }}{{ report.diagnosisClosure.averageGain }}%</span>
+          <span>已完成 <AnimatedNumber :value="report.diagnosisClosure.completedCycles" :ready="Boolean(report)" /> 轮学习路径闭环 · 攻克薄弱知识点 <AnimatedNumber :value="report.diagnosisClosure.resolvedWeakPoints" :ready="Boolean(report)" /> 项 · 平均掌握度提升 <AnimatedNumber :value="report.diagnosisClosure.averageGain" :ready="Boolean(report)" decimals="auto" show-plus-sign suffix="%" /></span>
         </div>
         <RevealSection :delay="60">
           <LearningAnalyticsCharts :heatmap-days="reportHeatmapDays" :radar-points="reportRadarPoints" />
@@ -90,13 +118,13 @@ onMounted(async () => { await loadCourses(); await load() })
             </div>
             <p v-else class="report-empty">当前范围内暂无学习活动。</p>
           </div>
-          <div class="report-panel">
+          <div ref="chapterPanelRef" class="report-panel" :class="{ 'is-chart-in-view': chapterInView }">
             <div class="report-panel-heading"><h2>章节阅读进度</h2><BookOpenCheck :size="18" /></div>
-            <div v-if="report.chapters.length" class="chapter-list"><article v-for="chapter in report.chapters" :key="chapter.chapterId"><div><strong>{{ chapter.chapterName }}</strong><span>{{ chapter.completedSections }} / {{ chapter.totalSections }}</span></div><div class="chapter-progress"><i :style="{ width: (chapter.totalSections ? chapter.completedSections / chapter.totalSections * 100 : 0) + '%' }"></i></div><small>本期完成 {{ chapter.completedInPeriod }} 节</small></article></div>
+            <div v-if="report.chapters.length" class="chapter-list"><article v-for="(chapter, cIdx) in report.chapters" :key="chapter.chapterId"><div><strong>{{ chapter.chapterName }}</strong><span><AnimatedNumber :value="chapter.completedSections" :ready="Boolean(report)" :in-view="chapterInView" /> / <AnimatedNumber :value="chapter.totalSections" :ready="Boolean(report)" :in-view="chapterInView" /></span></div><div class="chapter-progress"><i :style="{ width: (chapter.totalSections ? chapter.completedSections / chapter.totalSections * 100 : 0) + '%', '--bar-delay': `${Math.min(cIdx * 45, 270)}ms` }"></i></div><small>本期完成 <AnimatedNumber :value="chapter.completedInPeriod" :ready="Boolean(report)" :in-view="chapterInView" /> 节</small></article></div>
             <p v-else class="report-empty">当前范围内暂无章节进度。</p>
           </div>
         </RevealSection>
-        <RevealSection tag="section" class="report-panel knowledge-report" :delay="125"><div class="report-panel-heading"><div><p class="eyebrow">BY KNOWLEDGE POINT</p><h2>知识点掌握记录</h2></div><span>掌握度来自答题统计</span></div><div class="knowledge-report-list"><article v-for="point in report.knowledge" :key="point.pointId"><div class="knowledge-name"><strong>{{ point.pointName }}</strong><span>{{ Math.round(point.mastery) }}%</span></div><div class="knowledge-progress"><i :style="{ width: point.mastery + '%' }"></i></div><small>{{ point.correct }} / {{ point.attempts }} 次答对<span v-if="point.dueReviewCount"> · 待复习 {{ point.dueReviewCount }}</span></small></article></div></RevealSection>
+        <RevealSection tag="section" class="report-panel knowledge-report" :delay="125"><div ref="knowledgePanelRef" class="knowledge-panel-inner" :class="{ 'is-chart-in-view': knowledgeInView }"><div class="report-panel-heading"><div><p class="eyebrow">BY KNOWLEDGE POINT</p><h2>知识点掌握记录</h2></div><span>掌握度来自答题统计</span></div><div class="knowledge-report-list"><article v-for="(point, pIdx) in report.knowledge" :key="point.pointId"><div class="knowledge-name"><strong>{{ point.pointName }}</strong><span><AnimatedNumber :value="Math.round(point.mastery)" :ready="Boolean(report)" :in-view="knowledgeInView" suffix="%" /></span></div><div class="knowledge-progress"><i :style="{ width: point.mastery + '%', '--bar-delay': `${Math.min(pIdx * 45, 270)}ms` }"></i></div><small>{{ point.correct }} / {{ point.attempts }} 次答对<span v-if="point.dueReviewCount"> · 待复习 {{ point.dueReviewCount }}</span></small></article></div></div></RevealSection>
       </div>
     </AsyncContentBoundary>
   </div>
@@ -127,10 +155,13 @@ onMounted(async () => { await loadCourses(); await load() })
 .chapter-list article>div:first-child,.knowledge-name{display:flex;justify-content:space-between;gap:8px;min-width:0;color:var(--text);font-size:14px;overflow-wrap:anywhere}
 .chapter-list article>div:first-child strong,.knowledge-name strong{min-width:0;overflow-wrap:anywhere}
 .chapter-progress,.knowledge-progress{height:5px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
-.chapter-progress i,.knowledge-progress i{display:block;height:100%;background:var(--accent);border-radius:inherit}
+.chapter-progress i,.knowledge-progress i{display:block;height:100%;background:var(--accent);border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms),width 520ms var(--ease-out-expo)}
+.is-chart-in-view .chapter-progress i,.is-chart-in-view .knowledge-progress i{transform:scaleX(1)}
+.knowledge-panel-inner{display:grid;min-width:0}
 .knowledge-report-list{grid-template-columns:repeat(2,minmax(0,1fr))}
 .report-closure-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:12px 16px;background:var(--accent-soft);border-radius:var(--radius-md);color:var(--accent-strong);font-size:13px;overflow-wrap:anywhere}
 @media(max-width:900px){.report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis article:nth-child(2){border-inline-end:0}.report-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}}
 @media(max-width:700px){.report-columns,.knowledge-report-list{grid-template-columns:1fr}.report-period{width:100%;margin-left:0}.report-panel{padding:var(--card-padding)}.report-activity :is(th,td){padding-inline:8px}}
 @media(max-width:460px){.report-kpis{grid-template-columns:1fr}.report-kpis article{border-inline-end:0}.report-kpis article+article{border-top:1px solid var(--border-soft)}}
+@media(prefers-reduced-motion:reduce){.chapter-progress i,.knowledge-progress i{transform:none;transition:none}}
 </style>

@@ -7,6 +7,8 @@ import type { TutorSession } from '../api/tutor'
 import type { KnowledgePoint, LearningNote } from '../api/types'
 import { STUDENT_SECTIONS } from './StudentLearningSections.vue'
 import SpringModal from './SpringModal.vue'
+import RealProgressBar from './RealProgressBar.vue'
+import { useObservableProgress } from '../composables/useObservableProgress'
 
 interface PaletteItem {
   id: string
@@ -42,6 +44,7 @@ const inputRef = ref<HTMLInputElement | null>(null)
 const listRef = ref<HTMLElement | null>(null)
 const loadingData = ref(false)
 const loadedStudentData = ref(false)
+const indexProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 320 })
 const knowledgeItems = ref<KnowledgePoint[]>([])
 const noteItems = ref<LearningNote[]>([])
 const sessionItems = ref<TutorSession[]>([])
@@ -75,16 +78,24 @@ function navigateTo(path: string, routeQuery?: Record<string, string | number>) 
 async function ensureStudentSearchIndex() {
   if (isAdmin.value || loadedStudentData.value || loadingData.value) return
   loadingData.value = true
+  indexProgress.start({ mode: 'stepped', totalSteps: 3, label: '正在同步快捷检索索引…' })
   try {
     const [kpsResult, notesResult, sessionsResult] = await Promise.allSettled([
-      typeof learningApi.knowledgePoints === 'function' ? learningApi.knowledgePoints() : Promise.resolve([]),
-      typeof learningApi.notes === 'function' ? learningApi.notes() : Promise.resolve([]),
-      typeof learningApi.sessions === 'function' ? learningApi.sessions() : Promise.resolve([]),
+      (typeof learningApi.knowledgePoints === 'function' ? learningApi.knowledgePoints() : Promise.resolve([])).finally(() => {
+        indexProgress.advanceStep('正在同步快捷检索索引…')
+      }),
+      (typeof learningApi.notes === 'function' ? learningApi.notes() : Promise.resolve([])).finally(() => {
+        indexProgress.advanceStep('正在同步快捷检索索引…')
+      }),
+      (typeof learningApi.sessions === 'function' ? learningApi.sessions() : Promise.resolve([])).finally(() => {
+        indexProgress.advanceStep('正在同步快捷检索索引…')
+      }),
     ])
     knowledgeItems.value = kpsResult.status === 'fulfilled' && Array.isArray(kpsResult.value) ? kpsResult.value : []
     noteItems.value = notesResult.status === 'fulfilled' && Array.isArray(notesResult.value) ? notesResult.value : []
     sessionItems.value = sessionsResult.status === 'fulfilled' && Array.isArray(sessionsResult.value) ? sessionsResult.value : []
     loadedStudentData.value = true
+    indexProgress.complete({ label: '索引同步完成' })
   } finally {
     loadingData.value = false
   }
@@ -307,6 +318,18 @@ function onInputKeydown(event: KeyboardEvent) {
             <X :size="16" />
           </button>
         </div>
+
+        <RealProgressBar
+          :visible="indexProgress.visible.value"
+          :mode="indexProgress.mode.value"
+          :status="indexProgress.status.value"
+          :value="indexProgress.displayProgress.value"
+          :current-step="indexProgress.completedSteps.value"
+          :total-steps="indexProgress.totalSteps.value"
+          :label="indexProgress.label.value"
+          :detail="indexProgress.detail.value"
+          size="thin"
+        />
 
         <div ref="listRef" class="command-palette-list" role="listbox" aria-label="匹配结果">
           <div v-if="!filteredItems.length" class="command-palette-empty">

@@ -3,6 +3,8 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { api, apiError, type AdminExperimentAssignment, type AdminUserPage, type AdminUserSummary, type ExperimentGroup, type ExperimentTask } from '../api/client'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackState from '../components/FeedbackState.vue'
+import RealProgressBar from '../components/RealProgressBar.vue'
+import { useObservableProgress } from '../composables/useObservableProgress'
 import { useFormBaseline, useUnsavedChanges } from '../composables/useUnsavedChanges'
 
 const props = withDefaults(defineProps<{
@@ -28,6 +30,8 @@ const notice = ref('')
 const working = ref(false)
 const exporting = ref(false)
 const loading = ref(true)
+const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
+const exportProgress = useObservableProgress({ mode: 'determinate', delayMs: 150, completeHoldMs: 420 })
 
 watch(experimentType, (next) => {
   if (next === 'QWEN_MATRIX') includeAblations.value = false
@@ -136,14 +140,32 @@ function getActionState(taskId: number): TaskActionState {
 
 async function load() {
   loading.value = true
+  initProgress.start({ mode: 'stepped', totalSteps: 2, label: '正在加载实验任务列表…' })
   try {
     const res = await api.get<ExperimentTask[]>('/admin/experiment-tasks')
     tasks.value = res.data
-    for (const t of tasks.value) {
-      loadGroups(t.id)
+    if (!tasks.value.length) {
+      initProgress.complete({ label: '实验任务加载完成' })
+    } else {
+      const total = 1 + tasks.value.length
+      let done = 1
+      initProgress.setSteps(done, total, '正在加载各任务实验组配置…')
+      loading.value = false
+      await Promise.allSettled(
+        tasks.value.map((t) =>
+          loadGroups(t.id).finally(() => {
+            done++
+            initProgress.setSteps(done, total, '正在加载各任务实验组配置…')
+          }),
+        ),
+      )
+      initProgress.complete({ label: '实验任务与分组加载完成' })
+      return
     }
   } catch (cause) {
-    error.value = apiError(cause, '实验任务暂时无法加载。')
+    const msg = apiError(cause, '实验任务暂时无法加载。')
+    error.value = msg
+    initProgress.fail('实验任务加载失败', msg)
   } finally {
     loading.value = false
   }
@@ -221,10 +243,14 @@ async function exportCsv(taskId?: number) {
   if (exporting.value) return
   exporting.value = true
   error.value = ''
+  exportProgress.start({ mode: 'determinate', delayMs: 150, label: '正在导出实验派发 CSV…' })
   try {
     const res = await api.get('/admin/experiment-tasks/export', {
       params: taskId ? { taskId } : undefined,
       responseType: 'blob',
+      onDownloadProgress: (ev) => {
+        exportProgress.setBytesProgress(ev.loaded, ev.total, '正在导出实验派发 CSV…')
+      },
     })
     const blob = res.data instanceof Blob ? res.data : new Blob([String(res.data ?? '')], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -235,8 +261,11 @@ async function exportCsv(taskId?: number) {
     link.click()
     link.remove()
     URL.revokeObjectURL(url)
+    exportProgress.complete({ label: '实验派发 CSV 导出完成' })
   } catch (cause) {
-    error.value = apiError(cause, '导出实验派发 CSV 失败。')
+    const msg = apiError(cause, '导出实验派发 CSV 失败。')
+    error.value = msg
+    exportProgress.fail('导出实验派发 CSV 失败', msg)
   } finally {
     exporting.value = false
   }
@@ -404,6 +433,26 @@ onMounted(load)
         {{ exporting ? '正在导出…' : '导出派发记录 CSV' }}
       </button>
     </header>
+    <RealProgressBar
+      :visible="initProgress.visible.value"
+      :mode="initProgress.mode.value"
+      :status="initProgress.status.value"
+      :value="initProgress.displayProgress.value"
+      :current-step="initProgress.completedSteps.value"
+      :total-steps="initProgress.totalSteps.value"
+      :label="initProgress.label.value"
+      :detail="initProgress.detail.value"
+      size="thin"
+    />
+    <RealProgressBar
+      :visible="exportProgress.visible.value"
+      :mode="exportProgress.mode.value"
+      :status="exportProgress.status.value"
+      :value="exportProgress.displayProgress.value"
+      :label="exportProgress.label.value"
+      :detail="exportProgress.detail.value"
+      size="compact"
+    />
     <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>
     <div v-if="notice" class="inline-notice success" role="status">{{ notice }}</div>
     <FeedbackState v-if="loading && !tasks.length" :loading="loading" :delay-ms="150" skeleton="cards" :skeleton-rows="3" min-height="240px" loading-title="正在加载实验任务" loading-text="正在读取任务、实验组和参与者状态。" />
