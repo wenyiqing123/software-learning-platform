@@ -107,21 +107,23 @@ onBeforeUnmount(clearHintTimer)
 
 <style scoped>
 .plan-task{transition:background var(--motion),box-shadow var(--motion)}
+.plan-task-copy h2,.plan-task-copy p,.plan-task-copy small{min-width:0;overflow-wrap:anywhere}
 .plan-task.is-prereq-blocked{background:var(--warning-soft);box-shadow:inset 3px 0 0 var(--warning)}
 .plan-complete-btn{color:var(--accent-strong);border-color:var(--border-default)}
-.plan-hint-toast{position:fixed;right:24px;bottom:24px;z-index:1200;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:10px;width:min(420px,calc(100vw - 32px));padding:13px 14px 13px 16px;color:var(--text);background:var(--surface);border:1px solid color-mix(in srgb,var(--warning) 45%,var(--border-default));border-left:4px solid var(--warning);border-radius:var(--radius-md);box-shadow:var(--shadow-md)}
+.plan-hint-toast{position:fixed;right:24px;bottom:24px;z-index:1200;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:12px;width:min(420px,calc(100vw - 32px));padding:12px 16px;color:var(--text);background:var(--surface);border:1px solid color-mix(in srgb,var(--warning) 45%,var(--border-default));border-left:4px solid var(--warning);border-radius:var(--radius-md);box-shadow:var(--shadow-md)}
 .plan-hint-icon{margin-top:2px;color:var(--warning);flex-shrink:0}
 .plan-hint-copy{min-width:0}
-.plan-hint-copy strong{display:block;color:var(--text);font-size:13.5px;line-height:1.4;overflow-wrap:anywhere}
+.plan-hint-copy strong{display:block;color:var(--text);font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .plan-hint-copy p{margin:4px 0 0;color:var(--warning);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
 .plan-hint-actions{margin-top:8px}
-.plan-hint-link{display:inline-flex;align-items:center;gap:4px;color:var(--accent-strong);font-size:12.5px;font-weight:600;text-decoration:none}
+.plan-hint-link{display:inline-flex;align-items:center;gap:4px;color:var(--accent-strong);font-size:13px;font-weight:600;text-decoration:none}
 .plan-hint-link:hover{text-decoration:underline}
 .plan-hint-close{width:28px;height:28px;min-height:28px;display:grid;place-items:center;padding:0;color:var(--text-muted);background:transparent;border:0;border-radius:var(--radius-xs);cursor:pointer}
 .plan-hint-close:hover{color:var(--text);background:var(--surface-soft)}
 .plan-toast-fade-enter-active,.plan-toast-fade-leave-active{transition:opacity var(--motion),transform var(--motion)}
 .plan-toast-fade-enter-from,.plan-toast-fade-leave-to{opacity:0;transform:translateY(8px)}
 @media (max-width:620px){
+  .plan-task{padding:var(--card-padding)}
   .plan-hint-toast{right:14px;left:14px;bottom:76px;width:auto}
 }
 @media (prefers-reduced-motion:reduce){

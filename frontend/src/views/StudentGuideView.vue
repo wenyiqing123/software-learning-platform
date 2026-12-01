@@ -422,13 +422,15 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 16px;
+  min-width: 0;
+  padding: 16px;
   background: var(--surface);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
+  border-radius: var(--card-radius);
   color: var(--text);
   text-decoration: none;
   box-shadow: var(--shadow-xs);
+  overflow-wrap: anywhere;
   transition: border-color var(--motion), background-color var(--motion);
 }
 
@@ -471,7 +473,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 .guide-layout {
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr);
-  gap: 18px;
+  gap: 20px;
   align-items: start;
 }
 
@@ -485,10 +487,10 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   gap: 8px;
   max-height: calc(100dvh - var(--topbar-height, 64px) - 32px);
   overflow-y: auto;
-  padding: 14px;
+  padding: 16px;
   background: var(--surface);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
+  border-radius: var(--card-radius);
   box-shadow: var(--shadow-xs);
 }
 
@@ -509,14 +511,15 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 8px 12px;
   text-align: left;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: color var(--motion), background-color var(--motion), border-color var(--motion);
 }
@@ -534,11 +537,11 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 }
 
 .guide-toc-item small {
-  padding: 1px 6px;
+  padding: 2px 8px;
   border-radius: var(--radius-pill);
   background: var(--surface-tint);
   color: var(--text-subtle);
-  font-size: 11px;
+  font-size: 12px;
   flex-shrink: 0;
 }
 
@@ -562,22 +565,27 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 .guide-section-head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
+  min-width: 0;
   color: var(--accent-strong);
 }
 
 .guide-section-head h2 {
   margin: 0;
+  min-width: 0;
   color: var(--text);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .guide-lead {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.7;
+  overflow-wrap: anywhere;
 }
 
 .guide-step-grid {
@@ -589,22 +597,26 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 .guide-step-card {
   display: grid;
   gap: 6px;
-  padding: 13px 14px;
+  min-width: 0;
+  padding: 16px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
 }
 
 .guide-step-num {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 22px;
+  width: fit-content;
+  min-width: 32px;
+  height: 24px;
+  padding: 0 8px;
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -617,18 +629,20 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 .guide-step-card p {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 
 .guide-callout {
-  padding: 11px 14px;
+  padding: 12px 16px;
   background: var(--surface-tint);
   border-inline-start: 3px solid var(--accent);
   border-radius: var(--radius-sm);
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 
 .guide-bullet-list {
@@ -637,8 +651,9 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   display: grid;
   gap: 8px;
   color: var(--text-muted);
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.7;
+  overflow-wrap: anywhere;
 }
 
 .guide-bullet-list strong {
@@ -654,16 +669,18 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 
 .guide-feature-blocks {
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .guide-sub-card {
   display: grid;
   gap: 6px;
-  padding: 12px 14px;
+  min-width: 0;
+  padding: 12px 16px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
 }
 
 .guide-sub-card.is-highlight {
@@ -674,7 +691,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 .guide-sub-card h3 {
   margin: 0;
   color: var(--text);
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 650;
 }
 
@@ -686,8 +703,8 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 }
 
 .guide-sub-card code {
-  padding: 1px 5px;
-  border-radius: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
   background: var(--surface);
   border: 1px solid var(--border-soft);
   font-family: var(--font-mono);
@@ -704,13 +721,15 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
   font-size: 13px;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .guide-kbd-group {
@@ -725,8 +744,9 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 .guide-footer-tip {
   margin: 2px 0 0;
   color: var(--text-subtle);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 960px) {
@@ -750,13 +770,31 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
     padding: 12px;
     background: var(--surface-soft);
     border: 1px solid var(--border-default);
-    border-radius: var(--radius-md);
+    border-radius: var(--card-radius);
+  }
+
+  .guide-mobile-nav select {
+    width: 100%;
+    min-width: 0;
   }
 
   .guide-mobile-select-label {
     font-size: 12px;
     font-weight: 600;
     color: var(--text-muted);
+  }
+}
+
+@media (max-width: 620px) {
+  .guide-quick-link,
+  .guide-step-card,
+  .guide-sub-card,
+  .guide-mobile-nav {
+    padding: var(--card-padding);
+  }
+
+  .guide-shortcut-row {
+    flex-wrap: wrap;
   }
 }
 </style>

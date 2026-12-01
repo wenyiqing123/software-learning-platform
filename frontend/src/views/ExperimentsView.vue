@@ -809,6 +809,7 @@ defineExpose({
 
 .experiment-tabs-nav {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   border-bottom: 1px solid var(--border-soft);
   padding-bottom: 8px;
@@ -857,7 +858,7 @@ defineExpose({
 .experiment-methods,
 .experiment-execution-status,
 .matrix-notice {
-  padding: 10px 14px;
+  padding: 12px 16px;
   border-radius: var(--radius-sm);
   background: var(--surface-tint);
 }
@@ -884,7 +885,8 @@ defineExpose({
 .readonly-task-stem {
   display: grid;
   gap: 6px;
-  padding: 12px 14px;
+  min-width: 0;
+  padding: 12px 16px;
   background: var(--surface-base);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
@@ -900,6 +902,7 @@ defineExpose({
   font-size: 15px;
   font-weight: 500;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .experiment-methods dt {
@@ -914,7 +917,7 @@ defineExpose({
 
 .experiment-run-form {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -933,6 +936,7 @@ defineExpose({
 
 .experiment-run-form > select {
   justify-self: start;
+  max-width: 100%;
 }
 
 .experiment-run-form textarea,
@@ -1025,7 +1029,7 @@ defineExpose({
 }
 
 .compact-empty {
-  padding: 18px;
+  padding: 20px;
 }
 
 .experiment-table {
@@ -1044,9 +1048,9 @@ defineExpose({
 
 .suite-version-tag {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 2px 8px;
+  padding: 3px 12px;
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
   color: var(--accent-strong);
@@ -1081,6 +1085,7 @@ defineExpose({
 
 .fixed-case-card {
   padding: 12px;
+  min-width: 0;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-soft);
   background: var(--surface);
@@ -1097,6 +1102,7 @@ defineExpose({
 
 .case-card-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -1117,11 +1123,13 @@ defineExpose({
 }
 
 .case-meta-tag {
+  max-width: 100%;
   font-size: 12px;
   color: var(--text-muted);
   background: var(--surface-soft);
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
+  overflow-wrap: anywhere;
 }
 
 .case-question {
@@ -1130,6 +1138,7 @@ defineExpose({
   color: var(--text);
   line-height: 1.5;
   flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .case-card-actions {
@@ -1149,7 +1158,7 @@ defineExpose({
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  padding: 12px 14px;
+  padding: 12px 16px;
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
   margin-top: 4px;
@@ -1157,6 +1166,7 @@ defineExpose({
 
 .batch-runner-info {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   font-size: 13px;
@@ -1217,7 +1227,7 @@ defineExpose({
   font-size: 12px;
   font-weight: 700;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--surface-soft);
 }
 
@@ -1247,7 +1257,7 @@ defineExpose({
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
-  padding: 10px 14px;
+  padding: 12px 16px;
   background: var(--surface-tint);
   border-radius: var(--radius-sm);
   color: var(--text-muted);
@@ -1284,8 +1294,24 @@ defineExpose({
   .fixed-cases-grid {
     grid-template-columns: 1fr;
   }
-  .experiment-run-form {
-    padding: 16px;
+}
+
+@media (max-width: 620px) {
+  .fixed-suite-section,
+  .experiment-run-form,
+  .experiment-history {
+    padding: var(--card-padding);
+  }
+  .exp-tab-button {
+    padding: 8px 12px;
+  }
+  .batch-case-id {
+    min-width: 0;
+  }
+  .batch-item-question {
+    flex-basis: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 </style>

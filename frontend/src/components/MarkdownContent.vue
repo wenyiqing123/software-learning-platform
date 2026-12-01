@@ -235,10 +235,10 @@ async function copyCode(index: number, text: string) {
 </template>
 
 <style scoped>
-.markdown-code,.mermaid-streaming-box{margin:14px 0;min-width:0;border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--surface-soft)}
-.markdown-code-bar,.mermaid-streaming-bar{display:flex;align-items:center;gap:8px;padding:3px 8px 3px 14px;border-bottom:1px solid var(--border-soft);color:var(--text-muted);font-size:12px}
-.markdown-code-bar>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
+.markdown-code,.mermaid-streaming-box{margin:16px 0;min-width:0;border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--surface-soft)}
+.markdown-code-bar,.mermaid-streaming-bar{display:flex;align-items:center;gap:8px;padding:4px 8px 4px 12px;border-bottom:1px solid var(--border-soft);color:var(--text-muted);font-size:12px}
+.markdown-code-bar>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere;font-family:var(--font-mono)}
 .mermaid-streaming-bar{min-height:32px}
-.mermaid-streaming-box pre{margin:0;padding:12px 14px;overflow-x:auto}
-.mermaid-streaming-box .language-mermaid{font-family:ui-monospace,monospace}
+.mermaid-streaming-box pre{margin:0;padding:12px 16px;overflow-x:auto}
+.mermaid-streaming-box .language-mermaid{font-family:var(--font-mono)}
 </style>

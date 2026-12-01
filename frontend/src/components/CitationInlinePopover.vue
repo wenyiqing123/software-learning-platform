@@ -166,14 +166,15 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 18px;
-  padding: 0 4px;
+  min-height: 20px;
+  padding: 1px 5px;
   color: var(--accent-strong);
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
+  font-variant-numeric: tabular-nums;
   line-height: 1.2;
   vertical-align: super;
   cursor: pointer;
@@ -202,9 +203,9 @@ onBeforeUnmount(() => {
   display: none;
   gap: 6px;
   width: max-content;
-  min-width: 220px;
+  min-width: min(220px, 82vw);
   max-width: min(320px, 82vw);
-  padding: 10px 12px;
+  padding: 12px;
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border-default);
@@ -257,7 +258,8 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .citation-popover-head strong {
@@ -302,20 +304,21 @@ onBeforeUnmount(() => {
 
 .citation-popover-hint {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .citation-popover-graph-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 24px;
+  min-height: 26px;
   padding: 2px 8px;
   color: var(--accent-strong);
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
   border-radius: var(--radius-xs);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   transition: background-color var(--motion), border-color var(--motion), box-shadow var(--motion);

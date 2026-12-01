@@ -160,9 +160,10 @@ onBeforeUnmount(restoreEnvironment)
 
 .confirm-dialog-card {
   width: min(440px, 100%);
+  min-width: 0;
   display: grid;
-  gap: 14px;
-  padding: 20px;
+  gap: 16px;
+  padding: var(--card-padding);
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -179,7 +180,7 @@ onBeforeUnmount(restoreEnvironment)
 .confirm-dialog-title {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -187,6 +188,7 @@ onBeforeUnmount(restoreEnvironment)
   margin: 0;
   color: var(--text);
   font-size: 16px;
+  overflow-wrap: anywhere;
 }
 
 .confirm-dialog-icon {
@@ -227,7 +229,13 @@ onBeforeUnmount(restoreEnvironment)
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 12px;
   padding-top: 4px;
+}
+
+@media (max-width: 620px) {
+  .confirm-dialog-card {
+    padding: var(--card-padding);
+  }
 }
 </style>

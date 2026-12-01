@@ -1,4 +1,5 @@
 import * as echarts from 'echarts'
+import { fontFamily, getVizPalette } from './vizPalette'
 
 export interface ChartSurfacePalette {
   text: string
@@ -7,20 +8,28 @@ export interface ChartSurfacePalette {
   surface: string
 }
 
+let zhixuThemeRegistered = false
+
+function ensureZhixuThemeRegistered(): void {
+  if (zhixuThemeRegistered) return
+  try {
+    if (typeof echarts.registerTheme === 'function') {
+      echarts.registerTheme('zhixu', { textStyle: { fontFamily } })
+    }
+    zhixuThemeRegistered = true
+  } catch {
+    // 忽略测试环境 mock 导致的主题注册异常
+  }
+}
+
 export function getChartSurfacePalette(isDark = false): ChartSurfacePalette {
-  return isDark
-    ? {
-        text: '#e6f0ed',
-        muted: '#adc2bc',
-        line: '#293c37',
-        surface: '#172320',
-      }
-    : {
-        text: '#172b27',
-        muted: '#52645f',
-        line: '#dce5e3',
-        surface: '#ffffff',
-      }
+  const palette = getVizPalette(isDark)
+  return {
+    text: palette.text,
+    muted: palette.muted,
+    line: palette.line,
+    surface: palette.chartSurface,
+  }
 }
 
 /**
@@ -96,7 +105,8 @@ export function safeDisposeChart(chart: echarts.ECharts | null): void {
 export function safeInitChart(el: HTMLElement | null): echarts.ECharts | null {
   if (!el || !canRenderCanvas()) return null
   try {
-    return echarts.init(el)
+    ensureZhixuThemeRegistered()
+    return echarts.init(el, 'zhixu')
   } catch {
     return null
   }

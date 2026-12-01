@@ -13,7 +13,7 @@
 .fullscreen-node-card{display:grid;gap:8px;padding:12px 14px;background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(12px);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-sm)}
 .fullscreen-node-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .fullscreen-node-head strong{font-size:14px;color:var(--text)}
-.fullscreen-node-tag{padding:2px 8px;color:var(--accent-strong);background:var(--accent-soft);border-radius:var(--radius-pill);font-size:11px;font-weight:600;white-space:nowrap}
+.fullscreen-node-tag{padding:2px 8px;color:var(--accent-strong);background:var(--accent-soft);border-radius:var(--radius-pill);font-size:12px;font-weight:600;white-space:nowrap}
 .fullscreen-node-tag.is-warning{color:var(--warning);background:var(--warning-soft)}
 .fullscreen-node-tag.is-danger{color:var(--danger);background:var(--danger-soft)}
 .fullscreen-node-meta{margin:0;color:var(--text-muted);font-size:12px}
@@ -25,7 +25,7 @@
 .graph-hint svg{color:var(--text-subtle)}
 .graph-examples button{min-height:30px;padding:3px 8px;color:var(--accent-strong);background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-sm);font-size:12px}
 .graph-examples button:hover{background:var(--accent-soft)}
-.entity-panel{padding:18px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md)}
+.entity-panel{padding:var(--card-padding);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--card-radius);box-shadow:var(--shadow-xs)}
 .entity-panel h2{margin:0;color:var(--text);font-size:18px;overflow-wrap:anywhere}
 .entity-type{display:inline-flex;margin-top:8px;padding:2px 8px;color:var(--accent-strong);background:var(--accent-soft);border-radius:var(--radius-pill);font-size:12px}
 .entity-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px;padding:12px 0;border-block:1px solid var(--border-soft);font-variant-numeric:tabular-nums}

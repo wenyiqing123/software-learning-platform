@@ -9,3 +9,17 @@ defineProps<{ label: string; value: string | number; detail: string; tone?: 'gre
     <span>{{ detail }}</span>
   </article>
 </template>
+
+<style scoped>
+.metric-tile {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 620px) {
+  .metric-tile {
+    padding: var(--card-padding);
+  }
+}
+</style>

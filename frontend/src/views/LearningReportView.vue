@@ -87,15 +87,15 @@ onMounted(async () => { await loadCourses(); await load() })
 .report-controls{padding:12px 16px;background:var(--surface-tint);border-radius:var(--radius-md);color:var(--text-muted);font-size:13px}
 .report-controls select{min-height:var(--control-height-small)}
 .report-period{margin-left:auto;font-size:12px}
-.report-kpis,.report-panel{min-width:0;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md)}
+.report-kpis,.report-panel{min-width:0;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--card-radius);box-shadow:var(--shadow-xs)}
 .report-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
-.report-kpis article{display:grid;align-content:start;gap:4px;padding:16px;border-inline-end:1px solid var(--border-soft)}
+.report-kpis article{display:grid;align-content:start;gap:4px;min-width:0;padding:16px;border-inline-end:1px solid var(--border-soft)}
 .report-kpis article:last-child{border-inline-end:0}
 .report-kpis span,.report-empty,.report-panel-heading span,.chapter-list small,.knowledge-report small{color:var(--text-muted);font-size:13px}
-.report-kpis strong{font-size:24px;line-height:1.35;overflow-wrap:anywhere}
+.report-kpis strong{font-size:24px;line-height:1.35;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .report-kpis small{color:var(--text-muted);font-size:12px}
 .report-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.report-panel{padding:18px}
+.report-panel{padding:var(--card-padding)}
 .report-panel-heading{justify-content:space-between;margin-bottom:12px;color:var(--accent)}
 .report-panel-heading h2{margin:0;color:var(--text);font-size:16px}
 .report-table-wrap{overflow-x:auto}
@@ -103,11 +103,13 @@ onMounted(async () => { await loadCourses(); await load() })
 .report-activity :is(th,td):not(:first-child){text-align:right}
 .chapter-list,.knowledge-report-list{display:grid;gap:12px 20px}
 .chapter-list article,.knowledge-report-list article{display:grid;gap:6px;min-width:0}
-.chapter-list article>div:first-child,.knowledge-name{display:flex;justify-content:space-between;gap:8px;color:var(--text);font-size:14px;overflow-wrap:anywhere}
+.chapter-list article>div:first-child,.knowledge-name{display:flex;justify-content:space-between;gap:8px;min-width:0;color:var(--text);font-size:14px;overflow-wrap:anywhere}
+.chapter-list article>div:first-child strong,.knowledge-name strong{min-width:0;overflow-wrap:anywhere}
 .chapter-progress,.knowledge-progress{height:5px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
 .chapter-progress i,.knowledge-progress i{display:block;height:100%;background:var(--accent);border-radius:inherit}
 .knowledge-report-list{grid-template-columns:repeat(2,minmax(0,1fr))}
-.report-closure-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:12px 16px;background:var(--accent-soft);border-radius:var(--radius-md);color:var(--accent-strong);font-size:13px}
+.report-closure-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:12px 16px;background:var(--accent-soft);border-radius:var(--radius-md);color:var(--accent-strong);font-size:13px;overflow-wrap:anywhere}
 @media(max-width:900px){.report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis article:nth-child(2){border-inline-end:0}.report-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}}
-@media(max-width:700px){.report-columns,.knowledge-report-list{grid-template-columns:1fr}.report-period{width:100%;margin-left:0}.report-panel{padding:14px}.report-activity :is(th,td){padding-inline:7px}}
+@media(max-width:700px){.report-columns,.knowledge-report-list{grid-template-columns:1fr}.report-period{width:100%;margin-left:0}.report-panel{padding:var(--card-padding)}.report-activity :is(th,td){padding-inline:8px}}
+@media(max-width:460px){.report-kpis{grid-template-columns:1fr}.report-kpis article{border-inline-end:0}.report-kpis article+article{border-top:1px solid var(--border-soft)}}
 </style>

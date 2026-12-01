@@ -161,6 +161,7 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   align-items: stretch;
+  font-variant-numeric: tabular-nums;
 }
 
 .learning-analytics-grid.is-single {
@@ -169,7 +170,7 @@ onBeforeUnmount(() => {
 
 .analytics-chart-card {
   min-width: 0;
-  padding: 18px;
+  padding: var(--card-padding);
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -185,6 +186,10 @@ onBeforeUnmount(() => {
   margin-bottom: 10px;
 }
 
+.analytics-chart-head > div:first-child {
+  min-width: 0;
+}
+
 .analytics-chart-head h2,
 .analytics-chart-head p {
   margin: 0;
@@ -193,6 +198,7 @@ onBeforeUnmount(() => {
 .analytics-chart-head h2 {
   font-size: 16px;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .analytics-chart-head small {
@@ -202,6 +208,7 @@ onBeforeUnmount(() => {
 
 .analytics-chart-canvas {
   width: 100%;
+  min-width: 0;
   height: 248px;
 }
 

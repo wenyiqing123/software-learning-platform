@@ -109,14 +109,19 @@ const shouldShowReturn = computed(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 .breadcrumb-item {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .breadcrumb-separator {
@@ -128,6 +133,7 @@ const shouldShowReturn = computed(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
 }
 
 .context-actions.compact .context-links {
@@ -138,12 +144,14 @@ const shouldShowReturn = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   font-size: 13px;
   color: var(--accent);
   text-decoration: none;
   padding: 4px 8px;
   border-radius: var(--radius-sm);
   background: var(--surface-tint);
+  overflow-wrap: anywhere;
   transition: color var(--transition-fast), background var(--transition-fast);
 }
 

@@ -123,5 +123,20 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.adaptive-copy p {
+  overflow-wrap: anywhere;
+}
+.adaptive-controls select {
+  max-width: 100%;
+  min-width: 0;
+}
+@media (max-width: 620px) {
+  .adaptive-controls,
+  .adaptive-item {
+    padding: var(--card-padding);
+  }
 }
 </style>

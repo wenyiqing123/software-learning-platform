@@ -65,29 +65,32 @@ onMounted(async()=>{await loadCourses();await load()})
 </template>
 
 <style scoped>
-.dashboard-filters{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;padding:10px 12px;background:var(--surface-tint);border-radius:var(--radius-md)}
-.dashboard-filters label{display:flex;align-items:center;gap:8px;color:var(--text-muted);font-size:13px}
-.dashboard-period{margin-left:auto;color:var(--text-muted);font-size:12px}
-.teaching-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:hidden;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md)}
-.teaching-kpis article{display:grid;align-content:start;gap:5px;padding:16px;border-right:1px solid var(--border-soft)}
+.teaching-dashboard-page{min-width:0}
+.dashboard-filters{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;padding:12px 16px;background:var(--surface-tint);border-radius:var(--radius-md)}
+.dashboard-filters label{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;color:var(--text-muted);font-size:13px}
+.dashboard-filters select{min-width:0;max-width:100%}
+.dashboard-period{margin-left:auto;color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums}
+.teaching-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:hidden;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);font-variant-numeric:tabular-nums}
+.teaching-kpis article{display:grid;align-content:start;gap:5px;min-width:0;padding:16px;border-right:1px solid var(--border-soft);overflow-wrap:anywhere}
 .teaching-kpis article:last-child{border-right:0}
 .teaching-kpis span,.teaching-kpis small{font-size:12px;color:var(--text-muted)}
-.teaching-kpis strong{color:var(--text);font-size:25px;line-height:1.3}
-.teaching-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,370px),1fr));align-items:start;gap:18px}
+.teaching-kpis strong{color:var(--text);font-size:24px;line-height:1.3}
+.teaching-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,370px),1fr));align-items:start;gap:16px}
 .teaching-panel{min-width:0;font-variant-numeric:tabular-nums}
 .teaching-panel-heading{margin-bottom:10px}.teaching-panel-heading .eyebrow{margin-bottom:4px}.teaching-panel-heading h2{margin:0;font-size:16px}
 th:not(:first-child),td:not(:first-child){text-align:right}
-.weak-point-list{background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);padding:4px 14px}
-.weak-point-list article{display:grid;gap:7px;padding:12px 0}.weak-point-list article+article{border-top:1px solid var(--border-soft)}
+.weak-point-list{min-width:0;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);padding:4px 16px}
+.weak-point-list article{display:grid;gap:7px;min-width:0;padding:12px 0;overflow-wrap:anywhere}.weak-point-list article+article{border-top:1px solid var(--border-soft)}
 .weak-point-list article>div:first-child{display:flex;justify-content:space-between;gap:8px}.weak-point-list small{color:var(--text-muted);font-size:12px}
 .weak-progress{height:5px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}.weak-progress i{display:block;height:100%;background:var(--accent);border-radius:inherit}
 .weak-point-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px}
 .weak-actions{display:flex;align-items:center;gap:12px;font-size:12px}
-.teaching-diagnosis-panel{padding:16px 18px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);display:grid;gap:12px}
-.diagnosis-summary-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:10px 24px;font-size:13px;color:var(--text-muted)}
+.teaching-diagnosis-panel{min-width:0;padding:var(--card-padding);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);display:grid;gap:12px;font-variant-numeric:tabular-nums}
+.diagnosis-summary-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;font-size:13px;color:var(--text-muted)}
 .diagnosis-summary-metrics strong{color:var(--accent-strong)}
-.diagnosis-profile-bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px 18px}
-.diagnosis-profile-row{display:grid;gap:6px}
-.diagnosis-profile-head{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.diagnosis-profile-bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 16px}
+.diagnosis-profile-row{display:grid;gap:6px;min-width:0}
+.diagnosis-profile-head{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-variant-numeric:tabular-nums}
 @media(max-width:850px){.teaching-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.teaching-kpis article:nth-child(2n){border-right:0}.teaching-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}.dashboard-period{margin-left:0}}
+@media(max-width:620px){.teaching-kpis article,.weak-point-list,.teaching-diagnosis-panel{padding:var(--card-padding)}}
 </style>

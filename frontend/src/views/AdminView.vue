@@ -282,5 +282,17 @@ onMounted(initialize)
 </template>
 
 <style scoped>
-.admin-badge { padding: 6px 10px; color: var(--accent-strong); background: var(--accent-soft); border-radius: var(--radius-sm); font-size: 12px; font-weight: 700; }
+.admin-page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-badge {
+  padding: 6px 12px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 700;
+}
 </style>

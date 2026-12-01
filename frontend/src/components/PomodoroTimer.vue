@@ -184,10 +184,11 @@ onBeforeUnmount(stopTicking)
 .pomodoro-card {
   display: grid;
   gap: 12px;
-  padding: 16px 18px;
+  min-width: 0;
+  padding: var(--card-padding);
   background: var(--surface);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
+  border-radius: var(--card-radius);
   box-shadow: var(--shadow-xs);
 }
 .pomodoro-head {
@@ -195,12 +196,13 @@ onBeforeUnmount(stopTicking)
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 14px;
+  gap: 12px 16px;
 }
 .pomodoro-title-group {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
 }
 .pomodoro-icon {
   width: 34px;
@@ -229,13 +231,14 @@ onBeforeUnmount(stopTicking)
   border-radius: var(--radius-sm);
 }
 .pomodoro-preset-btn {
-  padding: 4px 10px;
+  padding: 4px 12px;
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 .pomodoro-preset-btn.active {
@@ -248,7 +251,8 @@ onBeforeUnmount(stopTicking)
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px 18px;
+  gap: 12px 20px;
+  min-width: 0;
 }
 .pomodoro-clock-wrap {
   display: grid;
@@ -279,18 +283,21 @@ onBeforeUnmount(stopTicking)
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
 }
 .pomodoro-task-picker {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  min-width: 0;
+  font-size: 13px;
   color: var(--text-muted);
 }
 .pomodoro-task-picker select {
   min-height: var(--control-height-small);
   max-width: 240px;
+  min-width: 0;
 }
 .pomodoro-actions {
   display: flex;
@@ -300,6 +307,8 @@ onBeforeUnmount(stopTicking)
   margin: 0;
   color: var(--text-subtle);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .pomodoro-finish-alert {
   margin: 0;
@@ -310,7 +319,25 @@ onBeforeUnmount(stopTicking)
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 620px) {
+  .pomodoro-presets {
+    width: 100%;
+  }
+  .pomodoro-preset-btn {
+    flex: 1 1 auto;
+    text-align: center;
+  }
+  .pomodoro-task-picker {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .pomodoro-task-picker select {
+    width: 100%;
+    max-width: 100%;
+  }
 }
 </style>

@@ -388,6 +388,7 @@ onBeforeUnmount(() => {
 
 .command-palette-dialog {
   width: min(640px, 100%);
+  min-width: 0;
   max-height: min(72vh, 560px);
   display: flex;
   flex-direction: column;
@@ -402,8 +403,8 @@ onBeforeUnmount(() => {
 .command-palette-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 12px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border-soft);
   transition: box-shadow var(--motion);
 }
@@ -470,14 +471,16 @@ onBeforeUnmount(() => {
   text-align: center;
   color: var(--text-subtle);
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .command-palette-item {
   width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 12px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -530,23 +533,35 @@ onBeforeUnmount(() => {
 }
 
 .command-palette-item-group {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  padding: 2px 8px;
+  padding: 3px 8px;
   white-space: nowrap;
 }
 
 .command-palette-foot {
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
-  padding: 8px 14px;
+  padding: 8px 16px;
   border-top: 1px solid var(--border-soft);
   background: var(--surface-soft);
   color: var(--text-subtle);
   font-size: 12px;
+}
+
+@media (max-width: 620px) {
+  .command-palette-backdrop {
+    padding: var(--card-padding);
+  }
+
+  .command-palette-head,
+  .command-palette-foot {
+    padding: 12px var(--card-padding);
+  }
 }
 </style>

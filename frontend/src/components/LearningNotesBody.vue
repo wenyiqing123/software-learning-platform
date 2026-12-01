@@ -181,6 +181,7 @@ defineExpose({ focusContent })
 .note-item-heading > strong {
   min-width: 0;
   flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .note-item p,
@@ -201,6 +202,7 @@ defineExpose({ focusContent })
 .notes-editor-bottom {
   display: grid;
   gap: 8px;
+  min-width: 0;
 }
 
 .notes-editor-top,
@@ -212,7 +214,7 @@ defineExpose({ focusContent })
   width: 100%;
   min-width: 0;
   min-height: var(--control-height);
-  padding: 8px 11px;
+  padding: 8px 12px;
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border-default);
@@ -245,7 +247,7 @@ defineExpose({ focusContent })
 .notes-quick-tags {
   display: grid;
   gap: 6px;
-  padding: 8px 10px;
+  padding: 8px 12px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
@@ -253,7 +255,7 @@ defineExpose({ focusContent })
 
 .notes-quick-tags-label {
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -268,7 +270,7 @@ defineExpose({ focusContent })
   align-items: center;
   gap: 4px;
   min-height: 26px;
-  padding: 3px 10px;
+  padding: 4px 10px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
   background: var(--surface);

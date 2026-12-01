@@ -1,5 +1,6 @@
 import type { ForecastDayBucket } from './graphAlgorithms'
-import { buildAriaConfig, buildSaveAsImageToolbox, getChartSurfacePalette } from './chartExport'
+import { buildAriaConfig, buildSaveAsImageToolbox } from './chartExport'
+import { getVizPalette } from './vizPalette'
 
 export interface HeatmapActivityPoint {
   date: string
@@ -14,24 +15,18 @@ export interface MasteryRadarPoint {
 }
 
 function chartPalette(isDark: boolean) {
-  const base = getChartSurfacePalette(isDark)
-  return isDark
-    ? {
-        ...base,
-        accent: '#40b8a8',
-        accentSoft: 'rgba(64, 184, 168, 0.24)',
-        heatLow: '#1b2b27',
-        heatMid: '#24685f',
-        heatHigh: '#5dd0c0',
-      }
-    : {
-        ...base,
-        accent: '#0f665e',
-        accentSoft: 'rgba(15, 102, 94, 0.2)',
-        heatLow: '#eef2f3',
-        heatMid: '#5bb4a6',
-        heatHigh: '#0b514b',
-      }
+  const p = getVizPalette(isDark)
+  return {
+    text: p.text,
+    muted: p.muted,
+    line: p.line,
+    surface: p.chartSurface,
+    accent: p.accent,
+    accentSoft: p.radarAreaSoft,
+    heatLow: p.heat[0],
+    heatMid: p.heat[1],
+    heatHigh: p.heat[2],
+  }
 }
 
 export function buildHeatmapActivityOption(days: ReadonlyArray<HeatmapActivityPoint>, isDark = false) {

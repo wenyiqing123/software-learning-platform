@@ -18,3 +18,21 @@ const emit = defineEmits<{ ask: [entity: string] }>()
     </div>
   </aside>
 </template>
+
+<style scoped>
+.evidence-drawer {
+  padding: 12px 16px;
+}
+
+.evidence-focus,
+.evidence-empty {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 620px) {
+  .evidence-drawer {
+    padding: var(--card-padding);
+  }
+}
+</style>

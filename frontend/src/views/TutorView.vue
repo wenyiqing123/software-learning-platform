@@ -1201,7 +1201,7 @@ function toggleSidebarDesktop() {
   justify-content: space-between;
   gap: 12px;
   min-height: 44px;
-  padding: 10px 24px 2px;
+  padding: 12px 24px 4px;
   flex-shrink: 0;
 }
 
@@ -1216,7 +1216,7 @@ function toggleSidebarDesktop() {
 .tutor-topbar-titles {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
   flex: 1;
 }
@@ -1224,7 +1224,7 @@ function toggleSidebarDesktop() {
 .tutor-heading-title {
   margin: 0;
   color: var(--text);
-  font-size: 15.5px;
+  font-size: 16px;
   font-weight: 650;
   line-height: 1.35;
   overflow: hidden;
@@ -1270,7 +1270,7 @@ function toggleSidebarDesktop() {
   align-items: center;
   gap: 5px;
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 12px;
   color: var(--accent-strong);
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
@@ -1300,11 +1300,11 @@ function toggleSidebarDesktop() {
   align-items: center;
   gap: 5px;
   min-height: 28px;
-  padding: 3px 10px;
+  padding: 4px 12px;
   color: var(--text-muted);
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
@@ -1322,13 +1322,14 @@ function toggleSidebarDesktop() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
   border-radius: var(--radius-pill);
   background: var(--warning-soft);
   color: var(--warning-strong);
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1;
   font-style: normal;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -1337,7 +1338,7 @@ function toggleSidebarDesktop() {
 .tutor-composer-dock {
   position: relative;
   flex-shrink: 0;
-  padding: 4px 24px 14px;
+  padding: 4px 24px 16px;
   background: var(--surface);
 }
 
@@ -1400,7 +1401,7 @@ function toggleSidebarDesktop() {
   }
 
   .tutor-canvas-header {
-    padding: 8px 14px 2px;
+    padding: 8px 16px 4px;
   }
 
   .tutor-topbar-right {
@@ -1408,7 +1409,7 @@ function toggleSidebarDesktop() {
   }
 
   .tutor-composer-dock {
-    padding: 4px 14px 10px;
+    padding: 4px 16px 12px;
   }
 }
 
@@ -1417,7 +1418,7 @@ function toggleSidebarDesktop() {
   right: 24px;
   bottom: 24px;
   z-index: 95;
-  padding: 8px 14px;
+  padding: 8px 16px;
   color: var(--accent-strong);
   background: var(--surface);
   border: 1px solid var(--border-focus);
@@ -1448,7 +1449,7 @@ function toggleSidebarDesktop() {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 14px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border-soft);
 }
 
@@ -1456,8 +1457,10 @@ function toggleSidebarDesktop() {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .tutor-citation-drawer-title svg {
@@ -1468,20 +1471,22 @@ function toggleSidebarDesktop() {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 14px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .tutor-citation-focus-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
   padding: 12px;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
 }
 
 .tutor-citation-focus-badge {
@@ -1490,7 +1495,7 @@ function toggleSidebarDesktop() {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1500,12 +1505,14 @@ function toggleSidebarDesktop() {
 }
 
 .tutor-citation-triple-spotlight {
-  padding: 8px 10px;
+  min-width: 0;
+  padding: 8px 12px;
   background: var(--surface-tint);
   border-radius: var(--radius-xs);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .tutor-citation-triple-spotlight em {
@@ -1526,6 +1533,7 @@ function toggleSidebarDesktop() {
   color: var(--text-subtle);
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .tutor-citation-list {
@@ -1541,12 +1549,14 @@ function toggleSidebarDesktop() {
   display: flex;
   align-items: flex-start;
   gap: 7px;
-  padding: 8px 10px;
+  min-width: 0;
+  padding: 8px 12px;
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-xs);
   font-size: 12px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .tutor-citation-row.active {
@@ -1563,6 +1573,7 @@ function toggleSidebarDesktop() {
   color: var(--accent-strong);
   font-family: var(--font-mono);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 1120px) {
@@ -1574,6 +1585,42 @@ function toggleSidebarDesktop() {
     z-index: 25;
     width: min(320px, 88%);
     box-shadow: var(--shadow-md);
+  }
+}
+
+@media (max-width: 620px) {
+  .tutor-canvas-header {
+    padding: 8px var(--card-padding) 4px;
+    flex-wrap: wrap;
+  }
+
+  .tutor-canvas-left {
+    flex-wrap: wrap;
+  }
+
+  .tutor-activity-tabs {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .tutor-composer-dock {
+    padding: 4px var(--card-padding) 12px;
+  }
+
+  .tutor-citation-drawer {
+    width: 100%;
+  }
+
+  .tutor-citation-drawer-body,
+  .tutor-citation-focus-card {
+    padding: var(--card-padding);
+  }
+
+  .tutor-copy-toast {
+    right: 16px;
+    left: 16px;
+    bottom: 72px;
+    text-align: center;
   }
 }
 </style>

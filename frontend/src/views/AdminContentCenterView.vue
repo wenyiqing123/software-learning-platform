@@ -66,6 +66,14 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.admin-center-page {
+  min-width: 0;
+}
+
+.admin-center-tabs {
+  max-width: 100%;
+}
+
 .admin-center-tabs button {
   display: inline-flex;
   align-items: center;
@@ -76,13 +84,13 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
   border-radius: var(--radius-pill);
   background: var(--warning-soft);
   color: var(--warning-strong);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   font-weight: 700;
   font-variant-numeric: tabular-nums;

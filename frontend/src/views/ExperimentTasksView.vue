@@ -101,6 +101,10 @@ onMounted(load)
 </template>
 
 <style scoped>
+.experiment-tasks-page {
+  font-variant-numeric: tabular-nums;
+}
+
 .task-list {
   display: grid;
   gap: 16px;
@@ -108,18 +112,25 @@ onMounted(load)
 
 .task-card {
   display: grid;
-  gap: 14px;
-  padding: 20px;
+  gap: 16px;
+  min-width: 0;
+  padding: var(--card-padding);
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
+  overflow-wrap: anywhere;
 }
 
 .task-card-heading {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 12px;
+}
+
+.task-card-heading > div {
+  min-width: 0;
 }
 
 .task-card-heading strong,
@@ -159,12 +170,13 @@ onMounted(load)
 }
 
 .task-question {
-  padding: 10px 14px;
+  padding: 12px 16px;
   color: var(--text);
   background: var(--surface-soft);
   border-left: 3px solid var(--accent);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .status-tag {
@@ -192,7 +204,7 @@ onMounted(load)
 .task-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
   margin-top: 4px;
 }
 

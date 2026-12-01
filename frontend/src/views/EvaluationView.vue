@@ -404,18 +404,19 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
+  min-width: 0;
   margin-bottom: 20px;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
-  padding: 12px 14px;
+  padding: 12px 16px;
 }
 
 .step-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
+  gap: 8px;
+  padding: 8px;
   border-radius: var(--radius-sm);
   min-width: 0;
   transition: background-color var(--motion), border-color var(--motion), color var(--motion);
@@ -452,7 +453,7 @@ onBeforeUnmount(() => {
 }
 
 .step-desc {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -518,6 +519,11 @@ onBeforeUnmount(() => {
   color: var(--text);
   font-size: 18px;
   line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.evaluation-topline > div {
+  min-width: 0;
 }
 
 .evaluation-consent-copy p:not(.eyebrow),
@@ -593,7 +599,7 @@ onBeforeUnmount(() => {
   align-items: center;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
 }
 
 .evaluation-actions {
@@ -601,7 +607,7 @@ onBeforeUnmount(() => {
 }
 
 .evaluation-timer {
-  padding: 6px 10px;
+  padding: 6px 12px;
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
 }
@@ -616,7 +622,7 @@ onBeforeUnmount(() => {
 
 .evaluation-card {
   gap: 8px;
-  padding: 14px 16px;
+  padding: var(--card-padding);
 }
 
 .evaluation-card + .evaluation-card {
@@ -693,7 +699,7 @@ onBeforeUnmount(() => {
 .effort-selection-guide {
   font-size: 13px;
   color: var(--accent-strong);
-  padding: 6px 10px;
+  padding: 8px 12px;
   background: var(--accent-soft);
   border-radius: var(--radius-sm);
   display: inline-block;
@@ -714,8 +720,9 @@ onBeforeUnmount(() => {
 .evaluation-history-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 0.65fr) minmax(0, 1fr);
-  gap: 10px;
-  padding: 10px 0;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 0;
   border-bottom: 1px solid var(--border-soft);
   color: var(--text-muted);
   font-size: 13px;
@@ -741,17 +748,21 @@ onBeforeUnmount(() => {
   .evaluation-form {
     border-inline-start: 0;
     border-top: 1px solid var(--border-soft);
-    padding: 14px 0 0;
+    padding: 16px 0 0;
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 620px) {
   .evaluation-stepper {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: var(--card-padding);
   }
   .evaluation-grid,
   .evaluation-form {
     grid-template-columns: 1fr;
+  }
+  .evaluation-card {
+    padding: var(--card-padding);
   }
   .evaluation-card + .evaluation-card {
     border-inline-start: 0;

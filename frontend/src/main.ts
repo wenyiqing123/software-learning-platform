@@ -1,3 +1,4 @@
+import '@fontsource-variable/dm-sans'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import 'element-plus/theme-chalk/el-config-provider.css'

@@ -136,11 +136,13 @@ onBeforeUnmount(() => {
 .exp-compare-visual {
   display: grid;
   gap: 12px;
-  padding: 14px 16px;
+  min-width: 0;
+  padding: 16px;
   margin-bottom: 14px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .exp-compare-head {
@@ -156,7 +158,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 7px;
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
 .exp-compare-title svg {
@@ -178,11 +180,14 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 7px 10px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 12px;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .exp-delta-name {
@@ -210,6 +215,13 @@ onBeforeUnmount(() => {
 
 .exp-compare-chart {
   width: 100%;
+  min-width: 0;
   height: 228px;
+}
+
+@media (max-width: 620px) {
+  .exp-compare-visual {
+    padding: var(--card-padding);
+  }
 }
 </style>

@@ -359,7 +359,7 @@ onBeforeUnmount(() => {
 .tutor-answer-card {
   min-width: 0;
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .answer-result-failed {
@@ -378,13 +378,14 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 6px;
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 12px;
   color: var(--text-muted);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   list-style: none;
   transition: background-color var(--motion), border-color var(--motion), color var(--motion);
@@ -410,12 +411,12 @@ onBeforeUnmount(() => {
 }
 
 .evidence-coverage-pill {
-  padding: 1px 7px;
+  padding: 2px 8px;
   color: var(--accent-strong);
   background: color-mix(in srgb, var(--accent-soft) 75%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -430,13 +431,15 @@ onBeforeUnmount(() => {
 }
 
 .evidence-panel {
+  min-width: 0;
   margin-top: 8px;
-  padding: 10px 12px;
+  padding: 12px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
   display: grid;
   gap: 8px;
+  overflow-wrap: anywhere;
 }
 
 .evidence-panel-top {
@@ -498,12 +501,12 @@ onBeforeUnmount(() => {
 .evidence-triple {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: 6px 10px;
+  gap: 6px 12px;
   align-items: baseline;
   padding: 7px 8px;
   border-top: 1px solid var(--border-soft);
-  border-radius: 6px;
-  font-size: 12.5px;
+  border-radius: var(--radius-xs);
+  font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
   transition: background-color var(--motion), box-shadow var(--motion);
@@ -520,7 +523,7 @@ onBeforeUnmount(() => {
 
 .evidence-index-badge {
   color: var(--accent-strong);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -554,18 +557,21 @@ onBeforeUnmount(() => {
 }
 
 .tutor-answer-error {
+  min-width: 0;
   margin: 0;
-  padding: 10px 12px;
+  padding: 12px;
   color: var(--danger);
   background: var(--danger-soft);
   border-radius: var(--radius-sm);
   font-size: 13px;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .tutor-answer-prose {
   min-width: 0;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .tutor-answer-actions {
@@ -591,7 +597,7 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -610,10 +616,12 @@ onBeforeUnmount(() => {
 .tutor-escalation-failed,
 .tutor-escalation-resolved,
 .tutor-escalation-skipped {
-  padding: 10px 12px;
+  min-width: 0;
+  padding: 12px;
   border-radius: var(--radius-sm);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .tutor-escalation-skipped {
@@ -646,7 +654,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   color: var(--danger-strong);
   background: var(--danger-soft);
   border: 1px solid var(--danger-border);
@@ -688,7 +696,7 @@ onBeforeUnmount(() => {
 .tutor-escalation-head-actions {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .tutor-escalation-link {
@@ -703,10 +711,20 @@ onBeforeUnmount(() => {
 }
 
 .tutor-escalation-reply-prose {
+  min-width: 0;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
-@media (max-width: 560px) {
+@media (max-width: 620px) {
+  .evidence-panel,
+  .tutor-escalation-pending,
+  .tutor-escalation-failed,
+  .tutor-escalation-resolved,
+  .tutor-escalation-skipped {
+    padding: var(--card-padding);
+  }
+
   .evidence-triple {
     grid-template-columns: auto minmax(0, 1fr);
     gap: 2px 8px;

@@ -247,7 +247,9 @@ function resetQuiz() {
 <style scoped>
 .kg-quiz-panel {
   display: grid;
-  gap: 14px;
+  gap: 16px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .kg-quiz-head {
@@ -255,7 +257,11 @@ function resetQuiz() {
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 10px 14px;
+  gap: 12px 16px;
+}
+
+.kg-quiz-head > div:first-child {
+  min-width: 0;
 }
 
 .kg-quiz-head h2,
@@ -266,6 +272,7 @@ function resetQuiz() {
 .kg-quiz-head h2 {
   margin-top: 3px;
   font-size: 18px;
+  overflow-wrap: anywhere;
 }
 
 .kg-quiz-meta {
@@ -279,7 +286,7 @@ function resetQuiz() {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
+  padding: 4px 12px;
   border-radius: var(--radius-pill);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
@@ -291,13 +298,15 @@ function resetQuiz() {
 .kg-quiz-unavailable {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   color: var(--text-muted);
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .kg-quiz-unavailable strong {
@@ -312,7 +321,7 @@ function resetQuiz() {
 .kg-quiz-unavailable-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
 }
 
 .kg-quiz-body {
@@ -366,7 +375,7 @@ function resetQuiz() {
 }
 
 .kg-quiz-score {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -374,6 +383,7 @@ function resetQuiz() {
 .kg-quiz-card {
   display: grid;
   gap: 12px;
+  min-width: 0;
   padding: 16px;
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
@@ -383,11 +393,11 @@ function resetQuiz() {
 .kg-quiz-kind-badge {
   width: max-content;
   max-width: 100%;
-  padding: 2px 9px;
+  padding: 4px 12px;
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -396,11 +406,12 @@ function resetQuiz() {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 12px 14px;
+  padding: 12px 16px;
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
   font-size: 15px;
+  overflow-wrap: anywhere;
 }
 
 .kg-triple-node {
@@ -410,7 +421,7 @@ function resetQuiz() {
 
 .kg-triple-arrow {
   color: var(--accent-strong);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -432,14 +443,16 @@ function resetQuiz() {
 .kg-option-btn {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 14px;
   text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
@@ -483,10 +496,12 @@ function resetQuiz() {
 .kg-quiz-feedback {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
   border-radius: var(--radius-sm);
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .kg-quiz-feedback.is-correct {
@@ -513,6 +528,12 @@ function resetQuiz() {
 @media (max-width: 680px) {
   .kg-option-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 620px) {
+  .kg-quiz-card {
+    padding: var(--card-padding);
   }
 }
 </style>

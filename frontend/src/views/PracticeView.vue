@@ -504,7 +504,8 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
 }
 .practice-navigator {
   display: grid;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
   padding: 12px 16px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
@@ -521,7 +522,7 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 10px;
+  gap: 8px 12px;
 }
 .navigator-head,
 .practice-review-head {
@@ -530,6 +531,7 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
 .navigator-legend {
   font-size: 12px;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 .navigator-legend strong {
   color: var(--text);
@@ -537,9 +539,9 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
 }
 .legend-chip {
   font-style: normal;
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: 12px;
   border: 1px solid var(--border-default);
   background: var(--surface);
 }
@@ -616,7 +618,8 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
 .practice-review-panel {
   display: grid;
   gap: 12px;
-  padding: 14px;
+  min-width: 0;
+  padding: 16px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
@@ -627,12 +630,13 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
 }
 .review-filter-pill {
   min-height: 28px;
-  padding: 3px 10px;
+  padding: 4px 12px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--text-muted);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 .review-filter-pill.active {
@@ -648,15 +652,17 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
 }
 .practice-review-list {
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 .practice-review-item {
   display: grid;
   gap: 6px;
-  padding: 12px 14px;
+  min-width: 0;
+  padding: 12px 16px;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
 }
 .review-index-tag {
   font-weight: 700;
@@ -670,10 +676,12 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  max-width: 100%;
+  padding: 3px 12px;
   border-radius: var(--radius-pill);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .review-kp-tag {
   background: var(--surface-tint);
@@ -700,12 +708,14 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
   font-size: 14px;
   color: var(--text);
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 .review-item-detail,
 .review-item-pending-note {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 .review-item-explanation {
   flex-basis: 100%;
@@ -715,9 +725,11 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
 .batch-summary-stats > div {
   display: grid;
   gap: 4px;
-  padding: 12px 14px;
+  min-width: 0;
+  padding: 12px 16px;
   background: var(--surface-soft);
   border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
 }
 .batch-summary-stats span {
   color: var(--text-muted);
@@ -738,7 +750,7 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
 }
 .notes-tag-pill-btn {
   min-height: 28px;
-  padding: 3px 10px;
+  padding: 4px 12px;
   color: var(--accent-strong);
   background: var(--accent-soft);
   border: 1px solid var(--border-focus);
@@ -750,9 +762,18 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+}
+@media (max-width: 820px) {
+  .batch-summary-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 620px) {
+  .practice-navigator,
+  .practice-review-panel {
+    padding: var(--card-padding);
+  }
   .batch-summary-stats {
     grid-template-columns: 1fr;
   }

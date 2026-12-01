@@ -12,3 +12,19 @@ defineProps<{ eyebrow?: string; title: string; description?: string; embedded?: 
     <slot />
   </header>
 </template>
+
+<style scoped>
+.section-heading {
+  min-width: 0;
+}
+
+.section-heading :is(h1, h2) {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 620px) {
+  .section-heading-copy {
+    flex-basis: 100%;
+  }
+}
+</style>

@@ -237,12 +237,13 @@ function formatDateTime(value?: string | null): string {
 <style scoped>
 .teacher-qa-panel {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   padding: 20px 24px 28px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   background: var(--surface);
 }
 
@@ -272,8 +273,8 @@ function formatDateTime(value?: string | null): string {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 14px;
-  padding: 10px 12px;
+  gap: 12px 16px;
+  padding: 12px;
   background: var(--surface-tint);
   border-radius: var(--radius-md);
 }
@@ -282,6 +283,7 @@ function formatDateTime(value?: string | null): string {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 6px;
+  font-variant-numeric: tabular-nums;
 }
 
 .teacher-qa-search {
@@ -290,7 +292,8 @@ function formatDateTime(value?: string | null): string {
   gap: 7px;
   flex: 1 1 220px;
   max-width: 320px;
-  padding: 0 10px;
+  min-width: 0;
+  padding: 0 12px;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
@@ -340,13 +343,15 @@ function formatDateTime(value?: string | null): string {
 .teacher-qa-list {
   display: grid;
   gap: 8px;
+  min-width: 0;
 }
 
 .teacher-qa-item {
   display: grid;
   gap: 6px;
   width: 100%;
-  padding: 11px 12px;
+  min-width: 0;
+  padding: 12px;
   text-align: left;
   background: var(--surface);
   border: 1px solid var(--border-default);
@@ -368,6 +373,7 @@ function formatDateTime(value?: string | null): string {
 .teacher-qa-item-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -378,16 +384,16 @@ function formatDateTime(value?: string | null): string {
 .teacher-qa-item-head small {
   margin-left: auto;
   color: var(--text-subtle);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .teacher-qa-unread-dot {
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: var(--radius-pill);
   background: var(--warning-soft);
   color: var(--warning-strong);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -400,17 +406,20 @@ function formatDateTime(value?: string | null): string {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .teacher-qa-item-topic {
   color: var(--text-subtle);
-  font-size: 11.5px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .teacher-qa-detail {
   display: grid;
-  gap: 14px;
-  padding: 18px 20px;
+  gap: 16px;
+  min-width: 0;
+  padding: var(--card-padding);
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -422,7 +431,7 @@ function formatDateTime(value?: string | null): string {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  padding-bottom: 10px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border-soft);
 }
 
@@ -430,6 +439,7 @@ function formatDateTime(value?: string | null): string {
   margin-left: auto;
   color: var(--text-subtle);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .teacher-qa-topic-chip {
@@ -444,7 +454,7 @@ function formatDateTime(value?: string | null): string {
   display: block;
   margin-bottom: 4px;
   color: var(--text-subtle);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 650;
 }
 
@@ -457,16 +467,19 @@ function formatDateTime(value?: string | null): string {
 }
 
 .teacher-qa-reply-block {
-  padding: 14px 16px;
+  min-width: 0;
+  padding: 16px;
   background: var(--accent-soft);
   border: 1px solid var(--border-focus);
   border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
 }
 
 .teacher-qa-reply-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 6px;
 }
@@ -474,25 +487,28 @@ function formatDateTime(value?: string | null): string {
 .teacher-qa-reply-header small {
   color: var(--accent-strong);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .teacher-qa-waiting-block {
-  padding: 12px 14px;
+  min-width: 0;
+  padding: 12px 16px;
   background: var(--warning-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
 }
 
 .teacher-qa-waiting-block strong {
   display: block;
   color: var(--warning-strong);
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
 .teacher-qa-waiting-block p {
   margin: 4px 0 0;
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.55;
 }
 
@@ -504,11 +520,32 @@ function formatDateTime(value?: string | null): string {
 
 @media (max-width: 860px) {
   .teacher-qa-panel {
-    padding: 14px 16px 24px;
+    padding: 16px 16px 24px;
   }
 
   .teacher-qa-split {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 620px) {
+  .teacher-qa-panel {
+    padding: 16px var(--card-padding) 24px;
+  }
+
+  .teacher-qa-head {
+    flex-wrap: wrap;
+  }
+
+  .teacher-qa-search {
+    max-width: none;
+    width: 100%;
+  }
+
+  .teacher-qa-item,
+  .teacher-qa-reply-block,
+  .teacher-qa-waiting-block {
+    padding: var(--card-padding);
   }
 }
 </style>

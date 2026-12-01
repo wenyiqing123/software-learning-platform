@@ -160,7 +160,7 @@ function submitRename(id: number) {
   height: 100%;
   min-width: 228px;
   min-height: 0;
-  padding: 12px 10px;
+  padding: 12px;
   background: var(--surface-soft);
 }
 
@@ -219,12 +219,13 @@ function submitRename(id: number) {
 
 .tutor-conversation-error {
   margin: 10px 0 0;
-  padding: 8px 10px;
+  padding: 8px 12px;
   color: var(--danger);
   background: var(--danger-soft);
   border-radius: var(--radius-sm);
   font-size: 12px;
   flex-shrink: 0;
+  overflow-wrap: anywhere;
 }
 
 .tutor-conversation-body {
@@ -239,7 +240,7 @@ function submitRename(id: number) {
   margin: 0 0 6px;
   padding: 0 8px;
   color: var(--text-subtle);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
   flex-shrink: 0;
 }
@@ -284,7 +285,7 @@ function submitRename(id: number) {
   min-width: 0;
   overflow: hidden;
   min-height: 36px;
-  padding: 6px 10px;
+  padding: 6px 12px;
   color: inherit;
   background: transparent;
   border: 1px solid transparent;
@@ -351,7 +352,7 @@ function submitRename(id: number) {
   min-height: 26px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   flex-shrink: 0;
 }
 
@@ -386,6 +387,7 @@ function submitRename(id: number) {
   text-align: center;
   font-size: 12px;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .tutor-conversation-empty svg {

@@ -268,7 +268,7 @@ onBeforeUnmount(() => {
 .admin-badge {
   display: inline-flex;
   align-items: center;
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
@@ -287,10 +287,11 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 4px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 16px;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
 }
 
 .coverage-stat-label {
@@ -301,7 +302,7 @@ onBeforeUnmount(() => {
 
 .coverage-stat-value {
   color: var(--text);
-  font-size: 22px;
+  font-size: 20px;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
@@ -319,6 +320,7 @@ onBeforeUnmount(() => {
 .coverage-table-section {
   display: grid;
   gap: 12px;
+  min-width: 0;
 }
 
 .coverage-toolbar {
@@ -326,7 +328,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 14px;
+  gap: 12px 16px;
 }
 
 .coverage-filter-pills {
@@ -340,12 +342,12 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   min-height: 32px;
-  padding: 4px 10px;
+  padding: 4px 12px;
   color: var(--text-muted);
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -361,7 +363,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -369,21 +371,25 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
 }
 
 .coverage-course-filter {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 
 .coverage-course-filter select {
   min-height: 36px;
-  padding: 4px 10px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 12px;
   color: var(--text);
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
@@ -401,6 +407,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border-radius: var(--radius-sm);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .coverage-table-wrap {
@@ -412,11 +419,12 @@ onBeforeUnmount(() => {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .coverage-table th,
 .coverage-table td {
-  padding: 11px 10px;
+  padding: 12px;
   border-bottom: 1px solid var(--border-soft);
   text-align: left;
   vertical-align: top;
@@ -437,7 +445,7 @@ onBeforeUnmount(() => {
 
 .coverage-point-cell strong {
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
 .coverage-point-meta {
@@ -454,7 +462,7 @@ onBeforeUnmount(() => {
 
 .coverage-draft-hint {
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 400;
 }
 
@@ -462,6 +470,7 @@ onBeforeUnmount(() => {
   color: var(--success);
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -497,13 +506,13 @@ onBeforeUnmount(() => {
 .coverage-fix-btn {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 6px;
+  gap: 4px;
+  padding: 3px 8px;
   color: var(--accent-strong);
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -536,6 +545,25 @@ onBeforeUnmount(() => {
 @media (max-width: 640px) {
   .coverage-summary-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 620px) {
+  .coverage-stat-card,
+  .coverage-table-section {
+    padding: var(--card-padding);
+  }
+
+  .coverage-controls,
+  .coverage-course-filter,
+  .coverage-course-filter select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .coverage-point-cell {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 }
 </style>

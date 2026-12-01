@@ -2,6 +2,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, CircleAlert, Code2, Copy, Download, GitBranch, Maximize2, RotateCcw, X, ZoomIn, ZoomOut } from '@lucide/vue'
 import { useTheme } from '../composables/useTheme'
+import { mermaidThemeVariables } from '../domain/vizPalette'
 
 const props = defineProps<{
   code: string
@@ -30,27 +31,7 @@ function buildMermaidConfig(dark: boolean) {
     startOnLoad: false,
     securityLevel: 'strict' as const,
     theme: (dark ? 'dark' : 'base') as 'dark' | 'base',
-    themeVariables: dark
-      ? {
-          background: '#111a18',
-          primaryColor: '#183631',
-          primaryTextColor: '#e6f0ed',
-          primaryBorderColor: '#40b8a8',
-          lineColor: '#86a099',
-          secondaryColor: '#172320',
-          tertiaryColor: '#1e2e2a',
-          fontFamily: "'DM Sans','Noto Sans SC','Microsoft YaHei',sans-serif",
-        }
-      : {
-          background: '#ffffff',
-          primaryColor: '#e9f3f1',
-          primaryTextColor: '#172b27',
-          primaryBorderColor: '#2c7c72',
-          lineColor: '#52645f',
-          secondaryColor: '#f7f8fa',
-          tertiaryColor: '#eef2f3',
-          fontFamily: "'DM Sans','Noto Sans SC','Microsoft YaHei',sans-serif",
-        },
+    themeVariables: mermaidThemeVariables(dark),
   }
 }
 
@@ -357,24 +338,25 @@ onBeforeUnmount(() => {
 .mermaid-badge{color:var(--text);font-weight:600;font-family:ui-monospace,monospace}
 .mermaid-status-text{color:var(--accent-strong);font-size:12px;font-weight:500}
 .mermaid-mode-tabs{display:inline-flex;gap:2px;padding:2px;background:var(--surface-tint);border-radius:var(--radius-sm)}
-.mermaid-tab-btn{display:inline-flex;align-items:center;gap:4px;min-height:26px;padding:2px 9px;color:var(--text-muted);background:transparent;border:0;border-radius:6px;font-size:12px;font-weight:500;cursor:pointer}
+.mermaid-tab-btn{display:inline-flex;align-items:center;gap:4px;min-height:26px;padding:2px 9px;color:var(--text-muted);background:transparent;border:0;border-radius:var(--radius-xs);font-size:12px;font-weight:500;cursor:pointer}
 .mermaid-tab-btn.active{color:var(--accent-strong);background:var(--surface);box-shadow:var(--shadow-xs);font-weight:600}
 .mermaid-tab-btn:disabled{opacity:.45;cursor:not-allowed}
-.mermaid-tool-btn{display:grid;place-items:center;width:28px;height:28px;min-height:28px;padding:0;color:var(--text-muted);background:transparent;border:1px solid transparent;border-radius:6px;cursor:pointer;transition:color var(--motion),background-color var(--motion),border-color var(--motion)}
+.mermaid-tool-btn{display:grid;place-items:center;width:28px;height:28px;min-height:28px;padding:0;color:var(--text-muted);background:transparent;border:1px solid transparent;border-radius:var(--radius-xs);cursor:pointer;transition:color var(--motion),background-color var(--motion),border-color var(--motion)}
 .mermaid-tool-btn:hover:not(:disabled){color:var(--accent-strong);background:var(--surface);border-color:var(--border-default)}
 .mermaid-tool-btn:disabled{opacity:.4;cursor:not-allowed}
-.mermaid-fallback-banner{display:flex;align-items:center;gap:8px;padding:9px 14px;color:var(--warning);background:var(--warning-soft);border-bottom:1px solid var(--border-soft);font-size:12.5px}
-.mermaid-canvas-wrap{padding:16px;background:var(--surface);overflow-x:auto}
-.mermaid-loading{display:flex;align-items:center;justify-content:center;gap:10px;min-height:96px;color:var(--text-muted);font-size:13px}
+.mermaid-fallback-banner{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 16px;color:var(--warning);background:var(--warning-soft);border-bottom:1px solid var(--border-soft);font-size:13px;overflow-wrap:anywhere}
+.mermaid-canvas-wrap{min-width:0;padding:16px;background:var(--surface);overflow-x:auto}
+.mermaid-loading{display:flex;align-items:center;justify-content:center;gap:12px;min-height:96px;color:var(--text-muted);font-size:13px}
 .mermaid-svg-stage{display:flex;justify-content:center;min-width:0}
 .mermaid-svg-stage :deep(svg){max-width:100%;height:auto}
-.mermaid-source-pre{margin:0;padding:14px;background:var(--surface-soft);overflow-x:auto;font-size:13px;line-height:1.6}
+.mermaid-source-pre{margin:0;padding:16px;background:var(--surface-soft);overflow-x:auto;font-size:13px;line-height:1.6}
 .mermaid-source-pre .language-mermaid{font-family:ui-monospace,monospace}
-.mermaid-zoom-backdrop{position:fixed;inset:0;z-index:1250;display:grid;place-items:center;padding:20px;background:rgb(23 43 39 / .44)}
-.mermaid-zoom-card{width:min(1120px,96vw);height:min(84vh,820px);display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-md);overflow:hidden}
+.mermaid-zoom-backdrop{position:fixed;inset:0;z-index:1250;display:grid;place-items:center;padding:20px;background:var(--surface-overlay)}
+.mermaid-zoom-card{width:min(1120px,96vw);height:min(84vh,820px);min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-md);overflow:hidden}
 .mermaid-zoom-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:var(--surface-soft);border-bottom:1px solid var(--border-soft)}
-.mermaid-zoom-scale{padding:2px 8px;color:var(--accent-strong);background:var(--accent-soft);border-radius:var(--radius-pill);font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.mermaid-zoom-scale{padding:2px 8px;color:var(--accent-strong);background:var(--accent-soft);border-radius:var(--radius-pill);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .mermaid-zoom-stage{overflow:auto;display:grid;place-items:center;padding:24px;background:var(--surface-soft)}
 .mermaid-zoom-canvas{transform-origin:center center;transition:transform var(--motion)}
 .mermaid-zoom-canvas :deep(svg){display:block;max-width:none;height:auto}
+@media(max-width:620px){.mermaid-canvas-wrap{padding:var(--card-padding)}.mermaid-zoom-backdrop{padding:12px}.mermaid-zoom-header{flex-wrap:wrap;padding:12px var(--card-padding)}.mermaid-zoom-stage{padding:var(--card-padding)}}
 </style>

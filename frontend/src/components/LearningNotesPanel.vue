@@ -294,23 +294,28 @@ onBeforeUnmount(restoreModalEnvironment)
 </template>
 
 <style scoped>
-.learning-notes-panel{display:grid;gap:12px;min-width:0;padding:14px;background:var(--surface-tint);border-radius:var(--radius-md)}
+.learning-notes-panel{display:grid;gap:12px;min-width:0;padding:16px;background:var(--surface-tint);border-radius:var(--card-radius)}
 .notes-panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:4px}
 .notes-panel-heading>div{min-width:0;flex:1}
-.notes-panel-heading h3{margin:0;font-size:14px}
+.notes-panel-heading h3{margin:0;font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .notes-panel-heading span{color:var(--text-muted);font-size:12px}
 .notes-panel-heading .icon-button{flex:0 0 30px;width:30px;height:30px}
 .notes-collapse svg{transition:transform var(--motion)}
 .notes-collapse .rotated{transform:rotate(-90deg)}
 .notes-bookmark.active{color:var(--accent-strong);background:var(--accent-soft)}
 .notes-dialog-backdrop{position:fixed;inset:0;z-index:1150;display:grid;place-items:center;padding:16px;background:var(--surface-overlay);backdrop-filter:blur(2px)}
-.notes-dialog-card{width:min(560px,100%);max-height:min(84dvh,720px);display:flex;flex-direction:column;background:var(--surface);color:var(--text);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-lg);overflow:hidden}
-.notes-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--border-soft);background:var(--surface-soft)}
+.notes-dialog-card{width:min(560px,100%);max-height:min(84dvh,720px);display:flex;flex-direction:column;background:var(--surface);color:var(--text);border:1px solid var(--border-default);border-radius:var(--card-radius);box-shadow:var(--shadow-lg);overflow:hidden}
+.notes-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border-soft);background:var(--surface-soft)}
 .notes-dialog-head .icon-button{cursor:pointer}
-.notes-dialog-title{display:flex;align-items:center;gap:10px;min-width:0}
+.notes-dialog-title{display:flex;align-items:center;gap:12px;min-width:0}
 .notes-dialog-title>div{min-width:0}
 .notes-dialog-title h3{margin:0;font-size:16px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.notes-dialog-title span{display:block;color:var(--text-muted);font-size:12px}
+.notes-dialog-title span{display:block;color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums}
 .notes-dialog-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:var(--radius-sm);color:var(--accent-strong);background:var(--accent-soft)}
-.notes-dialog-body{overflow-y:auto;padding:16px 18px 18px}
+.notes-dialog-body{overflow-y:auto;padding:16px 20px 20px}
+@media (max-width:620px){
+  .learning-notes-panel,.notes-dialog-body{padding:var(--card-padding)}
+  .notes-dialog-backdrop{padding:12px}
+  .notes-dialog-head{padding:12px 16px}
+}
 </style>

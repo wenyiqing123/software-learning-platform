@@ -143,6 +143,7 @@ onBeforeUnmount(restoreEnvironment)
 
 .shortcuts-card {
   width: min(620px, 100%);
+  min-width: 0;
   max-height: min(82dvh, 660px);
   display: flex;
   flex-direction: column;
@@ -159,7 +160,7 @@ onBeforeUnmount(restoreEnvironment)
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 18px;
+  padding: 16px 20px;
   background: var(--surface-soft);
   border-bottom: 1px solid var(--border-soft);
 }
@@ -167,7 +168,7 @@ onBeforeUnmount(restoreEnvironment)
 .shortcuts-title {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -175,6 +176,7 @@ onBeforeUnmount(restoreEnvironment)
   margin: 0;
   font-size: 16px;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .shortcuts-title p {
@@ -219,7 +221,7 @@ onBeforeUnmount(restoreEnvironment)
 .shortcuts-body {
   display: grid;
   gap: 12px;
-  padding: 16px 18px 18px;
+  padding: 16px 20px 20px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -227,7 +229,8 @@ onBeforeUnmount(restoreEnvironment)
 .shortcuts-group {
   display: grid;
   gap: 8px;
-  padding: 12px 14px;
+  min-width: 0;
+  padding: 12px 16px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
@@ -266,5 +269,13 @@ onBeforeUnmount(restoreEnvironment)
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 620px) {
+  .shortcuts-head,
+  .shortcuts-body {
+    padding: var(--card-padding);
+  }
 }
 </style>

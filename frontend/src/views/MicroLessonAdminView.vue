@@ -185,9 +185,15 @@ onMounted(async () => { await loadCourses(); await loadSections(); await loadDra
 </template>
 
 <style scoped>
+.micro-lesson-admin-page {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 .micro-toolbar,
 .micro-source,
 .draft-list {
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
@@ -205,6 +211,7 @@ onMounted(async () => { await loadCourses(); await loadSections(); await loadDra
 .micro-toolbar label {
   display: grid;
   gap: 8px;
+  min-width: 0;
   color: var(--text-muted);
   font-size: 12px;
 }
@@ -212,9 +219,10 @@ onMounted(async () => { await loadCourses(); await loadSections(); await loadDra
 .micro-toolbar select {
   min-height: 36px;
   min-width: 220px;
+  max-width: 100%;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  padding: 0 10px;
+  padding: 0 12px;
   background: var(--surface);
   color: var(--text);
 }
@@ -241,6 +249,7 @@ onMounted(async () => { await loadCourses(); await loadSections(); await loadDra
   gap: 16px;
   padding: 12px 20px;
   margin-top: 16px;
+  overflow-wrap: anywhere;
 }
 
 .micro-source strong {
@@ -278,11 +287,13 @@ onMounted(async () => { await loadCourses(); await loadSections(); await loadDra
 }
 
 .draft-card {
+  min-width: 0;
   padding: 16px 0;
   background: transparent;
   border: 0;
   border-radius: 0;
   box-shadow: none;
+  overflow-wrap: anywhere;
 }
 
 .draft-card + .draft-card {
@@ -293,6 +304,7 @@ onMounted(async () => { await loadCourses(); await loadSections(); await loadDra
   display: flex;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
 }
 
 .draft-heading strong,
@@ -317,7 +329,7 @@ onMounted(async () => { await loadCourses(); await loadSections(); await loadDra
 .draft-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 14px;
+  gap: 16px;
 }
 
 .draft-markdown {
@@ -326,7 +338,7 @@ onMounted(async () => { await loadCourses(); await loadSections(); await loadDra
 
 .draft-editor {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   margin: 12px 0;
   padding: 12px;
   background: var(--surface-soft);
@@ -397,6 +409,25 @@ onMounted(async () => { await loadCourses(); await loadSections(); await loadDra
   }
   .micro-source small {
     margin-left: 0;
+  }
+}
+
+@media (max-width: 620px) {
+  .micro-toolbar,
+  .micro-source,
+  .draft-list {
+    padding: var(--card-padding);
+  }
+
+  .micro-toolbar label,
+  .micro-toolbar select {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .draft-heading {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 </style>

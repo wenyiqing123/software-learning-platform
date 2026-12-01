@@ -359,7 +359,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .compare-workspace {
   display: grid;
-  gap: 14px;
+  gap: 16px;
   min-width: 0;
 }
 
@@ -367,7 +367,8 @@ onBeforeUnmount(() => {
 .compare-footer-bar {
   display: grid;
   gap: 12px;
-  padding: 16px 18px;
+  min-width: 0;
+  padding: var(--card-padding);
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -378,7 +379,7 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 16px;
+  gap: 12px 16px;
 }
 
 .compare-controls-top h2,
@@ -402,7 +403,7 @@ onBeforeUnmount(() => {
 
 .compare-preset-btn {
   min-height: 28px;
-  padding: 3px 10px;
+  padding: 4px 12px;
   color: var(--text-muted);
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
@@ -436,7 +437,7 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
   align-items: end;
-  gap: 10px;
+  gap: 12px;
 }
 
 .compare-field {
@@ -455,7 +456,7 @@ onBeforeUnmount(() => {
   width: 100%;
   min-width: 0;
   min-height: 36px;
-  padding: 6px 10px;
+  padding: 6px 12px;
   color: var(--text);
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
@@ -483,7 +484,7 @@ onBeforeUnmount(() => {
 .compare-matrix-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  gap: 16px;
   align-items: stretch;
 }
 
@@ -503,8 +504,10 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 10px;
+  min-width: 0;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border-soft);
+  font-variant-numeric: tabular-nums;
 }
 
 .compare-count-pill {
@@ -532,11 +535,13 @@ onBeforeUnmount(() => {
 .compare-shared-item {
   display: grid;
   gap: 5px;
-  padding: 9px 10px;
+  min-width: 0;
+  padding: 8px 12px;
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
-  font-size: 12.5px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .compare-triple-item {
@@ -584,8 +589,10 @@ onBeforeUnmount(() => {
 .compare-shared-edges {
   display: grid;
   gap: 3px;
+  min-width: 0;
   color: var(--text-muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .compare-exclusive-split {
@@ -596,6 +603,7 @@ onBeforeUnmount(() => {
 .compare-exclusive-group {
   display: grid;
   gap: 6px;
+  min-width: 0;
 }
 
 .compare-exclusive-group h4 {
@@ -603,6 +611,8 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .compare-exclusive-list li {
@@ -610,18 +620,21 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
+  min-width: 0;
   padding: 6px 9px;
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-xs);
-  font-size: 12.5px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .compare-empty-note {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .compare-footer-bar {
@@ -629,7 +642,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
 }
 
 .compare-footer-focus {
@@ -650,6 +663,12 @@ onBeforeUnmount(() => {
   }
   .compare-swap-btn {
     justify-self: start;
+  }
+}
+
+@media (max-width: 620px) {
+  .compare-column-card {
+    padding: var(--card-padding);
   }
 }
 </style>

@@ -35,16 +35,16 @@ withDefaults(
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 6px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 8px;
   color: var(--text);
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-bottom-width: 2px;
   border-radius: var(--radius-xs);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -52,7 +52,7 @@ withDefaults(
 
 .kbd-sep {
   color: var(--text-subtle);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 </style>

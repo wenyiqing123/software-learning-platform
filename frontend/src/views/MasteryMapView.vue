@@ -7,6 +7,7 @@ import { api, apiError, learningApi, type MasteryMap, type MasteryMapNode } from
 import { useTheme } from '../composables/useTheme'
 import { buildPrerequisiteRoadmapStages } from '../domain/graphAlgorithms'
 import { bindGraphViewportSync, graphViewportPadding, type GraphViewportInstance } from '../domain/graphViewport'
+import { mastery } from '../domain/vizPalette'
 import {
   effectiveMasteryPercent,
   normalizeReviewUrgency,
@@ -69,6 +70,7 @@ async function draw() {
   if (!host.value || !map.value) return
   destroyGraph()
   const dark = isDark.value
+  const palette = mastery(dark)
   const instance = new Graph({
     container: host.value,
     autoResize: true,
@@ -80,19 +82,19 @@ async function draw() {
         data: { label: node.name },
         style: {
           fill: node.status === 'MASTERED'
-            ? (dark ? '#183b32' : '#d9eee0')
+            ? palette.masteredFill
             : node.status === 'BLOCKED'
-              ? (dark ? '#38201e' : '#f4e2da')
-              : (dark ? '#362b16' : '#fff4d8'),
+              ? palette.blockedFill
+              : palette.pendingFill,
           stroke: node.status === 'MASTERED'
-            ? (dark ? '#40b8a8' : '#4b986b')
+            ? palette.masteredStroke
             : node.status === 'BLOCKED'
-              ? (dark ? '#e28175' : '#b86d59')
-              : (dark ? '#dfa34b' : '#c79a42'),
+              ? palette.blockedStroke
+              : palette.pendingStroke,
           lineWidth: 1.5,
           size: 50,
           labelText: node.name,
-          labelFill: dark ? '#e6f0ed' : '#19332c',
+          labelFill: palette.labelFill,
           labelFontSize: 11,
           labelPlacement: 'bottom',
           labelOffsetY: 7,
@@ -104,11 +106,11 @@ async function draw() {
         target: String(edge.target),
         data: { label: edge.relation },
         style: {
-          stroke: dark ? '#5a766d' : '#9bafa3',
+          stroke: palette.edgeStroke,
           lineWidth: 1.2,
           endArrow: true,
           labelText: edge.relation,
-          labelFill: dark ? '#adc2bc' : '#60766e',
+          labelFill: palette.edgeLabelFill,
           labelFontSize: 9,
         },
       })),
@@ -292,10 +294,10 @@ onBeforeUnmount(destroyGraph)
 
 <style scoped>
 .mastery-controls,.mastery-node-list{border-radius:var(--radius-md)}
-.mastery-controls{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:10px 14px;background:var(--surface-tint)}
+.mastery-controls{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 16px;background:var(--surface-tint)}
 .mastery-controls label,.mastery-legend span{display:flex;align-items:center;gap:8px;color:var(--text-muted)}
 .mastery-controls select{min-height:var(--control-height-small)}
-.mastery-summary{margin-left:auto;color:var(--text-muted);font-size:13px;font-variant-numeric:tabular-nums}
+.mastery-summary{margin-left:auto;color:var(--text-muted);font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .mastery-canvas{width:100%;height:100%;min-height:390px}
 .mastery-legend{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;font-size:12px}
 .mastery-legend-title{color:var(--text);font-size:12px;font-weight:650}
@@ -316,35 +318,36 @@ onBeforeUnmount(destroyGraph)
 .retention-alert-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:600}
 .retention-alert-badge.urgency-fading{color:var(--warning-strong);background:var(--warning-soft)}
 .retention-alert-badge.urgency-due{color:var(--danger);background:var(--danger-soft)}
-.mastery-retention-rule{display:flex;align-items:flex-start;gap:8px;margin:0;padding:10px 14px;color:var(--text-muted);background:var(--surface-tint);border-radius:var(--radius-sm);font-size:12.5px;line-height:1.55}
+.mastery-retention-rule{display:flex;align-items:flex-start;gap:8px;margin:0;padding:12px 16px;color:var(--text-muted);background:var(--surface-tint);border-radius:var(--radius-sm);font-size:13px;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .mastery-retention-rule svg{flex:none;margin-top:2px;color:var(--accent-strong)}
-.mastery-node h2{margin:4px 0 8px;font-size:16px}
+.mastery-node h2{margin:4px 0 8px;font-size:16px;overflow-wrap:anywhere}
 .mastery-progress{position:relative;height:6px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
 .mastery-progress-peak{position:absolute;inset:0 auto 0 0;height:100%;background:color-mix(in srgb,var(--accent) 26%,transparent);border-radius:inherit}
 .mastery-progress i{position:relative;z-index:1;display:block;height:100%;background:var(--accent);border-radius:inherit}
 .mastery-meta{margin-top:8px;color:var(--text-muted);font-size:12px}
 .mastery-review-btn{color:var(--warning-strong)}
-.mastery-filter-bar{display:flex;flex-wrap:wrap;gap:8px}
+.mastery-filter-bar{display:flex;flex-wrap:wrap;gap:8px;font-variant-numeric:tabular-nums}
 .mastery-filter-chip{min-height:30px;padding:4px 12px;color:var(--text-muted);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-pill);font-size:12px;font-weight:600;cursor:pointer}
 .mastery-filter-chip.active{color:var(--accent-strong);background:var(--accent-soft);border-color:var(--border-focus)}
 .mastery-view-switch{display:inline-flex;gap:4px;padding:3px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm)}
-.mastery-view-btn{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:4px 10px;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--text-muted);font-size:12px;font-weight:600;cursor:pointer}
+.mastery-view-btn{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:4px 12px;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--text-muted);font-size:12px;font-weight:600;cursor:pointer}
 .mastery-view-btn.active{color:var(--accent-strong);background:var(--accent-soft)}
-.roadmap-board{display:grid;gap:14px}
-.roadmap-stage{display:grid;grid-template-columns:210px minmax(0,1fr);gap:14px;padding:16px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-xs)}
-.roadmap-stage-rail{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding-right:12px;border-right:1px solid var(--border-soft)}
+.roadmap-board{display:grid;gap:16px;min-width:0;font-variant-numeric:tabular-nums}
+.roadmap-stage{display:grid;grid-template-columns:210px minmax(0,1fr);gap:16px;min-width:0;padding:16px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-xs)}
+.roadmap-stage-rail{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;padding-right:12px;border-right:1px solid var(--border-soft)}
 .roadmap-stage-rail h3{margin:2px 0 0;font-size:14px;color:var(--text)}
 .roadmap-stage-rail small{color:var(--text-subtle);font-size:12px}
 .roadmap-stage-badge{width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--accent-soft);color:var(--accent-strong);font-size:12px;font-weight:700}
-.roadmap-stage-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
-.roadmap-card{display:grid;gap:8px;padding:12px;background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-sm);cursor:pointer}
+.roadmap-stage-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:12px;min-width:0}
+.roadmap-card{display:grid;gap:8px;min-width:0;padding:12px;background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-sm);cursor:pointer}
 .roadmap-card.selected{border-color:var(--border-focus);background:var(--accent-soft)}
-.roadmap-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.roadmap-card-head strong{font-size:13.5px;color:var(--text)}
-.roadmap-status-pill{padding:2px 7px;border-radius:var(--radius-pill);font-size:11px;font-weight:600;background:var(--warning-soft);color:var(--warning)}
+.roadmap-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.roadmap-card-head strong{font-size:14px;color:var(--text);overflow-wrap:anywhere}
+.roadmap-status-pill{padding:2px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;background:var(--warning-soft);color:var(--warning);white-space:nowrap}
 .roadmap-card.mastery-mastered .roadmap-status-pill{color:var(--accent-strong);background:var(--accent-soft)}
 .roadmap-card.mastery-blocked .roadmap-status-pill{color:var(--danger);background:var(--danger-soft)}
-.roadmap-card-meta{margin:0;color:var(--text-muted);font-size:12px;line-height:1.45}
+.roadmap-card-meta{margin:0;color:var(--text-muted);font-size:12px;line-height:1.45;overflow-wrap:anywhere}
 .roadmap-card-actions{display:flex;flex-wrap:wrap;gap:8px}
-@media(max-width:700px){.mastery-summary{width:100%;margin-left:0}.mastery-node{grid-template-columns:minmax(0,1fr)}.mastery-canvas{min-height:320px}.roadmap-stage{grid-template-columns:1fr}.roadmap-stage-rail{padding-right:0;padding-bottom:10px;border-right:0;border-bottom:1px solid var(--border-soft)}}
+@media(max-width:700px){.mastery-summary{width:100%;margin-left:0}.mastery-node{grid-template-columns:minmax(0,1fr)}.mastery-canvas{min-height:320px}.roadmap-stage{grid-template-columns:1fr}.roadmap-stage-rail{padding-right:0;padding-bottom:12px;border-right:0;border-bottom:1px solid var(--border-soft)}}
+@media(max-width:620px){.mastery-node,.roadmap-stage{padding:var(--card-padding)}}
 </style>

@@ -54,3 +54,16 @@ const emit = defineEmits<{ retry: []; action: [] }>()
   </section>
   <slot v-else />
 </template>
+
+<style scoped>
+.feedback-state {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 620px) {
+  .feedback-state {
+    padding: 24px var(--card-padding);
+  }
+}
+</style>

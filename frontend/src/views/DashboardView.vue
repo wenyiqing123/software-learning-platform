@@ -149,14 +149,19 @@ onBeforeUnmount(() => window.removeEventListener('learning:changed', refreshCont
 </template>
 
 <style scoped>
-.path-row .path-percent{display:grid;justify-items:end;gap:4px}
-.dash-alert-badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;white-space:nowrap}
+.path-row .path-percent{display:grid;justify-items:end;gap:4px;font-variant-numeric:tabular-nums}
+.dash-alert-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .dash-alert-badge.urgency-fading{color:var(--warning-strong);background:var(--warning-soft)}
 .dash-alert-badge.urgency-due{color:var(--danger);background:var(--danger-soft)}
-.dash-retention-alerts{display:grid;gap:8px;margin-top:12px;padding:10px 12px;background:var(--surface-tint);border-radius:var(--radius-sm)}
-.dash-retention-alert-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px}
-.dash-retention-alert-copy{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:12.5px}
+.dash-retention-alerts{display:grid;gap:8px;margin-top:12px;padding:12px;background:var(--surface-tint);border-radius:var(--radius-sm)}
+.dash-retention-alert-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;min-width:0}
+.dash-retention-alert-copy{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.dash-retention-alert-copy strong{min-width:0;overflow-wrap:anywhere}
 .dash-retention-alert-copy small{color:var(--text-muted);font-variant-numeric:tabular-nums}
-.dash-retention-alert-actions{display:flex;align-items:center;gap:10px;font-size:12.5px}
-.dash-rule-note{margin:12px 0 0;color:var(--text-muted);font-size:12px;line-height:1.55}
+.dash-retention-alert-actions{display:flex;align-items:center;gap:12px;font-size:13px}
+.dash-rule-note{margin:12px 0 0;color:var(--text-muted);font-size:12px;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media (max-width:620px){
+  .path-row{grid-template-columns:20px 34px minmax(0,1fr)}
+  .path-row .path-percent{grid-column:3;grid-auto-flow:column;justify-content:start;justify-items:start;align-items:center;gap:8px}
+}
 </style>

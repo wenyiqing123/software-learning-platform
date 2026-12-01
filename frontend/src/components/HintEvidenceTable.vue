@@ -59,6 +59,7 @@ const emit = defineEmits<{
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
   line-height: 1.55;
   overflow: hidden;
 }
@@ -111,7 +112,7 @@ const emit = defineEmits<{
   color: var(--accent-strong);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   font-size: 13px;
   font-weight: 600;
   text-align: left;
@@ -127,11 +128,11 @@ const emit = defineEmits<{
 .hint-relation-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 3px 12px;
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 </style>

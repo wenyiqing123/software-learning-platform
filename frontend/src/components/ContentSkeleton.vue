@@ -128,7 +128,8 @@ const rowIndices = computed(() => Array.from({ length: Math.max(1, Math.min(8, p
 .skeleton-panel {
   display: grid;
   gap: 12px;
-  padding: 20px;
+  min-width: 0;
+  padding: var(--card-padding);
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -146,14 +147,14 @@ const rowIndices = computed(() => Array.from({ length: Math.max(1, Math.min(8, p
 .skeleton-callout {
   display: grid;
   gap: 8px;
-  padding: 14px 16px;
+  padding: 12px 16px;
   background: var(--surface-soft);
   border-radius: var(--radius-sm);
 }
 
 .skeleton-paragraphs {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   margin-top: 6px;
 }
 
@@ -161,7 +162,8 @@ const rowIndices = computed(() => Array.from({ length: Math.max(1, Math.min(8, p
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: 14px;
+  gap: 12px;
+  min-width: 0;
   min-height: 290px;
   padding: 28px 24px;
   background: var(--surface);
@@ -172,14 +174,15 @@ const rowIndices = computed(() => Array.from({ length: Math.max(1, Math.min(8, p
 .skeleton-cards-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 
 .skeleton-card-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 16px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
@@ -195,6 +198,7 @@ const rowIndices = computed(() => Array.from({ length: Math.max(1, Math.min(8, p
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
+  min-width: 0;
   padding: 12px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
@@ -269,6 +273,14 @@ const rowIndices = computed(() => Array.from({ length: Math.max(1, Math.min(8, p
 @media (max-width: 760px) {
   .skeleton-reading-layout {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 620px) {
+  .skeleton-panel,
+  .skeleton-article-col,
+  .skeleton-flashcard {
+    padding: var(--card-padding);
   }
 }
 

@@ -62,17 +62,18 @@ const emit = defineEmits<{ toggle: [key: string]; submit: []; retrySubmit: []; r
 </template>
 
 <style scoped>
-.diagnosis-feedback{margin-top:12px;padding:14px 16px;background:var(--surface-soft);border-radius:var(--radius-sm)}
+.diagnosis-feedback{margin-top:12px;min-width:0;padding:16px;background:var(--surface-soft);border-radius:var(--radius-sm);overflow-wrap:anywhere}
 .diagnosis-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .diagnosis-heading .eyebrow{margin:0 0 3px}
 .diagnosis-heading h3{margin:0;font-size:16px}
 .diagnosis-loading,.diagnosis-note,.diagnosis-item p{color:var(--text-muted);font-size:13px;line-height:1.65}
 .diagnosis-error{color:var(--danger)}
-.diagnosis-item{margin-top:10px;padding-top:10px;border-top:1px solid var(--border-default)}
-.diagnosis-item>div:first-child,.diagnosis-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:13px}
+.diagnosis-item{margin-top:12px;padding-top:12px;border-top:1px solid var(--border-default);overflow-wrap:anywhere}
+.diagnosis-item>div:first-child,.diagnosis-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:13px;overflow-wrap:anywhere}
 .diagnosis-item>div:first-child span{color:var(--accent-strong)}
 .diagnosis-item p{margin:6px 0}
-.question-flag-btn{margin-left:auto;display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:3px 10px;border:1px solid var(--border-default);border-radius:var(--radius-pill);background:var(--surface);color:var(--text-muted);font-size:12px;font-weight:600;cursor:pointer;transition:background-color 150ms cubic-bezier(0.2,0,0,1),border-color 150ms cubic-bezier(0.2,0,0,1),color 150ms cubic-bezier(0.2,0,0,1)}
+.question-flag-btn{margin-left:auto;display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:4px 12px;border:1px solid var(--border-default);border-radius:var(--radius-pill);background:var(--surface);color:var(--text-muted);font-size:12px;font-weight:600;cursor:pointer;transition:background-color 150ms cubic-bezier(0.2,0,0,1),border-color 150ms cubic-bezier(0.2,0,0,1),color 150ms cubic-bezier(0.2,0,0,1)}
 .question-flag-btn:hover{border-color:var(--warning);color:var(--warning)}
 .question-flag-btn.active{border-color:var(--warning);background:var(--warning-soft);color:var(--warning)}
+@media (max-width:620px){.diagnosis-feedback{padding:var(--card-padding)}}
 </style>

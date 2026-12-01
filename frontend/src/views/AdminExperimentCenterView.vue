@@ -40,3 +40,13 @@ function selectTab(key: string) { void router.replace({ path: '/admin/experiment
     </KeepAlive>
   </div>
 </template>
+
+<style scoped>
+.admin-center-page {
+  min-width: 0;
+}
+
+.admin-center-tabs {
+  max-width: 100%;
+}
+</style>

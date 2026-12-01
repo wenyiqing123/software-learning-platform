@@ -54,9 +54,10 @@ watch(() => props.courseId, () => {
 </template>
 
 <style scoped>
-.question-maintenance-panel{min-width:0;padding:0;background:transparent;border:0;box-shadow:none}.question-maintenance-panel .admin-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,1.05fr);gap:28px;align-items:start}.question-maintenance-panel .admin-columns>div:first-child{padding:20px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-xs)}.question-maintenance-panel .question-editor{min-width:0}
-.question-filter-bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.question-maintenance-panel{min-width:0;padding:0;background:transparent;border:0;box-shadow:none;font-variant-numeric:tabular-nums}.question-maintenance-panel .admin-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,1.05fr);gap:28px;align-items:start}.question-maintenance-panel .admin-columns>div:first-child{min-width:0;padding:var(--card-padding);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-xs)}.question-maintenance-panel .question-editor{min-width:0}.question-row{min-width:0;overflow-wrap:anywhere}
+.question-filter-bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
 .question-filter-bar select{width:100%;font-size:12px}
-.question-pagination{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border-soft);font-size:12px;color:var(--text-muted)}
+.question-pagination{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px;margin-top:16px;padding-top:12px;border-top:1px solid var(--border-soft);font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums}
 @media(max-width:900px){.question-maintenance-panel .admin-columns{grid-template-columns:1fr}.question-filter-bar{grid-template-columns:1fr}}
+@media(max-width:620px){.question-maintenance-panel .admin-columns>div:first-child,.question-maintenance-panel .question-editor{padding:var(--card-padding)}}
 </style>

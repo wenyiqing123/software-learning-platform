@@ -77,19 +77,26 @@ onMounted(async () => { await loadCourses(); await loadSections(); await loadLes
 
 <style scoped>
 .micro-selector{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 16px;background:var(--surface-tint);border-radius:var(--radius-md)}
-.micro-selector label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--text-muted);font-size:13px}
-.lesson-content{display:grid;align-content:start;gap:20px;padding:24px clamp(18px,3vw,38px)}
-.lesson-heading h2{margin:0;font-size:22px;line-height:1.35}
-.lesson-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;padding-block:14px;border-block:1px solid var(--border-soft)}
+.micro-selector label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;color:var(--text-muted);font-size:13px}
+.lesson-content{display:grid;align-content:start;gap:20px;padding:24px clamp(20px,3vw,40px)}
+.lesson-heading h2{margin:0;font-size:20px;line-height:1.35;overflow-wrap:anywhere}
+.lesson-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;padding-block:16px;border-block:1px solid var(--border-soft)}
+.lesson-grid>div{min-width:0}
 .lesson-grid h3,.evidence-panel h3{margin:0;font-size:16px}
 .lesson-grid ul,.evidence-panel ul{margin:6px 0 0;padding-left:20px;overflow-wrap:anywhere}
 .lesson-grid p,.lesson-grid small,.lesson-evidence-heading span{color:var(--text-muted);font-size:13px}
+.lesson-evidence-heading span{font-variant-numeric:tabular-nums}
 .lesson-grid p{margin:6px 0 0}
 .lesson-grid small{display:block;margin-top:3px}
-.evidence-panel,.lesson-callout-grid{padding:14px 16px;background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-sm)}
+.evidence-panel,.lesson-callout-grid{min-width:0;padding:16px;background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-sm);overflow-wrap:anywhere}
 .lesson-evidence-heading{display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;gap:6px 12px}
 .self-test-list{list-style:none;padding-left:0}
-.self-test-btn{display:inline-flex;align-items:center;gap:6px;padding:4px 0;text-align:left;color:var(--accent-strong);font-size:13px}
+.self-test-btn{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:4px 0;text-align:left;color:var(--accent-strong);font-size:13px}
+.self-test-btn span{min-width:0;overflow-wrap:anywhere}
 .self-test-btn:hover{text-decoration:underline}
 @media(max-width:650px){.lesson-grid{grid-template-columns:1fr}}
+@media(max-width:620px){
+  .lesson-content{padding:var(--card-padding)}
+  .micro-selector label,.micro-selector select{width:100%;min-width:0}
+}
 </style>

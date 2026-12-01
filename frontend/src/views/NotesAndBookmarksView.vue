@@ -504,6 +504,7 @@ function printHandout() {
   border-radius: var(--radius-xs);
   font-size: 13px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 
@@ -518,8 +519,9 @@ function printHandout() {
   gap: 8px;
   flex: 1 1 260px;
   max-width: 380px;
+  min-width: 0;
   min-height: 40px;
-  padding: 0 10px 0 12px;
+  padding: 0 12px;
   color: var(--text-muted);
   background: var(--surface);
   border: 1px solid var(--border-default);
@@ -549,12 +551,13 @@ function printHandout() {
 
 .notes-tag-pill {
   min-height: 30px;
-  padding: 4px 11px;
+  padding: 4px 12px;
   color: var(--text-muted);
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 
@@ -568,19 +571,19 @@ function printHandout() {
 .notes-hub-grid,
 .bookmarks-hub-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 16px;
 }
 
 .notes-hub-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
-  padding: 16px 18px;
+  padding: var(--card-padding);
   background: var(--surface);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
+  border-radius: var(--card-radius);
   box-shadow: var(--shadow-xs);
 }
 
@@ -592,14 +595,20 @@ function printHandout() {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
+}
+
+.notes-hub-card-head > div:first-child {
+  min-width: 0;
 }
 
 .notes-hub-card-head h2 {
   margin: 0;
   color: var(--text);
-  font-size: 15.5px;
+  font-size: 16px;
   line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .notes-hub-card-head small {
@@ -607,6 +616,8 @@ function printHandout() {
   margin-top: 3px;
   color: var(--text-subtle);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .notes-hub-card-tools {
@@ -618,7 +629,7 @@ function printHandout() {
 .notes-hub-body {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -654,7 +665,7 @@ function printHandout() {
 .notes-hub-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 8px 16px;
   margin-top: auto;
   padding-top: 8px;
   border-top: 1px solid var(--border-soft);
@@ -667,7 +678,8 @@ function printHandout() {
 
 .notes-hub-edit-form :is(input, textarea) {
   width: 100%;
-  padding: 8px 10px;
+  min-width: 0;
+  padding: 8px 12px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
   font-size: 13px;
@@ -677,5 +689,21 @@ function printHandout() {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+@media (max-width: 620px) {
+  .notes-hub-tabs {
+    width: 100%;
+  }
+
+  .notes-hub-tab {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  .notes-hub-search {
+    max-width: none;
+    flex-basis: 100%;
+  }
 }
 </style>

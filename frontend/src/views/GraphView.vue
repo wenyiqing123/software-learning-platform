@@ -7,6 +7,7 @@ import { learningApi, type GraphResponse, type KnowledgePoint } from '../api/cli
 import { useTheme } from '../composables/useTheme'
 import { computeNodeDegrees, findEntityBridgePath, mergeGraphResponses } from '../domain/graphAlgorithms'
 import { bindGraphViewportSync, graphViewportPadding, type GraphViewportInstance } from '../domain/graphViewport'
+import { graph2d } from '../domain/vizPalette'
 import { effectiveMasteryPercent, peakMasteryPercent, retentionAlertLabel } from '../domain/masteryRetention'
 import SectionHeading from '../components/SectionHeading.vue'
 import PrerequisitePathPanel from './PrerequisitePathPanel.vue'
@@ -78,6 +79,7 @@ async function drawGraph() {
   if (!graphData.value.nodes.length || !graphData.value.edges.length) return
 
   const dark = isDark.value
+  const palette = graph2d(dark)
   const instance = new Graph({
     container: graphHost.value,
     autoResize: true,
@@ -94,15 +96,15 @@ async function drawGraph() {
           data: { label: node.label },
           style: {
             fill: isSelected
-              ? (dark ? '#40b8a8' : '#176b57')
+              ? palette.nodeSelectedFill
               : isBridge
-                ? (dark ? '#2b4b43' : '#cdebe1')
-                : (dark ? '#1b2b27' : '#e6f3ed'),
-            stroke: isBridge ? (dark ? '#6fe0cf' : '#0b514b') : (dark ? '#40b8a8' : '#348b70'),
+                ? palette.nodeBridgeFill
+                : palette.nodeDefaultFill,
+            stroke: isBridge ? palette.nodeBridgeStroke : palette.nodeDefaultStroke,
             lineWidth: isSelected || isBridge ? 2.2 : 1.4,
             size: computedSize,
             labelText: node.label,
-            labelFill: dark ? '#e6f0ed' : '#19332c',
+            labelFill: palette.labelFill,
             labelFontSize: 12,
             labelPlacement: 'bottom',
             labelOffsetY: 7,
@@ -116,15 +118,15 @@ async function drawGraph() {
         data: { label: edge.label },
         style: {
           stroke: bridgeNodeSet.value.has(edge.source) && bridgeNodeSet.value.has(edge.target)
-            ? (dark ? '#5dd0c0' : '#0f665e')
-            : (dark ? '#5c7870' : '#849b95'),
+            ? palette.edgeBridgeStroke
+            : palette.edgeDefaultStroke,
           lineWidth: bridgeNodeSet.value.has(edge.source) && bridgeNodeSet.value.has(edge.target) ? 2.2 : 1.4,
           endArrow: true,
           labelText: edge.label,
-          labelFill: dark ? '#adc2bc' : '#475b56',
+          labelFill: palette.edgeLabelFill,
           labelFontSize: 12,
           labelBackground: true,
-          labelBackgroundFill: dark ? '#172320' : '#f7f8fa',
+          labelBackgroundFill: palette.edgeLabelBackgroundFill,
         },
       })),
     },
@@ -424,11 +426,14 @@ onBeforeUnmount(() => {
 .entity-mastery-card {
   display: grid;
   gap: 8px;
+  min-width: 0;
   margin-top: 12px;
   padding: 12px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .entity-mastery-head,
 .entity-mastery-meta,
@@ -436,11 +441,11 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 6px 12px;
 }
 .entity-mastery-head {
   justify-content: space-between;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-muted);
 }
 .entity-mastery-head strong {
@@ -486,7 +491,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
 }
 .graph-hop-btn {
-  padding: 4px 10px;
+  padding: 4px 12px;
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
@@ -502,11 +507,13 @@ onBeforeUnmount(() => {
 .graph-bridge-panel {
   display: grid;
   gap: 8px;
-  margin-top: 14px;
+  min-width: 0;
+  margin-top: 16px;
   padding: 12px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
 }
 .graph-bridge-panel .mini-heading {
   display: inline-flex;
@@ -526,17 +533,20 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .graph-bridge-result {
+  min-width: 0;
   font-size: 12px;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 .graph-bridge-steps {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 20px;
   display: grid;
   gap: 4px;
+  font-variant-numeric: tabular-nums;
 }
 .graph-bridge-steps span {
   margin: 0 5px;
@@ -545,5 +555,18 @@ onBeforeUnmount(() => {
 .graph-bridge-empty {
   margin: 0;
   line-height: 1.5;
+}
+@media (max-width: 620px) {
+  .graph-hop-controls {
+    margin-left: 0;
+    width: 100%;
+  }
+  .graph-bridge-form {
+    flex-wrap: wrap;
+  }
+  .entity-mastery-card,
+  .graph-bridge-panel {
+    padding: var(--card-padding);
+  }
 }
 </style>

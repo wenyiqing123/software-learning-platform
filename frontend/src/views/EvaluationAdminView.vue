@@ -113,6 +113,11 @@ onMounted(() => void load())
 </template>
 
 <style scoped>
+.evaluation-admin-page {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 .evaluation-admin-filter > span,
 .evaluation-admin-note {
   color: var(--text-muted);
@@ -121,6 +126,7 @@ onMounted(() => void load())
 
 .evaluation-admin-note {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .evaluation-table {
@@ -141,7 +147,7 @@ onMounted(() => void load())
 
 .evaluation-table caption {
   text-align: left;
-  padding: 10px 14px;
+  padding: 12px 16px;
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 500;
@@ -150,7 +156,7 @@ onMounted(() => void load())
 }
 
 .evaluation-table :is(th, td) {
-  padding: 10px 12px;
+  padding: 12px;
   border-bottom: 1px solid var(--border-soft);
 }
 
@@ -188,5 +194,11 @@ onMounted(() => void load())
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.45;
+}
+
+@media (max-width: 620px) {
+  .evaluation-table caption {
+    padding: 12px var(--card-padding);
+  }
 }
 </style>

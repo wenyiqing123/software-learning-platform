@@ -1,9 +1,50 @@
 import { describe, expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { extname, join, relative, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { getVizPalette } from '../src/domain/vizPalette'
 
 const style = (name: string) => readFileSync(resolve(process.cwd(), 'src', name), 'utf8')
+
+function extractCssBlock(css: string, headerPattern: RegExp): string {
+  const match = headerPattern.exec(css)
+  if (!match) {
+    throw new Error(`Missing CSS block for ${headerPattern}`)
+  }
+  const start = css.indexOf('{', match.index)
+  let depth = 0
+  for (let i = start; i < css.length; i++) {
+    if (css[i] === '{') depth++
+    else if (css[i] === '}') {
+      depth--
+      if (depth === 0) return css.slice(start + 1, i)
+    }
+  }
+  throw new Error(`Unclosed CSS block for ${headerPattern}`)
+}
+
+function readCssToken(block: string, tokenName: string): string {
+  const escaped = tokenName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const match = block.match(new RegExp(`${escaped}\\s*:\\s*([^;]+);`))
+  if (!match) {
+    throw new Error(`Token ${tokenName} not found`)
+  }
+  return match[1].replace(/\s+/g, '').toLowerCase()
+}
+
+function collectFiles(dir: string, exts: string[]): string[] {
+  const results: string[] = []
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry)
+    const st = statSync(full)
+    if (st.isDirectory()) {
+      results.push(...collectFiles(full, exts))
+    } else if (exts.includes(extname(full))) {
+      results.push(full)
+    }
+  }
+  return results
+}
 
 describe('design system source contracts', () => {
   it('keeps theme tokens in one authoritative root and maps Element Plus surfaces', () => {
@@ -13,7 +54,7 @@ describe('design system source contracts', () => {
     expect(css.match(/:root\s*\{/g)).toHaveLength(1)
     expect(compactCss).toContain('--el-color-primary:var(--accent)')
     expect(compactCss).toContain('--el-color-primary-rgb:15,102,94')
-    expect(compactCss).toContain('--el-table-header-bg-color:var(--surface-tint)')
+    expect(compactCss).toContain('--el-table-header-bg-color:var(--surface-soft)')
     expect(compactCss).toContain('--el-button-bg-color:var(--accent)')
     expect(compactCss).toContain('--el-checkbox-checked-bg-color:var(--accent)')
     expect(compactCss).toContain('--el-select-input-focus-border-color:var(--accent)')
@@ -40,7 +81,7 @@ describe('design system source contracts', () => {
   })
 
   it('does not override the shared desktop page heading with a second global theme', () => {
-    expect(style('styles.css')).toMatch(/\.section-heading h1,\.page-heading h1\{[^}]*font-size:24px/)
+    expect(style('styles.css')).toMatch(/\.section-heading h1,\.page-heading h1\{[^}]*font-size:var\(--fs-display\)/)
     expect(style('styles-design-system.css')).not.toMatch(/\.page-heading h1\{[^}]*font-size:(?:2[5-9]|[3-9]\d)px/)
   })
 
@@ -50,7 +91,7 @@ describe('design system source contracts', () => {
 
     expect(styles).toMatch(/@media\s*\(max-width:\s*900px\)\s*\{[\s\S]*\.app-shell[\s\S]*\.sidebar[\s\S]*\}/)
     expect(styles).toMatch(/@media\s*\(max-width:\s*620px\)\s*\{[\s\S]*\.sidebar[\s\S]*\.primary-nav[\s\S]*\}/)
-    expect(styles).toMatch(/\.section-heading h1,\.page-heading h1\{[^}]*font-size:22px/)
+    expect(styles).toMatch(/\.section-heading h1,\.page-heading h1\{[^}]*font-size:var\(--fs-title-lg\)/)
 
     expect(designSystem).not.toMatch(/@media\s*\(max-width:\s*900px\)\s*\{[^}]*\.app-shell/)
     expect(designSystem).not.toMatch(/@media\s*\(max-width:\s*620px\)\s*\{[^}]*\.sidebar/)
@@ -101,5 +142,80 @@ describe('design system source contracts', () => {
     expect(result.status).toBe(0)
     expect(result.stdout).toContain('[PASS] All')
     expect(result.stdout).toContain('0 missing classes')
+  })
+
+  it('enforces discrete font-size scale, zero hex literals in vue <style>, and typography/space/chart tokens', () => {
+    const allowedFontSizes = new Set([12, 13, 14, 15, 16, 18, 20, 24, 28, 32, 36, 40])
+    const srcDir = resolve(process.cwd(), 'src')
+    const vueFiles = collectFiles(srcDir, ['.vue'])
+    const rootCssFiles = readdirSync(srcDir)
+      .filter((name) => name.endsWith('.css'))
+      .map((name) => join(srcDir, name))
+
+    const invalidFontSizes: string[] = []
+    const hexInVueStyles: string[] = []
+
+    const checkFontSizes = (fileLabel: string, cssText: string) => {
+      for (const regex of [
+        /font-size\s*:\s*([\d.]+)px/g,
+        /\bfont\s*:\s*(?:[\w-]+\s+)*?([\d.]+)px/g,
+      ]) {
+        for (const match of cssText.matchAll(regex)) {
+          const px = Number(match[1])
+          if (!allowedFontSizes.has(px)) {
+            invalidFontSizes.push(`${fileLabel}: ${px}px`)
+          }
+        }
+      }
+    }
+
+    for (const cssFile of rootCssFiles) {
+      checkFontSizes(relative(srcDir, cssFile), readFileSync(cssFile, 'utf8'))
+    }
+
+    for (const vueFile of vueFiles) {
+      const content = readFileSync(vueFile, 'utf8')
+      const rel = relative(srcDir, vueFile)
+      for (const block of content.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+        const cssBody = block[1]
+        checkFontSizes(rel, cssBody)
+        const hexMatches = cssBody.match(/#[0-9a-fA-F]{3,8}\b/g)
+        if (hexMatches) {
+          hexInVueStyles.push(`${rel}: ${hexMatches.join(', ')}`)
+        }
+      }
+    }
+
+    expect(invalidFontSizes).toEqual([])
+    expect(hexInVueStyles).toEqual([])
+
+    const designSystem = style('styles-design-system.css')
+    const compactDesign = designSystem.replace(/\s+/g, '')
+    expect(designSystem).toContain('DM Sans Variable')
+    expect(compactDesign).toContain('--fs-body:14px')
+    expect(compactDesign).toContain('--space-4:16px')
+    expect(compactDesign).toContain('--chart-1:')
+  })
+
+  it('keeps vizPalette light and dark semantic colors synchronized with styles-design-system.css tokens', () => {
+    const css = style('styles-design-system.css')
+    const rootBlock = extractCssBlock(css, /:root\s*\{/)
+    const darkBlock = extractCssBlock(css, /html\[data-theme="dark"\]\s*\{/)
+
+    const light = getVizPalette(false)
+    expect(light.accent.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(rootBlock, '--accent'))
+    expect(light.info.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(rootBlock, '--info'))
+    expect(light.warning.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(rootBlock, '--warning'))
+    expect(light.danger.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(rootBlock, '--danger'))
+    expect(light.text.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(rootBlock, '--text'))
+    expect(light.line.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(rootBlock, '--border-default'))
+
+    const dark = getVizPalette(true)
+    expect(dark.accent.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(darkBlock, '--accent'))
+    expect(dark.info.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(darkBlock, '--info'))
+    expect(dark.warning.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(darkBlock, '--warning'))
+    expect(dark.danger.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(darkBlock, '--danger'))
+    expect(dark.text.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(darkBlock, '--text'))
+    expect(dark.line.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(darkBlock, '--border-default'))
   })
 })

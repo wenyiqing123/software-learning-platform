@@ -153,7 +153,7 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
   display: grid;
   align-content: start;
   gap: 6px;
-  padding-bottom: 10px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border-default);
 }
 
@@ -200,12 +200,14 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
 
 .experiment-citation-pill {
   width: fit-content;
-  padding: 2px 8px;
+  max-width: 100%;
+  padding: 3px 12px;
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .timing-breakdown {
@@ -235,7 +237,7 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
 
 .timing-breakdown small {
   color: var(--text-subtle);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -254,7 +256,7 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: start;
-  gap: 6px 10px;
+  gap: 8px 12px;
   margin: 0;
   padding-top: 8px;
   border-top: 1px solid var(--border-default);
@@ -296,15 +298,16 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
 }
 
 .compare-result-details ol {
-  padding-left: 18px;
+  padding-left: 20px;
   margin: 6px 0;
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .compare-result-details pre {
   max-height: 240px;
   margin: 8px 0 0;
-  padding: 10px;
+  padding: 12px;
   background: var(--surface-tint);
   border-radius: var(--radius-sm);
   overflow: auto;
@@ -319,9 +322,12 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 620px) {
   .experiment-result-grid {
     grid-template-columns: 1fr;
+  }
+  .compare-result-card {
+    padding: var(--card-padding);
   }
 }
 </style>

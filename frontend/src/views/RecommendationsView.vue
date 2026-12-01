@@ -179,8 +179,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.rec-retention-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:600}
+.rec-retention-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .rec-retention-badge.urgency-fading{color:var(--warning-strong);background:var(--warning-soft)}
 .rec-retention-badge.urgency-due{color:var(--danger);background:var(--danger-soft)}
 .rec-retention-meta{color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums}
+.recommend-formula{min-width:0;overflow-wrap:anywhere}
+@media (max-width:620px){
+  .recommendation-row{padding:var(--card-padding)}
+}
 </style>

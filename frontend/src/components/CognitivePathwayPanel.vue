@@ -282,7 +282,8 @@ function formatScore2(value: number) {
 .pathway-workbench {
   display: grid;
   gap: 16px;
-  padding: 18px 20px;
+  min-width: 0;
+  padding: var(--card-padding);
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -321,7 +322,7 @@ function formatScore2(value: number) {
 }
 
 .pathway-profile-pill {
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 700;
@@ -332,16 +333,17 @@ function formatScore2(value: number) {
 .pathway-threshold-tag {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-muted);
   background: var(--surface-tint);
 }
 
 .pathway-profile-reason {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.6;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .pathway-header-actions {
@@ -352,16 +354,18 @@ function formatScore2(value: number) {
 }
 
 .pathway-inline-alert {
-  padding: 10px 12px;
+  padding: 12px;
   border-radius: var(--radius-sm);
   background: var(--danger-soft);
   color: var(--danger);
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .pathway-section {
   display: grid;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
 }
 
 .pathway-section-head {
@@ -377,13 +381,14 @@ function formatScore2(value: number) {
   align-items: center;
   gap: 7px;
   margin: 0;
-  font-size: 15.5px;
+  font-size: 16px;
   color: var(--text);
 }
 
 .pathway-formula-note {
   font-size: 12px;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 .pathway-step-list {
@@ -391,15 +396,16 @@ function formatScore2(value: number) {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .pathway-step-card {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px 14px;
-  padding: 13px 14px;
+  gap: 12px 16px;
+  min-width: 0;
+  padding: 12px 16px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
@@ -436,14 +442,15 @@ function formatScore2(value: number) {
 }
 
 .pathway-step-top strong {
-  font-size: 14.5px;
+  font-size: 15px;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .pathway-role-badge {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--accent-strong);
   background: var(--accent-soft);
@@ -471,7 +478,7 @@ function formatScore2(value: number) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
 }
 
 .pathway-progress-bar {
@@ -502,6 +509,7 @@ function formatScore2(value: number) {
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 .pathway-resource-line strong {
@@ -524,7 +532,7 @@ function formatScore2(value: number) {
   border-radius: var(--radius-sm);
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background-color var(--motion), opacity var(--motion), transform var(--motion);
@@ -546,7 +554,8 @@ function formatScore2(value: number) {
 .pathway-guidance-box {
   display: grid;
   gap: 8px;
-  padding: 14px 16px;
+  min-width: 0;
+  padding: 16px;
   background: var(--surface-tint);
   border-radius: var(--radius-sm);
 }
@@ -563,14 +572,14 @@ function formatScore2(value: number) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--text);
 }
 
 .pathway-source-pill {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--accent-strong);
   background: var(--surface);
@@ -585,16 +594,18 @@ function formatScore2(value: number) {
   font-size: 13px;
   line-height: 1.65;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .pathway-advice-list {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 20px;
   display: grid;
   gap: 5px;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.55;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 .pathway-advice-list strong {
@@ -611,6 +622,7 @@ function formatScore2(value: number) {
   margin: 0;
   font-size: 12px;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 .pathway-closure-bar {
@@ -618,37 +630,41 @@ function formatScore2(value: number) {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 16px;
-  padding-top: 10px;
+  gap: 12px 16px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-soft);
 }
 
 .pathway-closure-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
   color: var(--accent-strong);
 }
 
 .pathway-closure-meta > div {
   display: grid;
   gap: 2px;
+  min-width: 0;
 }
 
 .pathway-closure-meta strong {
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--text);
 }
 
 .pathway-closure-meta small {
   font-size: 12px;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 .pathway-rediagnosis-report {
   display: grid;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
@@ -678,8 +694,9 @@ function formatScore2(value: number) {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 14px;
-  padding: 10px 12px;
+  gap: 12px 16px;
+  min-width: 0;
+  padding: 12px;
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-xs);
@@ -690,6 +707,7 @@ function formatScore2(value: number) {
   gap: 4px;
   min-width: 0;
   flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .rediagnosis-delta-title {
@@ -702,7 +720,7 @@ function formatScore2(value: number) {
 .rediagnosis-badge {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--accent-strong);
   background: var(--accent-soft);
@@ -719,7 +737,7 @@ function formatScore2(value: number) {
 }
 
 .rediagnosis-scores {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text);
 }
@@ -738,6 +756,14 @@ function formatScore2(value: number) {
 
   .pathway-step-cta {
     grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 620px) {
+  .pathway-step-card,
+  .pathway-guidance-box,
+  .pathway-rediagnosis-report {
+    padding: var(--card-padding);
   }
 }
 </style>

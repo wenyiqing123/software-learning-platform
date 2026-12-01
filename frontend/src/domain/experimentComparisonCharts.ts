@@ -1,5 +1,6 @@
 import { buildCitationAlignment, type RawCitationTriple } from './citationAlignment'
-import { buildAriaConfig, buildSaveAsImageToolbox, getChartSurfacePalette } from './chartExport'
+import { buildAriaConfig, buildSaveAsImageToolbox } from './chartExport'
+import { getVizPalette } from './vizPalette'
 
 export interface ExperimentMetricScores {
   rougeL?: number
@@ -128,7 +129,7 @@ export function computeExperimentCitationCoverage(result: ExperimentConditionRes
 }
 
 export function buildExperimentBarOption(rows: ReadonlyArray<BaselineDeltaRow>, isDark = false) {
-  const palette = getChartSurfacePalette(isDark)
+  const palette = getVizPalette(isDark)
 
   return {
     aria: buildAriaConfig('多条件自动指标 ROUGE-L、BLEU 与实体召回率对比分组柱状图', true),
@@ -136,7 +137,7 @@ export function buildExperimentBarOption(rows: ReadonlyArray<BaselineDeltaRow>, 
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
-      backgroundColor: palette.surface,
+      backgroundColor: palette.chartSurface,
       borderColor: palette.line,
       textStyle: { color: palette.text, fontSize: 12 },
     },
@@ -164,21 +165,21 @@ export function buildExperimentBarOption(rows: ReadonlyArray<BaselineDeltaRow>, 
         name: 'ROUGE-L (%)',
         type: 'bar',
         barMaxWidth: 22,
-        itemStyle: { color: isDark ? '#40b8a8' : '#0f665e', borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: palette.series[0], borderRadius: [4, 4, 0, 0] },
         data: rows.map((r) => r.rougeL ?? 0),
       },
       {
         name: 'BLEU ≤ 4 (%)',
         type: 'bar',
         barMaxWidth: 22,
-        itemStyle: { color: isDark ? '#6bb0d1' : '#355f75', borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: palette.series[1], borderRadius: [4, 4, 0, 0] },
         data: rows.map((r) => r.bleu4 ?? 0),
       },
       {
         name: '实体召回率 (%)',
         type: 'bar',
         barMaxWidth: 22,
-        itemStyle: { color: isDark ? '#dfa34b' : '#80591c', borderRadius: [4, 4, 0, 0] },
+        itemStyle: { color: palette.series[2], borderRadius: [4, 4, 0, 0] },
         data: rows.map((r) => r.entityRecall ?? 0),
       },
     ],

@@ -634,11 +634,17 @@ onMounted(load)
 </template>
 
 <style scoped>
+.experiment-task-admin-page {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 .task-create,
 .task-admin-list {
   display: grid;
   gap: 16px;
-  padding: 20px;
+  min-width: 0;
+  padding: var(--card-padding);
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -654,9 +660,11 @@ onMounted(load)
 
 .task-create input,
 .task-create textarea {
-  padding: 10px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 12px;
   border: 1px solid var(--border-default);
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   color: var(--text);
   font: inherit;
 }
@@ -665,7 +673,7 @@ onMounted(load)
   justify-self: start;
   min-height: 36px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   padding: 0 16px;
   background: var(--accent);
   color: var(--surface);
@@ -694,12 +702,14 @@ onMounted(load)
   display: grid;
   gap: 12px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .task-header-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .task-header-row strong {
@@ -710,7 +720,7 @@ onMounted(load)
 .status-badge {
   font-size: 12px;
   padding: 2px 8px;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-pill);
   background: var(--surface-soft);
   color: var(--text-muted);
   font-weight: 600;
@@ -726,6 +736,7 @@ onMounted(load)
 .task-info small {
   color: var(--muted);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .sub-heading {
@@ -736,7 +747,8 @@ onMounted(load)
 }
 
 .task-groups-container {
-  padding: 10px 12px;
+  min-width: 0;
+  padding: 12px;
   background: var(--surface-soft);
   border-radius: var(--radius-sm);
 }
@@ -749,13 +761,16 @@ onMounted(load)
 
 .group-chip {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  max-width: 100%;
+  padding: 4px 12px;
   background: var(--surface);
   border: 1px solid var(--border-default);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .group-name {
@@ -768,11 +783,11 @@ onMounted(load)
 }
 
 .group-order-tag {
-  padding: 1px 6px;
+  padding: 2px 6px;
   background: var(--accent-soft);
   color: var(--accent-strong);
-  border-radius: 3px;
-  font-size: 11px;
+  border-radius: var(--radius-xs);
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -814,9 +829,11 @@ onMounted(load)
 .form-input,
 .form-select {
   height: 32px;
+  min-width: 0;
+  max-width: 100%;
   padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -825,11 +842,12 @@ onMounted(load)
 
 .form-textarea {
   width: 100%;
+  min-width: 0;
   margin-top: 6px;
   margin-bottom: 6px;
   padding: 8px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -841,7 +859,7 @@ onMounted(load)
   height: 32px;
   padding: 0 12px;
   border: 1px solid var(--border-default);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text);
   font-size: 12px;
@@ -897,7 +915,8 @@ onMounted(load)
 .student-picker-panel {
   display: grid;
   gap: 8px;
-  padding: 10px;
+  min-width: 0;
+  padding: 12px;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
@@ -921,11 +940,13 @@ onMounted(load)
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   padding: 4px 6px;
   font-size: 12px;
   color: var(--text);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   cursor: pointer;
+  overflow-wrap: anywhere;
 }
 
 .student-picker-item:hover {
@@ -954,11 +975,13 @@ onMounted(load)
   gap: 8px;
   font-size: 12px;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .assignments-table-wrap {
   overflow-x: auto;
-  padding: 10px;
+  min-width: 0;
+  padding: 12px;
   background: var(--surface-soft);
   border-radius: var(--radius-sm);
 }
@@ -968,6 +991,7 @@ onMounted(load)
   border-collapse: collapse;
   border-top: 1px solid var(--border-soft);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .assignments-table th,
@@ -980,6 +1004,22 @@ onMounted(load)
 @media (max-width: 720px) {
   .task-create-row {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 620px) {
+  .task-create,
+  .task-admin-list {
+    padding: var(--card-padding);
+  }
+
+  .task-admin-row {
+    grid-template-columns: 1fr;
+  }
+
+  .form-row > * {
+    flex: 1 1 100%;
+    min-width: 0;
   }
 }
 </style>

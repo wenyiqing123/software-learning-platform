@@ -363,6 +363,13 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 
+.unresolved-kpi-grid .metric-tile {
+  min-width: 0;
+  padding: var(--card-padding);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
 .unresolved-toolbar {
   justify-content: space-between;
 }
@@ -371,16 +378,17 @@ onBeforeUnmount(() => {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 6px;
+  font-variant-numeric: tabular-nums;
 }
 
 .unresolved-search-box {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-width: 220px;
+  gap: 8px;
+  min-width: 0;
   flex: 1 1 240px;
   max-width: 360px;
-  padding: 0 10px;
+  padding: 0 12px;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
@@ -428,12 +436,14 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 6px;
   width: 100%;
-  padding: 12px 13px;
+  min-width: 0;
+  padding: 12px 16px;
   text-align: left;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   cursor: pointer;
+  overflow-wrap: anywhere;
   transition: border-color var(--motion), background-color var(--motion);
 }
 
@@ -460,19 +470,20 @@ onBeforeUnmount(() => {
 
 .unresolved-queue-time {
   color: var(--text-subtle);
-  font-size: 11.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .unresolved-queue-title {
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.45;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .unresolved-queue-meta {
@@ -491,18 +502,20 @@ onBeforeUnmount(() => {
   background: var(--surface-tint);
   color: var(--text-muted);
   border-radius: var(--radius-pill);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
 .unresolved-detail-pane {
   display: grid;
-  gap: 14px;
-  padding: 20px 22px;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px 24px;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-xs);
+  overflow-wrap: anywhere;
 }
 
 .unresolved-detail-header {
@@ -511,7 +524,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  padding-bottom: 10px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border-soft);
 }
 
@@ -529,27 +542,29 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--surface-tint);
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .unresolved-detail-meta {
   color: var(--text-subtle);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .unresolved-block-label {
   display: block;
   margin-bottom: 6px;
   color: var(--text-subtle);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 650;
 }
 
 .unresolved-question-box h2 {
   margin: 0;
   color: var(--text);
-  font-size: 16.5px;
+  font-size: 16px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -574,18 +589,19 @@ onBeforeUnmount(() => {
   color: var(--text-subtle);
   font-size: 12px;
   font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 
 .unresolved-reply-form textarea {
   width: 100%;
   min-height: 132px;
-  padding: 10px 12px;
+  padding: 12px;
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.6;
 }
 
@@ -598,14 +614,16 @@ onBeforeUnmount(() => {
 .unresolved-reply-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .unresolved-preview-box {
-  padding: 14px 16px;
+  min-width: 0;
+  padding: 16px;
   background: var(--accent-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 960px) {
@@ -615,6 +633,18 @@ onBeforeUnmount(() => {
 
   .unresolved-workbench {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 620px) {
+  .unresolved-detail-pane,
+  .unresolved-preview-box {
+    padding: var(--card-padding);
+  }
+
+  .unresolved-search-box {
+    max-width: 100%;
+    flex-basis: 100%;
   }
 }
 </style>

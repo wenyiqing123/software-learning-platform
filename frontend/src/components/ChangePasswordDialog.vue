@@ -244,12 +244,13 @@ async function onSubmit() {
 .dialog-content {
   width: 100%;
   max-width: 440px;
+  min-width: 0;
   max-height: min(88dvh, 620px);
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--surface);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
 }
 
@@ -264,7 +265,8 @@ async function onSubmit() {
 .dialog-title-group {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
 }
 
 .dialog-icon {
@@ -306,19 +308,20 @@ async function onSubmit() {
 .dialog-form {
   display: grid;
   gap: 16px;
-  padding: 20px;
+  padding: var(--card-padding);
 }
 
 .dialog-error {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 12px;
   font-size: 13px;
   color: var(--danger);
   background: var(--danger-soft);
   border: 1px solid var(--danger-border);
   border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
 }
 
 .form-item {
@@ -353,9 +356,16 @@ async function onSubmit() {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 12px;
   margin-top: 8px;
   padding-top: 16px;
   border-top: 1px solid var(--border-default);
+}
+
+@media (max-width: 620px) {
+  .dialog-header,
+  .dialog-form {
+    padding: var(--card-padding);
+  }
 }
 </style>

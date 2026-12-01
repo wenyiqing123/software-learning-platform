@@ -199,15 +199,26 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.rating-choice {
+  flex-wrap: wrap;
+  min-height: 44px;
+  padding: 8px;
+}
 .rating-interval-preview {
   display: block;
   margin-top: 2px;
   color: var(--accent-strong);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.review-result {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .review-forecast-card {
-  padding: 16px 18px;
+  min-width: 0;
+  padding: var(--card-padding);
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -226,7 +237,7 @@ onBeforeUnmount(() => {
   margin: 0;
 }
 .review-forecast-head h3 {
-  font-size: 15px;
+  font-size: 16px;
   color: var(--text);
 }
 .review-forecast-meta {
@@ -237,7 +248,7 @@ onBeforeUnmount(() => {
 .review-forecast-bars {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
   align-items: end;
 }
 .review-forecast-col {
@@ -245,10 +256,11 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   gap: 4px;
+  min-width: 0;
 }
 .review-forecast-num,
 .review-forecast-day {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -258,7 +270,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: flex-end;
   background: var(--surface-tint);
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   overflow: hidden;
 }
 .review-forecast-track i {
@@ -269,5 +281,14 @@ onBeforeUnmount(() => {
 }
 .review-forecast-track i.is-today {
   background: var(--accent);
+}
+@media (max-width: 620px) {
+  .review-workspace,
+  .review-forecast-card {
+    padding: var(--card-padding);
+  }
+  .review-forecast-bars {
+    gap: 6px;
+  }
 }
 </style>

@@ -171,10 +171,11 @@ defineExpose({
 .tutor-composer-capsule {
   display: grid;
   gap: 6px;
-  padding: 10px 14px 8px;
+  min-width: 0;
+  padding: 12px 16px 8px;
   background: var(--surface);
   border: 1px solid var(--border-default);
-  border-radius: 18px;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
   transition: border-color var(--motion), box-shadow var(--motion);
 }
@@ -204,8 +205,8 @@ defineExpose({
   color: var(--text);
   background: transparent;
   border: 0;
-  border-radius: 10px;
-  font-size: 14.5px;
+  border-radius: var(--radius-md);
+  font-size: 15px;
   line-height: 1.55;
   resize: none;
   outline: none;
@@ -221,7 +222,7 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
@@ -247,12 +248,13 @@ defineExpose({
   flex-wrap: wrap;
   gap: 4px;
   max-width: 100%;
-  padding: 3px 8px 3px 10px;
+  padding: 4px 8px 4px 12px;
   color: var(--accent-strong);
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
   border-radius: var(--radius-pill);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
@@ -291,7 +293,7 @@ defineExpose({
   align-items: center;
   gap: 6px;
   min-height: 30px;
-  padding: 4px 8px 4px 10px;
+  padding: 4px 8px 4px 12px;
   color: var(--text-muted);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
@@ -324,7 +326,7 @@ defineExpose({
   position: relative;
   width: 24px;
   height: 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--border-strong);
   transition: background-color var(--motion);
   flex-shrink: 0;
@@ -383,7 +385,7 @@ defineExpose({
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -397,14 +399,14 @@ defineExpose({
 .tutor-composer-disclaimer {
   margin: 7px 0 0;
   color: var(--text-subtle);
-  font-size: 11.5px;
+  font-size: 12px;
   text-align: center;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 620px) {
   .tutor-composer-capsule {
-    padding: 10px 12px 8px;
-    border-radius: 16px;
+    padding: 12px var(--card-padding) 8px;
+    border-radius: var(--radius-md);
   }
 
   .tutor-composer-disclaimer {

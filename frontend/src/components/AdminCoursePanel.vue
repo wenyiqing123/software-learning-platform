@@ -133,23 +133,25 @@ const topologicalLayers = computed(() => {
 </template>
 
 <style scoped>
-.admin-course-panel{min-width:0;padding:0;background:transparent;border:0;box-shadow:none}.prerequisite-quality-panel{margin-bottom:16px}.admin-course-panel .admin-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}.admin-course-panel .course-list{padding:20px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-xs)}
-.dag-preview{margin-top:14px;padding-top:14px;border-top:1px solid var(--border-soft);display:grid;gap:10px}
+.admin-course-panel{min-width:0;padding:0;background:transparent;border:0;box-shadow:none;font-variant-numeric:tabular-nums}.prerequisite-quality-panel{margin-bottom:16px;min-width:0;font-variant-numeric:tabular-nums}.admin-course-panel .admin-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}.admin-course-panel .course-list{min-width:0;padding:var(--card-padding);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-xs)}.course-row{min-width:0}.course-row>div:first-child{min-width:0;overflow-wrap:anywhere}
+.dag-preview{margin-top:16px;padding-top:16px;border-top:1px solid var(--border-soft);display:grid;gap:12px;min-width:0}
 .dag-preview h3{margin:0;font-size:14px;color:var(--text)}
 .dag-layers{display:grid;gap:8px}
-.dag-layer{display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px;align-items:start;padding:8px 10px;background:var(--surface-soft);border-radius:var(--radius-sm)}
+.dag-layer{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:start;padding:8px 12px;background:var(--surface-soft);border-radius:var(--radius-sm)}
 .dag-layer-label{font-size:12px;font-weight:650;color:var(--accent-strong)}
-.dag-layer-nodes{display:flex;flex-wrap:wrap;gap:6px}
-.dag-node-pill{display:inline-flex;flex-direction:column;gap:2px;padding:4px 10px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-xs);font-size:12px}
+.dag-layer-nodes{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.dag-node-pill{display:inline-flex;flex-direction:column;gap:2px;min-width:0;max-width:100%;padding:6px 12px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-xs);font-size:12px;overflow-wrap:anywhere}
 .dag-node-pill.disabled{opacity:.6}
-.dag-node-pill small{color:var(--text-muted);font-size:11.5px}
-.point-admin-details{margin-top:14px;padding-top:12px;border-top:1px solid var(--border-soft)}
+.dag-node-pill small{color:var(--text-muted);font-size:12px}
+.point-admin-details{margin-top:16px;padding-top:12px;border-top:1px solid var(--border-soft)}
 .point-admin-details summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--accent-strong)}
 .point-admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:12px;align-items:start}
-.point-admin-list{display:grid;gap:6px;max-height:320px;overflow-y:auto}
-.point-admin-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:var(--surface-soft);border-radius:var(--radius-xs);font-size:12.5px}
+.point-admin-list{display:grid;gap:6px;max-height:320px;overflow-y:auto;min-width:0}
+.point-admin-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:8px 12px;background:var(--surface-soft);border-radius:var(--radius-xs);font-size:13px;overflow-wrap:anywhere}
+.point-admin-row>div:first-child{min-width:0;overflow-wrap:anywhere}
 .point-admin-row small{display:block;color:var(--text-muted);font-size:12px}
 .prereq-checklist{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--text-muted)}
 .prereq-check-item{display:inline-flex;align-items:center;gap:4px}
 @media(max-width:900px){.admin-course-panel .admin-columns,.point-admin-grid{grid-template-columns:1fr}.dag-layer{grid-template-columns:1fr}}
+@media(max-width:620px){.admin-course-panel .course-list,.admin-course-panel .admin-form,.point-admin-grid .admin-form{padding:var(--card-padding)}.course-row{flex-direction:column;align-items:flex-start}}
 </style>

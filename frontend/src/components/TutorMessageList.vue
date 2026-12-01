@@ -398,6 +398,7 @@ defineExpose({ scrollToBottom })
   gap: 24px;
   max-width: 760px;
   width: 100%;
+  min-width: 0;
   margin: 0 auto;
   min-height: 100%;
 }
@@ -429,6 +430,7 @@ defineExpose({ scrollToBottom })
   font-size: 20px;
   line-height: 1.35;
   font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .tutor-welcome-subtitle {
@@ -437,12 +439,13 @@ defineExpose({ scrollToBottom })
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .tutor-quick-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   margin-top: 14px;
 }
@@ -453,7 +456,7 @@ defineExpose({ scrollToBottom })
   align-content: start;
   gap: 5px;
   min-width: 0;
-  padding: 12px 14px;
+  padding: 12px 16px;
   color: var(--text);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
@@ -467,7 +470,12 @@ defineExpose({ scrollToBottom })
   background: var(--surface);
   border-color: var(--border-focus);
   box-shadow: var(--shadow-xs);
-  transform: translateY(-1px);
+}
+
+@media (hover: hover) {
+  .tutor-quick-card:hover {
+    transform: translateY(-1px);
+  }
 }
 
 .tutor-quick-tag {
@@ -475,7 +483,7 @@ defineExpose({ scrollToBottom })
   align-items: center;
   gap: 4px;
   color: var(--accent-strong);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
 }
 
@@ -497,17 +505,18 @@ defineExpose({ scrollToBottom })
 }
 
 .tutor-user-bubble {
+  min-width: 0;
   max-width: 76%;
-  padding: 11px 16px;
+  padding: 12px 16px;
   color: var(--text);
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
-  border-radius: 16px 16px 4px 16px;
+  border-radius: var(--radius-md) var(--radius-md) 4px var(--radius-md);
 }
 
 .tutor-user-content {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 15px;
   line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -527,25 +536,26 @@ defineExpose({ scrollToBottom })
   margin-top: 2px;
   color: var(--accent-strong);
   background: var(--accent-soft);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 .tutor-assistant-body {
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .tutor-assistant-body :deep(.tutor-answer-card + .tutor-answer-card) {
   margin-top: 8px;
-  padding-top: 14px;
+  padding-top: 16px;
   border-top: 1px solid var(--border-soft);
 }
 
 .tutor-assistant-prose {
   min-width: 0;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .tutor-hint-badge {
@@ -553,12 +563,14 @@ defineExpose({ scrollToBottom })
   align-items: center;
   gap: 5px;
   width: max-content;
-  padding: 3px 10px;
+  max-width: 100%;
+  padding: 4px 12px;
   color: var(--warning);
   background: var(--warning-soft);
   border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .evidence-block {
@@ -570,12 +582,13 @@ defineExpose({ scrollToBottom })
   align-items: center;
   gap: 6px;
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 12px;
   color: var(--text-muted);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   list-style: none;
 }
@@ -608,6 +621,7 @@ defineExpose({ scrollToBottom })
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .hint-graph-jump {
@@ -619,7 +633,7 @@ defineExpose({ scrollToBottom })
   color: var(--accent-strong);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -653,7 +667,7 @@ defineExpose({ scrollToBottom })
   color: var(--text-muted);
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   font-size: 12px;
   cursor: pointer;
 }
@@ -670,12 +684,13 @@ defineExpose({ scrollToBottom })
   width: max-content;
   max-width: 100%;
   min-height: 30px;
-  padding: 4px 11px;
+  padding: 4px 12px;
   color: var(--text-muted);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .streaming-dot {
@@ -694,6 +709,7 @@ defineExpose({ scrollToBottom })
 .tutor-streaming-prose {
   min-width: 0;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .streaming-cursor {
@@ -716,13 +732,15 @@ defineExpose({ scrollToBottom })
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 11px 14px;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 16px;
   color: var(--danger);
   background: var(--danger-soft);
   border: 1px solid var(--danger-border);
   border-radius: var(--radius-sm);
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .error-icon {
@@ -760,13 +778,17 @@ defineExpose({ scrollToBottom })
   background: var(--accent-soft);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 620px) {
   .tutor-message-scroll {
-    padding: 16px 14px 12px;
+    padding: 16px var(--card-padding) 12px;
   }
 
   .tutor-quick-grid {
     grid-template-columns: 1fr;
+  }
+
+  .tutor-quick-card {
+    padding: var(--card-padding);
   }
 
   .tutor-user-bubble {

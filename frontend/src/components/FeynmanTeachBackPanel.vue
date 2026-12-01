@@ -569,6 +569,7 @@ function jumpToGraph(entity: string) {
 <style scoped>
 .feynman-scroll {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
   padding: 16px 24px 36px;
@@ -577,6 +578,7 @@ function jumpToGraph(entity: string) {
 .feynman-shell {
   width: 100%;
   max-width: 780px;
+  min-width: 0;
   margin: 0 auto;
   display: grid;
   gap: 16px;
@@ -592,7 +594,7 @@ function jumpToGraph(entity: string) {
   align-items: center;
   gap: 6px;
   width: max-content;
-  padding: 3px 10px;
+  padding: 4px 12px;
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
@@ -602,15 +604,16 @@ function jumpToGraph(entity: string) {
 
 .feynman-title {
   margin: 0;
-  font-size: 22px;
+  font-size: 20px;
   line-height: 1.3;
   color: var(--text);
 }
 
 .feynman-form-surface {
   display: grid;
-  gap: 14px;
-  padding: 18px 20px;
+  gap: 16px;
+  min-width: 0;
+  padding: var(--card-padding);
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -630,7 +633,7 @@ function jumpToGraph(entity: string) {
 .feynman-topic-input,
 .feynman-textarea {
   width: 100%;
-  padding: 10px 12px;
+  padding: 12px;
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border-default);
@@ -665,7 +668,7 @@ function jumpToGraph(entity: string) {
   display: inline-flex;
   align-items: center;
   min-height: 28px;
-  padding: 2px 10px;
+  padding: 4px 12px;
   color: var(--text-muted);
   background: var(--surface);
   border: 1px solid var(--border-default);
@@ -696,7 +699,7 @@ function jumpToGraph(entity: string) {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 10px 16px;
+  gap: 12px 16px;
 }
 
 .feynman-char-count {
@@ -718,17 +721,20 @@ function jumpToGraph(entity: string) {
 .feynman-loading-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 16px;
   color: var(--text-muted);
   background: var(--surface-tint);
   border-radius: var(--radius-sm);
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .feynman-report {
   display: grid;
   gap: 12px;
+  min-width: 0;
 }
 
 .feynman-report-head {
@@ -755,10 +761,12 @@ function jumpToGraph(entity: string) {
   display: grid;
   gap: 8px;
   align-content: start;
-  padding: 14px 16px;
+  min-width: 0;
+  padding: 16px;
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
 }
 
 .feynman-section-card h3 {
@@ -776,12 +784,13 @@ function jumpToGraph(entity: string) {
 
 .feynman-bullet-list {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 20px;
   display: grid;
   gap: 6px;
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--text);
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .feynman-missing-list {
@@ -805,12 +814,12 @@ function jumpToGraph(entity: string) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
+  padding: 3px 8px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--accent-strong);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   text-decoration: none;
   transition: background-color 150ms cubic-bezier(0.2,0,0,1), border-color 150ms cubic-bezier(0.2,0,0,1);
@@ -825,9 +834,9 @@ function jumpToGraph(entity: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 8px 12px;
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border-soft);
@@ -852,11 +861,13 @@ function jumpToGraph(entity: string) {
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .feynman-markdown-list {
   display: grid;
   gap: 8px;
+  min-width: 0;
 }
 
 .feynman-followup-card {
@@ -865,7 +876,8 @@ function jumpToGraph(entity: string) {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px 16px;
-  padding: 14px 16px;
+  min-width: 0;
+  padding: 16px;
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
   border-radius: var(--radius-sm);
@@ -889,6 +901,7 @@ function jumpToGraph(entity: string) {
   font-size: 14px;
   font-weight: 550;
   line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 
 .feynman-disclaimer {
@@ -899,6 +912,7 @@ function jumpToGraph(entity: string) {
 }
 
 .evidence-block {
+  min-width: 0;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
@@ -912,7 +926,7 @@ function jumpToGraph(entity: string) {
   cursor: pointer;
   list-style: none;
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .evidence-capsule-summary::-webkit-details-marker {
@@ -927,6 +941,7 @@ function jumpToGraph(entity: string) {
 .evidence-capsule-label {
   font-weight: 600;
   color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 .evidence-chevron {
@@ -956,13 +971,15 @@ function jumpToGraph(entity: string) {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-xs);
-  font-size: 12.5px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .evidence-index-badge {
   color: var(--accent-strong);
   font-weight: 600;
-  font-size: 11.5px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .triple-subject-link {
@@ -990,7 +1007,8 @@ function jumpToGraph(entity: string) {
 .feynman-rounds-bar {
   display: grid;
   gap: 8px;
-  padding: 10px 12px;
+  min-width: 0;
+  padding: 12px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
@@ -1000,6 +1018,7 @@ function jumpToGraph(entity: string) {
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .feynman-rounds-chips {
@@ -1022,11 +1041,13 @@ function jumpToGraph(entity: string) {
   color: var(--accent-strong);
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .feynman-reference-box {
+  min-width: 0;
   margin-top: 10px;
-  padding: 10px 12px;
+  padding: 12px;
   background: var(--surface-soft);
   border-left: 3px solid var(--accent);
   border-radius: var(--radius-xs);
@@ -1046,6 +1067,7 @@ function jumpToGraph(entity: string) {
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .feynman-diagnosis-sync {
@@ -1054,11 +1076,14 @@ function jumpToGraph(entity: string) {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
+  min-width: 0;
   padding: 9px 12px;
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12.5px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .feynman-diagnosis-sync span {
@@ -1082,11 +1107,22 @@ function jumpToGraph(entity: string) {
 
 @media (max-width: 780px) {
   .feynman-scroll {
-    padding: 12px 14px 28px;
+    padding: 12px 16px 28px;
   }
 
   .feynman-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 620px) {
+  .feynman-scroll {
+    padding: 12px var(--card-padding) 28px;
+  }
+
+  .feynman-section-card,
+  .feynman-followup-card {
+    padding: var(--card-padding);
   }
 }
 </style>
