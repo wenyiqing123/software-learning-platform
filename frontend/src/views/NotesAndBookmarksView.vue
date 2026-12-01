@@ -8,17 +8,14 @@ import { buildNotesMarkdown, triggerMarkdownDownload } from '../domain/studyExpo
 import { parseNoteTags } from '../domain/noteTags'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SectionHeading from '../components/SectionHeading.vue'
-import { useDelayedLoading } from '../composables/useDelayedLoading'
+import ContentSkeleton from '../components/ContentSkeleton.vue'
+import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import { vReveal } from '../directives/vReveal'
 
 const notes = ref<LearningNote[]>([])
 const bookmarks = ref<LearningBookmarkItem[]>([])
 const loading = ref(true)
 const hasLoadedOnce = ref(false)
-const { showLoading: showColdLoading } = useDelayedLoading(() => loading.value && !hasLoadedOnce.value, {
-  delayMs: 150,
-  minDisplayMs: 220,
-})
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -277,10 +274,18 @@ function printHandout() {
       </label>
     </div>
 
-    <div v-if="!hasLoadedOnce && showColdLoading" class="loading-row"><span class="spinner"></span>正在整理个人笔记与收藏</div>
-    <div v-else-if="!hasLoadedOnce && loading" class="feedback-state-placeholder" style="min-height: 220px" role="status" aria-busy="true"></div>
-
-    <template v-else-if="activeTab === 'notes'">
+    <SkeletonCrossfade
+      :loading="!hasLoadedOnce && loading"
+      :has-content="hasLoadedOnce"
+      :delay-ms="150"
+      :min-display-ms="220"
+      min-height="260px"
+      label="正在整理个人笔记与收藏"
+    >
+      <template #skeleton="{ exiting }">
+        <ContentSkeleton variant="notes" :rows="4" :delay-ms="0" :exiting="exiting" label="正在整理个人笔记与收藏" />
+      </template>
+      <template v-if="activeTab === 'notes'">
       <div v-if="allTags.length" class="notes-tag-bar" aria-label="按标签筛选">
         <button
           type="button"
@@ -458,7 +463,8 @@ function printHandout() {
           </footer>
         </article>
       </div>
-    </template>
+      </template>
+    </SkeletonCrossfade>
 
     <ConfirmDialog
       :open="Boolean(confirmDeleteNote)"

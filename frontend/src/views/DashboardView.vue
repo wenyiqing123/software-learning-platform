@@ -6,6 +6,8 @@ import MetricTile from '../components/MetricTile.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import LearningAnalyticsCharts from '../components/LearningAnalyticsCharts.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
+import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
+import CycleExpandCards from '../components/CycleExpandCards.vue'
 import RevealSection from '../components/RevealSection.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
 import { vReveal } from '../directives/vReveal'
@@ -65,6 +67,21 @@ const atRiskPoints = computed(() =>
     .filter(item => Boolean(item.alertText))
     .slice(0, 3),
 )
+const focusPoints = computed(() =>
+  points.value.slice(0, 6).map((point, index) => ({
+    id: point.id,
+    courseId: point.courseId,
+    name: point.name,
+    entity: point.graphEntity,
+    effective: effectiveMasteryPercent(point),
+    peak: peakMasteryPercent(point),
+    alertText: retentionAlertLabel(point),
+    urgency: normalizeReviewUrgency(point),
+    daysSinceLastPractice: point.daysSinceLastPractice ?? 0,
+    color: ['mint', 'coral', 'sky'][index % 3],
+    icon: [BrainCircuit, Network, BookOpen][index % 3],
+  })),
+)
 const days = computed(() => weeklyActivity(overview.value?.activity || [], now.value))
 const radarPoints = computed(() =>
   points.value.map((point) => ({
@@ -105,25 +122,75 @@ onBeforeUnmount(() => window.removeEventListener('learning:changed', refreshCont
         <RouterLink class="learning-next-card" :to="nextPracticeHref"><span class="next-icon next-blue"><CalendarCheck :size="17" /></span><span><small>推荐下一步</small><strong>{{ nextPoint ? '练习“' + nextPoint.name + '”' : '打开专项练习' }}</strong></span><ArrowUpRight :size="16" /></RouterLink>
       </section>
     </RevealSection>
+    <RevealSection v-if="focusPoints.length" tag="section" class="content-section dash-focus-section" :delay="65" aria-label="知识点掌握聚焦轮巡">
+      <div class="section-title-row">
+        <div>
+          <p class="eyebrow">重点知识点轮巡</p>
+          <h2>掌握保持与复习聚焦</h2>
+        </div>
+        <button class="text-button" @click="emit('navigate', 'knowledge')">查看完整图谱 <ArrowUpRight :size="15" /></button>
+      </div>
+      <CycleExpandCards :items="focusPoints" :expanded-height="208" aria-label="知识点掌握聚焦卡片组">
+        <template #header="{ item, index }">
+          <div class="dash-focus-head">
+            <span class="dash-focus-index">0{{ index + 1 }}</span>
+            <span class="path-icon dash-focus-icon" :class="item.color"><component :is="item.icon" :size="17" /></span>
+            <strong class="dash-focus-title">{{ item.name }}</strong>
+            <div class="dash-focus-head-meta">
+              <span v-if="item.alertText" class="dash-alert-badge" :class="'urgency-' + item.urgency.toLowerCase()">{{ item.alertText }}</span>
+              <span class="dash-focus-pct">保持 {{ item.effective }}%</span>
+            </div>
+          </div>
+        </template>
+        <template #body="{ item }">
+          <div class="dash-focus-body">
+            <div class="dash-focus-bars">
+              <div class="dash-focus-bar-label">
+                <span>当前记忆保持度 {{ item.effective }}% · 历史峰值 {{ item.peak }}%</span>
+                <span>{{ item.daysSinceLastPractice ? `距上次练习 ${item.daysSinceLastPractice} 天` : '近期保持练习中' }}</span>
+              </div>
+              <div class="dash-focus-track">
+                <span class="dash-focus-peak" :style="{ width: `${item.peak}%` }"></span>
+                <i :style="{ width: `${item.effective}%` }"></i>
+              </div>
+            </div>
+            <div class="dash-focus-actions">
+              <button type="button" class="button button-dark button-small" @click.stop="emit('navigate', 'knowledge', item.entity)">知识图谱 <ArrowUpRight :size="14" /></button>
+              <RouterLink class="button button-outline button-small" :to="practiceHref({ knowledgePointId: item.id, courseId: item.courseId, entity: item.entity })" @click.stop>专项练习</RouterLink>
+              <RouterLink class="button button-outline button-small" :to="courseHref({ courseId: item.courseId, entity: item.entity })" @click.stop>课程阅读</RouterLink>
+            </div>
+          </div>
+        </template>
+      </CycleExpandCards>
+    </RevealSection>
     <RevealSection class="dashboard-columns" :delay="85">
       <section class="content-section learning-section" :class="{ 'is-refreshing': refreshing }"><div class="section-title-row"><div><p class="eyebrow">课程知识路径</p><h2>知识点掌握记录</h2></div><button class="text-button" @click="emit('navigate', 'knowledge')">打开知识图谱 <ArrowUpRight :size="15" /></button></div>
-        <ContentSkeleton v-if="loading && !milestones.length" variant="list" :rows="3" label="正在加载知识点" />
-        <div v-else-if="milestones.length" class="path-list">
-          <button v-for="(item, index) in milestones" :key="item.entity" class="path-row" @click="emit('navigate', 'knowledge', item.entity)">
-            <span class="path-index">0{{ index + 1 }}</span>
-            <span class="path-icon" :class="item.color"><component :is="item.icon" :size="18" /></span>
-            <span class="path-main">
-              <strong>{{ item.title }}</strong>
-              <small>{{ item.text }}<template v-if="item.progress !== null"> · 历史峰值 {{ item.peakProgress }}%</template></small>
-              <span v-if="item.progress !== null" class="mini-progress"><i :style="{ width: item.progress + '%' }"></i></span>
-            </span>
-            <span class="path-percent">
-              {{ item.progress === null ? '暂无记录' : item.progress + '%' }}
-              <span v-if="item.alertText" class="dash-alert-badge" :class="'urgency-' + item.urgency.toLowerCase()">{{ item.alertText }}</span>
-            </span>
-          </button>
-        </div>
-        <div v-else class="empty-state"><strong>{{ error ? '知识点暂不可用' : '暂无课程知识点' }}</strong></div>
+        <SkeletonCrossfade
+          :loading="loading && !milestones.length"
+          :has-content="!loading || milestones.length > 0"
+          :delay-ms="0"
+          label="正在加载知识点"
+        >
+          <template #skeleton="{ exiting }">
+            <ContentSkeleton variant="list" :rows="3" :delay-ms="0" :exiting="exiting" label="正在加载知识点" />
+          </template>
+          <div v-if="milestones.length" class="path-list">
+            <button v-for="(item, index) in milestones" :key="item.entity" class="path-row" @click="emit('navigate', 'knowledge', item.entity)">
+              <span class="path-index">0{{ index + 1 }}</span>
+              <span class="path-icon" :class="item.color"><component :is="item.icon" :size="18" /></span>
+              <span class="path-main">
+                <strong>{{ item.title }}</strong>
+                <small>{{ item.text }}<template v-if="item.progress !== null"> · 历史峰值 {{ item.peakProgress }}%</template></small>
+                <span v-if="item.progress !== null" class="mini-progress"><i :style="{ width: item.progress + '%' }"></i></span>
+              </span>
+              <span class="path-percent">
+                {{ item.progress === null ? '暂无记录' : item.progress + '%' }}
+                <span v-if="item.alertText" class="dash-alert-badge" :class="'urgency-' + item.urgency.toLowerCase()">{{ item.alertText }}</span>
+              </span>
+            </button>
+          </div>
+          <div v-else class="empty-state"><strong>{{ error ? '知识点暂不可用' : '暂无课程知识点' }}</strong></div>
+        </SkeletonCrossfade>
         <div v-if="atRiskPoints.length" class="dash-retention-alerts" data-testid="dashboard-retention-alerts">
           <div v-for="entry in atRiskPoints" :key="entry.point.id" class="dash-retention-alert-row">
             <div class="dash-retention-alert-copy">
@@ -140,9 +207,18 @@ onBeforeUnmount(() => window.removeEventListener('learning:changed', refreshCont
         <p class="dash-rule-note" data-testid="dashboard-retention-rule">{{ RETENTION_RULE_SUMMARY }}</p>
       </section>
       <section class="content-section activity-section" :class="{ 'is-refreshing': refreshing }"><div class="section-title-row"><div><p class="eyebrow">近七天 · 北京时间</p><h2>每日答题记录</h2></div><span class="week-total"><Clock3 :size="15" /> {{ days[0].key.slice(5) }} – {{ days[6].key.slice(5) }}</span></div>
-        <ContentSkeleton v-if="loading && !overview" variant="cards" :rows="2" label="正在读取答题记录" />
-        <div v-else-if="overview" class="weekly-chart" role="img" aria-label="按 Asia/Shanghai 日期统计的近七天每日答题量柱状图"><div v-for="(day, index) in days" :key="day.key" class="bar-column" :title="day.key + '：' + day.count + ' 题'"><span class="bar-value">{{ day.count }}题</span><div class="bar-track"><i :class="{ today: index === 6 }" :style="{ height: day.count / maxActivity * 100 + '%' }"></i></div><span class="bar-day">{{ day.label }}</span></div></div>
-        <div v-else class="empty-state"><strong>答题记录暂不可用</strong></div>
+        <SkeletonCrossfade
+          :loading="loading && !overview"
+          :has-content="!loading || Boolean(overview)"
+          :delay-ms="0"
+          label="正在读取答题记录"
+        >
+          <template #skeleton="{ exiting }">
+            <ContentSkeleton variant="dashboard-chart" :rows="1" :delay-ms="0" :exiting="exiting" label="正在读取答题记录" />
+          </template>
+          <div v-if="overview" class="weekly-chart" role="img" aria-label="按 Asia/Shanghai 日期统计的近七天每日答题量柱状图"><div v-for="(day, index) in days" :key="day.key" class="bar-column" :title="day.key + '：' + day.count + ' 题'"><span class="bar-value">{{ day.count }}题</span><div class="bar-track"><i :class="{ today: index === 6 }" :style="{ height: day.count / maxActivity * 100 + '%' }"></i></div><span class="bar-day">{{ day.label }}</span></div></div>
+          <div v-else class="empty-state"><strong>答题记录暂不可用</strong></div>
+        </SkeletonCrossfade>
         <div class="activity-footer"><span><Flame :size="15" />{{ overview ? '近七天共提交 ' + weeklyTotal + ' 题' : '等待服务端答题记录' }}</span><span class="week-total">按答题次数统计</span></div>
       </section>
     </RevealSection>
@@ -154,6 +230,20 @@ onBeforeUnmount(() => window.removeEventListener('learning:changed', refreshCont
 </template>
 
 <style scoped>
+.dash-focus-section{display:grid;gap:14px}
+.dash-focus-head{display:flex;align-items:center;gap:10px;width:100%;min-width:0}
+.dash-focus-index{color:var(--text-subtle);font-size:12px;font-variant-numeric:tabular-nums;flex:none}
+.dash-focus-icon{width:30px;height:30px;flex:none}
+.dash-focus-title{margin:0;flex:1 1 auto;min-width:0;color:var(--text);font-size:15px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dash-focus-head-meta{display:inline-flex;align-items:center;gap:8px;flex:none}
+.dash-focus-pct{color:var(--text-muted);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.dash-focus-body{display:flex;flex-direction:column;justify-content:space-between;gap:14px;height:100%;padding-top:10px}
+.dash-focus-bars{display:grid;gap:8px}
+.dash-focus-bar-label{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums}
+.dash-focus-track{position:relative;height:8px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
+.dash-focus-peak{position:absolute;inset-block:0;left:0;background:color-mix(in srgb,var(--accent) 26%,transparent);border-radius:inherit}
+.dash-focus-track i{position:relative;z-index:1;display:block;height:100%;background:var(--accent);border-radius:inherit}
+.dash-focus-actions{display:flex;flex-wrap:wrap;gap:8px}
 .path-row .path-percent{display:grid;justify-items:end;gap:4px;font-variant-numeric:tabular-nums}
 .dash-alert-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .dash-alert-badge.urgency-fading{color:var(--warning-strong);background:var(--warning-soft)}

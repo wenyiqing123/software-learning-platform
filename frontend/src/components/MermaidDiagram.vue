@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, CircleAlert, Code2, Copy, Download, GitBranch, Maximize2, RotateCcw, X, ZoomIn, ZoomOut } from '@lucide/vue'
 import { useTheme } from '../composables/useTheme'
 import { mermaidThemeVariables } from '../domain/vizPalette'
+import SpringModal from './SpringModal.vue'
 
 const props = defineProps<{
   code: string
@@ -159,6 +160,9 @@ async function openZoom() {
 
 function closeZoom() {
   zoomOpen.value = false
+}
+
+function onZoomAfterLeave() {
   zoomScale.value = 1
 }
 
@@ -183,14 +187,6 @@ function downloadSvg() {
   URL.revokeObjectURL(url)
 }
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && zoomOpen.value) {
-    event.preventDefault()
-    event.stopImmediatePropagation()
-    closeZoom()
-  }
-}
-
 watch(() => props.code, () => {
   void renderDiagram()
 })
@@ -200,14 +196,12 @@ watch(isDark, () => {
 })
 
 onMounted(() => {
-  window.addEventListener('keydown', onKeydown, true)
   void renderDiagram()
 })
 
 onBeforeUnmount(() => {
   renderSequence++
   if (copyResetTimer) clearTimeout(copyResetTimer)
-  window.removeEventListener('keydown', onKeydown, true)
 })
 </script>
 
@@ -294,9 +288,14 @@ onBeforeUnmount(() => {
 
     <pre v-else class="mermaid-source-pre" data-testid="mermaid-source-view"><code class="language-mermaid">{{ code }}</code></pre>
 
-    <Teleport to="body">
-      <div v-if="zoomOpen" class="mermaid-zoom-backdrop" data-testid="mermaid-zoom-modal" @click.self="closeZoom">
-        <div class="mermaid-zoom-card" role="dialog" aria-modal="true" aria-label="Mermaid 图表放大预览">
+    <SpringModal
+      :open="zoomOpen"
+      :z-index="1250"
+      backdrop-test-id="mermaid-zoom-modal"
+      @close="closeZoom"
+      @after-leave="onZoomAfterLeave"
+    >
+      <div class="mermaid-zoom-card" role="dialog" aria-modal="true" aria-label="Mermaid 图表放大预览">
           <header class="mermaid-zoom-header">
             <div class="mermaid-title-group">
               <GitBranch :size="15" aria-hidden="true" />
@@ -324,9 +323,8 @@ onBeforeUnmount(() => {
           <div class="mermaid-zoom-stage">
             <div ref="zoomContainer" class="mermaid-zoom-canvas" :style="{ transform: `scale(${zoomScale})` }"></div>
           </div>
-        </div>
       </div>
-    </Teleport>
+    </SpringModal>
   </section>
 </template>
 
@@ -351,12 +349,11 @@ onBeforeUnmount(() => {
 .mermaid-svg-stage :deep(svg){max-width:100%;height:auto}
 .mermaid-source-pre{margin:0;padding:16px;background:var(--surface-soft);overflow-x:auto;font-size:13px;line-height:1.6}
 .mermaid-source-pre .language-mermaid{font-family:ui-monospace,monospace}
-.mermaid-zoom-backdrop{position:fixed;inset:0;z-index:1250;display:grid;place-items:center;padding:20px;background:var(--surface-overlay)}
 .mermaid-zoom-card{width:min(1120px,96vw);height:min(84vh,820px);min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-md);overflow:hidden}
 .mermaid-zoom-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:var(--surface-soft);border-bottom:1px solid var(--border-soft)}
 .mermaid-zoom-scale{padding:2px 8px;color:var(--accent-strong);background:var(--accent-soft);border-radius:var(--radius-pill);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .mermaid-zoom-stage{overflow:auto;display:grid;place-items:center;padding:24px;background:var(--surface-soft)}
 .mermaid-zoom-canvas{transform-origin:center center;transition:transform var(--motion)}
 .mermaid-zoom-canvas :deep(svg){display:block;max-width:none;height:auto}
-@media(max-width:620px){.mermaid-canvas-wrap{padding:var(--card-padding)}.mermaid-zoom-backdrop{padding:12px}.mermaid-zoom-header{flex-wrap:wrap;padding:12px var(--card-padding)}.mermaid-zoom-stage{padding:var(--card-padding)}}
+@media(max-width:620px){.mermaid-canvas-wrap{padding:var(--card-padding)}.mermaid-zoom-header{flex-wrap:wrap;padding:12px var(--card-padding)}.mermaid-zoom-stage{padding:var(--card-padding)}}
 </style>

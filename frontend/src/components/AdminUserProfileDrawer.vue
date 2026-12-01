@@ -3,6 +3,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { BookOpen, CircleAlert, KeyRound, LogOut, MessageSquare, RefreshCw, ShieldAlert, Target, X } from '@lucide/vue'
 import type { AdminUserProfile } from '../api/types'
 import FeedbackState from './FeedbackState.vue'
+import ContentSkeleton from './ContentSkeleton.vue'
+import SkeletonCrossfade from './SkeletonCrossfade.vue'
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -105,9 +107,19 @@ function coursePercent(completed: number, total: number) {
             <span>白名单学情视图：仅呈现进度、掌握度、错题待复习与实验任务分配状态，严格屏蔽私人笔记、收藏夹与匿名评估打分原文。</span>
           </div>
 
-          <FeedbackState v-if="loading && !profile" :loading="true" loading-title="正在整理用户独立学习画像" loading-text="正在汇总课程进度、知识点掌握度与待巩固错题。" />
-          <FeedbackState v-else-if="error && !profile" :error="error" retry-label="重新加载画像" @retry="emit('retry')" />
-          <template v-else-if="profile">
+          <SkeletonCrossfade
+            :loading="loading && !profile"
+            :has-content="Boolean(profile) || Boolean(error)"
+            :delay-ms="150"
+            :min-display-ms="220"
+            min-height="260px"
+            label="正在整理用户独立学习画像"
+          >
+            <template #skeleton="{ exiting }">
+              <ContentSkeleton variant="drawer" :delay-ms="0" :exiting="exiting" label="正在整理用户独立学习画像" />
+            </template>
+            <FeedbackState v-if="error && !profile" :error="error" retry-label="重新加载画像" @retry="emit('retry')" />
+            <template v-else-if="profile">
             <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>
             <section class="profile-kpis" aria-label="核心学习指标">
               <article class="profile-kpi-card">
@@ -307,6 +319,7 @@ function coursePercent(completed: number, total: number) {
               </div>
             </section>
           </template>
+          </SkeletonCrossfade>
         </div>
       </aside>
     </div>

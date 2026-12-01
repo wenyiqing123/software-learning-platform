@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import FeedbackState from './FeedbackState.vue'
-import { type SkeletonVariant } from './ContentSkeleton.vue'
+import ContentSkeleton, { type SkeletonVariant } from './ContentSkeleton.vue'
+import SkeletonCrossfade from './SkeletonCrossfade.vue'
 import { useDelayedLoading } from '../composables/useDelayedLoading'
 
 const props = withDefaults(defineProps<{
@@ -20,6 +21,8 @@ const props = withDefaults(defineProps<{
   delayMs?: number
   /** 加载态显示后保持的最短时长（毫秒） */
   minDisplayMs?: number
+  /** 骨架到真实内容的交叉淡入时长（毫秒） */
+  crossfadeMs?: number
   /** 冷加载等待期的最小占位高度 */
   minHeight?: string
   loadingTitle?: string
@@ -36,6 +39,7 @@ const props = withDefaults(defineProps<{
   skeletonRows: 3,
   delayMs: 150,
   minDisplayMs: 220,
+  crossfadeMs: 240,
   minHeight: '180px',
   loadingTitle: '正在加载',
   loadingText: '正在读取真实学习数据，请稍候。',
@@ -48,59 +52,68 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{ retry: []; action: [] }>()
 
-const { showLoading } = useDelayedLoading(() => props.loading && !props.hasData, {
-  delayMs: props.delayMs,
-  minDisplayMs: props.minDisplayMs,
-})
+const { showLoading: showRefreshBar } = useDelayedLoading(
+  () => props.loading && props.hasData,
+  {
+    delayMs: Math.min(props.delayMs, 120),
+    minDisplayMs: 180,
+  },
+)
 
-const isBackgroundRefreshing = computed(() => props.loading && props.hasData)
+const isColdLoading = computed(() => props.loading && !props.hasData && !props.error)
+const hasResolvedBody = computed(() => props.hasData || Boolean(props.error) || Boolean(props.empty))
 </script>
 
 <template>
   <div class="async-boundary">
-    <template v-if="hasData">
-      <div v-if="isBackgroundRefreshing" class="async-boundary-bar" aria-hidden="true"></div>
-      <div class="async-boundary-content" :class="{ 'is-refreshing': isBackgroundRefreshing }" :aria-busy="isBackgroundRefreshing">
-        <slot />
-      </div>
-    </template>
+    <SkeletonCrossfade
+      :loading="isColdLoading"
+      :has-content="hasResolvedBody"
+      :delay-ms="delayMs"
+      :min-display-ms="minDisplayMs"
+      :crossfade-ms="crossfadeMs"
+      :min-height="minHeight"
+      :label="loadingTitle"
+    >
+      <template #skeleton="{ exiting }">
+        <ContentSkeleton
+          :variant="skeleton"
+          :rows="skeletonRows"
+          :delay-ms="0"
+          :exiting="exiting"
+          :label="loadingTitle"
+        />
+      </template>
 
-    <FeedbackState
-      v-else-if="error"
-      :error="error"
-      :error-title="errorTitle"
-      :retry-label="retryLabel"
-      @retry="emit('retry')"
-    />
+      <template v-if="hasData">
+        <div v-if="showRefreshBar" class="async-boundary-bar" aria-hidden="true"></div>
+        <div
+          class="async-boundary-content"
+          :class="{ 'is-refreshing': showRefreshBar }"
+          :aria-busy="loading && hasData"
+        >
+          <slot />
+        </div>
+      </template>
 
-    <FeedbackState
-      v-else-if="showLoading"
-      :loading="true"
-      :skeleton="skeleton"
-      :skeleton-rows="skeletonRows"
-      :delay-ms="0"
-      :loading-title="loadingTitle"
-      :loading-text="loadingText"
-    />
+      <FeedbackState
+        v-else-if="error"
+        :error="error"
+        :error-title="errorTitle"
+        :retry-label="retryLabel"
+        @retry="emit('retry')"
+      />
 
-    <div
-      v-else-if="loading"
-      class="feedback-state-placeholder"
-      :style="minHeight ? { minHeight } : undefined"
-      role="status"
-      aria-busy="true"
-      :aria-label="loadingTitle"
-    ></div>
+      <FeedbackState
+        v-else-if="empty"
+        :empty="true"
+        :empty-title="emptyTitle"
+        :empty-text="emptyText"
+        :empty-action-label="emptyActionLabel"
+        @action="emit('action')"
+      />
 
-    <FeedbackState
-      v-else-if="empty"
-      :empty="true"
-      :empty-title="emptyTitle"
-      :empty-text="emptyText"
-      :empty-action-label="emptyActionLabel"
-      @action="emit('action')"
-    />
-
-    <slot v-else />
+      <slot v-else />
+    </SkeletonCrossfade>
   </div>
 </template>

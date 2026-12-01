@@ -3,7 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight } from '@lucide/vue'
 import { api, apiError, type Course, type MicroLessonDraft } from '../api/client'
-import FeedbackState from '../components/FeedbackState.vue'
+import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 
@@ -51,27 +51,39 @@ onMounted(async () => { await loadCourses(); await loadSections(); await loadLes
   <div class="page-stack micro-lesson-page">
     <SectionHeading eyebrow="课程学习" title="证据微课" description="只展示已审核发布的课程微课，内容来源和图谱证据会一并保留。" />
     <section class="micro-selector"><label>课程<select v-model.number="courseId" aria-label="微课课程"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><label>小节<select v-model.number="sectionId" aria-label="微课小节"><option v-for="section in sections" :key="section.id" :value="section.id">{{ section.title }}</option></select></label></section>
-    <FeedbackState v-if="loading" :loading="loading" loading-title="正在加载证据微课" loading-text="正在读取已发布的课程微课和图谱证据，请稍候。" />
-    <article v-else-if="lesson" class="content-section lesson-content">
-      <header class="lesson-heading">
-        <p class="eyebrow">{{ lesson.status === 'PUBLISHED' ? '已发布' : lesson.status }}</p>
-        <h2>{{ lesson.title }}</h2>
-      </header>
-      <section class="lesson-grid">
-        <div><h3>学习目标</h3><ul><li v-for="item in lesson.objectives" :key="item">{{ item }}</li></ul></div>
-        <div><h3>先修知识</h3><ul v-if="lesson.prerequisites.length"><li v-for="item in lesson.prerequisites" :key="item.id">{{ item.name }}</li></ul><p v-else>暂无先修知识记录。</p></div>
-      </section>
-      <MarkdownContent :content="lesson.generatedText" />
-      <section class="evidence-panel">
-        <div class="lesson-evidence-heading"><h3>关键三元组</h3><span>来源图谱实体：{{ lesson.evidence?.graphEntity }} · {{ lesson.evidence?.tripleCount || 0 }} 条</span></div>
-        <ul><li v-for="item in lesson.triples" :key="item.subject + item.predicate + item.object">{{ item.subject }} — {{ item.predicate }} — {{ item.object }}</li></ul>
-      </section>
-      <section v-if="lesson.commonErrors.length || lesson.selfTests.length" class="lesson-grid lesson-callout-grid">
-        <div v-if="lesson.commonErrors.length"><h3>常见错误</h3><ul><li v-for="item in lesson.commonErrors" :key="item.stem">{{ item.stem }}<small>{{ item.explanation }}</small></li></ul></div>
-        <div v-if="lesson.selfTests.length"><h3>自测题</h3><ul class="self-test-list"><li v-for="item in lesson.selfTests" :key="item.questionId"><button type="button" class="text-button self-test-btn" @click="openSelfTest(item.questionId)"><span>{{ item.stem }}</span><ArrowRight :size="13" aria-hidden="true" /></button></li></ul></div>
-      </section>
-    </article>
-    <FeedbackState v-else :error="error" :empty="!error" empty-title="本小节暂未发布证据微课" empty-text="请选择其他课程小节，或等待教师审核发布。" @retry="loadLesson" />
+    <AsyncContentBoundary
+      :loading="loading"
+      :has-data="Boolean(lesson)"
+      :error="error"
+      :empty="!loading && !lesson && !error"
+      skeleton="lesson"
+      min-height="340px"
+      loading-title="正在加载证据微课"
+      loading-text="正在读取已发布的课程微课和图谱证据，请稍候。"
+      empty-title="本小节暂未发布证据微课"
+      empty-text="请选择其他课程小节，或等待教师审核发布。"
+      @retry="loadLesson"
+    >
+      <article v-if="lesson" class="content-section lesson-content">
+        <header class="lesson-heading">
+          <p class="eyebrow">{{ lesson.status === 'PUBLISHED' ? '已发布' : lesson.status }}</p>
+          <h2>{{ lesson.title }}</h2>
+        </header>
+        <section class="lesson-grid">
+          <div><h3>学习目标</h3><ul><li v-for="item in lesson.objectives" :key="item">{{ item }}</li></ul></div>
+          <div><h3>先修知识</h3><ul v-if="lesson.prerequisites.length"><li v-for="item in lesson.prerequisites" :key="item.id">{{ item.name }}</li></ul><p v-else>暂无先修知识记录。</p></div>
+        </section>
+        <MarkdownContent :content="lesson.generatedText" />
+        <section class="evidence-panel">
+          <div class="lesson-evidence-heading"><h3>关键三元组</h3><span>来源图谱实体：{{ lesson.evidence?.graphEntity }} · {{ lesson.evidence?.tripleCount || 0 }} 条</span></div>
+          <ul><li v-for="item in lesson.triples" :key="item.subject + item.predicate + item.object">{{ item.subject }} — {{ item.predicate }} — {{ item.object }}</li></ul>
+        </section>
+        <section v-if="lesson.commonErrors.length || lesson.selfTests.length" class="lesson-grid lesson-callout-grid">
+          <div v-if="lesson.commonErrors.length"><h3>常见错误</h3><ul><li v-for="item in lesson.commonErrors" :key="item.stem">{{ item.stem }}<small>{{ item.explanation }}</small></li></ul></div>
+          <div v-if="lesson.selfTests.length"><h3>自测题</h3><ul class="self-test-list"><li v-for="item in lesson.selfTests" :key="item.questionId"><button type="button" class="text-button self-test-btn" @click="openSelfTest(item.questionId)"><span>{{ item.stem }}</span><ArrowRight :size="13" aria-hidden="true" /></button></li></ul></div>
+        </section>
+      </article>
+    </AsyncContentBoundary>
   </div>
 </template>
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { ref } from 'vue'
 import { AlertTriangle, ShieldAlert, X } from '@lucide/vue'
+import SpringModal from './SpringModal.vue'
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -23,8 +24,6 @@ const emit = defineEmits<{
 }>()
 
 const confirmBtnRef = ref<HTMLButtonElement | null>(null)
-let prevBodyOverflow: string | null = null
-let prevFocusedEl: HTMLElement | null = null
 
 function handleCancel() {
   if (props.busy) return
@@ -35,66 +34,24 @@ function handleConfirm() {
   if (props.busy) return
   emit('confirm')
 }
-
-function onWindowKeydown(event: KeyboardEvent) {
-  if (!props.open || event.key !== 'Escape') return
-  event.preventDefault()
-  event.stopPropagation()
-  event.stopImmediatePropagation()
-  handleCancel()
-}
-
-function restoreEnvironment() {
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('keydown', onWindowKeydown, true)
-  }
-  if (typeof document !== 'undefined' && prevBodyOverflow !== null) {
-    document.body.style.overflow = prevBodyOverflow
-    prevBodyOverflow = null
-  }
-  if (prevFocusedEl && typeof prevFocusedEl.focus === 'function') {
-    prevFocusedEl.focus()
-    prevFocusedEl = null
-  }
-}
-
-watch(() => props.open, async (isOpen) => {
-  if (isOpen) {
-    if (typeof document !== 'undefined') {
-      prevFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
-      if (prevBodyOverflow === null) {
-        prevBodyOverflow = document.body.style.overflow
-      }
-      document.body.style.overflow = 'hidden'
-    }
-    if (typeof window !== 'undefined') {
-      window.addEventListener('keydown', onWindowKeydown, true)
-    }
-    await nextTick()
-    confirmBtnRef.value?.focus()
-  } else {
-    restoreEnvironment()
-  }
-}, { immediate: true })
-
-onBeforeUnmount(restoreEnvironment)
 </script>
 
 <template>
-  <Teleport to="body">
+  <SpringModal
+    :open="open"
+    :z-index="1200"
+    :busy="busy"
+    backdrop-test-id="confirm-dialog-backdrop"
+    :initial-focus="() => confirmBtnRef"
+    @close="handleCancel"
+  >
     <div
-      v-if="open"
-      class="confirm-dialog-backdrop"
-      data-testid="confirm-dialog-backdrop"
-      @click.self="handleCancel"
+      class="confirm-dialog-card"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="title"
+      data-testid="confirm-dialog"
     >
-      <div
-        class="confirm-dialog-card"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="title"
-        data-testid="confirm-dialog"
-      >
         <header class="confirm-dialog-head">
           <div class="confirm-dialog-title">
             <span class="confirm-dialog-icon" :class="`tone-${tone}`" aria-hidden="true">
@@ -141,23 +98,10 @@ onBeforeUnmount(restoreEnvironment)
           </button>
         </footer>
       </div>
-    </div>
-  </Teleport>
+  </SpringModal>
 </template>
 
 <style scoped>
-.confirm-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1200;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--surface-overlay);
-  backdrop-filter: blur(2px);
-  overscroll-behavior: contain;
-}
-
 .confirm-dialog-card {
   width: min(440px, 100%);
   min-width: 0;

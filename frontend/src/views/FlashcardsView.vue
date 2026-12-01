@@ -7,6 +7,8 @@ import type { FlashcardItem } from '../api/flashcards'
 import { getSpacedRatingPreviews } from '../domain/graphAlgorithms'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
+import ContentSkeleton from '../components/ContentSkeleton.vue'
+import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import KbdBadge from '../components/KbdBadge.vue'
 
 interface Course { id: number; name: string; term: string }
@@ -272,26 +274,28 @@ onBeforeUnmount(() => {
       <CheckCircle2 :size="16" /><span>{{ feedbackNotice }}</span>
     </div>
 
-    <FeedbackState
-      v-if="!hasLoadedOnce && loading"
-      :loading="true"
+    <SkeletonCrossfade
+      :loading="!hasLoadedOnce && loading"
+      :has-content="hasLoadedOnce"
       :delay-ms="150"
-      skeleton="flashcard"
+      :min-display-ms="220"
       min-height="300px"
-      loading-title="正在整理知识点闪卡"
-      loading-text="正在读取课程概念定义、学习目标与个人回忆记录…"
-    />
+      label="正在整理知识点闪卡"
+    >
+      <template #skeleton="{ exiting }">
+        <ContentSkeleton variant="flashcard" :delay-ms="0" :exiting="exiting" label="正在整理知识点闪卡" />
+      </template>
 
-    <FeedbackState
-      v-else-if="!currentCard"
-      :empty="true"
-      :empty-title="dueOnly ? '太棒了！当前没有待回忆的概念闪卡' : '当前课程暂未配置启用知识点'"
-      :empty-text="dueOnly ? '你可以切换为“全部卡片”主动复习，或前往每日计划与练习。' : '选择其他课程后再试。'"
-      :empty-action-label="dueOnly ? '查看全部卡片' : ''"
-      @action="setDueOnlyMode(false)"
-    />
+      <FeedbackState
+        v-if="!currentCard"
+        :empty="true"
+        :empty-title="dueOnly ? '太棒了！当前没有待回忆的概念闪卡' : '当前课程暂未配置启用知识点'"
+        :empty-text="dueOnly ? '你可以切换为“全部卡片”主动复习，或前往每日计划与练习。' : '选择其他课程后再试。'"
+        :empty-action-label="dueOnly ? '查看全部卡片' : ''"
+        @action="setDueOnlyMode(false)"
+      />
 
-    <section v-else class="flashcard-stage-wrap" aria-label="闪卡交互练习区">
+      <section v-else class="flashcard-stage-wrap" aria-label="闪卡交互练习区">
       <div class="flashcard-stage-top">
         <span>第 {{ currentIndex + 1 }} / {{ cards.length }} 张 · {{ currentCard.courseName }}</span>
         <span class="flashcard-due-badge" :class="{ 'is-due': currentCard.due }">
@@ -381,7 +385,8 @@ onBeforeUnmount(() => {
           下一张<ArrowRight :size="15" />
         </button>
       </div>
-    </section>
+      </section>
+    </SkeletonCrossfade>
   </div>
 </template>
 

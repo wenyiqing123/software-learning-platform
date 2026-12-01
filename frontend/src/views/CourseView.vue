@@ -9,7 +9,7 @@ import LearningNotesPanel from '../components/LearningNotesPanel.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
-import { useDelayedLoading } from '../composables/useDelayedLoading'
+import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import { vReveal } from '../directives/vReveal'
 import { rememberLearningContext } from '../domain/learningContext'
 
@@ -25,7 +25,6 @@ const courseId = ref<number | null>(null)
 const study = ref<Study | null>(null)
 const activeId = ref<number | null>(null)
 const loading = ref(true)
-const { showLoading: showColdSkeleton } = useDelayedLoading(() => loading.value && !study.value, { delayMs: 150, minDisplayMs: 220 })
 const isCourseRefreshing = computed(() => loading.value && Boolean(study.value))
 const saving = ref(false)
 const error = ref('')
@@ -358,10 +357,19 @@ onBeforeUnmount(() => {
       <label class="course-picker">当前课程 <select v-model="courseId" aria-label="当前课程" :disabled="loading || saving" @change="chooseCourse"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label>
     </SectionHeading>
     <div v-if="error" class="study-notice" role="alert">{{ error }} <button class="text-button" @click="loadCourses">重新加载</button></div>
-    <ContentSkeleton v-if="!study && showColdSkeleton" variant="reading" :delay-ms="0" label="正在加载课程与阅读进度…" />
-    <div v-else-if="!study && loading" class="feedback-state-placeholder" style="min-height: 420px" role="status" aria-busy="true" aria-label="正在加载课程与阅读进度…"></div>
-    <div v-else-if="!courses.length && !error" class="study-empty">暂无可学习的课程。课程启用后会显示在这里。</div>
-    <template v-else-if="study">
+    <SkeletonCrossfade
+      :loading="loading && !study"
+      :has-content="Boolean(study) || (!courses.length && !error && !loading)"
+      :delay-ms="150"
+      :min-display-ms="220"
+      min-height="420px"
+      label="正在加载课程与阅读进度…"
+    >
+      <template #skeleton="{ exiting }">
+        <ContentSkeleton variant="reading" :delay-ms="0" :exiting="exiting" label="正在加载课程与阅读进度…" />
+      </template>
+      <div v-if="!courses.length && !error && !loading" class="study-empty">暂无可学习的课程。课程启用后会显示在这里。</div>
+      <template v-else-if="study">
       <div v-if="isCourseRefreshing" class="async-boundary-bar" aria-hidden="true"></div>
       <section class="study-summary" :class="{ 'is-refreshing': isCourseRefreshing }" aria-label="课程阅读进度">
         <div><p class="eyebrow">{{ study.code }} · {{ study.term }}</p><h2>{{ study.name }}</h2><p>{{ study.description }}</p></div>
@@ -433,7 +441,8 @@ onBeforeUnmount(() => {
            <footer class="study-footer"><div><div class="study-footer-actions"><button class="button button-outline" :disabled="saving" @click="markRead">{{ saving ? '正在保存…' : active.completed ? '✓ 已读 · 撤销标记' : '标记本节已读' }}</button><button type="button" class="section-bookmark-btn no-print" :class="{ active: sectionBookmarked }" :disabled="bookmarkSaving" :aria-pressed="sectionBookmarked" data-testid="course-footer-bookmark" @click="toggleSectionBookmark"><Bookmark :size="14" :fill="sectionBookmarked ? 'currentColor' : 'none'" aria-hidden="true" /><span>{{ sectionBookmarked ? '已收藏本节' : '收藏本节' }}</span></button><button type="button" class="section-bookmark-btn no-print" data-testid="course-footer-note" @click="openSectionNotes"><Pencil :size="14" aria-hidden="true" /><span>{{ sectionNotesCount ? `记笔记 (${sectionNotesCount})` : '记一条笔记' }}</span></button></div><p>滚动至页面底部自动标记本节已读；阅读记录与练习掌握度分别统计。</p><span v-if="autoReadNotice" class="auto-read-status" role="status">{{ autoReadNotice }}</span><span v-if="progressError" role="alert">{{ progressError }}</span></div><div class="section-paging"><button class="text-button" :disabled="position <= 0" @click="sections[position - 1] && chooseSection(sections[position - 1]!)">上一节</button><button class="text-button" :disabled="position >= sections.length - 1" @click="sections[position + 1] && chooseSection(sections[position + 1]!)">下一节 →</button></div></footer>
         </article>
       </div>
-    </template>
+      </template>
+    </SkeletonCrossfade>
     <Teleport to="body">
       <div
         v-if="selectionToolbar.visible"

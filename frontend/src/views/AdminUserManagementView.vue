@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { KeyRound, RefreshCw, Search, ShieldAlert, UserCheck, UserCog, UserPlus, UserX, Users, X } from '@lucide/vue'
 import { apiError, learningApi } from '../api/client'
 import type { AdminUserProfile, AdminUserSummary } from '../api/types'
@@ -7,6 +7,7 @@ import { useSession } from '../state/session'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import AdminUserProfileDrawer from '../components/AdminUserProfileDrawer.vue'
+import SpringModal from '../components/SpringModal.vue'
 
 const session = useSession()
 const currentUserId = computed(() => session.user.value?.id)
@@ -37,8 +38,20 @@ const revokingTokens = ref(false)
 
 // 表单对话框状态（新建 / 编辑 / 重置密码）
 const modalKind = ref<'create' | 'edit' | 'password' | null>(null)
+const displayModalKind = ref<'create' | 'edit' | 'password' | null>(null)
 const modalError = ref('')
 const editingUser = ref<AdminUserSummary | null>(null)
+const displayEditingUser = ref<AdminUserSummary | null>(null)
+watch(modalKind, (next) => {
+  if (next) {
+    displayModalKind.value = next
+    displayEditingUser.value = editingUser.value
+  }
+}, { flush: 'sync' })
+function onModalAfterLeave() {
+  displayModalKind.value = null
+  displayEditingUser.value = null
+}
 const formState = reactive({
   username: '',
   displayName: '',
@@ -57,6 +70,13 @@ interface ConfirmDialogState {
   danger: boolean
 }
 const confirmDialog = ref<ConfirmDialogState | null>(null)
+const displayConfirmDialog = ref<ConfirmDialogState | null>(null)
+watch(confirmDialog, (next) => {
+  if (next) displayConfirmDialog.value = next
+}, { flush: 'sync' })
+function onConfirmAfterLeave() {
+  displayConfirmDialog.value = null
+}
 const confirmWorking = ref(false)
 const confirmError = ref('')
 
@@ -362,22 +382,11 @@ async function submitModal() {
   }
 }
 
-function onModalKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape') return
-  if (confirmDialog.value) {
-    closeConfirmDialog()
-    return
-  }
-  if (modalKind.value) closeModal()
-}
-
 onMounted(() => {
   void loadUsers(0)
-  window.addEventListener('keydown', onModalKeydown)
 })
 onBeforeUnmount(() => {
   dismissToast()
-  window.removeEventListener('keydown', onModalKeydown)
 })
 </script>
 
@@ -520,110 +529,125 @@ onBeforeUnmount(() => {
       </div>
     </Teleport>
 
-    <Teleport to="body">
-      <div v-if="modalKind" class="user-modal-backdrop" @click.self="closeModal">
-        <div class="user-modal-card" role="dialog" aria-modal="true" :aria-label="modalKind === 'create' ? '新建用户' : modalKind === 'edit' ? '编辑用户资料' : '重置用户密码'">
-          <header class="user-modal-head">
-            <h3>{{ modalKind === 'create' ? '新建平台账号' : modalKind === 'edit' ? `编辑账号 · ${editingUser?.displayName}` : `重置密码 · ${editingUser?.displayName}` }}</h3>
-            <button type="button" class="icon-button" aria-label="关闭窗口" :disabled="working" @click="closeModal"><X :size="16" /></button>
-          </header>
+    <SpringModal
+      :open="Boolean(modalKind)"
+      :z-index="1150"
+      :busy="working"
+      @close="closeModal"
+      @after-leave="onModalAfterLeave"
+    >
+      <div
+        v-if="displayModalKind"
+        class="user-modal-card"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="displayModalKind === 'create' ? '新建用户' : displayModalKind === 'edit' ? '编辑用户资料' : '重置用户密码'"
+      >
+        <header class="user-modal-head">
+          <h3>{{ displayModalKind === 'create' ? '新建平台账号' : displayModalKind === 'edit' ? `编辑账号 · ${displayEditingUser?.displayName}` : `重置密码 · ${displayEditingUser?.displayName}` }}</h3>
+          <button type="button" class="icon-button" aria-label="关闭窗口" :disabled="working" @click="closeModal"><X :size="16" /></button>
+        </header>
 
-          <form class="user-modal-form" @submit.prevent="submitModal">
-            <div class="form-error-slot" :class="{ 'is-visible': Boolean(modalError) }" aria-live="polite">
-              <div class="form-error-inner">
-                <div v-if="modalError" class="form-error-banner" role="alert">{{ modalError }}</div>
-              </div>
+        <form class="user-modal-form" @submit.prevent="submitModal">
+          <div class="form-error-slot" :class="{ 'is-visible': Boolean(modalError) }" aria-live="polite">
+            <div class="form-error-inner">
+              <div v-if="modalError" class="form-error-banner" role="alert">{{ modalError }}</div>
             </div>
-
-            <template v-if="modalKind === 'create'">
-              <label class="form-field">
-                <span class="form-label">用户名<span class="form-required" aria-hidden="true">*</span></span>
-                <input v-model="formState.username" type="text" required autocomplete="off" placeholder="例如 stu_2026_01" />
-                <p class="form-helper">支持 3~60 位字母、数字或 . _ - 符号。</p>
-              </label>
-              <label class="form-field">
-                <span class="form-label">显示名称</span>
-                <input v-model="formState.displayName" type="text" maxlength="80" placeholder="例如 张三" />
-              </label>
-              <label class="form-field">
-                <span class="form-label">用户角色<span class="form-required" aria-hidden="true">*</span></span>
-                <select v-model="formState.role">
-                  <option value="STUDENT">学生 (STUDENT)</option>
-                  <option value="ADMIN">管理员 (ADMIN)</option>
-                </select>
-              </label>
-            </template>
-
-            <template v-if="modalKind === 'edit'">
-              <label class="form-field">
-                <span class="form-label">显示名称<span class="form-required" aria-hidden="true">*</span></span>
-                <input v-model="formState.displayName" type="text" required maxlength="80" />
-              </label>
-              <label class="form-field">
-                <span class="form-label">用户角色</span>
-                <select v-model="formState.role" :disabled="editingUser?.id === currentUserId">
-                  <option value="STUDENT">学生 (STUDENT)</option>
-                  <option value="ADMIN">管理员 (ADMIN)</option>
-                </select>
-                <small v-if="editingUser?.id === currentUserId" class="modal-hint form-helper">安全策略：不可修改当前登录管理员自身角色。</small>
-              </label>
-            </template>
-
-            <template v-if="modalKind === 'create' || modalKind === 'password'">
-              <label class="form-field">
-                <span class="form-label">{{ modalKind === 'create' ? '初始密码' : '新临时密码' }}<span class="form-required" aria-hidden="true">*</span></span>
-                <input v-model="formState.password" type="password" required autocomplete="new-password" placeholder="至少 8 个字符" />
-                <p class="form-helper">长度 8~72 字符，建议包含字母与数字组合。</p>
-              </label>
-              <label class="form-field">
-                <span class="form-label">确认密码<span class="form-required" aria-hidden="true">*</span></span>
-                <input v-model="formState.confirmPassword" type="password" required autocomplete="new-password" placeholder="请再次输入密码" />
-              </label>
-              <p v-if="modalKind === 'password'" class="modal-hint form-helper">重置成功后将立刻吊销该账号的所有活跃登录会话。</p>
-            </template>
-
-            <footer class="user-modal-actions form-actions">
-              <button type="button" class="button button-outline" :disabled="working" @click="closeModal">取消</button>
-              <button type="submit" class="button button-dark" :disabled="working">
-                <span v-if="working" class="button-spinner" aria-hidden="true"></span>
-                <span>{{ working ? '提交中...' : '确认提交' }}</span>
-              </button>
-            </footer>
-          </form>
-        </div>
-      </div>
-    </Teleport>
-
-    <Teleport to="body">
-      <div v-if="confirmDialog" class="user-modal-backdrop" data-testid="user-confirm-backdrop" @click.self="closeConfirmDialog">
-        <div class="user-modal-card" role="dialog" aria-modal="true" :aria-label="confirmDialog.title" data-testid="user-confirm-dialog">
-          <header class="user-modal-head">
-            <div class="confirm-head-title">
-              <span class="confirm-head-icon" :class="{ 'is-danger': confirmDialog.danger }"><ShieldAlert :size="16" /></span>
-              <h3>{{ confirmDialog.title }}</h3>
-            </div>
-            <button type="button" class="icon-button" aria-label="关闭确认窗口" :disabled="confirmWorking" @click="closeConfirmDialog"><X :size="16" /></button>
-          </header>
-          <div class="user-modal-form">
-            <div v-if="confirmError" class="inline-notice" role="alert">{{ confirmError }}</div>
-            <p class="confirm-description">{{ confirmDialog.description }}</p>
-            <footer class="user-modal-actions">
-              <button type="button" class="button button-outline" :disabled="confirmWorking" @click="closeConfirmDialog">取消</button>
-              <button
-                type="button"
-                class="button"
-                :class="confirmDialog.danger ? 'button-danger' : 'button-dark'"
-                :disabled="confirmWorking"
-                data-testid="confirm-dialog-submit"
-                @click="submitConfirmDialog"
-              >
-                {{ confirmWorking ? '处理中...' : confirmDialog.confirmLabel }}
-              </button>
-            </footer>
           </div>
+
+          <template v-if="displayModalKind === 'create'">
+            <label class="form-field">
+              <span class="form-label">用户名<span class="form-required" aria-hidden="true">*</span></span>
+              <input v-model="formState.username" type="text" required autocomplete="off" placeholder="例如 stu_2026_01" />
+              <p class="form-helper">支持 3~60 位字母、数字或 . _ - 符号。</p>
+            </label>
+            <label class="form-field">
+              <span class="form-label">显示名称</span>
+              <input v-model="formState.displayName" type="text" maxlength="80" placeholder="例如 张三" />
+            </label>
+            <label class="form-field">
+              <span class="form-label">用户角色<span class="form-required" aria-hidden="true">*</span></span>
+              <select v-model="formState.role">
+                <option value="STUDENT">学生 (STUDENT)</option>
+                <option value="ADMIN">管理员 (ADMIN)</option>
+              </select>
+            </label>
+          </template>
+
+          <template v-if="displayModalKind === 'edit'">
+            <label class="form-field">
+              <span class="form-label">显示名称<span class="form-required" aria-hidden="true">*</span></span>
+              <input v-model="formState.displayName" type="text" required maxlength="80" />
+            </label>
+            <label class="form-field">
+              <span class="form-label">用户角色</span>
+              <select v-model="formState.role" :disabled="displayEditingUser?.id === currentUserId">
+                <option value="STUDENT">学生 (STUDENT)</option>
+                <option value="ADMIN">管理员 (ADMIN)</option>
+              </select>
+              <small v-if="displayEditingUser?.id === currentUserId" class="modal-hint form-helper">安全策略：不可修改当前登录管理员自身角色。</small>
+            </label>
+          </template>
+
+          <template v-if="displayModalKind === 'create' || displayModalKind === 'password'">
+            <label class="form-field">
+              <span class="form-label">{{ displayModalKind === 'create' ? '初始密码' : '新临时密码' }}<span class="form-required" aria-hidden="true">*</span></span>
+              <input v-model="formState.password" type="password" required autocomplete="new-password" placeholder="至少 8 个字符" />
+              <p class="form-helper">长度 8~72 字符，建议包含字母与数字组合。</p>
+            </label>
+            <label class="form-field">
+              <span class="form-label">确认密码<span class="form-required" aria-hidden="true">*</span></span>
+              <input v-model="formState.confirmPassword" type="password" required autocomplete="new-password" placeholder="请再次输入密码" />
+            </label>
+            <p v-if="displayModalKind === 'password'" class="modal-hint form-helper">重置成功后将立刻吊销该账号的所有活跃登录会话。</p>
+          </template>
+
+          <footer class="user-modal-actions form-actions">
+            <button type="button" class="button button-outline" :disabled="working" @click="closeModal">取消</button>
+            <button type="submit" class="button button-dark" :disabled="working">
+              <span v-if="working" class="button-spinner" aria-hidden="true"></span>
+              <span>{{ working ? '提交中...' : '确认提交' }}</span>
+            </button>
+          </footer>
+        </form>
+      </div>
+    </SpringModal>
+
+    <SpringModal
+      :open="Boolean(confirmDialog)"
+      :z-index="1160"
+      :busy="confirmWorking"
+      backdrop-test-id="user-confirm-backdrop"
+      @close="closeConfirmDialog"
+      @after-leave="onConfirmAfterLeave"
+    >
+      <div v-if="displayConfirmDialog" class="user-modal-card" role="dialog" aria-modal="true" :aria-label="displayConfirmDialog.title" data-testid="user-confirm-dialog">
+        <header class="user-modal-head">
+          <div class="confirm-head-title">
+            <span class="confirm-head-icon" :class="{ 'is-danger': displayConfirmDialog.danger }"><ShieldAlert :size="16" /></span>
+            <h3>{{ displayConfirmDialog.title }}</h3>
+          </div>
+          <button type="button" class="icon-button" aria-label="关闭确认窗口" :disabled="confirmWorking" @click="closeConfirmDialog"><X :size="16" /></button>
+        </header>
+        <div class="user-modal-form">
+          <div v-if="confirmError" class="inline-notice" role="alert">{{ confirmError }}</div>
+          <p class="confirm-description">{{ displayConfirmDialog.description }}</p>
+          <footer class="user-modal-actions">
+            <button type="button" class="button button-outline" :disabled="confirmWorking" @click="closeConfirmDialog">取消</button>
+            <button
+              type="button"
+              class="button"
+              :class="displayConfirmDialog.danger ? 'button-danger' : 'button-dark'"
+              :disabled="confirmWorking"
+              data-testid="confirm-dialog-submit"
+              @click="submitConfirmDialog"
+            >
+              {{ confirmWorking ? '处理中...' : displayConfirmDialog.confirmLabel }}
+            </button>
+          </footer>
         </div>
       </div>
-    </Teleport>
+    </SpringModal>
   </div>
 </template>
 
@@ -657,7 +681,6 @@ onBeforeUnmount(() => {
 .user-row-actions{display:flex;align-items:center;gap:4px}
 .user-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:12px 16px;border-top:1px solid var(--border-soft);color:var(--text-muted);font-size:13px;font-variant-numeric:tabular-nums}
 .user-pagination-btns{display:flex;gap:8px}
-.user-modal-backdrop{position:fixed;inset:0;z-index:1150;display:grid;place-items:center;padding:16px;background:var(--surface-overlay);backdrop-filter:blur(2px);overscroll-behavior:contain}
 .user-modal-card{width:min(440px,100%);min-width:0;max-height:min(88dvh,640px);overflow-y:auto;overscroll-behavior:contain;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-lg)}
 .user-modal-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border-soft)}
 .user-modal-head h3{margin:0;font-size:16px;color:var(--text);overflow-wrap:anywhere}

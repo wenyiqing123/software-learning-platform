@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { CircleAlert, KeyRound, X } from '@lucide/vue'
 import { apiError, learningApi } from '../api/client'
 import { resetSession } from '../state/session'
 import { resetLearningMetrics } from '../composables/useLearningMetrics'
+import SpringModal from './SpringModal.vue'
 
 const props = withDefaults(defineProps<{
   modelValue?: boolean
@@ -41,50 +42,11 @@ function handleClose() {
   emit('close')
 }
 
-let prevBodyOverflow: string | null = null
-let prevFocusedEl: HTMLElement | null = null
-
-function onDialogKeydown(event: KeyboardEvent) {
-  if (!props.modelValue || event.key !== 'Escape') return
-  event.preventDefault()
-  event.stopPropagation()
-  handleClose()
-}
-
-function restoreBodyScroll() {
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('keydown', onDialogKeydown, true)
-  }
-  if (typeof document !== 'undefined' && prevBodyOverflow !== null) {
-    document.body.style.overflow = prevBodyOverflow
-    prevBodyOverflow = null
-  }
-  if (prevFocusedEl && typeof prevFocusedEl.focus === 'function') {
-    prevFocusedEl.focus()
-    prevFocusedEl = null
-  }
-}
-
 watch(() => props.modelValue, (isOpen) => {
   if (isOpen) {
     resetForm()
-    if (typeof document !== 'undefined') {
-      prevFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
-      if (prevBodyOverflow === null) prevBodyOverflow = document.body.style.overflow
-      document.body.style.overflow = 'hidden'
-    }
-    if (typeof window !== 'undefined') {
-      window.addEventListener('keydown', onDialogKeydown, true)
-    }
-    void nextTick(() => {
-      currentPasswordInput.value?.focus()
-    })
-  } else {
-    restoreBodyScroll()
   }
 })
-
-onBeforeUnmount(restoreBodyScroll)
 
 async function onSubmit() {
   if (submitting.value) return
@@ -140,7 +102,14 @@ async function onSubmit() {
 </script>
 
 <template>
-  <div v-if="modelValue" class="dialog-backdrop" @click.self="handleClose">
+  <SpringModal
+    :open="modelValue"
+    :teleported="false"
+    :z-index="1000"
+    :busy="submitting"
+    :initial-focus="() => currentPasswordInput"
+    @close="handleClose"
+  >
     <div
       class="dialog-content"
       role="dialog"
@@ -231,22 +200,10 @@ async function onSubmit() {
         </footer>
       </form>
     </div>
-  </div>
+  </SpringModal>
 </template>
 
 <style scoped>
-.dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--surface-overlay);
-  backdrop-filter: blur(4px);
-  overscroll-behavior: contain;
-}
-
 .dialog-content {
   width: 100%;
   max-width: 440px;

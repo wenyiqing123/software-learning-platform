@@ -150,3 +150,89 @@ const { showLoading } = useDelayedLoading(() => loading.value && !hasData.value,
 - **平滑报错（不跳动）**：将接口或校验错误提示放入 `.form-error-slot`（配合 `:class="{ 'is-visible': Boolean(error) }"`）与 `.form-error-inner` > `.form-error-banner`，利用 CSS Grid `0fr -> 1fr` 平滑展开。
 - **按钮主次与提交态**：底部操作区使用 `.form-actions`，遵循主按钮 `.button-dark`、次按钮 `.button-outline`、轻量操作 `.button-ghost`、危险操作 `.button-danger` 层级；提交中在按钮内部放置 `<span v-if="submitting" class="button-spinner" aria-hidden="true"></span>`。
 - **顶部筛选工具栏**：使用 `.workspace-toolbar` 作为筛选栏容器，保证所有 `select`、`input` 与按钮基线对齐并自然响应式换行。
+
+---
+
+## 6. 五槽位循环展开卡片组（`<CycleExpandCards>`）
+
+通用交互聚焦卡组位于 `src/components/CycleExpandCards.vue`，基于 5 槽位状态机（`slot -2` 隐藏、`slot -1` 紧凑胶囊、`slot 0` 居中展开、`slot +1` 紧凑胶囊、`slot +2` 隐藏）与 `requestAnimationFrame` 阻尼弹簧插值构建。
+
+### 关键特性
+- **固定舞台与标题栏**：舞台总高度锁定，卡片切换与展开绝不牵动页面下方内容跳动；顶部 `#header` 在胶囊态与展开态之间高度保持一致（默认 `56px`），避免标题折行突变。
+- **错峰正文献隐与动态模糊**：离开 `slot 0` 的正文在前 30% 行程快速淡出，进入 `slot 0` 时在展开过半后柔顺淡入；移动期速度耦合 `filter: blur(...)`（默认峰值 `2.4px`），静止瞬间自动清除 `filter` 样式确保文字 100% 锐利。
+- **边界数据兜底**：支持 `0`、`1`、`2`、`3`、`4` 及 `5+` 条数据的自适应槽位映射与无限循环；支持连续快速点击重定目标（Retargeting）、方向键切换与 `@media (prefers-reduced-motion: reduce)` 降级。
+
+### 调用示例
+```vue
+<CycleExpandCards :items="cards" :expanded-height="232" aria-label="学习建议聚焦卡片组">
+  <template #header="{ item, index, isActive }">
+    <div class="my-card-head">
+      <strong>{{ item.title }}</strong>
+      <span v-if="!isActive">摘要</span>
+    </div>
+  </template>
+  <template #body="{ item }">
+    <p>{{ item.reason }}</p>
+  </template>
+</CycleExpandCards>
+```
+
+### 适用边界（严禁滥用）
+- **适用**：个性化推荐聚焦、仪表盘重点知识点轮巡、概念提示/阶段洞察等卡片流。
+- **严禁**：数据表格、复杂多字段表单、AI 助教实时流式对话区或高密度日志列表。
+
+---
+
+## 7. 同构扫光骨架与无跳动交叉淡入（`<ShimmerSkeleton>` / `<SkeletonCrossfade>`）
+
+- **`<ShimmerSkeleton>`**（`src/components/ShimmerSkeleton.vue`）：提供 `line` / `title` / `pill` / `circle` / `rect` / `card` / `chart` 预设，使用 `::after` + `linear-gradient` + `transform: translateX(-100%) -> translateX(100%)` 实现 GPU 合成扫光（浅色/深色主题由 `--shimmer-base` 与 `--shimmer-highlight` 控制），并在减弱动态模式下停用扫光动画。
+- **`<ContentSkeleton>`**：除 `cards`、`reading`、`list`、`flashcard` 外，内置 `deck`、`dashboard-chart`、`report`、`teaching-dashboard`、`lesson`、`notes`、`drawer` 七种页面级同构骨架。
+- **`<SkeletonCrossfade>`**（`src/components/SkeletonCrossfade.vue`）：使用同层 CSS Grid（`grid-area: 1 / 1`）叠放骨架层与内容层，集成 `useDelayedLoading` 防 `<150ms` 频闪、保持冷加载占位 `min-height`，加载完成时骨架层 `opacity: 1 -> 0`（并设 `pointer-events: none` 与 `exiting` 状态），真实内容层同步 `0 -> 1` 交叉淡入，`240ms` 结束后自动清理定时器并移除骨架 DOM（`<AsyncContentBoundary>` 已内置该容器）。
+
+### 调用示例
+```vue
+<SkeletonCrossfade
+  :loading="loading && !loaded"
+  :has-content="loaded"
+  :delay-ms="150"
+  :min-display-ms="220"
+  min-height="260px"
+  label="正在加载数据"
+>
+  <template #skeleton="{ exiting }">
+    <ContentSkeleton variant="notes" :rows="4" :delay-ms="0" :exiting="exiting" />
+  </template>
+  <MyContent v-if="loaded" />
+</SkeletonCrossfade>
+```
+
+---
+
+## 8. 全局弹簧居中弹窗规范（`<SpringModal>` 与 `springModalMotion`）
+
+所有居中弹窗与二次确认框统一通过 `src/components/SpringModal.vue` 接入，严禁各自重复手写背景遮罩、滚动锁和全局 `Escape` 监听。
+
+### 核心物理参数与行为契约
+- **遮罩层（Scrim）**：纯色暗底层（`--modal-scrim-color`）驱动 `opacity`：`0 -> 0.45`（`220ms`, `cubic-bezier(0.22, 1, 0.36, 1)`）打开，`0.45 -> 0`（`180ms`, `cubic-bezier(0.4, 0, 1, 1)`）同步关闭；嵌套叠加时上层遮罩自动降为 `0.14` 避免过黑。
+- **卡片进场（物理弹簧）**：以 `center center` 为缩放中心从 `scale(0.8)` 弹簧放大至 `1`（`stiffness = 260, damping = 20, mass = 1`，阻尼比 $\zeta \approx 0.62$，峰值过冲约 `1.0167`、`560ms` 收敛），并行快速淡入 `opacity: 0 -> 1`（`160ms`）；静止后清除临时 `transform` 与 `will-change` 保持文字与边框锐利。
+- **卡片离场（无回弹）**：`180ms` 减速曲线（`cubic-bezier(0.4, 0, 1, 1)`）执行 `opacity: 1 -> 0` 与轻缩 `scale(1) -> scale(0.95)`；关闭瞬间对遮罩容器挂 `.is-leaving`（`pointer-events: none`），动画结束后再移除 DOM 并触发 `@after-leave`。
+- **可打断、滚动稳定与无障碍**：基于 `src/domain/springModalMotion.ts` 的 WAAPI 采样与 `src/domain/springModalManager.ts` 弹窗栈，支持快速连续开关平滑衔接、`Tab` 焦点循环与关闭后焦点归还、栈式引用计数防 `body` 滚动条抖动；`@media (prefers-reduced-motion: reduce)` 下自动降级为纯透明度淡入淡出，在 JSDOM 测试环境中同步卸载兼容原有断言。
+- **Element Plus 全局对齐**：`styles-design-system.css` 已将 `.el-overlay`、`.dialog-fade-*` 与 `.msgbox-fade-*` 对齐至同一 `0.45` 遮罩及 `--ease-modal-spring` / 退场规则。
+- **排除边界**：仅用于居中模态弹窗与确认框；侧边抽屉（`AdminUserProfileDrawer`、`TutorView` 历史抽屉）与轻浮层（`<HoverMenu>`、Tooltip、气泡与 Toast）保持各自专属方向与定位动效。
+
+### 调用示例
+```vue
+<SpringModal
+  :open="open"
+  :z-index="1200"
+  :busy="submitting"
+  backdrop-test-id="example-modal-backdrop"
+  :initial-focus="() => primaryBtnRef"
+  @close="onClose"
+  @after-leave="onAfterLeave"
+>
+  <section class="my-modal-card" role="dialog" aria-modal="true" aria-label="标题">
+    ...
+  </section>
+</SpringModal>
+```

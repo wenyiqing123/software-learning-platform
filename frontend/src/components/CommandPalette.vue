@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { BookOpen, Compass, FileText, MessageSquare, Moon, Search, Sparkles, Sun, X } from '@lucide/vue'
 import { learningApi } from '../api/client'
 import type { TutorSession } from '../api/tutor'
 import type { KnowledgePoint, LearningNote } from '../api/types'
 import { STUDENT_SECTIONS } from './StudentLearningSections.vue'
+import SpringModal from './SpringModal.vue'
 
 interface PaletteItem {
   id: string
@@ -44,7 +45,6 @@ const loadedStudentData = ref(false)
 const knowledgeItems = ref<KnowledgePoint[]>([])
 const noteItems = ref<LearningNote[]>([])
 const sessionItems = ref<TutorSession[]>([])
-let previouslyFocused: HTMLElement | null = null
 
 const isAdmin = computed(() => props.role === 'ADMIN')
 
@@ -224,17 +224,11 @@ watch(filteredItems, (list) => {
 
 watch(
   () => props.open,
-  async (opened) => {
+  (opened) => {
     if (opened) {
-      previouslyFocused = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null
       query.value = ''
       activeIndex.value = 0
       void ensureStudentSearchIndex()
-      await nextTick()
-      inputRef.value?.focus()
-    } else if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-      previouslyFocused.focus()
-      previouslyFocused = null
     }
   }
 )
@@ -271,35 +265,20 @@ function onInputKeydown(event: KeyboardEvent) {
     executeActive()
   }
 }
-
-function onGlobalCaptureKeydown(event: KeyboardEvent) {
-  if (!props.open) return
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    event.stopImmediatePropagation()
-    closePalette()
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', onGlobalCaptureKeydown, true)
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onGlobalCaptureKeydown, true)
-})
 </script>
 
 <template>
-  <Teleport to="body">
+  <SpringModal
+    :open="open"
+    align="top"
+    :z-index="2100"
+    backdrop-class="command-palette-backdrop"
+    backdrop-test-id="command-palette-backdrop"
+    :initial-focus="() => inputRef"
+    @close="closePalette"
+  >
     <div
-      v-if="open"
-      class="command-palette-backdrop"
-      data-testid="command-palette-backdrop"
-      @click.self="closePalette"
-    >
-      <div
-        class="command-palette-dialog"
+      class="command-palette-dialog"
         role="dialog"
         aria-modal="true"
         aria-label="全局命令与快速搜索"
@@ -368,24 +347,10 @@ onBeforeUnmount(() => {
           <span>Esc 关闭</span>
         </div>
       </div>
-    </div>
-  </Teleport>
+  </SpringModal>
 </template>
 
 <style scoped>
-.command-palette-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 2100;
-  background: var(--surface-overlay);
-  backdrop-filter: blur(2px);
-  overscroll-behavior: contain;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: min(12vh, 88px) 16px 24px;
-}
-
 .command-palette-dialog {
   width: min(640px, 100%);
   min-width: 0;
@@ -555,10 +520,6 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 620px) {
-  .command-palette-backdrop {
-    padding: var(--card-padding);
-  }
-
   .command-palette-head,
   .command-palette-foot {
     padding: 12px var(--card-padding);

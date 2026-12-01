@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { Bookmark, ChevronDown, NotebookPen, X } from '@lucide/vue'
 import { api, apiError, type LearningBookmark, type LearningNote } from '../api/client'
 import { buildQuickNoteTags, parseNoteTags } from '../domain/noteTags'
 import ConfirmDialog from './ConfirmDialog.vue'
 import LearningNotesBody from './LearningNotesBody.vue'
+import SpringModal from './SpringModal.vue'
 
 interface SectionDraft { editingId: number | null; title: string; content: string; tags: string }
 const draftCache = new Map<number, SectionDraft>()
@@ -25,11 +26,8 @@ const editingId = ref<number | null>(null)
 const confirmDeleteNote = ref<LearningNote | null>(null)
 const collapsed = ref(Boolean(props.startCollapsed))
 const composerModalOpen = ref(false)
-const modalBodyRef = ref<{ focusContent: () => void } | null>(null)
+const modalBodyRef = ref<{ focusContent: () => void; getContentInput: () => HTMLTextAreaElement | null } | null>(null)
 const draft = reactive({ title: '', content: '', tags: '' })
-
-let prevBodyOverflow: string | null = null
-let prevFocusedEl: HTMLElement | null = null
 
 const modalTitle = computed(() => (props.sectionTitle ? `课程笔记 · ${props.sectionTitle}` : '课程笔记'))
 const quickTags = computed(() => buildQuickNoteTags(props.knowledgePointName))
@@ -37,7 +35,6 @@ const quickTags = computed(() => buildQuickNoteTags(props.knowledgePointName))
 async function openComposer() {
   collapsed.value = false
   composerModalOpen.value = true
-  await nextTick()
   modalBodyRef.value?.focusContent()
 }
 
@@ -59,7 +56,6 @@ async function prefillExcerpt(payload: { text: string; title?: string }) {
   draft.content = draft.content.trim() ? `${draft.content.trimEnd()}\n\n${quoted}` : quoted
   notice.value = '已摘录选文至草稿，可补充理解后点击保存'
   composerModalOpen.value = true
-  await nextTick()
   modalBodyRef.value?.focusContent()
 }
 
@@ -138,44 +134,6 @@ async function toggleBookmark() {
   }
 }
 
-function onModalKeydown(event: KeyboardEvent) {
-  if (!composerModalOpen.value || confirmDeleteNote.value || event.key !== 'Escape') return
-  event.preventDefault()
-  event.stopPropagation()
-  closeComposer()
-}
-
-function restoreModalEnvironment() {
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('keydown', onModalKeydown, true)
-  }
-  if (typeof document !== 'undefined' && prevBodyOverflow !== null) {
-    document.body.style.overflow = prevBodyOverflow
-    prevBodyOverflow = null
-  }
-  if (prevFocusedEl && typeof prevFocusedEl.focus === 'function') {
-    prevFocusedEl.focus()
-    prevFocusedEl = null
-  }
-}
-
-watch(composerModalOpen, (isOpen) => {
-  if (isOpen) {
-    if (typeof document !== 'undefined') {
-      prevFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
-      if (prevBodyOverflow === null) {
-        prevBodyOverflow = document.body.style.overflow
-      }
-      document.body.style.overflow = 'hidden'
-    }
-    if (typeof window !== 'undefined') {
-      window.addEventListener('keydown', onModalKeydown, true)
-    }
-  } else {
-    restoreModalEnvironment()
-  }
-})
-
 defineExpose({ prefillExcerpt, toggleBookmark, openComposer, closeComposer })
 watch(() => props.sectionId, (nextId, prevId) => {
   if (prevId && (draft.title.trim() || draft.content.trim() || draft.tags.trim() || editingId.value !== null)) {
@@ -196,7 +154,6 @@ watch(() => props.sectionId, (nextId, prevId) => {
   void load()
 })
 onMounted(() => void load())
-onBeforeUnmount(restoreModalEnvironment)
 </script>
 
 <template>
@@ -224,20 +181,20 @@ onBeforeUnmount(restoreModalEnvironment)
         @remove="remove"
       />
     </div>
-    <Teleport to="body">
-      <div
-        v-if="composerModalOpen"
-        class="notes-dialog-backdrop"
-        data-testid="note-composer-backdrop"
-        @click.self="closeComposer"
+    <SpringModal
+      :open="composerModalOpen"
+      :z-index="1150"
+      backdrop-test-id="note-composer-backdrop"
+      :initial-focus="() => modalBodyRef?.getContentInput() ?? null"
+      @close="closeComposer"
+    >
+      <section
+        class="notes-dialog-card"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="modalTitle"
+        data-testid="note-composer-dialog"
       >
-        <section
-          class="notes-dialog-card"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="modalTitle"
-          data-testid="note-composer-dialog"
-        >
           <header class="notes-dialog-head">
             <div class="notes-dialog-title">
               <span class="notes-dialog-icon" aria-hidden="true">
@@ -277,9 +234,8 @@ onBeforeUnmount(restoreModalEnvironment)
               @remove="remove"
             />
           </div>
-        </section>
-      </div>
-    </Teleport>
+      </section>
+    </SpringModal>
     <ConfirmDialog
       :open="Boolean(confirmDeleteNote)"
       title="删除笔记"
@@ -303,7 +259,6 @@ onBeforeUnmount(restoreModalEnvironment)
 .notes-collapse svg{transition:transform var(--motion)}
 .notes-collapse .rotated{transform:rotate(-90deg)}
 .notes-bookmark.active{color:var(--accent-strong);background:var(--accent-soft)}
-.notes-dialog-backdrop{position:fixed;inset:0;z-index:1150;display:grid;place-items:center;padding:16px;background:var(--surface-overlay);backdrop-filter:blur(2px)}
 .notes-dialog-card{width:min(560px,100%);max-height:min(84dvh,720px);display:flex;flex-direction:column;background:var(--surface);color:var(--text);border:1px solid var(--border-default);border-radius:var(--card-radius);box-shadow:var(--shadow-lg);overflow:hidden}
 .notes-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border-soft);background:var(--surface-soft)}
 .notes-dialog-head .icon-button{cursor:pointer}
@@ -315,7 +270,6 @@ onBeforeUnmount(restoreModalEnvironment)
 .notes-dialog-body{overflow-y:auto;padding:16px 20px 20px}
 @media (max-width:620px){
   .learning-notes-panel,.notes-dialog-body{padding:var(--card-padding)}
-  .notes-dialog-backdrop{padding:12px}
   .notes-dialog-head{padding:12px 16px}
 }
 </style>

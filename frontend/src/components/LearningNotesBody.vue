@@ -54,7 +54,11 @@ function focusContent() {
   contentInputRef.value?.focus()
 }
 
-defineExpose({ focusContent })
+function getContentInput() {
+  return contentInputRef.value
+}
+
+defineExpose({ focusContent, getContentInput })
 </script>
 
 <template>

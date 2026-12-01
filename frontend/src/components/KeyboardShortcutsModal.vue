@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { Keyboard, X } from '@lucide/vue'
 import { getShortcutGroups } from '../domain/shortcuts'
 import KbdBadge from './KbdBadge.vue'
+import SpringModal from './SpringModal.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -21,75 +22,26 @@ const emit = defineEmits<{
 const closeBtnRef = ref<HTMLButtonElement | null>(null)
 const groups = computed(() => getShortcutGroups(props.role))
 
-let prevBodyOverflow: string | null = null
-let prevFocusedEl: HTMLElement | null = null
-
 function closeModal() {
   emit('update:open', false)
 }
-
-function onWindowKeydown(event: KeyboardEvent) {
-  if (!props.open || event.key !== 'Escape') return
-  event.preventDefault()
-  event.stopPropagation()
-  event.stopImmediatePropagation()
-  closeModal()
-}
-
-function restoreEnvironment() {
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('keydown', onWindowKeydown, true)
-  }
-  if (typeof document !== 'undefined' && prevBodyOverflow !== null) {
-    document.body.style.overflow = prevBodyOverflow
-    prevBodyOverflow = null
-  }
-  if (prevFocusedEl && typeof prevFocusedEl.focus === 'function') {
-    prevFocusedEl.focus()
-    prevFocusedEl = null
-  }
-}
-
-watch(
-  () => props.open,
-  async (isOpen) => {
-    if (isOpen) {
-      if (typeof document !== 'undefined') {
-        prevFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
-        if (prevBodyOverflow === null) {
-          prevBodyOverflow = document.body.style.overflow
-        }
-        document.body.style.overflow = 'hidden'
-      }
-      if (typeof window !== 'undefined') {
-        window.addEventListener('keydown', onWindowKeydown, true)
-      }
-      await nextTick()
-      closeBtnRef.value?.focus()
-    } else {
-      restoreEnvironment()
-    }
-  },
-)
-
-onBeforeUnmount(restoreEnvironment)
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      v-if="open"
-      class="shortcuts-backdrop"
-      data-testid="shortcuts-help-backdrop"
-      @click.self="closeModal"
+  <SpringModal
+    :open="open"
+    :z-index="2050"
+    backdrop-test-id="shortcuts-help-backdrop"
+    :initial-focus="() => closeBtnRef"
+    @close="closeModal"
+  >
+    <section
+      class="shortcuts-card"
+      role="dialog"
+      aria-modal="true"
+      aria-label="全局快捷键速查"
+      data-testid="shortcuts-help-dialog"
     >
-      <section
-        class="shortcuts-card"
-        role="dialog"
-        aria-modal="true"
-        aria-label="全局快捷键速查"
-        data-testid="shortcuts-help-dialog"
-      >
         <header class="shortcuts-head">
           <div class="shortcuts-title">
             <span class="shortcuts-icon" aria-hidden="true">
@@ -124,23 +76,10 @@ onBeforeUnmount(restoreEnvironment)
           </section>
         </div>
       </section>
-    </div>
-  </Teleport>
+  </SpringModal>
 </template>
 
 <style scoped>
-.shortcuts-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 2050;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--surface-overlay);
-  backdrop-filter: blur(2px);
-  overscroll-behavior: contain;
-}
-
 .shortcuts-card {
   width: min(620px, 100%);
   min-width: 0;
