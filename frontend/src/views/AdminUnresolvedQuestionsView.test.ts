@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import AdminUnresolvedQuestionsView from './AdminUnresolvedQuestionsView.vue'
@@ -17,16 +18,26 @@ vi.mock('../api/client', () => ({
 }))
 
 async function mountView() {
+  const EmbeddedHost = defineComponent({
+    components: { AdminUnresolvedQuestionsView },
+    template: '<AdminUnresolvedQuestionsView embedded />',
+  })
+  const RouterRoot = defineComponent({
+    template: '<router-view />',
+  })
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/admin/content', component: AdminUnresolvedQuestionsView }],
+    routes: [
+      { path: '/admin/content', component: EmbeddedHost },
+      { path: '/teaching-dashboard', component: { template: '<div>教学看板</div>' } },
+    ],
   })
   await router.push('/admin/content?tab=unresolved')
   await router.isReady()
-  return mount(AdminUnresolvedQuestionsView, {
-    props: { embedded: true },
+  const wrapper = mount(RouterRoot, {
     global: { plugins: [router] },
   })
+  return { wrapper, router }
 }
 
 describe('AdminUnresolvedQuestionsView', () => {
@@ -93,7 +104,7 @@ describe('AdminUnresolvedQuestionsView', () => {
   })
 
   it('loads queue metrics and submits teacher reply updating pending counter', async () => {
-    const wrapper = await mountView()
+    const { wrapper } = await mountView()
     await flushPromises()
 
     expect(wrapper.get('[data-testid="unresolved-pending-count"]').text()).toBe('1')
@@ -115,6 +126,78 @@ describe('AdminUnresolvedQuestionsView', () => {
     expect(wrapper.get('[data-testid="unresolved-pending-count"]').text()).toBe('0')
     expect(wrapper.get('[data-testid="unresolved-resolved-count"]').text()).toBe('2')
     expect(wrapper.get('[data-testid="admin-unresolved-feedback"]').text()).toContain('李同学')
+    wrapper.unmount()
+  })
+
+  it('uses ConfirmDialog exactly once without window.confirm when leaving dirty reply across routes or tabs', async () => {
+    const windowConfirmSpy = vi.spyOn(window, 'confirm').mockImplementation(() => true)
+    const { wrapper, router } = await mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="admin-teacher-reply-input"]').setValue('尚未保存的教师回复草稿')
+
+    // 1. 同一路由内切换 Tab（query 变化），弹出 1 个 ConfirmDialog 且取消后停留在原页面
+    const tabNav = router.push('/admin/content?tab=course')
+    await flushPromises()
+    expect(windowConfirmSpy).not.toHaveBeenCalled()
+    let dialogs = document.body.querySelectorAll('[data-testid="confirm-dialog"]')
+    expect(dialogs).toHaveLength(1)
+    expect(dialogs[0].textContent).toContain('当前教师解答尚未保存推送，离开后已输入内容将会丢失，确定离开吗？')
+    ;(document.body.querySelector('[data-testid="confirm-dialog-cancel"]') as HTMLButtonElement).click()
+    await tabNav
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/admin/content?tab=unresolved')
+    expect(document.body.querySelector('[data-testid="confirm-dialog"]')).toBeNull()
+
+    // 2. 跨路由离开，弹出 ConfirmDialog，确认后仅此 1 次弹窗并顺利跳转到目标路由
+    const leaveNav = router.push('/teaching-dashboard')
+    await flushPromises()
+    expect(windowConfirmSpy).not.toHaveBeenCalled()
+    dialogs = document.body.querySelectorAll('[data-testid="confirm-dialog"]')
+    expect(dialogs).toHaveLength(1)
+    ;(document.body.querySelector('[data-testid="confirm-dialog-confirm"]') as HTMLButtonElement).click()
+    await leaveNav
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/teaching-dashboard')
+    expect(document.body.querySelector('[data-testid="confirm-dialog"]')).toBeNull()
+    expect(windowConfirmSpy).not.toHaveBeenCalled()
+
+    windowConfirmSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('uses ConfirmDialog instead of window.confirm when switching question item with unsaved draft', async () => {
+    const windowConfirmSpy = vi.spyOn(window, 'confirm').mockImplementation(() => true)
+    const { wrapper } = await mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="admin-teacher-reply-input"]').setValue('准备切换问题的未保存草稿')
+    await wrapper.get('[data-testid="admin-unresolved-item-100"]').trigger('click')
+    await flushPromises()
+
+    expect(windowConfirmSpy).not.toHaveBeenCalled()
+    let dialogs = document.body.querySelectorAll('[data-testid="confirm-dialog"]')
+    expect(dialogs).toHaveLength(1)
+    expect(dialogs[0].textContent).toContain('当前回复尚未提交，切换问题将丢失已输入内容，确定切换吗？')
+
+    // 取消切换：保留原草稿与选中问题 101
+    ;(document.body.querySelector('[data-testid="confirm-dialog-cancel"]') as HTMLButtonElement).click()
+    await flushPromises()
+    expect((wrapper.get('[data-testid="admin-teacher-reply-input"]').element as HTMLTextAreaElement).value).toBe('准备切换问题的未保存草稿')
+
+    // 再次点击问题 100 并确认切换
+    await wrapper.get('[data-testid="admin-unresolved-item-100"]').trigger('click')
+    await flushPromises()
+    dialogs = document.body.querySelectorAll('[data-testid="confirm-dialog"]')
+    expect(dialogs).toHaveLength(1)
+    ;(document.body.querySelector('[data-testid="confirm-dialog-confirm"]') as HTMLButtonElement).click()
+    await flushPromises()
+
+    expect((wrapper.get('[data-testid="admin-teacher-reply-input"]').element as HTMLTextAreaElement).value).toBe('非功能性需求决定系统架构质量边界。')
+    expect(windowConfirmSpy).not.toHaveBeenCalled()
+
+    windowConfirmSpy.mockRestore()
     wrapper.unmount()
   })
 })

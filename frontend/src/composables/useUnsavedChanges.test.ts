@@ -62,7 +62,7 @@ describe('useUnsavedChanges and useFormBaseline', () => {
     const wrapper = mount(RouterRoot, { global: { plugins: [router] } })
 
     await router.push('/other')
-    expect(confirmSpy).toHaveBeenCalled()
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
     // 依然留在原路径
     expect(router.currentRoute.value.path).toBe('/')
     wrapper.unmount()
@@ -85,7 +85,54 @@ describe('useUnsavedChanges and useFormBaseline', () => {
     const wrapper = mount(RouterRoot, { global: { plugins: [router] } })
 
     await router.push('/other')
-    expect(confirmSpy).toHaveBeenCalled()
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/other')
+    wrapper.unmount()
+  })
+
+  it('prompts only once on same-route query switch, concurrent navigation, and redirect chain', async () => {
+    let resolveConfirm!: (ok: boolean) => void
+    const confirmSpy = vi.fn().mockImplementation(
+      () => new Promise<boolean>((resolve) => { resolveConfirm = resolve }),
+    )
+    const TabComponent = defineComponent({
+      setup() {
+        const isDirty = ref(true)
+        useUnsavedChanges(isDirty, { confirmLeave: confirmSpy })
+        return { isDirty }
+      },
+      template: '<div>Tab Component</div>',
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/admin/content', component: TabComponent },
+        { path: '/redirect', redirect: '/other' },
+        { path: '/other', component: { template: '<div>Other Page</div>' } },
+      ],
+    })
+    await router.push('/admin/content?tab=unresolved')
+    await router.isReady()
+    const wrapper = mount(RouterRoot, { global: { plugins: [router] } })
+
+    // 1. 同一路由内切换 query 仅弹窗 1 次；弹窗开启期间再次点击跳转不重复弹窗且被阻塞
+    const firstNav = router.push('/admin/content?tab=course')
+    await Promise.resolve()
+    const duplicateNav = router.push('/other')
+    await duplicateNav
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.fullPath).toBe('/admin/content?tab=unresolved')
+
+    resolveConfirm(false)
+    await firstNav
+    expect(router.currentRoute.value.fullPath).toBe('/admin/content?tab=unresolved')
+
+    // 2. 确认离开且目标路由发生 redirect 时，仍只触发 1 次确认并完成跳转
+    confirmSpy.mockClear()
+    confirmSpy.mockResolvedValue(true)
+    await router.push('/redirect')
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
     expect(router.currentRoute.value.path).toBe('/other')
     wrapper.unmount()
   })

@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, unref, type Ref } from 'vue'
-import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 
 export type DirtySource = Ref<boolean> | (() => boolean) | boolean
 
@@ -41,46 +41,49 @@ export function useUnsavedChanges(
   }
 
   // 2. Vue Router 路由切换拦截
-  // 支持作为顶级 router-view 组件或嵌入式子组件（如 Tab 面板）
+  // 仅使用单个 router.beforeEach 守卫，同时覆盖跨路由离开与同路由 query/Tab 切换，避免与 onBeforeRouteLeave 双重触发
   let leaveGuardActive = false
+  let approvedFromFullPath: string | null = null
 
   try {
     const router = useRouter()
-    if (router) {
-      const removeGuard = router.beforeEach(async (to, from) => {
-        if (leaveGuardActive) return true
+    if (router && typeof router.beforeEach === 'function') {
+      const removeBeforeEach = router.beforeEach(async (to, from) => {
         if (to.fullPath === from.fullPath) return true
+        if (approvedFromFullPath !== null && from.fullPath === approvedFromFullPath) return true
+        if (leaveGuardActive) return false
         if (!checkDirty()) return true
         leaveGuardActive = true
         try {
           const ok = await confirmLeave()
-          return Boolean(ok)
+          if (ok) {
+            approvedFromFullPath = from.fullPath
+            return true
+          }
+          return false
         } finally {
           leaveGuardActive = false
         }
       })
+      const removeAfterEach = typeof router.afterEach === 'function'
+        ? router.afterEach(() => {
+            approvedFromFullPath = null
+          })
+        : null
+      const removeOnError = typeof router.onError === 'function'
+        ? router.onError(() => {
+            approvedFromFullPath = null
+          })
+        : null
       onBeforeUnmount(() => {
-        removeGuard()
+        approvedFromFullPath = null
+        removeBeforeEach()
+        removeAfterEach?.()
+        removeOnError?.()
       })
     }
   } catch {
     // 非 router 上下文忽略
-  }
-
-  try {
-    onBeforeRouteLeave(async () => {
-      if (leaveGuardActive) return true
-      if (!checkDirty()) return true
-      leaveGuardActive = true
-      try {
-        const ok = await confirmLeave()
-        return Boolean(ok)
-      } finally {
-        leaveGuardActive = false
-      }
-    })
-  } catch {
-    // 当非 setup 上下文或未注入 router 时静默忽略
   }
 
   // 3. 手动离开检查（供组件内部切换 Tab 或选项时复用）

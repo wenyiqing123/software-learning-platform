@@ -4,6 +4,7 @@ import { CheckCircle2, Clock3, MessageCircleQuestion, RotateCcw, Search, Send } 
 import { apiError, learningApi } from '../api/client'
 import type { AdminUnresolvedQuestionItem, AdminUnresolvedQuestionSummary, UnresolvedQuestionStatus } from '../api/types'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
 import SectionHeading from '../components/SectionHeading.vue'
@@ -38,6 +39,34 @@ const selectedItem = computed<AdminUnresolvedQuestionItem | null>(() => {
   return summary.value.items.find(item => item.id === selectedId.value) || summary.value.items[0] || null
 })
 
+interface ConfirmDialogState {
+  title: string
+  message: string
+  confirmLabel: string
+  cancelLabel: string
+  tone: 'warning' | 'danger' | 'default'
+}
+
+const confirmDialogState = ref<ConfirmDialogState | null>(null)
+let pendingConfirmResolve: ((confirmed: boolean) => void) | null = null
+
+function requestConfirm(options: ConfirmDialogState): Promise<boolean> {
+  if (pendingConfirmResolve !== null) {
+    return Promise.resolve(false)
+  }
+  confirmDialogState.value = options
+  return new Promise<boolean>((resolve) => {
+    pendingConfirmResolve = resolve
+  })
+}
+
+function resolveConfirmDialog(confirmed: boolean) {
+  const resolver = pendingConfirmResolve
+  pendingConfirmResolve = null
+  confirmDialogState.value = null
+  resolver?.(confirmed)
+}
+
 const isDirty = computed(() => {
   if (!selectedItem.value) return false
   return draftReply.value.trim() !== (selectedItem.value.teacherReply || '').trim()
@@ -45,6 +74,13 @@ const isDirty = computed(() => {
 
 useUnsavedChanges(isDirty, {
   message: '当前教师解答尚未保存推送，离开后已输入内容将会丢失，确定离开吗？',
+  confirmLeave: () => requestConfirm({
+    title: '离开当前页面',
+    message: '当前教师解答尚未保存推送，离开后已输入内容将会丢失，确定离开吗？',
+    confirmLabel: '确认离开',
+    cancelLabel: '继续编辑',
+    tone: 'warning',
+  }),
 })
 
 function formatDateTime(value?: string | null): string {
@@ -63,10 +99,16 @@ function syncDraftToSelection(item: AdminUnresolvedQuestionItem | null) {
   draftReply.value = item?.teacherReply || ''
 }
 
-function selectItem(item: AdminUnresolvedQuestionItem) {
+async function selectItem(item: AdminUnresolvedQuestionItem) {
   if (item.id === selectedId.value) return
-  if (isDirty.value && typeof window !== 'undefined' && typeof window.confirm === 'function') {
-    const confirmed = window.confirm('当前回复尚未提交，切换问题将丢失已输入内容，确定切换吗？')
+  if (isDirty.value) {
+    const confirmed = await requestConfirm({
+      title: '切换答疑问题',
+      message: '当前回复尚未提交，切换问题将丢失已输入内容，确定切换吗？',
+      confirmLabel: '确认切换',
+      cancelLabel: '继续编辑',
+      tone: 'warning',
+    })
     if (!confirmed) return
   }
   selectedId.value = item.id
@@ -160,6 +202,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   active = false
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
+  resolveConfirmDialog(false)
 })
 </script>
 
@@ -349,6 +392,16 @@ onBeforeUnmount(() => {
         </div>
       </article>
     </div>
+    <ConfirmDialog
+      :open="Boolean(confirmDialogState)"
+      :title="confirmDialogState?.title || ''"
+      :message="confirmDialogState?.message || ''"
+      :confirm-label="confirmDialogState?.confirmLabel || '确认'"
+      :cancel-label="confirmDialogState?.cancelLabel || '取消'"
+      :tone="confirmDialogState?.tone || 'warning'"
+      @confirm="resolveConfirmDialog(true)"
+      @cancel="resolveConfirmDialog(false)"
+    />
   </section>
 </template>
 
