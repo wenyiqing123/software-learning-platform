@@ -104,6 +104,25 @@
   --warning-strong: #8a5300;
   --info-strong: #125b82;
   --danger-strong: #7d362d;
+  --avatar-skin-default: #7b6cf6;
+  --avatar-skin-moonlight: #b8c4d4;
+  --avatar-skin-sakura: #e975a0;
+  --avatar-skin-cyber: #4ab8ea;
+  --avatar-stage-bg: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--accent-soft) 92%, var(--surface)) 0%, var(--surface-soft) 72%, var(--surface) 100%);
+  --avatar-stage-glow: color-mix(in srgb, var(--accent) 18%, transparent);
+  --avatar-wave-color: var(--accent);
+  --avatar-mouth-mask-default: #fce7d9;
+  --avatar-mouth-mask-moonlight: #f3dadb;
+  --avatar-mouth-mask-sakura: #f3d5d9;
+  --avatar-mouth-mask-cyber: #f2d2ce;
+  --avatar-mouth-fill: #d9647a;
+  --avatar-mouth-stroke: #8f394b;
+  --avatar-mouth-tongue: #ffa6b6;
+  --avatar-mouth-highlight: #ffffff;
+  --avatar-blush-color: rgba(255, 130, 155, 0.42);
+  --avatar-sleeve-fill: #faf9ff;
+  --avatar-sleeve-stroke: #6f6299;
+  --avatar-hand-skin: #fde6d8;
 
   --el-color-white: #ffffff;
   --el-color-black: #000000;
@@ -676,6 +695,10 @@ html[data-theme="dark"]{
   --info-strong:#8cc7e2;
   --danger-strong:#f19b90;
   --chart-4:#df997c;
+  --avatar-skin-moonlight:#cdd8e6;
+  --avatar-stage-bg:radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--accent-soft) 76%, var(--surface)) 0%, var(--surface-soft) 74%, var(--surface) 100%);
+  --avatar-stage-glow:color-mix(in srgb, var(--accent) 26%, transparent);
+  --avatar-wave-color:var(--accent);
 
   --el-color-white:#111a18;
   --el-color-primary-dark-2:#66d6c7;

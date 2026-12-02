@@ -11,6 +11,7 @@ import * as practice from './practice'
 import * as recommendation from './recommendation'
 import * as system from './system'
 import * as tutor from './tutor'
+import * as tts from './tts'
 import { api, apiError, refreshAccessToken, shouldRefreshAfterUnauthorized } from './http'
 
 export { api, apiError, refreshAccessToken, shouldRefreshAfterUnauthorized }
@@ -34,4 +35,5 @@ export const learningApi = {
   ...recommendation,
   ...system,
   ...tutor,
+  ...tts,
 }

@@ -34,6 +34,7 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
     private final int authPerMinute;
     private final int aiPerMinute;
     private final int apiPerMinute;
+    private final int ttsPerMinute;
     private final Clock clock;
     private final ConcurrentHashMap<String, WindowBucket> buckets = new ConcurrentHashMap<>();
 
@@ -42,15 +43,27 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
             @Value("${gateway.rate-limit.enabled:true}") boolean enabled,
             @Value("${gateway.rate-limit.auth-per-minute:60}") int authPerMinute,
             @Value("${gateway.rate-limit.ai-per-minute:60}") int aiPerMinute,
-            @Value("${gateway.rate-limit.api-per-minute:600}") int apiPerMinute) {
-        this(enabled, authPerMinute, aiPerMinute, apiPerMinute, Clock.systemUTC());
+            @Value("${gateway.rate-limit.api-per-minute:600}") int apiPerMinute,
+            @Value("${gateway.rate-limit.tts-per-minute:180}") int ttsPerMinute) {
+        this(enabled, authPerMinute, aiPerMinute, apiPerMinute, ttsPerMinute, Clock.systemUTC());
     }
 
     GatewayRateLimitGlobalFilter(boolean enabled, int authPerMinute, int aiPerMinute, int apiPerMinute, Clock clock) {
+        this(enabled, authPerMinute, aiPerMinute, apiPerMinute, 180, clock);
+    }
+
+    GatewayRateLimitGlobalFilter(
+            boolean enabled,
+            int authPerMinute,
+            int aiPerMinute,
+            int apiPerMinute,
+            int ttsPerMinute,
+            Clock clock) {
         this.enabled = enabled;
         this.authPerMinute = Math.max(1, authPerMinute);
         this.aiPerMinute = Math.max(1, aiPerMinute);
         this.apiPerMinute = Math.max(1, apiPerMinute);
+        this.ttsPerMinute = Math.max(1, ttsPerMinute);
         this.clock = clock == null ? Clock.systemUTC() : clock;
     }
 
@@ -110,6 +123,7 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
         return switch (group) {
             case AUTH -> authPerMinute;
             case AI -> aiPerMinute;
+            case TTS -> ttsPerMinute;
             case API -> apiPerMinute;
         };
     }
@@ -117,6 +131,9 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
     private static RouteGroup resolveGroup(String path) {
         if ("/api/auth/login".equals(path) || "/api/auth/register".equals(path)) {
             return RouteGroup.AUTH;
+        }
+        if (path.startsWith("/api/tts")) {
+            return RouteGroup.TTS;
         }
         if (path.startsWith("/api/ai")) {
             return RouteGroup.AI;
@@ -158,7 +175,7 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
     }
 
     private enum RouteGroup {
-        AUTH, AI, API
+        AUTH, AI, TTS, API
     }
 
     private static final class WindowBucket {

@@ -12,6 +12,11 @@ spring:
             connect-timeout: 3000
             response-timeout: 210s
           routes:
+            - id: tts-service
+              order: -2
+              uri: ${PYTHON_KNOWLEDGE_URL:http://127.0.0.1:8999}
+              predicates:
+                - Path=/api/tts/**
             - id: ai-service
               order: -1
               uri: ${AI_SERVICE_URL:http://127.0.0.1:8082}
@@ -28,9 +33,14 @@ management:
       exposure:
         include: health,info
 
+security:
+  jwt:
+    secret: ${JWT_SECRET:}
+
 gateway:
   rate-limit:
     enabled: ${GATEWAY_RATE_LIMIT_ENABLED:true}
     auth-per-minute: ${GATEWAY_RATE_LIMIT_AUTH_PER_MINUTE:60}
     ai-per-minute: ${GATEWAY_RATE_LIMIT_AI_PER_MINUTE:60}
     api-per-minute: ${GATEWAY_RATE_LIMIT_API_PER_MINUTE:600}
+    tts-per-minute: ${GATEWAY_RATE_LIMIT_TTS_PER_MINUTE:180}

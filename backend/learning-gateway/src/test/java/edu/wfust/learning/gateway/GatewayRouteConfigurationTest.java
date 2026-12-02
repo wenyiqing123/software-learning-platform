@@ -21,9 +21,11 @@ class GatewayRouteConfigurationTest {
     @Test
     void routesUseContainerServiceUrlsWhenConfigured() throws IOException {
         var routes = routes(Map.of(
+                "PYTHON_KNOWLEDGE_URL", "http://python-bridge:8999",
                 "AI_SERVICE_URL", "http://ai-service:8082",
                 "LEARNING_SERVICE_URL", "http://learning-service:8081"));
 
+        assertThat(route(routes, "tts-service").getUri()).hasToString("http://python-bridge:8999");
         assertThat(route(routes, "ai-service").getUri()).hasToString("http://ai-service:8082");
         assertThat(route(routes, "learning-service").getUri()).hasToString("http://learning-service:8081");
     }
@@ -32,8 +34,17 @@ class GatewayRouteConfigurationTest {
     void routesKeepLoopbackDefaultsForLocalDevelopment() throws IOException {
         var routes = routes(Map.of());
 
+        assertThat(route(routes, "tts-service").getUri()).hasToString("http://127.0.0.1:8999");
         assertThat(route(routes, "ai-service").getUri()).hasToString("http://127.0.0.1:8082");
         assertThat(route(routes, "learning-service").getUri()).hasToString("http://127.0.0.1:8081");
+    }
+
+    @Test
+    void ttsRouteCoversSpeechSynthesisBeforeAiAndLearningRoutes() throws IOException {
+        var routeDefinitions = routes(Map.of());
+        var tts = route(routeDefinitions, "tts-service");
+        assertThat(tts.getOrder()).isEqualTo(-2);
+        assertThat(matchingRoute(routeDefinitions, "/api/tts/synthesize").getId()).isEqualTo("tts-service");
     }
 
     @Test

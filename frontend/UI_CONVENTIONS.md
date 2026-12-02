@@ -323,3 +323,19 @@ const { showLoading } = useDelayedLoading(() => loading.value && !hasData.value,
 ### 主题与无障碍核对清单
 - **深浅色主题**：所有背景、高亮扫光（`--shimmer-base` / `--shimmer-highlight`）、遮罩底色（`--modal-scrim-color`）、进度语义色与卡片阴影均引用 `styles-design-system.css` 变量（`.vue` `<style>` 中严格保持 `0` 个 `#hex`）。
 - **减弱动态效果（`prefers-reduced-motion: reduce`）**：停用扫光与流光动画，跳过 `14px` 模糊与弹簧位移直接呈现最终清晰稳态，同步关闭图表与数字补间，所有文本与内容保持 `opacity: 1` 可见可交互。
+
+---
+
+## 13. AI 助教无框 2D 数字人与音文同步朗读规范
+
+AI 助教页（`/tutor`）采用**纯 2D 原画透明立绘（无任何圆框或底部栏约束）+ 顶栏独立设置弹窗**体系，由 `src/components/TutorAvatarStage.vue`（Teleport 至 `body` 的无框动效舞台）、`src/components/TutorAvatarSettingsModal.vue`（`<SpringModal>` 独立设置弹窗）、`src/composables/useTutorAvatarPrefs.ts`、`src/composables/useAudioLipSync.ts`、`src/composables/useTutorSpeechQueue.ts` 与 `src/domain/sanitizeTextForSpeech.ts` 协同构成。
+
+### 资源配置与分层表情
+- **静态资源目录**：`frontend/public/avatar/` 托管 4 套 `288×320` RGBA 原画透明立绘（`skins/default.png`、`moonlight.png`、`sakura.png`、`cyber.png`）与 `manifest.json`（含 `tts.defaultVoice: "custom-audio-clone"` 及每套皮肤口型坐标）。
+- **无框物理动效与指读表情**：基于 `pointermove` 计算 `420px` 贴近吸引与立体视线转向（`rotateX/Y/Z`）、5 套自动轮播休闲小动作；朗读时定位 `[data-speaking-active="true"]` 文本区域坐标向文字方向伸手点指，并以 SVG 柔边表情层依据 `lipSyncWeights` 实时驱动樱桃嘴型张合；严格响应 `prefers-reduced-motion: reduce`。
+
+### 音文同步、消息旁开关与资源回收
+- **音文进度同步**：启用自动朗读且支持 Web Audio 时，首句短语（`6~24` 字）优先切分触发 TTS（并行预取后续 `3` 句，首音 `6.5s` 超时安全兜底）；文本随 `AudioBuffer` 实时播放进度（`AudioContext.currentTime / duration`）经 `sliceMarkdownSafely` 平滑同步显现，消除“字早出完、声后到”的割裂感。
+- **声音开关贴近文本**：人物周边不保留任何工具按钮；声音开关按钮置于正在流式生成/朗读的消息卡片旁（`tutor-reading-sound-toggle`），关闭声音时立即停播并瞬间释放完整正文。
+- **音频资源回收红线**：切出对话活动、隐藏数字人或离开 `/tutor` 时立即调用 `speech.stop()` / `speech.dispose()` 释放 `AudioContext`、`speechSynthesis`、事件监听与 `rAF`；布局严禁使用独立分栏 `.tutor-avatar-pane` 或 `.tutor-aside`。
+

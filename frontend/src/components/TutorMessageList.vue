@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ArrowDown, ArrowRight, BookOpen, CircleAlert, Copy, Database, GraduationCap, Lightbulb, Network, RefreshCw, Sparkles } from '@lucide/vue'
+import { ArrowDown, ArrowRight, BookOpen, CircleAlert, Copy, Database, GraduationCap, Lightbulb, Network, RefreshCw, Sparkles, Square, Volume2, VolumeX } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import TutorAnswerCard from './TutorAnswerCard.vue'
 import HintEvidenceTable from './HintEvidenceTable.vue'
@@ -32,6 +32,13 @@ const props = withDefaults(defineProps<{
   triageByKey?: Record<string, UnresolvedTriageResult>
   escalationBusyKeys?: Record<string, boolean>
   escalationErrorKeys?: Record<string, string>
+  speakingMessageKey?: string
+  autoSpeak?: boolean
+  isSpeaking?: boolean
+  isSyncingText?: boolean
+  isWaitingForFirstAudio?: boolean
+  syncedMessageKey?: string
+  syncedText?: string
 }>(), {
   streamingStage: 'idle',
   quickPrompts: () => [],
@@ -40,6 +47,13 @@ const props = withDefaults(defineProps<{
   triageByKey: () => ({}),
   escalationBusyKeys: () => ({}),
   escalationErrorKeys: () => ({}),
+  speakingMessageKey: '',
+  autoSpeak: true,
+  isSpeaking: false,
+  isSyncingText: false,
+  isWaitingForFirstAudio: false,
+  syncedMessageKey: '',
+  syncedText: '',
 })
 
 const emit = defineEmits<{
@@ -54,7 +68,16 @@ const emit = defineEmits<{
   'retry-escalate': [messageIndex: number]
   'manual-escalate': [messageIndex: number]
   'mark-escalation-read': [questionId: number]
+  'speak-message': [payload: { key: string; text: string }]
+  'toggle-sound': []
 }>()
+
+const streamingDisplayedAnswer = computed(() => {
+  if (props.isSyncingText && props.syncedMessageKey === '__stream__') {
+    return props.syncedText
+  }
+  return props.streamingAnswer
+})
 
 function messageEscalationKey(message: TutorChatMessage, index: number): string {
   return message.id != null ? `id:${message.id}` : `idx:${index}`
@@ -157,7 +180,7 @@ function scrollToBottom(smooth = true) {
 }
 
 watch(
-  () => [props.messages.length, props.streamingAnswer, props.loading, props.hintLoading, props.error],
+  () => [props.messages.length, props.streamingAnswer, props.syncedText, props.loading, props.hintLoading, props.error],
   async () => {
     if (isUserScrolledUp.value) return
     await nextTick()
@@ -269,8 +292,12 @@ defineExpose({ scrollToBottom })
                   </div>
                 </details>
 
-                <!-- 第 3 级完整解析下方提供轻量复制与图谱入口 -->
-                <div v-if="hintOf(message)!.level >= 3" class="tutor-plain-actions">
+                <!-- 第 3 级完整解析下方提供轻量复制、图谱与声音开关 -->
+                <div
+                  v-if="hintOf(message)!.level >= 3"
+                  class="tutor-plain-actions"
+                  :data-speaking-active="speakingMessageKey === `${messageEscalationKey(message, index)}-hint` ? 'true' : undefined"
+                >
                   <button
                     v-if="(hintOf(message)!.content || stripLegacyModePrefix(message.content)).trim()"
                     type="button"
@@ -288,6 +315,28 @@ defineExpose({ scrollToBottom })
                   >
                     <Network :size="13" aria-hidden="true" />
                     <span>前往图谱</span>
+                  </button>
+                  <button
+                    v-if="(hintOf(message)!.content || stripLegacyModePrefix(message.content)).trim()"
+                    type="button"
+                    class="tutor-plain-action-btn"
+                    :class="{ 'is-speaking': speakingMessageKey === `${messageEscalationKey(message, index)}-hint` }"
+                    data-testid="tutor-speak"
+                    @click="emit('speak-message', { key: `${messageEscalationKey(message, index)}-hint`, text: hintOf(message)!.content || stripLegacyModePrefix(message.content) })"
+                  >
+                    <Square v-if="speakingMessageKey === `${messageEscalationKey(message, index)}-hint`" :size="12" aria-hidden="true" />
+                    <Volume2 v-else :size="13" aria-hidden="true" />
+                    <span>{{ speakingMessageKey === `${messageEscalationKey(message, index)}-hint` ? '关闭声音' : '朗读' }}</span>
+                  </button>
+                  <button
+                    v-if="speakingMessageKey === `${messageEscalationKey(message, index)}-hint`"
+                    type="button"
+                    class="tutor-reading-sound-btn"
+                    data-testid="tutor-reading-sound-toggle"
+                    @click="emit('toggle-sound')"
+                  >
+                    <VolumeX :size="13" aria-hidden="true" />
+                    <span>关闭声音</span>
                   </button>
                 </div>
 
@@ -315,6 +364,10 @@ defineExpose({ scrollToBottom })
                   :item="result"
                   :can-regenerate="index === lastAssistantIndex && rIdx === resultsOf(message).length - 1 && !loading && Boolean(questionForMessage(index))"
                   :hint-disabled="hintLoading || loading || !questionForMessage(index) || expandedLevelsAt(index).has(1)"
+                  :is-speaking="speakingMessageKey === `${messageEscalationKey(message, index)}-${rIdx}`"
+                  :is-syncing="isSyncingText && syncedMessageKey === `${messageEscalationKey(message, index)}-${rIdx}`"
+                  :synced-text="syncedMessageKey === `${messageEscalationKey(message, index)}-${rIdx}` ? syncedText : ''"
+                  :auto-speak="autoSpeak"
                   :escalation="rIdx === 0 ? unresolvedByKey[messageEscalationKey(message, index)] : null"
                   :triage-result="rIdx === 0 ? triageByKey[messageEscalationKey(message, index)] : null"
                   :escalation-busy="rIdx === 0 ? Boolean(escalationBusyKeys[messageEscalationKey(message, index)]) : false"
@@ -322,6 +375,8 @@ defineExpose({ scrollToBottom })
                   @copy="emit('copy', $event)"
                   @regenerate="emit('regenerate', questionForMessage(index))"
                   @hint="emit('request-hint', questionForMessage(index), 1, index)"
+                  @speak="text => emit('speak-message', { key: `${messageEscalationKey(message, index)}-${rIdx}`, text })"
+                  @toggle-sound="emit('toggle-sound')"
                   @open-graph="emit('open-graph', $event)"
                   @inspect-citation="emit('inspect-citation', $event)"
                   @open-teacher-qa="emit('open-teacher-qa', $event)"
@@ -333,7 +388,10 @@ defineExpose({ scrollToBottom })
 
               <!-- 纯文本历史降级渲染 -->
               <template v-else>
-                <div class="tutor-assistant-prose">
+                <div
+                  class="tutor-assistant-prose"
+                  :data-speaking-active="speakingMessageKey === `${messageEscalationKey(message, index)}-plain` ? 'true' : undefined"
+                >
                   <MarkdownContent :content="stripLegacyModePrefix(message.content)" />
                 </div>
                 <div v-if="stripLegacyModePrefix(message.content).trim()" class="tutor-plain-actions">
@@ -345,24 +403,65 @@ defineExpose({ scrollToBottom })
                     <Copy :size="14" />
                     <span>复制</span>
                   </button>
+                  <button
+                    type="button"
+                    class="tutor-plain-action-btn"
+                    :class="{ 'is-speaking': speakingMessageKey === `${messageEscalationKey(message, index)}-plain` }"
+                    data-testid="tutor-speak"
+                    @click="emit('speak-message', { key: `${messageEscalationKey(message, index)}-plain`, text: stripLegacyModePrefix(message.content) })"
+                  >
+                    <Square v-if="speakingMessageKey === `${messageEscalationKey(message, index)}-plain`" :size="13" aria-hidden="true" />
+                    <Volume2 v-else :size="14" aria-hidden="true" />
+                    <span>{{ speakingMessageKey === `${messageEscalationKey(message, index)}-plain` ? '关闭声音' : '朗读' }}</span>
+                  </button>
+                  <button
+                    v-if="speakingMessageKey === `${messageEscalationKey(message, index)}-plain`"
+                    type="button"
+                    class="tutor-reading-sound-btn"
+                    data-testid="tutor-reading-sound-toggle"
+                    @click="emit('toggle-sound')"
+                  >
+                    <VolumeX :size="13" aria-hidden="true" />
+                    <span>关闭声音</span>
+                  </button>
                 </div>
               </template>
             </article>
           </template>
         </div>
 
-        <!-- 实时流式生成状态（去边框自然呈现） -->
+        <!-- 实时流式生成状态（音文同步显现 + 紧邻声音开关） -->
         <div v-if="loading" class="tutor-message-row is-assistant is-streaming" aria-live="polite">
           <div class="tutor-assistant-avatar" aria-hidden="true">
             <Sparkles :size="15" />
           </div>
-          <div class="tutor-assistant-body">
-            <div class="tutor-streaming-pill">
-              <span class="streaming-dot" aria-hidden="true"></span>
-              <span v-if="streamingEvidence">
-                已参考 {{ streamingEvidence.triples?.length || 0 }} 条课程图谱证据{{ streamingAnswer ? '' : '，正在组织回答…' }}
-              </span>
-              <span v-else>正在检索课程知识图谱…</span>
+          <div
+            class="tutor-assistant-body"
+            :data-speaking-active="loading ? 'true' : undefined"
+          >
+            <div class="tutor-streaming-top-row">
+              <div class="tutor-streaming-pill">
+                <span class="streaming-dot" aria-hidden="true"></span>
+                <span v-if="isWaitingForFirstAudio && streamingAnswer">
+                  已参考 {{ streamingEvidence?.triples?.length || 0 }} 条证据 · 正在同步语音准备讲解…
+                </span>
+                <span v-else-if="streamingEvidence">
+                  已参考 {{ streamingEvidence.triples?.length || 0 }} 条课程图谱证据{{ streamingDisplayedAnswer ? '' : '，正在组织回答…' }}
+                </span>
+                <span v-else>正在检索课程知识图谱…</span>
+              </div>
+              <button
+                type="button"
+                class="tutor-reading-sound-btn"
+                :class="{ 'is-muted': !autoSpeak }"
+                data-testid="tutor-reading-sound-toggle"
+                :title="autoSpeak ? '关闭声音并立即显示全文' : '开启自动朗读'"
+                @click="emit('toggle-sound')"
+              >
+                <VolumeX v-if="!autoSpeak" :size="13" aria-hidden="true" />
+                <Volume2 v-else :size="13" aria-hidden="true" />
+                <span>{{ autoSpeak ? '关闭声音' : '开启声音' }}</span>
+              </button>
             </div>
             <RealProgressBar
               data-testid="tutor-sse-progress"
@@ -372,8 +471,8 @@ defineExpose({ scrollToBottom })
               :milestones="streamingMilestones"
               aria-label="AI 助教实时回答阶段"
             />
-            <div v-if="streamingAnswer" class="tutor-streaming-prose">
-              <MarkdownContent :content="streamingAnswer" />
+            <div v-if="streamingDisplayedAnswer" class="tutor-streaming-prose">
+              <MarkdownContent :content="streamingDisplayedAnswer" />
               <span class="streaming-cursor" aria-hidden="true"></span>
             </div>
           </div>
@@ -729,6 +828,18 @@ defineExpose({ scrollToBottom })
   background: var(--surface-tint);
 }
 
+.tutor-plain-action-btn.is-speaking {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.tutor-streaming-top-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .tutor-streaming-pill {
   display: inline-flex;
   align-items: center;
@@ -743,6 +854,33 @@ defineExpose({ scrollToBottom })
   border-radius: var(--radius-pill);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.tutor-reading-sound-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 12px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid var(--border-focus);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--motion), background-color var(--motion), border-color var(--motion);
+}
+
+.tutor-reading-sound-btn:hover {
+  background: var(--surface);
+}
+
+.tutor-reading-sound-btn.is-muted {
+  color: var(--text-muted);
+  background: var(--surface-soft);
+  border-color: var(--border-default);
 }
 
 .streaming-dot {

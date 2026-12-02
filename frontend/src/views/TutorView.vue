@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Database, GraduationCap, MessageCircleQuestion, MessageSquare, Network, PanelLeftOpen, Plus, Sparkles, X } from '@lucide/vue'
+import { Database, GraduationCap, MessageCircleQuestion, MessageSquare, Network, PanelLeftOpen, Plus, Settings, Sparkles, Volume2, VolumeX, X } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiError, learningApi } from '../api/client'
 import type { TutorSession } from '../api/tutor'
 import type { StudentUnresolvedQuestion, TutorHintResult, UnresolvedTriageResult } from '../api/types'
 import { useTeacherReplyNotifications } from '../composables/useTeacherReplyNotifications'
+import { useTutorAvatarPrefs } from '../composables/useTutorAvatarPrefs'
+import { DEFAULT_SPEECH_VOICES, useTutorSpeechQueue, type SpeechVoiceOption } from '../composables/useTutorSpeechQueue'
 import type { NormalizedCitationTriple } from '../domain/citationAlignment'
 import {
   LOCKED_TUTOR_MODE,
@@ -22,6 +24,8 @@ import LearningContextActions from '../components/LearningContextActions.vue'
 import TutorConversationList from '../components/TutorConversationList.vue'
 import TutorMessageList from '../components/TutorMessageList.vue'
 import TutorComposer from '../components/TutorComposer.vue'
+import TutorAvatarStage, { type AvatarSkinEntry, type AvatarState } from '../components/TutorAvatarStage.vue'
+import TutorAvatarSettingsModal from '../components/TutorAvatarSettingsModal.vue'
 import FeynmanTeachBackPanel from '../components/FeynmanTeachBackPanel.vue'
 import TutorTeacherQaPanel from '../components/TutorTeacherQaPanel.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -179,6 +183,88 @@ const sidebarCollapsed = ref(shouldCollapseSidebarByDefault())
 const mobileDrawerOpen = ref(false)
 const composerRef = ref<InstanceType<typeof TutorComposer> | null>(null)
 const messageListRef = ref<InstanceType<typeof TutorMessageList> | null>(null)
+
+const speech = useTutorSpeechQueue()
+const avatarPrefs = useTutorAvatarPrefs()
+const settingsOpen = ref(false)
+const manifestSkins = ref<AvatarSkinEntry[]>([
+  { id: 'default', name: '星光原版', imageUrl: '/avatar/skins/default.png', fallbackImageUrl: '/avatar/skins/default.png', tone: 'default', mouth: [137, 137] },
+  { id: 'moonlight', name: '月光银白', imageUrl: '/avatar/skins/moonlight.png', fallbackImageUrl: '/avatar/skins/moonlight.png', tone: 'moonlight', mouth: [144, 138] },
+  { id: 'sakura', name: '樱花粉恋', imageUrl: '/avatar/skins/sakura.png', fallbackImageUrl: '/avatar/skins/sakura.png', tone: 'sakura', mouth: [143, 138.5] },
+  { id: 'cyber', name: '赛博冰蓝', imageUrl: '/avatar/skins/cyber.png', fallbackImageUrl: '/avatar/skins/cyber.png', tone: 'cyber', mouth: [140.5, 138.5] },
+])
+const manifestVoices = ref<SpeechVoiceOption[]>([...DEFAULT_SPEECH_VOICES])
+
+const greetingActive = ref(true)
+const happyActive = ref(false)
+const pendingHappyAfterSpeech = ref(false)
+let greetingTimer: ReturnType<typeof setTimeout> | null = null
+let happyTimer: ReturnType<typeof setTimeout> | null = null
+
+const avatarState = computed<AvatarState>(() => {
+  if (speech.isSpeaking.value) return 'speaking'
+  if (loading.value || hintLoading.value) return 'thinking'
+  if (happyActive.value) return 'happy'
+  if (greetingActive.value) return 'greeting'
+  return 'idle'
+})
+
+function triggerHappyBriefly() {
+  happyActive.value = true
+  if (happyTimer) clearTimeout(happyTimer)
+  happyTimer = setTimeout(() => {
+    happyActive.value = false
+  }, 1400)
+}
+
+function handleMessageSoundToggle() {
+  speech.unlockAudio()
+  if (speech.autoSpeak.value || speech.isSyncingText.value) {
+    speech.setAutoSpeak(false)
+    return
+  }
+  if (speech.isSpeaking.value) {
+    speech.stop()
+    return
+  }
+  speech.setAutoSpeak(true)
+}
+
+function handleManifestLoaded(payload: { skins: AvatarSkinEntry[]; voices: SpeechVoiceOption[]; defaultVoice?: string }) {
+  if (payload.skins?.length) {
+    manifestSkins.value = payload.skins
+  }
+  if (payload.voices?.length) {
+    manifestVoices.value = payload.voices
+  }
+  if (payload.defaultVoice && typeof window !== 'undefined') {
+    try {
+      const hasOverride = Boolean(window.localStorage.getItem('slp-tutor-speech-prefs'))
+      if (!hasOverride && payload.defaultVoice !== speech.voice.value) {
+        speech.setVoice(payload.defaultVoice)
+      }
+    } catch {
+      // 忽略读取异常
+    }
+  }
+}
+
+function previewAvatarVoice() {
+  speech.unlockAudio()
+  speech.speakMessage('__preview__', `你好，我是${avatarPrefs.nickname.value}，接下来将为你清晰讲解软件工程课程知识。`)
+}
+
+watch(
+  () => speech.isSpeaking.value,
+  (speaking, wasSpeaking) => {
+    if (wasSpeaking && !speaking && pendingHappyAfterSpeech.value) {
+      pendingHappyAfterSpeech.value = false
+      if (!error.value && !loading.value) {
+        triggerHappyBriefly()
+      }
+    }
+  },
+)
 
 const context = computed<TutorContextChip[]>(() => {
   if (contextDismissed.value) return []
@@ -475,6 +561,9 @@ function askFollowupFromTeacherQa(promptText: string) {
 }
 
 onMounted(async () => {
+  greetingTimer = setTimeout(() => {
+    greetingActive.value = false
+  }, 1800)
   void resolvePointContext()
   void loadMyUnresolvedQuestions()
   try {
@@ -507,14 +596,25 @@ watch(
     if (next === 'teacher') {
       void loadMyUnresolvedQuestions()
     }
+    if (next !== 'chat') {
+      pendingHappyAfterSpeech.value = false
+      speech.stop()
+    }
   },
 )
 
 function stopGenerating() {
   abortController?.abort()
+  pendingHappyAfterSpeech.value = false
+  speech.stop()
 }
 
-onBeforeUnmount(stopGenerating)
+onBeforeUnmount(() => {
+  stopGenerating()
+  speech.dispose()
+  if (greetingTimer) clearTimeout(greetingTimer)
+  if (happyTimer) clearTimeout(happyTimer)
+})
 
 async function selectSession() {
   error.value = ''
@@ -533,6 +633,8 @@ async function selectSession() {
 }
 
 function selectSessionById(id: number) {
+  pendingHappyAfterSpeech.value = false
+  speech.stop()
   activeActivity.value = 'chat'
   sessionId.value = id
   inspectedCitation.value = null
@@ -542,6 +644,8 @@ function selectSessionById(id: number) {
 
 function newSession() {
   abortController?.abort()
+  pendingHappyAfterSpeech.value = false
+  speech.stop()
   sessionId.value = null
   inspectedCitation.value = null
   draftStepHint.value = false
@@ -701,6 +805,11 @@ async function requestHint(promptOverride?: string, level = 1, sourceIndex?: num
   if (promptOverride && hasHintLevelInLatestTurn(messages.value, level, prompt)) {
     return
   }
+  speech.unlockAudio()
+  greetingActive.value = false
+  happyActive.value = false
+  pendingHappyAfterSpeech.value = false
+  speech.stop()
   hintLoading.value = true
   error.value = ''
   try {
@@ -711,6 +820,18 @@ async function requestHint(promptOverride?: string, level = 1, sourceIndex?: num
       await appendUserPrompt(activeSessionId, prompt, true)
     }
     await saveAndPushHintMessage(activeSessionId, data)
+    if (speech.autoSpeak.value) {
+      const hintSpeechText =
+        data.level === 2 && data.evidence?.length
+          ? `已为你定位到 ${data.evidence.length} 条课程图谱证据，可在对话中展开查看。`
+          : (data.content || '')
+      if (hintSpeechText.trim()) {
+        pendingHappyAfterSpeech.value = true
+        speech.speakMessage(`hint-${Date.now()}`, hintSpeechText)
+      }
+    } else {
+      triggerHappyBriefly()
+    }
   } catch (cause) {
     error.value = apiError(cause, '提示暂时不可用，请检查图谱与模型服务')
   } finally {
@@ -733,6 +854,12 @@ async function submitStepHint(prompt: string, retrying: boolean, fromExplicitPro
     const { historyMessages, historyEntities } = buildHistoryContext()
     const data = await fetchTutorHint(prompt, 1, historyMessages, historyEntities)
     await saveAndPushHintMessage(activeSessionId, data)
+    if (speech.autoSpeak.value && data.content?.trim()) {
+      pendingHappyAfterSpeech.value = true
+      speech.speakMessage(`hint-${Date.now()}`, data.content)
+    } else {
+      triggerHappyBriefly()
+    }
   } catch (cause) {
     error.value = apiError(cause, '提示暂时不可用，请检查图谱与模型服务')
     failedQuestion.value = prompt
@@ -745,6 +872,12 @@ async function submitStepHint(prompt: string, retrying: boolean, fromExplicitPro
 async function submit(options: { retry?: boolean; prompt?: string; forceHint?: boolean } = {}) {
   const prompt = (options.prompt ?? question.value).trim()
   if (!prompt || loading.value || hintLoading.value) return
+  speech.unlockAudio()
+  greetingActive.value = false
+  happyActive.value = false
+  pendingHappyAfterSpeech.value = false
+  speech.stop()
+
   const retrying = Boolean(options.retry)
   const useStepHint = options.forceHint !== undefined
     ? options.forceHint
@@ -764,6 +897,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
   streamingStage.value = 'connecting'
   abortController = new AbortController()
   messageListRef.value?.scrollToBottom(false)
+  speech.beginStreamSession('__stream__')
 
   try {
     const activeSessionId = await ensureActiveSession(prompt)
@@ -782,11 +916,14 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
           if (streamingStage.value === 'connecting') streamingStage.value = 'knowledge'
         }
         if (name === 'delta') {
-          streamingAnswer.value += payload.content || ''
+          const piece = payload.content || ''
+          streamingAnswer.value += piece
           streamingStage.value = 'streaming'
+          speech.pushStreamDelta(piece)
         }
         if (name === 'done') {
           streamingStage.value = 'done'
+          speech.finishStreamSession()
         }
       },
       abortController.signal,
@@ -797,6 +934,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
       }
     )
     streamingStage.value = 'done'
+    speech.finishStreamSession()
 
     const generatedResults: TutorAnswerResult[] = [data]
     const content = generatedResults
@@ -827,6 +965,13 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
       }
       messages.value.push(savedMessage)
       const pushedIndex = messages.value.length - 1
+      const savedMsgKey = `${savedMessage.id != null ? `id:${savedMessage.id}` : `idx:${pushedIndex}`}-0`
+      speech.transferStreamToMessage(savedMsgKey)
+      if (speech.isSpeaking.value) {
+        pendingHappyAfterSpeech.value = true
+      } else {
+        triggerHappyBriefly()
+      }
       const zeroTriples = !data.error && Array.isArray(data.triples) && data.triples.length === 0
       if (zeroTriples) {
         const msgKey = savedMessage.id != null ? `id:${savedMessage.id}` : `idx:${pushedIndex}`
@@ -839,6 +984,8 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
       }
     }
   } catch (e) {
+    pendingHappyAfterSpeech.value = false
+    speech.stop()
     if (e instanceof DOMException && e.name === 'AbortError') {
       if (streamingAnswer.value.trim()) {
         messages.value.push({
@@ -999,7 +1146,44 @@ function toggleSidebarDesktop() {
           </div>
 
           <div class="tutor-topbar-right">
-            <LearningContextActions :context="learningContext" current-view="tutor" compact />
+            <button
+              v-if="activeActivity === 'chat'"
+              type="button"
+              class="tutor-topbar-voice-btn"
+              :class="{ 'is-active': speech.autoSpeak.value }"
+              data-testid="tutor-topbar-autospeak"
+              :title="speech.autoSpeak.value ? '自动朗读已开启，点击关闭' : '自动朗读已静音，点击开启'"
+              @click="speech.unlockAudio(); speech.toggleAutoSpeak()"
+            >
+              <Volume2 v-if="speech.autoSpeak.value" :size="14" aria-hidden="true" />
+              <VolumeX v-else :size="14" aria-hidden="true" />
+              <span>{{ speech.autoSpeak.value ? '自动朗读' : '已静音' }}</span>
+            </button>
+            <button
+              v-if="activeActivity === 'chat' && !avatarPrefs.visible.value"
+              type="button"
+              class="tutor-topbar-avatar-btn"
+              data-testid="tutor-avatar-open-btn"
+              title="唤出数字人悬浮球"
+              @click="avatarPrefs.setVisible(true)"
+            >
+              <Sparkles :size="14" aria-hidden="true" />
+              <span>唤出数字人</span>
+            </button>
+            <button
+              v-if="activeActivity === 'chat'"
+              type="button"
+              class="tutor-topbar-settings-btn"
+              data-testid="tutor-topbar-avatar-settings"
+              title="数字人助教设置"
+              @click="settingsOpen = true"
+            >
+              <Settings :size="14" aria-hidden="true" />
+              <span>数字人设置</span>
+            </button>
+            <div class="tutor-topbar-context-wrap">
+              <LearningContextActions :context="learningContext" current-view="tutor" compact />
+            </div>
           </div>
         </header>
 
@@ -1019,6 +1203,13 @@ function toggleSidebarDesktop() {
             :triage-by-key="localTriageResults"
             :escalation-busy-keys="escalationBusyKeys"
             :escalation-error-keys="escalationErrorKeys"
+            :speaking-message-key="speech.activeMessageKey.value"
+            :auto-speak="speech.autoSpeak.value"
+            :is-speaking="speech.isSpeaking.value"
+            :is-syncing-text="speech.isSyncingText.value"
+            :is-waiting-for-first-audio="speech.isWaitingForFirstAudio.value"
+            :synced-message-key="speech.syncedMessageKey.value"
+            :synced-text="speech.syncedText.value"
             @retry="retryQuestion"
             @copy="copyAnswer"
             @regenerate="regenerateQuestion"
@@ -1030,6 +1221,8 @@ function toggleSidebarDesktop() {
             @retry-escalate="retryEscalation"
             @manual-escalate="manualEscalate"
             @mark-escalation-read="markQuestionAsRead"
+            @speak-message="({ key, text }) => speech.speakMessage(key, text)"
+            @toggle-sound="handleMessageSoundToggle"
           />
 
           <div class="tutor-composer-dock">
@@ -1150,6 +1343,53 @@ function toggleSidebarDesktop() {
         </div>
       </aside>
     </section>
+
+    <TutorAvatarStage
+      v-if="activeActivity === 'chat' && avatarPrefs.visible.value"
+      :avatar-state="avatarState"
+      :lip-sync-weights="speech.lipSyncWeights.value"
+      :sentence-ended-tick="speech.sentenceEndedTick.value"
+      :auto-speak="speech.autoSpeak.value"
+      :is-speaking="speech.isSpeaking.value"
+      :is-waiting-for-first-audio="speech.isWaitingForFirstAudio.value"
+      :speech-backend="speech.speechBackend.value"
+      :nickname="avatarPrefs.nickname.value"
+      :skin-id="avatarPrefs.skinId.value"
+      :orb-size="avatarPrefs.orbSize.value"
+      :look-at-enabled="avatarPrefs.lookAtEnabled.value"
+      :position="avatarPrefs.position.value"
+      :collapsed="!avatarPrefs.visible.value"
+      @update:position="avatarPrefs.setPosition"
+      @manifest-loaded="handleManifestLoaded"
+    />
+
+    <TutorAvatarSettingsModal
+      :open="settingsOpen"
+      :nickname="avatarPrefs.nickname.value"
+      :visible="avatarPrefs.visible.value"
+      :skin-id="avatarPrefs.skinId.value"
+      :skins="manifestSkins"
+      :orb-size="avatarPrefs.orbSize.value"
+      :look-at-enabled="avatarPrefs.lookAtEnabled.value"
+      :auto-speak="speech.autoSpeak.value"
+      :rate="speech.rate.value"
+      :voice="speech.voice.value"
+      :voices="manifestVoices"
+      :is-speaking="speech.isSpeaking.value"
+      @close="settingsOpen = false"
+      @update:nickname="avatarPrefs.setNickname"
+      @update:visible="avatarPrefs.setVisible"
+      @update:skin-id="avatarPrefs.setSkinId"
+      @update:orb-size="avatarPrefs.setOrbSize"
+      @update:look-at-enabled="avatarPrefs.setLookAtEnabled"
+      @toggle-auto-speak="speech.unlockAudio(); speech.toggleAutoSpeak()"
+      @update:rate="speech.setRate"
+      @update:voice="speech.setVoice"
+      @preview-voice="previewAvatarVoice"
+      @reset-position="avatarPrefs.resetPosition()"
+      @reset-all="avatarPrefs.resetAll()"
+    />
+
     <ConfirmDialog
       :open="confirmDeleteSessionId !== null"
       title="删除历史对话"
@@ -1262,7 +1502,49 @@ function toggleSidebarDesktop() {
 .tutor-topbar-right {
   display: flex;
   align-items: center;
+  gap: 8px;
   flex-shrink: 0;
+}
+
+.tutor-topbar-context-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.tutor-topbar-voice-btn,
+.tutor-topbar-avatar-btn,
+.tutor-topbar-settings-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 10px;
+  color: var(--text-muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--motion), background-color var(--motion), border-color var(--motion);
+}
+
+.tutor-topbar-voice-btn.is-active {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--border-focus);
+}
+
+.tutor-topbar-avatar-btn {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.tutor-topbar-settings-btn:hover {
+  color: var(--accent-strong);
+  border-color: var(--border-focus);
 }
 
 .tutor-expand-btn {
@@ -1372,6 +1654,14 @@ function toggleSidebarDesktop() {
 }
 
 @media (max-width: 1120px) {
+  .tutor-canvas-header {
+    flex-wrap: wrap;
+  }
+
+  .tutor-topbar-right {
+    flex-wrap: wrap;
+  }
+
   .tutor-heading-subtitle {
     display: none;
   }
@@ -1418,7 +1708,7 @@ function toggleSidebarDesktop() {
     padding: 8px 16px 4px;
   }
 
-  .tutor-topbar-right {
+  .tutor-topbar-context-wrap {
     display: none;
   }
 

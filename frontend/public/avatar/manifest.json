@@ -1,0 +1,72 @@
+{
+  "version": 2,
+  "defaultSkin": "default",
+  "fallbackImageUrl": "/avatar/skins/default.png",
+  "referenceSheetUrl": "/avatar/reference-sheet.jpg",
+  "tts": {
+    "defaultVoice": "custom-audio-clone",
+    "defaultRate": 1.0,
+    "defaultAutoSpeak": true,
+    "voices": [
+      {
+        "id": "custom-audio-clone",
+        "label": "音频同音色（默认 · 专属克隆）",
+        "gender": "female"
+      },
+      {
+        "id": "zh-CN-XiaoxiaoNeural",
+        "label": "晓晓（温柔女声）",
+        "gender": "female"
+      },
+      {
+        "id": "zh-CN-XiaoyiNeural",
+        "label": "晓伊（活泼女声）",
+        "gender": "female"
+      },
+      {
+        "id": "zh-CN-YunxiNeural",
+        "label": "云希（清朗男声）",
+        "gender": "male"
+      },
+      {
+        "id": "zh-CN-YunjianNeural",
+        "label": "云健（沉稳男声）",
+        "gender": "male"
+      }
+    ]
+  },
+  "skins": [
+    {
+      "id": "default",
+      "name": "星光原版",
+      "imageUrl": "/avatar/skins/default.png",
+      "fallbackImageUrl": "/avatar/skins/default.png",
+      "tone": "default",
+      "mouth": [137, 137]
+    },
+    {
+      "id": "moonlight",
+      "name": "月光银白",
+      "imageUrl": "/avatar/skins/moonlight.png",
+      "fallbackImageUrl": "/avatar/skins/moonlight.png",
+      "tone": "moonlight",
+      "mouth": [144, 138]
+    },
+    {
+      "id": "sakura",
+      "name": "樱花粉恋",
+      "imageUrl": "/avatar/skins/sakura.png",
+      "fallbackImageUrl": "/avatar/skins/sakura.png",
+      "tone": "sakura",
+      "mouth": [143, 138.5]
+    },
+    {
+      "id": "cyber",
+      "name": "赛博冰蓝",
+      "imageUrl": "/avatar/skins/cyber.png",
+      "fallbackImageUrl": "/avatar/skins/cyber.png",
+      "tone": "cyber",
+      "mouth": [140.5, 138.5]
+    }
+  ]
+}

@@ -148,11 +148,15 @@ services:
     restart: unless-stopped
     init: true
     depends_on:
+      python-bridge:
+        condition: service_healthy
       learning-service:
         condition: service_healthy
       ai-service:
         condition: service_healthy
     environment:
+      PYTHON_KNOWLEDGE_URL: ${PYTHON_KNOWLEDGE_URL:-http://python-bridge:8999}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8082}
       LEARNING_SERVICE_URL: ${LEARNING_SERVICE_URL:-http://learning-service:8081}
       JAVA_TOOL_OPTIONS: >-

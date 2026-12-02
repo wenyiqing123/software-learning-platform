@@ -44,6 +44,9 @@ describe('TutorView', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     localStorage.removeItem('slp-tutor-step-hint-sessions')
+    localStorage.removeItem('slp-tutor-speech-prefs')
+    localStorage.removeItem('slp-tutor-avatar-skin')
+    localStorage.removeItem('slp-tutor-avatar-prefs')
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
     learning.sessions.mockResolvedValue([])
     learning.createSession.mockResolvedValue({ id: 1, title: '学习会话' })
@@ -714,6 +717,66 @@ describe('TutorView', () => {
     expect(wrapper.get('[data-testid="tutor-teacher-qa-panel"]').text()).not.toContain('AI 助教当时的保守说明')
     expect(wrapper.get('[data-testid="tutor-teacher-qa-panel"]').text()).not.toContain('图谱暂未命中')
     expect(learning.markUnresolvedQuestionRead).toHaveBeenCalledWith(88)
+    wrapper.unmount()
+  })
+
+  it('renders frameless 2D character without bottom dock, supports topbar settings modal, and toggles sound beside active reading message', async () => {
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    // 不再存在固定数字人侧栏区域与角色底部按钮栏
+    expect(wrapper.find('.tutor-avatar-pane').exists()).toBe(false)
+    expect(document.body.querySelector('[data-testid="tutor-avatar-stage"]')).not.toBeNull()
+    expect(document.body.querySelector('.avatar-orb-dock')).toBeNull()
+
+    const topVoiceBtn = wrapper.get('[data-testid="tutor-topbar-autospeak"]')
+    expect(topVoiceBtn.text()).toContain('自动朗读')
+
+    // 点击顶部「数字人设置」打开设置弹窗（无 3D 选项，可修改昵称与显示开关）
+    await wrapper.get('[data-testid="tutor-topbar-avatar-settings"]').trigger('click')
+    await flushPromises()
+    const settingsModal = document.body.querySelector('[data-testid="avatar-settings-modal"]')
+    expect(settingsModal).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="avatar-setting-import-vrm"]')).toBeNull()
+
+    const nicknameInput = document.body.querySelector('[data-testid="avatar-setting-nickname"]') as HTMLInputElement
+    nicknameInput.value = '软件工程小助手'
+    nicknameInput.dispatchEvent(new Event('input'))
+    await flushPromises()
+    expect(localStorage.getItem('slp-tutor-avatar-prefs')).toContain('软件工程小助手')
+
+    // 通过设置开关隐藏数字人后再通过顶栏按钮唤出
+    ;(document.body.querySelector('[data-testid="avatar-setting-visible"]') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="tutor-avatar-stage"]')).toBeNull()
+
+    ;(document.body.querySelector('[data-testid="avatar-setting-done"]') as HTMLButtonElement).click()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="tutor-avatar-open-btn"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="tutor-avatar-stage"]')).not.toBeNull()
+
+    // 发送消息期间，流式状态行旁显示声音开关按钮，点击可切换静音/开启声音
+    let resolveAsk!: (value: any) => void
+    learning.streamAsk.mockImplementationOnce(
+      () => new Promise((resolve) => {
+        resolveAsk = resolve
+      }),
+    )
+    const composer = wrapper.find('textarea')
+    await composer.setValue('什么是数据流图？')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    const readingSoundBtn = wrapper.get('[data-testid="tutor-reading-sound-toggle"]')
+    expect(readingSoundBtn.text()).toContain('关闭声音')
+    await readingSoundBtn.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="tutor-reading-sound-toggle"]').text()).toContain('开启声音')
+
+    resolveAsk({ mode: 'RANKED', answer: '数据流图描述系统数据流动。', triples: [] })
+    await flushPromises()
     wrapper.unmount()
   })
 })

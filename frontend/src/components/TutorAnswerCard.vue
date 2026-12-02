@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Info, Lightbulb, Network, RotateCcw, Send } from '@lucide/vue'
+import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Info, Lightbulb, Network, RotateCcw, Send, Square, Volume2, VolumeX } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import type { StudentUnresolvedQuestion, UnresolvedTriageResult } from '../api/types'
 import { buildCitationAlignment, type NormalizedCitationTriple } from '../domain/citationAlignment'
@@ -10,6 +10,10 @@ const props = withDefaults(defineProps<{
   item: TutorAnswerResult
   canRegenerate?: boolean
   hintDisabled?: boolean
+  isSpeaking?: boolean
+  isSyncing?: boolean
+  syncedText?: string
+  autoSpeak?: boolean
   escalation?: StudentUnresolvedQuestion | null
   triageResult?: UnresolvedTriageResult | null
   escalationBusy?: boolean
@@ -17,6 +21,10 @@ const props = withDefaults(defineProps<{
 }>(), {
   canRegenerate: false,
   hintDisabled: false,
+  isSpeaking: false,
+  isSyncing: false,
+  syncedText: '',
+  autoSpeak: true,
   escalation: null,
   triageResult: null,
   escalationBusy: false,
@@ -27,6 +35,8 @@ const emit = defineEmits<{
   copy: [value: string]
   regenerate: []
   hint: []
+  speak: [value: string]
+  'toggle-sound': []
   'open-graph': [entity?: string]
   'inspect-citation': [payload: { index: number; triple: NormalizedCitationTriple; allTriples: NormalizedCitationTriple[]; entity?: string }]
   'open-teacher-qa': [questionId?: number]
@@ -44,6 +54,8 @@ let copyResetTimer: ReturnType<typeof setTimeout> | null = null
 let highlightResetTimer: ReturnType<typeof setTimeout> | null = null
 
 const cleanedAnswer = computed(() => stripLegacyModePrefix(props.item.answer || props.item.content || ''))
+const isActiveReading = computed(() => Boolean(props.isSpeaking || props.isSyncing))
+const displayedAnswer = computed(() => (props.isSyncing ? props.syncedText : cleanedAnswer.value))
 const citationReport = computed(() => buildCitationAlignment(cleanedAnswer.value, props.item.triples))
 const primaryEntity = computed(() => {
   const fromEntities = props.item.entities?.find(e => e.canonicalName)?.canonicalName
@@ -103,7 +115,30 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <article class="tutor-answer-card" :class="{ 'answer-result-failed': item.error }">
+  <article
+    class="tutor-answer-card"
+    :class="{ 'answer-result-failed': item.error, 'is-reading-active': isActiveReading }"
+    :data-speaking-active="isActiveReading ? 'true' : undefined"
+  >
+    <div v-if="isActiveReading && !item.error" class="tutor-reading-banner" role="status">
+      <span class="tutor-reading-label">
+        <span class="tutor-reading-wave" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>{{ isSyncing && !displayedAnswer ? '正在同步语音准备讲解…' : '正在同步朗读此回答' }}</span>
+      </span>
+      <button
+        type="button"
+        class="tutor-reading-sound-btn"
+        :class="{ 'is-muted': !autoSpeak && !isSpeaking }"
+        data-testid="tutor-reading-sound-toggle"
+        :title="autoSpeak || isSpeaking ? '关闭声音并立即显示全文' : '开启声音'"
+        @click="emit('toggle-sound')"
+      >
+        <VolumeX v-if="autoSpeak || isSpeaking" :size="13" aria-hidden="true" />
+        <Volume2 v-else :size="13" aria-hidden="true" />
+        <span>{{ autoSpeak || isSpeaking ? '关闭声音' : '开启声音' }}</span>
+      </button>
+    </div>
+
     <!-- 知识图谱证据收纳为低调“引用来源胶囊”（默认折叠，点击正文 [k] 时联动展开高亮） -->
     <details
       v-if="item.triples?.length"
@@ -167,15 +202,17 @@ onBeforeUnmount(() => {
       </div>
     </details>
 
-    <!-- 失败或正常 Markdown 回答排版（带确定性内联引用标注） -->
+    <!-- 失败或正常 Markdown 回答排版（带确定性内联引用标注与音文同步渲染） -->
     <p v-if="item.error" class="tutor-answer-error" role="alert">{{ item.error }}</p>
     <div v-else class="tutor-answer-prose">
       <MarkdownContent
-        :content="cleanedAnswer"
+        v-if="displayedAnswer"
+        :content="displayedAnswer"
         :citations="citationReport.triples"
         @select-citation="focusEvidenceCitation"
         @open-graph="entity => emit('open-graph', entity)"
       />
+      <span v-if="isSyncing" class="streaming-cursor" aria-hidden="true"></span>
     </div>
 
     <!-- 0 三元组未覆盖问题：优先复用教师既往答疑 / 寒暄拦截 / 自动转交状态 -->
@@ -350,6 +387,18 @@ onBeforeUnmount(() => {
       >
         <Network :size="14" />
         <span>前往图谱</span>
+      </button>
+      <button
+        type="button"
+        class="tutor-action-btn"
+        :class="{ 'is-speaking': isSpeaking }"
+        :title="isSpeaking ? '停止朗读当前回答' : '朗读当前回答'"
+        data-testid="tutor-speak"
+        @click="emit('speak', cleanedAnswer)"
+      >
+        <Square v-if="isSpeaking" :size="13" />
+        <Volume2 v-else :size="14" />
+        <span>{{ isSpeaking ? '停止朗读' : '朗读' }}</span>
       </button>
     </div>
   </article>
@@ -608,6 +657,11 @@ onBeforeUnmount(() => {
   background: var(--surface-tint);
 }
 
+.tutor-action-btn.is-speaking {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
 .tutor-escalation-box {
   min-width: 0;
 }
@@ -714,6 +768,105 @@ onBeforeUnmount(() => {
   min-width: 0;
   color: var(--text);
   overflow-wrap: anywhere;
+}
+
+.tutor-reading-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--border-focus) 36%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.tutor-reading-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tutor-reading-wave {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.tutor-reading-wave i {
+  display: block;
+  width: 2.5px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: tutor-card-wave 0.9s ease-in-out infinite;
+}
+
+.tutor-reading-wave i:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.tutor-reading-wave i:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+@keyframes tutor-card-wave {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+.tutor-reading-sound-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 3px 10px;
+  color: var(--accent-strong);
+  background: var(--surface);
+  border: 1px solid var(--border-focus);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--motion), background-color var(--motion), border-color var(--motion);
+}
+
+.tutor-reading-sound-btn:hover {
+  background: var(--surface-soft);
+}
+
+.tutor-reading-sound-btn.is-muted {
+  color: var(--text-muted);
+  border-color: var(--border-default);
+}
+
+.streaming-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  margin-left: 3px;
+  vertical-align: text-bottom;
+  background: var(--accent);
+  border-radius: 2px;
+  animation: tutor-card-blink 0.9s steps(2, start) infinite;
+}
+
+@keyframes tutor-card-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.15; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tutor-reading-wave i,
+  .streaming-cursor {
+    animation: none;
+  }
 }
 
 @media (max-width: 620px) {
