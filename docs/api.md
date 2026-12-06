@@ -161,3 +161,14 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 - 学生个人学习接口（课程阅读进度、题库作答、错题/间隔复习、学习计划、推荐、笔记、评估会话、实验任务领取、个人图谱和报告）由 learning-service 使用 `@PreAuthorize("hasRole('STUDENT')")` 保护。
 - 管理接口继续使用 `hasRole('ADMIN')`；实验对照接口按业务同时服务学生任务和管理员工作台，但学生分配只接受 `STUDENT` 账号。
 - 教学看板与评估汇总 SQL 显式连接 `sys_user.role='STUDENT'`，管理员账号不会进入班级学情、薄弱点、评价统计或实验分组样本。
+
+
+## 错题闭环与教研干预扩展接口（V21）
+
+- `POST /api/ai/wrong-question/analyze`（`ai-service`，STUDENT）：基于题目、错选选项、静态诊断与知识图谱三元组输出结构化归因（支持 `LLM` 与 `RULE_FALLBACK` 降级）。
+- `POST /api/quiz/wrong-questions/{questionId}/analyze?forceRefresh=false`（`learning-service`，STUDENT）：编排图谱三元组检索、调用 `ai-service` 并按 `(user_id, question_id, last_wrong_option)` 缓存。
+- `GET /api/quiz/wrong-questions/{questionId}/remediation-context`（`learning-service`，STUDENT）：返回缓存剖析、消错验证进度（`verifiedCount / targetVerifyCount`）与凭证日志。
+- `GET /api/quiz/wrong-questions/{questionId}/similar-questions?limit=4`（`learning-service`，STUDENT）：四维加权召回同源相似题（`SAME_KP` / `TRIPLE_NEIGHBOR` / `PREREQUISITE` / `SIMILAR_MISCONCEPTION`）。
+- `POST /api/quiz/wrong-questions/{sourceQuestionId}/verify-attempt`（`learning-service`，STUDENT）：原地作答判题、发布 Outbox 事件、达标自动消错（`VERIFIED`）并联动 `StudyPlanService`。
+- `POST /api/quiz/wrong-questions/{questionId}/to-flashcard` & `to-note`（`learning-service`，STUDENT）：幂等生成防错闪卡/错题笔记（返回 `alreadyExists`）。
+- `GET /api/admin/teaching-dashboard`：向后兼容扩展 `commonMistakes` 字段（高频错题、最高频误选选项、共性错因与卡壳三元组）。

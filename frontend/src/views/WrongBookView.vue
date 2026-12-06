@@ -11,18 +11,75 @@ import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import RevealSection from '../components/RevealSection.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import CycleExpandCards from '../components/CycleExpandCards.vue'
+import WrongQuestionWorkbenchModal from '../components/WrongQuestionWorkbenchModal.vue'
+import type { RemediationStatus } from '../api/types'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { useDeckViewMode } from '../composables/useDeckViewMode'
 import { vReveal } from '../directives/vReveal'
 import { vSquashTrack } from '../directives/vSquashTrack'
 import { vFloatingDock } from '../directives/vFloatingDock'
 
-interface WrongQuestion { id: number; questionId: number; question: string; knowledgePoint?: string; wrongCount: number; status?: string }
+interface WrongQuestion {
+  id: number
+  questionId: number
+  question: string
+  knowledgePoint?: string
+  wrongCount: number
+  status?: string
+  knowledgePointId?: number | null
+  hasAnalysis?: boolean
+  remediationStatus?: RemediationStatus
+  verifiedCount?: number
+  targetVerifyCount?: number
+}
 interface WrongKpStat { name: string; count: number; wrongSum: number; pct: number }
 
 const router = useRouter()
 const { viewMode } = useDeckViewMode('slp-view-mode-wrong-book', 'list')
 const rows = ref<WrongQuestion[]>([])
+const workbenchTarget = ref<WrongQuestion | null>(null)
+
+function openWorkbench(item: WrongQuestion) {
+  workbenchTarget.value = item
+}
+
+function remediationBadgeText(item: WrongQuestion) {
+  const s = item.remediationStatus
+  if (s === 'VERIFIED') return '验证已掌握'
+  if (s === 'MANUAL_MASTERED' || item.status === 'MASTERED') return '已掌握'
+  if (s === 'VERIFYING') return `巩固验证中 ${item.verifiedCount ?? 0}/${item.targetVerifyCount ?? 2}`
+  if (s === 'ANALYZED' || item.hasAnalysis) return '已剖析'
+  return '待攻克'
+}
+
+function remediationBadgeClass(item: WrongQuestion) {
+  const s = item.remediationStatus
+  if (s === 'VERIFIED' || s === 'MANUAL_MASTERED' || item.status === 'MASTERED') return 'remediation-chip--success'
+  if (s === 'VERIFYING' || s === 'ANALYZED' || item.hasAnalysis) return 'remediation-chip--accent'
+  return 'remediation-chip--warn'
+}
+
+function handleWorkbenchUpdated(payload: {
+  questionId: number
+  hasAnalysis: boolean
+  remediationStatus: RemediationStatus
+  verifiedCount: number
+  targetVerifyCount: number
+  mastered: boolean
+}) {
+  rows.value = rows.value.map((row) =>
+    row.questionId === payload.questionId
+      ? {
+          ...row,
+          hasAnalysis: payload.hasAnalysis,
+          remediationStatus: payload.remediationStatus,
+          verifiedCount: payload.verifiedCount,
+          targetVerifyCount: payload.targetVerifyCount,
+          status: payload.mastered ? 'MASTERED' : row.status
+        }
+      : row
+  )
+}
 const filterStatus = ref<'UNMASTERED' | 'MASTERED' | 'ALL'>('UNMASTERED')
 const selectedKnowledgePoint = ref('')
 const includesMasteredLoaded = ref(false)
@@ -278,7 +335,7 @@ function printHandout() {
                 <span v-if="item.knowledgePoint" class="topic-chip">{{ item.knowledgePoint }}</span>
                 <strong class="wrong-deck-title">{{ item.question }}</strong>
                 <div class="wrong-deck-head-meta">
-                  <span v-if="item.status === 'MASTERED'" class="mastered-chip">已掌握</span>
+                  <span class="remediation-chip" :class="remediationBadgeClass(item)">{{ remediationBadgeText(item) }}</span>
                   <span class="wrong-meta"><RotateCcw :size="12" />答错 {{ item.wrongCount }} 次</span>
                 </div>
               </div>
@@ -290,6 +347,7 @@ function printHandout() {
                   <LearningContextActions compact :context="{ entity: item.knowledgePoint }" />
                 </div>
                 <div class="wrong-deck-actions">
+                  <button type="button" class="button button-dark button-small" :data-testid="`wrong-workbench-${item.questionId}`" @click.stop="openWorkbench(item)"><Sparkles :size="14" />闭环攻克</button>
                   <button type="button" class="wrong-ask-tutor-btn" :data-testid="`wrong-ask-tutor-${item.id}`" @click.stop="askTutorWithStem(item)"><MessageSquarePlus :size="14" />带题干问助教</button>
                   <button v-if="item.status !== 'MASTERED'" type="button" class="button button-outline button-small" :disabled="busyId !== null" @click.stop="review(item)">重新练习 <ArrowRight :size="14" /></button>
                   <button v-else type="button" class="button button-outline button-small" :disabled="busyId !== null" data-testid="wrong-reopen" @click.stop="reopenWrong(item.id)">重新加入待复习</button>
@@ -298,12 +356,21 @@ function printHandout() {
               </div>
             </template>
           </CycleExpandCards>
-          <div v-else class="wrong-list" :class="{ 'is-refreshing': loading && loaded }"><article v-for="item in items" :key="item.id" class="wrong-row"><span class="wrong-mark"><CircleAlert :size="18" /></span><div class="wrong-content"><strong>{{ item.question }}</strong><div><span v-if="item.knowledgePoint" class="topic-chip">{{ item.knowledgePoint }}</span><span v-if="item.status === 'MASTERED'" class="mastered-chip">已掌握</span><span class="wrong-meta"><RotateCcw :size="13" />答错 {{ item.wrongCount }} 次</span></div><LearningContextActions compact :context="{ entity: item.knowledgePoint }" /></div><div class="wrong-row-actions"><button type="button" class="wrong-ask-tutor-btn" :data-testid="`wrong-ask-tutor-${item.id}`" @click="askTutorWithStem(item)"><MessageSquarePlus :size="14" />带题干问助教</button><button v-if="item.status !== 'MASTERED'" class="button button-outline button-small" :disabled="busyId !== null" @click="review(item)">重新练习 <ArrowRight :size="14" /></button><button v-else class="button button-outline button-small" :disabled="busyId !== null" data-testid="wrong-reopen" @click="reopenWrong(item.id)">重新加入待复习</button></div><button v-if="item.status !== 'MASTERED'" class="icon-button mastered-button" :disabled="busyId !== null" :aria-label="'标记为已掌握：' + item.question" :title="busyId === item.id ? '正在保存' : '标记为已掌握'" @click="markMastered(item.id)"><Check :size="17" /></button></article></div>
+          <div v-else class="wrong-list" :class="{ 'is-refreshing': loading && loaded }"><article v-for="item in items" :key="item.id" class="wrong-row"><span class="wrong-mark"><CircleAlert :size="18" /></span><div class="wrong-content"><strong>{{ item.question }}</strong><div><span v-if="item.knowledgePoint" class="topic-chip">{{ item.knowledgePoint }}</span><span class="remediation-chip" :class="remediationBadgeClass(item)">{{ remediationBadgeText(item) }}</span><span class="wrong-meta"><RotateCcw :size="13" />答错 {{ item.wrongCount }} 次</span></div><LearningContextActions compact :context="{ entity: item.knowledgePoint }" /></div><div class="wrong-row-actions"><button type="button" class="button button-dark button-small" :data-testid="`wrong-workbench-${item.questionId}`" @click="openWorkbench(item)"><Sparkles :size="14" />闭环攻克</button><button type="button" class="wrong-ask-tutor-btn" :data-testid="`wrong-ask-tutor-${item.id}`" @click="askTutorWithStem(item)"><MessageSquarePlus :size="14" />带题干问助教</button><button v-if="item.status !== 'MASTERED'" class="button button-outline button-small" :disabled="busyId !== null" @click="review(item)">重新练习 <ArrowRight :size="14" /></button><button v-else class="button button-outline button-small" :disabled="busyId !== null" data-testid="wrong-reopen" @click="reopenWrong(item.id)">重新加入待复习</button></div><button v-if="item.status !== 'MASTERED'" class="icon-button mastered-button" :disabled="busyId !== null" :aria-label="'标记为已掌握：' + item.question" :title="busyId === item.id ? '正在保存' : '标记为已掌握'" @click="markMastered(item.id)"><Check :size="17" /></button></article></div>
         </template>
         <div v-else class="empty-state"><span class="empty-check"><BookOpenCheck :size="24" /></span><strong>{{ search || selectedKnowledgePoint ? '没有匹配的错题' : filterStatus === 'MASTERED' ? '暂无已掌握的历史错题' : '当前没有待复习错题' }}</strong><span>{{ search || selectedKnowledgePoint ? '调整搜索词或清除知识点筛选以查看其他题目。' : filterStatus === 'MASTERED' ? '完成复习或手动确认掌握的错题会保留在此。' : '完成课程练习后，答错的题目会自动整理到这里。' }}</span><button v-if="search || selectedKnowledgePoint" type="button" class="text-button" @click="clearWrongFilters">重置筛选条件</button><button v-else class="text-button" @click="router.push('/practice')">去做练习 <ArrowRight :size="14" /></button></div>
       </SkeletonCrossfade>
     </section>
     <div class="review-tip"><Clock3 :size="16" /><span>建议隔一段时间重新作答，结合解析检查自己是否真正理解。</span></div>
+    <WrongQuestionWorkbenchModal
+      :open="Boolean(workbenchTarget)"
+      :question-id="workbenchTarget?.questionId ?? null"
+      :question-stem="workbenchTarget?.question"
+      :knowledge-point="workbenchTarget?.knowledgePoint"
+      :wrong-count="workbenchTarget?.wrongCount"
+      @close="workbenchTarget = null"
+      @updated="handleWorkbenchUpdated"
+    />
   </div>
 </template>
 
@@ -339,6 +406,10 @@ function printHandout() {
 .wrong-ask-tutor-btn:hover { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); border-color: var(--border-focus); }
 .wrong-ask-tutor-btn:focus-visible { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); border-color: var(--border-focus); box-shadow: var(--focus-ring); outline: none; }
 .mastered-chip { display: inline-flex; align-items: center; padding: 2px 8px; color: var(--success); background: var(--success-soft); border-radius: var(--radius-pill); font-size: 12px; font-weight: 600; }
+.remediation-chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 600; }
+.remediation-chip--success { color: var(--success); background: var(--success-soft); }
+.remediation-chip--accent { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.remediation-chip--warn { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .wrong-deck-head { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; }
 .wrong-deck-index { flex: none; color: var(--text-subtle); font-size: 12px; font-variant-numeric: tabular-nums; }
 .wrong-deck-title { flex: 1 1 auto; min-width: 0; color: var(--text); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

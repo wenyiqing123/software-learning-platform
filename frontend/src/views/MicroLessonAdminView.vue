@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { api, apiError, type Course, type MicroLessonDraft } from '../api/client'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackState from '../components/FeedbackState.vue'
@@ -13,6 +14,8 @@ const props = withDefaults(defineProps<{
 }>(), {
   embedded: false
 })
+const route = useRoute()
+const mistakeHint = ref(typeof route?.query?.mistakeHint === 'string' ? route.query.mistakeHint : '')
 
 interface StudySection { id: number; chapterName?: string; title: string; knowledgePointName?: string }
 const courses = ref<Course[]>([])

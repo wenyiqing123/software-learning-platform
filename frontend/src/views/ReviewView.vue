@@ -9,6 +9,7 @@ import { exportChartAsPng, safeDisposeChart, syncChartInstance } from '../domain
 import { buildReviewForecastChartOption } from '../domain/learningAnalyticsCharts'
 import SectionHeading from '../components/SectionHeading.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
+import WrongQuestionWorkbenchModal from '../components/WrongQuestionWorkbenchModal.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
@@ -19,6 +20,7 @@ const router = useRouter()
 const route = useRoute()
 const dueCards = ref<SpacedReviewCard[]>([])
 const pausedCards = ref<SpacedReviewCard[]>([])
+const workbenchOpen = ref(false)
 const showingPaused = ref(false)
 const index = ref(0)
 const selected = ref<string[]>([])
@@ -223,7 +225,10 @@ onBeforeUnmount(() => {
         <strong>{{ result.correct ? '回答正确' : '本次回答有误' }}</strong><p>{{ result.explanation || '服务端暂未提供解析。' }}</p>
         <p>下一次复习：{{ result.intervalMinutes }} 分钟后 · {{ new Date(result.nextDueAt).toLocaleString('zh-CN') }}</p>
         <p>连续达到“正确且一般/轻松”：{{ result.consecutiveSuccessfulReviews }} / 3{{ result.mastered ? '，已达到复习掌握条件' : '' }}</p>
-        <button class="button button-dark" @click="next">{{ index + 1 < cards.length ? '下一道题' : '完成' }}<ArrowRight :size="15" /></button>
+        <div class="review-actions">
+          <button v-if="!result.correct" type="button" class="button button-dark button-small" data-testid="review-open-workbench" @click="workbenchOpen = true">立即 AI 归因并做同类变式题</button>
+          <button class="button button-dark" @click="next">{{ index + 1 < cards.length ? '下一道题' : '完成' }}<ArrowRight :size="15" /></button>
+        </div>
       </div>
       <div v-if="!showingPaused" class="review-footer">
         <RouterLink
@@ -275,6 +280,14 @@ onBeforeUnmount(() => {
         aria-label="按到期日期统计的未来七天待复习题目数量"
       ></div>
     </section>
+    <WrongQuestionWorkbenchModal
+      :open="workbenchOpen"
+      :question-id="current?.questionId ?? null"
+      :question-stem="current?.question"
+      :knowledge-point="current?.knowledgePoint"
+      :wrong-count="current?.wrongCount"
+      @close="workbenchOpen = false"
+    />
   </div>
 </template>
 

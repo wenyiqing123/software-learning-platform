@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { BarChart3, CircleAlert, RefreshCw, Users } from '@lucide/vue'
-import { api, apiError, type TeachingDashboard } from '../api/client'
+import { api, apiError, type TeachingCommonMistake, type TeachingDashboard } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import RevealSection from '../components/RevealSection.vue'
@@ -26,6 +26,20 @@ const {inView:diagnosisInView}=useInViewOnce(diagnosisInnerRef,{threshold:0.2})
 async function loadCourses(){try{courses.value=(await api.get<Course[]>('/admin/courses')).data}catch(cause){error.value=apiError(cause,'课程列表暂时无法加载。')}}
 async function load(){loading.value=true;error.value='';try{dashboard.value=(await api.get<TeachingDashboard>('/admin/teaching-dashboard',{params:{days:days.value,courseId:courseId.value}})).data}catch(cause){error.value=apiError(cause,'教学看板暂时无法加载。')}finally{loading.value=false}}
 function openGovernance(tab:'course'|'diagnosis'){void router?.push({path:'/admin/content',query:{tab,...(courseId.value?{courseId:String(courseId.value)}:{})}})}
+function openIntervention(tab: 'micro-lessons' | 'course', item: TeachingCommonMistake) {
+  const hint = [item.commonErrorType, item.topWrongOption ? `高频误选 ${item.topWrongOption}` : '', item.stuckTriple ? `卡壳三元组 ${item.stuckTriple}` : '']
+    .filter(Boolean)
+    .join(' · ')
+  void router?.push({
+    path: '/admin/content',
+    query: {
+      tab,
+      ...(item.courseId ? { courseId: String(item.courseId) } : (courseId.value ? { courseId: String(courseId.value) } : {})),
+      ...(item.knowledgePointId ? { knowledgePointId: String(item.knowledgePointId) } : {}),
+      ...(hint ? { mistakeHint: hint } : {})
+    }
+  })
+}
 onMounted(async()=>{await loadCourses();await load()})
 </script>
 
@@ -89,6 +103,28 @@ onMounted(async()=>{await loadCourses();await load()})
             </div>
           </div>
         </RevealSection>
+        <RevealSection v-if="dashboard.commonMistakes?.length" tag="section" class="teaching-panel" :delay="140" data-testid="teaching-common-mistakes" aria-label="班级共性错因与卡壳三元组">
+          <header><h2>班级共性错因与卡壳三元组</h2><span>高频错题 TOP {{ dashboard.commonMistakes.length }} · 一键教研干预</span></header>
+          <div class="common-mistakes-grid">
+            <article v-for="mistake in dashboard.commonMistakes" :key="mistake.questionId" class="mistake-card">
+              <div class="mistake-card-head">
+                <span class="mistake-kp-chip">{{ mistake.knowledgePointName }}</span>
+                <span class="mistake-type-chip">{{ mistake.commonErrorType }}</span>
+              </div>
+              <strong class="mistake-stem">{{ mistake.questionStem }}</strong>
+              <p class="mistake-meta">
+                累计错答 {{ mistake.totalWrongCount }} 次（{{ mistake.wrongLearners }} 名学生）
+                <span v-if="mistake.topWrongOption"> · 高频误选：{{ mistake.topWrongOption }}</span>
+              </p>
+              <p v-if="mistake.stuckTriple" class="mistake-triple">卡壳三元组：{{ mistake.stuckTriple }}</p>
+              <p v-if="mistake.commonRootCause" class="mistake-root">{{ mistake.commonRootCause }}</p>
+              <div class="mistake-actions">
+                <button type="button" class="text-button" :data-testid="`intervene-micro-${mistake.questionId}`" @click="openIntervention('micro-lessons', mistake)">生成定向微课草稿</button>
+                <button type="button" class="text-button" :data-testid="`intervene-quiz-${mistake.questionId}`" @click="openIntervention('course', mistake)">补录巩固变式题</button>
+              </div>
+            </article>
+          </div>
+        </RevealSection>
       </div>
     </AsyncContentBoundary>
   </div>
@@ -103,6 +139,16 @@ onMounted(async()=>{await loadCourses();await load()})
 .teaching-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:hidden;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);font-variant-numeric:tabular-nums}
 .teaching-kpis article{display:grid;align-content:start;gap:5px;min-width:0;padding:16px;border-right:1px solid var(--border-soft);overflow-wrap:anywhere}
 .teaching-kpis article:last-child{border-right:0}
+.common-mistakes-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.mistake-card{display:grid;gap:8px;padding:12px;border-radius:var(--radius-sm);border:1px solid var(--border-soft);background:var(--surface-subtle)}
+.mistake-card-head{display:flex;flex-wrap:wrap;gap:6px}
+.mistake-kp-chip,.mistake-type-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}
+.mistake-kp-chip{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+.mistake-type-chip{background:color-mix(in srgb,var(--danger) 12%,transparent);color:var(--danger)}
+.mistake-stem{font-size:14px;color:var(--text-primary)}
+.mistake-meta,.mistake-triple,.mistake-root{margin:0;font-size:12px;color:var(--text-muted)}
+.mistake-triple{color:var(--accent)}
+.mistake-actions{display:flex;flex-wrap:wrap;gap:12px}
 .teaching-kpis span,.teaching-kpis small{font-size:12px;color:var(--text-muted)}
 .teaching-kpis strong{color:var(--text);font-size:24px;line-height:1.3}
 .teaching-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,370px),1fr));align-items:start;gap:16px}

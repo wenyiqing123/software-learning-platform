@@ -339,3 +339,9 @@ AI 助教页（`/tutor`）采用**纯 2D 原画透明立绘（无任何圆框或
 - **声音开关贴近文本**：人物周边不保留任何工具按钮；声音开关按钮置于正在流式生成/朗读的消息卡片旁（`tutor-reading-sound-toggle`），关闭声音时立即停播并瞬间释放完整正文。
 - **音频资源回收红线**：切出对话活动、隐藏数字人或离开 `/tutor` 时立即调用 `speech.stop()` / `speech.dispose()` 释放 `AudioContext`、`speechSynthesis`、事件监听与 `rAF`；布局严禁使用独立分栏 `.tutor-avatar-pane` 或 `.tutor-aside`。
 
+
+
+## 错题闭环攻克工作台与教研预填约定
+
+- **工作台弹窗范式**：`WrongQuestionWorkbenchModal.vue` 基于 `<SpringModal>` 承载三步闭环（Step 1 AI+三元组剖析、Step 2 `<RealProgressBar mode="stepped">` + 原地变式题验证、Step 3 闪卡/笔记幂等沉淀），供 `WrongBookView`、`PracticeView`、`ReviewView` 共用，避免撑破 5 槽位卡片舞台高度。
+- **教研干预真预填**：`TeachingDashboardView.vue` 跳转 `/admin/content` 时携带 `tab`、`courseId`、`knowledgePointId`、`mistakeHint`，`MicroLessonAdminView.vue` 与 `AdminView.vue` 解析 `route.query` 并自动选中/预填对应上下文。

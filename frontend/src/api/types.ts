@@ -36,7 +36,111 @@ export interface TeachingDiagnosisSummary {
   totalResolvedWeakPoints: number
   profiles: TeachingDiagnosisProfileCount[]
 }
-export interface TeachingDashboard { from: string; to: string; days: number; courseId?: number; courseName: string; overview: { activeLearners: number; totalSections: number; completedReads: number; attempts: number; correct: number; openWrong: number; averageMastery: number }; dailyActivity: { date: string; activeLearners: number; attempts: number; correct: number; completedReads: number }[]; weakPoints: { pointId: number; pointName: string; averageMastery: number; attempts: number; learners: number }[]; diagnosisSummary?: TeachingDiagnosisSummary | null }
+export interface TeachingCommonMistake {
+  questionId: number
+  questionStem: string
+  courseId?: number
+  knowledgePointId?: number
+  knowledgePointName: string
+  wrongLearners: number
+  totalWrongCount: number
+  topWrongOption: string
+  commonErrorType: string
+  commonRootCause: string
+  stuckTriple: string
+}
+export interface TeachingDashboard { from: string; to: string; days: number; courseId?: number; courseName: string; overview: { activeLearners: number; totalSections: number; completedReads: number; attempts: number; correct: number; openWrong: number; averageMastery: number }; dailyActivity: { date: string; activeLearners: number; attempts: number; correct: number; completedReads: number }[]; weakPoints: { pointId: number; pointName: string; averageMastery: number; attempts: number; learners: number }[]; diagnosisSummary?: TeachingDiagnosisSummary | null; commonMistakes?: TeachingCommonMistake[] }
+
+export type RemediationStatus = 'PENDING' | 'ANALYZED' | 'VERIFYING' | 'VERIFIED' | 'MANUAL_MASTERED'
+
+export interface WrongQuestionView {
+  id: number
+  questionId: number
+  question: string
+  knowledgePoint: string
+  wrongCount: number
+  status: string
+  knowledgePointId?: number | null
+  hasAnalysis?: boolean
+  remediationStatus?: RemediationStatus
+  verifiedCount?: number
+  targetVerifyCount?: number
+}
+
+export interface WrongQuestionTripleInsight {
+  subject: string
+  predicate: string
+  object: string
+  interpretation: string
+}
+
+export interface WrongQuestionAnalysis {
+  id?: number
+  questionId: number
+  lastWrongOption: string
+  errorType: string
+  rootCause: string
+  conceptContrast: string
+  relatedTriples: WrongQuestionTripleInsight[]
+  remediationSteps: string[]
+  source: 'LLM' | 'RULE_FALLBACK' | string
+  cached: boolean
+  updatedAt?: string
+}
+
+export interface WrongQuestionRemediationContext {
+  questionId: number
+  knowledgePointId?: number | null
+  knowledgePointName?: string | null
+  wrongCount: number
+  remediationStatus: RemediationStatus
+  verifiedCount: number
+  targetVerifyCount: number
+  analysis?: WrongQuestionAnalysis | null
+  logs: { id: number; attemptQuestionId: number; verificationMode: string; correct: boolean; createdAt: string }[]
+}
+
+export interface SimilarQuestionItem {
+  id: number
+  type: 'SINGLE' | 'MULTIPLE' | 'TRUE_FALSE' | string
+  stem: string
+  options: { key: string; text: string }[]
+  knowledgePoint: string
+  difficulty?: number
+  matchType: 'SAME_KP' | 'TRIPLE_NEIGHBOR' | 'PREREQUISITE' | 'SIMILAR_MISCONCEPTION' | string
+  matchReason: string
+  tripleEvidence?: string
+}
+
+export interface WrongQuestionVerifyResult {
+  attemptId: number
+  sourceQuestionId: number
+  attemptQuestionId: number
+  correct: boolean
+  correctAnswer: string[]
+  explanation: string
+  verificationMode: string
+  verifiedCount: number
+  targetVerifyCount: number
+  autoMastered: boolean
+  remediationStatus: RemediationStatus
+  masteryDelta: number
+  nextAction: string
+}
+
+export interface FlashcardSeedResult {
+  knowledgePointId: number
+  knowledgePointName: string
+  alreadyExists: boolean
+  message: string
+}
+
+export interface NoteSeedResult {
+  noteId: number
+  knowledgePointId: number
+  alreadyExists: boolean
+  message: string
+}
 export interface Course { id: number; code: string; name: string; term: string; description?: string; graphSpaceId?: number; enabled?: boolean }
 export interface QuestionBankVersion { id: number; courseId: number; courseName: string; versionName: string; status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'; sourceFilename: string; createdBy?: number; createdAt?: string; publishedAt?: string; questionCount: number }
 export interface QuestionBankImportError { rowNumber: number; message: string }

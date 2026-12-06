@@ -88,7 +88,8 @@ public class TeachingDashboardService {
         DashboardView result = new DashboardView(from,to.minusDays(1),days,courseId,course==null?"全部启用课程":course.getName(),
             new OverviewView(value(overview.activeLearners()),value(overview.totalSections()),value(overview.completedReads()),value(overview.attempts()),value(overview.correct()),value(overview.openWrong()),round(overview.averageMastery())),daily,
             mapper.weakPoints(courseId).stream().map(row->new WeakPointView(row.pointId(),row.pointName(),round(row.averageMastery()),value(row.attempts()),value(row.learners()))).toList(),
-            buildDiagnosisSummary(courseId));
+            buildDiagnosisSummary(courseId),
+            buildCommonMistakes(courseId));
         if (cache != null && cacheKey != null) {
             cache.set(cacheKey, result, DASHBOARD_CACHE_TTL);
         }
@@ -105,6 +106,40 @@ public class TeachingDashboardService {
                 .toList();
         return new DiagnosisSummaryView(completed, avgGain, resolved, profiles);
     }
+    private List<CommonMistakeView> buildCommonMistakes(Long courseId) {
+        List<TeachingDashboardMapper.CommonMistake> rows = mapper.commonMistakes(courseId);
+        if (rows == null || rows.isEmpty()) return List.of();
+        return rows.stream().map(row -> new CommonMistakeView(
+                row.questionId(),
+                row.questionStem(),
+                row.courseId(),
+                row.knowledgePointId(),
+                row.knowledgePointName(),
+                value(row.wrongLearners()),
+                value(row.totalWrongCount()),
+                row.topWrongOption() == null ? "" : row.topWrongOption(),
+                row.commonErrorType() == null ? "概念混淆" : row.commonErrorType(),
+                row.commonRootCause() == null ? "" : row.commonRootCause(),
+                extractFirstTripleLabel(row.relatedTriplesJson())
+        )).toList();
+    }
+    private String extractFirstTripleLabel(String json) {
+        if (json == null || json.isBlank() || "[]".equals(json.trim())) return "";
+        int sIdx = json.indexOf("\"subject\"");
+        int pIdx = json.indexOf("\"predicate\"");
+        int oIdx = json.indexOf("\"object\"");
+        if (sIdx < 0 || pIdx < 0 || oIdx < 0) return "";
+        String s = extractJsonField(json, sIdx);
+        String p = extractJsonField(json, pIdx);
+        String o = extractJsonField(json, oIdx);
+        return (!s.isBlank() && !o.isBlank()) ? (s + " → " + p + " → " + o) : "";
+    }
+    private String extractJsonField(String json, int keyPos) {
+        int colon = json.indexOf(':', keyPos);
+        int q1 = colon >= 0 ? json.indexOf('"', colon + 1) : -1;
+        int q2 = q1 >= 0 ? json.indexOf('"', q1 + 1) : -1;
+        return (q1 >= 0 && q2 > q1) ? json.substring(q1 + 1, q2) : "";
+    }
     private String profileLabel(String code) {
         try { return LearnerProfileType.valueOf(code).label(); }
         catch (RuntimeException ignored) { return code == null ? "未知画像" : code; }
@@ -113,9 +148,12 @@ public class TeachingDashboardService {
     private long value(Long value){return value==null?0:value;}
     private double round(Double value){return value==null?0:Math.round(Math.max(0,Math.min(100,value))*100.0)/100.0;}
     private static final class ActivityBuilder {long learners,attempts,correct,reads;void practice(TeachingDashboardMapper.DailyPractice row){learners=Math.max(learners,value(row.activeLearners()));attempts+=value(row.attempts());correct+=value(row.correct());}void reading(TeachingDashboardMapper.DailyReading row){reads+=value(row.completedReads());}DailyActivity view(LocalDate day){return new DailyActivity(day,learners,attempts,correct,reads);}private long value(Long value){return value==null?0:value;}}
-    public record DashboardView(LocalDate from,LocalDate to,int days,Long courseId,String courseName,OverviewView overview,List<DailyActivity> dailyActivity,List<WeakPointView> weakPoints,DiagnosisSummaryView diagnosisSummary){
+    public record DashboardView(LocalDate from,LocalDate to,int days,Long courseId,String courseName,OverviewView overview,List<DailyActivity> dailyActivity,List<WeakPointView> weakPoints,DiagnosisSummaryView diagnosisSummary,List<CommonMistakeView> commonMistakes){
         public DashboardView(LocalDate from,LocalDate to,int days,Long courseId,String courseName,OverviewView overview,List<DailyActivity> dailyActivity,List<WeakPointView> weakPoints){
-            this(from,to,days,courseId,courseName,overview,dailyActivity,weakPoints,null);
+            this(from,to,days,courseId,courseName,overview,dailyActivity,weakPoints,null,List.of());
+        }
+        public DashboardView(LocalDate from,LocalDate to,int days,Long courseId,String courseName,OverviewView overview,List<DailyActivity> dailyActivity,List<WeakPointView> weakPoints,DiagnosisSummaryView diagnosisSummary){
+            this(from,to,days,courseId,courseName,overview,dailyActivity,weakPoints,diagnosisSummary,List.of());
         }
     }
     public record OverviewView(long activeLearners,long totalSections,long completedReads,long attempts,long correct,long openWrong,double averageMastery){ }
@@ -123,5 +161,6 @@ public class TeachingDashboardService {
     public record WeakPointView(Long pointId,String pointName,double averageMastery,long attempts,long learners){ }
     public record ProfileCountView(String profileType,String profileLabel,long learnerCount){ }
     public record DiagnosisSummaryView(long completedCycles,double averageGain,long totalResolvedWeakPoints,List<ProfileCountView> profiles){ }
+    public record CommonMistakeView(Long questionId,String questionStem,Long courseId,Long knowledgePointId,String knowledgePointName,long wrongLearners,long totalWrongCount,String topWrongOption,String commonErrorType,String commonRootCause,String stuckTriple){ }
 }
 

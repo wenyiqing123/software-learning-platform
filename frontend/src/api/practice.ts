@@ -1,10 +1,24 @@
 import { api } from './http'
-import type { AdaptivePracticeItem, QuizDiagnosis, SpacedReviewCard, SpacedReviewResult, StudyPlan, StudyPlanTask } from './types'
+import type {
+  AdaptivePracticeItem,
+  FlashcardSeedResult,
+  NoteSeedResult,
+  QuizDiagnosis,
+  SimilarQuestionItem,
+  SpacedReviewCard,
+  SpacedReviewResult,
+  StudyPlan,
+  StudyPlanTask,
+  WrongQuestionAnalysis,
+  WrongQuestionRemediationContext,
+  WrongQuestionVerifyResult,
+  WrongQuestionView
+} from './types'
 
 export const questions = (knowledgePointId?: number) => api.get('/quizzes', { params: { knowledgePointId } }).then((r) => r.data)
 export const submitAnswer = (questionId: number, answer: string[]) => api.post('/quizzes/' + questionId + '/submit', { answer }).then((r) => r.data)
 export const wrongBook = (includeMastered?: boolean) =>
-  api.get('/wrong-book', includeMastered ? { params: { includeMastered: true } } : undefined).then((r) => r.data)
+  api.get<WrongQuestionView[]>('/wrong-book', includeMastered ? { params: { includeMastered: true } } : undefined).then((r) => r.data)
 export const reviewWrong = (id: number, answer: string[]) => api.post('/wrong-book/' + id + '/review', { answer }).then((r) => r.data)
 export const markWrongMastered = (id: number) => api.post('/wrong-book/' + id + '/mastered').then((r) => r.data)
 export const spacedReviewsDue = (wrongQuestionId?: number) => api.get<SpacedReviewCard[]>('/spaced-reviews/due', { params: wrongQuestionId ? { wrongQuestionId } : undefined }).then((r) => r.data)
@@ -16,3 +30,15 @@ export const generateStudyPlan = (budgetMinutes: number) => api.post<StudyPlan>(
 export const updateStudyPlanTask = (taskId: number, action: 'COMPLETE' | 'SKIP') => api.put<StudyPlanTask>('/study-plans/tasks/' + taskId, { action }).then((r) => r.data)
 export const adaptivePractice = (params: { limit?: number; courseId?: number } = {}) => api.get<AdaptivePracticeItem[]>('/adaptive-practice', { params }).then((r) => r.data)
 export const diagnoseAnswer = (questionId: number, selected: string[]) => api.post<QuizDiagnosis[]>('/quizzes/' + questionId + '/diagnosis', { selected }).then((r) => r.data)
+export const analyzeWrongQuestion = (questionId: number, forceRefresh = false) =>
+  api.post<WrongQuestionAnalysis>(`/quiz/wrong-questions/${questionId}/analyze`, null, { params: forceRefresh ? { forceRefresh: true } : undefined }).then((r) => r.data)
+export const getWrongQuestionRemediationContext = (questionId: number) =>
+  api.get<WrongQuestionRemediationContext>(`/quiz/wrong-questions/${questionId}/remediation-context`).then((r) => r.data)
+export const getSimilarQuestions = (questionId: number, limit = 4) =>
+  api.get<SimilarQuestionItem[]>(`/quiz/wrong-questions/${questionId}/similar-questions`, { params: { limit } }).then((r) => r.data)
+export const submitWrongQuestionVerifyAttempt = (sourceQuestionId: number, payload: { attemptQuestionId: number; answer: string[] }) =>
+  api.post<WrongQuestionVerifyResult>(`/quiz/wrong-questions/${sourceQuestionId}/verify-attempt`, payload).then((r) => r.data)
+export const createWrongQuestionFlashcard = (questionId: number) =>
+  api.post<FlashcardSeedResult>(`/quiz/wrong-questions/${questionId}/to-flashcard`).then((r) => r.data)
+export const createWrongQuestionNote = (questionId: number) =>
+  api.post<NoteSeedResult>(`/quiz/wrong-questions/${questionId}/to-note`).then((r) => r.data)

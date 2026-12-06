@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { api, type PrerequisiteQualityReport } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
@@ -16,6 +17,9 @@ interface Option { key: string; text: string }
 type QuestionType = 'SINGLE' | 'MULTIPLE' | 'TRUE_FALSE'
 interface Question { id: number; courseId: number; knowledgePointId: number; type: QuestionType; stem: string; options: Option[]; answer: string[]; explanation: string; difficulty: number; enabled: boolean; source: string }
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+const route = useRoute()
+const prefillKpId = Number(route?.query?.knowledgePointId) || null
+const prefillHint = typeof route?.query?.mistakeHint === 'string' ? route.query.mistakeHint : ''
 const loading = ref(true)
 const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
 const courseLoading = ref(false)
@@ -37,7 +41,7 @@ const editQuestionId = ref<number | null>(null)
 const search = ref('')
 const courseDraft = reactive({ code: '', name: '', term: '', description: '', graphSpaceId: 1 })
 const pointDraft = reactive({ name: '', graphEntity: '', description: '', sortOrder: 0, prerequisiteIds: [] as number[] })
-const questionDraft = reactive({ knowledgePointId: null as number | null, type: 'SINGLE' as QuestionType, stem: '', options: [{ key: 'A', text: '' }, { key: 'B', text: '' }, { key: 'C', text: '' }, { key: 'D', text: '' }] as Option[], answer: [] as string[], explanation: '', difficulty: 2 })
+const questionDraft = reactive({ knowledgePointId: prefillKpId as number | null, type: 'SINGLE' as QuestionType, stem: '', options: [{ key: 'A', text: '' }, { key: 'B', text: '' }, { key: 'C', text: '' }, { key: 'D', text: '' }] as Option[], answer: [] as string[], explanation: prefillHint ? `【教研干预参考】${prefillHint}` : '', difficulty: 2 })
 
 const { isDirty: isCourseDirty, resetBaseline: resetCourseBaseline } = useFormBaseline(() => ({
   code: courseDraft.code,

@@ -52,9 +52,34 @@ public interface TeachingDashboardMapper {
         """)
     List<WeakPoint> weakPoints(@Param("courseId") Long courseId);
 
+    @Select("""
+        SELECT q.id AS questionId,
+               q.stem AS questionStem,
+               q.course_id AS courseId,
+               kp.id AS knowledgePointId,
+               COALESCE(kp.name, '软件工程基础') AS knowledgePointName,
+               COUNT(DISTINCT w.user_id) AS wrongLearners,
+               COALESCE(SUM(w.wrong_count), 0) AS totalWrongCount,
+               COALESCE((SELECT a.last_wrong_option FROM wrong_question_analysis a WHERE a.question_id = q.id ORDER BY a.updated_at DESC LIMIT 1), '') AS topWrongOption,
+               COALESCE((SELECT a.error_type FROM wrong_question_analysis a WHERE a.question_id = q.id ORDER BY a.updated_at DESC LIMIT 1), '概念混淆') AS commonErrorType,
+               COALESCE((SELECT a.root_cause FROM wrong_question_analysis a WHERE a.question_id = q.id ORDER BY a.updated_at DESC LIMIT 1), q.explanation) AS commonRootCause,
+               COALESCE((SELECT a.related_triples_json FROM wrong_question_analysis a WHERE a.question_id = q.id ORDER BY a.updated_at DESC LIMIT 1), '[]') AS relatedTriplesJson
+        FROM wrong_question w
+        JOIN sys_user u ON u.id = w.user_id AND u.role = 'STUDENT'
+        JOIN quiz_question q ON q.id = w.question_id AND q.enabled = TRUE
+        JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
+        LEFT JOIN knowledge_point kp ON kp.id = q.knowledge_point_id
+        WHERE (#{courseId} IS NULL OR c.id = #{courseId})
+        GROUP BY q.id, q.stem, q.course_id, kp.id, kp.name, q.explanation
+        ORDER BY totalWrongCount DESC, wrongLearners DESC, q.id ASC
+        LIMIT 6
+        """)
+    List<CommonMistake> commonMistakes(@Param("courseId") Long courseId);
+
     record Overview(Long activeLearners,Long totalSections,Long completedReads,Long attempts,Long correct,Long openWrong,Double averageMastery) { }
     record DailyPractice(LocalDate day,Long activeLearners,Long attempts,Long correct) { }
     record DailyReading(LocalDate day,Long completedReads) { }
     record WeakPoint(Long pointId,String pointName,Double averageMastery,Long attempts,Long learners) { }
+    record CommonMistake(Long questionId,String questionStem,Long courseId,Long knowledgePointId,String knowledgePointName,Long wrongLearners,Long totalWrongCount,String topWrongOption,String commonErrorType,String commonRootCause,String relatedTriplesJson) { }
 }
 

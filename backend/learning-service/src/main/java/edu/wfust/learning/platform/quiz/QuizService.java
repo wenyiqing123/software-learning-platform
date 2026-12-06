@@ -8,11 +8,15 @@ import edu.wfust.learning.platform.entity.KnowledgePointEntity;
 import edu.wfust.learning.platform.entity.QuizAttemptEntity;
 import edu.wfust.learning.platform.entity.QuizQuestionEntity;
 import edu.wfust.learning.platform.entity.WrongQuestionEntity;
+import edu.wfust.learning.platform.entity.WrongQuestionRemediationLogEntity;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
 import edu.wfust.learning.platform.mapper.QuizAttemptMapper;
 import edu.wfust.learning.platform.mapper.QuizQuestionMapper;
+import edu.wfust.learning.platform.mapper.WrongQuestionAnalysisMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionMapper;
+import edu.wfust.learning.platform.mapper.WrongQuestionRemediationLogMapper;
 import edu.wfust.learning.platform.messaging.LearningEventPublisher;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,9 +39,18 @@ public class QuizService {
     private final ObjectMapper objectMapper;
     private final QuizGrader grader;
     private final LearningEventPublisher eventPublisher;
+    private final WrongQuestionAnalysisMapper analysisMapper;
+    private final WrongQuestionRemediationLogMapper remediationLogMapper;
 
     public QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
                        KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher) {
+        this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher, null, null);
+    }
+
+    @Autowired
+    public QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
+                       KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher,
+                       WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper) {
         this.questionMapper = questionMapper;
         this.attemptMapper = attemptMapper;
         this.wrongMapper = wrongMapper;
@@ -45,6 +58,8 @@ public class QuizService {
         this.objectMapper = objectMapper;
         this.grader = new QuizGrader();
         this.eventPublisher = eventPublisher;
+        this.analysisMapper = analysisMapper;
+        this.remediationLogMapper = remediationLogMapper;
     }
 
     public List<QuestionView> questions(Long knowledgePointId) {
@@ -131,12 +146,33 @@ public class QuizService {
                 .collect(Collectors.toSet());
         Map<Long, KnowledgePointEntity> pointMap = loadPointsByIds(pointIds);
 
+        Set<Long> analyzedIds = analysisMapper == null ? Set.of()
+                : new java.util.HashSet<>(analysisMapper.findAnalyzedQuestionIds(userId));
+        Map<Long, List<WrongQuestionRemediationLogEntity>> correctLogsBySource = remediationLogMapper == null ? Map.of()
+                : remediationLogMapper.findCorrectLogsByUser(userId).stream()
+                        .collect(Collectors.groupingBy(WrongQuestionRemediationLogEntity::getSourceQuestionId));
+
         return wrongItems.stream().map(item -> {
             QuizQuestionEntity question = questionMap.get(item.getQuestionId());
             KnowledgePointEntity point = question == null || question.getKnowledgePointId() == null
                     ? null : pointMap.get(question.getKnowledgePointId());
-            return new WrongQuestionView(item.getId(), item.getQuestionId(), question == null ? "题目已删除" : question.getStem(),
-                    point == null ? "软件工程基础" : point.getName(), item.getWrongCount(), item.getStatus());
+            boolean hasAnalysis = analyzedIds.contains(item.getQuestionId());
+            List<WrongQuestionRemediationLogEntity> logs = correctLogsBySource.getOrDefault(item.getQuestionId(), List.of());
+            int verifiedCount = WrongQuestionClosedLoopService.countEffectiveVerifications(logs);
+            String remediationStatus = WrongQuestionClosedLoopService.resolveRemediationStatus(item, hasAnalysis, logs);
+            return new WrongQuestionView(
+                    item.getId(),
+                    item.getQuestionId(),
+                    question == null ? "题目已删除" : question.getStem(),
+                    point == null ? "软件工程基础" : point.getName(),
+                    item.getWrongCount(),
+                    item.getStatus(),
+                    question == null ? null : question.getKnowledgePointId(),
+                    hasAnalysis,
+                    remediationStatus,
+                    verifiedCount,
+                    WrongQuestionClosedLoopService.TARGET_VERIFY_COUNT
+            );
         }).toList();
     }
 
@@ -239,5 +275,22 @@ public class QuizService {
     public record OptionView(String key, String text) { }
     public record QuestionView(Long id, String type, String stem, List<OptionView> options, String knowledgePoint, Integer difficulty) { }
     public record SubmitAnswerResponse(Long attemptId, Long questionId, boolean correct, List<String> correctAnswer, String explanation, long totalAttempts) { }
-    public record WrongQuestionView(Long id, Long questionId, String question, String knowledgePoint, Integer wrongCount, String status) { }
+    public record WrongQuestionView(
+            Long id,
+            Long questionId,
+            String question,
+            String knowledgePoint,
+            Integer wrongCount,
+            String status,
+            Long knowledgePointId,
+            boolean hasAnalysis,
+            String remediationStatus,
+            int verifiedCount,
+            int targetVerifyCount
+    ) {
+        public WrongQuestionView(Long id, Long questionId, String question, String knowledgePoint, Integer wrongCount, String status) {
+            this(id, questionId, question, knowledgePoint, wrongCount, status, null, false,
+                    "MASTERED".equals(status) ? "MANUAL_MASTERED" : "PENDING", 0, WrongQuestionClosedLoopService.TARGET_VERIFY_COUNT);
+        }
+    }
 }
