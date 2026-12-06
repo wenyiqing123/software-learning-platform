@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { CheckCircle2, Clock3, MessageCircleQuestion, RotateCcw, Search, Sparkles } from '@lucide/vue'
+import { useRouter } from 'vue-router'
+import { BookmarkPlus, CheckCircle2, Clock3, Layers, MessageCircleQuestion, RotateCcw, Search, Sparkles } from '@lucide/vue'
+import { createTeacherQaFlashcard, createTeacherQaNote } from '../api/tutor'
 import type { StudentUnresolvedQuestion, UnresolvedQuestionStatus } from '../api/types'
 import ContentSkeleton from './ContentSkeleton.vue'
 import MarkdownContent from './MarkdownContent.vue'
@@ -23,9 +25,14 @@ const emit = defineEmits<{
   'ask-followup': [questionText: string]
 }>()
 
+const router = useRouter()
 const statusFilter = ref<'ALL' | UnresolvedQuestionStatus>('ALL')
 const keyword = ref('')
 const activeId = ref<number | null>(props.selectedQuestionId ?? null)
+const savingNote = ref(false)
+const savingFlashcard = ref(false)
+const seedNotice = ref<{ text: string; route: string; label: string } | null>(null)
+const seedError = ref('')
 
 watch(
   () => props.selectedQuestionId,
@@ -53,6 +60,56 @@ const selectedItem = computed<StudentUnresolvedQuestion | null>(() => {
   if (!filteredItems.value.length) return null
   return filteredItems.value.find(item => item.id === activeId.value) || filteredItems.value[0] || null
 })
+
+watch(
+  () => selectedItem.value?.id,
+  () => {
+    seedNotice.value = null
+    seedError.value = ''
+  },
+)
+
+async function saveQaToNote() {
+  const item = selectedItem.value
+  if (!item || item.status !== 'RESOLVED' || savingNote.value) return
+  savingNote.value = true
+  seedError.value = ''
+  try {
+    const res = await createTeacherQaNote(item.id)
+    seedNotice.value = {
+      text: res.alreadyExists ? `提示：${res.message}` : res.message,
+      route: '/notes',
+      label: '前往学习笔记'
+    }
+  } catch {
+    seedError.value = '存入学习笔记失败，请稍后重试。'
+  } finally {
+    savingNote.value = false
+  }
+}
+
+async function saveQaToFlashcard() {
+  const item = selectedItem.value
+  if (!item || item.status !== 'RESOLVED' || savingFlashcard.value) return
+  savingFlashcard.value = true
+  seedError.value = ''
+  try {
+    const res = await createTeacherQaFlashcard(item.id)
+    seedNotice.value = {
+      text: res.alreadyExists ? `提示：${res.message}` : res.message,
+      route: '/flashcards',
+      label: '前往复习闪卡'
+    }
+  } catch {
+    seedError.value = '生成复习闪卡失败，请稍后重试。'
+  } finally {
+    savingFlashcard.value = false
+  }
+}
+
+function goTarget(path: string) {
+  void router?.push(path)
+}
 
 watch(
   selectedItem,
@@ -209,7 +266,7 @@ function formatDateTime(value?: string | null): string {
 
         <div v-if="selectedItem.status === 'RESOLVED' && selectedItem.teacherReply" class="teacher-qa-reply-block" data-testid="teacher-qa-reply-content">
           <div class="teacher-qa-reply-header">
-            <span class="teacher-qa-block-label">教师回复（{{ selectedItem.repliedByName || '任课教师' }}）</span>
+            <span class="teacher-qa-block-label">教师回复（{{ selectedItem.teacherName || selectedItem.repliedByName || '任课教师' }}）</span>
             <small>{{ formatDateTime(selectedItem.repliedAt) }}</small>
           </div>
           <MarkdownContent :content="selectedItem.teacherReply" />
@@ -221,6 +278,28 @@ function formatDateTime(value?: string | null): string {
 
         <div class="teacher-qa-detail-actions">
           <button
+            v-if="selectedItem.status === 'RESOLVED'"
+            type="button"
+            class="button button-dark button-small"
+            :disabled="savingNote"
+            data-testid="teacher-qa-to-note"
+            @click="saveQaToNote"
+          >
+            <BookmarkPlus :size="13" aria-hidden="true" />
+            <span>{{ savingNote ? '保存中…' : '一键存入学习笔记' }}</span>
+          </button>
+          <button
+            v-if="selectedItem.status === 'RESOLVED'"
+            type="button"
+            class="button button-outline button-small"
+            :disabled="savingFlashcard"
+            data-testid="teacher-qa-to-flashcard"
+            @click="saveQaToFlashcard"
+          >
+            <Layers :size="13" aria-hidden="true" />
+            <span>{{ savingFlashcard ? '生成中…' : '一键生成复习闪卡' }}</span>
+          </button>
+          <button
             type="button"
             class="button button-outline button-small"
             @click="emit('ask-followup', `结合教师关于「${selectedItem.questionText.slice(0, 40)}」的思路，再给我出一道巩固自测题。`)"
@@ -229,6 +308,11 @@ function formatDateTime(value?: string | null): string {
             <span>回到自由答疑继续追问</span>
           </button>
         </div>
+        <p v-if="seedNotice" class="teacher-qa-seed-notice" data-testid="teacher-qa-seed-notice">
+          <span>{{ seedNotice.text }}</span>
+          <button type="button" class="text-button" @click="goTarget(seedNotice.route)">{{ seedNotice.label }}</button>
+        </p>
+        <p v-if="seedError" class="admin-message error" role="alert">{{ seedError }}</p>
       </article>
     </div>
   </section>
@@ -542,6 +626,21 @@ function formatDateTime(value?: string | null): string {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.teacher-qa-seed-notice {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--success-strong);
 }
 
 @media (max-width: 860px) {

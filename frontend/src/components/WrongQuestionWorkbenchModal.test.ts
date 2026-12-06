@@ -3,6 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import WrongQuestionWorkbenchModal from './WrongQuestionWorkbenchModal.vue'
 import * as practiceApi from '../api/practice'
+import * as tutorApi from '../api/tutor'
 
 vi.mock('../api/practice', () => ({
   getWrongQuestionRemediationContext: vi.fn(),
@@ -13,11 +14,16 @@ vi.mock('../api/practice', () => ({
   createWrongQuestionNote: vi.fn()
 }))
 
+vi.mock('../api/tutor', () => ({
+  submitUnresolvedQuestion: vi.fn()
+}))
+
 const router = createRouter({
   history: createMemoryHistory(),
   routes: [
     { path: '/', component: { template: '<div />' } },
     { path: '/knowledge', component: { template: '<div />' } },
+    { path: '/tutor', component: { template: '<div />' } },
     { path: '/flashcards', component: { template: '<div />' } },
     { path: '/notes', component: { template: '<div />' } }
   ]
@@ -84,10 +90,19 @@ describe('WrongQuestionWorkbenchModal', () => {
       alreadyExists: true,
       message: '该知识点的防错闪卡已在间隔复习队列中'
     })
+    vi.mocked(tutorApi.submitUnresolvedQuestion).mockResolvedValue({
+      id: 77,
+      questionText: '[错题工作台#101]',
+      status: 'PENDING',
+      studentRead: false,
+      createdAt: '2026-12-07T00:00:00',
+      updatedAt: '2026-12-07T00:00:00',
+      duplicate: false
+    })
   })
 
-  it('渲染规则降级剖析、原地作答触发 VERIFIED 并回流父组件', async () => {
-    const wrapper = mount(WrongQuestionWorkbenchModal, {
+  function mountModal() {
+    return mount(WrongQuestionWorkbenchModal, {
       props: {
         open: true,
         questionId: 101,
@@ -107,21 +122,27 @@ describe('WrongQuestionWorkbenchModal', () => {
             template: '<div><slot v-if="!loading" /><slot v-else name="skeleton" /></div>'
           },
           RealProgressBar: {
-            props: ['current', 'total'],
-            template: '<div data-testid="progress-stub">{{ current }}/{{ total }}</div>'
+            props: ['value', 'currentStep', 'totalSteps', 'status'],
+            template: '<div data-testid="progress-stub" :data-value="value">{{ currentStep }}/{{ totalSteps }} ({{ value }}%)</div>'
           },
           AnimatedNumber: {
-            props: ['value'],
-            template: '<span>{{ value }}</span>'
+            props: ['value', 'decimals', 'prefix', 'suffix', 'ready'],
+            template: '<span>{{ prefix }}{{ value }}{{ suffix }}</span>'
           }
         }
       }
     })
+  }
 
+  it('渲染规则降级剖析、原地作答触发 VERIFIED 并回流父组件', async () => {
+    const wrapper = mountModal()
     await flushPromises()
+
     expect(wrapper.text()).toContain('规则降级归因')
     expect(wrapper.text()).toContain('误将类图职责当成用例图职责')
     expect(wrapper.text()).toContain('费曼复述过关')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="progress-stub"]').attributes('data-value')).toBe('50')
 
     const radio = wrapper.find('input[type="radio"]')
     await radio.setValue(true)
@@ -131,6 +152,7 @@ describe('WrongQuestionWorkbenchModal', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('验证已消错！')
+    expect(wrapper.find('[data-testid="progress-stub"]').attributes('data-value')).toBe('100')
     expect(wrapper.emitted('updated')?.[0]?.[0]).toMatchObject({
       questionId: 101,
       remediationStatus: 'VERIFIED',
@@ -141,5 +163,68 @@ describe('WrongQuestionWorkbenchModal', () => {
     await flashcardBtn!.trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('已在间隔复习队列中')
+  })
+
+  it('支持三元组跳 ?entity=、费曼跳 /tutor?activity=feynman、数字人精讲和转交教师答疑', async () => {
+    const pushSpy = vi.spyOn(router, 'push')
+    const wrapper = mountModal()
+    await flushPromises()
+
+    await wrapper.find('.wq-triple-chip').trigger('click')
+    expect(pushSpy).toHaveBeenCalledWith({ path: '/knowledge', query: { entity: 'UML用例图' } })
+
+    const feynmanBtn = wrapper.findAll('button').find((b) => b.text().includes('费曼复述过关'))
+    await feynmanBtn!.trigger('click')
+    expect(pushSpy).toHaveBeenCalledWith({
+      path: '/tutor',
+      query: { activity: 'feynman', entity: 'UML 用例图', knowledgePointId: '5' }
+    })
+
+    await wrapper.find('[data-testid="wq-speak-tutor"]').trigger('click')
+    expect(pushSpy).toHaveBeenCalledWith(expect.objectContaining({
+      path: '/tutor',
+      query: expect.objectContaining({
+        activity: 'chat',
+        autoSpeak: '1',
+        entity: 'UML 用例图',
+        knowledgePointId: '5'
+      })
+    }))
+
+    await wrapper.find('[data-testid="wq-escalate-teacher"]').trigger('click')
+    await flushPromises()
+    expect(tutorApi.submitUnresolvedQuestion).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="wq-teacher-notice"]').text()).toContain('已提交给任课教师')
+
+    // 重复点击仅前端防重提示，不再重复请求后端
+    await wrapper.find('[data-testid="wq-escalate-teacher"]').trigger('click')
+    expect(tutorApi.submitUnresolvedQuestion).toHaveBeenCalledTimes(1)
+  })
+
+  it('在 AI 剖析请求等待期渲染骨架屏并在完成后展示三元组卡片', async () => {
+    let resolveAnalyze!: (value: any) => void
+    vi.mocked(practiceApi.analyzeWrongQuestion).mockImplementation(
+      () => new Promise((resolve) => { resolveAnalyze = resolve })
+    )
+    const wrapper = mountModal()
+    await flushPromises()
+
+    await wrapper.find('[data-testid="wq-analyze-btn"]').trigger('click')
+    expect(wrapper.find('[data-testid="wq-analyze-skeleton"]').exists()).toBe(true)
+
+    resolveAnalyze({
+      questionId: 101,
+      lastWrongOption: 'B',
+      errorType: '边界混淆',
+      rootCause: '未区分加工与数据存储',
+      conceptContrast: '加工强调动词操作，数据存储强调名词持久化',
+      relatedTriples: [{ subject: '数据流图', predicate: '包含', object: '加工', interpretation: '核心规则' }],
+      remediationSteps: ['回顾加工命名法则'],
+      source: 'LLM',
+      cached: false
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="wq-analyze-skeleton"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="wq-analysis-body"]').text()).toContain('边界混淆')
   })
 })

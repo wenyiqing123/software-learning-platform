@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, BookOpenCheck, Check, CircleAlert, Clock3, Download, Layers, List, MessageSquarePlus, Printer, RotateCcw, Search, Sparkles } from '@lucide/vue'
 import { learningApi } from '../api/client'
 import { buildWrongBookMarkdown, triggerMarkdownDownload } from '../domain/studyExport'
@@ -34,6 +34,7 @@ interface WrongQuestion {
 }
 interface WrongKpStat { name: string; count: number; wrongSum: number; pct: number }
 
+const route = useRoute()
 const router = useRouter()
 const { viewMode } = useDeckViewMode('slp-view-mode-wrong-book', 'list')
 const rows = ref<WrongQuestion[]>([])
@@ -81,7 +82,15 @@ function handleWorkbenchUpdated(payload: {
   )
 }
 const filterStatus = ref<'UNMASTERED' | 'MASTERED' | 'ALL'>('UNMASTERED')
-const selectedKnowledgePoint = ref('')
+const queryKnowledgePoint = typeof route?.query?.knowledgePoint === 'string' ? route.query.knowledgePoint.trim() : ''
+const selectedKnowledgePoint = ref(queryKnowledgePoint)
+watch(
+  () => route?.query?.knowledgePoint,
+  (next) => {
+    const kp = typeof next === 'string' ? next.trim() : ''
+    if (kp) selectedKnowledgePoint.value = kp
+  }
+)
 const includesMasteredLoaded = ref(false)
 const loading = ref(true)
 const loaded = ref(false)

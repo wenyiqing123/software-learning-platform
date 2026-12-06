@@ -53,14 +53,29 @@ export const getAdminUserProfile = (id: number) =>
 export const adminCoverageAudit = (courseId?: number) =>
   api.get<CoverageAuditReport>('/admin/content/coverage-audit', { params: courseId ? { courseId } : undefined }).then((r) => r.data)
 
+function normalizeAdminUnresolved(item: AdminUnresolvedQuestionItem): AdminUnresolvedQuestionItem {
+  const sess = item.sessionId ?? item.tutorSessionId ?? null
+  const msg = item.messageId ?? item.tutorMessageId ?? null
+  const teacher = item.teacherName ?? item.repliedByName ?? null
+  return {
+    ...item,
+    sessionId: sess,
+    tutorSessionId: sess,
+    messageId: msg,
+    tutorMessageId: msg,
+    teacherName: teacher,
+    repliedByName: teacher
+  }
+}
+
 export const adminUnresolvedQuestions = (params?: { status?: 'ALL' | UnresolvedQuestionStatus; keyword?: string }) =>
   api.get<AdminUnresolvedQuestionSummary>('/admin/unresolved-questions', {
     params: {
       ...(params?.status && params.status !== 'ALL' ? { status: params.status } : {}),
       ...(params?.keyword?.trim() ? { keyword: params.keyword.trim() } : {}),
     },
-  }).then((r) => r.data)
+  }).then((r) => ({ ...r.data, items: (r.data.items ?? []).map(normalizeAdminUnresolved) }))
 
 export const replyAdminUnresolvedQuestion = (id: number, replyContent: string) =>
-  api.post<AdminUnresolvedQuestionItem>(`/admin/unresolved-questions/${id}/reply`, { replyContent }).then((r) => r.data)
+  api.post<AdminUnresolvedQuestionItem>(`/admin/unresolved-questions/${id}/reply`, { replyContent }).then((r) => normalizeAdminUnresolved(r.data))
 

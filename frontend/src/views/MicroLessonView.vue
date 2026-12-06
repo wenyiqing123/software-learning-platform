@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight } from '@lucide/vue'
+import { ArrowRight, BookOpen, Check } from '@lucide/vue'
 import { api, apiError, type Course, type MicroLessonDraft } from '../api/client'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
+import LearningContextActions from '../components/LearningContextActions.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import { useObservableProgress } from '../composables/useObservableProgress'
 
-interface StudySection { id: number; title: string }
+interface StudySection { id: number; title: string; completed?: boolean; knowledgePointId?: number; graphEntity?: string }
 interface StudyResponse { chapters?: { sections?: StudySection[] }[] }
 const route = useRoute()
 const router = useRouter()
@@ -22,7 +23,11 @@ const sectionId = ref<number | undefined>(Number.isInteger(querySectionId) && qu
 const lesson = ref<MicroLessonDraft>()
 const loading = ref(true)
 const error = ref('')
+const completing = ref(false)
+const completeNotice = ref('')
 const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
+const currentSection = computed(() => sections.value.find(s => s.id === sectionId.value))
+const sectionCompleted = computed(() => Boolean(currentSection.value?.completed))
 
 async function loadCourses() { try { courses.value = (await api.get<Course[]>('/courses')).data; if (!courseId.value || !courses.value.some(c => c.id === courseId.value)) courseId.value = courses.value[0]?.id } catch (cause) { error.value = apiError(cause, '课程列表暂时无法加载。') } }
 async function loadSections() {
@@ -45,8 +50,43 @@ function openSelfTest(questionId: number) {
     },
   })
 }
+function openTripleInGraph(entity: string) {
+  if (!entity) return
+  void router?.push({ path: '/knowledge', query: { entity } })
+}
+function openCourseSection() {
+  if (!courseId.value || !sectionId.value) return
+  void router?.push({
+    path: '/courses',
+    query: { courseId: String(courseId.value), sectionId: String(sectionId.value) }
+  })
+}
+async function completeMicroLesson() {
+  if (!courseId.value || !sectionId.value || completing.value) return
+  completing.value = true
+  completeNotice.value = ''
+  try {
+    await api.put(`/courses/${courseId.value}/study/sections/${sectionId.value}/progress`, { completed: true })
+    sections.value = sections.value.map(s => s.id === sectionId.value ? { ...s, completed: true } : s)
+    completeNotice.value = '已完成本节微课学习，已自动同步今日学习计划。'
+  } catch (cause) {
+    error.value = apiError(cause, '保存微课学习进度失败，请稍后重试。')
+  } finally {
+    completing.value = false
+  }
+}
+watch(() => [route?.query?.courseId, route?.query?.sectionId] as const, ([nextC, nextS]) => {
+  const cid = Number(nextC)
+  const sid = Number(nextS)
+  if (Number.isInteger(cid) && cid > 0 && cid !== courseId.value) {
+    courseId.value = cid
+  }
+  if (Number.isInteger(sid) && sid > 0 && sid !== sectionId.value) {
+    sectionId.value = sid
+  }
+})
 watch(courseId, async (next, prev) => { if (prev !== undefined && next !== prev) sectionId.value = undefined; await loadSections(); await loadLesson() })
-watch(sectionId, () => { void loadLesson() })
+watch(sectionId, () => { completeNotice.value = ''; void loadLesson() })
 onMounted(async () => {
   initProgress.start({ mode: 'stepped', totalSteps: 3, label: '正在加载课程列表…' })
   try {
@@ -102,13 +142,47 @@ onMounted(async () => {
         </section>
         <MarkdownContent :content="lesson.generatedText" />
         <section class="evidence-panel">
-          <div class="lesson-evidence-heading"><h3>关键三元组</h3><span>来源图谱实体：{{ lesson.evidence?.graphEntity }} · {{ lesson.evidence?.tripleCount || 0 }} 条</span></div>
-          <ul><li v-for="item in lesson.triples" :key="item.subject + item.predicate + item.object">{{ item.subject }} — {{ item.predicate }} — {{ item.object }}</li></ul>
+          <div class="lesson-evidence-heading"><h3>关键三元组</h3><span>来源图谱实体：{{ lesson.evidence?.graphEntity }} · {{ lesson.evidence?.tripleCount || 0 }} 条（点击定位图谱）</span></div>
+          <ul>
+            <li v-for="item in lesson.triples" :key="item.subject + item.predicate + item.object">
+              <button type="button" class="text-button triple-link-btn" @click="openTripleInGraph(item.subject)">
+                {{ item.subject }} — {{ item.predicate }} — {{ item.object }}
+              </button>
+            </li>
+          </ul>
         </section>
         <section v-if="lesson.commonErrors.length || lesson.selfTests.length" class="lesson-grid lesson-callout-grid">
           <div v-if="lesson.commonErrors.length"><h3>常见错误</h3><ul><li v-for="item in lesson.commonErrors" :key="item.stem">{{ item.stem }}<small>{{ item.explanation }}</small></li></ul></div>
           <div v-if="lesson.selfTests.length"><h3>自测题</h3><ul class="self-test-list"><li v-for="item in lesson.selfTests" :key="item.questionId"><button type="button" class="text-button self-test-btn" @click="openSelfTest(item.questionId)"><span>{{ item.stem }}</span><ArrowRight :size="13" aria-hidden="true" /></button></li></ul></div>
         </section>
+        <footer class="lesson-closure-footer">
+          <div class="lesson-closure-actions">
+            <button
+              type="button"
+              class="button button-small"
+              :class="sectionCompleted ? 'button-outline' : 'button-dark'"
+              :disabled="completing"
+              data-testid="micro-lesson-complete-btn"
+              @click="completeMicroLesson"
+            >
+              <Check :size="14" aria-hidden="true" />
+              <span>{{ completing ? '保存中…' : (sectionCompleted ? '已完成本节微课学习' : '完成本节微课学习') }}</span>
+            </button>
+            <button type="button" class="button button-outline button-small" data-testid="micro-lesson-back-course" @click="openCourseSection">
+              <BookOpen :size="14" aria-hidden="true" />
+              <span>返回课程小节原文</span>
+            </button>
+          </div>
+          <p v-if="completeNotice" class="lesson-complete-notice" role="status" data-testid="micro-lesson-complete-notice">{{ completeNotice }}</p>
+          <LearningContextActions
+            :context="{
+              courseId,
+              sectionId,
+              knowledgePointId: lesson.evidence?.knowledgePointId ?? currentSection?.knowledgePointId,
+              entity: lesson.evidence?.graphEntity ?? currentSection?.graphEntity
+            }"
+          />
+        </footer>
       </article>
     </AsyncContentBoundary>
   </div>
@@ -132,7 +206,11 @@ onMounted(async () => {
 .self-test-list{list-style:none;padding-left:0}
 .self-test-btn{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:4px 0;text-align:left;color:var(--accent-strong);font-size:13px}
 .self-test-btn span{min-width:0;overflow-wrap:anywhere}
-.self-test-btn:hover{text-decoration:underline}
+.self-test-btn:hover,.triple-link-btn:hover{text-decoration:underline}
+.triple-link-btn{display:inline;padding:2px 0;text-align:left;color:var(--accent-strong);font-size:13px}
+.lesson-closure-footer{display:grid;gap:12px;padding-top:16px;border-top:1px solid var(--border-soft)}
+.lesson-closure-actions{display:flex;flex-wrap:wrap;gap:8px}
+.lesson-complete-notice{margin:0;color:var(--success-strong);font-size:13px}
 @media(max-width:650px){.lesson-grid{grid-template-columns:1fr}}
 @media(max-width:620px){
   .lesson-content{padding:var(--card-padding)}

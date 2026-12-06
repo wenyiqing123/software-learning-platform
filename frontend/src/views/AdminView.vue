@@ -18,8 +18,10 @@ type QuestionType = 'SINGLE' | 'MULTIPLE' | 'TRUE_FALSE'
 interface Question { id: number; courseId: number; knowledgePointId: number; type: QuestionType; stem: string; options: Option[]; answer: string[]; explanation: string; difficulty: number; enabled: boolean; source: string }
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const route = useRoute()
+const prefillCourseId = Number(route?.query?.courseId) || null
 const prefillKpId = Number(route?.query?.knowledgePointId) || null
 const prefillHint = typeof route?.query?.mistakeHint === 'string' ? route.query.mistakeHint : ''
+const prefillApplied = ref(false)
 const loading = ref(true)
 const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
 const courseLoading = ref(false)
@@ -151,6 +153,16 @@ async function loadCourse(onStep?: (label: string) => void) {
     ])
     if (version !== listVersion) return
     points.value = pointResponse.data; questions.value = questionResponse.data
+    if (!prefillApplied.value && (prefillKpId || prefillHint)) {
+      if (prefillKpId && points.value.some(p => p.id === prefillKpId)) {
+        questionDraft.knowledgePointId = prefillKpId
+      }
+      if (prefillHint) {
+        questionDraft.explanation = `【教研干预参考】${prefillHint}`
+      }
+      resetQuestionBaseline()
+      prefillApplied.value = true
+    }
     try {
       prerequisiteQuality.value = (await api.get<PrerequisiteQualityReport>('/admin/courses/' + courseId.value + '/prerequisite-quality')).data
       qualityError.value = ''
@@ -182,7 +194,11 @@ async function initialize() {
     courses.value = (await api.get<Course[]>('/admin/courses')).data
     doneSteps = 2
     initProgress.setSteps(doneSteps, totalSteps, '正在加载知识点与题库…')
-    if (!courses.value.some(c => c.id === courseId.value)) courseId.value = courses.value[0]?.id ?? null
+    if (prefillCourseId && courses.value.some(c => c.id === prefillCourseId)) {
+      courseId.value = prefillCourseId
+    } else if (!courses.value.some(c => c.id === courseId.value)) {
+      courseId.value = courses.value[0]?.id ?? null
+    }
     if (!courseId.value) {
       initProgress.complete({ label: '课程配置加载完成' })
       return
@@ -322,6 +338,7 @@ onMounted(initialize)
     <div v-else-if="forbidden" class="admin-empty" role="alert"><strong>需要管理员权限</strong><p>请使用本地环境配置的管理员账号登录。</p><RouterLink to="/courses">返回课程学习</RouterLink></div>
     <div v-if="error" class="admin-message error" role="alert">{{ error }} <button v-if="!authorized" class="text-button" @click="initialize">重试</button></div>
     <div v-if="notice" class="admin-message success" role="status">{{ notice }}</div>
+    <div v-if="prefillHint" class="admin-message" data-testid="admin-question-prefill-hint">教研干预参考：{{ prefillHint }}</div>
     <template v-if="authorized && !loading">
       <AdminCoursePanel :courses="courses" :course-draft="courseDraft" :edit-course-id="editCourseId" :saving="saving" :prerequisite-quality="prerequisiteQuality" :quality-loading="qualityLoading" :quality-error="qualityError" :selected-course="selectedCourse" :points="points" :point-draft="pointDraft" :edit-point-id="editPointId" @new-course="newCourse" @edit-course="editCourse" @toggle-course="toggleCourse" @save-course="saveCourse" @retry-quality="loadCourse" @new-point="newPoint" @edit-point="editPoint" @toggle-point="togglePoint" @save-point="savePoint" />
       <AdminQuestionPanel :courses="courses" :selected-course="selectedCourse" :course-id="courseId" :course-loading="courseLoading" :saving="saving" :points="points" :questions="questions" :filtered-questions="filteredQuestions" :point-names="pointNames" :types="types" :search="search" :edit-question-id="editQuestionId" :question-draft="questionDraft" @select-course="selectCourse" @update-search="updateSearch" @edit-question="editQuestion" @toggle-question="toggleQuestion" @reset-question="resetQuestion" @change-type="changeType" @toggle-answer="toggleAnswer" @remove-option="removeOption" @add-option="addOption" @save-question="saveQuestion" />

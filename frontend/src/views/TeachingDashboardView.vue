@@ -140,12 +140,12 @@ onMounted(async()=>{await loadCourses();await load()})
 .teaching-kpis article{display:grid;align-content:start;gap:5px;min-width:0;padding:16px;border-right:1px solid var(--border-soft);overflow-wrap:anywhere}
 .teaching-kpis article:last-child{border-right:0}
 .common-mistakes-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
-.mistake-card{display:grid;gap:8px;padding:12px;border-radius:var(--radius-sm);border:1px solid var(--border-soft);background:var(--surface-subtle)}
+.mistake-card{display:grid;gap:8px;padding:12px;border-radius:var(--radius-sm);border:1px solid var(--border-soft);background:var(--surface-soft)}
 .mistake-card-head{display:flex;flex-wrap:wrap;gap:6px}
 .mistake-kp-chip,.mistake-type-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}
 .mistake-kp-chip{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
 .mistake-type-chip{background:color-mix(in srgb,var(--danger) 12%,transparent);color:var(--danger)}
-.mistake-stem{font-size:14px;color:var(--text-primary)}
+.mistake-stem{font-size:14px;color:var(--text)}
 .mistake-meta,.mistake-triple,.mistake-root{margin:0;font-size:12px;color:var(--text-muted)}
 .mistake-triple{color:var(--accent)}
 .mistake-actions{display:flex;flex-wrap:wrap;gap:12px}

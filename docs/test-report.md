@@ -390,3 +390,57 @@ git diff --check:  pass
 | **前端生产构建与 CSS** | `npm run build` 及 `git grep -n "!important" frontend/src/` | 构建 **3.09s**（0 error / **0 chunk warning**）；四份全局 CSS 共 **73,609 B**，`!important` 为 **0** | **通过** |
 | **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（新增 `student-guide-topbar`、`tutor-unresolved-escalation`、`admin-unresolved-qa` 场景与 `/guide` 角色鉴权路由，`1440×900` & `1280×800`） | **212/212 场景 passed**（`failures: []`、0 按钮挤压、0 横向溢出，目视核检四组截图后已清空 `.ui-visual-review`） | **100% 通过** |
 | **工作区与代码规范卫生** | `git diff --check` | 退出码 **0**（0 处空白格式违规） | **通过** |
+
+## V22 终版全项目答辩前全量回归与端到端验收报告（2026-12-07）
+
+在完成 **V21/V22** 错题闭环（`V21__wrong_question_closed_loop.sql`、`V22__wrong_question_indexes.sql`）、跨模块逻辑衔接、缓存/并发加固、轻量化 2D 数字人语音讲题与双环境部署对齐后，于答辩前对 `backend/` 4 个 Maven 模块、`python-knowledge-bridge/`、`frontend/` 与 `deploy/` 执行了全链路真实验收，期间发现的 7 项缺陷已全部当场修复并完成复测清零。
+
+### 1. 全项目实测通过数矩阵
+
+| 验收维度 | 运行环境与执行命令 | 实测通过结果 | 结论 |
+| --- | --- | ---: | --- |
+| **Java 后端四模块全量回归** | Temurin JDK `21.0.13+9`；`mvn -f backend/pom.xml -pl learning-common,ai-service,learning-service,learning-gateway test` | **389/389 passed**（01:01 min，exit 0） | **100% 通过** |
+| ├─ `learning-common` | `TraceHeadersTest` | **2/2 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `learning-service` | 含 `WrongQuestionClosedLoopMigrationTest`（4/4，V21+V22 DDL 与联合索引）、`WrongQuestionClosedLoopServiceTest`（8/8，短事务/防原题绕过/计划同步容错/并发冲突重试/幂等）、`TutorUnresolvedQuestionSeedTest`（2/2，RESOLVED 工单幂等转笔记与闪卡）、`TeachingDashboardServiceTest`（1/1，`commonMistakes` 聚合）等 | **243/243 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `ai-service` | 含 `WrongQuestionAnalyzeServiceTest`（2/2）及问答/流式降级全部用例 | **134/134 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| └─ `learning-gateway` | `GatewayFiltersTest`（4/4，含 `TtsJwtAuthGlobalFilter`、`GatewayRateLimitGlobalFilter`、`TraceAndSecurityGlobalFilter`）+ `GatewayRouteConfigurationTest`（6/6） | **10/10 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| **Python 桥接服务测试** | `python-knowledge-bridge/.venv`（Python `3.11.16`）；`.\.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v`（注：`.venv` 未安装 `pytest`，使用内置 `unittest discover`） | **16/16 passed**（6.675s，exit 0） | **100% 通过** |
+| ├─ 文档解析与混合检索 | `test_file_parser.py`（7/7）+ `test_hybrid_retrieval.py`（2/2） | **9/9 passed** | 0 失败 / 0 错误 |
+| └─ TTS 语音合成防滥用与降级 | `test_tts_service.py`（默认音色锁定、语速钳制、非法/超长拦截、504/503 兜底） | **7/7 passed** | 0 失败 / 0 错误 |
+| **AST 模板类名一致性扫描** | `cd frontend; node scripts/scan-vue-classes.mjs --check` | **88** 个 Vue 文件 / **3,829** 处模板用法 / **423** 个全局类 / **0 missing classes** | **100% 匹配** |
+| **CSS 与进度基础设施红线全扫** | 四份全局 CSS（`styles-design-system.css` 57,994 B、`styles.css` 28,471 B、`styles-learning.css` 12,246 B、`styles-graph.css` 4,630 B，共 103,341 B）与全站 `.vue`/工具源码静态扫描 | 单 `:root`（**1** 个）、`!important`（**0**）、`transition: all`（**0**）、`.vue <style>` `#hex`（**0**）、非法字号（**0**）、`RealProgressBar.vue`/`useObservableProgress.ts` 假递增 `setInterval`（**0**） | **100% 合规** |
+| **前端类型检查与生产构建** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | **6,011** 模块转换、**2.90s** 构建完成、0 错误 / **0 chunk warning** | **100% 通过** |
+| **前端单元与组件集成测试** | Node `v22.23.2`；`cd frontend; npx vitest run --maxWorkers=4`（含 `WrongQuestionWorkbenchModal.test.ts` 与 `TeachingInterventionFlow.test.ts` 新增回归用例） | **115 文件 / 461 项 passed**（86.20s，exit 0） | **100% 通过** |
+| **Playwright 7 大端到端链路核验** | 无头 Chromium + `vite preview` + 全契约 Mock API；覆盖全部 7 大链路（11 个子链），结束立即清理临时脚本且 `.ui-visual-review` 不存在 | **11/11 子链 passed**（全程 `consoleErrors=0`、`pageErrors=0`） | **100% 通过** |
+| **部署编排双环境语法校验** | `docker compose --env-file deploy/.env.server.example -f deploy/compose.server.yml config --quiet` 与 `deploy/.env.intranet.example -f deploy/compose.intranet.yml config --quiet` | `serverCompose=0`、`intranetCompose=0` | **100% 通过** |
+
+### 2. 本轮实测发现并修复的缺陷清单（7 项已清零）
+
+1. **`frontend/src/components/WrongQuestionWorkbenchModal.vue`**：修复 `<SpringModal>` 无效属性透传（标题/副标题/最大宽度迁移至内层 `<section role="dialog" aria-modal="true" data-testid="wq-workbench-modal">` 并补充 `[data-testid="wq-workbench-close"]`）、补齐 `<RealProgressBar>` 的 `:value="verifyProgressPercent"` 与 `:current-step`/`:total-steps`、将 `<ContentSkeleton preset="list">` 修正为 `variant="list"` 并补充 `[data-testid="wq-analyze-skeleton"]` 骨架占位，以及将未定义 CSS 变量（`--fs-12..15`、`--surface-subtle`、`--surface-elevated`、`--border-subtle`、`--text-primary`、`--text-secondary`）全部收敛至设计系统令牌。
+2. **`frontend/src/views/TeachingDashboardView.vue`**：将未定义 CSS 变量 `--surface-subtle` 与 `--text-primary` 分别修复为 `var(--surface-soft)` 与 `var(--text)`。
+3. **`frontend/src/views/AdminView.vue`**：补齐 `/teaching-dashboard` 共性错因卡片跳转 `/admin/content?tab=course&...` 时的表单真预填逻辑（`prefillCourseId`、`prefillKpId`、`prefillHint`、`prefillApplied`、`resetQuestionBaseline()` 与 `[data-testid="admin-question-prefill-hint"]`），并补充组件单测。
+4. **`frontend/src/views/MicroLessonAdminView.vue`**：补齐路由 `queryCourseId` / `queryKnowledgePointId` 目标微课小节自动匹配与 `[data-testid="micro-lesson-mistake-hint"]` 错因提示条，并补充组件单测。
+5. **`frontend/src/views/LearningReportView.vue`**：新增 `primaryWeakKnowledgePoint` 计算属性，使点击 `[data-testid="report-wrong-remediation"] .error-type-item` 可携带薄弱知识点参数直接跳转 `/wrong-book?knowledgePoint=...`。
+6. **`frontend/src/views/RecommendationsView.vue` & `frontend/src/components/CognitivePathwayPanel.vue`**：针对历史 UI 冒烟暴露的 `/api/learning/cognitive-diagnosis/pathway` 返回 `{}` 或缺失 `.profile` 引发的 `TypeError: Cannot read properties of undefined (reading 'profileLabel')` 崩溃，补充 `data?.profile ? data : null`、`v-if="pathway?.profile"` 及路径步骤/建议列表可选链防护。
+7. **`deploy/compose.server.yml`**：修复 L26 与 L30 嵌套变量插值 `${BRIDGE_DATA_ROOT:-${MECHA_QA_ROOT:?Set BRIDGE_DATA_ROOT}}`（Docker Compose v2 在 `.env.server.example` 已定义 `BRIDGE_DATA_ROOT` 时仍会提前校验内层 `MECHA_QA_ROOT:?` 导致 `docker compose config` 返回退出码 1），统一简化为 `${BRIDGE_DATA_ROOT:?Set BRIDGE_DATA_ROOT}` 后双环境均通过校验。
+
+### 3. 前端分包结构与部署安全静态复核说明
+
+- **数字人架构与重型懒加载分块（实测确认）**：数字人采用轻量化 **2D 透明立绘 + SVG 表情骨骼**（`TutorAvatarStage.vue` + `domain/avatarRig.ts`），未引入 3D VRM 依赖及 `avatar-vrm` 分块；`vite.config.ts` 按需拆分的重型可视化/图表懒加载分块均正常产出，包括 `mermaid-elk`（1,463.38 kB）、`graph-g6`（1,366.15 kB）、`mermaid-core`（1,307.55 kB）、`charts`（1,117.02 kB）、`mermaid-layout`（766.80 kB）、`graph-three`（565.99 kB）与 `mermaid-math`（258.97 kB）。
+- **Playwright 7 大链路核验明细（11/11 通过，全程 `consoleErrors=0`、`pageErrors=0`）**：
+  - `Link 1a / 1b`：学生越权访问 `/admin/content`、`/teaching-dashboard` 正确重定向，管理员正常进入并渲染课程选项与 `commonMistakes` 卡片；
+  - `Link 2`：`/practice`、`/review` 答错拉起工作台（`<SpringModal>` 遮罩 `0.45`、AI 骨架扫光 0 裸转圈）-> 三元组跳转 `/knowledge` 骨架与 `BlurReveal`（静止后 `filter === 'none'`）-> 原地作答 2 道变式题进度 `0% -> 50% -> 100%` 与 `VERIFIED` 消错 -> `/wrong-book?knowledgePoint=...` 双视图过滤与“验证已掌握”徽章 -> “生成防错闪卡”二次点击幂等提示；
+  - `Link 3`：工作台 `[data-testid="wq-speak-tutor"]` 跳 `/tutor?autoSpeak=1` 验证数字人状态机 `thinking -> speaking -> happy -> idle`、4 套皮肤切换、语速/静音切换及 `/api/tts/synthesize` 返回 `502` 时零控制台错误平滑降级；工作台转交教师后，在 `TutorTeacherQaPanel` 验证教师署名及 `[data-testid="teacher-qa-to-note"]` / `[data-testid="teacher-qa-to-flashcard"]` 二次点击幂等提示；
+  - `Link 4 / 4b`：`/dashboard`、`/review`、`/learning-report`、`/teaching-dashboard` 首屏外图表滚动进屏渲染及 `remediationRate`（37.5%）与错因分布点击跳 `/wrong-book?knowledgePoint=...`；
+  - `Link 5`：`/courses` -> `/micro-lessons` 打卡触发 `PUT .../progress`、三元组跳图谱及返回课程；
+  - `Link 6a / 6b`：`/adaptive-practice`、`/wrong-book`、`/notes`、`/recommendations` 5 槽位滚轮循环与首尾无缝衔接、静止 0 `filter` 残留、舞台外垂直滚动正常、`dark <-> light` 主题切换正常，以及 `prefers-reduced-motion: reduce` 模拟下 0 个可见区块卡在 `opacity: 0`；
+  - `Link 7a / 7b`：`/teaching-dashboard` `commonMistakes` 跳转 `/admin/content` 微课与题目表单真预填验证、`/experiments` 批量分段进度与单题无假百分比不定态验证，以及 `RULE_FALLBACK` 降级剖析正常渲染。
+- **双环境部署与网关路由核验**：
+  - `compose.server.yml` / `.env.server.example` 与 `compose.intranet.yml` / `.env.intranet.example` 均与 `TZ=Asia/Shanghai`、`GATEWAY_RATE_LIMIT_TTS_PER_MINUTE=180`、服务器 `OPENAI_MODEL=deepseek-chat`（`PYTHON_KNOWLEDGE_SPACE_ID=1`）及内网 `OPENAI_MODEL=qwen35-base`（`PYTHON_KNOWLEDGE_SPACE_ID=2`、`127.0.0.1:9669:9669`、MySQL `utf8mb4_0900_ai_ci`）保持一致；
+  - `.env.server.example` 与 `.env.intranet.example` 敏感凭据均使用 `replace-with-*` 占位符，唯 `.env.intranet.example` 中的 `NEBULA_PASSWORD=nebula` 为 NebulaGraph 示例默认口令（生产部署前须替换为高强度密码）；
+  - 两份 Nginx 配置（`deploy/docker/frontend.intranet.nginx.conf` 与 `deploy/server/nginx-software-learning.conf`）均配置 `client_max_body_size 80m;`、`gzip off;` 及 `X-Accel-Buffering no always`；`backend/learning-gateway/src/main/resources/application.yml` 已配置 `tts-service`（`order: -2`，`Path=/api/tts/**` 转发至 `${PYTHON_KNOWLEDGE_URL:http://127.0.0.1:8999}`）与 TTS 限流配置。
+
+### 4. 答辩现场仍需手动确认的外部依赖检查项
+
+1. **Docker 容器化真实网络连通与镜像版本**：确认 MySQL 8.0（已自动执行至 V22 Flyway 迁移）、Redis、RabbitMQ、NebulaGraph（含图空间与 `NEBULA_PASSWORD` 非默认口令）服务均处于健康状态；
+2. **外部大模型与 TTS 运行时凭证**：确认真实环境中已配置有效 `OPENAI_API_KEY` 与目标模型服务（`deepseek-chat` / `qwen35-base`），以及 `python-knowledge-bridge` 宿主可正常连通轻量语音合成端点（`edge-tts` / 备选兜底）或确认离线降级静音展示策略。

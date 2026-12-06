@@ -5,6 +5,8 @@ import type {
   FeynmanEvaluateResponse,
   StudentUnresolvedQuestion,
   SubmitUnresolvedQuestionRequest,
+  TeacherQaFlashcardSeedResult,
+  TeacherQaNoteSeedResult,
   TutorHintResult,
   UnresolvedQuestionStatus,
   UnresolvedTriageResult,
@@ -93,11 +95,29 @@ export async function streamAsk(
   return completed
 }
 
+function normalizeStudentUnresolved(item: StudentUnresolvedQuestion): StudentUnresolvedQuestion {
+  const sess = item.sessionId ?? item.tutorSessionId ?? null
+  const msg = item.messageId ?? item.tutorMessageId ?? null
+  const teacher = item.teacherName ?? item.repliedByName ?? null
+  return {
+    ...item,
+    sessionId: sess,
+    tutorSessionId: sess,
+    messageId: msg,
+    tutorMessageId: msg,
+    teacherName: teacher,
+    repliedByName: teacher
+  }
+}
+
 export const submitUnresolvedQuestion = (payload: SubmitUnresolvedQuestionRequest) =>
-  api.post<StudentUnresolvedQuestion>('/tutor/unresolved-questions', payload).then((r) => r.data)
+  api.post<StudentUnresolvedQuestion>('/tutor/unresolved-questions', payload).then((r) => normalizeStudentUnresolved(r.data))
 
 export const triageUnresolvedQuestion = (payload: SubmitUnresolvedQuestionRequest) =>
-  api.post<UnresolvedTriageResult>('/tutor/unresolved-questions/triage', payload).then((r) => r.data)
+  api.post<UnresolvedTriageResult>('/tutor/unresolved-questions/triage', payload).then((r) => ({
+    ...r.data,
+    ticket: r.data.ticket ? normalizeStudentUnresolved(r.data.ticket) : r.data.ticket
+  }))
 
 export const listMyUnresolvedQuestions = (params?: { status?: 'ALL' | UnresolvedQuestionStatus; keyword?: string }) =>
   api.get<StudentUnresolvedQuestion[]>('/tutor/unresolved-questions/mine', {
@@ -105,11 +125,17 @@ export const listMyUnresolvedQuestions = (params?: { status?: 'ALL' | Unresolved
       ...(params?.status && params.status !== 'ALL' ? { status: params.status } : {}),
       ...(params?.keyword?.trim() ? { keyword: params.keyword.trim() } : {}),
     },
-  }).then((r) => r.data)
+  }).then((r) => (r.data ?? []).map(normalizeStudentUnresolved))
 
 export const unresolvedUnreadCount = () =>
   api.get<{ unreadCount: number }>('/tutor/unresolved-questions/unread-count').then((r) => r.data)
 
 export const markUnresolvedQuestionRead = (id: number) =>
-  api.patch<StudentUnresolvedQuestion>(`/tutor/unresolved-questions/${id}/read`).then((r) => r.data)
+  api.patch<StudentUnresolvedQuestion>(`/tutor/unresolved-questions/${id}/read`).then((r) => normalizeStudentUnresolved(r.data))
+
+export const createTeacherQaNote = (id: number) =>
+  api.post<TeacherQaNoteSeedResult>(`/tutor/unresolved-questions/${id}/to-note`).then((r) => r.data)
+
+export const createTeacherQaFlashcard = (id: number) =>
+  api.post<TeacherQaFlashcardSeedResult>(`/tutor/unresolved-questions/${id}/to-flashcard`).then((r) => r.data)
 

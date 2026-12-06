@@ -62,7 +62,7 @@ function formatScore2(value: number) {
 </script>
 
 <template>
-  <section class="pathway-workbench" aria-label="多源认知诊断与闭环导学工作台" data-testid="cognitive-pathway-panel">
+  <section v-if="pathway?.profile" class="pathway-workbench" aria-label="多源认知诊断与闭环导学工作台" data-testid="cognitive-pathway-panel">
     <header class="pathway-header">
       <div class="pathway-profile-copy">
         <div class="pathway-profile-badges">
@@ -107,7 +107,7 @@ function formatScore2(value: number) {
       {{ errorMessage }}
     </div>
 
-    <div v-if="pathway.pathwaySteps.length" class="pathway-section">
+    <div v-if="pathway.pathwaySteps?.length" class="pathway-section">
       <div class="pathway-section-head">
         <h2>
           <GitBranch :size="16" aria-hidden="true" />
@@ -199,12 +199,12 @@ function formatScore2(value: number) {
         </span>
       </div>
       <p class="pathway-guidance-overview">{{ pathway.guidance.overview }}</p>
-      <ul v-if="pathway.guidance.stepAdvice.length" class="pathway-advice-list">
+      <ul v-if="pathway.guidance.stepAdvice?.length" class="pathway-advice-list">
         <li v-for="(item, idx) in pathway.guidance.stepAdvice" :key="`${idx}-${item.knowledgePoint}`">
           <strong>{{ item.knowledgePoint }}：</strong>{{ item.focus }} <em>{{ item.resourceTip }}</em>
         </li>
       </ul>
-      <p v-if="pathway.guidance.evidenceHighlights.length" class="pathway-evidence-note">
+      <p v-if="pathway.guidance.evidenceHighlights?.length" class="pathway-evidence-note">
         参考图谱三元组：{{ pathway.guidance.evidenceHighlights.join('；') }}
       </p>
       <p class="pathway-guidance-footer">{{ pathway.guidance.encouragement }}</p>

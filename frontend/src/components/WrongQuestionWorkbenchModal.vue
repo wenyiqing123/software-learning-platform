@@ -1,23 +1,47 @@
 <template>
   <SpringModal
     :open="open"
-    :title="modalTitle"
-    subtitle="AI + 知识图谱三元组归因 · 同源相似题验证消错 · 记忆沉淀"
-    max-width="860px"
+    backdrop-test-id="wq-workbench-backdrop"
     @close="emit('close')"
   >
-    <div class="wq-workbench">
+    <section
+      class="wq-workbench"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="wq-workbench-title"
+      data-testid="wq-workbench-modal"
+    >
+      <header class="wq-modal-head">
+        <div class="wq-modal-title-group">
+          <h3 id="wq-workbench-title" class="wq-modal-title">{{ modalTitle }}</h3>
+          <p class="wq-modal-subtitle">AI + 知识图谱三元组归因 · 同源相似题验证消错 · 记忆沉淀</p>
+        </div>
+        <button
+          type="button"
+          class="wq-modal-close"
+          aria-label="关闭错题闭环工作台"
+          data-testid="wq-workbench-close"
+          @click="emit('close')"
+        >
+          <X :size="16" aria-hidden="true" />
+        </button>
+      </header>
       <div class="wq-workbench-head">
         <div class="wq-workbench-kp">
           <span class="wq-badge wq-badge--neutral">{{ context?.knowledgePointName || knowledgePoint || '软件工程核心概念' }}</span>
           <span class="wq-badge" :class="statusBadgeClass">{{ statusLabel }}</span>
         </div>
         <div class="wq-workbench-progress">
-          <span class="wq-progress-label">消错验证进度：{{ verifiedCount }} / {{ targetVerifyCount }}</span>
+          <span class="wq-progress-label">
+            消错验证进度：<AnimatedNumber :value="verifiedCount" :ready="!loading" /> / <AnimatedNumber :value="targetVerifyCount" :ready="!loading" />
+          </span>
           <RealProgressBar
             mode="stepped"
-            :current="verifiedCount"
-            :total="targetVerifyCount"
+            :value="verifyProgressPercent"
+            :current-step="verifiedCount"
+            :total-steps="targetVerifyCount"
+            :status="verifiedCount >= targetVerifyCount ? 'completed' : 'active'"
+            size="compact"
             aria-label="错题验证消错进度"
           />
         </div>
@@ -25,9 +49,9 @@
 
       <p v-if="questionStem" class="wq-stem-box">{{ questionStem }}</p>
 
-      <SkeletonCrossfade :loading="loading">
-        <template #skeleton>
-          <ContentSkeleton preset="list" :rows="4" />
+      <SkeletonCrossfade :loading="loading" :has-content="!loading" :delay-ms="0" :min-display-ms="180">
+        <template #skeleton="{ exiting }">
+          <ContentSkeleton variant="list" :rows="4" :delay-ms="0" :exiting="exiting" label="正在加载错题闭环上下文" />
         </template>
 
         <div class="wq-sections">
@@ -43,6 +67,7 @@
                   type="button"
                   class="button button-small button-outline"
                   :disabled="analyzing"
+                  data-testid="wq-analyze-btn"
                   @click="runAnalyze(Boolean(analysis))"
                 >
                   {{ analyzing ? '剖析中…' : (analysis ? '重新分析' : '生成 AI 错因剖析') }}
@@ -52,7 +77,15 @@
 
             <p v-if="analyzeError" class="wq-error-text">{{ analyzeError }}</p>
 
-            <div v-if="analysis" class="wq-analysis-body">
+            <ContentSkeleton
+              v-if="analyzing"
+              variant="list"
+              :rows="2"
+              :delay-ms="0"
+              label="正在结合知识图谱剖析错因"
+              data-testid="wq-analyze-skeleton"
+            />
+            <div v-else-if="analysis" class="wq-analysis-body" data-testid="wq-analysis-body">
               <div class="wq-analysis-row">
                 <span class="wq-error-type">{{ analysis.errorType }}</span>
                 <p class="wq-root-cause">{{ analysis.rootCause }}</p>
@@ -149,10 +182,22 @@
               <h4>Step 3 · 记忆沉淀与高阶检验</h4>
             </header>
             <div class="wq-seed-actions">
-              <button type="button" class="button button-small button-outline" :disabled="seedingFlashcard" @click="seedFlashcard">
+              <button type="button" class="button button-small button-dark" data-testid="wq-speak-tutor" @click="speakInTutor">
+                让数字人语音精讲
+              </button>
+              <button
+                type="button"
+                class="button button-small button-outline"
+                :disabled="escalatingTeacher"
+                data-testid="wq-escalate-teacher"
+                @click="escalateToTeacher"
+              >
+                {{ escalatingTeacher ? '提交中…' : (teacherTicket ? '已转交教师答疑' : '仍未理解？转交教师答疑') }}
+              </button>
+              <button type="button" class="button button-small button-outline" :disabled="seedingFlashcard" data-testid="wq-seed-flashcard" @click="seedFlashcard">
                 {{ seedingFlashcard ? '生成中…' : '一键生成防错闪卡' }}
               </button>
-              <button type="button" class="button button-small button-outline" :disabled="seedingNote" @click="seedNote">
+              <button type="button" class="button button-small button-outline" :disabled="seedingNote" data-testid="wq-seed-note" @click="seedNote">
                 {{ seedingNote ? '保存中…' : '一键存入错题笔记' }}
               </button>
               <button
@@ -168,16 +213,22 @@
               {{ seedFeedback.message }}
               <button type="button" class="btn-link" @click="router.push(seedFeedback.targetRoute)">立即查看</button>
             </p>
+            <p v-if="teacherNotice" class="wq-seed-feedback" data-testid="wq-teacher-notice">
+              {{ teacherNotice.message }}
+              <button v-if="teacherNotice.ticketId" type="button" class="btn-link" @click="openTeacherTicket(teacherNotice.ticketId)">查看教师答疑</button>
+            </p>
+            <p v-if="teacherError" class="wq-error-text">{{ teacherError }}</p>
           </section>
         </div>
       </SkeletonCrossfade>
-    </div>
+    </section>
   </SpringModal>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { X } from '@lucide/vue'
 import SpringModal from './SpringModal.vue'
 import SkeletonCrossfade from './SkeletonCrossfade.vue'
 import ContentSkeleton from './ContentSkeleton.vue'
@@ -191,9 +242,11 @@ import {
   getWrongQuestionRemediationContext,
   submitWrongQuestionVerifyAttempt
 } from '../api/practice'
+import { submitUnresolvedQuestion } from '../api/tutor'
 import type {
   RemediationStatus,
   SimilarQuestionItem,
+  StudentUnresolvedQuestion,
   WrongQuestionAnalysis,
   WrongQuestionRemediationContext,
   WrongQuestionVerifyResult
@@ -236,9 +289,18 @@ const verifyFeedback = ref<WrongQuestionVerifyResult | null>(null)
 const seedingFlashcard = ref(false)
 const seedingNote = ref(false)
 const seedFeedback = ref<{ message: string; targetRoute: string } | null>(null)
+const escalatingTeacher = ref(false)
+const teacherTicket = ref<StudentUnresolvedQuestion | null>(null)
+const teacherNotice = ref<{ message: string; ticketId?: number } | null>(null)
+const teacherError = ref('')
 
 const verifiedCount = computed(() => context.value?.verifiedCount ?? 0)
 const targetVerifyCount = computed(() => context.value?.targetVerifyCount ?? 2)
+const verifyProgressPercent = computed(() => {
+  const total = targetVerifyCount.value
+  if (total <= 0) return 0
+  return Math.min(100, Math.round((verifiedCount.value / total) * 100))
+})
 const modalTitle = computed(() => `错题闭环攻克工作台 #${props.questionId ?? ''}`)
 
 const statusLabel = computed(() => {
@@ -267,6 +329,9 @@ async function loadWorkbench(qId: number) {
   analyzeError.value = ''
   verifyFeedback.value = null
   seedFeedback.value = null
+  teacherTicket.value = null
+  teacherNotice.value = null
+  teacherError.value = ''
   selectedAnswers.value = {}
   try {
     const [ctx, sims] = await Promise.all([
@@ -368,15 +433,85 @@ async function seedNote() {
 
 function jumpToKnowledge(entity: string) {
   emit('close')
-  router.push({ path: '/knowledge', query: entity ? { q: entity } : undefined })
+  router.push({ path: '/knowledge', query: entity ? { entity } : undefined })
 }
 
 function jumpToFeynman() {
+  const entity = context.value?.knowledgePointName || props.knowledgePoint || ''
+  const kpId = context.value?.knowledgePointId
   emit('close')
   router.push({
-    path: '/knowledge',
-    query: context.value?.knowledgePointId ? { feynmanKpId: String(context.value.knowledgePointId) } : undefined
+    path: '/tutor',
+    query: {
+      activity: 'feynman',
+      ...(entity ? { entity } : {}),
+      ...(kpId ? { knowledgePointId: String(kpId) } : {})
+    }
   })
+}
+
+function speakInTutor() {
+  const kpName = context.value?.knowledgePointName || props.knowledgePoint || ''
+  const triples = (analysis.value?.relatedTriples ?? [])
+    .slice(0, 3)
+    .map((t) => `${t.subject}->${t.predicate}->${t.object}`)
+    .join('；')
+  const parts = [
+    `请帮我语音精讲这道错题：${props.questionStem || `题目#${props.questionId}`}`,
+    analysis.value?.lastWrongOption ? `我误选了选项 ${analysis.value.lastWrongOption}。` : '',
+    analysis.value?.errorType ? `初步诊断错因：${analysis.value.errorType}，${analysis.value.rootCause}` : '',
+    triples ? `相关图谱三元组：${triples}。` : '',
+    '请用通俗对比举例帮我彻底理清并出一句记忆口诀。'
+  ].filter(Boolean)
+  emit('close')
+  router.push({
+    path: '/tutor',
+    query: {
+      activity: 'chat',
+      prompt: parts.join('\n'),
+      autoSpeak: '1',
+      ...(kpName ? { entity: kpName } : {}),
+      ...(context.value?.knowledgePointId ? { knowledgePointId: String(context.value.knowledgePointId) } : {})
+    }
+  })
+}
+
+async function escalateToTeacher() {
+  if (!props.questionId || escalatingTeacher.value) return
+  if (teacherTicket.value) {
+    teacherNotice.value = { message: '该错题已提交教师答疑工单，请勿重复提交。', ticketId: teacherTicket.value.id }
+    return
+  }
+  escalatingTeacher.value = true
+  teacherError.value = ''
+  try {
+    const kpName = context.value?.knowledgePointName || props.knowledgePoint || ''
+    const questionText = `[错题工作台#${props.questionId}] ${props.questionStem || '错题求助'}`
+    const fallbackLines = [
+      analysis.value?.errorType ? `错因类型：${analysis.value.errorType}` : '',
+      analysis.value?.rootCause ? `AI剖析：${analysis.value.rootCause}` : '',
+      analysis.value?.conceptContrast ? `概念辨析：${analysis.value.conceptContrast}` : ''
+    ].filter(Boolean).join('\n')
+    const ticket = await submitUnresolvedQuestion({
+      questionText: questionText.slice(0, 2000),
+      ...(fallbackLines ? { aiFallbackAnswer: fallbackLines } : {}),
+      ...(kpName ? { knowledgePointHint: kpName.slice(0, 120) } : {})
+    })
+    teacherTicket.value = ticket
+    teacherNotice.value = {
+      message: ticket.duplicate ? '该错题此前已提交过待解答工单，已为您关联原工单。' : '已提交给任课教师，教师解答后将实时通知您。',
+      ticketId: ticket.id
+    }
+  } catch {
+    teacherError.value = '提交教师答疑失败，请稍后重试。'
+  } finally {
+    escalatingTeacher.value = false
+  }
+}
+
+function openTeacherTicket(ticketId: number) {
+  emit('close')
+  router.push({ path: '/tutor', query: { activity: 'teacher', questionId: String(ticketId) } })
 }
 
 function matchTypeLabel(type: string) {
@@ -406,9 +541,65 @@ function emitUpdated(
 
 <style scoped>
 .wq-workbench {
+  width: min(860px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  padding: 20px 24px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-default);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   gap: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wq-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.wq-modal-title-group {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wq-modal-title {
+  margin: 0;
+  font-size: var(--fs-title);
+  color: var(--text);
+}
+
+.wq-modal-subtitle {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.wq-modal-close {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.wq-modal-close:hover {
+  border-color: var(--border-focus);
+  color: var(--text);
 }
 
 .wq-workbench-head {
@@ -433,18 +624,18 @@ function emitUpdated(
 }
 
 .wq-progress-label {
-  font-size: var(--fs-12);
-  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
 }
 
 .wq-stem-box {
   margin: 0;
   padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-subtle);
-  font-size: var(--fs-14);
-  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  font-size: var(--fs-body);
+  color: var(--text);
 }
 
 .wq-sections {
@@ -455,9 +646,9 @@ function emitUpdated(
 
 .wq-section-card {
   padding: 14px;
-  border-radius: 12px;
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-elevated);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-soft);
+  background: var(--surface);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -473,8 +664,8 @@ function emitUpdated(
 
 .wq-section-header h4 {
   margin: 0;
-  font-size: var(--fs-15);
-  color: var(--text-primary);
+  font-size: var(--fs-reading);
+  color: var(--text);
 }
 
 .wq-section-actions {
@@ -491,15 +682,15 @@ function emitUpdated(
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border-radius: 999px;
-  font-size: var(--fs-12);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
 .wq-badge--neutral,
 .wq-source-tag {
-  background: var(--surface-subtle);
-  color: var(--text-secondary);
+  background: var(--surface-soft);
+  color: var(--text-muted);
 }
 
 .wq-badge--accent,
@@ -531,8 +722,8 @@ function emitUpdated(
 .wq-root-cause,
 .wq-contrast {
   margin: 0;
-  font-size: var(--fs-14);
-  color: var(--text-primary);
+  font-size: var(--fs-body);
+  color: var(--text);
   line-height: 1.55;
 }
 
@@ -545,9 +736,9 @@ function emitUpdated(
 .wq-triple-chip {
   text-align: left;
   padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-subtle);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: var(--surface-soft);
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -561,7 +752,7 @@ function emitUpdated(
 }
 
 .wq-triple-rel {
-  font-size: var(--fs-13);
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--accent);
 }
@@ -570,21 +761,21 @@ function emitUpdated(
 .wq-muted-tip,
 .wq-triple-evidence {
   margin: 0;
-  font-size: var(--fs-12);
-  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
 }
 
 .wq-steps-list {
   margin: 0;
   padding-left: 18px;
-  font-size: var(--fs-13);
-  color: var(--text-secondary);
+  font-size: var(--fs-small);
+  color: var(--text-muted);
 }
 
 .wq-verify-banner {
   padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -605,7 +796,7 @@ function emitUpdated(
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: var(--fs-14);
+  font-size: var(--fs-body);
 }
 
 .wq-similar-list {
@@ -616,9 +807,9 @@ function emitUpdated(
 
 .wq-similar-item {
   padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-subtle);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: var(--surface-soft);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -633,8 +824,8 @@ function emitUpdated(
 
 .wq-similar-stem {
   margin: 0;
-  font-size: var(--fs-14);
-  color: var(--text-primary);
+  font-size: var(--fs-body);
+  color: var(--text);
 }
 
 .wq-options-list {
@@ -648,10 +839,10 @@ function emitUpdated(
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid transparent;
   cursor: pointer;
-  font-size: var(--fs-13);
+  font-size: var(--fs-small);
 }
 
 .wq-option-row.is-selected {
@@ -669,7 +860,7 @@ function emitUpdated(
 
 .wq-seed-feedback {
   margin: 0;
-  font-size: var(--fs-13);
+  font-size: var(--fs-small);
   color: var(--success);
   display: flex;
   align-items: center;
@@ -678,7 +869,7 @@ function emitUpdated(
 
 .wq-error-text {
   margin: 0;
-  font-size: var(--fs-13);
+  font-size: var(--fs-small);
   color: var(--danger);
 }
 
@@ -686,7 +877,7 @@ function emitUpdated(
   border: 0;
   background: transparent;
   color: var(--accent);
-  font-size: var(--fs-13);
+  font-size: var(--fs-small);
   cursor: pointer;
   padding: 0;
   text-decoration: underline;

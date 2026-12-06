@@ -58,7 +58,7 @@ async function loadPathway(refreshGuidance = false) {
   if (refreshGuidance) busyGuidance.value = true
   try {
     const data = await learningApi.cognitiveDiagnosisPathway(undefined, refreshGuidance)
-    pathway.value = data
+    pathway.value = data?.profile ? data : null
     if (data?.activeCycle?.latestRediagnosis && !rediagnosisReport.value) {
       rediagnosisReport.value = data.activeCycle.latestRediagnosis
     }
@@ -146,7 +146,7 @@ onBeforeUnmount(() => {
         <button class="button button-outline" :disabled="loading" @click="reload"><RotateCcw :size="15" />{{ loading ? '正在读取' : '刷新推荐' }}</button>
       </div>
     </SectionHeading>
-    <RevealSection v-if="pathway && (!error || hasCards)" :delay="40" :class="{ 'is-refreshing': loading }">
+    <RevealSection v-if="pathway?.profile && (!error || hasCards)" :delay="40" :class="{ 'is-refreshing': loading }">
       <CognitivePathwayPanel
         :pathway="pathway"
         :busy-guidance="busyGuidance"

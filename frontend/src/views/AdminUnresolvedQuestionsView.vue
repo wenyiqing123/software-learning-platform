@@ -355,7 +355,7 @@ onBeforeUnmount(() => {
           <label class="unresolved-reply-label form-label" for="admin-teacher-reply-input">
             <span>教师权威解答（支持 Markdown 排版）<span class="form-required" aria-hidden="true">*</span></span>
             <small v-if="selectedItem.repliedAt">
-              最近解答：{{ selectedItem.repliedByName || '教师' }} · {{ formatDateTime(selectedItem.repliedAt) }}
+              最近解答：{{ selectedItem.teacherName || selectedItem.repliedByName || '教师' }} · {{ formatDateTime(selectedItem.repliedAt) }}
             </small>
           </label>
           <textarea

@@ -345,3 +345,9 @@ AI 助教页（`/tutor`）采用**纯 2D 原画透明立绘（无任何圆框或
 
 - **工作台弹窗范式**：`WrongQuestionWorkbenchModal.vue` 基于 `<SpringModal>` 承载三步闭环（Step 1 AI+三元组剖析、Step 2 `<RealProgressBar mode="stepped">` + 原地变式题验证、Step 3 闪卡/笔记幂等沉淀），供 `WrongBookView`、`PracticeView`、`ReviewView` 共用，避免撑破 5 槽位卡片舞台高度。
 - **教研干预真预填**：`TeachingDashboardView.vue` 跳转 `/admin/content` 时携带 `tab`、`courseId`、`knowledgePointId`、`mistakeHint`，`MicroLessonAdminView.vue` 与 `AdminView.vue` 解析 `route.query` 并自动选中/预填对应上下文。
+
+## 跨模块联动与收口约定
+
+- **工作台双向出口**：`WrongQuestionWorkbenchModal.vue` 内图谱三元组跳转统一携带 `?entity=...` 对齐 `GraphView.vue`；费曼复述跳 `/tutor?activity=feynman&entity=...`；「让数字人语音精讲」携带 `prompt` + `autoSpeak=1` 跳 `/tutor`；「转交教师答疑」直调 `POST /api/tutor/unresolved-questions` 并做好客户端防连点。
+- **答疑记忆沉淀**：`TutorTeacherQaPanel.vue` 对已解答工单提供幂等「存入笔记」「生成闪卡」，兼容 `teacherName`/`repliedByName`、`sessionId`/`tutorSessionId`、`messageId`/`tutorMessageId`。
+- **微课与报告收口**：`MicroLessonView.vue` 提供小节进度打卡、可点击三元组与 `<LearningContextActions>`；`LearningReportView.vue` 展示错题验证式消错率与高频错因进度条（复用 `useInViewOnce` + `<AnimatedNumber>` + `prefers-reduced-motion`），并支持携带 `?knowledgePoint=` 直达 `WrongBookView.vue`。

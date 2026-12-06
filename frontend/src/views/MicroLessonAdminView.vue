@@ -15,9 +15,11 @@ const props = withDefaults(defineProps<{
   embedded: false
 })
 const route = useRoute()
+const queryCourseId = Number(route?.query?.courseId) || undefined
+const queryKnowledgePointId = Number(route?.query?.knowledgePointId) || undefined
 const mistakeHint = ref(typeof route?.query?.mistakeHint === 'string' ? route.query.mistakeHint : '')
 
-interface StudySection { id: number; chapterName?: string; title: string; knowledgePointName?: string }
+interface StudySection { id: number; chapterName?: string; title: string; knowledgePointId?: number; knowledgePointName?: string }
 const courses = ref<Course[]>([])
 const sections = ref<StudySection[]>([])
 const drafts = ref<MicroLessonDraft[]>([])
@@ -60,7 +62,9 @@ async function loadCourses() {
   try {
     const list = (await api.get<Course[]>('/admin/courses')).data
     courses.value = Array.isArray(list) ? list : []
-    if (!courseId.value) courseId.value = courses.value[0]?.id
+    if (!courseId.value) {
+      courseId.value = (queryCourseId && courses.value.some(c => c.id === queryCourseId) ? queryCourseId : undefined) ?? courses.value[0]?.id
+    }
   } catch (cause) { error.value = apiError(cause, '课程列表暂时无法加载。') }
 }
 async function loadSections() {
@@ -68,7 +72,12 @@ async function loadSections() {
   try {
     const list = (await api.get<StudySection[]>('/admin/micro-lessons/courses/' + courseId.value + '/sections')).data
     sections.value = Array.isArray(list) ? list : []
-    if (!sectionId.value || !sections.value.some(section => section.id === sectionId.value)) sectionId.value = sections.value[0]?.id
+    if (!sectionId.value || !sections.value.some(section => section.id === sectionId.value)) {
+      const matched = queryKnowledgePointId
+        ? sections.value.find(section => section.knowledgePointId === queryKnowledgePointId)
+        : undefined
+      sectionId.value = matched?.id ?? sections.value[0]?.id
+    }
   } catch (cause) { error.value = apiError(cause, '课程小节暂时无法加载。') }
 }
 async function loadDrafts() {
@@ -168,6 +177,7 @@ onBeforeUnmount(() => {
     />
     <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>
     <div v-if="notice" class="inline-notice success" role="status">{{ notice }}</div>
+    <div v-if="mistakeHint" class="inline-notice" data-testid="micro-lesson-mistake-hint">教研干预参考：{{ mistakeHint }}</div>
     <RealProgressBar
       :visible="initProgress.visible.value"
       :mode="initProgress.mode.value"

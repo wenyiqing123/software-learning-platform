@@ -244,7 +244,7 @@ onBeforeUnmount(() => {
         <div class="tutor-escalation-head">
           <span class="tutor-escalation-badge is-resolved">
             <CheckCircle2 :size="13" aria-hidden="true" />
-            <span>教师已解答 · {{ escalation.repliedByName || '任课教师' }}</span>
+            <span>教师已解答 · {{ escalation.teacherName || escalation.repliedByName || '任课教师' }}</span>
           </span>
           <div class="tutor-escalation-head-actions">
             <button

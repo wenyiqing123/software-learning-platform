@@ -300,6 +300,9 @@ const composerRef = ref<InstanceType<typeof TutorComposer> | null>(null)
 const messageListRef = ref<InstanceType<typeof TutorMessageList> | null>(null)
 
 const speech = useTutorSpeechQueue()
+if (['1', 'true'].includes(queryValue(route.query.autoSpeak).toLowerCase())) {
+  speech.setAutoSpeak?.(true)
+}
 const avatarPrefs = useTutorAvatarPrefs()
 const settingsOpen = ref(false)
 const manifestSkins = ref<AvatarSkinEntry[]>(DEFAULT_AVATAR_SKINS)
@@ -447,11 +450,16 @@ watch(
 )
 
 watch(
-  () => route.query.prompt,
-  (next) => {
-    const text = queryValue(next).trim()
-    if (text && activeActivity.value === 'chat') {
+  () => [route.query.activity, route.query.prompt, route.query.autoSpeak] as const,
+  ([act, nextPrompt, nextAutoSpeak]) => {
+    const mode = queryValue(act)
+    const effectiveMode = (mode === 'feynman' || mode === 'chat' || mode === 'teacher') ? mode : activeActivity.value
+    const text = queryValue(nextPrompt).trim()
+    if (text && effectiveMode === 'chat') {
       question.value = text
+    }
+    if (['1', 'true'].includes(queryValue(nextAutoSpeak).toLowerCase())) {
+      speech.setAutoSpeak?.(true)
     }
   }
 )
@@ -487,7 +495,7 @@ const unresolvedByKey = computed<Record<string, StudentUnresolvedQuestion>>(() =
     const key = msg.id != null ? `id:${msg.id}` : `idx:${index}`
     if (map[key]) return
     const matchedByMsg = msg.id != null
-      ? myUnresolvedQuestions.value.find(item => item.tutorMessageId === msg.id)
+      ? myUnresolvedQuestions.value.find(item => (item.messageId ?? item.tutorMessageId) === msg.id)
       : undefined
     if (matchedByMsg) {
       map[key] = matchedByMsg
@@ -502,7 +510,7 @@ const unresolvedByKey = computed<Record<string, StudentUnresolvedQuestion>>(() =
     }
     if (sessionId.value && userPrompt) {
       const matchedByQuestion = myUnresolvedQuestions.value.find(
-        item => item.tutorSessionId === sessionId.value && item.questionText === userPrompt,
+        item => (item.sessionId ?? item.tutorSessionId) === sessionId.value && item.questionText === userPrompt,
       )
       if (matchedByQuestion) map[key] = matchedByQuestion
     }
@@ -517,10 +525,11 @@ function mergeUnresolvedQuestion(item: StudentUnresolvedQuestion) {
   } else {
     myUnresolvedQuestions.value = [item, ...myUnresolvedQuestions.value]
   }
-  if (item.tutorMessageId != null) {
+  const msgId = item.messageId ?? item.tutorMessageId
+  if (msgId != null) {
     localEscalations.value = {
       ...localEscalations.value,
-      [`id:${item.tutorMessageId}`]: item,
+      [`id:${msgId}`]: item,
     }
   }
   const unreadTotal = myUnresolvedQuestions.value.filter(q => q.status === 'RESOLVED' && !q.studentRead).length

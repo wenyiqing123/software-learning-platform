@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { BarChart3, BookOpenCheck, CircleAlert, Download, RotateCcw, Target } from '@lucide/vue'
+import { useRouter } from 'vue-router'
+import { ArrowRight, BarChart3, BookOpenCheck, CircleAlert, Download, RotateCcw, Target } from '@lucide/vue'
 import { api, apiError, learningApi, type LearningReport } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
@@ -14,6 +15,7 @@ import { useObservableProgress } from '../composables/useObservableProgress'
 import { vReveal } from '../directives/vReveal'
 
 interface Course { id: number; name: string; term: string }
+const router = useRouter()
 const courses = ref<Course[]>([])
 const courseId = ref<number | undefined>()
 const days = ref(7)
@@ -40,8 +42,25 @@ const reportRadarPoints = computed(() =>
 )
 const chapterPanelRef = ref<HTMLElement | null>(null)
 const knowledgePanelRef = ref<HTMLElement | null>(null)
+const remediationPanelRef = ref<HTMLElement | null>(null)
 const { inView: chapterInView } = useInViewOnce(chapterPanelRef, { threshold: 0.2 })
 const { inView: knowledgeInView } = useInViewOnce(knowledgePanelRef, { threshold: 0.2 })
+const { inView: remediationInView } = useInViewOnce(remediationPanelRef, { threshold: 0.2 })
+const maxErrorTypeCount = computed(() =>
+  Math.max(1, ...(report.value?.wrongRemediation?.errorTypeDistribution ?? []).map(item => item.count || 0))
+)
+const primaryWeakKnowledgePoint = computed(() => {
+  const kps = report.value?.knowledge ?? []
+  const priority = kps.find(k => (k.dueReviewCount || 0) > 0)
+    || [...kps].filter(k => (k.mastery ?? 100) < 100).sort((a, b) => (a.mastery ?? 0) - (b.mastery ?? 0))[0]
+  return priority?.pointName || undefined
+})
+function goWrongBook(knowledgePoint?: string) {
+  void router?.push({
+    path: '/wrong-book',
+    ...(knowledgePoint ? { query: { knowledgePoint } } : {})
+  })
+}
 
 async function loadCourses() { try { courses.value = (await api.get<Course[]>('/courses')).data } catch { courses.value = [] } }
 async function load() { loading.value = true; error.value = ''; try { report.value = await learningApi.learningReport(days.value, courseId.value) } catch (cause) { error.value = apiError(cause, '阶段性学习报告暂时无法加载。') } finally { loading.value = false } }
@@ -104,6 +123,65 @@ onMounted(async () => { await loadCourses(); await load() })
           <strong>认知诊断与再诊断闭环进展</strong>
           <span>已完成 <AnimatedNumber :value="report.diagnosisClosure.completedCycles" :ready="Boolean(report)" /> 轮学习路径闭环 · 攻克薄弱知识点 <AnimatedNumber :value="report.diagnosisClosure.resolvedWeakPoints" :ready="Boolean(report)" /> 项 · 平均掌握度提升 <AnimatedNumber :value="report.diagnosisClosure.averageGain" :ready="Boolean(report)" decimals="auto" show-plus-sign suffix="%" /></span>
         </div>
+        <RevealSection
+          v-if="report.wrongRemediation"
+          tag="section"
+          class="report-panel remediation-report"
+          :delay="50"
+          data-testid="report-wrong-remediation"
+        >
+          <div ref="remediationPanelRef" class="remediation-panel-inner" :class="{ 'is-chart-in-view': remediationInView }">
+            <div class="report-panel-heading">
+              <div>
+                <p class="eyebrow">WRONG QUESTION CLOSED LOOP</p>
+                <h2>错题闭环消错与高频错因</h2>
+              </div>
+              <button type="button" class="text-button" data-testid="report-go-wrong-book" @click="goWrongBook()">
+                前往错题本攻克 <ArrowRight :size="14" />
+              </button>
+            </div>
+            <div class="remediation-kpis">
+              <article>
+                <span>待攻克错题</span>
+                <strong><AnimatedNumber :value="report.wrongRemediation.unmasteredCount" :ready="Boolean(report)" :in-view="remediationInView" /></strong>
+                <small>点击错题本进入 AI+三元组工作台</small>
+              </article>
+              <article>
+                <span>验证式消错</span>
+                <strong><AnimatedNumber :value="report.wrongRemediation.verifiedCount" :ready="Boolean(report)" :in-view="remediationInView" /> / <AnimatedNumber :value="report.wrongRemediation.masteredTotal" :ready="Boolean(report)" :in-view="remediationInView" /></strong>
+                <small>累计已掌握中通过变式验证题数</small>
+              </article>
+              <article>
+                <span>本周期消错</span>
+                <strong><AnimatedNumber :value="report.wrongRemediation.periodRemediatedCount" :ready="Boolean(report)" :in-view="remediationInView" /></strong>
+                <small>近 {{ report.days }} 天新增消错</small>
+              </article>
+              <article>
+                <span>错题消错率</span>
+                <strong><AnimatedNumber :value="report.wrongRemediation.remediationRate" :ready="Boolean(report)" :in-view="remediationInView" decimals="auto" suffix="%" /></strong>
+                <small>闭环消错占历史错题比例</small>
+              </article>
+            </div>
+            <div v-if="report.wrongRemediation.errorTypeDistribution.length" class="error-type-list">
+              <button
+                v-for="(errItem, eIdx) in report.wrongRemediation.errorTypeDistribution"
+                :key="errItem.errorType"
+                type="button"
+                class="error-type-item"
+                @click="goWrongBook(primaryWeakKnowledgePoint)"
+              >
+                <div class="error-type-head">
+                  <strong>{{ errItem.errorType }}</strong>
+                  <span><AnimatedNumber :value="errItem.count" :ready="Boolean(report)" :in-view="remediationInView" suffix=" 题" /></span>
+                </div>
+                <div class="error-type-progress">
+                  <i :style="{ width: Math.round((errItem.count / maxErrorTypeCount) * 100) + '%', '--bar-delay': `${Math.min(eIdx * 45, 270)}ms` }"></i>
+                </div>
+              </button>
+            </div>
+            <p v-else class="report-empty">暂未积累错因分析记录，在错题本中执行 AI 剖析后将在此汇总高频错因。</p>
+          </div>
+        </RevealSection>
         <RevealSection :delay="60">
           <LearningAnalyticsCharts :heatmap-days="reportHeatmapDays" :radar-points="reportRadarPoints" />
         </RevealSection>
@@ -124,7 +202,7 @@ onMounted(async () => { await loadCourses(); await load() })
             <p v-else class="report-empty">当前范围内暂无章节进度。</p>
           </div>
         </RevealSection>
-        <RevealSection tag="section" class="report-panel knowledge-report" :delay="125"><div ref="knowledgePanelRef" class="knowledge-panel-inner" :class="{ 'is-chart-in-view': knowledgeInView }"><div class="report-panel-heading"><div><p class="eyebrow">BY KNOWLEDGE POINT</p><h2>知识点掌握记录</h2></div><span>掌握度来自答题统计</span></div><div class="knowledge-report-list"><article v-for="(point, pIdx) in report.knowledge" :key="point.pointId"><div class="knowledge-name"><strong>{{ point.pointName }}</strong><span><AnimatedNumber :value="Math.round(point.mastery)" :ready="Boolean(report)" :in-view="knowledgeInView" suffix="%" /></span></div><div class="knowledge-progress"><i :style="{ width: point.mastery + '%', '--bar-delay': `${Math.min(pIdx * 45, 270)}ms` }"></i></div><small>{{ point.correct }} / {{ point.attempts }} 次答对<span v-if="point.dueReviewCount"> · 待复习 {{ point.dueReviewCount }}</span></small></article></div></div></RevealSection>
+        <RevealSection tag="section" class="report-panel knowledge-report" :delay="125"><div ref="knowledgePanelRef" class="knowledge-panel-inner" :class="{ 'is-chart-in-view': knowledgeInView }"><div class="report-panel-heading"><div><p class="eyebrow">BY KNOWLEDGE POINT</p><h2>知识点掌握记录</h2></div><span>掌握度来自答题统计</span></div><div class="knowledge-report-list"><article v-for="(point, pIdx) in report.knowledge" :key="point.pointId"><div class="knowledge-name"><strong>{{ point.pointName }}</strong><span><AnimatedNumber :value="Math.round(point.mastery)" :ready="Boolean(report)" :in-view="knowledgeInView" suffix="%" /></span></div><div class="knowledge-progress"><i :style="{ width: point.mastery + '%', '--bar-delay': `${Math.min(pIdx * 45, 270)}ms` }"></i></div><small>{{ point.correct }} / {{ point.attempts }} 次答对<span v-if="point.dueReviewCount"> · 待复习 {{ point.dueReviewCount }}</span></small><button v-if="point.dueReviewCount || point.mastery < 100" type="button" class="text-button knowledge-wrong-link" @click="goWrongBook(point.pointName)">攻克相关错题 <ArrowRight :size="13" /></button></article></div></div></RevealSection>
       </div>
     </AsyncContentBoundary>
   </div>
@@ -160,8 +238,21 @@ onMounted(async () => { await loadCourses(); await load() })
 .knowledge-panel-inner{display:grid;min-width:0}
 .knowledge-report-list{grid-template-columns:repeat(2,minmax(0,1fr))}
 .report-closure-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:12px 16px;background:var(--accent-soft);border-radius:var(--radius-md);color:var(--accent-strong);font-size:13px;overflow-wrap:anywhere}
-@media(max-width:900px){.report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis article:nth-child(2){border-inline-end:0}.report-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}}
+.remediation-report,.remediation-panel-inner{display:grid;gap:14px;min-width:0}
+.remediation-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.remediation-kpis article{display:grid;gap:4px;padding:12px;border-radius:var(--radius-sm);background:var(--surface-soft);border:1px solid var(--border-soft)}
+.remediation-kpis span,.remediation-kpis small{color:var(--text-muted);font-size:12px}
+.remediation-kpis strong{font-size:20px;line-height:1.3;color:var(--text);font-variant-numeric:tabular-nums}
+.error-type-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.error-type-item{display:grid;gap:6px;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--border-soft);background:var(--surface-soft);text-align:left;cursor:pointer;transition:border-color 160ms ease}
+.error-type-item:hover{border-color:var(--accent)}
+.error-type-head{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--text)}
+.error-type-progress{height:5px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
+.error-type-progress i{display:block;height:100%;background:var(--danger);border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms),width 520ms var(--ease-out-expo)}
+.is-chart-in-view .error-type-progress i{transform:scaleX(1)}
+.knowledge-wrong-link{justify-self:start;font-size:12px;padding:0}
+@media(max-width:900px){.remediation-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis article:nth-child(2){border-inline-end:0}.report-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}}
 @media(max-width:700px){.report-columns,.knowledge-report-list{grid-template-columns:1fr}.report-period{width:100%;margin-left:0}.report-panel{padding:var(--card-padding)}.report-activity :is(th,td){padding-inline:8px}}
-@media(max-width:460px){.report-kpis{grid-template-columns:1fr}.report-kpis article{border-inline-end:0}.report-kpis article+article{border-top:1px solid var(--border-soft)}}
-@media(prefers-reduced-motion:reduce){.chapter-progress i,.knowledge-progress i{transform:none;transition:none}}
+@media(max-width:460px){.remediation-kpis,.report-kpis{grid-template-columns:1fr}.report-kpis article{border-inline-end:0}.report-kpis article+article{border-top:1px solid var(--border-soft)}}
+@media(prefers-reduced-motion:reduce){.chapter-progress i,.knowledge-progress i,.error-type-progress i{transform:none;transition:none}.error-type-item{transition:none}}
 </style>

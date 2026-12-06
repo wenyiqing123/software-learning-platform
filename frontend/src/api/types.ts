@@ -11,7 +11,16 @@ export interface MasteryMapNode { id: number; courseId: number; chapterId?: numb
 export interface MasteryMapEdge { source: number; target: number; relation: string }
 export interface MasteryMap { courseId: number; courseName: string; nodes: MasteryMapNode[]; edges: MasteryMapEdge[] }
 export interface LearningReportDiagnosisClosure { completedCycles: number; resolvedWeakPoints: number; averageGain: number }
-export interface LearningReport { from: string; to: string; days: number; courseId?: number; courseName: string; reading: { totalSections: number; completedSections: number; completedInPeriod: number }; practice: { attempts: number; correct: number; accuracy: number }; reviews: { reviews: number; correct: number; accuracy: number }; plans: { totalTasks: number; completedTasks: number; plannedMinutes: number; completedMinutes: number }; dailyActivity: { date: string; attempts: number; correct: number; readingCompleted: number }[]; chapters: { chapterId: number; chapterName: string; totalSections: number; completedSections: number; completedInPeriod: number }[]; knowledge: { pointId: number; pointName: string; mastery: number; attempts: number; correct: number; dueReviewCount: number }[]; diagnosisClosure?: LearningReportDiagnosisClosure | null }
+export interface LearningReportErrorTypeStat { errorType: string; count: number }
+export interface LearningReportWrongRemediation {
+  unmasteredCount: number
+  masteredTotal: number
+  verifiedCount: number
+  periodRemediatedCount: number
+  remediationRate: number
+  errorTypeDistribution: LearningReportErrorTypeStat[]
+}
+export interface LearningReport { from: string; to: string; days: number; courseId?: number; courseName: string; reading: { totalSections: number; completedSections: number; completedInPeriod: number }; practice: { attempts: number; correct: number; accuracy: number }; reviews: { reviews: number; correct: number; accuracy: number }; plans: { totalTasks: number; completedTasks: number; plannedMinutes: number; completedMinutes: number }; dailyActivity: { date: string; attempts: number; correct: number; readingCompleted: number }[]; chapters: { chapterId: number; chapterName: string; totalSections: number; completedSections: number; completedInPeriod: number }[]; knowledge: { pointId: number; pointName: string; mastery: number; attempts: number; correct: number; dueReviewCount: number }[]; diagnosisClosure?: LearningReportDiagnosisClosure | null; wrongRemediation?: LearningReportWrongRemediation | null }
 export interface LearningNote { id: number; sectionId?: number; knowledgePointId?: number; title: string; content: string; tags: string[]; createdAt?: string; updatedAt?: string }
 export interface LearningBookmark { targetType: 'SECTION' | 'KNOWLEDGE_POINT'; targetId: number; bookmarked: boolean }
 export interface LearningBookmarkItem {
@@ -351,7 +360,9 @@ export interface SubmitUnresolvedQuestionRequest {
 
 export interface StudentUnresolvedQuestion {
   id: number
-  studentId: number
+  studentId?: number
+  sessionId?: number | null
+  messageId?: number | null
   tutorSessionId?: number | null
   tutorMessageId?: number | null
   questionText: string
@@ -360,6 +371,7 @@ export interface StudentUnresolvedQuestion {
   status: UnresolvedQuestionStatus
   teacherReply?: string | null
   repliedBy?: number | null
+  teacherName?: string | null
   repliedByName?: string | null
   repliedAt?: string | null
   studentRead: boolean
@@ -373,6 +385,8 @@ export interface AdminUnresolvedQuestionItem {
   studentId: number
   studentUsername: string
   studentDisplayName: string
+  sessionId?: number | null
+  messageId?: number | null
   tutorSessionId?: number | null
   tutorMessageId?: number | null
   questionText: string
@@ -381,11 +395,26 @@ export interface AdminUnresolvedQuestionItem {
   status: UnresolvedQuestionStatus
   teacherReply?: string | null
   repliedBy?: number | null
+  teacherName?: string | null
   repliedByName?: string | null
   repliedAt?: string | null
   studentRead: boolean
   createdAt: string
   updatedAt: string
+}
+
+export interface TeacherQaNoteSeedResult {
+  noteId: number
+  knowledgePointId: number
+  alreadyExists: boolean
+  message: string
+}
+
+export interface TeacherQaFlashcardSeedResult {
+  knowledgePointId: number
+  knowledgePointName: string
+  alreadyExists: boolean
+  message: string
 }
 
 export interface AdminUnresolvedQuestionSummary {

@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     init: true
     environment:
+      TZ: ${TZ:-Asia/Shanghai}
       BRIDGE_HOST: 0.0.0.0
       BRIDGE_PORT: "8999"
       NEBULA_HOST: ${NEBULA_HOST:-agent-chat-nebula-graphd}
@@ -22,11 +23,11 @@ services:
       TOKENIZERS_PARALLELISM: "false"
     volumes:
       - type: bind
-        source: ${BRIDGE_DATA_ROOT:-${MECHA_QA_ROOT:?Set BRIDGE_DATA_ROOT}}/nebula
+        source: ${BRIDGE_DATA_ROOT:?Set BRIDGE_DATA_ROOT}/nebula
         target: /opt/bridge-data/nebula
         read_only: true
       - type: bind
-        source: ${BRIDGE_DATA_ROOT:-${MECHA_QA_ROOT:?Set BRIDGE_DATA_ROOT}}/models/scoring-model
+        source: ${BRIDGE_DATA_ROOT:?Set BRIDGE_DATA_ROOT}/models/scoring-model
         target: /opt/bridge-data/models/scoring-model
         read_only: true
     mem_limit: 640m
@@ -53,6 +54,7 @@ services:
       python-bridge:
         condition: service_healthy
     environment:
+      TZ: ${TZ:-Asia/Shanghai}
       SPRING_PROFILES_ACTIVE: docker
       MYSQL_HOST: ${MYSQL_HOST:-agent-chat-mysql}
       MYSQL_PORT: ${MYSQL_PORT:-3306}
@@ -75,6 +77,8 @@ services:
       PYTHON_GRAPH_CONNECT_TIMEOUT: ${PYTHON_GRAPH_CONNECT_TIMEOUT:-3s}
       PYTHON_GRAPH_READ_TIMEOUT: ${PYTHON_GRAPH_READ_TIMEOUT:-20s}
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8082}
+      AI_SERVICE_CONNECT_TIMEOUT: ${AI_SERVICE_CONNECT_TIMEOUT:-3s}
+      AI_SERVICE_READ_TIMEOUT: ${AI_SERVICE_READ_TIMEOUT:-60s}
       SLP_BOOTSTRAP_ADMIN_USERNAME: ${SLP_BOOTSTRAP_ADMIN_USERNAME:?Set SLP_BOOTSTRAP_ADMIN_USERNAME}
       SLP_BOOTSTRAP_ADMIN_PASSWORD: ${SLP_BOOTSTRAP_ADMIN_PASSWORD:?Set SLP_BOOTSTRAP_ADMIN_PASSWORD}
       SLP_BOOTSTRAP_ADMIN_DISPLAY_NAME: ${SLP_BOOTSTRAP_ADMIN_DISPLAY_NAME:-课程管理员}
@@ -107,9 +111,10 @@ services:
       python-bridge:
         condition: service_healthy
     environment:
+      TZ: ${TZ:-Asia/Shanghai}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.deepseek.com}
       OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY}
-      OPENAI_MODEL: ${OPENAI_MODEL:-qwen35-base}
+      OPENAI_MODEL: ${OPENAI_MODEL:-deepseek-chat}
       OPENAI_TEMPERATURE: ${OPENAI_TEMPERATURE:-0.2}
       OPENAI_MAX_TOKENS: ${OPENAI_MAX_TOKENS:-1024}
       AI_MODEL_HTTP_TIMEOUT: ${AI_MODEL_HTTP_TIMEOUT:-30s}
@@ -157,10 +162,16 @@ services:
       ai-service:
         condition: service_healthy
     environment:
+      TZ: ${TZ:-Asia/Shanghai}
       PYTHON_KNOWLEDGE_URL: ${PYTHON_KNOWLEDGE_URL:-http://python-bridge:8999}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8082}
       LEARNING_SERVICE_URL: ${LEARNING_SERVICE_URL:-http://learning-service:8081}
+      GATEWAY_RATE_LIMIT_ENABLED: ${GATEWAY_RATE_LIMIT_ENABLED:-true}
+      GATEWAY_RATE_LIMIT_AUTH_PER_MINUTE: ${GATEWAY_RATE_LIMIT_AUTH_PER_MINUTE:-60}
+      GATEWAY_RATE_LIMIT_AI_PER_MINUTE: ${GATEWAY_RATE_LIMIT_AI_PER_MINUTE:-60}
+      GATEWAY_RATE_LIMIT_API_PER_MINUTE: ${GATEWAY_RATE_LIMIT_API_PER_MINUTE:-600}
+      GATEWAY_RATE_LIMIT_TTS_PER_MINUTE: ${GATEWAY_RATE_LIMIT_TTS_PER_MINUTE:-180}
       JAVA_TOOL_OPTIONS: >-
         -Xms32m -Xmx96m -Xss256k -XX:MaxMetaspaceSize=80m
         -XX:ReservedCodeCacheSize=24m -XX:ActiveProcessorCount=2
