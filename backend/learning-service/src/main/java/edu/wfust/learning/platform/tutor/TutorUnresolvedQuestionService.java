@@ -1,8 +1,18 @@
 package edu.wfust.learning.platform.tutor;
 
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import edu.wfust.learning.platform.entity.KnowledgePointEntity;
+import edu.wfust.learning.platform.flashcard.FlashcardService;
+import edu.wfust.learning.platform.mapper.FlashcardMapper;
+import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
+import edu.wfust.learning.platform.notes.LearningNotesMapper;
+import edu.wfust.learning.platform.notes.LearningNotesService;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -16,6 +26,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,10 +45,59 @@ public class TutorUnresolvedQuestionService {
 
     private final JdbcTemplate db;
     private final UnresolvedQuestionNotificationBroker broker;
+    private final LearningNotesService notesService;
+    private final LearningNotesMapper notesMapper;
+    private final FlashcardService flashcardService;
+    private final FlashcardMapper flashcardMapper;
+    private final KnowledgePointMapper knowledgePointMapper;
+    private final Clock clock;
 
     public TutorUnresolvedQuestionService(JdbcTemplate db, UnresolvedQuestionNotificationBroker broker) {
+        this(db, broker, (LearningNotesService) null, (LearningNotesMapper) null,
+                (FlashcardService) null, (FlashcardMapper) null, (KnowledgePointMapper) null, (Clock) null);
+    }
+
+    @Autowired
+    public TutorUnresolvedQuestionService(
+            JdbcTemplate db,
+            UnresolvedQuestionNotificationBroker broker,
+            ObjectProvider<LearningNotesService> notesServiceProvider,
+            ObjectProvider<LearningNotesMapper> notesMapperProvider,
+            ObjectProvider<FlashcardService> flashcardServiceProvider,
+            ObjectProvider<FlashcardMapper> flashcardMapperProvider,
+            ObjectProvider<KnowledgePointMapper> knowledgePointMapperProvider,
+            ObjectProvider<Clock> clockProvider
+    ) {
+        this(
+                db,
+                broker,
+                notesServiceProvider == null ? null : notesServiceProvider.getIfAvailable(),
+                notesMapperProvider == null ? null : notesMapperProvider.getIfAvailable(),
+                flashcardServiceProvider == null ? null : flashcardServiceProvider.getIfAvailable(),
+                flashcardMapperProvider == null ? null : flashcardMapperProvider.getIfAvailable(),
+                knowledgePointMapperProvider == null ? null : knowledgePointMapperProvider.getIfAvailable(),
+                clockProvider == null ? null : clockProvider.getIfAvailable()
+        );
+    }
+
+    TutorUnresolvedQuestionService(
+            JdbcTemplate db,
+            UnresolvedQuestionNotificationBroker broker,
+            LearningNotesService notesService,
+            LearningNotesMapper notesMapper,
+            FlashcardService flashcardService,
+            FlashcardMapper flashcardMapper,
+            KnowledgePointMapper knowledgePointMapper,
+            Clock clock
+    ) {
         this.db = db;
         this.broker = broker;
+        this.notesService = notesService;
+        this.notesMapper = notesMapper;
+        this.flashcardService = flashcardService;
+        this.flashcardMapper = flashcardMapper;
+        this.knowledgePointMapper = knowledgePointMapper;
+        this.clock = clock == null ? Clock.systemDefaultZone() : clock;
     }
 
     public record CreateRequest(
@@ -498,4 +558,104 @@ public class TutorUnresolvedQuestionService {
     }
 
     private record QuestionOwnership(long id, long studentId, String status) { }
+
+    public record TeacherQaNoteSeedResponse(Long noteId, Long knowledgePointId, boolean alreadyExists, String message) { }
+
+    public record TeacherQaFlashcardSeedResponse(Long knowledgePointId, String knowledgePointName, boolean alreadyExists, String message) { }
+
+    @Transactional
+    public TeacherQaNoteSeedResponse toNote(long studentId, long id) {
+        if (notesService == null || notesMapper == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "笔记服务暂不可用");
+        }
+        StudentQuestionView ticket = requireResolvedStudentTicket(studentId, id);
+        String marker = "[教师答疑#" + id + "]";
+        LearningNotesMapper.NoteRow existing = notesMapper.findByUserAndMarker(studentId, marker);
+        if (existing != null) {
+            return new TeacherQaNoteSeedResponse(existing.getId(), existing.getKnowledgePointId(), true, "该答疑笔记已存在");
+        }
+        KnowledgePointEntity kp = resolveKnowledgePoint(ticket.knowledgePointHint(), ticket.questionText());
+        StringBuilder content = new StringBuilder();
+        content.append(marker).append("\n");
+        content.append("**学生提问**：").append(ticket.questionText()).append("\n\n");
+        content.append("**教师解答**：").append(ticket.teacherReply() == null ? "" : ticket.teacherReply()).append("\n");
+        var created = notesService.create(studentId, new LearningNotesService.NoteRequest(
+                null,
+                kp.getId(),
+                "教师答疑沉淀 " + marker,
+                content.toString(),
+                List.of("教师答疑", "记忆沉淀")
+        ));
+        return new TeacherQaNoteSeedResponse(created.id(), kp.getId(), false, "已保存至学习笔记");
+    }
+
+    @Transactional
+    public TeacherQaFlashcardSeedResponse toFlashcard(long studentId, long id) {
+        if (flashcardService == null || flashcardMapper == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "闪卡服务暂不可用");
+        }
+        StudentQuestionView ticket = requireResolvedStudentTicket(studentId, id);
+        KnowledgePointEntity kp = resolveKnowledgePoint(ticket.knowledgePointHint(), ticket.questionText());
+        LocalDateTime now = LocalDateTime.now(clock);
+        List<FlashcardMapper.FlashcardRow> existing = flashcardMapper.findCards(studentId, null, kp.getId(), now);
+        boolean alreadyInSchedule = !existing.isEmpty() && existing.getFirst().lastReviewedAt() != null;
+        if (alreadyInSchedule) {
+            return new TeacherQaFlashcardSeedResponse(kp.getId(), existing.getFirst().name(), true, "该知识点的复习闪卡已在调度队列中");
+        }
+        try {
+            var card = flashcardService.review(studentId, kp.getId(), 0);
+            return new TeacherQaFlashcardSeedResponse(kp.getId(), card.name(), false, "已生成复习闪卡并纳入间隔复习");
+        } catch (DuplicateKeyException ignored) {
+            return new TeacherQaFlashcardSeedResponse(kp.getId(), kp.getName(), true, "该知识点的复习闪卡已在调度队列中");
+        }
+    }
+
+    private StudentQuestionView requireResolvedStudentTicket(long studentId, long id) {
+        List<StudentQuestionView> rows = db.query("""
+                SELECT q.id, q.tutor_session_id, q.tutor_message_id, q.question_text, q.ai_fallback_answer,
+                       q.knowledge_point_hint, q.status, q.teacher_reply, q.replied_by,
+                       u.display_name AS teacher_name, q.replied_at, q.student_read, q.student_read_at,
+                       q.created_at, q.updated_at
+                FROM tutor_unresolved_question q
+                LEFT JOIN sys_user u ON u.id = q.replied_by
+                WHERE q.id = ? AND q.student_id = ?
+                """, (rs, idx) -> mapStudentRow(rs, false), id, studentId);
+        if (rows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "答疑工单不存在");
+        }
+        StudentQuestionView ticket = rows.getFirst();
+        if (!"RESOLVED".equals(ticket.status())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "教师尚未解答该工单，暂无法沉淀");
+        }
+        return ticket;
+    }
+
+    private KnowledgePointEntity resolveKnowledgePoint(String hint, String questionText) {
+        if (knowledgePointMapper == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "知识点服务暂不可用");
+        }
+        List<KnowledgePointEntity> points = knowledgePointMapper.selectList(
+                new QueryWrapper<KnowledgePointEntity>()
+                        .eq("enabled", true)
+                        .inSql("course_id", "SELECT id FROM course WHERE enabled = 1")
+                        .orderByAsc("id")
+        );
+        if (points == null || points.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "当前没有可用的启用知识点");
+        }
+        String keyword = hint != null && !hint.isBlank() ? hint.strip() : (questionText == null ? "" : questionText.strip());
+        if (!keyword.isBlank()) {
+            String lower = keyword.toLowerCase(Locale.ROOT);
+            for (KnowledgePointEntity kp : points) {
+                if (kp.getName() != null && kp.getName().equalsIgnoreCase(keyword)) return kp;
+            }
+            for (KnowledgePointEntity kp : points) {
+                if ((kp.getName() != null && (lower.contains(kp.getName().toLowerCase(Locale.ROOT)) || kp.getName().toLowerCase(Locale.ROOT).contains(lower)))
+                        || (kp.getGraphEntity() != null && lower.contains(kp.getGraphEntity().toLowerCase(Locale.ROOT)))) {
+                    return kp;
+                }
+            }
+        }
+        return points.getFirst();
+    }
 }

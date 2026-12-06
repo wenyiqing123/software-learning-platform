@@ -3,6 +3,8 @@ package edu.wfust.learning.platform.questionbank;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import edu.wfust.learning.platform.admin.AdminPayloads;
 import edu.wfust.learning.platform.admin.QuestionPayloadValidator;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.entity.CourseEntity;
 import edu.wfust.learning.platform.entity.KnowledgePointEntity;
 import edu.wfust.learning.platform.entity.QuestionBankImportEntity;
@@ -17,6 +19,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -40,10 +44,17 @@ public class QuestionBankService {
     private final QuestionBankImportMapper imports;
     private final ObjectMapper json;
     private final Clock clock;
+    private final RedisCacheClient cache;
 
     public QuestionBankService(CourseMapper courses, KnowledgePointMapper points, QuizQuestionMapper questions,
                                QuestionBankVersionMapper versions, QuestionBankImportMapper imports,
                                ObjectMapper json, Clock clock) {
+        this(courses, points, questions, versions, imports, json, clock, (RedisCacheClient) null);
+    }
+
+    QuestionBankService(CourseMapper courses, KnowledgePointMapper points, QuizQuestionMapper questions,
+                        QuestionBankVersionMapper versions, QuestionBankImportMapper imports,
+                        ObjectMapper json, Clock clock, RedisCacheClient cache) {
         this.courses = courses;
         this.points = points;
         this.questions = questions;
@@ -51,6 +62,16 @@ public class QuestionBankService {
         this.imports = imports;
         this.json = json;
         this.clock = clock;
+        this.cache = cache;
+    }
+
+    @Autowired
+    public QuestionBankService(CourseMapper courses, KnowledgePointMapper points, QuizQuestionMapper questions,
+                               QuestionBankVersionMapper versions, QuestionBankImportMapper imports,
+                               ObjectMapper json, Clock clock,
+                               ObjectProvider<RedisCacheClient> cacheProvider) {
+        this(courses, points, questions, versions, imports, json, clock,
+                cacheProvider == null ? null : cacheProvider.getIfAvailable());
     }
 
     public List<VersionView> listVersions(Long courseId) {
@@ -145,6 +166,9 @@ public class QuestionBankService {
         versions.markPublished(versionId, publishedAt);
         current.setStatus("PUBLISHED");
         current.setPublishedAt(publishedAt);
+        if (cache != null) {
+            cache.runAfterCommit(() -> cache.bumpVersion(RedisKeys.teachingDashboardVersion()));
+        }
         return view(current);
     }
 

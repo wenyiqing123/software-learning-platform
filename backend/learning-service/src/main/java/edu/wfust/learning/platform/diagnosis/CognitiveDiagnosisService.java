@@ -31,7 +31,9 @@ import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.FeynmanDiagnosisRecordMapper;
 import edu.wfust.learning.platform.mapper.KnowledgeMasteryMapper;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
+import edu.wfust.learning.platform.mapper.WrongQuestionAnalysisMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionMapper;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
@@ -69,8 +71,9 @@ public class CognitiveDiagnosisService {
     private final StringRedisTemplate redis;
     private final ObjectMapper json;
     private final Clock clock;
+    private final RedisCacheClient cacheClient;
+    private final WrongQuestionAnalysisMapper analysisMapper;
 
-    @Autowired
     public CognitiveDiagnosisService(
             CourseMapper courseMapper,
             KnowledgePointMapper pointMapper,
@@ -84,6 +87,50 @@ public class CognitiveDiagnosisService {
             ObjectMapper json,
             Clock clock
     ) {
+        this(courseMapper, pointMapper, masteryMapper, wrongQuestionMapper, diagnosisMapper,
+                feynmanRecordMapper, cycleMapper, guidanceClient, redis, json, clock,
+                (RedisCacheClient) null, (WrongQuestionAnalysisMapper) null);
+    }
+
+    @Autowired
+    public CognitiveDiagnosisService(
+            CourseMapper courseMapper,
+            KnowledgePointMapper pointMapper,
+            KnowledgeMasteryMapper masteryMapper,
+            WrongQuestionMapper wrongQuestionMapper,
+            CognitiveDiagnosisMapper diagnosisMapper,
+            FeynmanDiagnosisRecordMapper feynmanRecordMapper,
+            CognitiveDiagnosisCycleMapper cycleMapper,
+            AiLearningGuidanceClient guidanceClient,
+            StringRedisTemplate redis,
+            ObjectMapper json,
+            Clock clock,
+            ObjectProvider<RedisCacheClient> cacheProvider,
+            ObjectProvider<WrongQuestionAnalysisMapper> analysisMapperProvider
+    ) {
+        this(
+                courseMapper, pointMapper, masteryMapper, wrongQuestionMapper, diagnosisMapper,
+                feynmanRecordMapper, cycleMapper, guidanceClient, redis, json, clock,
+                cacheProvider == null ? null : cacheProvider.getIfAvailable(),
+                analysisMapperProvider == null ? null : analysisMapperProvider.getIfAvailable()
+        );
+    }
+
+    CognitiveDiagnosisService(
+            CourseMapper courseMapper,
+            KnowledgePointMapper pointMapper,
+            KnowledgeMasteryMapper masteryMapper,
+            WrongQuestionMapper wrongQuestionMapper,
+            CognitiveDiagnosisMapper diagnosisMapper,
+            FeynmanDiagnosisRecordMapper feynmanRecordMapper,
+            CognitiveDiagnosisCycleMapper cycleMapper,
+            AiLearningGuidanceClient guidanceClient,
+            StringRedisTemplate redis,
+            ObjectMapper json,
+            Clock clock,
+            RedisCacheClient cacheClient,
+            WrongQuestionAnalysisMapper analysisMapper
+    ) {
         this.courseMapper = courseMapper;
         this.pointMapper = pointMapper;
         this.masteryMapper = masteryMapper;
@@ -95,6 +142,8 @@ public class CognitiveDiagnosisService {
         this.redis = redis;
         this.json = json;
         this.clock = clock == null ? MasteryRetentionPolicy.DEFAULT_CLOCK : clock;
+        this.cacheClient = cacheClient != null ? cacheClient : (redis == null ? null : new RedisCacheClient(redis, json, true));
+        this.analysisMapper = analysisMapper;
     }
 
     @Transactional
@@ -142,14 +191,16 @@ public class CognitiveDiagnosisService {
         PlannedPathway planned = KnowledgePathPlanner.plan(states, profile);
 
         CognitiveDiagnosisCycleEntity active = findLatestCycle(userId, course.getId(), "ACTIVE");
+        List<String> recentErrorTypes = loadRecentErrorTypes(userId, course.getId());
         GuidanceResult guidance;
         if (active == null) {
-            guidance = guidanceClient.generate(authorization, profile, planned.steps(), planned.rankedWeakNodes());
+            guidance = guidanceClient.generate(authorization, profile, planned.steps(), planned.rankedWeakNodes(), recentErrorTypes);
             active = createCycleRecord(userId, course.getId(), profile, planned.steps(), guidance);
+            bumpTeachingDashboardAfterCommit();
         } else {
             GuidanceResult cached = readGuidance(active.getGuidanceJson());
             if (refreshGuidance || cached == null) {
-                guidance = guidanceClient.generate(authorization, profile, planned.steps(), planned.rankedWeakNodes());
+                guidance = guidanceClient.generate(authorization, profile, planned.steps(), planned.rankedWeakNodes(), recentErrorTypes);
             } else {
                 guidance = cached;
             }
@@ -158,6 +209,7 @@ public class CognitiveDiagnosisService {
             active.setGuidanceJson(writeJson(guidance));
             active.setUpdatedAt(LocalDateTime.now(clock));
             cycleMapper.updateById(active);
+            bumpTeachingDashboardAfterCommit();
         }
 
         CognitiveDiagnosisCycleEntity latestCompleted = findLatestCycle(userId, course.getId(), "COMPLETED");
@@ -196,6 +248,7 @@ public class CognitiveDiagnosisService {
     public LearningPathwayResponse startNewCycle(long userId, Long requestedCourseId, String authorization) {
         CourseEntity course = resolveTargetCourse(requestedCourseId);
         cycleMapper.supersedeActiveCycles(userId, course.getId());
+        bumpTeachingDashboardAfterCommit();
         return learningPathway(userId, course.getId(), true, authorization);
     }
 
@@ -531,15 +584,31 @@ public class CognitiveDiagnosisService {
                 .last("LIMIT 1"));
     }
 
-    private void evictUserRecommendationCache(long userId) {
-        if (redis == null) return;
+    private List<String> loadRecentErrorTypes(long userId, Long courseId) {
+        if (analysisMapper == null) return List.of();
         try {
-            RedisCacheClient cache = new RedisCacheClient(redis, json, true);
-            cache.delete(RedisKeys.recommendation(userId), RedisKeys.dashboardOverview(userId));
-            cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+            List<WrongQuestionAnalysisMapper.ErrorTypeCount> counts = analysisMapper.findRecentUnmasteredErrorTypes(userId, courseId);
+            if (counts == null || counts.isEmpty()) return List.of();
+            return counts.stream()
+                    .filter(c -> c.errorType() != null && !c.errorType().isBlank())
+                    .map(c -> c.errorType() + "(" + (c.cnt() == null ? 1 : c.cnt()) + "次)")
+                    .toList();
         } catch (RuntimeException ignored) {
-            // Redis 不可用时不影响主流程事务
+            return List.of();
         }
+    }
+
+    private void bumpTeachingDashboardAfterCommit() {
+        if (cacheClient == null) return;
+        cacheClient.runAfterCommit(() -> cacheClient.bumpVersion(RedisKeys.teachingDashboardVersion()));
+    }
+
+    private void evictUserRecommendationCache(long userId) {
+        if (cacheClient == null) return;
+        cacheClient.runAfterCommit(() -> {
+            cacheClient.delete(RedisKeys.recommendation(userId), RedisKeys.dashboardOverview(userId));
+            cacheClient.bumpVersion(RedisKeys.teachingDashboardVersion());
+        });
     }
 
     private String writeJson(Object value) {

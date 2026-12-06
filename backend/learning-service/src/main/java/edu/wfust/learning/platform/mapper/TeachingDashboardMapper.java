@@ -58,21 +58,36 @@ public interface TeachingDashboardMapper {
                q.course_id AS courseId,
                kp.id AS knowledgePointId,
                COALESCE(kp.name, '软件工程基础') AS knowledgePointName,
-               COUNT(DISTINCT w.user_id) AS wrongLearners,
-               COALESCE(SUM(w.wrong_count), 0) AS totalWrongCount,
-               COALESCE((SELECT a.last_wrong_option FROM wrong_question_analysis a WHERE a.question_id = q.id ORDER BY a.updated_at DESC LIMIT 1), '') AS topWrongOption,
-               COALESCE((SELECT a.error_type FROM wrong_question_analysis a WHERE a.question_id = q.id ORDER BY a.updated_at DESC LIMIT 1), '概念混淆') AS commonErrorType,
-               COALESCE((SELECT a.root_cause FROM wrong_question_analysis a WHERE a.question_id = q.id ORDER BY a.updated_at DESC LIMIT 1), q.explanation) AS commonRootCause,
-               COALESCE((SELECT a.related_triples_json FROM wrong_question_analysis a WHERE a.question_id = q.id ORDER BY a.updated_at DESC LIMIT 1), '[]') AS relatedTriplesJson
-        FROM wrong_question w
-        JOIN sys_user u ON u.id = w.user_id AND u.role = 'STUDENT'
-        JOIN quiz_question q ON q.id = w.question_id AND q.enabled = TRUE
-        JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
+               top_w.wrongLearners AS wrongLearners,
+               top_w.totalWrongCount AS totalWrongCount,
+               COALESCE(a.last_wrong_option, '') AS topWrongOption,
+               COALESCE(a.error_type, '概念混淆') AS commonErrorType,
+               COALESCE(a.root_cause, q.explanation) AS commonRootCause,
+               COALESCE(a.related_triples_json, '[]') AS relatedTriplesJson
+        FROM (
+            SELECT w.question_id AS questionId,
+                   COUNT(DISTINCT w.user_id) AS wrongLearners,
+                   COALESCE(SUM(w.wrong_count), 0) AS totalWrongCount
+            FROM wrong_question w
+            JOIN sys_user u ON u.id = w.user_id AND u.role = 'STUDENT'
+            JOIN quiz_question q2 ON q2.id = w.question_id AND q2.enabled = TRUE
+            JOIN course c2 ON c2.id = q2.course_id AND c2.enabled = TRUE
+            WHERE (#{courseId} IS NULL OR c2.id = #{courseId})
+            GROUP BY w.question_id
+            ORDER BY totalWrongCount DESC, wrongLearners DESC, w.question_id ASC
+            LIMIT 6
+        ) top_w
+        JOIN quiz_question q ON q.id = top_w.questionId
         LEFT JOIN knowledge_point kp ON kp.id = q.knowledge_point_id
-        WHERE (#{courseId} IS NULL OR c.id = #{courseId})
-        GROUP BY q.id, q.stem, q.course_id, kp.id, kp.name, q.explanation
-        ORDER BY totalWrongCount DESC, wrongLearners DESC, q.id ASC
-        LIMIT 6
+        LEFT JOIN wrong_question_analysis a ON a.id = (
+            SELECT a1.id
+            FROM wrong_question_analysis a1
+            JOIN sys_user u1 ON u1.id = a1.user_id AND u1.role = 'STUDENT'
+            WHERE a1.question_id = top_w.questionId
+            ORDER BY a1.updated_at DESC, a1.id DESC
+            LIMIT 1
+        )
+        ORDER BY top_w.totalWrongCount DESC, top_w.wrongLearners DESC, q.id ASC
         """)
     List<CommonMistake> commonMistakes(@Param("courseId") Long courseId);
 

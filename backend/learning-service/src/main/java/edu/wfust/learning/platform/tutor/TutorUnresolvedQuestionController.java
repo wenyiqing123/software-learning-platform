@@ -1,5 +1,6 @@
 package edu.wfust.learning.platform.tutor;
 
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -63,9 +64,26 @@ public class TutorUnresolvedQuestionController {
     }
 
     @GetMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream(Authentication auth) {
+    public SseEmitter stream(Authentication auth, HttpServletResponse response) {
+        if (response != null) {
+            response.setHeader("X-Accel-Buffering", "no");
+        }
         long sid = studentId(auth);
         return broker.subscribe(sid, service.unreadCount(sid));
+    }
+
+    @PostMapping("/{id}/to-note")
+    public TutorUnresolvedQuestionService.TeacherQaNoteSeedResponse toNote(
+            Authentication auth,
+            @PathVariable long id) {
+        return service.toNote(studentId(auth), id);
+    }
+
+    @PostMapping("/{id}/to-flashcard")
+    public TutorUnresolvedQuestionService.TeacherQaFlashcardSeedResponse toFlashcard(
+            Authentication auth,
+            @PathVariable long id) {
+        return service.toFlashcard(studentId(auth), id);
     }
 
     private long studentId(Authentication auth) {

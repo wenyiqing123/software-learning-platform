@@ -5,7 +5,7 @@ spring:
   application:
     name: learning-service
   datasource:
-    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:software_learning}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:software_learning}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&forceConnectionTimeZoneToSession=true&useSSL=false&allowPublicKeyRetrieval=true
     username: ${MYSQL_USERNAME:software_learning}
     password: ${MYSQL_PASSWORD:}
     hikari:
@@ -67,3 +67,6 @@ python:
 ai:
   service:
     base-url: ${AI_SERVICE_URL:http://127.0.0.1:8082}
+    connect-timeout: ${AI_SERVICE_CONNECT_TIMEOUT:3s}
+    read-timeout: ${AI_SERVICE_READ_TIMEOUT:60s}
+    micro-lesson-read-timeout: ${AI_MICRO_LESSON_READ_TIMEOUT:180s}

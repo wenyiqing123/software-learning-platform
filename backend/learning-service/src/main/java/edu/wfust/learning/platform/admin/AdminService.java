@@ -103,6 +103,10 @@ public class AdminService {
             cache.bumpVersion(RedisKeys.teachingDashboardVersion());
         });
     }
+    private void bumpTeachingDashboardAfterCommit() {
+        if (cache == null) return;
+        cache.runAfterCommit(() -> cache.bumpVersion(RedisKeys.teachingDashboardVersion()));
+    }
     public List<QuestionView> questions(Long courseId) {
         var query = new QueryWrapper<QuizQuestionEntity>().orderByAsc("id");
         if (courseId != null) { course(courseId); query.eq("course_id", courseId); }
@@ -112,11 +116,15 @@ public class AdminService {
     public QuestionView createQuestion(AdminPayloads.QuestionRequest request) {
         validateMapping(request);
         var row = new QuizQuestionEntity(); copyQuestion(request, row); row.setEnabled(true); row.setSource("ADMIN");
-        questions.insert(row); return view(row);
+        questions.insert(row);
+        bumpTeachingDashboardAfterCommit();
+        return view(row);
     }
     @Transactional
     public QuestionView updateQuestion(Long id, AdminPayloads.QuestionRequest request) {
-        var row = question(id); validateMapping(request); copyQuestion(request, row); questions.updateById(row); return view(row);
+        var row = question(id); validateMapping(request); copyQuestion(request, row); questions.updateById(row);
+        bumpTeachingDashboardAfterCommit();
+        return view(row);
     }
     @Transactional
     public QuestionView setQuestionEnabled(Long id, boolean enabled) {
@@ -127,7 +135,9 @@ public class AdminService {
                 read(row.getOptionsJson(), new TypeReference<List<AdminPayloads.Option>>() { }),
                 read(row.getAnswerJson(), new TypeReference<List<String>>() { }), row.getExplanation(), row.getDifficulty()));
         }
-        row.setEnabled(enabled); questions.updateById(row); return view(row);
+        row.setEnabled(enabled); questions.updateById(row);
+        bumpTeachingDashboardAfterCommit();
+        return view(row);
     }
     private void validateMapping(AdminPayloads.QuestionRequest request) {
         QuestionPayloadValidator.validate(request);

@@ -1,6 +1,8 @@
 package edu.wfust.learning.platform.quiz;
 
 import edu.wfust.learning.platform.config.TraceIdFilter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
@@ -20,13 +22,22 @@ import java.util.Map;
  */
 @Component
 public class AiWrongQuestionClient {
+    private static final Logger log = LoggerFactory.getLogger(AiWrongQuestionClient.class);
     private final RestClient client;
 
+    public AiWrongQuestionClient(String baseUrl) {
+        this(baseUrl, Duration.ofSeconds(3), Duration.ofSeconds(60));
+    }
+
     @Autowired
-    public AiWrongQuestionClient(@Value("${ai.service.base-url:http://127.0.0.1:8082}") String baseUrl) {
+    public AiWrongQuestionClient(
+            @Value("${ai.service.base-url:http://127.0.0.1:8082}") String baseUrl,
+            @Value("${ai.service.connect-timeout:3s}") Duration connectTimeout,
+            @Value("${ai.service.read-timeout:60s}") Duration readTimeout
+    ) {
         var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(3));
-        factory.setReadTimeout(Duration.ofSeconds(25));
+        factory.setConnectTimeout(connectTimeout);
+        factory.setReadTimeout(readTimeout);
         this.client = RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(factory)
@@ -80,8 +91,8 @@ public class AiWrongQuestionClient {
             if (parsed != null) {
                 return parsed;
             }
-        } catch (RestClientException | IllegalStateException ignored) {
-            // 降级到规则诊断
+        } catch (RestClientException | IllegalStateException ex) {
+            log.warn("错题 AI 归因调用失败，已启用 RULE_FALLBACK 兜底：{}", ex.getMessage());
         }
         return ruleFallback(wrongOptions, correctOptions, standardExplanation, staticDiagnoses, knowledgePointName, triples);
     }

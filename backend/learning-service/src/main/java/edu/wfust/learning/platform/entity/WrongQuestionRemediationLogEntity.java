@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
-import java.time.Instant;
+import java.time.LocalDateTime;
 
 /**
  * 错题验证式消错凭证日志实体。
@@ -19,7 +19,7 @@ public class WrongQuestionRemediationLogEntity {
     private Long attemptId;
     private String verificationMode;
     private Boolean isCorrect;
-    private Instant createdAt;
+    private LocalDateTime createdAt;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -35,6 +35,6 @@ public class WrongQuestionRemediationLogEntity {
     public void setVerificationMode(String verificationMode) { this.verificationMode = verificationMode; }
     public Boolean getIsCorrect() { return isCorrect; }
     public void setIsCorrect(Boolean isCorrect) { this.isCorrect = isCorrect; }
-    public Instant getCreatedAt() { return createdAt; }
-    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }

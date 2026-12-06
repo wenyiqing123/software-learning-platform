@@ -26,8 +26,14 @@ class TeachingDashboardServiceTest {
         when(mapper.dailyPractice(eq(1L),any(),any())).thenReturn(List.of(new TeachingDashboardMapper.DailyPractice(java.time.LocalDate.of(2026,11,18),3L,4L,3L)));
         when(mapper.dailyReading(eq(1L),any(),any())).thenReturn(List.of(new TeachingDashboardMapper.DailyReading(java.time.LocalDate.of(2026,11,18),2L)));
         when(mapper.weakPoints(1L)).thenReturn(List.of(new TeachingDashboardMapper.WeakPoint(2L,"数据流图",35.0,5L,3L)));
+        when(mapper.commonMistakes(1L)).thenReturn(List.of(new TeachingDashboardMapper.CommonMistake(
+                10L, "用例图题目", 1L, 2L, "UML 用例图", 4L, 7L, "A", "概念混淆", "混淆概念",
+                "[{\"subject\":\"UML用例图\",\"predicate\":\"描述\",\"object\":\"功能边界\"}]"
+        )));
         var result=service.dashboard(null,1L);
         assertThat(result.overview().activeLearners()).isEqualTo(4);assertThat(result.overview().attempts()).isEqualTo(20);assertThat(result.weakPoints()).hasSize(1);assertThat(result.dailyActivity()).anyMatch(day->day.attempts()==4&&day.completedReads()==2);
+        assertThat(result.commonMistakes()).hasSize(1);
+        assertThat(result.commonMistakes().getFirst().stuckTriple()).isEqualTo("UML用例图 → 描述 → 功能边界");
     }
 }
 

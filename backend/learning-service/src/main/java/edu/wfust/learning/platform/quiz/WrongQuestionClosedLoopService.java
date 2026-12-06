@@ -2,6 +2,9 @@ package edu.wfust.learning.platform.quiz;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
+import edu.wfust.learning.platform.entity.CognitiveDiagnosisCycleEntity;
 import edu.wfust.learning.platform.entity.KnowledgeMasteryEntity;
 import edu.wfust.learning.platform.entity.KnowledgePointEntity;
 import edu.wfust.learning.platform.entity.QuizAttemptEntity;
@@ -11,29 +14,41 @@ import edu.wfust.learning.platform.entity.WrongQuestionAnalysisEntity;
 import edu.wfust.learning.platform.entity.WrongQuestionEntity;
 import edu.wfust.learning.platform.entity.WrongQuestionRemediationLogEntity;
 import edu.wfust.learning.platform.flashcard.FlashcardService;
+import edu.wfust.learning.platform.knowledge.GraphResponse;
 import edu.wfust.learning.platform.knowledge.PythonGraphClient;
+import edu.wfust.learning.platform.mapper.CognitiveDiagnosisCycleMapper;
 import edu.wfust.learning.platform.mapper.FlashcardMapper;
 import edu.wfust.learning.platform.mapper.KnowledgeMasteryMapper;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
 import edu.wfust.learning.platform.mapper.QuizAttemptMapper;
 import edu.wfust.learning.platform.mapper.QuizOptionDiagnosisMapper;
 import edu.wfust.learning.platform.mapper.QuizQuestionMapper;
+import edu.wfust.learning.platform.mapper.StudyPlanMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionAnalysisMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionRemediationLogMapper;
 import edu.wfust.learning.platform.messaging.LearningEventPublisher;
+import edu.wfust.learning.platform.notes.LearningNotesMapper;
 import edu.wfust.learning.platform.notes.LearningNotesService;
 import edu.wfust.learning.platform.studyplan.StudyPlanService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
-import java.time.Instant;
+import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -45,6 +60,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -52,7 +69,11 @@ import java.util.stream.Collectors;
  */
 @Service
 public class WrongQuestionClosedLoopService {
+    private static final Logger log = LoggerFactory.getLogger(WrongQuestionClosedLoopService.class);
     public static final int TARGET_VERIFY_COUNT = 2;
+    private static final int MAX_WRONG_OPTION_LEN = 128;
+    private static final int MAX_ERROR_TYPE_LEN = 64;
+    private static final int MAX_SOURCE_LEN = 32;
 
     private final QuizQuestionMapper questionMapper;
     private final QuizAttemptMapper attemptMapper;
@@ -68,10 +89,14 @@ public class WrongQuestionClosedLoopService {
     private final FlashcardService flashcardService;
     private final FlashcardMapper flashcardMapper;
     private final LearningNotesService notesService;
-    private final StudyPlanService studyPlanService;
     private final LearningEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final StudyPlanMapper studyPlanMapper;
+    private final RedisCacheClient cache;
+    private final TransactionTemplate transactionTemplate;
+    private final CognitiveDiagnosisCycleMapper cycleMapper;
+    private final LearningNotesMapper learningNotesMapper;
 
     public WrongQuestionClosedLoopService(
             QuizQuestionMapper questionMapper,
@@ -93,6 +118,38 @@ public class WrongQuestionClosedLoopService {
             ObjectMapper objectMapper,
             Clock clock
     ) {
+        this(questionMapper, attemptMapper, wrongMapper, analysisMapper, remediationLogMapper, diagnosisMapper,
+                knowledgeMapper, masteryMapper, graphClient, aiClient, quizService, flashcardService, flashcardMapper,
+                notesService, eventPublisher, objectMapper, clock,
+                (StudyPlanMapper) null, (RedisCacheClient) null, (TransactionTemplate) null,
+                (CognitiveDiagnosisCycleMapper) null, (LearningNotesMapper) null);
+    }
+
+    @Autowired
+    public WrongQuestionClosedLoopService(
+            QuizQuestionMapper questionMapper,
+            QuizAttemptMapper attemptMapper,
+            WrongQuestionMapper wrongMapper,
+            WrongQuestionAnalysisMapper analysisMapper,
+            WrongQuestionRemediationLogMapper remediationLogMapper,
+            QuizOptionDiagnosisMapper diagnosisMapper,
+            KnowledgePointMapper knowledgeMapper,
+            KnowledgeMasteryMapper masteryMapper,
+            PythonGraphClient graphClient,
+            AiWrongQuestionClient aiClient,
+            QuizService quizService,
+            FlashcardService flashcardService,
+            FlashcardMapper flashcardMapper,
+            LearningNotesService notesService,
+            LearningEventPublisher eventPublisher,
+            ObjectMapper objectMapper,
+            Clock clock,
+            ObjectProvider<StudyPlanMapper> studyPlanMapperProvider,
+            ObjectProvider<RedisCacheClient> cacheProvider,
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider,
+            ObjectProvider<CognitiveDiagnosisCycleMapper> cycleMapperProvider,
+            ObjectProvider<LearningNotesMapper> learningNotesMapperProvider
+    ) {
         this.questionMapper = questionMapper;
         this.attemptMapper = attemptMapper;
         this.wrongMapper = wrongMapper;
@@ -107,17 +164,72 @@ public class WrongQuestionClosedLoopService {
         this.flashcardService = flashcardService;
         this.flashcardMapper = flashcardMapper;
         this.notesService = notesService;
-        this.studyPlanService = studyPlanProvider == null ? null : studyPlanProvider.getIfAvailable();
         this.eventPublisher = eventPublisher;
         this.objectMapper = objectMapper;
-        this.clock = clock;
+        this.clock = clock == null ? Clock.systemDefaultZone() : clock;
+        this.studyPlanMapper = studyPlanMapperProvider == null ? null : studyPlanMapperProvider.getIfAvailable();
+        this.cache = cacheProvider == null ? null : cacheProvider.getIfAvailable();
+        this.transactionTemplate = transactionTemplateProvider == null ? null : transactionTemplateProvider.getIfAvailable();
+        this.cycleMapper = cycleMapperProvider == null ? null : cycleMapperProvider.getIfAvailable();
+        this.learningNotesMapper = learningNotesMapperProvider == null ? null : learningNotesMapperProvider.getIfAvailable();
     }
 
-    @Transactional
+    WrongQuestionClosedLoopService(
+            QuizQuestionMapper questionMapper,
+            QuizAttemptMapper attemptMapper,
+            WrongQuestionMapper wrongMapper,
+            WrongQuestionAnalysisMapper analysisMapper,
+            WrongQuestionRemediationLogMapper remediationLogMapper,
+            QuizOptionDiagnosisMapper diagnosisMapper,
+            KnowledgePointMapper knowledgeMapper,
+            KnowledgeMasteryMapper masteryMapper,
+            PythonGraphClient graphClient,
+            AiWrongQuestionClient aiClient,
+            QuizService quizService,
+            FlashcardService flashcardService,
+            FlashcardMapper flashcardMapper,
+            LearningNotesService notesService,
+            LearningEventPublisher eventPublisher,
+            ObjectMapper objectMapper,
+            Clock clock,
+            StudyPlanMapper studyPlanMapper,
+            RedisCacheClient cache,
+            TransactionTemplate transactionTemplate,
+            CognitiveDiagnosisCycleMapper cycleMapper,
+            LearningNotesMapper learningNotesMapper
+    ) {
+        this.questionMapper = questionMapper;
+        this.attemptMapper = attemptMapper;
+        this.wrongMapper = wrongMapper;
+        this.analysisMapper = analysisMapper;
+        this.remediationLogMapper = remediationLogMapper;
+        this.diagnosisMapper = diagnosisMapper;
+        this.knowledgeMapper = knowledgeMapper;
+        this.masteryMapper = masteryMapper;
+        this.graphClient = graphClient;
+        this.aiClient = aiClient;
+        this.quizService = quizService;
+        this.flashcardService = flashcardService;
+        this.flashcardMapper = flashcardMapper;
+        this.notesService = notesService;
+        this.eventPublisher = eventPublisher;
+        this.objectMapper = objectMapper;
+        this.clock = clock == null ? Clock.systemDefaultZone() : clock;
+        this.studyPlanMapper = studyPlanMapper;
+        this.cache = cache;
+        this.transactionTemplate = transactionTemplate;
+        this.cycleMapper = cycleMapper;
+        this.learningNotesMapper = learningNotesMapper;
+    }
+
+    /**
+     * 注意：外部 HTTP 调用（Python 图谱与 AI 归因）故意放在无事务阶段执行，仅对最终 upsert 开短事务，
+     * 防止长耗时请求占满 HikariCP 连接池。
+     */
     public WrongAnalysisView analyze(long userId, long questionId, boolean forceRefresh, String authorization) {
         QuizQuestionEntity question = requireQuestion(questionId);
         List<String> wrongOptions = latestWrongOptions(userId, questionId);
-        String normalizedWrongOpt = normalizeOptionsKey(wrongOptions);
+        String normalizedWrongOpt = truncate(normalizeOptionsKey(wrongOptions), MAX_WRONG_OPTION_LEN);
 
         if (!forceRefresh) {
             WrongQuestionAnalysisEntity cached = analysisMapper.findByUserQuestionOption(userId, questionId, normalizedWrongOpt);
@@ -139,7 +251,7 @@ public class WrongQuestionClosedLoopService {
                 .map(d -> new AiWrongQuestionClient.StaticDiagnosis(d.getOptionKey(), d.getRationale()))
                 .toList();
 
-        List<AiWrongQuestionClient.TripleEvidence> triples = fetchTriples(kpName, 8);
+        List<AiWrongQuestionClient.TripleEvidence> triples = fetchTriplesCached(kpName, 8);
         List<QuizService.OptionView> options = readOptions(question.getOptionsJson());
         List<String> correctOptions = readStringList(question.getAnswerJson());
 
@@ -155,29 +267,59 @@ public class WrongQuestionClosedLoopService {
                 triples
         );
 
-        Instant now = Instant.now(clock);
+        WrongQuestionAnalysisEntity saved = executeInTx(() -> upsertAnalysis(userId, questionId, normalizedWrongOpt, result));
+        bumpTeachingDashboard();
+        return toAnalysisView(saved, false);
+    }
+
+    private WrongQuestionAnalysisEntity upsertAnalysis(
+            long userId,
+            long questionId,
+            String normalizedWrongOpt,
+            AiWrongQuestionClient.AnalyzeResult result
+    ) {
+        LocalDateTime now = LocalDateTime.now(clock);
         WrongQuestionAnalysisEntity existing = analysisMapper.findByUserQuestionOption(userId, questionId, normalizedWrongOpt);
         if (existing == null) {
             existing = new WrongQuestionAnalysisEntity();
             existing.setUserId(userId);
             existing.setQuestionId(questionId);
-            existing.setLastWrongOption(normalizedWrongOpt);
+            existing.setLastWrongOption(truncate(normalizedWrongOpt, MAX_WRONG_OPTION_LEN));
             existing.setCreatedAt(now);
         }
-        existing.setErrorType(result.errorType());
-        existing.setRootCause(result.rootCause());
-        existing.setConceptContrast(result.conceptContrast());
-        existing.setRelatedTriplesJson(writeJson(result.relatedTriples()));
-        existing.setRemediationStepsJson(writeJson(result.remediationSteps()));
-        existing.setSource(result.source());
-        existing.setUpdatedAt(now);
+        applyAnalyzeFields(existing, result, now);
 
         if (existing.getId() == null) {
-            analysisMapper.insert(existing);
+            try {
+                analysisMapper.insert(existing);
+            } catch (DuplicateKeyException ignored) {
+                // 并发双击触发唯一键冲突时回查并执行更新
+                WrongQuestionAnalysisEntity concurrent = analysisMapper.findByUserQuestionOption(userId, questionId, normalizedWrongOpt);
+                if (concurrent != null) {
+                    applyAnalyzeFields(concurrent, result, now);
+                    analysisMapper.updateById(concurrent);
+                    existing = concurrent;
+                }
+            }
         } else {
             analysisMapper.updateById(existing);
         }
-        return toAnalysisView(existing, false);
+        if (cache != null) {
+            cache.runAfterCommit(() -> cache.bumpVersion(RedisKeys.teachingDashboardVersion()));
+        }
+        return existing;
+    }
+
+    private void applyAnalyzeFields(WrongQuestionAnalysisEntity target, AiWrongQuestionClient.AnalyzeResult result, LocalDateTime now) {
+        String errorType = truncate(nonBlank(result.errorType(), "概念混淆"), MAX_ERROR_TYPE_LEN);
+        String source = truncate(nonBlank(result.source(), "RULE_FALLBACK"), MAX_SOURCE_LEN);
+        target.setErrorType(errorType);
+        target.setRootCause(nonBlank(result.rootCause(), "请结合知识点定义与三元组关系重新核对题意。"));
+        target.setConceptContrast(result.conceptContrast() == null ? "" : result.conceptContrast());
+        target.setRelatedTriplesJson(writeJson(result.relatedTriples() == null ? List.of() : result.relatedTriples()));
+        target.setRemediationStepsJson(writeJson(result.remediationSteps() == null ? List.of() : result.remediationSteps()));
+        target.setSource(source);
+        target.setUpdatedAt(now);
     }
 
     public RemediationContextView remediationContext(long userId, long questionId) {
@@ -213,49 +355,57 @@ public class WrongQuestionClosedLoopService {
         KnowledgePointEntity sourceKp = sourceKpId == null ? null : knowledgeMapper.selectById(sourceKpId);
         String sourceKpName = sourceKp == null ? "" : sourceKp.getName();
 
-        // 1. 获取图谱邻域与先修知识点映射
         Set<String> neighborNames = new LinkedHashSet<>();
         Map<String, String> entityToTriple = new HashMap<>();
         if (!sourceKpName.isBlank()) {
-            for (AiWrongQuestionClient.TripleEvidence t : fetchTriples(sourceKpName, 10)) {
+            for (AiWrongQuestionClient.TripleEvidence t : fetchTriplesCached(sourceKpName, 10)) {
                 String label = t.subject() + " - " + t.predicate() + " -> " + t.object();
                 if (!t.subject().equalsIgnoreCase(sourceKpName)) {
-                    neighborNames.add(t.subject().toLowerCase(Locale.ROOT));
-                    entityToTriple.putIfAbsent(t.subject().toLowerCase(Locale.ROOT), label);
+                    String lower = t.subject().toLowerCase(Locale.ROOT);
+                    neighborNames.add(lower);
+                    entityToTriple.putIfAbsent(lower, label);
                 }
                 if (!t.object().equalsIgnoreCase(sourceKpName)) {
-                    neighborNames.add(t.object().toLowerCase(Locale.ROOT));
-                    entityToTriple.putIfAbsent(t.object().toLowerCase(Locale.ROOT), label);
+                    String lower = t.object().toLowerCase(Locale.ROOT);
+                    neighborNames.add(lower);
+                    entityToTriple.putIfAbsent(lower, label);
                 }
             }
         }
         Set<Long> prerequisiteKpIds = parsePrerequisiteIds(sourceKp == null ? null : sourceKp.getPrerequisitesJson());
 
-        // 2. 获取原题静态诊断标签用于错因匹配
         Set<String> sourceDiagKeywords = diagnosisMapper.selectList(
                 new QueryWrapper<QuizOptionDiagnosisEntity>().eq("question_id", questionId).eq("enabled", true)
         ).stream().map(QuizOptionDiagnosisEntity::getRationale).filter(Objects::nonNull).collect(Collectors.toSet());
 
-        // 3. 排除原题及近期已熟练掌握的题目
-        List<QuizQuestionEntity> allEnabled = questionMapper.selectList(
-                new QueryWrapper<QuizQuestionEntity>()
-                        .eq("enabled", true)
-                        .ne("id", questionId)
-                        .inSql("course_id", "SELECT id FROM course WHERE enabled = 1")
-        );
-        if (allEnabled.isEmpty()) return List.of();
+        // 按同课程与有效启用条件下推过滤，避免全库全表扫描
+        QueryWrapper<QuizQuestionEntity> candQuery = new QueryWrapper<QuizQuestionEntity>()
+                .eq("enabled", true)
+                .ne("id", questionId)
+                .inSql("course_id", "SELECT id FROM course WHERE enabled = 1");
+        if (source.getCourseId() != null) {
+            candQuery.eq("course_id", source.getCourseId());
+        }
+        List<QuizQuestionEntity> candidates = questionMapper.selectList(candQuery);
+        if (candidates.isEmpty()) return List.of();
 
         Set<Long> masteredKpIds = masteryMapper.selectList(
                 new QueryWrapper<KnowledgeMasteryEntity>().eq("user_id", userId).ge("mastery_score", 90)
         ).stream().map(KnowledgeMasteryEntity::getKnowledgePointId).collect(Collectors.toSet());
 
-        Map<Long, KnowledgePointEntity> allKpMap = knowledgeMapper.selectList(new QueryWrapper<>())
+        QueryWrapper<KnowledgePointEntity> kpQuery = new QueryWrapper<KnowledgePointEntity>().eq("enabled", true);
+        if (source.getCourseId() != null) {
+            kpQuery.eq("course_id", source.getCourseId());
+        }
+        Map<Long, KnowledgePointEntity> courseKpMap = knowledgeMapper.selectList(kpQuery)
                 .stream().collect(Collectors.toMap(KnowledgePointEntity::getId, k -> k, (a, b) -> a));
 
+        Set<Long> candidateIds = candidates.stream().map(QuizQuestionEntity::getId).collect(Collectors.toSet());
         Set<Long> similarDiagQuestionIds = new HashSet<>();
-        if (!sourceDiagKeywords.isEmpty()) {
-            for (QuizOptionDiagnosisEntity d : diagnosisMapper.selectList(new QueryWrapper<QuizOptionDiagnosisEntity>().eq("enabled", true))) {
-                if (!Objects.equals(d.getQuestionId(), questionId) && d.getRationale() != null) {
+        if (!sourceDiagKeywords.isEmpty() && !candidateIds.isEmpty()) {
+            for (QuizOptionDiagnosisEntity d : diagnosisMapper.selectList(
+                    new QueryWrapper<QuizOptionDiagnosisEntity>().eq("enabled", true).in("question_id", candidateIds))) {
+                if (d.getRationale() != null) {
                     for (String kw : sourceDiagKeywords) {
                         if (kw.length() >= 4 && d.getRationale().contains(kw.substring(0, Math.min(4, kw.length())))) {
                             similarDiagQuestionIds.add(d.getQuestionId());
@@ -268,13 +418,14 @@ public class WrongQuestionClosedLoopService {
 
         int sourceDiff = source.getDifficulty() == null ? 2 : source.getDifficulty();
         List<ScoredSimilar> scored = new ArrayList<>();
-        for (QuizQuestionEntity candidate : allEnabled) {
+        for (QuizQuestionEntity candidate : candidates) {
             Long candKpId = candidate.getKnowledgePointId();
             if (candKpId != null && masteredKpIds.contains(candKpId) && !Objects.equals(candKpId, sourceKpId)) {
                 continue;
             }
-            KnowledgePointEntity candKp = candKpId == null ? null : allKpMap.get(candKpId);
+            KnowledgePointEntity candKp = candKpId == null ? null : courseKpMap.get(candKpId);
             String candKpName = candKp == null ? "" : candKp.getName();
+            String candKpLower = candKpName.toLowerCase(Locale.ROOT);
 
             double score = 0.0;
             String matchType = "SAME_KP";
@@ -289,14 +440,20 @@ public class WrongQuestionClosedLoopService {
                 score += 40;
                 matchType = "PREREQUISITE";
                 matchReason = "前置先修知识点「" + candKpName + "」补弱";
-            } else if (!candKpName.isBlank() && neighborNames.stream().anyMatch(n -> candKpName.toLowerCase(Locale.ROOT).contains(n) || n.contains(candKpName.toLowerCase(Locale.ROOT)))) {
-                score += 35;
-                matchType = "TRIPLE_NEIGHBOR";
-                String matchedKey = neighborNames.stream()
-                        .filter(n -> candKpName.toLowerCase(Locale.ROOT).contains(n) || n.contains(candKpName.toLowerCase(Locale.ROOT)))
-                        .findFirst().orElse("");
-                tripleEvidence = entityToTriple.getOrDefault(matchedKey, "");
-                matchReason = "图谱三元组邻域关联「" + candKpName + "」";
+            } else if (!candKpLower.isBlank()) {
+                String matchedKey = null;
+                for (String neighbor : neighborNames) {
+                    if (candKpLower.contains(neighbor) || neighbor.contains(candKpLower)) {
+                        matchedKey = neighbor;
+                        break;
+                    }
+                }
+                if (matchedKey != null) {
+                    score += 35;
+                    matchType = "TRIPLE_NEIGHBOR";
+                    tripleEvidence = entityToTriple.getOrDefault(matchedKey, "");
+                    matchReason = "图谱三元组邻域关联「" + candKpName + "」";
+                }
             }
 
             if (similarDiagQuestionIds.contains(candidate.getId())) {
@@ -340,42 +497,59 @@ public class WrongQuestionClosedLoopService {
     @Transactional
     public VerifyAttemptResponse verifyAttempt(long userId, long sourceQuestionId, long attemptQuestionId, List<String> submitted) {
         QuizQuestionEntity sourceQuestion = requireQuestion(sourceQuestionId);
-        double beforeMastery = readMasteryScore(userId, sourceQuestion.getKnowledgePointId());
+        QuizQuestionEntity attemptQuestion = sourceQuestionId == attemptQuestionId
+                ? sourceQuestion : requireQuestion(attemptQuestionId);
 
-        QuizService.SubmitAnswerResponse submitResult = quizService.submit(userId, attemptQuestionId, submitted);
+        // 对源错题加行锁，串行化并发验证避免漏标或重复标 MASTERED
+        WrongQuestionEntity wrongLocked = wrongMapper.findOwnedForUpdate(userId, sourceQuestionId);
+
+        KnowledgeMasteryEntity currentMastery = readMasteryEntity(userId, attemptQuestion.getKnowledgePointId());
+        // 使用 submitForSpacedReview，确保原题重做对 1 次不会提前标 MASTERED，严格走闭环验证条件
+        QuizService.SubmitAnswerResponse submitResult = quizService.submitForSpacedReview(userId, attemptQuestionId, submitted);
+        double projectedDelta = projectMasteryDelta(currentMastery, submitResult.correct());
+
         String mode = sourceQuestionId == attemptQuestionId ? "ORIGINAL_REDO" : "SIMILAR_VARIANT";
+        LocalDateTime now = LocalDateTime.now(clock);
 
-        WrongQuestionRemediationLogEntity log = new WrongQuestionRemediationLogEntity();
-        log.setUserId(userId);
-        log.setSourceQuestionId(sourceQuestionId);
-        log.setAttemptQuestionId(attemptQuestionId);
-        log.setAttemptId(submitResult.attemptId());
-        log.setVerificationMode(mode);
-        log.setIsCorrect(submitResult.correct());
-        log.setCreatedAt(Instant.now(clock));
-        remediationLogMapper.insert(log);
+        WrongQuestionRemediationLogEntity logEntry = new WrongQuestionRemediationLogEntity();
+        logEntry.setUserId(userId);
+        logEntry.setSourceQuestionId(sourceQuestionId);
+        logEntry.setAttemptQuestionId(attemptQuestionId);
+        logEntry.setAttemptId(submitResult.attemptId());
+        logEntry.setVerificationMode(mode);
+        logEntry.setIsCorrect(submitResult.correct());
+        logEntry.setCreatedAt(now);
+        remediationLogMapper.insert(logEntry);
 
         List<WrongQuestionRemediationLogEntity> logs = remediationLogMapper.findByUserAndSourceQuestion(userId, sourceQuestionId);
         int verifiedCount = countEffectiveVerifications(logs);
         boolean autoMastered = false;
 
         if (submitResult.correct() && isVerificationSatisfied(logs)) {
-            WrongQuestionEntity wrong = wrongMapper.selectOne(new QueryWrapper<WrongQuestionEntity>()
-                    .eq("user_id", userId).eq("question_id", sourceQuestionId).last("LIMIT 1"));
-            if (wrong != null && !"MASTERED".equals(wrong.getStatus())) {
-                wrongMapper.update(null, new UpdateWrapper<WrongQuestionEntity>()
-                        .eq("id", wrong.getId())
+            if (wrongLocked != null && !"MASTERED".equals(wrongLocked.getStatus())) {
+                int updated = wrongMapper.update(null, new UpdateWrapper<WrongQuestionEntity>()
+                        .eq("id", wrongLocked.getId())
+                        .ne("status", "MASTERED")
                         .set("status", "MASTERED")
-                        .setSql("mastered_at = CURRENT_TIMESTAMP(6)"));
-                autoMastered = true;
-                eventPublisher.publishWrongQuestionChanged(userId, sourceQuestionId);
-                syncStudyPlanIfPresent(userId, sourceQuestion.getKnowledgePointId());
-            } else if (wrong != null) {
+                        .set("mastered_at", now));
+                if (updated > 0) {
+                    autoMastered = true;
+                    eventPublisher.publishWrongQuestionChanged(userId, sourceQuestionId);
+                    invalidateActiveCycleGuidance(userId, sourceQuestion.getCourseId());
+                    syncStudyPlanTasks(userId, wrongLocked.getId(), attemptQuestionId, now);
+                }
+            } else if (wrongLocked != null) {
                 autoMastered = true;
             }
         }
 
-        double afterMastery = readMasteryScore(userId, sourceQuestion.getKnowledgePointId());
+        if (cache != null) {
+            cache.runAfterCommit(() -> {
+                cache.delete(RedisKeys.dashboardOverview(userId), RedisKeys.recommendation(userId));
+                cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+            });
+        }
+
         String nextAction = autoMastered
                 ? "已完成验证式消错！建议进入间隔复习或生成防错闪卡巩固记忆。"
                 : (submitResult.correct()
@@ -394,7 +568,7 @@ public class WrongQuestionClosedLoopService {
                 TARGET_VERIFY_COUNT,
                 autoMastered,
                 autoMastered ? "VERIFIED" : "VERIFYING",
-                Math.round((afterMastery - beforeMastery) * 10.0) / 10.0,
+                projectedDelta,
                 nextAction
         );
     }
@@ -412,8 +586,13 @@ public class WrongQuestionClosedLoopService {
         if (alreadyInSchedule) {
             return new FlashcardSeedResponse(kpId, existing.getFirst().name(), true, "该知识点的防错闪卡已在间隔复习队列中");
         }
-        var card = flashcardService.review(userId, kpId, 0);
-        return new FlashcardSeedResponse(kpId, card.name(), false, "已生成防错闪卡并加入间隔复习队列");
+        try {
+            var card = flashcardService.review(userId, kpId, 0);
+            return new FlashcardSeedResponse(kpId, card.name(), false, "已生成防错闪卡并加入间隔复习队列");
+        } catch (DuplicateKeyException ignored) {
+            String kpName = existing.isEmpty() ? "防错闪卡" : existing.getFirst().name();
+            return new FlashcardSeedResponse(kpId, kpName, true, "该知识点的防错闪卡已在间隔复习队列中");
+        }
     }
 
     @Transactional
@@ -424,6 +603,62 @@ public class WrongQuestionClosedLoopService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该题目未关联知识点，无法保存错题笔记");
         }
         String marker = "[错题归因#" + questionId + "]";
+        String lockKey = "slp:lock:note-seed:" + userId + ":" + questionId;
+        String lockToken = UUID.randomUUID().toString();
+        boolean locked = cache == null || cache.tryLock(lockKey, lockToken, Duration.ofSeconds(3));
+        try {
+            NoteSeedResponse existing = findExistingNoteByMarker(userId, kpId, marker);
+            if (existing != null) {
+                return existing;
+            }
+            if (!locked) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "正在生成错题笔记，请勿重复点击");
+            }
+
+            WrongQuestionAnalysisEntity analysis = analysisMapper.findLatestByUserQuestion(userId, questionId);
+            StringBuilder content = new StringBuilder();
+            content.append(marker).append("\n");
+            content.append("**题干摘要**：").append(question.getStem()).append("\n\n");
+            if (analysis != null) {
+                content.append("**错因类型**：").append(analysis.getErrorType()).append("\n");
+                content.append("**核心剖析**：").append(analysis.getRootCause()).append("\n");
+                if (analysis.getConceptContrast() != null && !analysis.getConceptContrast().isBlank()) {
+                    content.append("**概念辨析**：").append(analysis.getConceptContrast()).append("\n");
+                }
+                List<AiWrongQuestionClient.TripleInsight> triples = readTriples(analysis.getRelatedTriplesJson());
+                if (!triples.isEmpty()) {
+                    content.append("\n**关键知识三元组**：\n");
+                    for (var t : triples) {
+                        content.append("- ").append(t.subject()).append(" → ").append(t.predicate()).append(" → ").append(t.object()).append("\n");
+                    }
+                }
+            } else if (question.getExplanation() != null && !question.getExplanation().isBlank()) {
+                content.append("**标准解析**：").append(question.getExplanation()).append("\n");
+            }
+
+            var created = notesService.create(userId, new LearningNotesService.NoteRequest(
+                    null,
+                    kpId,
+                    "错题复盘 " + marker,
+                    content.toString(),
+                    List.of("错题归因", "闭环复盘")
+            ));
+            return new NoteSeedResponse(created.id(), kpId, false, "已保存至错题笔记");
+        } finally {
+            if (cache != null && locked) {
+                cache.unlock(lockKey, lockToken);
+            }
+        }
+    }
+
+    private NoteSeedResponse findExistingNoteByMarker(long userId, Long kpId, String marker) {
+        if (learningNotesMapper != null) {
+            LearningNotesMapper.NoteRow row = learningNotesMapper.findByUserAndMarker(userId, marker);
+            if (row != null) {
+                return new NoteSeedResponse(row.getId(), kpId, true, "该错题归因笔记已存在，已为您定位现有记录");
+            }
+            return null;
+        }
         var existingNotes = notesService.list(userId, null, kpId);
         for (var note : existingNotes) {
             if ((note.title() != null && note.title().contains(marker))
@@ -431,36 +666,7 @@ public class WrongQuestionClosedLoopService {
                 return new NoteSeedResponse(note.id(), kpId, true, "该错题归因笔记已存在，已为您定位现有记录");
             }
         }
-
-        WrongQuestionAnalysisEntity analysis = analysisMapper.findLatestByUserQuestion(userId, questionId);
-        StringBuilder content = new StringBuilder();
-        content.append(marker).append("\n");
-        content.append("**题干摘要**：").append(question.getStem()).append("\n\n");
-        if (analysis != null) {
-            content.append("**错因类型**：").append(analysis.getErrorType()).append("\n");
-            content.append("**核心剖析**：").append(analysis.getRootCause()).append("\n");
-            if (analysis.getConceptContrast() != null && !analysis.getConceptContrast().isBlank()) {
-                content.append("**概念辨析**：").append(analysis.getConceptContrast()).append("\n");
-            }
-            List<AiWrongQuestionClient.TripleInsight> triples = readTriples(analysis.getRelatedTriplesJson());
-            if (!triples.isEmpty()) {
-                content.append("\n**关键知识三元组**：\n");
-                for (var t : triples) {
-                    content.append("- ").append(t.subject()).append(" → ").append(t.predicate()).append(" → ").append(t.object()).append("\n");
-                }
-            }
-        } else if (question.getExplanation() != null && !question.getExplanation().isBlank()) {
-            content.append("**标准解析**：").append(question.getExplanation()).append("\n");
-        }
-
-        var created = notesService.create(userId, new LearningNotesService.NoteRequest(
-                null,
-                kpId,
-                "错题复盘 " + marker,
-                content.toString(),
-                List.of("错题归因", "闭环复盘")
-        ));
-        return new NoteSeedResponse(created.id(), kpId, false, "已保存至错题笔记");
+        return null;
     }
 
     public static int countEffectiveVerifications(List<WrongQuestionRemediationLogEntity> logs) {
@@ -497,42 +703,97 @@ public class WrongQuestionClosedLoopService {
         return hasAnalysis ? "ANALYZED" : "PENDING";
     }
 
-    private void syncStudyPlanIfPresent(long userId, Long kpId) {
-        if (studyPlanService == null || kpId == null) return;
+    /**
+     * 按 KnowledgeMasteryMapper.recordAttempt 完全一致的 SQL 算术口径预测本次作答的掌握度增量：
+     * mastery_score = ROUND((correct_count + (correct?1:0)) * 100.0 / (attempt_count + 1), 2)
+     */
+    public static double projectMasteryDelta(KnowledgeMasteryEntity current, boolean correct) {
+        double before = (current == null || current.getMasteryScore() == null)
+                ? 0.0 : current.getMasteryScore().doubleValue();
+        int prevAttempts = (current == null || current.getAttemptCount() == null) ? 0 : Math.max(0, current.getAttemptCount());
+        int prevCorrect = (current == null || current.getCorrectCount() == null) ? 0 : Math.max(0, current.getCorrectCount());
+        int nextAttempts = prevAttempts + 1;
+        int nextCorrect = prevCorrect + (correct ? 1 : 0);
+        double after = BigDecimal.valueOf(nextCorrect * 100.0 / nextAttempts)
+                .setScale(2, RoundingMode.HALF_UP)
+                .doubleValue();
+        return Math.round((after - before) * 100.0) / 100.0;
+    }
+
+    private void syncStudyPlanTasks(long userId, long wrongQuestionId, long attemptQuestionId, LocalDateTime now) {
+        if (studyPlanMapper == null) return;
         try {
-            var today = studyPlanService.today(userId);
-            if (today != null && today.tasks() != null) {
-                for (var task : today.tasks()) {
-                    if (Objects.equals(task.targetId(), kpId) && !"DONE".equals(task.state())) {
-                        studyPlanService.updateTask(userId, task.id(), "DONE");
-                    }
-                }
-            }
-        } catch (RuntimeException ignored) {
-            // 计划联动失败不阻断主闭环
+            StudyPlanMapper.PlanRow todayPlan = studyPlanMapper.findPlan(userId, LocalDate.now(clock));
+            if (todayPlan == null || todayPlan.id() == null) return;
+            studyPlanMapper.completePendingTaskByTypeAndTarget(userId, todayPlan.id(), "REVIEW", wrongQuestionId, now);
+            studyPlanMapper.completePendingTaskByTypeAndTarget(userId, todayPlan.id(), "PRACTICE", attemptQuestionId, now);
+        } catch (RuntimeException ex) {
+            log.warn("错题消错同步当日学习计划任务失败 userId={}: {}", userId, ex.getMessage());
         }
     }
 
-    private double readMasteryScore(long userId, Long kpId) {
-        if (kpId == null) return 0.0;
-        KnowledgeMasteryEntity m = masteryMapper.selectOne(new QueryWrapper<KnowledgeMasteryEntity>()
-                .eq("user_id", userId).eq("knowledge_point_id", kpId).last("LIMIT 1"));
-        return m == null || m.getMasteryScore() == null ? 0.0 : m.getMasteryScore().doubleValue();
+    private void invalidateActiveCycleGuidance(long userId, Long courseId) {
+        if (cycleMapper == null || courseId == null) return;
+        try {
+            // guidance_json 列为 TEXT NOT NULL，写空串促使下次访问重新生成结合最新错因的导学
+            cycleMapper.update(null, new UpdateWrapper<CognitiveDiagnosisCycleEntity>()
+                    .eq("user_id", userId)
+                    .eq("course_id", courseId)
+                    .eq("status", "ACTIVE")
+                    .set("guidance_json", "")
+                    .set("updated_at", LocalDateTime.now(clock)));
+        } catch (RuntimeException ex) {
+            log.warn("失效活跃认知诊断导学缓存失败 userId={} courseId={}: {}", userId, courseId, ex.getMessage());
+        }
     }
 
-    private List<AiWrongQuestionClient.TripleEvidence> fetchTriples(String kpName, int topK) {
-        if (kpName == null || kpName.isBlank() || graphClient == null) return List.of();
+    private KnowledgeMasteryEntity readMasteryEntity(long userId, Long kpId) {
+        if (kpId == null) return null;
+        return masteryMapper.selectOne(new QueryWrapper<KnowledgeMasteryEntity>()
+                .eq("user_id", userId).eq("knowledge_point_id", kpId).last("LIMIT 1"));
+    }
+
+    private List<AiWrongQuestionClient.TripleEvidence> fetchTriplesCached(String kpName, int topK) {
+        if (kpName == null || kpName.isBlank()) return List.of();
+        String trimmed = kpName.trim();
+        if (cache != null) {
+            try {
+                var cachedGraph = cache.get(RedisKeys.graphEntity(trimmed), GraphResponse.class);
+                if (cachedGraph.isPresent() && cachedGraph.get().edges() != null && !cachedGraph.get().edges().isEmpty()) {
+                    return cachedGraph.get().edges().stream()
+                            .limit(topK)
+                            .map(e -> new AiWrongQuestionClient.TripleEvidence(e.source(), e.label(), e.target(), e.score()))
+                            .toList();
+                }
+            } catch (RuntimeException ex) {
+                log.warn("读取知识图谱 Redis 缓存失败 entity={}: {}", trimmed, ex.getMessage());
+            }
+        }
+        if (graphClient == null) return List.of();
         try {
-            PythonGraphClient.PythonGraphResponse res = graphClient.retrieve(kpName, topK);
+            PythonGraphClient.PythonGraphResponse res = graphClient.retrieve(trimmed, topK);
             if (res != null && res.triples() != null) {
                 return res.triples().stream()
                         .map(t -> new AiWrongQuestionClient.TripleEvidence(t.subject(), t.predicate(), t.object(), t.score()))
                         .toList();
             }
-        } catch (RuntimeException ignored) {
-            // 图谱服务不可用时降级
+        } catch (RuntimeException ex) {
+            log.warn("调用 Python 图谱检索失败 entity={}: {}", trimmed, ex.getMessage());
         }
         return List.of();
+    }
+
+    private void bumpTeachingDashboard() {
+        if (cache != null && !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+        }
+    }
+
+    private <T> T executeInTx(Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
     }
 
     private List<String> latestWrongOptions(long userId, long questionId) {
@@ -554,6 +815,16 @@ public class WrongQuestionClosedLoopService {
                 .filter(s -> !s.isBlank())
                 .sorted()
                 .collect(Collectors.joining(","));
+    }
+
+    static String truncate(String value, int maxLen) {
+        if (value == null) return "";
+        String trimmed = value.trim();
+        return trimmed.length() <= maxLen ? trimmed : trimmed.substring(0, maxLen);
+    }
+
+    private static String nonBlank(String value, String fallback) {
+        return (value == null || value.isBlank()) ? fallback : value.trim();
     }
 
     private QuizQuestionEntity requireQuestion(long questionId) {
@@ -633,10 +904,10 @@ public class WrongQuestionClosedLoopService {
             List<String> remediationSteps,
             String source,
             boolean cached,
-            Instant updatedAt
+            LocalDateTime updatedAt
     ) { }
 
-    public record RemediationLogItem(Long id, Long attemptQuestionId, String verificationMode, boolean correct, Instant createdAt) { }
+    public record RemediationLogItem(Long id, Long attemptQuestionId, String verificationMode, boolean correct, LocalDateTime createdAt) { }
 
     public record RemediationContextView(
             Long questionId,

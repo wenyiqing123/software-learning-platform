@@ -14,11 +14,22 @@ public record LearningGuidanceRequest(
         @NotBlank @Size(max = 80) String profileLabel,
         @Size(max = 300) String profileReason,
         @NotEmpty @Size(max = 8) List<@Valid StepInput> steps,
-        List<@Size(max = 120) String> weakSummary
+        List<@Size(max = 120) String> weakSummary,
+        List<@Size(max = 80) String> recentErrorTypes
 ) {
+    public LearningGuidanceRequest(
+            String profileLabel,
+            String profileReason,
+            List<StepInput> steps,
+            List<String> weakSummary
+    ) {
+        this(profileLabel, profileReason, steps, weakSummary, List.of());
+    }
+
     public LearningGuidanceRequest {
         steps = steps == null ? List.of() : List.copyOf(steps);
         weakSummary = weakSummary == null ? List.of() : List.copyOf(weakSummary);
+        recentErrorTypes = recentErrorTypes == null ? List.of() : List.copyOf(recentErrorTypes);
     }
 
     public record StepInput(

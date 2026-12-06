@@ -1,20 +1,61 @@
 package edu.wfust.learning.platform.quiz;
 
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.entity.KnowledgeMasteryEntity;
+import edu.wfust.learning.platform.entity.KnowledgePointEntity;
+import edu.wfust.learning.platform.entity.QuizQuestionEntity;
+import edu.wfust.learning.platform.entity.WrongQuestionAnalysisEntity;
 import edu.wfust.learning.platform.entity.WrongQuestionEntity;
 import edu.wfust.learning.platform.entity.WrongQuestionRemediationLogEntity;
+import edu.wfust.learning.platform.flashcard.FlashcardService;
+import edu.wfust.learning.platform.knowledge.PythonGraphClient;
+import edu.wfust.learning.platform.mapper.CognitiveDiagnosisCycleMapper;
+import edu.wfust.learning.platform.mapper.FlashcardMapper;
+import edu.wfust.learning.platform.mapper.KnowledgeMasteryMapper;
+import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
+import edu.wfust.learning.platform.mapper.QuizAttemptMapper;
+import edu.wfust.learning.platform.mapper.QuizOptionDiagnosisMapper;
+import edu.wfust.learning.platform.mapper.QuizQuestionMapper;
+import edu.wfust.learning.platform.mapper.StudyPlanMapper;
+import edu.wfust.learning.platform.mapper.WrongQuestionAnalysisMapper;
+import edu.wfust.learning.platform.mapper.WrongQuestionMapper;
+import edu.wfust.learning.platform.mapper.WrongQuestionRemediationLogMapper;
+import edu.wfust.learning.platform.messaging.LearningEventPublisher;
+import edu.wfust.learning.platform.notes.LearningNotesMapper;
+import edu.wfust.learning.platform.notes.LearningNotesService;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class WrongQuestionClosedLoopServiceTest {
+
+    private final Clock fixedClock = Clock.fixed(Instant.parse("2026-12-07T02:00:00Z"), ZoneId.of("Asia/Shanghai"));
 
     @Test
     void normalizeOptionsKey_sortsAndJoinsWithoutNulls() {
         assertThat(WrongQuestionClosedLoopService.normalizeOptionsKey(null)).isEmpty();
         assertThat(WrongQuestionClosedLoopService.normalizeOptionsKey(List.of())).isEmpty();
         assertThat(WrongQuestionClosedLoopService.normalizeOptionsKey(List.of("C", "A", "B"))).isEqualTo("A,B,C");
+        assertThat(WrongQuestionClosedLoopService.truncate("a".repeat(200), 64)).hasSize(64);
     }
 
     @Test
@@ -48,6 +89,19 @@ class WrongQuestionClosedLoopServiceTest {
     }
 
     @Test
+    void projectMasteryDelta_matchesKnowledgeMasteryMapperFormula() {
+        assertThat(WrongQuestionClosedLoopService.projectMasteryDelta(null, true)).isEqualTo(100.0);
+        assertThat(WrongQuestionClosedLoopService.projectMasteryDelta(null, false)).isEqualTo(0.0);
+
+        KnowledgeMasteryEntity current = new KnowledgeMasteryEntity();
+        current.setAttemptCount(3);
+        current.setCorrectCount(2);
+        current.setMasteryScore(new BigDecimal("66.67"));
+        // (2 + 1) * 100.0 / 4 = 75.00; delta = 75.00 - 66.67 = 8.33
+        assertThat(WrongQuestionClosedLoopService.projectMasteryDelta(current, true)).isEqualTo(8.33);
+    }
+
+    @Test
     void aiClientRuleFallback_producesStructuredDiagnosis() {
         var result = AiWrongQuestionClient.ruleFallback(
                 List.of("A"),
@@ -61,6 +115,143 @@ class WrongQuestionClosedLoopServiceTest {
         assertThat(result.rootCause()).contains("A").contains("B");
         assertThat(result.relatedTriples()).hasSize(1);
         assertThat(result.remediationSteps()).isNotEmpty();
+    }
+
+    @Test
+    void analyze_recoversFromConcurrentDuplicateKeyException() {
+        QuizQuestionMapper qMapper = mock(QuizQuestionMapper.class);
+        QuizAttemptMapper aMapper = mock(QuizAttemptMapper.class);
+        WrongQuestionMapper wMapper = mock(WrongQuestionMapper.class);
+        WrongQuestionAnalysisMapper anaMapper = mock(WrongQuestionAnalysisMapper.class);
+        WrongQuestionRemediationLogMapper logMapper = mock(WrongQuestionRemediationLogMapper.class);
+        QuizOptionDiagnosisMapper diagMapper = mock(QuizOptionDiagnosisMapper.class);
+        KnowledgePointMapper kpMapper = mock(KnowledgePointMapper.class);
+        KnowledgeMasteryMapper mMapper = mock(KnowledgeMasteryMapper.class);
+        PythonGraphClient gClient = mock(PythonGraphClient.class);
+        AiWrongQuestionClient aiClient = mock(AiWrongQuestionClient.class);
+
+        QuizQuestionEntity q = new QuizQuestionEntity();
+        q.setId(10L);
+        q.setKnowledgePointId(2L);
+        q.setStem("测试题干");
+        q.setOptionsJson("[]");
+        q.setAnswerJson("[\"B\"]");
+        when(qMapper.selectById(10L)).thenReturn(q);
+        when(anaMapper.findByUserQuestionOption(1L, 10L, ""))
+                .thenReturn(null)
+                .thenReturn(null)
+                .thenAnswer(inv -> {
+                    WrongQuestionAnalysisEntity concurrent = new WrongQuestionAnalysisEntity();
+                    concurrent.setId(99L);
+                    concurrent.setUserId(1L);
+                    concurrent.setQuestionId(10L);
+                    concurrent.setLastWrongOption("");
+                    return concurrent;
+                });
+        when(anaMapper.insert(any(WrongQuestionAnalysisEntity.class))).thenThrow(new DuplicateKeyException("dup"));
+        when(aiClient.analyze(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new AiWrongQuestionClient.AnalyzeResult(
+                        "e".repeat(80), "根因", "辨析", List.of(), List.of("步骤"), "LLM_LONG_SOURCE_NAME_OVER_32_CHARS_XYZ"));
+
+        WrongQuestionClosedLoopService service = new WrongQuestionClosedLoopService(
+                qMapper, aMapper, wMapper, anaMapper, logMapper, diagMapper, kpMapper, mMapper,
+                gClient, aiClient, mock(QuizService.class), mock(FlashcardService.class), mock(FlashcardMapper.class),
+                mock(LearningNotesService.class), mock(LearningEventPublisher.class), new ObjectMapper(), fixedClock,
+                (StudyPlanMapper) null, (RedisCacheClient) null, (TransactionTemplate) null,
+                (CognitiveDiagnosisCycleMapper) null, (LearningNotesMapper) null);
+
+        var view = service.analyze(1L, 10L, false, null);
+        assertThat(view.id()).isEqualTo(99L);
+        assertThat(view.errorType()).hasSize(64);
+        assertThat(view.source()).hasSize(32);
+        verify(anaMapper).updateById(any(WrongQuestionAnalysisEntity.class));
+    }
+
+    @Test
+    void verifyAttempt_usesSpacedReviewSubmitAndSyncsStudyPlanWithoutRollback() {
+        QuizQuestionMapper qMapper = mock(QuizQuestionMapper.class);
+        WrongQuestionMapper wMapper = mock(WrongQuestionMapper.class);
+        WrongQuestionRemediationLogMapper logMapper = mock(WrongQuestionRemediationLogMapper.class);
+        KnowledgeMasteryMapper mMapper = mock(KnowledgeMasteryMapper.class);
+        QuizService quizService = mock(QuizService.class);
+        LearningEventPublisher publisher = mock(LearningEventPublisher.class);
+        StudyPlanMapper planMapper = mock(StudyPlanMapper.class);
+        CognitiveDiagnosisCycleMapper cycleMapper = mock(CognitiveDiagnosisCycleMapper.class);
+
+        QuizQuestionEntity q = new QuizQuestionEntity();
+        q.setId(10L);
+        q.setCourseId(1L);
+        q.setKnowledgePointId(2L);
+        when(qMapper.selectById(10L)).thenReturn(q);
+
+        WrongQuestionEntity wrong = new WrongQuestionEntity();
+        wrong.setId(55L);
+        wrong.setUserId(1L);
+        wrong.setQuestionId(10L);
+        wrong.setStatus("UNMASTERED");
+        when(wMapper.findOwnedForUpdate(1L, 10L)).thenReturn(wrong);
+
+        when(quizService.submitForSpacedReview(1L, 10L, List.of("B")))
+                .thenReturn(new QuizService.SubmitAnswerResponse(77L, 10L, true, List.of("B"), "解析", 1));
+        when(logMapper.findByUserAndSourceQuestion(1L, 10L))
+                .thenReturn(List.of(log(10L, "ORIGINAL_REDO", true), log(11L, "SIMILAR_VARIANT", true)));
+        when(wMapper.update(eq(null), any())).thenReturn(1);
+        when(planMapper.findPlan(eq(1L), any(LocalDate.class))).thenReturn(new StudyPlanMapper.PlanRow(88L, 1L, LocalDate.of(2026, 12, 7), 30));
+
+        WrongQuestionClosedLoopService service = new WrongQuestionClosedLoopService(
+                qMapper, mock(QuizAttemptMapper.class), wMapper, mock(WrongQuestionAnalysisMapper.class),
+                logMapper, mock(QuizOptionDiagnosisMapper.class), mock(KnowledgePointMapper.class), mMapper,
+                mock(PythonGraphClient.class), mock(AiWrongQuestionClient.class), quizService,
+                mock(FlashcardService.class), mock(FlashcardMapper.class), mock(LearningNotesService.class),
+                publisher, new ObjectMapper(), fixedClock, planMapper, mock(RedisCacheClient.class),
+                (TransactionTemplate) null, cycleMapper, (LearningNotesMapper) null);
+
+        var res = service.verifyAttempt(1L, 10L, 10L, List.of("B"));
+
+        assertThat(res.autoMastered()).isTrue();
+        assertThat(res.remediationStatus()).isEqualTo("VERIFIED");
+        verify(quizService).submitForSpacedReview(1L, 10L, List.of("B"));
+        verify(quizService, never()).submit(anyLong(), anyLong(), any());
+        verify(planMapper).completePendingTaskByTypeAndTarget(eq(1L), eq(88L), eq("REVIEW"), eq(55L), any(LocalDateTime.class));
+        verify(planMapper).completePendingTaskByTypeAndTarget(eq(1L), eq(88L), eq("PRACTICE"), eq(10L), any(LocalDateTime.class));
+        verify(publisher).publishWrongQuestionChanged(1L, 10L);
+    }
+
+    @Test
+    void toNoteAndToFlashcard_areIdempotent() {
+        QuizQuestionMapper qMapper = mock(QuizQuestionMapper.class);
+        QuizQuestionEntity q = new QuizQuestionEntity();
+        q.setId(10L);
+        q.setKnowledgePointId(2L);
+        when(qMapper.selectById(10L)).thenReturn(q);
+
+        LearningNotesMapper notesMapper = mock(LearningNotesMapper.class);
+        LearningNotesMapper.NoteRow existingNote = new LearningNotesMapper.NoteRow();
+        existingNote.setId(123L);
+        existingNote.setKnowledgePointId(2L);
+        when(notesMapper.findByUserAndMarker(1L, "[错题归因#10]")).thenReturn(existingNote);
+
+        FlashcardMapper fcMapper = mock(FlashcardMapper.class);
+        FlashcardService fcService = mock(FlashcardService.class);
+        when(fcMapper.findCards(eq(1L), eq(null), eq(2L), any())).thenReturn(List.of());
+        when(fcService.review(1L, 2L, 0)).thenThrow(new DuplicateKeyException("dup"));
+
+        WrongQuestionClosedLoopService service = new WrongQuestionClosedLoopService(
+                qMapper, mock(QuizAttemptMapper.class), mock(WrongQuestionMapper.class),
+                mock(WrongQuestionAnalysisMapper.class), mock(WrongQuestionRemediationLogMapper.class),
+                mock(QuizOptionDiagnosisMapper.class), mock(KnowledgePointMapper.class), mock(KnowledgeMasteryMapper.class),
+                mock(PythonGraphClient.class), mock(AiWrongQuestionClient.class), mock(QuizService.class),
+                fcService, fcMapper, mock(LearningNotesService.class),
+                mock(LearningEventPublisher.class), new ObjectMapper(), fixedClock,
+                (StudyPlanMapper) null, (RedisCacheClient) null, (TransactionTemplate) null,
+                (CognitiveDiagnosisCycleMapper) null, notesMapper);
+
+        var noteSeed = service.toNote(1L, 10L);
+        assertThat(noteSeed.alreadyExists()).isTrue();
+        assertThat(noteSeed.noteId()).isEqualTo(123L);
+
+        var fcSeed = service.toFlashcard(1L, 10L);
+        assertThat(fcSeed.alreadyExists()).isTrue();
     }
 
     private static WrongQuestionRemediationLogEntity log(Long attemptQId, String mode, boolean correct) {

@@ -65,7 +65,23 @@ public class LearningReportService {
             practiceView(practice), reviewView(reviews), planView(plans), daily,
             mapper.chapters(userId, courseId, start, end).stream().map(row -> new ChapterView(row.chapterId(), row.chapterName(), value(row.totalSections()), value(row.completedSections()), value(row.completedInPeriod()))).toList(),
             mapper.knowledge(userId, courseId).stream().map(row -> new KnowledgeView(row.pointId(), row.pointName(), round(row.mastery()), value(row.attempts()), value(row.correct()), value(row.dueReviewCount()))).toList(),
-            buildClosure(userId, courseId));
+            buildClosure(userId, courseId),
+            buildWrongRemediation(userId, courseId, start, end));
+    }
+
+    private WrongRemediationView buildWrongRemediation(long userId, Long courseId, LocalDateTime start, LocalDateTime end) {
+        var summary = mapper.wrongRemediation(userId, courseId, start, end);
+        var dist = mapper.errorTypeDistribution(userId, courseId);
+        long unmastered = summary == null ? 0L : value(summary.unmasteredCount());
+        long masteredTotal = summary == null ? 0L : value(summary.masteredTotal());
+        long verifiedCount = summary == null ? 0L : value(summary.verifiedCount());
+        long periodRemediated = summary == null ? 0L : value(summary.periodRemediatedCount());
+        long total = unmastered + masteredTotal;
+        double rate = total == 0 ? 0.0 : Math.round(masteredTotal * 10000.0 / total) / 100.0;
+        List<ErrorTypeStatView> items = dist == null ? List.of() : dist.stream()
+                .map(item -> new ErrorTypeStatView(item.errorType(), value(item.count())))
+                .toList();
+        return new WrongRemediationView(unmastered, masteredTotal, verifiedCount, periodRemediated, rate, items);
     }
 
     private DiagnosisClosureView buildClosure(long userId, Long courseId) {
@@ -84,6 +100,15 @@ public class LearningReportService {
         if (report.diagnosisClosure() != null && report.diagnosisClosure().completedCycles() > 0) {
             csv.append(row("导学闭环", "学习与再诊断汇总", "", report.diagnosisClosure().completedCycles(), report.diagnosisClosure().resolvedWeakPoints(), "", "平均掌握度增益 " + report.diagnosisClosure().averageGain() + "%")).append('\n');
         }
+        if (report.wrongRemediation() != null) {
+            var wr = report.wrongRemediation();
+            csv.append(row("错题闭环", "错题验证式消错统计", wr.remediationRate() + "%", wr.masteredTotal() + wr.unmasteredCount(), wr.verifiedCount(), wr.unmasteredCount(), "周期内消错 " + wr.periodRemediatedCount() + " 题")).append('\n');
+            if (wr.errorTypeDistribution() != null) {
+                for (ErrorTypeStatView stat : wr.errorTypeDistribution()) {
+                    csv.append(row("错因分布", stat.errorType(), "", stat.count(), "", "", "高频错因类型统计")).append('\n');
+                }
+            }
+        }
         return csv.toString().getBytes(StandardCharsets.UTF_8);
     }
 
@@ -95,11 +120,16 @@ public class LearningReportService {
     private static double round(Double value){return value==null?0:Math.round(Math.max(0,Math.min(100,value))*100.0)/100.0;}
 
     private static final class ActivityBuilder { long attempts,correct,reading; void practice(LearningReportMapper.DailyPractice row){attempts=value(row.attempts());correct=value(row.correct());} void reading(LearningReportMapper.DailyReading row){reading=value(row.completed());} DailyActivity view(LocalDate date){return new DailyActivity(date,attempts,correct,reading);} }
-    public record ReportView(LocalDate from, LocalDate to, int days, Long courseId, String courseName, ReadingView reading, PracticeView practice, ReviewView reviews, PlanView plans, List<DailyActivity> dailyActivity, List<ChapterView> chapters, List<KnowledgeView> knowledge, DiagnosisClosureView diagnosisClosure) {
+    public record ReportView(LocalDate from, LocalDate to, int days, Long courseId, String courseName, ReadingView reading, PracticeView practice, ReviewView reviews, PlanView plans, List<DailyActivity> dailyActivity, List<ChapterView> chapters, List<KnowledgeView> knowledge, DiagnosisClosureView diagnosisClosure, WrongRemediationView wrongRemediation) {
         public ReportView(LocalDate from, LocalDate to, int days, Long courseId, String courseName, ReadingView reading, PracticeView practice, ReviewView reviews, PlanView plans, List<DailyActivity> dailyActivity, List<ChapterView> chapters, List<KnowledgeView> knowledge) {
-            this(from, to, days, courseId, courseName, reading, practice, reviews, plans, dailyActivity, chapters, knowledge, null);
+            this(from, to, days, courseId, courseName, reading, practice, reviews, plans, dailyActivity, chapters, knowledge, null, null);
+        }
+        public ReportView(LocalDate from, LocalDate to, int days, Long courseId, String courseName, ReadingView reading, PracticeView practice, ReviewView reviews, PlanView plans, List<DailyActivity> dailyActivity, List<ChapterView> chapters, List<KnowledgeView> knowledge, DiagnosisClosureView diagnosisClosure) {
+            this(from, to, days, courseId, courseName, reading, practice, reviews, plans, dailyActivity, chapters, knowledge, diagnosisClosure, null);
         }
     }
+    public record ErrorTypeStatView(String errorType, long count) { }
+    public record WrongRemediationView(long unmasteredCount, long masteredTotal, long verifiedCount, long periodRemediatedCount, double remediationRate, List<ErrorTypeStatView> errorTypeDistribution) { }
     public record DiagnosisClosureView(long completedCycles, long resolvedWeakPoints, double averageGain) { }
     public record ReadingView(long totalSections,long completedSections,long completedInPeriod) { }
     public record PracticeView(long attempts,long correct,double accuracy) { }

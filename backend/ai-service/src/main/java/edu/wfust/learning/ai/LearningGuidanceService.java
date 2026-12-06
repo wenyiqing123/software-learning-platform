@@ -116,6 +116,9 @@ public class LearningGuidanceService {
         if (!request.weakSummary().isEmpty()) {
             sb.append("\n待重点关注知识点：").append(String.join("；", request.weakSummary()));
         }
+        if (!request.recentErrorTypes().isEmpty()) {
+            sb.append("\n近期未消错高频错因：").append(String.join("、", request.recentErrorTypes()));
+        }
         sb.append("\n\n推荐最简学习路径（按拓扑先修顺序）：\n");
         for (int i = 0; i < request.steps().size(); i++) {
             LearningGuidanceRequest.StepInput step = request.steps().get(i);

@@ -14,6 +14,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -27,6 +29,7 @@ import java.util.Map;
 @PreAuthorize("hasRole('ADMIN')")
 public class TeachingDashboardService {
     private static final Duration DASHBOARD_CACHE_TTL = Duration.ofMinutes(3);
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final CourseMapper courses;
     private final TeachingDashboardMapper mapper;
@@ -125,20 +128,17 @@ public class TeachingDashboardService {
     }
     private String extractFirstTripleLabel(String json) {
         if (json == null || json.isBlank() || "[]".equals(json.trim())) return "";
-        int sIdx = json.indexOf("\"subject\"");
-        int pIdx = json.indexOf("\"predicate\"");
-        int oIdx = json.indexOf("\"object\"");
-        if (sIdx < 0 || pIdx < 0 || oIdx < 0) return "";
-        String s = extractJsonField(json, sIdx);
-        String p = extractJsonField(json, pIdx);
-        String o = extractJsonField(json, oIdx);
-        return (!s.isBlank() && !o.isBlank()) ? (s + " → " + p + " → " + o) : "";
-    }
-    private String extractJsonField(String json, int keyPos) {
-        int colon = json.indexOf(':', keyPos);
-        int q1 = colon >= 0 ? json.indexOf('"', colon + 1) : -1;
-        int q2 = q1 >= 0 ? json.indexOf('"', q1 + 1) : -1;
-        return (q1 >= 0 && q2 > q1) ? json.substring(q1 + 1, q2) : "";
+        try {
+            List<Map<String, Object>> list = JSON.readValue(json, new TypeReference<>() { });
+            if (list == null || list.isEmpty()) return "";
+            Map<String, Object> first = list.getFirst();
+            String s = first.get("subject") == null ? "" : String.valueOf(first.get("subject")).trim();
+            String p = first.get("predicate") == null ? "" : String.valueOf(first.get("predicate")).trim();
+            String o = first.get("object") == null ? "" : String.valueOf(first.get("object")).trim();
+            return (!s.isBlank() && !o.isBlank()) ? (s + " → " + p + " → " + o) : "";
+        } catch (RuntimeException ignored) {
+            return "";
+        }
     }
     private String profileLabel(String code) {
         try { return LearnerProfileType.valueOf(code).label(); }

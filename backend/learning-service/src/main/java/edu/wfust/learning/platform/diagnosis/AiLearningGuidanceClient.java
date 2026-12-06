@@ -5,6 +5,8 @@ import edu.wfust.learning.platform.diagnosis.DiagnosisModels.GuidanceResult;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.GuidanceStepAdvice;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.PathNodePlan;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.ProfileResult;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
@@ -25,13 +27,22 @@ import java.util.stream.Collectors;
  */
 @Component
 public class AiLearningGuidanceClient {
+    private static final Logger log = LoggerFactory.getLogger(AiLearningGuidanceClient.class);
     private final RestClient client;
 
+    public AiLearningGuidanceClient(String baseUrl) {
+        this(baseUrl, Duration.ofSeconds(3), Duration.ofSeconds(60));
+    }
+
     @Autowired
-    public AiLearningGuidanceClient(@Value("${ai.service.base-url:http://127.0.0.1:8082}") String baseUrl) {
+    public AiLearningGuidanceClient(
+            @Value("${ai.service.base-url:http://127.0.0.1:8082}") String baseUrl,
+            @Value("${ai.service.connect-timeout:3s}") Duration connectTimeout,
+            @Value("${ai.service.read-timeout:60s}") Duration readTimeout
+    ) {
         var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(3));
-        factory.setReadTimeout(Duration.ofSeconds(25));
+        factory.setConnectTimeout(connectTimeout);
+        factory.setReadTimeout(readTimeout);
         this.client = RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(factory)
@@ -49,11 +60,22 @@ public class AiLearningGuidanceClient {
             List<PathNodePlan> steps,
             List<PathNodePlan> rankedWeakNodes
     ) {
+        return generate(authorization, profile, steps, rankedWeakNodes, List.of());
+    }
+
+    public GuidanceResult generate(
+            String authorization,
+            ProfileResult profile,
+            List<PathNodePlan> steps,
+            List<PathNodePlan> rankedWeakNodes,
+            List<String> recentErrorTypes
+    ) {
+        List<String> safeErrors = recentErrorTypes == null ? List.of() : recentErrorTypes;
         if (steps == null || steps.isEmpty()) {
-            return deterministicFallback(profile, List.of());
+            return deterministicFallback(profile, List.of(), safeErrors);
         }
         if (authorization == null || authorization.isBlank()) {
-            return deterministicFallback(profile, steps);
+            return deterministicFallback(profile, steps, safeErrors);
         }
         try {
             Map<String, Object> payload = new LinkedHashMap<>();
@@ -74,6 +96,9 @@ public class AiLearningGuidanceClient {
                     .limit(4)
                     .map(w -> w.name() + " (" + Math.round(w.thetaPercent()) + "%)")
                     .toList());
+            if (!safeErrors.isEmpty()) {
+                payload.put("recentErrorTypes", safeErrors);
+            }
 
             Map<String, Object> response = client.post()
                     .uri("/api/ai/learning-guidance")
@@ -83,13 +108,18 @@ public class AiLearningGuidanceClient {
                     .body(new ParameterizedTypeReference<>() { });
 
             GuidanceResult parsed = parseRemoteResponse(response, steps);
-            return parsed != null ? parsed : deterministicFallback(profile, steps);
-        } catch (RestClientException | IllegalStateException ignored) {
-            return deterministicFallback(profile, steps);
+            return parsed != null ? parsed : deterministicFallback(profile, steps, safeErrors);
+        } catch (RestClientException | IllegalStateException ex) {
+            log.warn("认知诊断导学 AI 调用失败，已启用 RULE_FALLBACK 兜底：{}", ex.getMessage());
+            return deterministicFallback(profile, steps, safeErrors);
         }
     }
 
     public static GuidanceResult deterministicFallback(ProfileResult profile, List<PathNodePlan> steps) {
+        return deterministicFallback(profile, steps, List.of());
+    }
+
+    public static GuidanceResult deterministicFallback(ProfileResult profile, List<PathNodePlan> steps, List<String> recentErrorTypes) {
         if (steps == null || steps.isEmpty()) {
             return new GuidanceResult(
                     profile != null ? profile.reason() : "当前暂无需要补齐的薄弱路径节点，可按课程进度继续保持复习。",
@@ -100,9 +130,12 @@ public class AiLearningGuidanceClient {
             );
         }
         String chainText = steps.stream().map(PathNodePlan::name).collect(Collectors.joining(" → "));
+        String errorHint = (recentErrorTypes != null && !recentErrorTypes.isEmpty())
+                ? " 请重点防范近期未消错高频错因：" + String.join("、", recentErrorTypes) + "。"
+                : "";
         String overview = "当前识别为「" + profile.profileLabel() + "」。" + profile.reason()
                 + " 系统依据先修拓扑合规与路径最简原则，为你规划了「" + chainText + "」"
-                + steps.size() + " 步导学路径（先补未达标前置，再集中攻克核心薄弱点）。";
+                + steps.size() + " 步导学路径（先补未达标前置，再集中攻克核心薄弱点）。" + errorHint;
         List<GuidanceStepAdvice> adviceList = new ArrayList<>();
         for (PathNodePlan step : steps) {
             String focus;

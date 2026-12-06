@@ -2,6 +2,8 @@ package edu.wfust.learning.platform.quiz;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.entity.WrongQuestionEntity;
 import edu.wfust.learning.platform.mapper.SpacedReviewMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionMapper;
@@ -27,19 +29,24 @@ public class SpacedReviewService {
     private final ObjectMapper json;
     private final Clock clock;
     private final LearningEventPublisher eventPublisher;
+    private final RedisCacheClient cache;
     private final SpacedReviewPolicy policy=new SpacedReviewPolicy();
 
     public SpacedReviewService(SpacedReviewMapper reviews,QuizService quizzes,WrongQuestionMapper wrongQuestions,ObjectMapper json,Clock clock){
-        this(reviews,quizzes,wrongQuestions,json,clock,(LearningEventPublisher) null);
+        this(reviews,quizzes,wrongQuestions,json,clock,(LearningEventPublisher) null,(RedisCacheClient) null);
     }
 
     SpacedReviewService(SpacedReviewMapper reviews,QuizService quizzes,WrongQuestionMapper wrongQuestions,ObjectMapper json,Clock clock,LearningEventPublisher eventPublisher){
-        this.reviews=reviews;this.quizzes=quizzes;this.wrongQuestions=wrongQuestions;this.json=json;this.clock=clock;this.eventPublisher=eventPublisher;
+        this(reviews,quizzes,wrongQuestions,json,clock,eventPublisher,(RedisCacheClient) null);
+    }
+
+    SpacedReviewService(SpacedReviewMapper reviews,QuizService quizzes,WrongQuestionMapper wrongQuestions,ObjectMapper json,Clock clock,LearningEventPublisher eventPublisher,RedisCacheClient cache){
+        this.reviews=reviews;this.quizzes=quizzes;this.wrongQuestions=wrongQuestions;this.json=json;this.clock=clock;this.eventPublisher=eventPublisher;this.cache=cache;
     }
 
     @Autowired
-    public SpacedReviewService(SpacedReviewMapper reviews,QuizService quizzes,WrongQuestionMapper wrongQuestions,ObjectMapper json,Clock clock,ObjectProvider<LearningEventPublisher> publisherProvider){
-        this(reviews,quizzes,wrongQuestions,json,clock,publisherProvider==null?null:publisherProvider.getIfAvailable());
+    public SpacedReviewService(SpacedReviewMapper reviews,QuizService quizzes,WrongQuestionMapper wrongQuestions,ObjectMapper json,Clock clock,ObjectProvider<LearningEventPublisher> publisherProvider,ObjectProvider<RedisCacheClient> cacheProvider){
+        this(reviews,quizzes,wrongQuestions,json,clock,publisherProvider==null?null:publisherProvider.getIfAvailable(),cacheProvider==null?null:cacheProvider.getIfAvailable());
     }
 
     @Transactional
@@ -87,6 +94,7 @@ public class SpacedReviewService {
         wrongQuestions.update(null,new UpdateWrapper<WrongQuestionEntity>().eq("id",wrongId).eq("user_id",userId).set("review_streak",streak).set("status",mastered?"MASTERED":"UNMASTERED").set("mastered_at",mastered?now:null));
         ReviewResult result=new ReviewResult(answer.attemptId(),answer.questionId(),answer.correct(),answer.correctAnswer(),answer.explanation(),request.recallRating(),interval,next,mastered,streak);
         reviews.insertLog(userId,wrongId,request.requestKey().toString(),answer.attemptId(),request.recallRating(),answer.correct(),interval,now,next,writeResult(result),requestJson(request));
+        evictUserCachesAfterCommit(userId);
         return result;
     }
 
@@ -100,6 +108,15 @@ public class SpacedReviewService {
         if(reviews.setState(userId,wrongId,state,LocalDateTime.now(clock))==0) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"复习任务不存在");
         if("MASTERED".equals(state)) wrongQuestions.update(null,new UpdateWrapper<WrongQuestionEntity>().eq("id",wrongId).eq("user_id",userId).set("status","MASTERED").setSql("mastered_at=CURRENT_TIMESTAMP(6)"));
         if(eventPublisher!=null) eventPublisher.publishWrongQuestionChanged(userId, wrongId);
+        evictUserCachesAfterCommit(userId);
+    }
+
+    private void evictUserCachesAfterCommit(long userId) {
+        if (cache == null) return;
+        cache.runAfterCommit(() -> {
+            cache.delete(RedisKeys.dashboardOverview(userId), RedisKeys.recommendation(userId));
+            cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+        });
     }
     private void synchronize(long userId){reviews.synchronizeOpenWrongQuestions(userId);reviews.reopenNewlyUnmastered(userId);reviews.resetAfterNewAttempt(userId);}
     private String requestJson(ReviewRequest request){try{return json.writeValueAsString(new RequestPayload(request.answer(),request.recallRating()));}catch(Exception e){throw new IllegalStateException("无法校验复习请求",e);}}

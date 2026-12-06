@@ -7,6 +7,8 @@ import tools.jackson.databind.ObjectMapper;
 import edu.wfust.learning.platform.entity.KnowledgePointEntity;
 import edu.wfust.learning.platform.entity.QuizAttemptEntity;
 import edu.wfust.learning.platform.entity.QuizQuestionEntity;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.entity.WrongQuestionEntity;
 import edu.wfust.learning.platform.entity.WrongQuestionRemediationLogEntity;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
@@ -16,7 +18,9 @@ import edu.wfust.learning.platform.mapper.WrongQuestionAnalysisMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionRemediationLogMapper;
 import edu.wfust.learning.platform.messaging.LearningEventPublisher;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,16 +45,25 @@ public class QuizService {
     private final LearningEventPublisher eventPublisher;
     private final WrongQuestionAnalysisMapper analysisMapper;
     private final WrongQuestionRemediationLogMapper remediationLogMapper;
+    private final RedisCacheClient cache;
 
     public QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
                        KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher) {
-        this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher, null, null);
+        this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher,
+                (WrongQuestionAnalysisMapper) null, (WrongQuestionRemediationLogMapper) null, (RedisCacheClient) null);
     }
 
-    @Autowired
     public QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
                        KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher,
                        WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper) {
+        this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher,
+                analysisMapper, remediationLogMapper, (RedisCacheClient) null);
+    }
+
+    QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
+                KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher,
+                WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper,
+                RedisCacheClient cache) {
         this.questionMapper = questionMapper;
         this.attemptMapper = attemptMapper;
         this.wrongMapper = wrongMapper;
@@ -60,6 +73,16 @@ public class QuizService {
         this.eventPublisher = eventPublisher;
         this.analysisMapper = analysisMapper;
         this.remediationLogMapper = remediationLogMapper;
+        this.cache = cache;
+    }
+
+    @Autowired
+    public QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
+                       KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher,
+                       WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper,
+                       ObjectProvider<RedisCacheClient> cacheProvider) {
+        this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher,
+                analysisMapper, remediationLogMapper, cacheProvider == null ? null : cacheProvider.getIfAvailable());
     }
 
     public List<QuestionView> questions(Long knowledgePointId) {
@@ -116,6 +139,7 @@ public class QuizService {
         }
 
         eventPublisher.publishAfterCommit(userId, question.getKnowledgePointId(), correct, attempt.getId());
+        evictUserCachesAfterCommit(userId);
         return new SubmitAnswerResponse(attempt.getId(), questionId, correct, expected, question.getExplanation(), attemptMapper.countForUser(userId));
     }
 
@@ -184,6 +208,15 @@ public class QuizService {
         wrongMapper.update(null, new UpdateWrapper<WrongQuestionEntity>().eq("id", wrongItemId).eq("user_id", userId)
                 .set("status", "MASTERED").setSql("mastered_at = CURRENT_TIMESTAMP(6)"));
         eventPublisher.publishWrongQuestionChanged(userId, wrongItemId);
+        evictUserCachesAfterCommit(userId);
+    }
+
+    private void evictUserCachesAfterCommit(Long userId) {
+        if (cache == null || userId == null) return;
+        cache.runAfterCommit(() -> {
+            cache.delete(RedisKeys.dashboardOverview(userId), RedisKeys.recommendation(userId));
+            cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+        });
     }
 
     @Transactional
@@ -203,7 +236,17 @@ public class QuizService {
             wrong.setQuestionId(questionId);
             wrong.setWrongCount(1);
             wrong.setStatus("UNMASTERED");
-            wrongMapper.insert(wrong);
+            try {
+                wrongMapper.insert(wrong);
+            } catch (DuplicateKeyException ignored) {
+                wrongMapper.update(null, new UpdateWrapper<WrongQuestionEntity>()
+                        .eq("user_id", userId)
+                        .eq("question_id", questionId)
+                        .setSql("wrong_count = wrong_count + 1")
+                        .set("status", "UNMASTERED")
+                        .set("mastered_at", null)
+                        .setSql("last_wrong_at = CURRENT_TIMESTAMP(6)"));
+            }
         } else {
             wrongMapper.update(null, new UpdateWrapper<WrongQuestionEntity>().eq("id", existing.getId())
                     .setSql("wrong_count = wrong_count + 1").set("status", "UNMASTERED")

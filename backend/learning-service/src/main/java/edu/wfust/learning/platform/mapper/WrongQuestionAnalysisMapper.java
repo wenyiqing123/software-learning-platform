@@ -28,7 +28,7 @@ public interface WrongQuestionAnalysisMapper extends BaseMapper<WrongQuestionAna
     @Select("""
             SELECT * FROM wrong_question_analysis
             WHERE user_id = #{userId} AND question_id = #{questionId}
-            ORDER BY updated_at DESC
+            ORDER BY updated_at DESC, id DESC
             LIMIT 1
             """)
     WrongQuestionAnalysisEntity findLatestByUserQuestion(
@@ -41,4 +41,22 @@ public interface WrongQuestionAnalysisMapper extends BaseMapper<WrongQuestionAna
             WHERE user_id = #{userId}
             """)
     List<Long> findAnalyzedQuestionIds(@Param("userId") Long userId);
+
+    @Select("""
+            SELECT a.error_type AS errorType, COUNT(*) AS cnt
+            FROM wrong_question w
+            JOIN quiz_question q ON q.id = w.question_id AND q.enabled = TRUE
+            JOIN wrong_question_analysis a ON a.user_id = w.user_id AND a.question_id = w.question_id
+            WHERE w.user_id = #{userId} AND w.status <> 'MASTERED'
+              AND (#{courseId} IS NULL OR q.course_id = #{courseId})
+            GROUP BY a.error_type
+            ORDER BY cnt DESC, a.error_type ASC
+            LIMIT 4
+            """)
+    List<ErrorTypeCount> findRecentUnmasteredErrorTypes(
+            @Param("userId") Long userId,
+            @Param("courseId") Long courseId
+    );
+
+    record ErrorTypeCount(String errorType, Long cnt) { }
 }

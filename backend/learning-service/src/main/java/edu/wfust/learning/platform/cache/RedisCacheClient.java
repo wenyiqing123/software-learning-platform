@@ -83,9 +83,12 @@ public class RedisCacheClient {
         }
         try {
             String payload = json.writeValueAsString(value);
-            redis.opsForValue().set(key, payload, withJitter(baseTtl));
+            var ops = redis.opsForValue();
+            if (ops != null) {
+                ops.set(key, payload, withJitter(baseTtl));
+            }
         } catch (RuntimeException ex) {
-            log.debug("Redis cache write skipped for key={}: {}", key, ex.getMessage());
+            log.warn("Redis cache write skipped for key={}: {}", key, ex.getMessage());
         }
     }
 
@@ -100,7 +103,7 @@ public class RedisCacheClient {
             }
             return Optional.ofNullable(ops.get(key));
         } catch (RuntimeException ex) {
-            log.debug("Redis get failed for key={}: {}", key, ex.getMessage());
+            log.warn("Redis get failed for key={}: {}", key, ex.getMessage());
             return Optional.empty();
         }
     }
@@ -115,12 +118,12 @@ public class RedisCacheClient {
                 ops.set(key, value, ttl);
             }
         } catch (RuntimeException ex) {
-            log.debug("Redis set failed for key={}: {}", key, ex.getMessage());
+            log.warn("Redis set failed for key={}: {}", key, ex.getMessage());
         }
     }
 
     public void delete(String... keys) {
-        if (redis == null || keys == null || keys.length == 0) {
+        if (!isAvailable() || keys == null || keys.length == 0) {
             return;
         }
         for (String key : keys) {
@@ -130,7 +133,7 @@ public class RedisCacheClient {
             try {
                 redis.delete(key);
             } catch (RuntimeException ex) {
-                log.debug("Redis delete failed for key={}: {}", key, ex.getMessage());
+                log.warn("Redis delete failed for key={}: {}", key, ex.getMessage());
             }
         }
     }
@@ -150,7 +153,7 @@ public class RedisCacheClient {
     }
 
     public boolean tryLock(String key, String ownerToken, Duration lease) {
-        if (redis == null || key == null || ownerToken == null || lease == null || lease.isZero() || lease.isNegative()) {
+        if (!isAvailable() || key == null || ownerToken == null || lease == null || lease.isZero() || lease.isNegative()) {
             return true;
         }
         try {
@@ -162,13 +165,13 @@ public class RedisCacheClient {
             return Boolean.TRUE.equals(acquired);
         } catch (RuntimeException ex) {
             // Redis 故障或不可用时降级放行，确保 Outbox 补偿任务不会因锁服务抖动停摆
-            log.debug("Redis lock unavailable for key={}, falling back to local execution: {}", key, ex.getMessage());
+            log.warn("Redis lock unavailable for key={}, falling back to local execution: {}", key, ex.getMessage());
             return true;
         }
     }
 
     public void unlock(String key, String ownerToken) {
-        if (redis == null || key == null || ownerToken == null) {
+        if (!isAvailable() || key == null || ownerToken == null) {
             return;
         }
         try {
@@ -181,7 +184,7 @@ public class RedisCacheClient {
                 redis.delete(key);
             }
         } catch (RuntimeException ex) {
-            log.debug("Redis unlock failed for key={}: {}", key, ex.getMessage());
+            log.warn("Redis unlock failed for key={}: {}", key, ex.getMessage());
         }
     }
 

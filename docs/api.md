@@ -172,3 +172,10 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 - `POST /api/quiz/wrong-questions/{sourceQuestionId}/verify-attempt`（`learning-service`，STUDENT）：原地作答判题、发布 Outbox 事件、达标自动消错（`VERIFIED`）并联动 `StudyPlanService`。
 - `POST /api/quiz/wrong-questions/{questionId}/to-flashcard` & `to-note`（`learning-service`，STUDENT）：幂等生成防错闪卡/错题笔记（返回 `alreadyExists`）。
 - `GET /api/admin/teaching-dashboard`：向后兼容扩展 `commonMistakes` 字段（高频错题、最高频误选选项、共性错因与卡壳三元组）。
+
+## 跨模块闭环扩展接口（V22）
+
+- `POST /api/tutor/unresolved-questions/{id}/to-note`（`learning-service`，STUDENT）：仅限 `RESOLVED` 工单，按 `[教师答疑#{id}]` 幂等保存学习笔记并返回 `{ noteId, knowledgePointId, alreadyExists, message }`。
+- `POST /api/tutor/unresolved-questions/{id}/to-flashcard`（`learning-service`，STUDENT）：仅限 `RESOLVED` 工单，幂等生成复习闪卡并返回 `{ knowledgePointId, knowledgePointName, alreadyExists, message }`。
+- `GET /api/reports/learning` & `/export`：向后兼容新增 `wrongRemediation`（`{ unmasteredCount, masteredTotal, verifiedCount, periodRemediatedCount, remediationRate, errorTypeDistribution: [{ errorType, count }] }`）与对应 CSV 汇总行。
+- `POST /api/ai/learning-guidance`（`ai-service`，STUDENT）：请求模型新增可选兼容字段 `recentErrorTypes: string[]`，用于将近期未消错高频错因融入导学建议与规则兜底。

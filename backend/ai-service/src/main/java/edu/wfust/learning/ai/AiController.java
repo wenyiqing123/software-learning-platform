@@ -1,6 +1,7 @@
 package edu.wfust.learning.ai;
 
 import edu.wfust.learning.ai.client.PythonKnowledgeClient;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -55,7 +56,10 @@ public class AiController {
     }
 
     @PostMapping(value = "/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream(@Valid @RequestBody AnswerRequest request) {
+    public SseEmitter stream(@Valid @RequestBody AnswerRequest request, HttpServletResponse response) {
+        if (response != null) {
+            response.setHeader("X-Accel-Buffering", "no");
+        }
         answerService.requireInteractive(request);
         SseEmitter emitter = new SseEmitter(streamTimeout.toMillis());
         new AnswerStreamSession(answerService, request, emitter, workers, deadlines, streamTimeout).start();

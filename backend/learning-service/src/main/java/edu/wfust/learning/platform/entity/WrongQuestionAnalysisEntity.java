@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
-import java.time.Instant;
+import java.time.LocalDateTime;
 
 /**
  * 错题 AI+三元组归因分析缓存实体。
@@ -22,8 +22,8 @@ public class WrongQuestionAnalysisEntity {
     private String relatedTriplesJson;
     private String remediationStepsJson;
     private String source;
-    private Instant createdAt;
-    private Instant updatedAt;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -45,8 +45,8 @@ public class WrongQuestionAnalysisEntity {
     public void setRemediationStepsJson(String remediationStepsJson) { this.remediationStepsJson = remediationStepsJson; }
     public String getSource() { return source; }
     public void setSource(String source) { this.source = source; }
-    public Instant getCreatedAt() { return createdAt; }
-    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
-    public Instant getUpdatedAt() { return updatedAt; }
-    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
 }

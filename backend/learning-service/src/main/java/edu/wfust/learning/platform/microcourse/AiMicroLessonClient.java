@@ -1,6 +1,7 @@
 package edu.wfust.learning.platform.microcourse;
 
 import edu.wfust.learning.platform.config.TraceIdFilter;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -17,10 +18,19 @@ import java.util.stream.Collectors;
 public class AiMicroLessonClient {
     private final RestClient client;
 
-    public AiMicroLessonClient(@Value("${ai.service.base-url:http://127.0.0.1:8082}") String baseUrl) {
+    public AiMicroLessonClient(String baseUrl) {
+        this(baseUrl, Duration.ofSeconds(3), Duration.ofSeconds(180));
+    }
+
+    @Autowired
+    public AiMicroLessonClient(
+            @Value("${ai.service.base-url:http://127.0.0.1:8082}") String baseUrl,
+            @Value("${ai.service.connect-timeout:3s}") Duration connectTimeout,
+            @Value("${ai.service.micro-lesson-read-timeout:180s}") Duration readTimeout
+    ) {
         var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(3));
-        factory.setReadTimeout(Duration.ofSeconds(180));
+        factory.setConnectTimeout(connectTimeout);
+        factory.setReadTimeout(readTimeout);
         client = RestClient.builder()
             .baseUrl(baseUrl)
             .requestFactory(factory)

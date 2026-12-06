@@ -82,6 +82,34 @@ public interface LearningReportMapper {
         """)
     List<KnowledgeSummary> knowledge(@Param("userId") Long userId, @Param("courseId") Long courseId);
 
+    @Select("""
+        SELECT
+          COALESCE(SUM(CASE WHEN w.status <> 'MASTERED' THEN 1 ELSE 0 END), 0) AS unmasteredCount,
+          COALESCE(SUM(CASE WHEN w.status = 'MASTERED' THEN 1 ELSE 0 END), 0) AS masteredTotal,
+          COALESCE(SUM(CASE WHEN w.status = 'MASTERED' AND EXISTS (
+              SELECT 1 FROM wrong_question_remediation_log rl
+              WHERE rl.user_id = w.user_id AND rl.source_question_id = w.question_id AND rl.is_correct = TRUE
+          ) THEN 1 ELSE 0 END), 0) AS verifiedCount,
+          COALESCE(SUM(CASE WHEN w.status = 'MASTERED' AND w.mastered_at >= #{start} AND w.mastered_at < #{end} THEN 1 ELSE 0 END), 0) AS periodRemediatedCount
+        FROM wrong_question w
+        JOIN quiz_question q ON q.id = w.question_id AND q.enabled = TRUE
+        JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
+        WHERE w.user_id = #{userId} AND (#{courseId} IS NULL OR c.id = #{courseId})
+        """)
+    WrongRemediationSummary wrongRemediation(@Param("userId") Long userId, @Param("courseId") Long courseId, @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    @Select("""
+        SELECT a.error_type AS errorType, COUNT(*) AS count
+        FROM wrong_question_analysis a
+        JOIN quiz_question q ON q.id = a.question_id AND q.enabled = TRUE
+        JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
+        WHERE a.user_id = #{userId} AND (#{courseId} IS NULL OR c.id = #{courseId})
+        GROUP BY a.error_type
+        ORDER BY count DESC, a.error_type ASC
+        LIMIT 6
+        """)
+    List<ErrorTypeItem> errorTypeDistribution(@Param("userId") Long userId, @Param("courseId") Long courseId);
+
     record ReadingSummary(Long totalSections, Long completedSections, Long completedInPeriod) { }
     record ChapterSummary(Long chapterId, String chapterName, Long totalSections, Long completedSections, Long completedInPeriod) { }
     record PracticeSummary(Long attempts, Long correct) { }
@@ -90,4 +118,6 @@ public interface LearningReportMapper {
     record DailyPractice(LocalDate day, Long attempts, Long correct) { }
     record DailyReading(LocalDate day, Long completed) { }
     record KnowledgeSummary(Long pointId, String pointName, Double mastery, Long attempts, Long correct, Long dueReviewCount) { }
+    record WrongRemediationSummary(Long unmasteredCount, Long masteredTotal, Long verifiedCount, Long periodRemediatedCount) { }
+    record ErrorTypeItem(String errorType, Long count) { }
 }

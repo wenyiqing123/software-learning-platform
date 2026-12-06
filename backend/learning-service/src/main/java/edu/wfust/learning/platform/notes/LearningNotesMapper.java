@@ -20,6 +20,9 @@ public interface LearningNotesMapper {
     @Select("SELECT id,user_id AS userId,section_id AS sectionId,knowledge_point_id AS knowledgePointId,title,content,tags_json AS tagsJson,created_at AS createdAt,updated_at AS updatedAt FROM learning_note WHERE id=#{id} AND user_id=#{userId}")
     NoteRow owned(@Param("id") Long id, @Param("userId") Long userId);
 
+    @Select("SELECT id,user_id AS userId,section_id AS sectionId,knowledge_point_id AS knowledgePointId,title,content,tags_json AS tagsJson,created_at AS createdAt,updated_at AS updatedAt FROM learning_note WHERE user_id=#{userId} AND (title LIKE CONCAT('%', #{marker}, '%') OR content LIKE CONCAT('%', #{marker}, '%')) ORDER BY id ASC LIMIT 1")
+    NoteRow findByUserAndMarker(@Param("userId") Long userId, @Param("marker") String marker);
+
     @Insert("INSERT INTO learning_note(user_id,section_id,knowledge_point_id,title,content,tags_json) VALUES(#{userId},#{sectionId},#{knowledgePointId},#{title},#{content},#{tagsJson})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(NoteRow row);

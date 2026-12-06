@@ -6,8 +6,9 @@ services:
     restart: unless-stopped
     command:
       - --character-set-server=utf8mb4
-      - --collation-server=utf8mb4_unicode_ci
+      - --collation-server=utf8mb4_0900_ai_ci
     environment:
+      TZ: ${TZ:-Asia/Shanghai}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-software_learning}
       MYSQL_USER: ${MYSQL_USERNAME:-software_learning}
@@ -124,7 +125,7 @@ services:
       - --v=0
       - --minloglevel=0
     ports:
-      - "${NEBULA_BIND_IP:-127.0.0.1}:${NEBULA_PORT:-9669}:9669"
+      - "${NEBULA_BIND_IP:-127.0.0.1}:${NEBULA_HOST_PORT:-9669}:9669"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://nebula-graphd:19669/status >/dev/null || exit 1"]
       interval: 15s
@@ -145,6 +146,7 @@ services:
       nebula-storaged:
         condition: service_healthy
     environment:
+      TZ: ${TZ:-Asia/Shanghai}
       BRIDGE_HOST: 0.0.0.0
       BRIDGE_PORT: "8999"
       BRIDGE_GRAPH_ROOT: /app
@@ -180,6 +182,7 @@ services:
       python-bridge:
         condition: service_healthy
     environment:
+      TZ: ${TZ:-Asia/Shanghai}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:?Set OPENAI_BASE_URL}
       OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY}
@@ -188,7 +191,7 @@ services:
       OPENAI_MAX_TOKENS: ${OPENAI_MAX_TOKENS:-1024}
       AI_MODEL_HTTP_TIMEOUT: ${AI_MODEL_HTTP_TIMEOUT:-90s}
       AI_STREAM_TIMEOUT: ${AI_STREAM_TIMEOUT:-180s}
-      PYTHON_KNOWLEDGE_URL: http://python-bridge:8999
+      PYTHON_KNOWLEDGE_URL: ${PYTHON_KNOWLEDGE_URL:-http://python-bridge:8999}
       PYTHON_KNOWLEDGE_SPACE_ID: ${PYTHON_KNOWLEDGE_SPACE_ID:-2}
       RANKED_MODEL_ENABLED: ${RANKED_MODEL_ENABLED:-false}
       RANKED_MODEL_BASE_URL: ${RANKED_MODEL_BASE_URL:-http://127.0.0.1:8998/v1}
@@ -226,6 +229,7 @@ services:
       python-bridge:
         condition: service_healthy
     environment:
+      TZ: ${TZ:-Asia/Shanghai}
       SPRING_PROFILES_ACTIVE: docker
       MYSQL_HOST: ${MYSQL_HOST:-mysql}
       MYSQL_PORT: ${MYSQL_PORT:-3306}
@@ -243,9 +247,13 @@ services:
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       JWT_EXPIRATION_MINUTES: ${JWT_EXPIRATION_MINUTES:-20}
-      PYTHON_KNOWLEDGE_URL: http://python-bridge:8999
+      PYTHON_KNOWLEDGE_URL: ${PYTHON_KNOWLEDGE_URL:-http://python-bridge:8999}
       PYTHON_KNOWLEDGE_SPACE_ID: ${PYTHON_KNOWLEDGE_SPACE_ID:-2}
-      AI_SERVICE_URL: http://ai-service:8082
+      PYTHON_GRAPH_CONNECT_TIMEOUT: ${PYTHON_GRAPH_CONNECT_TIMEOUT:-3s}
+      PYTHON_GRAPH_READ_TIMEOUT: ${PYTHON_GRAPH_READ_TIMEOUT:-20s}
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8082}
+      AI_SERVICE_CONNECT_TIMEOUT: ${AI_SERVICE_CONNECT_TIMEOUT:-3s}
+      AI_SERVICE_READ_TIMEOUT: ${AI_SERVICE_READ_TIMEOUT:-100s}
       SLP_BOOTSTRAP_ADMIN_USERNAME: ${SLP_BOOTSTRAP_ADMIN_USERNAME:-admin}
       SLP_BOOTSTRAP_ADMIN_PASSWORD: ${SLP_BOOTSTRAP_ADMIN_PASSWORD:?Set SLP_BOOTSTRAP_ADMIN_PASSWORD}
       SLP_BOOTSTRAP_ADMIN_DISPLAY_NAME: ${SLP_BOOTSTRAP_ADMIN_DISPLAY_NAME:-课程管理员}
@@ -274,10 +282,16 @@ services:
       ai-service:
         condition: service_healthy
     environment:
+      TZ: ${TZ:-Asia/Shanghai}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
-      PYTHON_KNOWLEDGE_URL: http://python-bridge:8999
-      LEARNING_SERVICE_URL: http://learning-service:8081
-      AI_SERVICE_URL: http://ai-service:8082
+      PYTHON_KNOWLEDGE_URL: ${PYTHON_KNOWLEDGE_URL:-http://python-bridge:8999}
+      LEARNING_SERVICE_URL: ${LEARNING_SERVICE_URL:-http://learning-service:8081}
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8082}
+      GATEWAY_RATE_LIMIT_ENABLED: ${GATEWAY_RATE_LIMIT_ENABLED:-true}
+      GATEWAY_RATE_LIMIT_AUTH_PER_MINUTE: ${GATEWAY_RATE_LIMIT_AUTH_PER_MINUTE:-60}
+      GATEWAY_RATE_LIMIT_AI_PER_MINUTE: ${GATEWAY_RATE_LIMIT_AI_PER_MINUTE:-60}
+      GATEWAY_RATE_LIMIT_API_PER_MINUTE: ${GATEWAY_RATE_LIMIT_API_PER_MINUTE:-600}
+      GATEWAY_RATE_LIMIT_TTS_PER_MINUTE: ${GATEWAY_RATE_LIMIT_TTS_PER_MINUTE:-180}
     ports:
       - "${GATEWAY_BIND_IP:-0.0.0.0}:${GATEWAY_PORT:-18084}:8080"
     healthcheck:
