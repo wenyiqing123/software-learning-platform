@@ -93,12 +93,13 @@ async function submit() {
 .login-subtitle{margin:0 0 26px;color:var(--text-muted);font-size:13px;line-height:1.7}
 .login-form{display:grid;gap:16px}
 .login-field{display:grid;gap:7px;min-width:0;color:var(--text-muted);font-size:13px}
-.login-field>div{display:flex;align-items:center;gap:9px;min-height:44px;padding:0 12px;color:var(--accent-strong);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);transition:border-color 150ms cubic-bezier(0.2,0,0,1),box-shadow 150ms cubic-bezier(0.2,0,0,1)}
+.login-field>div{display:flex;align-items:center;flex-wrap:nowrap;gap:9px;min-height:44px;padding:0 12px;color:var(--accent-strong);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);transition:border-color 150ms cubic-bezier(0.2,0,0,1),box-shadow 150ms cubic-bezier(0.2,0,0,1)}
 .login-field>div:hover{border-color:var(--border-strong)}
-.login-field>div:focus-within{border-color:var(--accent);box-shadow:var(--focus-ring-soft)}
-.login-field input{width:100%;min-width:0;min-height:42px;padding:0;border:0;border-radius:0;outline:0;background:transparent;box-shadow:none;color:var(--text);font-size:14px}
-.login-field input:hover,.login-field input:focus,.login-field input:focus-visible{border:0;outline:0;box-shadow:none}
-.login-field input:-webkit-autofill,.login-field input:-webkit-autofill:hover,.login-field input:-webkit-autofill:focus{-webkit-text-fill-color:var(--text);-webkit-box-shadow:0 0 0 1000px var(--surface) inset;caret-color:var(--text)}
+.login-field>div:focus-within{border-color:var(--accent);box-shadow:var(--focus-ring-soft);outline:2px solid transparent;outline-offset:0}
+.login-field>div>svg{flex:none;pointer-events:none}
+.login-field input{flex:1 1 auto;width:auto;min-width:0;min-height:42px;padding:0;border:0;border-radius:0;outline:0;background:transparent;box-shadow:none;color:var(--text);font-size:14px}
+.login-field input:hover,.login-field input:focus,.login-field input:focus-visible,.login-field input:-moz-ui-invalid{border:0;outline:0;box-shadow:none;background:transparent}
+.login-field input:autofill,.login-field input:-webkit-autofill,.login-field input:-webkit-autofill:hover,.login-field input:-webkit-autofill:focus{-webkit-text-fill-color:var(--text);-webkit-box-shadow:0 0 0 1000px var(--surface) inset;box-shadow:0 0 0 1000px var(--surface) inset;caret-color:var(--text)}
 .login-submit{width:100%;justify-content:space-between;min-height:46px;margin-top:4px;color:var(--on-accent);background:var(--accent)}
 .login-submit:hover:not(:disabled){background:var(--accent-strong)}
 .login-error{margin:0}

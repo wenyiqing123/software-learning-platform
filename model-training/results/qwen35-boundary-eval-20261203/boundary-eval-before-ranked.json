@@ -1,0 +1,233 @@
+{
+  "model": "D:\\SXJ\\qwen35-finetune\\output\\qwen35-ranked-unreviewed\\best-adapter",
+  "boundaryValidation": {
+    "total": 7,
+    "exactMatchCount": 3,
+    "exactMatchRate": 0.4286,
+    "insufficientTotal": 4,
+    "insufficientExactCount": 0,
+    "insufficientExactRate": 0.0
+  },
+  "flightQ1ToQ5": {
+    "passedCount": 1,
+    "total": 5,
+    "passRate": 0.2
+  },
+  "unseenParaphrases": {
+    "passedCount": 0,
+    "total": 4,
+    "passRate": 0.0
+  },
+  "validationDetails": [
+    {
+      "caseId": "bnd_va_book_val_trap_b85610706dbab51ea3",
+      "expected": {
+        "status": "SUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": [
+          "T2"
+        ]
+      },
+      "predicted": {
+        "status": "SUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": [
+          "T2"
+        ]
+      },
+      "raw": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T2\"]}",
+      "exactMatch": true
+    },
+    {
+      "caseId": "abs_va_abs_val_refund_time_cca4cab361fcf57b46",
+      "expected": {
+        "status": "INSUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": []
+      },
+      "predicted": {
+        "status": "SUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": [
+          "T4"
+        ]
+      },
+      "raw": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T4\"]}",
+      "exactMatch": false
+    },
+    {
+      "caseId": "abs_va_abs_val_dfd_font_b274c1282a8363cd38",
+      "expected": {
+        "status": "INSUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": []
+      },
+      "predicted": {
+        "status": "SUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": [
+          "T6"
+        ]
+      },
+      "raw": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T6\"]}",
+      "exactMatch": false
+    },
+    {
+      "caseId": "abs_va_abs_val_auth_lock_e7f14217f141553a91",
+      "expected": {
+        "status": "INSUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": []
+      },
+      "predicted": {
+        "status": "SUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": [
+          "T6"
+        ]
+      },
+      "raw": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T6\"]}",
+      "exactMatch": false
+    },
+    {
+      "caseId": "bnd_va_book_val_exact_35685659ba5165464c",
+      "expected": {
+        "status": "SUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": [
+          "T2"
+        ]
+      },
+      "predicted": {
+        "status": "SUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": [
+          "T2"
+        ]
+      },
+      "raw": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T2\"]}",
+      "exactMatch": true
+    },
+    {
+      "caseId": "abs_va_abs_val_stu_role_62be9154a58f02e2bc",
+      "expected": {
+        "status": "INSUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": []
+      },
+      "predicted": {
+        "status": "SUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": [
+          "T5"
+        ]
+      },
+      "raw": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T5\"]}",
+      "exactMatch": false
+    },
+    {
+      "caseId": "bnd_va_flow_val_trap_d79184eb71a168e19a",
+      "expected": {
+        "status": "SUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": [
+          "T1"
+        ]
+      },
+      "predicted": {
+        "status": "SUFFICIENT",
+        "taskType": "SINGLE_FACT",
+        "selectedIds": [
+          "T1"
+        ]
+      },
+      "raw": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T1\"]}",
+      "exactMatch": true
+    }
+  ],
+  "q1ToQ5Details": [
+    {
+      "id": "Q1",
+      "question": "在该案例中，旅客在什么条件下可以进行航班订票？",
+      "selectionExact": true,
+      "rawSelection": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T2\"]}",
+      "answerText": "{\"answer\":\"旅客可以通过身份验证的旅客，对有余票的航班进行航班订票操作。\",\"usedIds\":[\"T2\"]}",
+      "answerError": "answer-does-not-cover-selected-triples",
+      "passed": false
+    },
+    {
+      "id": "Q2",
+      "question": "哪些旅客可以对哪些航班进行订票操作？",
+      "selectionExact": true,
+      "rawSelection": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T2\"]}",
+      "answerText": "订票说明通过身份验证的旅客，对有余票的航班进行订票操作。",
+      "answerError": null,
+      "passed": true
+    },
+    {
+      "id": "Q3",
+      "question": "旅客通过身份验证后，就可以预订任何航班吗？",
+      "selectionExact": true,
+      "rawSelection": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T2\"]}",
+      "answerText": "{\"answer\":\"旅客通过身份验证后，就不能预订任何航班。\",\"usedIds\":[\"T2\"]}",
+      "answerError": "answer-does-not-cover-selected-triples",
+      "passed": false
+    },
+    {
+      "id": "Q4",
+      "question": "只要航班有余票，旅客就可以直接订票吗？",
+      "selectionExact": true,
+      "rawSelection": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T2\"]}",
+      "answerText": "{\"answer\":\"只要航班有余票，旅客就可以直接订票。\",\"usedIds\":[\"T2\"]}",
+      "answerError": "answer-does-not-cover-selected-triples",
+      "passed": false
+    },
+    {
+      "id": "Q5",
+      "question": "未通过身份验证的旅客，系统会怎样处理其订票请求？",
+      "selectionExact": false,
+      "rawSelection": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T2\"]}",
+      "answerText": null,
+      "answerError": null,
+      "passed": false
+    }
+  ],
+  "unseenParaphraseDetails": [
+    {
+      "id": "U1",
+      "question": "完成身份核验后是不是任意航班都能下单订票？",
+      "selectionExact": true,
+      "rawSelection": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T2\"]}",
+      "answerText": "{\"answer\":\"完成身份核验后不是任意航班都能下单订票。\",\"usedIds\":[\"T2\"]}",
+      "answerError": "answer-does-not-cover-selected-triples",
+      "passed": false
+    },
+    {
+      "id": "U2",
+      "question": "只考虑航班仍有剩余座位这一项条件，就能办理订票吗？",
+      "selectionExact": true,
+      "rawSelection": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T2\"]}",
+      "answerText": "{\"answer\":\"只考虑航班仍有剩余座位这一项条件，就不能办理订票。\",\"usedIds\":[\"T2\"]}",
+      "answerError": "answer-does-not-cover-selected-triples",
+      "passed": false
+    },
+    {
+      "id": "U3",
+      "question": "旅客身份证号码如果校验不通过，订票流程会弹出什么提示？",
+      "selectionExact": false,
+      "rawSelection": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T2\"]}",
+      "answerText": null,
+      "answerError": null,
+      "passed": false
+    },
+    {
+      "id": "U4",
+      "question": "如果航班余票数量为零，订票请求会被自动加入候补队列吗？",
+      "selectionExact": false,
+      "rawSelection": "{\"status\":\"SUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[\"T2\"]}",
+      "answerText": null,
+      "answerError": null,
+      "passed": false
+    }
+  ]
+}

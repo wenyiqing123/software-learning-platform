@@ -195,8 +195,59 @@ function findSentenceSplitIndex(
   return -1
 }
 
+function computeMarkdownCharWeights(raw: string): Float32Array {
+  const weights = new Float32Array(raw.length)
+  weights.fill(1)
+
+  const zeroRange = (start: number, end: number) => {
+    const lo = Math.max(0, start)
+    const hi = Math.min(raw.length, end)
+    for (let i = lo; i < hi; i++) weights[i] = 0
+  }
+
+  // 行首标题 #、列表符、引用符不参与朗读耗时
+  const linePrefixRe = /(^|\n)[ \t]*(?:#{1,6}[ \t]+|>+[ \t]*|[-*+][ \t]+|\d+\.[ \t]+)/g
+  for (const m of raw.matchAll(linePrefixRe)) {
+    if (m.index === undefined) continue
+    const nlLen = m[1].length
+    zeroRange(m.index + nlLen, m.index + m[0].length)
+  }
+
+  // Markdown 链接 [label](url) 只让 label 占位，URL 部分不计入语音时长
+  const linkRe = /(!?\[)([^\]]*?)(\]\([^)]*\))/g
+  for (const m of raw.matchAll(linkRe)) {
+    if (m.index === undefined) continue
+    const openEnd = m.index + m[1].length
+    const closeStart = openEnd + m[2].length
+    zeroRange(m.index, openEnd)
+    zeroRange(closeStart, m.index + m[0].length)
+  }
+
+  // 行内角标与裸网址不朗读
+  for (const m of raw.matchAll(/\[\d+\]|【\d+】|https?:\/\/[^\s)）\]】>]+/g)) {
+    if (m.index !== undefined) zeroRange(m.index, m.index + m[0].length)
+  }
+
+  // 行内格式符（** / * / __ / ~~ / `）不计入朗读时长
+  for (let i = 0; i < raw.length; i++) {
+    if (weights[i] === 0) continue
+    const ch = raw[i]
+    if (ch === '*' || ch === '`' || ch === '~') {
+      weights[i] = 0
+    } else if (/[\s]/.test(ch)) {
+      weights[i] = 0.12
+    } else if (/[，、；：,;:]/.test(ch)) {
+      weights[i] = 1.6
+    } else if (/[。！？.!?]/.test(ch)) {
+      weights[i] = 2.4
+    }
+  }
+  return weights
+}
+
 /**
- * 按播放进度 [0, 1] 安全截取 Markdown 片段，避免截断引用角标 [1]、链接与行内粗体/反引号造成闪烁。
+ * 按播放进度 [0, 1] 安全截取 Markdown 片段，避免截断引用角标 [1]、链接与行内粗体/反引号造成闪烁，
+ * 同时忽略不可发音的 Markdown 语法符与角标，保证文字揭示节奏与真实语音对齐。
  */
 export function sliceMarkdownSafely(raw: string, progress01: number): string {
   if (!raw) return ''
@@ -208,7 +259,29 @@ export function sliceMarkdownSafely(raw: string, progress01: number): string {
     return progress >= 0.35 ? raw : ''
   }
 
-  let cut = Math.max(1, Math.min(raw.length, Math.round(raw.length * progress)))
+  const weights = computeMarkdownCharWeights(raw)
+  let totalWeight = 0
+  for (let i = 0; i < weights.length; i++) totalWeight += weights[i]
+
+  let cut = 0
+  if (totalWeight <= 0) {
+    cut = Math.max(1, Math.min(raw.length, Math.round(raw.length * progress)))
+  } else {
+    const targetWeight = totalWeight * progress
+    let acc = 0
+    for (let i = 0; i < raw.length; i++) {
+      acc += weights[i]
+      if (acc >= targetWeight) {
+        cut = i + 1
+        break
+      }
+    }
+    if (cut === 0) cut = raw.length
+    // 吸附紧随当前词尾的零权重符号（如闭合加粗 ** 或角标 [1]），避免尾标最后突兀跳出
+    while (cut < raw.length && weights[cut] === 0 && (raw[cut] === '*' || raw[cut] === '`' || raw[cut] === '~')) {
+      cut += 1
+    }
+  }
   // 若落在 [1] / [text](url) 内部，温和回退到未闭合 [ 之前
   let head = raw.slice(0, cut)
   const lastOpenBracket = head.lastIndexOf('[')

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Bookmark, BookmarkPlus, GraduationCap, MessageSquarePlus, Pencil } from '@lucide/vue'
 import { api } from '../api/client'
@@ -11,6 +11,8 @@ import MarkdownContent from '../components/MarkdownContent.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import { vReveal } from '../directives/vReveal'
+import { vSquashTrack } from '../directives/vSquashTrack'
+import { vFloatingDock } from '../directives/vFloatingDock'
 import { rememberLearningContext } from '../domain/learningContext'
 
 interface Course { id: number; name: string; term: string; description: string }
@@ -61,6 +63,10 @@ let requestVersion = 0
 let requireDownwardScroll = false
 let lastScrollTop = 0
 let scrollRafId: number | null = null
+let anchorJumpLockUntil = 0
+let lockedAnchorId: string | null = null
+let articleResizeObserver: ResizeObserver | null = null
+let shouldResetSectionScroll = false
 const suppressedAutoReadIds = new Set<number>()
 function failure(cause: unknown) { const e = cause as { response?: { status?: number; data?: { message?: string; detail?: string } } }; return e.response?.data?.message || e.response?.data?.detail || (e.response?.status === 404 ? '课程不存在或已停用，请选择其他课程。' : '课程内容暂时无法加载，请重试。') }
 function safeUrl(value: string) { try { const url = new URL(value); return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined } catch { return undefined } }
@@ -93,6 +99,7 @@ async function loadCourses() {
   } catch (cause) { error.value = failure(cause); loading.value = false }
 }
 function chooseSection(section: StudySection) {
+  shouldResetSectionScroll = activeId.value !== null && activeId.value !== section.id
   activeId.value = section.id; progressError.value = ''; autoReadNotice.value = ''
   rememberLearningContext({ courseId: courseId.value ?? undefined, sectionId: section.id, knowledgePointId: section.knowledgePointId, entity: section.graphEntity })
   void router.replace({ path: '/courses', query: { courseId: courseId.value, sectionId: section.id }, hash: '#section-' + section.id })
@@ -120,6 +127,7 @@ async function persistCompleted(section: StudySection, completed: boolean, sourc
       suppressedAutoReadIds.add(section.id)
       autoReadNotice.value = ''
     }
+    updateReadingScrollIndicators(getWindowScrollMetrics())
   } catch (cause) {
     if (source === 'scroll') suppressedAutoReadIds.add(section.id)
     progressError.value = failure(cause)
@@ -138,14 +146,44 @@ function getWindowScrollMetrics() {
   const scrollTop = window.scrollY ?? window.pageYOffset ?? doc.scrollTop ?? 0
   return { viewportHeight, scrollHeight, scrollTop, maxScroll: Math.max(0, scrollHeight - viewportHeight) }
 }
-function updateReadingScrollIndicators(metrics: { viewportHeight: number; scrollHeight: number; scrollTop: number; maxScroll: number } | null) {
+function computeSectionScrollPct(
+  metrics: { viewportHeight: number; scrollHeight: number; scrollTop: number; maxScroll: number } | null,
+) {
   if (!metrics || metrics.maxScroll <= 2) {
-    readingProgressPct.value = active.value?.completed ? 100 : 0
-  } else {
-    readingProgressPct.value = Math.min(100, Math.max(0, Math.round((metrics.scrollTop / metrics.maxScroll) * 100)))
+    return active.value?.completed ? 100 : 0
   }
+  const articleEl = readingArticleRef.value
+  const rect = articleEl && typeof articleEl.getBoundingClientRect === 'function'
+    ? articleEl.getBoundingClientRect()
+    : null
+  if (rect && rect.height > 0) {
+    const articleTop = metrics.scrollTop + rect.top
+    // 切换小节时路由 hash 会对齐到距视口顶部 84px，将此处作为本节 0% 起点（留 4px 容差）
+    const startScroll = Math.max(0, articleTop - 80)
+    const span = metrics.maxScroll - startScroll
+    if (span > 24) {
+      return Math.min(100, Math.max(0, Math.round(((metrics.scrollTop - startScroll) / span) * 100)))
+    }
+  }
+  return Math.min(100, Math.max(0, Math.round((metrics.scrollTop / metrics.maxScroll) * 100)))
+}
+function updateReadingScrollIndicators(metrics: { viewportHeight: number; scrollHeight: number; scrollTop: number; maxScroll: number } | null) {
+  readingProgressPct.value = computeSectionScrollPct(metrics)
   const anchors = sectionAnchors.value
   if (!anchors.length) return
+  if (lockedAnchorId && anchors.some((anchor) => anchor.id === lockedAnchorId)) {
+    if (Date.now() < anchorJumpLockUntil) {
+      activeAnchorId.value = lockedAnchorId
+      return
+    }
+    const lockedEl = typeof document !== 'undefined' ? document.getElementById(lockedAnchorId) : null
+    const atBottom = Boolean(metrics && metrics.scrollTop + metrics.viewportHeight >= metrics.scrollHeight - 24)
+    if (atBottom && lockedEl && lockedEl.getBoundingClientRect().top > 160) {
+      activeAnchorId.value = lockedAnchorId
+      return
+    }
+    lockedAnchorId = null
+  }
   let current = anchors[0].id
   for (const anchor of anchors) {
     const el = typeof document !== 'undefined' ? document.getElementById(anchor.id) : null
@@ -157,6 +195,8 @@ function updateReadingScrollIndicators(metrics: { viewportHeight: number; scroll
   activeAnchorId.value = current
 }
 function jumpToAnchor(id: string) {
+  lockedAnchorId = id
+  anchorJumpLockUntil = Date.now() + 800
   activeAnchorId.value = id
   const el = typeof document !== 'undefined' ? document.getElementById(id) : null
   el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
@@ -289,6 +329,8 @@ function evaluateWindowScrollRead() {
   }
 }
 function onWindowWheel(event: WheelEvent) {
+  lockedAnchorId = null
+  anchorJumpLockUntil = 0
   if (event.deltaY <= 0) return
   const metrics = getWindowScrollMetrics()
   const section = active.value
@@ -318,13 +360,65 @@ watch(activeId, (next, prev) => {
   sectionBookmarked.value = false
   sectionNotesCount.value = 0
   hideSelectionToolbar()
+  lockedAnchorId = null
+  anchorJumpLockUntil = 0
   activeAnchorId.value = 'anchor-objectives'
   const metrics = getWindowScrollMetrics()
   lastScrollTop = metrics?.scrollTop ?? 0
-  readingProgressPct.value = active.value?.completed ? 100 : 0
+  // 不得仅凭 section.completed 强制写死 100%，切换小节后结合实际滚动位置重算真实阅读百分比
+  readingProgressPct.value = prev !== null && next !== prev && (metrics?.maxScroll ?? 0) > 2
+    ? 0
+    : computeSectionScrollPct(metrics)
   requireDownwardScroll = prev !== null && next !== prev && (metrics?.scrollTop ?? 0) > 0
   if (typeof window !== 'undefined' && window.innerWidth <= 760) outlineOpen.value = false
 })
+watch(
+  [activeId, () => study.value?.courseId, () => loading.value],
+  () => {
+    void nextTick(() => {
+      if (shouldResetSectionScroll) {
+        shouldResetSectionScroll = false
+        const articleEl = readingArticleRef.value
+        const rect = articleEl && typeof articleEl.getBoundingClientRect === 'function'
+          ? articleEl.getBoundingClientRect()
+          : null
+        const metrics = getWindowScrollMetrics()
+        if (
+          rect
+          && rect.height > 0
+          && rect.top < 80
+          && metrics
+          && typeof window !== 'undefined'
+          && !/jsdom/i.test(navigator.userAgent || '')
+        ) {
+          const targetY = Math.max(0, Math.round(metrics.scrollTop + rect.top - 84))
+          try {
+            window.scrollTo?.({ top: targetY, left: 0, behavior: 'instant' })
+          } catch {
+            window.scrollTo?.(0, targetY)
+          }
+          lastScrollTop = targetY
+        }
+      }
+      updateReadingScrollIndicators(getWindowScrollMetrics())
+    })
+  },
+  { flush: 'post' },
+)
+watch(
+  readingArticleRef,
+  (el) => {
+    articleResizeObserver?.disconnect()
+    articleResizeObserver = null
+    if (el && typeof ResizeObserver === 'function') {
+      articleResizeObserver = new ResizeObserver(() => {
+        updateReadingScrollIndicators(getWindowScrollMetrics())
+      })
+      articleResizeObserver.observe(el)
+    }
+  },
+  { flush: 'post' },
+)
 watch(() => route.query.courseId, value => { const next = Number(value); if (next > 0 && next !== courseId.value) { courseId.value = next; void loadCourse(next) } })
 watch(() => route.query.sectionId, value => { const next = Number(value); if (sections.value.some(s => s.id === next)) activeId.value = next })
 watch(() => route.query.knowledgePointId, value => {
@@ -344,6 +438,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('scroll', onWindowScroll)
   window.removeEventListener('wheel', onWindowWheel)
   document.removeEventListener('selectionchange', inspectTextSelection)
+  articleResizeObserver?.disconnect()
+  articleResizeObserver = null
   if (scrollRafId !== null && typeof window.cancelAnimationFrame === 'function') {
     window.cancelAnimationFrame(scrollRafId)
     scrollRafId = null
@@ -382,7 +478,7 @@ onBeforeUnmount(() => {
       <FeedbackState v-if="!sections.length" empty empty-title="本课程的阅读内容正在准备中。" empty-text="可先查看课程知识关系。" empty-action-label="浏览知识图谱" @action="router.push({ path: '/knowledge', query: { courseId } })" />
       <div v-else class="study-layout" :class="{ 'is-refreshing': isCourseRefreshing }">
         <div class="study-rail">
-          <details id="course-outline" class="study-outline" :open="outlineOpen" @toggle="outlineOpen = ($event.target as HTMLDetailsElement).open" aria-label="章节目录"><summary class="outline-heading"><h2>章节目录</h2><span>{{ sections.length }} 节</span></summary><div><section v-for="(chapter, index) in study.chapters" :key="chapter.id"><h3>{{ String(index + 1).padStart(2, '0') }} {{ chapter.name }}</h3><p>{{ chapter.description }}</p><button v-for="section in chapter.sections" :key="section.id" class="outline-item" :class="{ active: active?.id === section.id }" :aria-current="active?.id === section.id ? 'page' : undefined" :aria-controls="'section-' + section.id" @click="chooseSection(section)"><span class="outline-status" aria-hidden="true">{{ section.completed ? '✓' : '○' }}</span><span>{{ section.title }}<small>{{ section.completed ? '已完成阅读' : section.knowledgePointName }}</small></span></button></section></div></details>
+          <details id="course-outline" class="study-outline" :open="outlineOpen" @toggle="outlineOpen = ($event.target as HTMLDetailsElement).open" aria-label="章节目录"><summary class="outline-heading"><h2>章节目录</h2><span>{{ sections.length }} 节</span></summary><div v-squash-track="{ itemSelector: '.outline-item', variant: 'nav-primary' }" v-floating-dock="{ itemSelector: '.outline-item', variant: 'menu', axis: 'y', maxScale: 1.045, maxLiftPx: 2, radiusPx: 118, maxMarginBonusPx: 3.5, maxTotalExpandPx: 12, maxCrossExpandPx: 10, singleRowScroll: false }" class="outline-track"><section v-for="(chapter, index) in study.chapters" :key="chapter.id"><h3>{{ String(index + 1).padStart(2, '0') }} {{ chapter.name }}</h3><p>{{ chapter.description }}</p><button v-for="section in chapter.sections" :key="section.id" class="outline-item" :class="{ active: active?.id === section.id }" :aria-current="active?.id === section.id ? 'page' : undefined" :aria-controls="'section-' + section.id" @click="chooseSection(section)"><span class="outline-status" aria-hidden="true">{{ section.completed ? '✓' : '○' }}</span><span class="dock-label">{{ section.title }}<small>{{ section.completed ? '已完成阅读' : section.knowledgePointName }}</small></span></button></section></div></details>
           <LearningNotesPanel v-if="active" ref="notesPanelRef" :section-id="active.id" :knowledge-point-id="active.knowledgePointId" :knowledge-point-name="active.knowledgePointName" :section-title="active.title" start-collapsed @bookmark-change="onPanelBookmarkChange" @notes-count-change="onPanelNotesCountChange" />
         </div>
         <article v-if="active" ref="readingArticleRef" :id="'section-' + active.id" class="study-reading reading-flow" :aria-labelledby="'section-title-' + active.id" @mouseup="inspectTextSelection">
@@ -422,7 +518,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <p v-if="bookmarkNotice" class="bookmark-feedback-status no-print" role="status" data-testid="course-bookmark-notice">{{ bookmarkNotice }}</p>
-          <nav v-if="sectionAnchors.length > 1" class="section-toc no-print" aria-label="本节段落目录" data-testid="section-toc">
+          <nav v-if="sectionAnchors.length > 1" v-squash-track="{ itemSelector: '.section-toc-item', variant: 'accent-soft-bordered' }" v-floating-dock="{ itemSelector: '.section-toc-item', variant: 'pill' }" class="section-toc no-print" aria-label="本节段落目录" data-testid="section-toc">
             <button
               v-for="anchor in sectionAnchors"
               :key="anchor.id"
@@ -431,7 +527,7 @@ onBeforeUnmount(() => {
               :class="{ active: activeAnchorId === anchor.id }"
               @click="jumpToAnchor(anchor.id)"
             >
-              {{ anchor.label }}
+              <span class="dock-label">{{ anchor.label }}</span>
             </button>
           </nav>
           <section id="anchor-objectives" class="study-objectives"><h3>本节学习目标</h3><ul><li v-for="objective in active.objectives" :key="objective">{{ objective }}</li></ul></section>
@@ -466,9 +562,9 @@ onBeforeUnmount(() => {
 .reading-progress-track{flex:1;height:5px;overflow:hidden;border-radius:var(--radius-pill);background:var(--surface-tint)}
 .reading-progress-fill{display:block;height:100%;background:var(--accent);border-radius:inherit;transition:width 140ms ease}
 .reading-progress-text{color:var(--text-subtle);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.section-toc{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}
+.section-toc{display:flex;flex-wrap:nowrap;gap:6px;padding:12px 6px 8px;margin:-12px -6px 12px;overflow-x:auto;scrollbar-width:none}
 .section-toc-item{padding:4px 12px;border:1px solid var(--border-soft);border-radius:var(--radius-pill);background:var(--surface-soft);color:var(--text-muted);font-size:12px;cursor:pointer;transition:color var(--motion),border-color var(--motion),background var(--motion)}
-.section-toc-item:hover,.section-toc-item.active{color:var(--accent-strong);background:var(--accent-soft);border-color:var(--border-focus);font-weight:600}
+.section-toc-item:hover,.section-toc-item.active{color:var(--dock-selected-text);background:var(--dock-selected-bg);border-color:var(--dock-selected-border);font-weight:600}
 .floating-selection-toolbar{position:fixed;z-index:1600;display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:calc(100vw - 24px);padding:4px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);box-shadow:var(--shadow-md)}
 .selection-tool-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--text);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
 .selection-tool-btn:hover{color:var(--accent-strong);background:var(--accent-soft)}
@@ -504,9 +600,11 @@ onBeforeUnmount(() => {
 .outline-heading span{font-variant-numeric:tabular-nums}
 .study-outline h3{margin:16px 0 4px;font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .study-outline section>p{margin:0 0 8px}
-.outline-item{display:flex;align-items:flex-start;gap:8px;width:100%;padding:8px;text-align:left;border:0;background:transparent;border-radius:var(--radius-sm);font-size:13px}
+.outline-track{padding:6px 8px;margin:-6px -8px}
+.outline-item{display:flex;align-items:flex-start;gap:8px;width:100%;padding:7px;text-align:left;border:1px solid transparent;background:transparent;border-radius:var(--radius-sm);font-size:13px;cursor:pointer;transition:color var(--motion),border-color var(--motion),background-color var(--motion)}
 .outline-item>span:last-child{min-width:0;overflow-wrap:anywhere}
-.outline-item.active{color:var(--accent-strong);background:var(--accent-soft);box-shadow:inset 2px 0 var(--accent)}
+.outline-item.active{color:var(--dock-selected-text);background:var(--dock-selected-bg);border-color:var(--dock-selected-border);box-shadow:var(--dock-selected-ring)}
+.outline-item.active .outline-status{color:var(--dock-selected-text)}
 .outline-item small,.outline-status{font-size:12px;color:var(--text-muted)}
 .outline-item small{display:block;margin-top:2px}
 .outline-status{flex:0 0 16px;color:var(--accent);text-align:center}

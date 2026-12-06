@@ -1,39 +1,97 @@
 {
-  "version": 2,
+  "version": 3,
   "defaultSkin": "default",
   "fallbackImageUrl": "/avatar/skins/default.png",
   "referenceSheetUrl": "/avatar/reference-sheet.jpg",
   "tts": {
     "defaultVoice": "custom-audio-clone",
     "defaultRate": 1.0,
-    "defaultAutoSpeak": true,
-    "voices": [
-      {
-        "id": "custom-audio-clone",
-        "label": "音频同音色（默认 · 专属克隆）",
-        "gender": "female"
-      },
-      {
-        "id": "zh-CN-XiaoxiaoNeural",
-        "label": "晓晓（温柔女声）",
-        "gender": "female"
-      },
-      {
-        "id": "zh-CN-XiaoyiNeural",
-        "label": "晓伊（活泼女声）",
-        "gender": "female"
-      },
-      {
-        "id": "zh-CN-YunxiNeural",
-        "label": "云希（清朗男声）",
-        "gender": "male"
-      },
-      {
-        "id": "zh-CN-YunjianNeural",
-        "label": "云健（沉稳男声）",
-        "gender": "male"
-      }
-    ]
+    "defaultAutoSpeak": true
+  },
+  "poseAnchors": {
+    "idle": {
+      "mouth": [144.0, 130.5],
+      "mouthMaskColor": "#fcede8",
+      "eyeSkinColor": "#fbe0e0",
+      "leftEye": [118.0, 114.5],
+      "rightEye": [168.0, 114.5],
+      "eyesClosed": false,
+      "leftEyeWink": false
+    },
+    "cozy": {
+      "mouth": [141.6, 141.5],
+      "mouthMaskColor": "#fcede8",
+      "eyeSkinColor": "#fcede8",
+      "leftEye": [115.5, 124.5],
+      "rightEye": [164.5, 122.5],
+      "eyesClosed": false,
+      "leftEyeWink": true
+    },
+    "waveAlt": {
+      "mouth": [142.0, 141.5],
+      "mouthMaskColor": "#fbece7",
+      "eyeSkinColor": "#faece7",
+      "leftEye": [116.0, 125.0],
+      "rightEye": [164.5, 123.0],
+      "eyesClosed": false,
+      "leftEyeWink": true
+    },
+    "rest": {
+      "mouth": [142.5, 142.5],
+      "mouthMaskColor": "#fce9e2",
+      "eyeSkinColor": "#fce9e2",
+      "leftEye": [117.0, 125.5],
+      "rightEye": [166.0, 124.0],
+      "eyesClosed": true,
+      "leftEyeWink": true
+    },
+    "play": {
+      "mouth": [143.5, 131.5],
+      "mouthMaskColor": "#fbeae3",
+      "eyeSkinColor": "#fbeae3",
+      "leftEye": [118.0, 116.0],
+      "rightEye": [168.0, 116.0],
+      "eyesClosed": false,
+      "leftEyeWink": false
+    },
+    "sleep": {
+      "mouth": [144.0, 131.5],
+      "mouthMaskColor": "#fcece6",
+      "eyeSkinColor": "#fcece6",
+      "leftEye": [118.0, 116.0],
+      "rightEye": [168.0, 115.0],
+      "eyesClosed": true,
+      "leftEyeWink": true
+    },
+    "think": {
+      "mouth": [136.5, 135.5],
+      "mouthMaskColor": "#fdeee7",
+      "eyeSkinColor": "#fdeee7",
+      "leftEye": [112.5, 120.5],
+      "rightEye": [165.0, 120.5],
+      "eyesClosed": false,
+      "leftEyeWink": false
+    },
+    "readLeft": {
+      "mouth": [138.0, 131.5],
+      "mouthMaskColor": "#fbeee8",
+      "eyeSkinColor": "#f5e5e0",
+      "leftEye": [114.0, 116.5],
+      "rightEye": [162.5, 116.5],
+      "eyesClosed": false,
+      "leftEyeWink": false,
+      "fingertip": [42, 136]
+    },
+    "readRight": {
+      "mouth": [148.0, 142.5],
+      "mouthMaskColor": "#fbeee8",
+      "eyeSkinColor": "#f8e3e1",
+      "leftEye": [122.0, 124.5],
+      "rightEye": [172.0, 123.5],
+      "eyesClosed": false,
+      "leftEyeWink": false,
+      "fingertip": [239, 140]
+    }
   },
   "skins": [
     {
@@ -42,7 +100,19 @@
       "imageUrl": "/avatar/skins/default.png",
       "fallbackImageUrl": "/avatar/skins/default.png",
       "tone": "default",
-      "mouth": [137, 137]
+      "mouth": [137, 137],
+      "poses": {
+        "cheer": "/avatar/skins/default.png",
+        "idle": "/avatar/skins/default-idle.png",
+        "cozy": "/avatar/skins/default-cozy.png",
+        "waveAlt": "/avatar/skins/default-wave-alt.png",
+        "rest": "/avatar/skins/default-rest.png",
+        "play": "/avatar/skins/default-play.png",
+        "sleep": "/avatar/skins/default-sleep.png",
+        "think": "/avatar/skins/default-think.png",
+        "readLeft": "/avatar/skins/default-read-left.png",
+        "readRight": "/avatar/skins/default-read-right.png"
+      }
     },
     {
       "id": "moonlight",
@@ -50,7 +120,19 @@
       "imageUrl": "/avatar/skins/moonlight.png",
       "fallbackImageUrl": "/avatar/skins/moonlight.png",
       "tone": "moonlight",
-      "mouth": [144, 138]
+      "mouth": [144, 138],
+      "poses": {
+        "cheer": "/avatar/skins/moonlight.png",
+        "idle": "/avatar/skins/moonlight-idle.png",
+        "cozy": "/avatar/skins/moonlight-cozy.png",
+        "waveAlt": "/avatar/skins/moonlight-wave-alt.png",
+        "rest": "/avatar/skins/moonlight-rest.png",
+        "play": "/avatar/skins/moonlight-play.png",
+        "sleep": "/avatar/skins/moonlight-sleep.png",
+        "think": "/avatar/skins/moonlight-think.png",
+        "readLeft": "/avatar/skins/moonlight-read-left.png",
+        "readRight": "/avatar/skins/moonlight-read-right.png"
+      }
     },
     {
       "id": "sakura",
@@ -58,7 +140,19 @@
       "imageUrl": "/avatar/skins/sakura.png",
       "fallbackImageUrl": "/avatar/skins/sakura.png",
       "tone": "sakura",
-      "mouth": [143, 138.5]
+      "mouth": [143, 138.5],
+      "poses": {
+        "cheer": "/avatar/skins/sakura.png",
+        "idle": "/avatar/skins/sakura-idle.png",
+        "cozy": "/avatar/skins/sakura-cozy.png",
+        "waveAlt": "/avatar/skins/sakura-wave-alt.png",
+        "rest": "/avatar/skins/sakura-rest.png",
+        "play": "/avatar/skins/sakura-play.png",
+        "sleep": "/avatar/skins/sakura-sleep.png",
+        "think": "/avatar/skins/sakura-think.png",
+        "readLeft": "/avatar/skins/sakura-read-left.png",
+        "readRight": "/avatar/skins/sakura-read-right.png"
+      }
     },
     {
       "id": "cyber",
@@ -66,7 +160,19 @@
       "imageUrl": "/avatar/skins/cyber.png",
       "fallbackImageUrl": "/avatar/skins/cyber.png",
       "tone": "cyber",
-      "mouth": [140.5, 138.5]
+      "mouth": [140.5, 138.5],
+      "poses": {
+        "cheer": "/avatar/skins/cyber.png",
+        "idle": "/avatar/skins/cyber-idle.png",
+        "cozy": "/avatar/skins/cyber-cozy.png",
+        "waveAlt": "/avatar/skins/cyber-wave-alt.png",
+        "rest": "/avatar/skins/cyber-rest.png",
+        "play": "/avatar/skins/cyber-play.png",
+        "sleep": "/avatar/skins/cyber-sleep.png",
+        "think": "/avatar/skins/cyber-think.png",
+        "readLeft": "/avatar/skins/cyber-read-left.png",
+        "readRight": "/avatar/skins/cyber-read-right.png"
+      }
     }
   ]
 }

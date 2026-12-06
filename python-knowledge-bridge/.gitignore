@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+models/**/*.bin
+models/**/*.safetensors
+assets/**/*.pth
+assets/**/*.wav
+assets/**/*.mp3

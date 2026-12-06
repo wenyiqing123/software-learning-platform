@@ -26,6 +26,8 @@ import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { vReveal } from '../directives/vReveal'
+import { vSquashTrack } from '../directives/vSquashTrack'
+import { vFloatingDock } from '../directives/vFloatingDock'
 
 interface Course { id: number; name: string; term: string }
 const router = useRouter()
@@ -217,7 +219,7 @@ onBeforeUnmount(destroyGraph)
       <button class="button button-outline" :disabled="loading" @click="load"><RotateCcw :size="15" />刷新</button>
     </SectionHeading>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16" />{{ error }}<button class="text-button" @click="load">重试</button></div>
-    <section class="mastery-controls workspace-toolbar"><label><Network :size="15" />课程<select v-model.number="courseId" @change="onCourseChange"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><div class="mastery-view-switch" role="tablist" aria-label="掌握视图形态"><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'graph' }" :aria-selected="mapViewMode === 'graph'" data-testid="mastery-view-graph" @click="switchMapViewMode('graph')"><GitFork :size="14" />关系画布</button><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'roadmap' }" :aria-selected="mapViewMode === 'roadmap'" data-testid="mastery-view-roadmap" @click="switchMapViewMode('roadmap')"><ListTree :size="14" />能力路线图</button></div><span v-if="map" class="mastery-summary">{{ map.courseName }} · {{ map.nodes.length }} 个知识点 · {{ map.edges.length }} 条先修关系</span></section>
+    <section class="mastery-controls workspace-toolbar"><label><Network :size="15" />课程<select v-model.number="courseId" @change="onCourseChange"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><div v-squash-track="{ itemSelector: '.mastery-view-btn', variant: 'accent-soft' }" class="mastery-view-switch" role="tablist" aria-label="掌握视图形态"><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'graph' }" :aria-selected="mapViewMode === 'graph'" data-testid="mastery-view-graph" @click="switchMapViewMode('graph')"><GitFork :size="14" />关系画布</button><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'roadmap' }" :aria-selected="mapViewMode === 'roadmap'" data-testid="mastery-view-roadmap" @click="switchMapViewMode('roadmap')"><ListTree :size="14" />能力路线图</button></div><span v-if="map" class="mastery-summary">{{ map.courseName }} · {{ map.nodes.length }} 个知识点 · {{ map.edges.length }} 条先修关系</span></section>
     <SkeletonCrossfade
       :loading="loading && !map"
       :has-content="Boolean(map) || Boolean(error)"
@@ -298,8 +300,8 @@ onBeforeUnmount(destroyGraph)
           <div class="page-stack">
             <GraphEvidenceDrawer v-model="evidenceOpen" :node="selectedNode?.name || ''" title="掌握图谱证据" empty-text="掌握图谱只使用当前账户的 MySQL 学习记录和课程先修配置；本视图不伪造 NebulaGraph 证据。" />
             <p class="mastery-retention-rule" data-testid="mastery-retention-rule"><Clock3 :size="14" aria-hidden="true" /><span>{{ RETENTION_RULE_SUMMARY }}</span></p>
-            <div class="mastery-filter-bar" role="tablist" aria-label="知识点状态筛选">
-              <button v-for="tab in [{ id: 'ALL', label: '全部节点' }, { id: 'WEAK', label: '薄弱待巩固' }, { id: 'DUE', label: '遗忘预警/待复习' }, { id: 'BLOCKED', label: '先修阻塞' }, { id: 'MASTERED', label: '已掌握' }]" :key="tab.id" type="button" role="tab" class="mastery-filter-chip" :class="{ active: statusFilter === tab.id }" :aria-selected="statusFilter === tab.id" :data-testid="`mastery-filter-${tab.id}`" @click="statusFilter = tab.id as any">{{ tab.label }}</button>
+            <div v-squash-track="{ itemSelector: '.mastery-filter-chip', variant: 'accent-soft-bordered' }" v-floating-dock="{ itemSelector: '.mastery-filter-chip', variant: 'pill' }" class="mastery-filter-bar" role="tablist" aria-label="知识点状态筛选">
+              <button v-for="tab in [{ id: 'ALL', label: '全部节点' }, { id: 'WEAK', label: '薄弱待巩固' }, { id: 'DUE', label: '遗忘预警/待复习' }, { id: 'BLOCKED', label: '先修阻塞' }, { id: 'MASTERED', label: '已掌握' }]" :key="tab.id" type="button" role="tab" class="mastery-filter-chip" :class="{ active: statusFilter === tab.id }" :aria-selected="statusFilter === tab.id" :data-testid="`mastery-filter-${tab.id}`" @click="statusFilter = tab.id as any"><span class="dock-label">{{ tab.label }}</span></button>
             </div>
             <div v-if="!filteredNodes.length" class="empty-state"><strong>当前筛选条件下暂无知识点</strong><button class="text-button" @click="statusFilter = 'ALL'">查看全部节点</button></div>
             <section v-else ref="masteryListRef" class="mastery-node-list" :class="{ 'is-chart-in-view': masteryListInView }">
@@ -383,9 +385,9 @@ onBeforeUnmount(destroyGraph)
 .is-chart-in-view .mastery-progress-peak,.is-chart-in-view .mastery-progress i{transform:scaleX(1)}
 .mastery-meta{margin-top:8px;color:var(--text-muted);font-size:12px}
 .mastery-review-btn{color:var(--warning-strong)}
-.mastery-filter-bar{display:flex;flex-wrap:wrap;gap:8px;font-variant-numeric:tabular-nums}
+.mastery-filter-bar{display:flex;flex-wrap:nowrap;gap:8px;padding:12px 6px 8px;margin:-12px -6px 0;overflow-x:auto;scrollbar-width:none;font-variant-numeric:tabular-nums}
 .mastery-filter-chip{min-height:30px;padding:4px 12px;color:var(--text-muted);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-pill);font-size:12px;font-weight:600;cursor:pointer}
-.mastery-filter-chip.active{color:var(--accent-strong);background:var(--accent-soft);border-color:var(--border-focus)}
+.mastery-filter-chip.active{color:var(--dock-selected-text);background:var(--dock-selected-bg);border-color:var(--dock-selected-border)}
 .mastery-view-switch{display:inline-flex;gap:4px;padding:3px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm)}
 .mastery-view-btn{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:4px 12px;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--text-muted);font-size:12px;font-weight:600;cursor:pointer}
 .mastery-view-btn.active{color:var(--accent-strong);background:var(--accent-soft)}

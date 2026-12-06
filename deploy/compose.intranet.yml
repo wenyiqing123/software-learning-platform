@@ -1,0 +1,322 @@
+name: software-learning-intranet
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-software_learning}
+      MYSQL_USER: ${MYSQL_USERNAME:-software_learning}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
+    networks:
+      - app
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"${REDIS_PASSWORD:?Set REDIS_PASSWORD}\" redis-cli ping | grep -qx PONG"]
+      interval: 15s
+      timeout: 4s
+      retries: 6
+    networks:
+      - app
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/software-learning}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-software_learning}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 25s
+    networks:
+      - app
+
+  nebula-metad:
+    image: vesoft/nebula-metad:v3.8.0
+    restart: unless-stopped
+    command:
+      - --meta_server_addrs=nebula-metad:9559
+      - --local_ip=nebula-metad
+      - --ws_ip=nebula-metad
+      - --port=9559
+      - --data_path=/data/meta
+      - --logtostderr=true
+      - --redirect_stdout=false
+      - --v=0
+      - --minloglevel=0
+    volumes:
+      - nebula_meta:/data/meta
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://nebula-metad:19559/status >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    networks:
+      - app
+
+  nebula-storaged:
+    image: vesoft/nebula-storaged:v3.8.0
+    restart: unless-stopped
+    depends_on:
+      nebula-metad:
+        condition: service_healthy
+    command:
+      - --meta_server_addrs=nebula-metad:9559
+      - --local_ip=nebula-storaged
+      - --ws_ip=nebula-storaged
+      - --port=9779
+      - --data_path=/data/storage
+      - --logtostderr=true
+      - --redirect_stdout=false
+      - --v=0
+      - --minloglevel=0
+    volumes:
+      - nebula_storage:/data/storage
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://nebula-storaged:19779/status >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 25s
+    networks:
+      - app
+
+  nebula-graphd:
+    image: vesoft/nebula-graphd:v3.8.0
+    restart: unless-stopped
+    depends_on:
+      nebula-metad:
+        condition: service_healthy
+      nebula-storaged:
+        condition: service_started
+    command:
+      - --meta_server_addrs=nebula-metad:9559
+      - --local_ip=nebula-graphd
+      - --ws_ip=nebula-graphd
+      - --port=9669
+      - --logtostderr=true
+      - --redirect_stdout=false
+      - --v=0
+      - --minloglevel=0
+    ports:
+      - "${NEBULA_BIND_IP:-127.0.0.1}:${NEBULA_PORT:-9669}:9669"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://nebula-graphd:19669/status >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    networks:
+      - app
+
+  python-bridge:
+    build:
+      context: ../python-knowledge-bridge
+      dockerfile: ../deploy/docker/python-bridge.intranet.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      nebula-graphd:
+        condition: service_healthy
+      nebula-storaged:
+        condition: service_healthy
+    environment:
+      BRIDGE_HOST: 0.0.0.0
+      BRIDGE_PORT: "8999"
+      BRIDGE_GRAPH_ROOT: /app
+      PYTHONPATH: /app
+      SCORING_DEVICE: cpu
+      SCORING_MODEL_PATH: /app/models/scoring-model
+      NEBULA_HOST: ${NEBULA_HOST:-nebula-graphd}
+      NEBULA_PORT: ${NEBULA_PORT:-9669}
+      NEBULA_ACCOUNT: ${NEBULA_ACCOUNT:-root}
+      NEBULA_PASSWORD: ${NEBULA_PASSWORD:-nebula}
+      NEBULA_SPACE_ID: ${NEBULA_SPACE_ID:-2}
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      TOKENIZERS_PARALLELISM: "false"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8999/health', timeout=2)"]
+      interval: 30s
+      timeout: 4s
+      retries: 4
+      start_period: 45s
+    networks:
+      - app
+
+  ai-service:
+    build:
+      context: ..
+      dockerfile: deploy/docker/java.intranet.Dockerfile
+      args:
+        JAR_FILE: backend/ai-service/target/ai-service-0.1.0-SNAPSHOT.jar
+        APP_PORT: 8082
+    restart: unless-stopped
+    depends_on:
+      python-bridge:
+        condition: service_healthy
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:?Set OPENAI_BASE_URL}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY}
+      OPENAI_MODEL: ${OPENAI_MODEL:-qwen35-base}
+      OPENAI_TEMPERATURE: ${OPENAI_TEMPERATURE:-0.2}
+      OPENAI_MAX_TOKENS: ${OPENAI_MAX_TOKENS:-1024}
+      AI_MODEL_HTTP_TIMEOUT: ${AI_MODEL_HTTP_TIMEOUT:-90s}
+      AI_STREAM_TIMEOUT: ${AI_STREAM_TIMEOUT:-180s}
+      PYTHON_KNOWLEDGE_URL: http://python-bridge:8999
+      PYTHON_KNOWLEDGE_SPACE_ID: ${PYTHON_KNOWLEDGE_SPACE_ID:-2}
+      RANKED_MODEL_ENABLED: ${RANKED_MODEL_ENABLED:-false}
+      RANKED_MODEL_BASE_URL: ${RANKED_MODEL_BASE_URL:-http://127.0.0.1:8998/v1}
+      RANKED_MODEL_API_KEY: ${RANKED_MODEL_API_KEY:-}
+      RANKED_MODEL_NAME: ${RANKED_MODEL_NAME:-qwen35-ranked-lora}
+      RANKED_MODEL_TEMPERATURE: ${RANKED_MODEL_TEMPERATURE:-0}
+      RANKED_MODEL_MAX_TOKENS: ${RANKED_MODEL_MAX_TOKENS:-512}
+      RANKED_MODEL_HTTP_TIMEOUT: ${RANKED_MODEL_HTTP_TIMEOUT:-90s}
+      RANKED_MATRIX_ENABLED: ${RANKED_MATRIX_ENABLED:-false}
+      RANKED_MATRIX_BASE_MODEL_NAME: ${RANKED_MATRIX_BASE_MODEL_NAME:-qwen35-base}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8082/actuator/health >/dev/null"]
+      interval: 20s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    networks:
+      - app
+
+  learning-service:
+    build:
+      context: ..
+      dockerfile: deploy/docker/java.intranet.Dockerfile
+      args:
+        JAR_FILE: backend/learning-service/target/learning-service-0.1.0-SNAPSHOT.jar
+        APP_PORT: 8081
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      python-bridge:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      MYSQL_HOST: ${MYSQL_HOST:-mysql}
+      MYSQL_PORT: ${MYSQL_PORT:-3306}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-software_learning}
+      MYSQL_USERNAME: ${MYSQL_USERNAME:-software_learning}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_USERNAME: ${REDIS_USERNAME:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+      RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+      RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/software-learning}
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-software_learning}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      JWT_EXPIRATION_MINUTES: ${JWT_EXPIRATION_MINUTES:-20}
+      PYTHON_KNOWLEDGE_URL: http://python-bridge:8999
+      PYTHON_KNOWLEDGE_SPACE_ID: ${PYTHON_KNOWLEDGE_SPACE_ID:-2}
+      AI_SERVICE_URL: http://ai-service:8082
+      SLP_BOOTSTRAP_ADMIN_USERNAME: ${SLP_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      SLP_BOOTSTRAP_ADMIN_PASSWORD: ${SLP_BOOTSTRAP_ADMIN_PASSWORD:?Set SLP_BOOTSTRAP_ADMIN_PASSWORD}
+      SLP_BOOTSTRAP_ADMIN_DISPLAY_NAME: ${SLP_BOOTSTRAP_ADMIN_DISPLAY_NAME:-课程管理员}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/actuator/health >/dev/null"]
+      interval: 20s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    networks:
+      - app
+
+  learning-gateway:
+    build:
+      context: ..
+      dockerfile: deploy/docker/java.intranet.Dockerfile
+      args:
+        JAR_FILE: backend/learning-gateway/target/learning-gateway-0.1.0-SNAPSHOT.jar
+        APP_PORT: 8080
+    restart: unless-stopped
+    depends_on:
+      python-bridge:
+        condition: service_healthy
+      learning-service:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      PYTHON_KNOWLEDGE_URL: http://python-bridge:8999
+      LEARNING_SERVICE_URL: http://learning-service:8081
+      AI_SERVICE_URL: http://ai-service:8082
+    ports:
+      - "${GATEWAY_BIND_IP:-0.0.0.0}:${GATEWAY_PORT:-18084}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health >/dev/null"]
+      interval: 20s
+      timeout: 5s
+      retries: 6
+      start_period: 45s
+    networks:
+      - app
+
+  frontend:
+    build:
+      context: ../frontend/dist
+      dockerfile: ../../deploy/docker/frontend.intranet.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      learning-gateway:
+        condition: service_healthy
+    volumes:
+      - ./docker/frontend.intranet.nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "${FRONTEND_BIND_IP:-0.0.0.0}:${FRONTEND_PORT:-18083}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/health"]
+      interval: 30s
+      timeout: 4s
+      retries: 3
+      start_period: 10s
+    networks:
+      - app
+
+networks:
+  app:
+    name: software-learning-intranet
+
+volumes:
+  mysql_data:
+  redis_data:
+  rabbitmq_data:
+  nebula_meta:
+  nebula_storage:

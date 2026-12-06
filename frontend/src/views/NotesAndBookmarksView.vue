@@ -13,6 +13,8 @@ import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import { useDeckViewMode } from '../composables/useDeckViewMode'
 import { vReveal } from '../directives/vReveal'
+import { vSquashTrack } from '../directives/vSquashTrack'
+import { vFloatingDock } from '../directives/vFloatingDock'
 
 const notes = ref<LearningNote[]>([])
 const bookmarks = ref<LearningBookmarkItem[]>([])
@@ -240,7 +242,7 @@ function printHandout() {
     <div v-if="notice" class="inline-notice success" role="status">{{ notice }}</div>
 
     <div class="notes-hub-toolbar workspace-toolbar">
-      <div class="notes-hub-tabs" role="tablist" aria-label="笔记与收藏分类">
+      <div v-squash-track="{ itemSelector: '.notes-hub-tab', variant: 'accent-soft' }" class="notes-hub-tabs" role="tablist" aria-label="笔记与收藏分类">
         <button
           type="button"
           role="tab"
@@ -267,7 +269,7 @@ function printHandout() {
         </button>
       </div>
 
-      <div class="deck-view-switch no-print" role="group" aria-label="笔记与收藏展示视图">
+      <div v-squash-track="{ variant: 'surface' }" class="deck-view-switch no-print" role="group" aria-label="笔记与收藏展示视图">
         <button
           type="button"
           class="deck-view-btn"
@@ -290,8 +292,8 @@ function printHandout() {
         </button>
       </div>
 
-      <label class="notes-hub-search">
-        <Search :size="15" />
+      <div class="notes-hub-search" role="search">
+        <Search :size="15" aria-hidden="true" />
         <input
           v-model="keyword"
           aria-label="搜索笔记或收藏"
@@ -306,7 +308,7 @@ function printHandout() {
         >
           <X :size="14" />
         </button>
-      </label>
+      </div>
     </div>
 
     <SkeletonCrossfade
@@ -321,14 +323,14 @@ function printHandout() {
         <ContentSkeleton variant="notes" :rows="4" :delay-ms="0" :exiting="exiting" label="正在整理个人笔记与收藏" />
       </template>
       <template v-if="activeTab === 'notes'">
-      <div v-if="allTags.length" class="notes-tag-bar" aria-label="按标签筛选">
+      <div v-if="allTags.length" v-squash-track="{ itemSelector: '.notes-tag-pill', variant: 'surface' }" v-floating-dock="{ itemSelector: '.notes-tag-pill', variant: 'pill' }" class="notes-tag-bar" aria-label="按标签筛选">
         <button
           type="button"
           class="notes-tag-pill"
           :class="{ active: activeTag === '' }"
           @click="activeTag = ''"
         >
-          全部（{{ notes.length }}）
+          <span class="dock-label">全部（{{ notes.length }}）</span>
         </button>
         <button
           v-for="item in allTags"
@@ -338,7 +340,7 @@ function printHandout() {
           :class="{ active: activeTag === item.tag }"
           @click="activeTag = activeTag === item.tag ? '' : item.tag"
         >
-          #{{ item.tag }}（{{ item.count }}）
+          <span class="dock-label">#{{ item.tag }}（{{ item.count }}）</span>
         </button>
       </div>
 
@@ -702,6 +704,7 @@ function printHandout() {
 .notes-hub-search {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 8px;
   flex: 1 1 260px;
   max-width: 380px;
@@ -715,24 +718,59 @@ function printHandout() {
   transition: border-color var(--motion), box-shadow var(--motion);
 }
 
+.notes-hub-search:hover {
+  border-color: var(--border-strong);
+}
+
 .notes-hub-search:focus-within {
   border-color: var(--border-focus);
   box-shadow: var(--focus-ring);
+  outline: 2px solid transparent;
+  outline-offset: 0;
+}
+
+.notes-hub-search > svg {
+  flex: none;
+  pointer-events: none;
 }
 
 .notes-hub-search input {
-  width: 100%;
+  flex: 1 1 auto;
+  width: auto;
   min-width: 0;
+  min-height: 38px;
+  padding: 0;
   border: 0;
+  border-radius: 0;
+  outline: 0;
   background: transparent;
+  box-shadow: none;
+  color: var(--text);
   font-size: 13px;
-  outline: none;
+}
+
+.notes-hub-search input:is(:hover, :focus, :focus-visible, :-moz-ui-invalid) {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.notes-hub-search input:is(:autofill, :-webkit-autofill, :-webkit-autofill:hover, :-webkit-autofill:focus) {
+  -webkit-text-fill-color: var(--text);
+  -webkit-box-shadow: 0 0 0 1000px var(--surface) inset;
+  box-shadow: 0 0 0 1000px var(--surface) inset;
+  caret-color: var(--text);
 }
 
 .notes-tag-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
+  padding: 12px 6px 8px;
+  margin: -12px -6px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .notes-tag-pill {
@@ -748,9 +786,9 @@ function printHandout() {
 }
 
 .notes-tag-pill.active {
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  border-color: var(--border-focus);
+  color: var(--dock-selected-text);
+  background: var(--dock-selected-bg);
+  border-color: var(--dock-selected-border);
   font-weight: 600;
 }
 

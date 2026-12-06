@@ -1,4 +1,4 @@
-param([string]$BaseUrl='http://127.0.0.1:8080')
+﻿param([string]$BaseUrl='http://127.0.0.1:8080')
 $ErrorActionPreference='Stop'
 $projectRoot=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $envFile=Join-Path $projectRoot '.env.local'

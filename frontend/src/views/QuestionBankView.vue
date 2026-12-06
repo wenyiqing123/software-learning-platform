@@ -7,6 +7,7 @@ import FeedbackState from '../components/FeedbackState.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
 import { formatBytes, useObservableProgress } from '../composables/useObservableProgress'
 import { useFormBaseline, useUnsavedChanges } from '../composables/useUnsavedChanges'
+import { vSquashTrack } from '../directives/vSquashTrack'
 
 const courses = ref<Course[]>([])
 const selectedCourseId = ref<number>()
@@ -302,7 +303,7 @@ onMounted(async () => { loading.value = true; await loadCourses(); await loadVer
       <section class="question-bank-toolbar workspace-toolbar">
         <label>课程<select v-model.number="selectedCourseId" aria-label="题库课程"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label>
         <label>草稿版本<select v-model.number="selectedVersionId" aria-label="题库版本"><option :value="undefined">请选择版本</option><option v-for="version in versions" :key="version.id" :value="version.id">{{ version.versionName }} · {{ version.status }}</option></select></label>
-        <div class="workspace-tabs" role="tablist" aria-label="工作区视图">
+        <div v-squash-track="{ variant: 'surface' }" class="workspace-tabs" role="tablist" aria-label="工作区视图">
           <button type="button" role="tab" class="workspace-tab" :class="{ active: workspaceView === 'all' }" :aria-selected="workspaceView === 'all'" @click="workspaceView = 'all'">全部</button>
           <button type="button" role="tab" class="workspace-tab" :class="{ active: workspaceView === 'import' }" :aria-selected="workspaceView === 'import'" @click="workspaceView = 'import'">导入题目</button>
           <button type="button" role="tab" class="workspace-tab" :class="{ active: workspaceView === 'versions' }" :aria-selected="workspaceView === 'versions'" @click="workspaceView = 'versions'">版本历史</button>

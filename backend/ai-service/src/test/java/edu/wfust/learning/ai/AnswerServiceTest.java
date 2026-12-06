@@ -414,4 +414,63 @@ class AnswerServiceTest {
         assertThat(response.answer()).contains("暂未查询到相关资料");
         verifyNoInteractions(rankedChatModel, model);
     }
+
+    @Test
+    void attachmentRequestBypassesZeroEvidenceAndDedicatedRankedAndPassesMedia() {
+        ChatModel rankedChatModel = mock(ChatModel.class);
+        AiModelClient rankedClient = new AiModelClient(new ModelSettings("http://127.0.0.1:8998/v1",
+                "qwen-secret", "qwen35-ranked-lora", 0, 512, java.time.Duration.ofSeconds(2)), rankedChatModel);
+        AnswerService dedicatedService = new AnswerService(modelClient(), knowledge,
+                new PromptStrategy(json), comparisons, new GroundedRankedAnswer(modelClient(), json),
+                new GroundedRankedAnswer(rankedClient, json), rankedClient);
+
+        var attachment = new AnswerRequest.AttachmentInput(
+                "att-1",
+                "实验报告模板——计算机组成原理.docx",
+                "word",
+                "docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "实验一：数据通路与控制器设计。",
+                null
+        );
+        var imageAttachment = new AnswerRequest.AttachmentInput(
+                "att-2",
+                "架构截图.png",
+                "image",
+                "png",
+                "image/png",
+                "架构说明",
+                "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        );
+        var request = new AnswerRequest("", QaMode.RANKED, List.of(), List.of(), List.of(),
+                List.of(attachment, imageAttachment));
+
+        AnswerResponse response = dedicatedService.answer(request);
+
+        assertThat(response.answer()).isEqualTo("answer");
+        assertThat(response.provenance().model()).isEqualTo("fixed-model");
+        assertThat(response.provenance().promptSource()).isEqualTo("ATTACHMENT_MULTIMODAL_V1");
+        verifyNoInteractions(rankedChatModel, knowledge);
+        UserMessage submittedUserMessage = (UserMessage) submitted.getFirst().getInstructions().getFirst();
+        assertThat(submittedUserMessage.getText()).contains("实验报告模板——计算机组成原理.docx", "数据通路与控制器设计", "架构说明");
+        assertThat(submittedUserMessage.getMedia()).hasSize(1);
+        assertThat(submittedUserMessage.getMedia().getFirst().getMimeType().toString()).isEqualTo("image/png");
+    }
+
+    @Test
+    void oversizedAttachmentTextIsHeadTailBoundedAnd413MapsToClearPromptTooLongFailure() {
+        String longDoc = "头部需求说明。".repeat(300) + "中段细节。".repeat(1500) + "尾部总结结论。".repeat(200);
+        var largeAttachment = new AnswerRequest.AttachmentInput(
+                "att-big", "完整实验指导书.pdf", "pdf", "pdf", "application/pdf", longDoc, null);
+        var request = new AnswerRequest("请总结文档重点", QaMode.RANKED, List.of(), List.of(), List.of(),
+                List.of(largeAttachment));
+
+        String builtPrompt = AttachmentPromptSupport.buildPrompt(request, null);
+        assertThat(builtPrompt.length()).isLessThan(5_500);
+        assertThat(builtPrompt).contains("头部需求说明", "尾部总结结论", "已精简中间部分");
+
+        AiFailure mapped413 = AiFailure.model(new RuntimeException("413: prompt exceeds the configured token limit"));
+        assertThat(mapped413.code()).isEqualTo("AI_PROMPT_TOO_LONG");
+        assertThat(mapped413.getMessage()).contains("超出模型单次处理上限");
+    }
 }

@@ -21,6 +21,14 @@ export interface TutorAnswerResult {
   prompt?: string
 }
 
+export interface TutorAttachmentSummary {
+  id: string
+  name: string
+  extension?: string
+  category?: string
+  summaryHint?: string
+}
+
 export interface TutorChatMessage {
   id?: number
   role: string
@@ -29,6 +37,7 @@ export interface TutorChatMessage {
   metadata?: {
     results?: TutorAnswerResult[]
     hint?: TutorHintResult
+    attachments?: TutorAttachmentSummary[]
     incomplete?: boolean
     [key: string]: unknown
   }

@@ -19,6 +19,7 @@ const learning = vi.hoisted(() => ({
   listMyUnresolvedQuestions: vi.fn(),
   unresolvedUnreadCount: vi.fn(),
   markUnresolvedQuestionRead: vi.fn(),
+  parseTutorFiles: vi.fn(),
 }))
 vi.mock('../api/client', () => ({
   learningApi: learning,
@@ -777,6 +778,71 @@ describe('TutorView', () => {
 
     resolveAsk({ mode: 'RANKED', answer: '数据流图描述系统数据流动。', triples: [] })
     await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('supports uploading multi-type files, sending together with prompt, displaying user attachment chips, and skipping escalation', async () => {
+    learning.parseTutorFiles.mockResolvedValueOnce([
+      {
+        id: 'att-word-99',
+        name: '实验报告模板——计算机组成原理.docx',
+        extension: 'docx',
+        category: 'word',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        sizeBytes: 20480,
+        charCount: 420,
+        truncated: false,
+        summaryHint: 'Word 文档 · 420 字',
+        extractedText: '实验目的：掌握运算器ALU与总线数据通路设计。',
+        imageDataUrl: null,
+      },
+    ])
+    learning.streamAsk.mockImplementationOnce(async (_q: string, _m: string, onEvent: (name: string, payload: any) => void) => {
+      onEvent('delta', { content: '该实验报告模板核心围绕 ALU 运算器与总线数据通路展开。' })
+      return {
+        mode: 'RANKED',
+        answer: '该实验报告模板核心围绕 ALU 运算器与总线数据通路展开。',
+        triples: [],
+      }
+    })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    const fileInput = wrapper.get('[data-testid="tutor-file-input"]').element as HTMLInputElement
+    const sampleFile = new File(['dummy docx'], '实验报告模板——计算机组成原理.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    })
+    Object.defineProperty(fileInput, 'files', { value: [sampleFile], configurable: true })
+    await wrapper.get('[data-testid="tutor-file-input"]').trigger('change')
+    await flushPromises()
+
+    expect(learning.parseTutorFiles).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="tutor-attachment-strip"]').text()).toContain('实验报告模板——计算机组成原理.docx')
+
+    await wrapper.get('#question-input').setValue('请总结实验要求与重点')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.streamAsk).toHaveBeenCalledWith(
+      '请总结实验要求与重点',
+      'RANKED',
+      expect.any(Function),
+      expect.any(AbortSignal),
+      expect.objectContaining({
+        attachments: [
+          expect.objectContaining({
+            id: 'att-word-99',
+            name: '实验报告模板——计算机组成原理.docx',
+            extractedText: '实验目的：掌握运算器ALU与总线数据通路设计。',
+          }),
+        ],
+      }),
+    )
+    expect(wrapper.get('[data-testid="tutor-user-attachments"]').text()).toContain('实验报告模板——计算机组成原理.docx')
+    expect(wrapper.text()).toContain('该实验报告模板核心围绕 ALU 运算器与总线数据通路展开。')
+    expect(learning.triageUnresolvedQuestion).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="tutor-attachment-strip"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

@@ -8,9 +8,9 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$workspaceRoot = Split-Path -Parent (Split-Path -Parent $repoRoot)
-$bridgeSource = Join-Path $workspaceRoot 'Mecha-QA\python-knowledge-bridge'
-$modelSource = Join-Path $workspaceRoot 'Mecha-QA\output\air_ticket-finetuned-model-riddle_new\model'
+$bridgeSource = Join-Path $repoRoot 'python-knowledge-bridge'
+$nebulaSource = Join-Path $bridgeSource 'nebula'
+$modelSource = Join-Path $bridgeSource 'models\scoring-model'
 $stageRoot = [System.IO.Path]::GetFullPath((Join-Path $env:TEMP "slp-bridge-stage-$([guid]::NewGuid().ToString('N'))"))
 
 if ($ImageTag -notmatch '^[A-Za-z0-9_.-]+$') {
@@ -19,8 +19,11 @@ if ($ImageTag -notmatch '^[A-Za-z0-9_.-]+$') {
 if (-not (Test-Path -LiteralPath $bridgeSource -PathType Container)) {
     throw "Python Knowledge Bridge source was not found: $bridgeSource"
 }
+if (-not (Test-Path -LiteralPath $nebulaSource -PathType Container)) {
+    throw "Nebula adapter module was not found: $nebulaSource"
+}
 if (-not (Test-Path -LiteralPath $modelSource -PathType Container)) {
-    throw "Mecha-QA scoring model was not found: $modelSource"
+    throw "Scoring model was not found: $modelSource"
 }
 
 if (-not [string]::IsNullOrWhiteSpace($JavaHome)) {
@@ -97,6 +100,14 @@ try {
     New-Item -ItemType Directory -Path $stageRoot -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $bridgeSource 'requirements.txt') -Destination $stageRoot
     Get-ChildItem -LiteralPath $bridgeSource -Filter '*.py' -File | Copy-Item -Destination $stageRoot
+    if (Test-Path -LiteralPath (Join-Path $bridgeSource 'openvoice_lite') -PathType Container) {
+        Copy-Item -LiteralPath (Join-Path $bridgeSource 'openvoice_lite') -Destination $stageRoot -Recurse -Force
+        Get-ChildItem -LiteralPath (Join-Path $stageRoot 'openvoice_lite') -Filter '__pycache__' -Directory -Recurse |
+            Remove-Item -Recurse -Force
+    }
+    if (Test-Path -LiteralPath (Join-Path $bridgeSource 'assets') -PathType Container) {
+        Copy-Item -LiteralPath (Join-Path $bridgeSource 'assets') -Destination $stageRoot -Recurse -Force
+    }
     Copy-Item -LiteralPath (Join-Path $repoRoot 'deploy\docker\python-bridge.Dockerfile') `
         -Destination (Join-Path $stageRoot 'Dockerfile')
 

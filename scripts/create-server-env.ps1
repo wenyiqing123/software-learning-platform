@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [ValidatePattern('^[A-Za-z0-9_.-]+$')]
@@ -77,6 +77,7 @@ if ($LASTEXITCODE -eq 0) {
     }
     $updates = @(
         "sed -i 's|^IMAGE_TAG=.*|IMAGE_TAG=$ImageTag|' '$remotePath'",
+        "sed -i 's|^BRIDGE_DATA_ROOT=.*|BRIDGE_DATA_ROOT=$RemoteGraphRoot|' '$remotePath'",
         "sed -i 's|^MECHA_QA_ROOT=.*|MECHA_QA_ROOT=$RemoteGraphRoot|' '$remotePath'"
     )
     if ($usernameMap['MYSQL_USERNAME'] -eq 'software_learning_app') {
@@ -100,7 +101,7 @@ if ($LASTEXITCODE -eq 0) {
 $jwtSecret = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(64))
 $variables = [ordered]@{
     IMAGE_TAG = $ImageTag
-    MECHA_QA_ROOT = $RemoteGraphRoot
+    BRIDGE_DATA_ROOT = $RemoteGraphRoot
     MYSQL_HOST = 'agent-chat-mysql'
     MYSQL_PORT = '3306'
     MYSQL_DATABASE = 'software_learning'

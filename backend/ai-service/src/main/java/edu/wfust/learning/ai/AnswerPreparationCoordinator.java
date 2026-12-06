@@ -28,11 +28,15 @@ final class AnswerPreparationCoordinator {
 
     AnswerService.PreparedAnswer prepare(AnswerRequest request, AnswerSnapshot snapshot, String comparisonId) {
         if (request.mode().requiresRawOrder() && !snapshot.rawOrder()) throw AiFailure.ablationLimit();
-        return prepared(request, promptStrategy.build(request.mode(), request.question(), snapshot.knowledge()), snapshot, comparisonId);
+        if (request.hasAttachments()) {
+            String prompt = AttachmentPromptSupport.buildPrompt(request, snapshot.knowledge());
+            return prepared(request, prompt, snapshot, comparisonId, AttachmentPromptSupport.extractMedia(request));
+        }
+        return prepared(request, promptStrategy.build(request.mode(), request.question(), snapshot.knowledge()), snapshot, comparisonId, List.of());
     }
 
     AnswerService.PreparedAnswer failurePrepared(AnswerRequest request, AnswerSnapshot snapshot, String comparisonId) {
-        return prepared(request, "", snapshot, comparisonId);
+        return prepared(request, "", snapshot, comparisonId, List.of());
     }
 
     AnswerSnapshot retrieveSnapshot(AnswerRequest request, boolean rawOrder) {
@@ -86,28 +90,34 @@ final class AnswerPreparationCoordinator {
                 : snapshot.knowledge().hasEvidence() ? "AVAILABLE" : "EMPTY", source,
                 snapshot.knowledge() == null ? null : snapshot.knowledge().promptTemplate(), AnswerService.sha256(prompt),
                 systemVersion, null, modelSettings.model(), modelSettings.temperature(), modelSettings.maxTokens(),
-                mode == QaMode.DIRECT ? null : 1, mode == QaMode.DIRECT ? null : snapshot.topK(),
+                mode == QaMode.DIRECT ? null : Math.max(1, knowledgeClient.spaceId()), mode == QaMode.DIRECT ? null : snapshot.topK(),
                 mode == QaMode.DIRECT ? "NONE" : snapshot.rawOrder() ? "PYTHON_RAW" : "PYTHON_RETURNED",
                 order, mode == QaMode.RANKED, snapshot.rawOrder() && snapshot.knowledge() != null);
         return new AnswerService.PreparedAnswer(request, prompt, snapshot.knowledge(), provenance, snapshot.retrievalMs());
     }
 
     private AnswerService.PreparedAnswer prepared(AnswerRequest request, String prompt,
-                                                   AnswerSnapshot snapshot, String comparisonId) {
+                                                   AnswerSnapshot snapshot, String comparisonId,
+                                                   List<org.springframework.ai.content.Media> media) {
         QaMode mode = request.mode();
         ModelSettings settings = defaultModel.settings();
         boolean direct = mode == QaMode.DIRECT;
-        boolean dedicatedRanked = mode == QaMode.RANKED && comparisonId == null && dedicatedGroundedRanked != null;
-        String systemPromptVersion = (comparisonId != null && mode == QaMode.RANKED) || dedicatedRanked
+        boolean hasAttachments = request.hasAttachments();
+        boolean dedicatedRanked = mode == QaMode.RANKED && comparisonId == null && dedicatedGroundedRanked != null && !hasAttachments;
+        String systemPromptVersion = ((comparisonId != null && mode == QaMode.RANKED) || dedicatedRanked) && !hasAttachments
                 ? GroundedRankedAnswer.VERSION : null;
-        String source = direct ? "QUESTION" : dedicatedRanked ? "PYTHON_ORIGINAL_PLUS_QWEN_EVIDENCE_SELECTION"
+        String source = direct ? "QUESTION"
+                : hasAttachments ? "ATTACHMENT_MULTIMODAL_V1"
+                : dedicatedRanked ? "PYTHON_ORIGINAL_PLUS_QWEN_EVIDENCE_SELECTION"
                 : systemPromptVersion != null ? "PYTHON_ORIGINAL_PLUS_EVIDENCE_SELECTION"
                 : mode == QaMode.RANKED ? "PYTHON_ORIGINAL"
                 : mode.experimentOnly() ? "JAVA_FACTORIAL_V1" : "JAVA_TRIPLES_V1";
-        String order = direct ? "NONE" : mode == QaMode.RANKED ? "PYTHON_ORIGINAL"
+        String order = direct || hasAttachments ? "NONE" : mode == QaMode.RANKED ? "PYTHON_ORIGINAL"
                 : mode == QaMode.ABLATION_SORTED_SCORED || mode == QaMode.ABLATION_WITHOUT_SCORE ? "SCORE_ASCENDING"
                 : snapshot.rawOrder() ? "PYTHON_RAW" : "PYTHON_RETURNED";
-        String evidenceStatus = direct ? "NOT_REQUESTED" : snapshot.failure() != null ? "FAILED"
+        boolean knowledgeSkipped = direct || (hasAttachments && request.question().isBlank());
+        String evidenceStatus = knowledgeSkipped ? "NOT_REQUESTED"
+                : snapshot.failure() != null ? "FAILED"
                 : snapshot.knowledge() != null && snapshot.knowledge().hasEvidence() ? "AVAILABLE" : "EMPTY";
         ModelSettings generationSettings = dedicatedRankedModel == null || !dedicatedRanked
                 ? settings : dedicatedRankedModel.settings();
@@ -115,10 +125,10 @@ final class AnswerPreparationCoordinator {
                 snapshot.evidenceId(), snapshot.retrievalId(), evidenceStatus, source,
                 snapshot.knowledge() == null ? null : snapshot.knowledge().promptTemplate(), AnswerService.sha256(prompt),
                 systemPromptVersion, null, generationSettings.model(), generationSettings.temperature(),
-                generationSettings.maxTokens(), direct ? null : 1, direct ? null : snapshot.topK(),
+                generationSettings.maxTokens(), knowledgeSkipped ? null : Math.max(1, knowledgeClient.spaceId()), direct ? null : snapshot.topK(),
                 direct ? "NONE" : snapshot.rawOrder() ? "PYTHON_RAW" : "PYTHON_RETURNED", order,
                 mode.injectsScores(), snapshot.rawOrder() && snapshot.knowledge() != null);
         return new AnswerService.PreparedAnswer(request, prompt, snapshot.knowledge(), provenance,
-                mode == QaMode.DIRECT ? 0 : snapshot.retrievalMs());
+                mode == QaMode.DIRECT ? 0 : snapshot.retrievalMs(), media);
     }
 }

@@ -9,6 +9,9 @@ import { useAudioLipSync } from './useAudioLipSync'
 
 export type SpeechRateOption = 0.9 | 1.0 | 1.15 | 1.25
 
+export const LOCKED_CLONE_VOICE_ID = 'custom-audio-clone'
+export const LOCKED_CLONE_VOICE_LABEL = '专属克隆音色（与参考音频一致）'
+
 export interface SpeechVoiceOption {
   id: string
   label: string
@@ -17,18 +20,14 @@ export interface SpeechVoiceOption {
 export const SPEECH_RATE_OPTIONS: readonly SpeechRateOption[] = [0.9, 1.0, 1.15, 1.25]
 
 export const DEFAULT_SPEECH_VOICES: readonly SpeechVoiceOption[] = [
-  { id: 'custom-audio-clone', label: '音频同音色（默认 · 专属克隆）' },
-  { id: 'zh-CN-XiaoxiaoNeural', label: '晓晓（温柔女声）' },
-  { id: 'zh-CN-XiaoyiNeural', label: '晓伊（活泼女声）' },
-  { id: 'zh-CN-YunxiNeural', label: '云希（清朗男声）' },
-  { id: 'zh-CN-YunjianNeural', label: '云健（沉稳男声）' },
+  { id: LOCKED_CLONE_VOICE_ID, label: LOCKED_CLONE_VOICE_LABEL },
 ]
 
 const SPEECH_PREFS_STORAGE_KEY = 'slp-tutor-speech-prefs'
-const SPEECH_VOICE_VERSION = 2
-const DEFAULT_VOICE_ID = 'custom-audio-clone'
-const PREFETCH_AHEAD = 3
-const FIRST_AUDIO_SYNC_TIMEOUT_MS = 6500
+const SPEECH_VOICE_VERSION = 3
+const DEFAULT_VOICE_ID = LOCKED_CLONE_VOICE_ID
+const PREFETCH_AHEAD = 2
+const FIRST_AUDIO_SYNC_TIMEOUT_MS = 22000
 
 function supportsWebAudio(): boolean {
   if (typeof window === 'undefined') return false
@@ -69,17 +68,16 @@ function loadSpeechPrefs(): PersistedSpeechPrefs {
     if (!parsed || typeof parsed !== 'object') return defaults
 
     const savedVersion = Number(parsed.voiceVersion || 0)
-    const rawVoice = typeof parsed.voice === 'string' && parsed.voice.trim() ? parsed.voice.trim() : DEFAULT_VOICE_ID
-    const shouldMigrateDefault = savedVersion < SPEECH_VOICE_VERSION && rawVoice === 'zh-CN-XiaoxiaoNeural'
-    const resolvedVoice = shouldMigrateDefault ? DEFAULT_VOICE_ID : rawVoice
+    const rawVoice = typeof parsed.voice === 'string' ? parsed.voice.trim() : ''
+    const needsForceReset = savedVersion < SPEECH_VOICE_VERSION || rawVoice !== LOCKED_CLONE_VOICE_ID
 
     const normalized: PersistedSpeechPrefs = {
       autoSpeak: typeof parsed.autoSpeak === 'boolean' ? parsed.autoSpeak : true,
       rate: normalizeRateOption(parsed.rate),
-      voice: resolvedVoice,
+      voice: LOCKED_CLONE_VOICE_ID,
       voiceVersion: SPEECH_VOICE_VERSION,
     }
-    if (shouldMigrateDefault) {
+    if (needsForceReset) {
       persistSpeechPrefs(normalized)
     }
     return normalized
@@ -148,9 +146,9 @@ export function useTutorSpeechQueue() {
 
   const lipSync = useAudioLipSync()
   const splitter = createSpeechSentenceSplitter({
-    minLength: 6,
-    maxLength: 72,
-    firstChunkMaxLength: 24,
+    minLength: 10,
+    maxLength: 78,
+    firstChunkMaxLength: 22,
     firstChunkSoftBreak: true,
   })
 
@@ -161,6 +159,7 @@ export function useTutorSpeechQueue() {
   let completedRaw = ''
   let draining = false
   let consecutiveTtsFailures = 0
+  let usedClonedBackendInTurn = false
   let cancelActivePlaybackWait: (() => void) | null = null
   let firstAudioTimeoutTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -316,6 +315,7 @@ export function useTutorSpeechQueue() {
 
     if (audioBuffer) {
       try {
+        usedClonedBackendInTurn = true
         speechBackend.value = 'edge-tts'
         await new Promise<void>((resolve, reject) => {
           let settled = false
@@ -372,9 +372,16 @@ export function useTutorSpeechQueue() {
       }
     }
 
-    // 若降级到本地 speechSynthesis 或 TTS 失败，立即释放全文同步门控保证可读性
     if (task.gen === generation && isSyncingText.value) {
       releaseSyncedText()
+    }
+    // 同一回答若已经以专属克隆音色起播，禁止中途突变为系统 Web Speech 音色
+    if (usedClonedBackendInTurn) {
+      if (task.gen === generation) {
+        completedRaw += task.raw
+        sentenceEndedTick.value += 1
+      }
+      return
     }
     await playWithWebSpeech(task.text, task.gen, task.rate)
     if (task.gen === generation) {
@@ -416,19 +423,24 @@ export function useTutorSpeechQueue() {
   function enqueueSegments(segments: SpeechSegment[]) {
     if (!segments.length) return
     const currentGen = generation
+    let appended = false
     for (const seg of segments) {
       const clean = seg.speech.trim()
       if (!clean) continue
       streamEnqueuedAny = true
+      appended = true
       queue.push({
         text: clean,
         raw: seg.raw,
         gen: currentGen,
-        voice: voice.value,
+        voice: LOCKED_CLONE_VOICE_ID,
         rate: rate.value,
         controller: null,
         audioPromise: null,
       })
+    }
+    if (appended && isWaitingForFirstAudio.value && !firstAudioTimeoutTimer) {
+      armFirstAudioTimeout(currentGen)
     }
     schedulePrefetch()
     void drainQueue()
@@ -443,6 +455,7 @@ export function useTutorSpeechQueue() {
     streamActive = false
     streamEnqueuedAny = false
     completedRaw = ''
+    usedClonedBackendInTurn = false
     splitter.reset()
     lastError.value = ''
     releaseSyncedText()
@@ -473,6 +486,7 @@ export function useTutorSpeechQueue() {
   function beginStreamSession(messageKey = '__stream__') {
     stop()
     consecutiveTtsFailures = 0
+    usedClonedBackendInTurn = false
     streamActive = true
     streamEnqueuedAny = false
     completedRaw = ''
@@ -482,7 +496,6 @@ export function useTutorSpeechQueue() {
       isWaitingForFirstAudio.value = true
       syncedMessageKey.value = messageKey
       syncedText.value = ''
-      armFirstAudioTimeout(generation)
     }
   }
 
@@ -553,13 +566,6 @@ export function useTutorSpeechQueue() {
     savePrefs()
   }
 
-  function setVoice(nextVoice: string) {
-    const clean = nextVoice.trim()
-    if (!clean) return
-    voice.value = clean
-    savePrefs()
-  }
-
   function dispose() {
     stop()
     lipSync.dispose()
@@ -591,7 +597,6 @@ export function useTutorSpeechQueue() {
     setAutoSpeak,
     toggleAutoSpeak,
     setRate,
-    setVoice,
     dispose,
   }
 }

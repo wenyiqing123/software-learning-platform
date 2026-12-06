@@ -10,6 +10,7 @@ import FeedbackState from '../components/FeedbackState.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import KbdBadge from '../components/KbdBadge.vue'
+import { vSquashTrack } from '../directives/vSquashTrack'
 
 interface Course { id: number; name: string; term: string }
 
@@ -218,7 +219,7 @@ onBeforeUnmount(() => {
             <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }} · {{ c.term }}</option>
           </select>
         </label>
-        <div class="flashcard-mode-tabs" role="tablist" aria-label="闪卡范围切换">
+        <div v-squash-track="{ variant: 'accent-soft' }" class="flashcard-mode-tabs" role="tablist" aria-label="闪卡范围切换">
           <button
             type="button"
             role="tab"

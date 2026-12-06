@@ -4,6 +4,7 @@ import edu.wfust.learning.ai.AiFailure;
 import edu.wfust.learning.common.TraceHeaders;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -22,15 +23,24 @@ public class PythonKnowledgeClient implements AutoCloseable {
     private final ObjectMapper objectMapper;
     private final int maxResponseBytes;
     private final int maxUntruncatedTriples;
+    private final int spaceId;
 
+    public PythonKnowledgeClient(String baseUrl, Duration connectTimeout, Duration readTimeout,
+                                 int maxResponseBytes, int maxUntruncatedTriples, ObjectMapper objectMapper) {
+        this(baseUrl, connectTimeout, readTimeout, maxResponseBytes, maxUntruncatedTriples, 1, objectMapper);
+    }
+
+    @Autowired
     public PythonKnowledgeClient(@Value("${python.knowledge.base-url:http://127.0.0.1:8999}") String baseUrl,
                                  @Value("${python.knowledge.connect-timeout:3s}") Duration connectTimeout,
                                  @Value("${python.knowledge.read-timeout:15s}") Duration readTimeout,
                                  @Value("${python.knowledge.max-response-bytes:2097152}") int maxResponseBytes,
                                  @Value("${python.knowledge.max-untruncated-triples:200}") int maxUntruncatedTriples,
+                                 @Value("${python.knowledge.space-id:1}") int spaceId,
                                  ObjectMapper objectMapper) {
         if (connectTimeout.isNegative() || connectTimeout.isZero() || readTimeout.isNegative() || readTimeout.isZero()
-                || maxResponseBytes < 1 || maxResponseBytes > 16777216 || maxUntruncatedTriples < 1 || maxUntruncatedTriples > 5000)
+                || maxResponseBytes < 1 || maxResponseBytes > 16777216
+                || maxUntruncatedTriples < 1 || maxUntruncatedTriples > 5000 || spaceId < 1)
             throw new IllegalArgumentException("Python knowledge timeout or response limit configuration is invalid");
         this.httpClient = createHttpClient(connectTimeout);
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
@@ -51,6 +61,11 @@ public class PythonKnowledgeClient implements AutoCloseable {
         this.objectMapper = objectMapper;
         this.maxResponseBytes = maxResponseBytes;
         this.maxUntruncatedTriples = maxUntruncatedTriples;
+        this.spaceId = spaceId;
+    }
+
+    public int spaceId() {
+        return spaceId;
     }
 
     public PythonKnowledgeResponse retrieve(String question, List<String> entities, List<String> historyMessages) {
@@ -71,7 +86,7 @@ public class PythonKnowledgeClient implements AutoCloseable {
                                              List<String> historyEntities, int topK) {
         PythonKnowledgeRequest request = new PythonKnowledgeRequest(question,
                 entities == null ? List.of() : entities, historyEntities == null ? List.of() : historyEntities,
-                historyMessages == null ? List.of() : historyMessages, null, 1, topK);
+                historyMessages == null ? List.of() : historyMessages, null, spaceId, topK);
         try {
             byte[] bytes = client.post().uri("/api/knowledge/retrieve").body(request)
                     .retrieve().body(byte[].class);

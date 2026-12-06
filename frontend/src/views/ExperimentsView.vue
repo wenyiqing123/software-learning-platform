@@ -12,6 +12,8 @@ import ExperimentResultGrid from '../components/ExperimentResultGrid.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
 import { useDeckViewMode } from '../composables/useDeckViewMode'
 import { useObservableProgress } from '../composables/useObservableProgress'
+import { vSquashTrack } from '../directives/vSquashTrack'
+import { vFloatingDock } from '../directives/vFloatingDock'
 
 const props = withDefaults(defineProps<{ embedded?: boolean; studentTaskMode?: boolean }>(), {
   embedded: false,
@@ -575,7 +577,7 @@ defineExpose({
     />
 
     <!-- Query/Tab 分段栏：仅在管理端完整模式下展示 -->
-    <div v-if="!isStudentMode" role="tablist" class="experiment-tabs-nav" aria-label="实验功能分段">
+    <div v-if="!isStudentMode" v-squash-track="{ itemSelector: '.exp-tab-button', variant: 'accent-soft-bordered' }" v-floating-dock="{ itemSelector: '.exp-tab-button', variant: 'pill' }" role="tablist" class="experiment-tabs-nav" aria-label="实验功能分段">
       <button
         role="tab"
         id="tab-btn-run"
@@ -583,7 +585,7 @@ defineExpose({
         :class="['exp-tab-button', { active: activeTab === 'run' }]"
         @click="setTab('run')"
       >
-        对比实验与本次结果
+        <span class="dock-label">对比实验与本次结果</span>
       </button>
       <button
         role="tab"
@@ -592,7 +594,7 @@ defineExpose({
         :class="['exp-tab-button', { active: activeTab === 'summary' }]"
         @click="setTab('summary')"
       >
-        个人实验统计 ({{ summary.length }})
+        <span class="dock-label">个人实验统计 ({{ summary.length }})</span>
       </button>
       <button
         role="tab"
@@ -601,7 +603,7 @@ defineExpose({
         :class="['exp-tab-button', { active: activeTab === 'history' }]"
         @click="setTab('history')"
       >
-        实验历史 ({{ history.length }})
+        <span class="dock-label">实验历史 ({{ history.length }})</span>
       </button>
     </div>
 
@@ -890,7 +892,7 @@ defineExpose({
           <div class="section-title-row">
             <h2>实验历史</h2>
             <div class="history-head-tools">
-              <div class="deck-view-switch" role="group" aria-label="实验历史展示视图">
+              <div v-squash-track="{ variant: 'surface' }" class="deck-view-switch" role="group" aria-label="实验历史展示视图">
                 <button
                   type="button"
                   class="deck-view-btn"
@@ -977,11 +979,13 @@ defineExpose({
 
 .experiment-tabs-nav {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   border-bottom: 1px solid var(--border-soft);
-  padding-bottom: 8px;
-  margin-bottom: 16px;
+  padding: 12px 6px 8px;
+  margin: -12px -6px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .exp-tab-button {
@@ -1002,9 +1006,9 @@ defineExpose({
 }
 
 .exp-tab-button.active {
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  color: var(--dock-selected-text);
+  background: var(--dock-selected-bg);
+  border-color: var(--dock-selected-border);
   font-weight: 600;
 }
 

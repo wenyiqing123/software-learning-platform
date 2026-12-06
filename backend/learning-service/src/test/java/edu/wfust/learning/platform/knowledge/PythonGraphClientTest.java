@@ -45,4 +45,22 @@ class PythonGraphClientTest {
         assertThatThrownBy(() -> new PythonGraphClient("http://127.0.0.1:8999", Duration.ZERO, Duration.ofSeconds(2)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test void forwardsConfiguredSpaceIdWhenSpecified() throws Exception {
+        var request = new AtomicReference<String>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/knowledge/retrieve", exchange -> {
+            request.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] body = "{\"question\":\"订票\",\"entities\":[],\"triples\":[],\"prompt\":\"\",\"hasEvidence\":false}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length); exchange.getResponseBody().write(body); exchange.close();
+        });
+        server.start();
+        try {
+            new PythonGraphClient("http://127.0.0.1:" + server.getAddress().getPort(), Duration.ofSeconds(1), Duration.ofSeconds(2), 2)
+                    .retrieve("订票", 20);
+            var payload = new ObjectMapper().readTree(request.get());
+            assertThat(payload.path("spaceId").asInt()).isEqualTo(2);
+        } finally { server.stop(0); }
+    }
 }

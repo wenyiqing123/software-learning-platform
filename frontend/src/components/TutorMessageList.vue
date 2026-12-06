@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ArrowDown, ArrowRight, BookOpen, CircleAlert, Copy, Database, GraduationCap, Lightbulb, Network, RefreshCw, Sparkles, Square, Volume2, VolumeX } from '@lucide/vue'
+import { ArrowDown, ArrowRight, BookOpen, CircleAlert, Copy, Database, FileText, GraduationCap, Image as ImageIcon, Lightbulb, Network, RefreshCw, Sparkles, Volume2, VolumeX } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import TutorAnswerCard from './TutorAnswerCard.vue'
 import HintEvidenceTable from './HintEvidenceTable.vue'
+import TutorStepHintCard from './TutorStepHintCard.vue'
 import RealProgressBar from './RealProgressBar.vue'
 import type { ProgressStepMilestone } from '../composables/useObservableProgress'
 import type { StudentUnresolvedQuestion, UnresolvedTriageResult } from '../api/types'
@@ -25,6 +26,7 @@ const props = withDefaults(defineProps<{
   loading: boolean
   error: string
   retryQuestion?: string
+  canRetry?: boolean
   retryMode?: string
   quickPrompts?: TutorQuickPrompt[]
   hintLoading?: boolean
@@ -156,8 +158,8 @@ function questionForMessage(index: number): string {
 }
 
 function retry() {
-  if (props.retryQuestion?.trim()) {
-    emit('retry', props.retryQuestion, 'RANKED')
+  if (props.retryQuestion?.trim() || props.canRetry) {
+    emit('retry', props.retryQuestion || '', 'RANKED')
   }
 }
 
@@ -229,7 +231,22 @@ defineExpose({ scrollToBottom })
         >
           <template v-if="message.role === 'USER'">
             <div class="tutor-user-bubble">
-              <p class="tutor-user-content">{{ message.content }}</p>
+              <div
+                v-if="message.metadata?.attachments?.length"
+                class="tutor-user-attachments"
+                data-testid="tutor-user-attachments"
+              >
+                <span
+                  v-for="att in message.metadata.attachments"
+                  :key="att.id || att.name"
+                  class="tutor-user-att-chip"
+                >
+                  <ImageIcon v-if="att.category === 'image'" :size="13" aria-hidden="true" />
+                  <FileText v-else :size="13" aria-hidden="true" />
+                  <span class="tutor-user-att-name">{{ att.name }}</span>
+                </span>
+              </div>
+              <p v-if="message.content" class="tutor-user-content">{{ message.content }}</p>
             </div>
           </template>
           <template v-else>
@@ -270,10 +287,12 @@ defineExpose({ scrollToBottom })
                   />
                 </div>
 
-                <!-- 第 1 级 / 第 3 级（或无结构化证据降级时的第 2 级）显示正文 -->
-                <div v-else class="tutor-assistant-prose">
-                  <MarkdownContent :content="hintOf(message)!.content || stripLegacyModePrefix(message.content)" />
-                </div>
+                <!-- 第 1 级（优化思考方向 Markdown 层次）与第 3 级（区分核心结论与默认收起的要点解析） -->
+                <TutorStepHintCard
+                  v-else
+                  :hint="hintOf(message)!"
+                  :fallback-content="stripLegacyModePrefix(message.content)"
+                />
 
                 <!-- 仅当第 3 级所在轮次未展开第 2 级时，才保留可折叠来源胶囊；同轮已有第 2 级则不再重复 -->
                 <details
@@ -317,16 +336,14 @@ defineExpose({ scrollToBottom })
                     <span>前往图谱</span>
                   </button>
                   <button
-                    v-if="(hintOf(message)!.content || stripLegacyModePrefix(message.content)).trim()"
+                    v-if="(hintOf(message)!.content || stripLegacyModePrefix(message.content)).trim() && speakingMessageKey !== `${messageEscalationKey(message, index)}-hint`"
                     type="button"
                     class="tutor-plain-action-btn"
-                    :class="{ 'is-speaking': speakingMessageKey === `${messageEscalationKey(message, index)}-hint` }"
                     data-testid="tutor-speak"
                     @click="emit('speak-message', { key: `${messageEscalationKey(message, index)}-hint`, text: hintOf(message)!.content || stripLegacyModePrefix(message.content) })"
                   >
-                    <Square v-if="speakingMessageKey === `${messageEscalationKey(message, index)}-hint`" :size="12" aria-hidden="true" />
-                    <Volume2 v-else :size="13" aria-hidden="true" />
-                    <span>{{ speakingMessageKey === `${messageEscalationKey(message, index)}-hint` ? '关闭声音' : '朗读' }}</span>
+                    <Volume2 :size="13" aria-hidden="true" />
+                    <span>朗读</span>
                   </button>
                   <button
                     v-if="speakingMessageKey === `${messageEscalationKey(message, index)}-hint`"
@@ -404,15 +421,14 @@ defineExpose({ scrollToBottom })
                     <span>复制</span>
                   </button>
                   <button
+                    v-if="speakingMessageKey !== `${messageEscalationKey(message, index)}-plain`"
                     type="button"
                     class="tutor-plain-action-btn"
-                    :class="{ 'is-speaking': speakingMessageKey === `${messageEscalationKey(message, index)}-plain` }"
                     data-testid="tutor-speak"
                     @click="emit('speak-message', { key: `${messageEscalationKey(message, index)}-plain`, text: stripLegacyModePrefix(message.content) })"
                   >
-                    <Square v-if="speakingMessageKey === `${messageEscalationKey(message, index)}-plain`" :size="13" aria-hidden="true" />
-                    <Volume2 v-else :size="14" aria-hidden="true" />
-                    <span>{{ speakingMessageKey === `${messageEscalationKey(message, index)}-plain` ? '关闭声音' : '朗读' }}</span>
+                    <Volume2 :size="14" aria-hidden="true" />
+                    <span>朗读</span>
                   </button>
                   <button
                     v-if="speakingMessageKey === `${messageEscalationKey(message, index)}-plain`"
@@ -496,7 +512,7 @@ defineExpose({ scrollToBottom })
           <CircleAlert :size="16" class="error-icon" />
           <span>{{ error }}</span>
           <button
-            v-if="retryQuestion"
+            v-if="retryQuestion || canRetry"
             class="button button-outline button-small"
             type="button"
             data-testid="tutor-retry"
@@ -663,6 +679,34 @@ defineExpose({ scrollToBottom })
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
   border-radius: var(--radius-md) var(--radius-md) 4px var(--radius-md);
+}
+
+.tutor-user-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.tutor-user-att-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 9px;
+  color: var(--accent-strong);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.tutor-user-att-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
 }
 
 .tutor-user-content {

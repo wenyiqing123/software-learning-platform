@@ -135,7 +135,7 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
         if (path.startsWith("/api/tts")) {
             return RouteGroup.TTS;
         }
-        if (path.startsWith("/api/ai")) {
+        if (path.startsWith("/api/ai") || path.startsWith("/api/files")) {
             return RouteGroup.AI;
         }
         return RouteGroup.API;

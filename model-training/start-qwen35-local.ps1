@@ -6,7 +6,7 @@ $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $trainingRoot = Join-Path $PSScriptRoot 'qwen35-transfer-v1'
 $serverScript = Join-Path $trainingRoot 'serving/openai_server.py'
 $baseModel = Join-Path $trainingRoot 'base-model'
-$adapter = Join-Path $PSScriptRoot 'local-adapter/best-adapter'
+$adapter = Join-Path $PSScriptRoot 'boundary-adapter-v1/best-adapter'
 $settingsFile = Join-Path $projectRoot '.env.local'
 $workspaceRoot = Split-Path -Parent (Split-Path -Parent $projectRoot)
 $python = Join-Path $workspaceRoot '.venvs/qwen35-serving/Scripts/python.exe'
@@ -68,8 +68,11 @@ if ($existingProcesses.Count -eq 0) {
     $env:QWEN35_PORT = [string]$port
     $env:QWEN35_MODEL_ID = [string]$(if ($values['RANKED_MODEL_NAME']) { $values['RANKED_MODEL_NAME'] } else { 'qwen35-ranked-lora' })
     $env:QWEN35_BASE_MODEL_ID = [string]$(if ($values['QWEN_BASE_MODEL_NAME']) { $values['QWEN_BASE_MODEL_NAME'] } else { 'qwen35-base' })
-    $env:QWEN35_MAX_NEW_TOKENS = [string]$(if ($values['RANKED_MODEL_MAX_TOKENS']) { $values['RANKED_MODEL_MAX_TOKENS'] } else { '512' })
-    $env:QWEN35_MIN_FREE_VRAM_MIB = '3072'
+    $env:QWEN35_MAX_REQUEST_BYTES = '12582912'
+    $env:QWEN35_MAX_INPUT_TOKENS = '12288'
+    $env:QWEN35_MAX_NEW_TOKENS = [string]$(if ($values['RANKED_MODEL_MAX_TOKENS']) { $values['RANKED_MODEL_MAX_TOKENS'] } else { '1024' })
+    $env:QWEN35_MIN_FREE_VRAM_MIB = '1200'
+    $env:QWEN35_COMPLETE_TIMEOUT_SECONDS = '120'
     New-Item -ItemType Directory -Path (Join-Path $projectRoot 'logs') -Force | Out-Null
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $stdout = Join-Path $projectRoot "logs/qwen35-serving-$stamp.out.log"

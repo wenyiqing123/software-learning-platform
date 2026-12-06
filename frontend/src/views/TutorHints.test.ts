@@ -88,7 +88,14 @@ describe('tutor layered hints', () => {
       .mockResolvedValueOnce({
         question: '加工如何命名',
         level: 3,
-        content: '完整解释：数据流图中的加工统一采用动宾短语命名。',
+        content: [
+          '### 核心结论',
+          '数据流图中的加工统一采用**动宾短语**命名。',
+          '',
+          '### 要点解析',
+          '- 动词明确表示处理或变换动作。',
+          '- 宾语准确指出被处理的数据对象。',
+        ].join('\n'),
         hasEvidence: true,
         evidence: [{ subject: '加工', predicate: '命名', object: '动宾短语', score: 0.9 }],
         nextLevelAvailable: false,
@@ -102,6 +109,9 @@ describe('tutor layered hints', () => {
     await wrapper.get('#question-input').setValue('加工如何命名')
     await wrapper.get('[data-testid="tutor-send"]').trigger('click')
     await flushPromises()
+
+    // 第 1 级渲染结构化 Markdown 引导卡片
+    expect(wrapper.find('[data-testid="hint-level-1-card"]').exists()).toBe(true)
 
     // 仅存在 1 个“展开第 2 级提示”按钮
     let expandBtns = wrapper.findAll('.tutor-hint-next-row button')
@@ -119,7 +129,7 @@ describe('tutor layered hints', () => {
     expect(wrapper.find('.evidence-block').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('查看本提示依据的')
 
-    // 点击展开第 3 级后，所有展开按钮均消失且同轮已有第 2 级时不重复展开证据面板，保留轻量操作入口
+    // 点击展开第 3 级后，视觉区分“核心结论”框与“要点解析”折叠框（默认收起，可点击展开）
     await expandBtns[0].trigger('click')
     await flushPromises()
     expect(wrapper.findAll('.tutor-hint-next-row button')).toHaveLength(0)
@@ -127,6 +137,18 @@ describe('tutor layered hints', () => {
     expect(wrapper.text()).not.toContain('展开第 3 级提示')
     expect(wrapper.find('.evidence-block').exists()).toBe(false)
     expect(wrapper.text()).toContain('前往图谱')
+
+    const conclusionBox = wrapper.get('[data-testid="hint-level-3-stack"] [data-testid="hint-l3-conclusion"]')
+    expect(conclusionBox.text()).toContain('核心结论')
+    expect(conclusionBox.text()).toContain('数据流图中的加工统一采用动宾短语命名。')
+
+    const analysisDetails = wrapper.get('[data-testid="hint-level-3-stack"] [data-testid="hint-l3-analysis"]')
+    expect((analysisDetails.element as HTMLDetailsElement).open).toBe(false)
+    await wrapper.get('[data-testid="hint-l3-analysis-toggle"]').trigger('click')
+    await flushPromises()
+    expect((analysisDetails.element as HTMLDetailsElement).open).toBe(true)
+    expect(wrapper.get('[data-testid="hint-l3-analysis-body"]').text()).toContain('动词明确表示处理或变换动作')
+
     expect(learning.tutorHint).toHaveBeenCalledTimes(3)
     wrapper.unmount()
   })

@@ -12,22 +12,22 @@ services:
       NEBULA_PORT: ${NEBULA_PORT:-9669}
       NEBULA_ACCOUNT: ${NEBULA_ACCOUNT:-root}
       NEBULA_PASSWORD: ${NEBULA_PASSWORD:?Set NEBULA_PASSWORD}
-      NEBULA_SPACE_ID: "1"
-      MECHA_QA_PROJECT_ROOT: /opt/mecha
-      SCORING_MODEL_PATH: /opt/mecha/output/air_ticket-finetuned-model-riddle_new/model
+      NEBULA_SPACE_ID: ${NEBULA_SPACE_ID:-1}
+      BRIDGE_GRAPH_ROOT: /opt/bridge-data
+      SCORING_MODEL_PATH: /opt/bridge-data/models/scoring-model
       SCORING_DEVICE: cpu
-      PYTHONPATH: /opt/mecha
+      PYTHONPATH: /opt/bridge-data
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
       TOKENIZERS_PARALLELISM: "false"
     volumes:
       - type: bind
-        source: ${MECHA_QA_ROOT:?Set MECHA_QA_ROOT}/Mecha-QA-main/nebula
-        target: /opt/mecha/nebula
+        source: ${BRIDGE_DATA_ROOT:-${MECHA_QA_ROOT:?Set BRIDGE_DATA_ROOT}}/nebula
+        target: /opt/bridge-data/nebula
         read_only: true
       - type: bind
-        source: ${MECHA_QA_ROOT:?Set MECHA_QA_ROOT}/output/air_ticket-finetuned-model-riddle_new/model
-        target: /opt/mecha/output/air_ticket-finetuned-model-riddle_new/model
+        source: ${BRIDGE_DATA_ROOT:-${MECHA_QA_ROOT:?Set BRIDGE_DATA_ROOT}}/models/scoring-model
+        target: /opt/bridge-data/models/scoring-model
         read_only: true
     mem_limit: 640m
     healthcheck:
@@ -71,6 +71,7 @@ services:
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       PYTHON_KNOWLEDGE_URL: ${PYTHON_KNOWLEDGE_URL:-http://python-bridge:8999}
+      PYTHON_KNOWLEDGE_SPACE_ID: ${PYTHON_KNOWLEDGE_SPACE_ID:-1}
       PYTHON_GRAPH_CONNECT_TIMEOUT: ${PYTHON_GRAPH_CONNECT_TIMEOUT:-3s}
       PYTHON_GRAPH_READ_TIMEOUT: ${PYTHON_GRAPH_READ_TIMEOUT:-20s}
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8082}
@@ -108,13 +109,14 @@ services:
     environment:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.deepseek.com}
       OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY}
-      OPENAI_MODEL: ${OPENAI_MODEL:-deepseek-flash}
+      OPENAI_MODEL: ${OPENAI_MODEL:-qwen35-base}
       OPENAI_TEMPERATURE: ${OPENAI_TEMPERATURE:-0.2}
       OPENAI_MAX_TOKENS: ${OPENAI_MAX_TOKENS:-1024}
       AI_MODEL_HTTP_TIMEOUT: ${AI_MODEL_HTTP_TIMEOUT:-30s}
       AI_STREAM_TIMEOUT: ${AI_STREAM_TIMEOUT:-120s}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       PYTHON_KNOWLEDGE_URL: ${PYTHON_KNOWLEDGE_URL:-http://python-bridge:8999}
+      PYTHON_KNOWLEDGE_SPACE_ID: ${PYTHON_KNOWLEDGE_SPACE_ID:-1}
       RANKED_MODEL_ENABLED: ${RANKED_MODEL_ENABLED:-false}
       RANKED_MODEL_BASE_URL: ${RANKED_MODEL_BASE_URL:-http://127.0.0.1:8998/v1}
       RANKED_MODEL_API_KEY: ${RANKED_MODEL_API_KEY:-}

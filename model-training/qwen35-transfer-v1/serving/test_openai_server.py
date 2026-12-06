@@ -16,21 +16,29 @@ class FakeRuntime:
     def __init__(self):
         self.calls = []
 
-    def complete(self, messages, temperature, max_new_tokens, model_id=None):
-        self.calls.append((messages, temperature, max_new_tokens, False, model_id))
+    def complete(self, messages, temperature, max_new_tokens, model_id=None, has_images=False):
+        self.calls.append((messages, temperature, max_new_tokens, False, model_id, has_images))
         return {"text": '{"answer":"课程答案","usedIds":["T1"]}',
                 "prompt_tokens": 8, "completion_tokens": 9}
 
-    def stream(self, messages, temperature, max_new_tokens, model_id=None):
-        self.calls.append((messages, temperature, max_new_tokens, True, model_id))
+    def stream(self, messages, temperature, max_new_tokens, model_id=None, has_images=False):
+        self.calls.append((messages, temperature, max_new_tokens, True, model_id, has_images))
         yield "课程"
         yield "答案"
 
     def health(self):
-        return {"status": "UP", "model": "qwen35-ranked-lora", "models": ["qwen35-base", "qwen35-ranked-lora"], "device": "cuda:0"}
+        return {"status": "UP", "model": "qwen35-ranked-lora", "models": ["qwen35-base", "qwen35-ranked-lora"],
+                "vision": True, "device": "cuda:0"}
 
-    def count_prompt_tokens(self, messages):
-        return sum(len(message["content"]) for message in messages)
+    def count_prompt_tokens(self, messages, has_images=False):
+        total = 0
+        for message in messages:
+            content = message["content"]
+            if isinstance(content, list):
+                total += sum(len(part.get("text", "")) + (4 if part.get("type") == "image" else 0) for part in content)
+            else:
+                total += len(content)
+        return total
 
     def count_text_tokens(self, text):
         return len(text)
@@ -76,7 +84,7 @@ class InferenceHttpContractTests(unittest.TestCase):
     def test_health_exposes_status_without_paths_or_credentials(self):
         result = json.loads(self.request("/health", key=None).read())
         self.assertEqual(result, {"status": "UP", "model": "qwen35-ranked-lora",
-                                  "models": ["qwen35-base", "qwen35-ranked-lora"], "device": "cuda:0"})
+                                  "models": ["qwen35-base", "qwen35-ranked-lora"], "vision": True, "device": "cuda:0"})
         self.assertNotIn("test-secret", json.dumps(result))
 
     def test_models_endpoint_requires_bearer_key(self):
@@ -148,6 +156,47 @@ class InferenceHttpContractTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, 413)
         self.assertEqual(self.runtime.calls, [])
 
+    def test_multimodal_image_url_sets_has_images_and_passes_pil_image(self):
+        import base64
+        import io
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (16, 16), color=(24, 96, 180)).save(buf, format="PNG")
+        data_url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+        payload = self.payload(model="qwen35-base", messages=[{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "请描述图片"},
+                {"type": "image_url", "image_url": {"url": data_url}},
+            ],
+        }])
+        result = json.loads(self.request("/v1/chat/completions", payload).read())
+        self.assertEqual(result["model"], "qwen35-base")
+        self.assertTrue(self.runtime.calls[0][5])
+        parts = self.runtime.calls[0][0][0]["content"]
+        self.assertEqual(parts[0], {"type": "text", "text": "请描述图片"})
+        self.assertEqual(parts[1]["type"], "image")
+        self.assertEqual(parts[1]["image"].size, (16, 16))
+
+    def test_system_message_and_remote_url_images_are_rejected(self):
+        bad_system = self.payload(messages=[
+            {"role": "system", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}}]},
+            {"role": "user", "content": "你好"},
+        ])
+        with self.assertRaises(HTTPError) as raised_sys:
+            self.request("/v1/chat/completions", bad_system)
+        self.assertEqual(raised_sys.exception.code, 400)
+
+        bad_remote = self.payload(messages=[
+            {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "https://example.com/a.png"}}]},
+        ])
+        with self.assertRaises(HTTPError) as raised_remote:
+            self.request("/v1/chat/completions", bad_remote)
+        self.assertEqual(raised_remote.exception.code, 400)
+        self.assertEqual(self.runtime.calls, [])
+
 
 class SettingsTests(unittest.TestCase):
     def test_config_file_is_loaded_then_process_environment_overrides_it(self):
@@ -164,6 +213,12 @@ class SettingsTests(unittest.TestCase):
     def test_base_and_adapter_model_names_must_differ(self):
         with self.assertRaisesRegex(ValueError, "differ"):
             Settings(api_key="test-key", model_id="same", base_model_id="same")
+
+    def test_complete_timeout_seconds_is_bounded(self):
+        settings = Settings.from_env({"QWEN35_API_KEY": "k", "QWEN35_COMPLETE_TIMEOUT_SECONDS": "95"})
+        self.assertEqual(settings.complete_timeout_seconds, 95)
+        with self.assertRaisesRegex(ValueError, "QWEN35_COMPLETE_TIMEOUT_SECONDS"):
+            Settings(api_key="k", complete_timeout_seconds=5)
 
 
 class RuntimeAdapterSelectionTests(unittest.TestCase):
@@ -183,13 +238,17 @@ class RuntimeAdapterSelectionTests(unittest.TestCase):
         model = self.AdapterSpy()
         from openai_server import TransformersRuntime
 
-        runtime = TransformersRuntime(model, None, None, "cpu", "qwen35-ranked-lora", "qwen35-base")
+        runtime = TransformersRuntime(model, None, None, None, "cpu", "qwen35-ranked-lora", "qwen35-base")
         with runtime._adapter_context("qwen35-base"):
             self.assertEqual(model.states, ["base-enter"])
         self.assertEqual(model.states, ["base-enter", "base-exit"])
 
         with runtime._adapter_context("qwen35-ranked-lora"):
             self.assertEqual(model.states, ["base-enter", "base-exit"])
+
+        with runtime._adapter_context("qwen35-ranked-lora", has_images=True):
+            self.assertEqual(model.states, ["base-enter", "base-exit", "base-enter"])
+        self.assertEqual(model.states, ["base-enter", "base-exit", "base-enter", "base-exit"])
 
         with self.assertRaisesRegex(ValueError, "not loaded"):
             runtime._adapter_context("unapproved-model")

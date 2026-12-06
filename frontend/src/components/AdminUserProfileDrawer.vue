@@ -7,6 +7,7 @@ import ContentSkeleton from './ContentSkeleton.vue'
 import SkeletonCrossfade from './SkeletonCrossfade.vue'
 import AnimatedNumber from './AnimatedNumber.vue'
 import { useInViewOnce } from '../composables/useInViewOnce'
+import { vSquashTrack } from '../directives/vSquashTrack'
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -148,7 +149,7 @@ function coursePercent(completed: number, total: number) {
               </article>
             </section>
 
-            <nav class="profile-tabs" role="tablist" aria-label="用户画像详情分类">
+            <nav v-squash-track="{ variant: 'surface' }" class="profile-tabs" role="tablist" aria-label="用户画像详情分类">
               <button type="button" role="tab" :aria-selected="activeTab === 'overview'" :class="{ active: activeTab === 'overview' }" @click="activeTab = 'overview'">
                 <KeyRound :size="14" />账号与实验
               </button>

@@ -1,8 +1,10 @@
 """Private, bounded OpenAI-compatible inference endpoint for the Qwen3.5 LoRA adapter."""
 from __future__ import annotations
 
+import base64
 import hmac
 import hashlib
+import io
 import json
 import logging
 import os
@@ -17,10 +19,13 @@ from typing import Any, Iterator
 
 LOG = logging.getLogger("qwen35-inference")
 PLACEHOLDER_KEYS = {"", "change-me", "your-api-key", "local-development-key"}
-MAX_BODY_HARD_LIMIT = 1_048_576
+MAX_BODY_HARD_LIMIT = 16_777_216
 MAX_MESSAGES_HARD_LIMIT = 32
-MAX_INPUT_HARD_LIMIT = 8192
-MAX_OUTPUT_HARD_LIMIT = 1024
+MAX_INPUT_HARD_LIMIT = 16_384
+MAX_OUTPUT_HARD_LIMIT = 2048
+MAX_IMAGES_PER_REQUEST = 4
+MAX_IMAGE_EDGE_PX = 896
+MAX_IMAGE_BYTES = 6 * 1024 * 1024
 ALLOWED_ROLES = {"system", "developer", "user", "assistant"}
 PINNED_MODEL_REPO = "Qwen/Qwen3.5-0.8B"
 PINNED_MODEL_REVISION = "2fc06364715b967f1860aea9cf38778875588b17"
@@ -56,6 +61,7 @@ class Settings:
     max_input_tokens: int = 4096
     max_new_tokens: int = 512
     min_free_vram_mib: int = 3072
+    complete_timeout_seconds: int = 120
     base_model_dir: Path | None = None
     adapter_dir: Path | None = None
 
@@ -79,6 +85,8 @@ class Settings:
             raise ValueError("QWEN35_MAX_NEW_TOKENS is outside the supported range")
         if not 0 <= self.min_free_vram_mib <= 8192:
             raise ValueError("QWEN35_MIN_FREE_VRAM_MIB is outside the supported range")
+        if not 10 <= self.complete_timeout_seconds <= 600:
+            raise ValueError("QWEN35_COMPLETE_TIMEOUT_SECONDS is outside the supported range")
 
     @classmethod
     def from_env(cls, environ: dict[str, str] | None = None) -> "Settings":
@@ -108,6 +116,7 @@ class Settings:
             max_input_tokens=integer("QWEN35_MAX_INPUT_TOKENS", 4096),
             max_new_tokens=integer("QWEN35_MAX_NEW_TOKENS", 512),
             min_free_vram_mib=integer("QWEN35_MIN_FREE_VRAM_MIB", 3072),
+            complete_timeout_seconds=integer("QWEN35_COMPLETE_TIMEOUT_SECONDS", 120),
             base_model_dir=Path(base_model).resolve() if base_model else None,
             adapter_dir=Path(adapter).resolve() if adapter else None,
         )
@@ -117,31 +126,85 @@ class Settings:
         return self.base_model_id, self.model_id
 
 
-def normalize_messages(raw: Any, max_messages: int) -> list[dict[str, str]]:
+def _decode_data_url_image(url: str):
+    if not isinstance(url, str) or not url.startswith("data:image/"):
+        raise ValueError("only inline data:image/*;base64 images are supported")
+    header, _, b64_data = url.partition(",")
+    if ";base64" not in header.lower() or not b64_data:
+        raise ValueError("invalid base64 image payload")
+    raw_bytes = base64.b64decode(b64_data, validate=True)
+    if not raw_bytes or len(raw_bytes) > MAX_IMAGE_BYTES:
+        raise ValueError("image payload is empty or exceeds the size limit")
+    from PIL import Image
+
+    with Image.open(io.BytesIO(raw_bytes)) as img:
+        rgb = img.convert("RGB")
+        if max(rgb.size) > MAX_IMAGE_EDGE_PX:
+            rgb.thumbnail((MAX_IMAGE_EDGE_PX, MAX_IMAGE_EDGE_PX), Image.Resampling.LANCZOS)
+        return rgb.copy()
+
+
+def normalize_messages(raw: Any, max_messages: int) -> tuple[list[dict[str, Any]], bool]:
     if not isinstance(raw, list) or not 1 <= len(raw) <= max_messages:
         raise ValueError("messages must contain between 1 and the configured maximum entries")
-    messages = []
+    messages: list[dict[str, Any]] = []
+    has_images = False
+    image_count = 0
+
     for item in raw:
         if not isinstance(item, dict) or item.get("role") not in ALLOWED_ROLES:
             raise ValueError("message role is unsupported")
+        role = item["role"]
         content = item.get("content")
         if isinstance(content, str):
             text = content
-        elif isinstance(content, list):
-            parts = []
+            if not text.strip() or len(text) > 65_536:
+                raise ValueError("message content is empty or exceeds the per-message limit")
+            messages.append({"role": role, "content": text})
+            continue
+
+        if isinstance(content, list):
+            parts: list[dict[str, Any]] = []
+            text_len = 0
+            msg_has_image = False
             for part in content:
-                if not isinstance(part, dict) or part.get("type") != "text" or not isinstance(part.get("text"), str):
-                    raise ValueError("only text message content is supported")
-                parts.append(part["text"])
-            text = "".join(parts)
-        else:
-            raise ValueError("message content must be text")
-        if not text.strip() or len(text) > 65_536:
-            raise ValueError("message content is empty or exceeds the per-message limit")
-        messages.append({"role": item["role"], "content": text})
+                if not isinstance(part, dict):
+                    raise ValueError("message content part must be an object")
+                ptype = part.get("type")
+                if ptype == "text":
+                    txt = part.get("text")
+                    if not isinstance(txt, str):
+                        raise ValueError("text part must contain string text")
+                    text_len += len(txt)
+                    if txt:
+                        parts.append({"type": "text", "text": txt})
+                elif ptype == "image_url":
+                    if role in {"system", "developer"}:
+                        raise ValueError("system messages cannot contain images")
+                    img_obj = part.get("image_url")
+                    url = img_obj.get("url") if isinstance(img_obj, dict) else img_obj
+                    image_count += 1
+                    if image_count > MAX_IMAGES_PER_REQUEST:
+                        raise ValueError("too many images in a single request")
+                    pil_img = _decode_data_url_image(url)
+                    parts.append({"type": "image", "image": pil_img})
+                    has_images = True
+                    msg_has_image = True
+                else:
+                    raise ValueError("unsupported message content part type")
+            if text_len > 65_536 or (text_len == 0 and not msg_has_image):
+                raise ValueError("message content is empty or exceeds the per-message limit")
+            if msg_has_image:
+                messages.append({"role": role, "content": parts})
+            else:
+                messages.append({"role": role, "content": "".join(p["text"] for p in parts)})
+            continue
+
+        raise ValueError("message content must be text or content parts")
+
     if not any(message["role"] == "user" for message in messages):
         raise ValueError("at least one user message is required")
-    return messages
+    return messages, has_images
 
 
 def normalize_completion_request(payload: Any, settings: Settings) -> dict[str, Any]:
@@ -164,9 +227,10 @@ def normalize_completion_request(payload: Any, settings: Settings) -> dict[str, 
     stream_options = payload.get("stream_options", {}) or {}
     if not isinstance(stream_options, dict):
         raise ValueError("stream_options must be an object")
-    messages = normalize_messages(payload.get("messages"), settings.max_messages)
-    return {"model": model_id, "messages": messages, "temperature": float(temperature), "max_new_tokens": max_new_tokens,
-            "stream": stream, "include_usage": bool(stream_options.get("include_usage", False))}
+    messages, has_images = normalize_messages(payload.get("messages"), settings.max_messages)
+    return {"model": model_id, "messages": messages, "has_images": has_images, "temperature": float(temperature),
+            "max_new_tokens": max_new_tokens, "stream": stream,
+            "include_usage": bool(stream_options.get("include_usage", False))}
 
 
 def _sha256_file(path: Path) -> str:
@@ -221,9 +285,11 @@ def verify_model_layout(base_model_dir: Path, adapter_dir: Path) -> None:
 
 
 class TransformersRuntime:
-    def __init__(self, model, tokenizer, torch, device: str, model_id: str, base_model_id: str):
+    def __init__(self, model, tokenizer, processor, torch, device: str, model_id: str, base_model_id: str):
         self.model = model
         self.tokenizer = tokenizer
+        self.processor = processor
+        self.has_vision = processor is not None and hasattr(processor, "image_processor")
         self.torch = torch
         self.device = device
         self.model_id = model_id
@@ -238,7 +304,7 @@ class TransformersRuntime:
 
         import torch
         from peft import PeftModel
-        from transformers import AutoModelForMultimodalLM, AutoTokenizer
+        from transformers import AutoModelForMultimodalLM, AutoProcessor, AutoTokenizer
 
         if not torch.cuda.is_available():
             raise RuntimeError("CUDA GPU is required for the configured 16 GB inference host")
@@ -248,7 +314,13 @@ class TransformersRuntime:
         if free_mib < settings.min_free_vram_mib:
             raise RuntimeError(f"insufficient free GPU memory: {free_mib} MiB")
         device = "cuda:0"
-        tokenizer = AutoTokenizer.from_pretrained(settings.base_model_dir, use_fast=True)
+        processor = None
+        try:
+            processor = AutoProcessor.from_pretrained(settings.base_model_dir)
+            tokenizer = processor.tokenizer
+        except Exception as exc:
+            LOG.warning("AutoProcessor load failed, falling back to text-only AutoTokenizer (%s)", type(exc).__name__)
+            tokenizer = AutoTokenizer.from_pretrained(settings.base_model_dir, use_fast=True)
         if tokenizer.pad_token_id is None:
             tokenizer.pad_token = tokenizer.eos_token
         dtype = torch.bfloat16 if torch.cuda.get_device_capability(0) >= (8, 0) and torch.cuda.is_bf16_supported() else torch.float16
@@ -256,23 +328,30 @@ class TransformersRuntime:
             settings.base_model_dir, dtype=dtype, attn_implementation="sdpa", low_cpu_mem_usage=True)
         model = PeftModel.from_pretrained(model, settings.adapter_dir, is_trainable=False)
         model.to(device).eval()
-        return cls(model, tokenizer, torch, device, settings.model_id, settings.base_model_id)
+        return cls(model, tokenizer, processor, torch, device, settings.model_id, settings.base_model_id)
 
     @property
     def model_ids(self) -> tuple[str, str]:
         return self.base_model_id, self.model_id
 
-    def _adapter_context(self, model_id: str):
-        if model_id == self.base_model_id:
+    def _adapter_context(self, model_id: str, has_images: bool = False):
+        if has_images or model_id == self.base_model_id:
             return self.model.disable_adapter()
         if model_id == self.model_id:
             return nullcontext()
         raise ValueError("requested model is not loaded")
 
-    def _encode(self, messages: list[dict[str, str]]):
-        encoded = self.tokenizer.apply_chat_template(
-            messages, tokenize=True, add_generation_prompt=True, enable_thinking=False,
-            return_tensors="pt", return_dict=True)
+    def _encode(self, messages: list[dict[str, Any]], has_images: bool = False):
+        if has_images:
+            if not self.has_vision:
+                raise RuntimeError("vision processor is unavailable")
+            encoded = self.processor.apply_chat_template(
+                messages, tokenize=True, add_generation_prompt=True, enable_thinking=False,
+                return_tensors="pt", return_dict=True)
+        else:
+            encoded = self.tokenizer.apply_chat_template(
+                messages, tokenize=True, add_generation_prompt=True, enable_thinking=False,
+                return_tensors="pt", return_dict=True)
         encoded = {key: value.to(self.device) for key, value in encoded.items()
                    if isinstance(value, self.torch.Tensor)}
         prompt_tokens = int(encoded["input_ids"].shape[1])
@@ -286,31 +365,52 @@ class TransformersRuntime:
             args["temperature"] = temperature
         return args
 
-    def complete(self, messages, temperature, max_new_tokens, model_id=None):
+    def complete(self, messages, temperature, max_new_tokens, model_id=None, has_images: bool = False,
+                 max_time: float | None = None):
         model_id = model_id or self.model_id
-        encoded, prompt_tokens = self._encode(messages)
-        with self._adapter_context(model_id):
+        encoded, prompt_tokens = self._encode(messages, has_images=has_images)
+        gen_args = self._generation_args(encoded, temperature, max_new_tokens)
+        timeout_guard = None
+        if max_time is not None and max_time > 0:
+            from transformers import StoppingCriteria, StoppingCriteriaList
+
+            class StopOnTimeout(StoppingCriteria):
+                def __init__(self, deadline: float):
+                    self.deadline = deadline
+                    self.timed_out = False
+
+                def __call__(self, input_ids, scores, **kwargs):
+                    if time.monotonic() >= self.deadline:
+                        self.timed_out = True
+                        return True
+                    return False
+
+            timeout_guard = StopOnTimeout(time.monotonic() + float(max_time))
+            gen_args["stopping_criteria"] = StoppingCriteriaList([timeout_guard])
+        with self._adapter_context(model_id, has_images=has_images):
             with self.torch.inference_mode():
                 with self.torch.autocast(device_type="cuda", dtype=next(self.model.parameters()).dtype):
-                    sequences = self.model.generate(**self._generation_args(encoded, temperature, max_new_tokens))
+                    sequences = self.model.generate(**gen_args)
+        if timeout_guard is not None and timeout_guard.timed_out:
+            raise TimeoutError("model generation exceeded time limit")
         prompt_length = encoded["input_ids"].shape[1]
         generated = sequences[0, prompt_length:]
         text = self.tokenizer.decode(generated, skip_special_tokens=True).strip()
         completion_tokens = int(generated.numel())
         return {"text": text, "prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens}
 
-    def count_prompt_tokens(self, messages) -> int:
-        _, prompt_tokens = self._encode(messages)
+    def count_prompt_tokens(self, messages, has_images: bool = False) -> int:
+        _, prompt_tokens = self._encode(messages, has_images=has_images)
         return prompt_tokens
 
     def count_text_tokens(self, text: str) -> int:
         return int(len(self.tokenizer.encode(text, add_special_tokens=False)))
 
-    def stream(self, messages, temperature, max_new_tokens, model_id=None) -> Iterator[str]:
+    def stream(self, messages, temperature, max_new_tokens, model_id=None, has_images: bool = False) -> Iterator[str]:
         from transformers import StoppingCriteria, StoppingCriteriaList, TextIteratorStreamer
 
         model_id = model_id or self.model_id
-        encoded, _ = self._encode(messages)
+        encoded, _ = self._encode(messages, has_images=has_images)
         streamer = TextIteratorStreamer(self.tokenizer, skip_prompt=True, skip_special_tokens=True,
                                         clean_up_tokenization_spaces=False, timeout=180)
         cancelled = threading.Event()
@@ -326,7 +426,7 @@ class TransformersRuntime:
 
         def generate():
             try:
-                with self._adapter_context(model_id):
+                with self._adapter_context(model_id, has_images=has_images):
                     with self.torch.inference_mode():
                         with self.torch.autocast(device_type="cuda", dtype=next(self.model.parameters()).dtype):
                             self.model.generate(**args)
@@ -348,9 +448,9 @@ class TransformersRuntime:
                 cancelled.set()
                 worker.join(timeout=5)
 
-    def health(self) -> dict[str, str]:
+    def health(self) -> dict[str, Any]:
         return {"status": "UP", "model": self.model_id, "models": list(self.model_ids),
-                "device": self.device, "gpu": self.gpu_name}
+                "vision": self.has_vision, "device": self.device, "gpu": self.gpu_name}
 
 
 class InferenceHTTPServer(ThreadingHTTPServer):
@@ -430,12 +530,14 @@ class InferenceHandler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
             self._error(400, str(exc))
             return
-        if not self.server.generation_lock.acquire(blocking=False):
+        if not self.server.generation_lock.acquire(timeout=30):
             self._error(503, "inference service is busy", "server_error")
             return
         try:
             try:
-                prompt_tokens = self.server.runtime.count_prompt_tokens(request["messages"])
+                prompt_tokens = self.server.runtime.count_prompt_tokens(
+                    request["messages"], has_images=request.get("has_images", False)
+                )
             except Exception as exc:
                 LOG.error("prompt tokenization failed (%s)", type(exc).__name__)
                 self._error(503, "model tokenizer is unavailable", "server_error")
@@ -448,21 +550,29 @@ class InferenceHandler(BaseHTTPRequestHandler):
                 self._stream(request)
             else:
                 self._complete(request)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             LOG.info("client disconnected during generation")
         except Exception as exc:
             LOG.error("inference failed (%s)", type(exc).__name__)
             if not self.headers.get("Connection", "").lower() == "close":
                 try:
                     self._error(503, "model inference failed", "server_error")
-                except (BrokenPipeError, ConnectionResetError):
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     pass
         finally:
             self.server.generation_lock.release()
 
     def _complete(self, request):
-        result = self.server.runtime.complete(request["messages"], request["temperature"],
-                                             request["max_new_tokens"], request["model"])
+        kwargs: dict[str, Any] = {"has_images": request.get("has_images", False)}
+        if isinstance(self.server.runtime, TransformersRuntime):
+            kwargs["max_time"] = self.server.settings.complete_timeout_seconds
+        result = self.server.runtime.complete(
+            request["messages"],
+            request["temperature"],
+            request["max_new_tokens"],
+            request["model"],
+            **kwargs,
+        )
         created = int(time.time())
         self._json(200, {"id": "chatcmpl-" + uuid.uuid4().hex, "object": "chat.completion", "created": created,
                          "model": request["model"],
@@ -484,8 +594,13 @@ class InferenceHandler(BaseHTTPRequestHandler):
         created = int(time.time())
         completion_text = []
         try:
-            for text in self.server.runtime.stream(request["messages"], request["temperature"],
-                                                   request["max_new_tokens"], request["model"]):
+            for text in self.server.runtime.stream(
+                request["messages"],
+                request["temperature"],
+                request["max_new_tokens"],
+                request["model"],
+                has_images=request.get("has_images", False),
+            ):
                 completion_text.append(text)
                 self._sse({"id": completion_id, "object": "chat.completion.chunk", "created": created,
                            "model": request["model"],

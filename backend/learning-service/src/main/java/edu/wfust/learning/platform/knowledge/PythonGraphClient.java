@@ -13,14 +13,17 @@ import java.util.List;
 @Component
 public class PythonGraphClient {
     private final RestClient client;
+    private final int spaceId;
 
     @Autowired
     public PythonGraphClient(@Value("${python.knowledge.base-url:http://127.0.0.1:8999}") String baseUrl,
                              @Value("${python.knowledge.graph-connect-timeout:3s}") Duration connectTimeout,
-                             @Value("${python.knowledge.graph-read-timeout:20s}") Duration readTimeout) {
+                             @Value("${python.knowledge.graph-read-timeout:20s}") Duration readTimeout,
+                             @Value("${python.knowledge.space-id:1}") int spaceId) {
         if (baseUrl == null || baseUrl.isBlank() || connectTimeout == null || connectTimeout.isZero() || connectTimeout.isNegative()
-                || readTimeout == null || readTimeout.isZero() || readTimeout.isNegative())
+                || readTimeout == null || readTimeout.isZero() || readTimeout.isNegative() || spaceId < 1)
             throw new IllegalArgumentException("Python graph client timeout configuration is invalid");
+        this.spaceId = spaceId;
         var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeout);
         factory.setReadTimeout(readTimeout);
@@ -31,13 +34,17 @@ public class PythonGraphClient {
                 .build();
     }
 
+    public PythonGraphClient(String baseUrl, Duration connectTimeout, Duration readTimeout) {
+        this(baseUrl, connectTimeout, readTimeout, 1);
+    }
+
     public PythonGraphClient(String baseUrl) {
-        this(baseUrl, Duration.ofSeconds(3), Duration.ofSeconds(20));
+        this(baseUrl, Duration.ofSeconds(3), Duration.ofSeconds(20), 1);
     }
 
     public PythonGraphResponse retrieve(String entity, int topK) {
         if (entity == null || entity.isBlank()) throw new IllegalArgumentException("entity must not be blank");
-        PythonGraphRequest request = new PythonGraphRequest(entity, List.of(entity), List.of(), List.of(), null, 1, Math.min(200, Math.max(1, topK)));
+        PythonGraphRequest request = new PythonGraphRequest(entity, List.of(entity), List.of(), List.of(), null, spaceId, Math.min(200, Math.max(1, topK)));
         try {
             PythonGraphResponse response = client.post().uri("/api/knowledge/retrieve").body(request)
                     .retrieve().body(PythonGraphResponse.class);

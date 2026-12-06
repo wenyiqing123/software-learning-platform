@@ -1,18 +1,28 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import { ArrowUp, Lightbulb, Square, X } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { ArrowUp, Lightbulb, Paperclip, Square, X } from '@lucide/vue'
+import type { TutorUploadedAttachment } from '../api/files'
 import type { TutorContextChip } from '../domain/tutorChat'
+import { animateSquashThumb, type SquashAnimationHandle } from '../domain/squashStretchMotion'
+
+const ACCEPTED_FILE_TYPES = '.docx,.pdf,.pptx,.xlsx,.xlsm,.csv,.tsv,.txt,.md,.markdown,.json,.yaml,.yml,.xml,.sql,.java,.py,.ts,.tsx,.js,.jsx,.vue,.html,.css,.c,.cpp,.h,.png,.jpg,.jpeg,.webp,.bmp,.gif'
 
 const props = withDefaults(defineProps<{
   question: string
   loading: boolean
   hintLoading?: boolean
+  uploadingFiles?: boolean
   stepHintEnabled?: boolean
   context?: TutorContextChip[]
+  attachments?: TutorUploadedAttachment[]
+  uploadError?: string
 }>(), {
   hintLoading: false,
+  uploadingFiles: false,
   stepHintEnabled: false,
   context: () => [],
+  attachments: () => [],
+  uploadError: '',
 })
 
 const emit = defineEmits<{
@@ -21,17 +31,100 @@ const emit = defineEmits<{
   submit: []
   stop: []
   'dismiss-context': []
+  'add-files': [files: File[]]
+  'remove-attachment': [id: string]
 }>()
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
+const fileInputRef = ref<HTMLInputElement | null>(null)
+const switchThumbRef = ref<HTMLElement | null>(null)
+let switchThumbHandle: SquashAnimationHandle | null = null
+
+watch(
+  () => props.stepHintEnabled,
+  (next, prev) => {
+    if (Boolean(next) === Boolean(prev) || !switchThumbRef.value) return
+    const offRect = { left: 2, top: 2, width: 10, height: 10 }
+    const onRect = { left: 12, top: 2, width: 10, height: 10 }
+    switchThumbHandle?.cancel()
+    switchThumbHandle = animateSquashThumb(
+      switchThumbRef.value,
+      next ? offRect : onRect,
+      next ? onRect : offRect,
+      { durationMs: 260 },
+    )
+  },
+)
+
+onBeforeUnmount(() => {
+  switchThumbHandle?.cancel()
+  switchThumbHandle = null
+})
 const isComposing = ref(false)
+const isDragOver = ref(false)
 const isBusy = computed(() => props.loading || props.hintLoading)
-const canSubmit = computed(() => !isBusy.value && Boolean(props.question.trim()))
-const placeholderText = computed(() => (
-  props.stepHintEnabled
+const readyAttachments = computed(() => props.attachments.filter(item => item.status !== 'parsing' && item.status !== 'error'))
+const hasParsingAttachments = computed(() => props.uploadingFiles || props.attachments.some(item => item.status === 'parsing'))
+const canSubmit = computed(() => !isBusy.value && !hasParsingAttachments.value && (Boolean(props.question.trim()) || readyAttachments.value.length > 0))
+
+const CATEGORY_BADGE: Record<string, string> = {
+  word: 'W',
+  pdf: 'PDF',
+  ppt: 'P',
+  excel: 'X',
+  code: '</>',
+  text: 'TXT',
+}
+
+function docBadgeText(item: TutorUploadedAttachment): string {
+  return CATEGORY_BADGE[item.category] || (item.extension || 'FILE').slice(0, 4).toUpperCase()
+}
+
+function triggerFilePicker() {
+  if (isBusy.value) return
+  fileInputRef.value?.click()
+}
+
+function onFileInputChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const selected = input.files ? Array.from(input.files) : []
+  input.value = ''
+  if (selected.length) {
+    emit('add-files', selected)
+  }
+}
+
+function onDropFiles(event: DragEvent) {
+  isDragOver.value = false
+  if (isBusy.value) return
+  const dropped = event.dataTransfer?.files ? Array.from(event.dataTransfer.files) : []
+  if (dropped.length) {
+    emit('add-files', dropped)
+  }
+}
+
+function onPaste(event: ClipboardEvent) {
+  if (isBusy.value || !event.clipboardData) return
+  const pastedFiles: File[] = []
+  for (const item of Array.from(event.clipboardData.items)) {
+    if (item.kind === 'file') {
+      const file = item.getAsFile()
+      if (file) pastedFiles.push(file)
+    }
+  }
+  if (pastedFiles.length) {
+    event.preventDefault()
+    emit('add-files', pastedFiles)
+  }
+}
+const placeholderText = computed(() => {
+  if (props.attachments.length) {
+    return '输入针对文件的分析或提问要求（留空直接发送将自动解析总结）（Enter 发送，Shift + Enter 换行）'
+  }
+  return props.stepHintEnabled
     ? '已开启分步提示，输入问题后将优先引导思考方向（Enter 发送，Shift + Enter 换行）'
     : '向助教提问，如：软件需求规格说明书包含哪些内容？（Enter 发送，Shift + Enter 换行）'
-))
+})
 
 function adjustHeight() {
   const el = textareaRef.value
@@ -72,7 +165,73 @@ defineExpose({
 
 <template>
   <section class="tutor-composer" aria-label="学习助手输入区">
-    <div class="tutor-composer-capsule">
+    <div
+      class="tutor-composer-capsule"
+      :class="{ 'is-dragover': isDragOver }"
+      @dragover.prevent="isDragOver = true"
+      @dragleave.self="isDragOver = false"
+      @drop.prevent="onDropFiles"
+    >
+      <input
+        ref="fileInputRef"
+        type="file"
+        multiple
+        :accept="ACCEPTED_FILE_TYPES"
+        class="tutor-file-input-hidden"
+        data-testid="tutor-file-input"
+        aria-label="选择要上传的文件或图片"
+        @change="onFileInputChange"
+      />
+
+      <div
+        v-if="attachments.length"
+        class="tutor-attachment-strip"
+        data-testid="tutor-attachment-strip"
+        aria-label="已上传待发送附件"
+      >
+        <div
+          v-for="item in attachments"
+          :key="item.id"
+          class="tutor-attachment-card"
+          :class="[`is-${item.category}`, item.status ? `is-status-${item.status}` : '']"
+          data-testid="tutor-attachment-card"
+        >
+          <div class="tutor-attachment-top">
+            <img
+              v-if="item.category === 'image' && (item.previewUrl || item.imageDataUrl)"
+              class="tutor-attachment-thumb"
+              :src="item.previewUrl || item.imageDataUrl || ''"
+              :alt="item.name"
+            />
+            <div v-else class="tutor-doc-icon" :class="`is-${item.category}`" aria-hidden="true">
+              <span class="tutor-doc-fold"></span>
+              <span class="tutor-doc-badge">{{ docBadgeText(item) }}</span>
+            </div>
+
+            <button
+              type="button"
+              class="tutor-attachment-remove"
+              data-testid="tutor-attachment-remove"
+              :aria-label="`移除附件 ${item.name}`"
+              title="移除附件"
+              :disabled="isBusy"
+              @click="emit('remove-attachment', item.id)"
+            >
+              <X :size="12" />
+            </button>
+          </div>
+
+          <div class="tutor-attachment-name" :title="item.name">{{ item.name }}</div>
+          <div class="tutor-attachment-meta">
+            <template v-if="item.status === 'parsing'">正在解析...</template>
+            <template v-else-if="item.status === 'error'">{{ item.error || '解析失败' }}</template>
+            <template v-else>{{ item.summaryHint || item.extension.toUpperCase() }}</template>
+          </div>
+        </div>
+      </div>
+
+      <p v-if="uploadError" class="tutor-upload-error" role="alert">{{ uploadError }}</p>
+
       <label class="tutor-sr-label" for="question-input">输入你的学习问题</label>
       <textarea
         ref="textareaRef"
@@ -84,6 +243,7 @@ defineExpose({
         :placeholder="placeholderText"
         :disabled="isBusy"
         @input="onInput"
+        @paste="onPaste"
         @compositionstart="isComposing = true"
         @compositionend="isComposing = false"
         @keydown.enter="onEnterKey"
@@ -91,6 +251,18 @@ defineExpose({
 
       <div class="tutor-composer-footer">
         <div class="tutor-composer-left">
+          <button
+            type="button"
+            class="tutor-upload-btn"
+            data-testid="tutor-upload-trigger"
+            title="上传 Word / PDF / PPT / Excel / 文本代码 / 图片（也支持拖拽或 Ctrl+V 粘贴截图）"
+            :disabled="isBusy"
+            @click="triggerFilePicker"
+          >
+            <Paperclip :size="14" aria-hidden="true" />
+            <span>上传文件</span>
+          </button>
+
           <div v-if="context?.length" class="tutor-context-row" aria-label="当前学习上下文">
             <span class="tutor-context-chip">
               <span v-for="(item, idx) in context" :key="item.label + item.value" class="tutor-context-item">
@@ -123,7 +295,7 @@ defineExpose({
             <Lightbulb :size="14" aria-hidden="true" />
             <span>分步提示</span>
             <span class="tutor-hint-switch-track" aria-hidden="true">
-              <span class="tutor-hint-switch-thumb"></span>
+              <span ref="switchThumbRef" class="tutor-hint-switch-thumb"></span>
             </span>
           </button>
         </div>
@@ -205,7 +377,8 @@ defineExpose({
   color: var(--text);
   background: transparent;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: 0;
+  box-shadow: none;
   font-size: 15px;
   line-height: 1.55;
   resize: none;
@@ -213,9 +386,14 @@ defineExpose({
   overflow-y: auto;
 }
 
-.tutor-composer-textarea:focus {
+.tutor-composer-textarea:hover,
+.tutor-composer-textarea:focus,
+.tutor-composer-textarea:focus-visible,
+.tutor-composer-textarea:-moz-ui-invalid {
   outline: none;
   border: 0;
+  box-shadow: none;
+  background: transparent;
 }
 
 .tutor-composer-footer {
@@ -342,13 +520,14 @@ defineExpose({
   left: 2px;
   width: 10px;
   height: 10px;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: var(--surface);
-  transition: transform var(--motion);
+  transition: left var(--motion);
+  transform-origin: center center;
 }
 
 .tutor-hint-switch.is-active .tutor-hint-switch-thumb {
-  transform: translateX(10px);
+  left: 12px;
 }
 
 .tutor-composer-right {
@@ -401,6 +580,195 @@ defineExpose({
   color: var(--text-subtle);
   font-size: 12px;
   text-align: center;
+}
+
+.tutor-composer-capsule.is-dragover {
+  border-color: var(--border-focus);
+  box-shadow: var(--focus-ring);
+}
+
+.tutor-file-input-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tutor-attachment-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.tutor-attachment-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  width: 124px;
+  min-height: 112px;
+  padding: 10px 10px 9px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  transition: border-color var(--motion), background-color var(--motion);
+}
+
+.tutor-attachment-card.is-status-error {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+}
+
+.tutor-attachment-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tutor-attachment-thumb {
+  width: 34px;
+  height: 34px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--surface);
+}
+
+.tutor-doc-icon {
+  position: relative;
+  width: 28px;
+  height: 32px;
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
+}
+
+.tutor-doc-fold {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 8px;
+  background: var(--surface-tint);
+  border-left: 1px solid var(--border-default);
+  border-bottom: 1px solid var(--border-default);
+  border-bottom-left-radius: 3px;
+}
+
+.tutor-doc-badge {
+  position: absolute;
+  left: -4px;
+  bottom: 3px;
+  min-width: 18px;
+  padding: 1px 4px;
+  color: var(--on-accent);
+  background: var(--text-muted);
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.tutor-doc-icon.is-word .tutor-doc-badge {
+  background: var(--info);
+}
+
+.tutor-doc-icon.is-pdf .tutor-doc-badge {
+  background: var(--danger);
+}
+
+.tutor-doc-icon.is-ppt .tutor-doc-badge {
+  background: var(--warning);
+}
+
+.tutor-doc-icon.is-excel .tutor-doc-badge,
+.tutor-doc-icon.is-code .tutor-doc-badge {
+  background: var(--accent);
+}
+
+.tutor-attachment-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: color var(--motion), border-color var(--motion), background-color var(--motion);
+}
+
+.tutor-attachment-remove:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+}
+
+.tutor-attachment-name {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.tutor-attachment-meta {
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tutor-attachment-card.is-status-error .tutor-attachment-meta {
+  color: var(--danger);
+}
+
+.tutor-upload-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.tutor-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 11px;
+  color: var(--text-muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: color var(--motion), background-color var(--motion), border-color var(--motion);
+}
+
+.tutor-upload-btn:hover:not(:disabled) {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--border-default);
+}
+
+.tutor-upload-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 @media (max-width: 620px) {

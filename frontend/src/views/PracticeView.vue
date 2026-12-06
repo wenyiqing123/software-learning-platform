@@ -16,6 +16,8 @@ import {
   type PracticeQuestionOutcome,
   type PracticeReviewFilter,
 } from '../domain/practiceSession'
+import { vSquashTrack } from '../directives/vSquashTrack'
+import { vFloatingDock } from '../directives/vFloatingDock'
 
 interface QuizOption { key: string; text: string }
 interface QuizQuestion { id: number; stem: string; type: 'SINGLE' | 'MULTIPLE' | 'TRUE_FALSE' | 'JUDGE'; options: QuizOption[]; knowledgePoint?: string }
@@ -360,15 +362,15 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
             <ListChecks :size="16" aria-hidden="true" />
             <strong>逐题复盘清单</strong>
           </div>
-          <div class="practice-review-filters" role="group" aria-label="复盘题目筛选">
+          <div v-squash-track="{ itemSelector: '.review-filter-pill', variant: 'accent-soft-bordered' }" v-floating-dock="{ itemSelector: '.review-filter-pill', variant: 'pill' }" class="practice-review-filters" role="group" aria-label="复盘题目筛选">
             <button type="button" class="review-filter-pill" :class="{ active: reviewFilter === 'all' }" data-testid="review-filter-all" @click="reviewFilter = 'all'">
-              全部 ({{ questions.length }})
+              <span class="dock-label">全部 ({{ questions.length }})</span>
             </button>
             <button type="button" class="review-filter-pill" :class="{ active: reviewFilter === 'wrong' }" data-testid="review-filter-wrong" @click="reviewFilter = 'wrong'">
-              仅看错题 ({{ sessionSummary.wrongCount }})
+              <span class="dock-label">仅看错题 ({{ sessionSummary.wrongCount }})</span>
             </button>
             <button type="button" class="review-filter-pill" :class="{ active: reviewFilter === 'flagged' }" data-testid="review-filter-flagged" @click="reviewFilter = 'flagged'">
-              仅看存疑 ({{ sessionSummary.flaggedCount }})
+              <span class="dock-label">仅看存疑 ({{ sessionSummary.flaggedCount }})</span>
             </button>
           </div>
         </div>
@@ -641,6 +643,14 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
   color: var(--text);
   font-size: 14px;
 }
+.practice-review-filters {
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 12px 6px 8px;
+  margin: -12px -6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
 .review-filter-pill {
   min-height: 28px;
   padding: 4px 12px;
@@ -653,9 +663,9 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
   cursor: pointer;
 }
 .review-filter-pill.active {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  border-color: var(--border-focus);
+  background: var(--dock-selected-bg);
+  color: var(--dock-selected-text);
+  border-color: var(--dock-selected-border);
   font-weight: 600;
 }
 .practice-review-empty {

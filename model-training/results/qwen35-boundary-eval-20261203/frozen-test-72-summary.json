@@ -1,0 +1,19 @@
+{
+  "cases": 72,
+  "endToEndEvidenceValidRate": 0.9861111111111112,
+  "endToEndValidAnswerMetrics": {
+    "bleu4": 0.967335,
+    "entityRecall": 1.0,
+    "rougeL": 0.959316
+  },
+  "model": "D:\\SXJ\\qwen35-finetune\\output\\qwen35-ranked-boundary-v1\\best-adapter",
+  "oracleEvidenceGenerationValidRate": 0.9861111111111112,
+  "oracleValidAnswerMetrics": {
+    "bleu4": 0.967335,
+    "entityRecall": 1.0,
+    "rougeL": 0.959316
+  },
+  "predictions": "D:\\SXJ\\qwen35-finetune\\evaluation-boundary-v1\\finetuned.jsonl",
+  "selectionExactMatchRate": 1.0,
+  "split": "test"
+}

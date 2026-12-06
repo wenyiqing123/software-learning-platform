@@ -9,7 +9,7 @@ import shutil
 from pathlib import Path
 
 import torch
-from peft import LoraConfig, TaskType, get_peft_model
+from peft import LoraConfig, PeftModel, TaskType, get_peft_model
 from transformers import AutoModelForMultimodalLM, AutoTokenizer
 
 from fetch_model import MODEL_DIR, REVISION
@@ -150,6 +150,8 @@ def main():
                         help="Reduce activation memory at a speed cost if automatic batch probing cannot fit")
     parser.add_argument("--learning-rate", type=float, default=2e-4)
     parser.add_argument("--seed", type=int, default=20261116)
+    parser.add_argument("--init-adapter", type=Path, default=None,
+                        help="Optional existing LoRA adapter directory to continue SFT from")
     parser.add_argument("--allow-unreviewed-labels", action="store_true",
                         help="Explicitly acknowledge graph-template labels were not teacher reviewed")
     args = parser.parse_args()
@@ -211,9 +213,15 @@ def main():
     if args.gradient_checkpointing:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         model.enable_input_require_grads()
-    lora = LoraConfig(task_type=TaskType.CAUSAL_LM, r=8, lora_alpha=16, lora_dropout=0.05,
-                      target_modules=TARGET_MODULES, bias="none")
-    model = get_peft_model(model, lora)
+    if args.init_adapter:
+        init_dir = args.init_adapter.resolve()
+        if not (init_dir / "adapter_config.json").is_file():
+            raise SystemExit(f"Missing LoRA adapter_config.json in {init_dir}")
+        model = PeftModel.from_pretrained(model, init_dir, is_trainable=True)
+    else:
+        lora = LoraConfig(task_type=TaskType.CAUSAL_LM, r=8, lora_alpha=16, lora_dropout=0.05,
+                          target_modules=TARGET_MODULES, bias="none")
+        model = get_peft_model(model, lora)
     model.to(device)
     model.train()
     trainable = sum(parameter.numel() for parameter in model.parameters() if parameter.requires_grad)
@@ -246,6 +254,8 @@ def main():
                              for name in ("EVIDENCE_SELECTION", "GROUNDED_ANSWER")},
               "maxSequenceLength": args.max_seq_len, "trainingRows": train_filter,
               "validationRows": validation_filter, "teacherReviewed": bool(manifest.get("teacherReviewed")),
+              "initAdapter": str(args.init_adapter.resolve()) if args.init_adapter else None,
+              "learningRate": args.learning_rate,
               "unreviewedTemplateLabelAcknowledged": bool(args.allow_unreviewed_labels), "dtype": str(dtype),
               "gpu": torch.cuda.get_device_name(0), "trainableParameters": trainable, "totalParameters": total,
               "epochs": [], "bestAdapter": "best-adapter"}

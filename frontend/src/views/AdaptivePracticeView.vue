@@ -9,6 +9,7 @@ import CycleExpandCards from '../components/CycleExpandCards.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
 import { useDeckViewMode } from '../composables/useDeckViewMode'
 import { vReveal } from '../directives/vReveal'
+import { vSquashTrack } from '../directives/vSquashTrack'
 
 interface CourseOption { id: number; name: string }
 
@@ -101,7 +102,7 @@ onMounted(() => {
       <label><TriangleAlert :size="15" />课程<select v-model.number="courseId" data-testid="adaptive-course" :disabled="courseLoading"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }}</option></select></label>
       <button class="button button-dark" :disabled="loading" @click="loadCandidates"><Target :size="15" />生成专项题单</button>
       <span class="adaptive-filter-note">{{ selectedCourseName || '全部课程' }} · 最多 {{ limit }} 题</span>
-      <div class="deck-view-switch" role="group" aria-label="专项题单展示视图">
+      <div v-squash-track="{ variant: 'surface' }" class="deck-view-switch" role="group" aria-label="专项题单展示视图">
         <button
           type="button"
           class="deck-view-btn"

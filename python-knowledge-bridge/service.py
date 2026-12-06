@@ -1,0 +1,204 @@
+from __future__ import annotations
+
+import re
+import threading
+import time
+from typing import Dict, List, Sequence, Tuple
+
+from config import Settings
+from entity_resolver import EntityResolver
+from models import EntityHit, RetrieveRequest, RetrieveResponse, TripleHit
+from nebula_retriever import NebulaRetriever
+from prompt_builder import build_original_prompt
+from scoring import SemanticScorer
+
+_STOP_BIGRAMS = {
+    "如何", "怎么", "怎样", "什么", "哪些", "是否", "应该", "应当",
+    "需要", "可以", "一般", "通常", "请问", "说明", "介绍", "解释",
+    "含义", "区别", "作用", "中的", "之间", "相关", "主要", "具体",
+    "之后", "就会", "如果", "只要", "直接", "任何", "这个", "那个",
+    "案例", "问题", "系统", "进行", "操作", "一个", "一种",
+}
+
+
+class KnowledgeService:
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self.retriever = NebulaRetriever(settings)
+        self.resolver = EntityResolver(settings, self.retriever)
+        self.scorer = SemanticScorer(settings)
+        self._triple_cache: Dict[int, Tuple[float, List[List[str]]]] = {}
+        self._cache_lock = threading.RLock()
+
+    def retrieve(self, request: RetrieveRequest) -> RetrieveResponse:
+        space_id = request.space_id or self.settings.default_space_id
+        entities = self.resolver.resolve(
+            question=request.question,
+            supplied_entities=request.entities,
+            history_entities=request.history_entities,
+            space_id=space_id,
+        )
+
+        # If this is a pronoun/follow-up, recover entity mentions from recent
+        # turns, then resolve those mentions against this graph space's catalog.
+        if not entities and request.history_messages:
+            history_text = "\n".join(request.history_messages)
+            entities = self.resolver.resolve(
+                question=history_text,
+                supplied_entities=request.history_entities,
+                history_entities=[],
+                space_id=space_id,
+            )
+
+        triples: List[List[str]] = []
+        seen = set()
+        for entity in entities:
+            rows = self.retriever.search(
+                entity_name=entity.canonical_name,
+                relation=request.relation,
+                space_id=space_id,
+            )
+            for row in rows:
+                if len(row) < 3:
+                    continue
+                triple = [str(row[0]), str(row[1]), str(row[2])]
+                key = tuple(triple)
+                if key not in seen:
+                    seen.add(key)
+                    triples.append(triple)
+
+        if request.top_k:
+            self._hybrid_supplement(
+                question=request.question,
+                space_id=space_id,
+                relation=request.relation,
+                resolved_entities=entities,
+                seen=seen,
+                triples=triples,
+            )
+
+        scores = self.scorer.score(request.question, triples)
+
+        # Select the highest scoring candidates first. Prompt formatting itself
+        # remains the original make_qa4ft.py template and ordering behavior.
+        if request.top_k and len(triples) > request.top_k:
+            ranked = sorted(zip(triples, scores), key=lambda item: item[1], reverse=True)
+            ranked = ranked[: request.top_k]
+            triples = [item[0] for item in ranked]
+            scores = [item[1] for item in ranked]
+
+        prompt = build_original_prompt(
+            question=request.question,
+            triples=triples,
+            scores=scores,
+            is_sort=True,
+            is_score=True,
+        )
+
+        triple_hits = [
+            TripleHit(
+                subject=triple[0],
+                predicate=triple[1],
+                object=triple[2],
+                score=score,
+            )
+            for triple, score in zip(triples, scores)
+        ]
+
+        return RetrieveResponse(
+            question=request.question,
+            entities=entities,
+            triples=triple_hits,
+            prompt=prompt,
+            has_evidence=bool(triple_hits),
+        )
+
+    def _triple_catalog(self, space_id: int) -> List[List[str]]:
+        if not hasattr(self.retriever, "list_triples"):
+            return []
+        now = time.time()
+        with self._cache_lock:
+            cached = self._triple_cache.get(space_id)
+            if cached and now - cached[0] < self.settings.entity_cache_seconds:
+                return cached[1]
+            try:
+                rows = self.retriever.list_triples(space_id)
+            except Exception:
+                return []
+            cleaned = [
+                [str(r[0]), str(r[1]), str(r[2])]
+                for r in rows
+                if isinstance(r, (list, tuple)) and len(r) >= 3
+            ]
+            self._triple_cache[space_id] = (now, cleaned)
+            return cleaned
+
+    @staticmethod
+    def _uncovered_query_terms(question: str, resolved_entities: Sequence[EntityHit]) -> List[str]:
+        covered = {EntityResolver._normalize(e.canonical_name) for e in resolved_entities if e.canonical_name}
+        terms: List[str] = []
+        seen_terms = set()
+        for segment in re.findall(r"[\u4e00-\u9fff]{2,}", question or ""):
+            for i in range(len(segment) - 1):
+                bg = segment[i : i + 2]
+                if bg in _STOP_BIGRAMS or any(bg in c for c in covered):
+                    continue
+                if bg not in seen_terms:
+                    seen_terms.add(bg)
+                    terms.append(bg)
+        for alpha in re.findall(r"[A-Za-z0-9]{2,}", (question or "").lower()):
+            if any(alpha in c for c in covered):
+                continue
+            if alpha not in seen_terms:
+                seen_terms.add(alpha)
+                terms.append(alpha)
+        return terms
+
+    def _hybrid_supplement(
+        self,
+        *,
+        question: str,
+        space_id: int,
+        relation: str | None,
+        resolved_entities: Sequence[EntityHit],
+        seen: set[tuple[str, str, str]],
+        triples: List[List[str]],
+    ) -> None:
+        terms = self._uncovered_query_terms(question, resolved_entities)
+        if not terms:
+            return
+        catalog = self._triple_catalog(space_id)
+        if not catalog:
+            return
+        matched: List[Tuple[int, List[str]]] = []
+        for row in catalog:
+            if relation and row[1] != relation:
+                continue
+            haystack = f"{row[0]} {row[1]} {row[2]}".lower()
+            hits = sum(1 for term in terms if term in haystack)
+            if hits > 0:
+                matched.append((hits, row))
+        if not matched:
+            return
+        matched.sort(key=lambda item: item[0], reverse=True)
+        resolved_names = {e.canonical_name for e in resolved_entities if e.canonical_name}
+        bridge_subjects: List[str] = []
+        for _, row in matched[:16]:
+            key = (row[0], row[1], row[2])
+            if key not in seen:
+                seen.add(key)
+                triples.append(row)
+            if row[0] not in resolved_names and row[0] not in bridge_subjects and len(bridge_subjects) < 2:
+                bridge_subjects.append(row[0])
+        for subj in bridge_subjects:
+            for row in self.retriever.search(entity_name=subj, relation=relation, space_id=space_id):
+                if len(row) < 3:
+                    continue
+                triple = [str(row[0]), str(row[1]), str(row[2])]
+                key = tuple(triple)
+                if key not in seen:
+                    seen.add(key)
+                    triples.append(triple)
+
+    def close(self) -> None:
+        self.retriever.close()

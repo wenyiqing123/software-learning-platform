@@ -59,12 +59,12 @@ const velocity = ref(0)
 const isMoving = ref(false)
 const isScrubbing = ref(false)
 const lastDirection = ref<1 | -1>(1)
+let scrubSource: 'wheel' | 'drag' | null = null
 
 let rafId: number | null = null
 let lastTs = 0
 let wheelThrottleAt = -1000
 let wheelSnapTimer: ReturnType<typeof setTimeout> | null = null
-let lastWheelTs = 0
 let lastEmittedIndex = normalizeIndex(props.modelValue, props.items.length)
 let lastCardClickAt = -1000
 let suppressClickUntil = -1000
@@ -78,6 +78,7 @@ let dragPointerId: number | null = null
 
 const MAX_FULL_DOTS = 8
 const WINDOW_HALF = 3
+const WHEEL_PX_PER_SLOT = 108
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -119,6 +120,7 @@ function stopSpringLoop() {
 function stopAnimation() {
   clearWheelSnapTimer()
   stopSpringLoop()
+  scrubSource = null
   isScrubbing.value = false
   isMoving.value = false
   velocity.value = 0
@@ -216,7 +218,12 @@ function startAnimationLoop() {
 
     if (Math.abs(targetPos.value - currentPos.value) < 0.001 && Math.abs(velocity.value) < 0.002) {
       currentPos.value = targetPos.value
-      stopAnimation()
+      // 滚轮微调尚未到达 110ms 归位窗口时保留 snap timer，仅停掉空闲 rAF
+      if (isScrubbing.value && scrubSource === 'wheel') {
+        stopSpringLoop()
+      } else {
+        stopAnimation()
+      }
       return
     }
 
@@ -236,14 +243,15 @@ function wrapDelta(index: number, pos: number, len: number): number {
 function step(delta: -1 | 1) {
   const len = props.items.length
   if (len <= 1) return
-  const wasScrubbing = isScrubbing.value
+  const fromDrag = isScrubbing.value && scrubSource === 'drag'
   clearWheelSnapTimer()
+  scrubSource = null
   isScrubbing.value = false
   lastDirection.value = delta
   if (len === 2) {
     targetPos.value = activeIndex.value === 0 ? 1 : 0
   } else {
-    const base = wasScrubbing ? Math.round(currentPos.value) : Math.round(targetPos.value)
+    const base = fromDrag ? Math.round(currentPos.value) : Math.round(targetPos.value)
     targetPos.value = base + delta
   }
   const nextActive = normalizeIndex(targetPos.value, len)
@@ -259,19 +267,20 @@ function goToIndex(nextRaw: number) {
   if (len <= 1) return
   const next = normalizeIndex(nextRaw, len)
   if (!isScrubbing.value && next === activeIndex.value) return
-  const wasScrubbing = isScrubbing.value
+  const fromDrag = isScrubbing.value && scrubSource === 'drag'
   clearWheelSnapTimer()
+  scrubSource = null
   isScrubbing.value = false
   if (len === 2) {
     lastDirection.value = next > activeIndex.value ? 1 : -1
     targetPos.value = next
   } else {
-    const fromIndex = wasScrubbing
+    const fromIndex = fromDrag
       ? normalizeIndex(Math.round(currentPos.value), len)
       : normalizeIndex(targetPos.value, len)
     const delta = wrapDelta(next, fromIndex, len)
     lastDirection.value = delta >= 0 ? 1 : -1
-    const base = wasScrubbing ? Math.round(currentPos.value) : Math.round(targetPos.value)
+    const base = fromDrag ? Math.round(currentPos.value) : Math.round(targetPos.value)
     targetPos.value = base + delta
   }
   lastEmittedIndex = next
@@ -325,21 +334,32 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 
 function snapToNearestSlot(releaseVel = 0) {
   clearWheelSnapTimer()
+  const wasWheelScrub = scrubSource === 'wheel'
+  scrubSource = null
   isScrubbing.value = false
-  lastWheelTs = 0
   const len = props.items.length
   if (len <= 1) {
     stopAnimation()
     return
   }
-  if (len === 2) {
-    const projected = currentPos.value + clamp(releaseVel * 0.05, -0.35, 0.35)
-    targetPos.value = projected >= 0.5 ? 1 : 0
+  if (wasWheelScrub) {
+    // 滚轮切换全程由 rAF 弹簧驱动，吸附时保留实时弹簧速度，避免瞬跳丢帧
+    const inertia = clamp(velocity.value * 0.02, -0.18, 0.18)
+    if (len === 2) {
+      targetPos.value = targetPos.value + inertia >= 0.5 ? 1 : 0
+    } else {
+      targetPos.value = Math.round(targetPos.value + inertia)
+    }
   } else {
-    const momentum = clamp(releaseVel * 0.06, -0.42, 0.42)
-    targetPos.value = Math.round(currentPos.value + momentum)
+    if (len === 2) {
+      const projected = currentPos.value + clamp(releaseVel * 0.05, -0.35, 0.35)
+      targetPos.value = projected >= 0.5 ? 1 : 0
+    } else {
+      const momentum = clamp(releaseVel * 0.06, -0.42, 0.42)
+      targetPos.value = Math.round(currentPos.value + momentum)
+    }
+    velocity.value = clamp(releaseVel * 0.32, -6, 6)
   }
-  velocity.value = clamp(releaseVel * 0.32, -6, 6)
   emitIndexIfChanged(normalizeIndex(targetPos.value, len))
   startAnimationLoop()
 }
@@ -356,6 +376,7 @@ function applyDragDelta(currentY: number) {
 
   clearWheelSnapTimer()
   stopSpringLoop()
+  scrubSource = 'drag'
   isScrubbing.value = true
   isMoving.value = true
   lastDirection.value = slotDelta >= 0 ? 1 : -1
@@ -418,26 +439,22 @@ function onStageWheel(event: WheelEvent) {
     return
   }
 
-  stopSpringLoop()
-  const slotDelta = clamp(rawPx / 120, -1.25, 1.25)
-  const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
-  const dtSec = lastWheelTs > 0 ? clamp((now - lastWheelTs) / 1000, 0.008, 0.12) : 0.016
-  lastWheelTs = now
+  const slotDelta = clamp(rawPx / WHEEL_PX_PER_SLOT, -1.25, 1.25)
+  scrubSource = 'wheel'
   isScrubbing.value = true
   isMoving.value = true
   lastDirection.value = slotDelta >= 0 ? 1 : -1
 
   if (props.items.length === 2) {
-    currentPos.value = clamp(currentPos.value + slotDelta, 0, 1)
-    targetPos.value = currentPos.value
+    targetPos.value = clamp(targetPos.value + slotDelta, 0, 1)
   } else {
-    currentPos.value += slotDelta
-    targetPos.value = currentPos.value
+    // 推进目标槽位而非瞬移 currentPos，使离散鼠标滚轮（100~120px/格）同样走连续弹簧过渡
+    targetPos.value = clamp(targetPos.value + slotDelta, currentPos.value - 2.5, currentPos.value + 2.5)
   }
 
-  velocity.value = clamp(slotDelta / dtSec, -12, 12)
+  startAnimationLoop()
   clearWheelSnapTimer()
-  wheelSnapTimer = setTimeout(() => snapToNearestSlot(velocity.value), 110)
+  wheelSnapTimer = setTimeout(() => snapToNearestSlot(), 110)
 }
 
 function onTouchStart(event: TouchEvent) {

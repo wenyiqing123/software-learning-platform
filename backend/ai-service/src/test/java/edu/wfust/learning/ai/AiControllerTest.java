@@ -181,4 +181,48 @@ class AiControllerTest {
         assertThat(sseBody).doesNotContain("event:error", "KNOWLEDGE_INSUFFICIENT");
         verifyNoInteractions(rankedChatModel, model);
     }
+
+    @Test void streamAskAcceptsAttachmentsWithoutQuestionAndStreamsDefaultMultimodalModel() throws Exception {
+        setup("test-key");
+        when(model.stream(any(Prompt.class))).thenReturn(reactor.core.publisher.Flux.just(
+                new ChatResponse(List.of(new Generation(new AssistantMessage("文档总结：")))),
+                new ChatResponse(List.of(new Generation(new AssistantMessage("核心要点已完成。"))))
+        ));
+
+        String payload = """
+                {
+                  "question": "",
+                  "mode": "RANKED",
+                  "attachments": [
+                    {
+                      "id": "f1",
+                      "name": "需求规格说明书.docx",
+                      "category": "word",
+                      "extension": "docx",
+                      "extractedText": "系统需支持多格式文档上传与本地解析。"
+                    }
+                  ]
+                }
+                """;
+        var started = mvc.perform(post("/api/ai/ask/stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .content(payload))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        started.getAsyncResult(2000);
+
+        var streamed = mvc.perform(asyncDispatch(started))
+                .andExpect(status().isOk())
+                .andReturn();
+        String sseBody = streamed.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(sseBody).contains("event:delta", "文档总结：", "event:done", "核心要点已完成。");
+        verifyNoInteractions(python);
+
+        mvc.perform(post("/api/ai/ask/stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .content("{\"question\":\"   \",\"mode\":\"RANKED\"}"))
+                .andExpect(status().isBadRequest());
+    }
 }

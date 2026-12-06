@@ -453,4 +453,54 @@ describe('App role navigation', () => {
     expect(document.title).toContain('课程阅读')
     wrapper.unmount()
   })
+
+  it('mounts dedicated squash-stretch tracks on primary nav, submenu, flyout and breadcrumb dropdown', async () => {
+    session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
+    const routes = [
+      { path: '/dashboard', component: { template: '<div />' } },
+      { path: '/courses', component: { template: '<div />' } },
+      { path: '/notes', component: { template: '<div />' } },
+      { path: '/tutor', component: { template: '<div />' } },
+    ]
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/courses')
+    await router.isReady()
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+    await flushPromises()
+
+    try {
+      const primaryTrack = wrapper.get('.primary-nav .nav-group-items')
+      expect(primaryTrack.attributes('data-squash-track')).toBe('ready')
+      expect(primaryTrack.attributes('data-squash-variant')).toBe('nav-primary')
+      expect(primaryTrack.find('[data-testid="squash-thumb"]').exists()).toBe(true)
+
+      const subTrack = wrapper.get('.nav-sublist')
+      expect(subTrack.attributes('data-squash-track')).toBe('ready')
+      expect(subTrack.attributes('data-squash-variant')).toBe('nav-sub')
+      expect(subTrack.find('[data-testid="squash-thumb"]').exists()).toBe(true)
+
+      // 打开面包屑下拉菜单：挂载带 hover 跟随配置的滑块轨
+      await wrapper.get('[data-testid="breadcrumb-page-switcher"]').trigger('click')
+      await flushPromises()
+      const breadcrumbMenu = wrapper.get('[data-testid="breadcrumb-menu"]')
+      expect(breadcrumbMenu.attributes('data-squash-track')).toBe('ready')
+      expect(breadcrumbMenu.attributes('data-squash-variant')).toBe('menu')
+      expect(breadcrumbMenu.attributes('data-squash-hover')).toBe('true')
+      expect(breadcrumbMenu.find('[data-testid="squash-thumb"]').exists()).toBe(true)
+
+      // 折叠侧栏并悬停一级菜单 -> 悬浮二级菜单同样挂载 hover 跟随滑块
+      await wrapper.get('[data-testid="sidebar-collapse-toggle"]').trigger('click')
+      await flushPromises()
+      await wrapper.findAll('.primary-nav .nav-item')[0]!.trigger('mouseenter')
+      await flushPromises()
+      const flyoutMenu = document.body.querySelector('[data-testid="sidebar-flyout-menu"]') as HTMLElement | null
+      expect(flyoutMenu).not.toBeNull()
+      expect(flyoutMenu!.dataset.squashTrack).toBe('ready')
+      expect(flyoutMenu!.dataset.squashVariant).toBe('menu')
+      expect(flyoutMenu!.dataset.squashHover).toBe('true')
+      expect(flyoutMenu!.querySelector('[data-testid="squash-thumb"]')).not.toBeNull()
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })

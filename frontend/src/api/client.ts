@@ -4,6 +4,7 @@ import * as course from './course'
 import * as diagnosis from './diagnosis'
 import * as evaluation from './evaluation'
 import * as experiment from './experiment'
+import * as files from './files'
 import * as flashcards from './flashcards'
 import * as knowledge from './knowledge'
 import * as notes from './notes'
@@ -30,6 +31,7 @@ export const learningApi = {
   ...practice,
   ...evaluation,
   ...experiment,
+  ...files,
   ...flashcards,
   ...admin,
   ...recommendation,

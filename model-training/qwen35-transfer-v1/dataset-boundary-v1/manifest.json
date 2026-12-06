@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "boundary-augmented-v1",
+  "javaStrategyVersion": "ranked-grounded-v3",
+  "teacherReviewed": false,
+  "testDataLoaded": false,
+  "seed": 42,
+  "boundaryRepeat": 3,
+  "baseDataset": {
+    "trainRows": 1248,
+    "validationRows": 132
+  },
+  "boundaryAugmentation": {
+    "uniqueTrainAddedRows": 56,
+    "trainAddedRows": 168,
+    "validationAddedRows": 10,
+    "insufficientTrainRows": 60,
+    "insufficientValidationRows": 4,
+    "evalOverlapCount": 0
+  },
+  "totalRows": {
+    "train": 1416,
+    "validation": 142
+  },
+  "filesSha256": {
+    "train.jsonl": "62a8d4bc0c6086f9849048e0887cddf52103d7e6d4f294160a228829bb67dbb3",
+    "validation.jsonl": "fb830fc7843dd243f7084ad2cb5c77e452a921433f2cad64f0d465d33f1c37ce"
+  }
+}

@@ -1,60 +1,48 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { AVATAR_ORB_SIZES, type AvatarOrbPosition, type AvatarOrbSize } from '../composables/useTutorAvatarPrefs'
-import { DEFAULT_SPEECH_VOICES, type SpeechVoiceOption } from '../composables/useTutorSpeechQueue'
 import type { LipSyncWeights } from '../composables/useAudioLipSync'
+import {
+  buildMouthVisual,
+  CHEW_LIP_CYCLE,
+  clamp,
+  DEFAULT_MANIFEST,
+  IDLE_MOTION_SEQUENCE,
+  IDLE_MOTION_TO_POSE,
+  resolveFacialExpression,
+  resolvePoseAnchor,
+  type AvatarExpression,
+  type AvatarManifest,
+  type AvatarPoseKey,
+  type AvatarSkinEntry,
+  type AvatarState,
+  type IdleMotionKind,
+  type MouthViseme,
+  type PoseAnchorConfig,
+} from '../domain/avatarRig'
 
-export type AvatarState = 'greeting' | 'idle' | 'thinking' | 'speaking' | 'happy'
-export type IdleMotionKind = 'breathe' | 'hop' | 'tilt' | 'sway' | 'stretch'
-
-export interface AvatarSkinEntry {
-  id: string
-  name: string
-  imageUrl?: string
-  fallbackImageUrl: string
-  tone: string
-  mouth?: [number, number]
-}
-
-interface AvatarManifest {
-  version: number
-  defaultSkin: string
-  fallbackImageUrl: string
-  tts?: {
-    defaultVoice?: string
-    defaultRate?: number
-    defaultAutoSpeak?: boolean
-    voices?: SpeechVoiceOption[]
-  }
-  skins: AvatarSkinEntry[]
-}
-
-const DEFAULT_MANIFEST: AvatarManifest = {
-  version: 2,
-  defaultSkin: 'default',
-  fallbackImageUrl: '/avatar/skins/default.png',
-  tts: {
-    defaultVoice: 'custom-audio-clone',
-    defaultRate: 1.0,
-    defaultAutoSpeak: true,
-    voices: [...DEFAULT_SPEECH_VOICES],
-  },
-  skins: [
-    { id: 'default', name: '星光原版', imageUrl: '/avatar/skins/default.png', fallbackImageUrl: '/avatar/skins/default.png', tone: 'default', mouth: [137, 137] },
-    { id: 'moonlight', name: '月光银白', imageUrl: '/avatar/skins/moonlight.png', fallbackImageUrl: '/avatar/skins/moonlight.png', tone: 'moonlight', mouth: [144, 138] },
-    { id: 'sakura', name: '樱花粉恋', imageUrl: '/avatar/skins/sakura.png', fallbackImageUrl: '/avatar/skins/sakura.png', tone: 'sakura', mouth: [143, 138.5] },
-    { id: 'cyber', name: '赛博冰蓝', imageUrl: '/avatar/skins/cyber.png', fallbackImageUrl: '/avatar/skins/cyber.png', tone: 'cyber', mouth: [140.5, 138.5] },
-  ],
+export type {
+  AvatarExpression,
+  AvatarManifest,
+  AvatarPoseKey,
+  AvatarSkinEntry,
+  AvatarState,
+  IdleMotionKind,
+  MouthViseme,
+  PoseAnchorConfig,
 }
 
 const POKE_LINES = [
   '有什么软件工程难题尽管点我聊聊 ✨',
   '拖住我就能把我放到页面任意位置哦~',
   '鼠标凑近时，我会好好看着你的！',
-  '点击顶部「数字人设置」可以帮我换装和换音色~',
+  '朗读时我会用手指帮你指着正在讲解的内容哦~',
+  '闲下来时我会自己玩游戏、吃甜点或打个小盹~',
+  '点击顶部「数字人设置」可以帮我换装和调语速~',
 ]
 
-const IDLE_MOTION_SEQUENCE: readonly IdleMotionKind[] = ['breathe', 'hop', 'tilt', 'sway', 'stretch']
+const IDLE_ROTATE_INTERVAL_MS = 3800
+const SLEEP_INACTIVITY_MS = 44000
 
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
@@ -63,10 +51,6 @@ function prefersReducedMotion(): boolean {
   } catch {
     return false
   }
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value))
 }
 
 const props = withDefaults(defineProps<{
@@ -97,14 +81,18 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:position': [value: AvatarOrbPosition]
-  'manifest-loaded': [payload: { skins: AvatarSkinEntry[]; voices: SpeechVoiceOption[]; defaultVoice?: string }]
+  'manifest-loaded': [payload: { skins: AvatarSkinEntry[] }]
 }>()
 
 const manifest = ref<AvatarManifest>(DEFAULT_MANIFEST)
-const spriteLoadFailed = ref(false)
+const failedUrls = ref<Record<string, boolean>>({})
 const nodPulseActive = ref(false)
 const pokeTip = ref('')
 const idleMotion = ref<IdleMotionKind>('breathe')
+const isSleeping = ref(false)
+const waveAltFrame = ref(false)
+const chewPhaseIdx = ref(0)
+const isBlinking = ref(false)
 
 const figureStageRef = ref<HTMLElement | null>(null)
 const viewportW = ref(typeof window !== 'undefined' ? window.innerWidth : 1280)
@@ -119,7 +107,7 @@ const hoverExcited = ref(false)
 // 朗读指读目标计算
 const isActivelySpeaking = computed(() => props.isSpeaking && !props.isWaitingForFirstAudio)
 const pointSide = ref<'left' | 'right'>('left')
-const pointAngleDeg = ref(24)
+const pointAngleDeg = ref(16)
 
 const figureHeight = computed(() => AVATAR_ORB_SIZES[props.orbSize]?.diameter ?? AVATAR_ORB_SIZES.md.diameter)
 const figureWidth = computed(() => Math.round(figureHeight.value * 0.9))
@@ -133,17 +121,163 @@ const currentSkin = computed<AvatarSkinEntry>(() => {
   return match || skinList.value[0] || DEFAULT_MANIFEST.skins[0]
 })
 
-const skinImageSrc = computed(() => currentSkin.value.imageUrl || currentSkin.value.fallbackImageUrl)
-
-const mouthCoords = computed<[number, number]>(() => {
-  const defaultEntry = DEFAULT_MANIFEST.skins.find(s => s.id === currentSkin.value.id)
-  return currentSkin.value.mouth || defaultEntry?.mouth || [140, 138]
+const activeIdleActivity = computed<IdleMotionKind | null>(() => {
+  if (props.avatarState !== 'idle') return null
+  if (isSleeping.value) return 'sleep'
+  return idleMotion.value
 })
 
-const mouthMaskFillVar = computed(() => {
+const isWavingActive = computed(() => {
+  if (props.avatarState === 'greeting') return true
+  if (props.avatarState !== 'idle' || isSleeping.value) return false
+  return idleMotion.value === 'wave' || Boolean(pokeTip.value) || hoverExcited.value
+})
+
+const isEatingActive = computed(() => activeIdleActivity.value === 'eat')
+const isPlayingActive = computed(() => activeIdleActivity.value === 'play')
+const isSleepingActive = computed(() => activeIdleActivity.value === 'sleep')
+
+const activePoseKey = computed<AvatarPoseKey>(() => {
+  if (props.isWaitingForFirstAudio || props.avatarState === 'thinking') return 'think'
+  if (isActivelySpeaking.value) {
+    return pointSide.value === 'left' ? 'readLeft' : 'readRight'
+  }
+  if (props.avatarState === 'happy') return 'cheer'
+  if (props.avatarState === 'greeting') {
+    return waveAltFrame.value && currentSkin.value.poses?.waveAlt ? 'waveAlt' : 'cozy'
+  }
+  if (isSleeping.value) return 'sleep'
+  if (pokeTip.value || hoverExcited.value) {
+    return waveAltFrame.value && currentSkin.value.poses?.waveAlt ? 'waveAlt' : 'cozy'
+  }
+  if (idleMotion.value === 'wave') {
+    return waveAltFrame.value && currentSkin.value.poses?.waveAlt ? 'waveAlt' : 'cozy'
+  }
+  if (idleMotion.value === 'eat') {
+    return currentSkin.value.poses?.eat ? 'eat' : 'idle'
+  }
+  return IDLE_MOTION_TO_POSE[idleMotion.value] || 'idle'
+})
+
+const hasDedicatedPose = computed(() => Boolean(currentSkin.value.poses?.[activePoseKey.value]))
+const hasDedicatedReadPose = computed(() =>
+  Boolean(currentSkin.value.poses?.readLeft && currentSkin.value.poses?.readRight),
+)
+
+const resolvedPrimarySrc = computed(() => {
+  const skin = currentSkin.value
+  const poseUrl = skin.poses?.[activePoseKey.value]
+  return poseUrl || skin.imageUrl || skin.fallbackImageUrl
+})
+
+const skinImageSrc = computed(() => {
+  const primary = resolvedPrimarySrc.value
+  if (!failedUrls.value[primary]) return primary
+  const fallback = currentSkin.value.fallbackImageUrl || manifest.value.fallbackImageUrl
+  if (!failedUrls.value[fallback]) return fallback
+  return ''
+})
+
+const isShowingDedicatedPose = computed(() => {
+  return hasDedicatedPose.value && skinImageSrc.value === resolvedPrimarySrc.value
+})
+
+const activeAnchor = computed<PoseAnchorConfig>(() => {
+  const effectivePose: AvatarPoseKey = isShowingDedicatedPose.value ? activePoseKey.value : 'cheer'
+  return resolvePoseAnchor(currentSkin.value, effectivePose, manifest.value.poseAnchors)
+})
+
+const mouthCoords = computed<[number, number]>(() => activeAnchor.value.mouth)
+
+const mouthMaskFill = computed(() => {
+  if (activeAnchor.value.mouthMaskColor) {
+    return activeAnchor.value.mouthMaskColor
+  }
   const allowed = new Set(['default', 'moonlight', 'sakura', 'cyber'])
   const key = allowed.has(currentSkin.value.tone) ? currentSkin.value.tone : 'default'
   return `var(--avatar-mouth-mask-${key})`
+})
+
+const eyeSkinFill = computed(() => activeAnchor.value.eyeSkinColor || mouthMaskFill.value)
+
+const facialExpression = computed<AvatarExpression>(() =>
+  resolveFacialExpression({
+    avatarState: props.avatarState,
+    idleActivity: activeIdleActivity.value || undefined,
+    isActivelySpeaking: isActivelySpeaking.value,
+    isWaitingForFirstAudio: props.isWaitingForFirstAudio,
+    hoverExcited: hoverExcited.value,
+    hasPokeTip: Boolean(pokeTip.value),
+    cursorProximity: cursorProximity.value,
+    lipSyncWeights: props.lipSyncWeights,
+  }),
+)
+
+const effectiveLipWeights = computed<LipSyncWeights>(() => {
+  if (isActivelySpeaking.value) return props.lipSyncWeights
+  if (isEatingActive.value) {
+    return CHEW_LIP_CYCLE[chewPhaseIdx.value % CHEW_LIP_CYCLE.length]
+  }
+  return props.lipSyncWeights
+})
+
+const isLipDriven = computed(() => isActivelySpeaking.value || isEatingActive.value)
+
+const mouthVisual = computed(() =>
+  buildMouthVisual(
+    mouthCoords.value,
+    effectiveLipWeights.value,
+    isLipDriven.value,
+    facialExpression.value,
+  ),
+)
+
+const showAnimatedMouth = computed(() => {
+  return (
+    isActivelySpeaking.value ||
+    isEatingActive.value ||
+    props.avatarState === 'happy' ||
+    Boolean(pokeTip.value) ||
+    hoverExcited.value ||
+    ((props.avatarState === 'thinking' || props.isWaitingForFirstAudio) && !isShowingDedicatedPose.value)
+  )
+})
+
+const canShowEyeLayer = computed(() => !activeAnchor.value.eyesClosed && Boolean(activeAnchor.value.leftEye && activeAnchor.value.rightEye))
+
+function buildEyeArcD(cx: number, cy: number, happyLift = false): string {
+  const rx = 11.5
+  const curveY = happyLift ? cy - 5.2 : cy + 4.4
+  return `M ${(cx - rx).toFixed(1)} ${cy.toFixed(1)} Q ${cx.toFixed(1)} ${curveY.toFixed(1)} ${(cx + rx).toFixed(1)} ${cy.toFixed(1)}`
+}
+
+const leftEyeLidD = computed(() => {
+  const [lx, ly] = activeAnchor.value.leftEye || [116, 120]
+  return buildEyeArcD(lx, ly + 1.5, facialExpression.value === 'cheerful')
+})
+
+const rightEyeLidD = computed(() => {
+  const [rx, ry] = activeAnchor.value.rightEye || [166, 120]
+  return buildEyeArcD(rx, ry + 1.5, facialExpression.value === 'cheerful')
+})
+
+const leftBrowD = computed(() => {
+  const [lx, ly] = activeAnchor.value.leftEye || [116, 120]
+  const lift = facialExpression.value === 'enthusiastic' ? -1.8 : 0
+  return `M ${(lx - 8.5).toFixed(1)} ${(ly - 14 + lift).toFixed(1)} Q ${lx.toFixed(1)} ${(ly - 17.5 + lift).toFixed(1)} ${(lx + 7.5).toFixed(1)} ${(ly - 14 + lift).toFixed(1)}`
+})
+
+const rightBrowD = computed(() => {
+  const [rx, ry] = activeAnchor.value.rightEye || [166, 120]
+  const lift = facialExpression.value === 'enthusiastic' ? -1.8 : 0
+  return `M ${(rx - 7.5).toFixed(1)} ${(ry - 14 + lift).toFixed(1)} Q ${rx.toFixed(1)} ${(ry - 17.5 + lift).toFixed(1)} ${(rx + 8.5).toFixed(1)} ${(ry - 14 + lift).toFixed(1)}`
+})
+
+const fingertipCoords = computed<[number, number]>(() => {
+  if (activeAnchor.value.fingertip) {
+    return activeAnchor.value.fingertip
+  }
+  return pointSide.value === 'left' ? [42, 136] : [239, 140]
 })
 
 // 悬浮定位与边界钳制
@@ -190,96 +324,38 @@ const rootFigureStyle = computed<Record<string, string>>(() => {
 
 const interactiveStageStyle = computed<Record<string, string>>(() => {
   const prox = cursorProximity.value
-  const scale = 1 + prox * 0.13 + (hoverExcited.value ? 0.03 : 0)
+  const scale = 1 + prox * 0.12 + (hoverExcited.value ? 0.03 : 0)
+  const pitchFollowDeg = isActivelySpeaking.value
+    ? clamp(pointAngleDeg.value * 0.22, -6, 6) * (pointSide.value === 'left' ? -1 : 1)
+    : 0
   return {
     '--pull-x': `${pullOffset.value.x.toFixed(1)}px`,
     '--pull-y': `${pullOffset.value.y.toFixed(1)}px`,
     '--prox-scale': scale.toFixed(3),
     '--tilt-x': `${tiltAngles.value.x.toFixed(2)}deg`,
     '--tilt-y': `${tiltAngles.value.y.toFixed(2)}deg`,
-    '--tilt-z': `${tiltAngles.value.z.toFixed(2)}deg`,
+    '--tilt-z': `${(tiltAngles.value.z + pitchFollowDeg).toFixed(2)}deg`,
     '--prox-level': prox.toFixed(3),
-    '--blush-alpha': (0.28 + prox * 0.56 + (isActivelySpeaking.value ? 0.2 : 0)).toFixed(3),
+    '--blush-alpha': (
+      0.22 +
+      prox * 0.5 +
+      (isActivelySpeaking.value ? 0.22 : 0) +
+      (isEatingActive.value ? 0.34 : 0) +
+      (facialExpression.value === 'enthusiastic' ? 0.16 : 0)
+    ).toFixed(3),
   }
-})
-
-// 2D 分层表情与口型 SVG 几何计算
-const showAnimatedMouth = computed(() => {
-  return (
-    isActivelySpeaking.value ||
-    props.isWaitingForFirstAudio ||
-    props.avatarState === 'thinking' ||
-    props.avatarState === 'happy' ||
-    Boolean(pokeTip.value) ||
-    hoverExcited.value
-  )
-})
-
-const mouthGeometry = computed(() => {
-  const [mx, my] = mouthCoords.value
-  const w = props.lipSyncWeights
-  const activeEnergy = isActivelySpeaking.value ? Math.max(w.volume, w.aa * 0.85, w.oh * 0.8, w.ih * 0.7) : 0
-
-  if (!isActivelySpeaking.value) {
-    if (props.avatarState === 'thinking' || props.isWaitingForFirstAudio) {
-      // 思考嘟嘴小圆点
-      return {
-        mode: 'circle' as const,
-        cx: mx,
-        cy: my + 0.5,
-        rx: 2.3,
-        ry: 2.4,
-        showTongue: false,
-      }
-    }
-    // 开心/靠近互动/点头微笑微张
-    return {
-      mode: 'smile' as const,
-      cx: mx,
-      cy: my,
-      rx: 4.4,
-      ry: hoverExcited.value || pokeTip.value ? 3.2 : 2.2,
-      showTongue: Boolean(hoverExcited.value || pokeTip.value),
-    }
-  }
-
-  // 朗读实时音素融合：aa（张大）、oh/ou（圆口）、ih/ee（横展）
-  const spread = 3.1 + w.ih * 2.5 + w.ee * 3.1 - w.ou * 1.15
-  const open = 1.3 + w.aa * 4.8 + w.oh * 3.4 + w.ou * 2.6 + activeEnergy * 1.4
-  return {
-    mode: w.ou > 0.36 && w.ou > w.aa ? ('circle' as const) : ('smile' as const),
-    cx: mx,
-    cy: my + Math.min(1.5, open * 0.14),
-    rx: clamp(spread, 2.2, 6.8),
-    ry: clamp(open, 1.3, 6.4),
-    showTongue: open > 2.8,
-  }
-})
-
-const mouthPathD = computed(() => {
-  const { cx, cy, rx, ry } = mouthGeometry.value
-  const topY = cy - ry * 0.35
-  const botY = cy + ry * 0.95
-  const leftX = cx - rx
-  const rightX = cx + rx
-  return `M ${leftX.toFixed(1)} ${topY.toFixed(1)} Q ${cx.toFixed(1)} ${(topY + ry * 0.25).toFixed(1)} ${rightX.toFixed(1)} ${topY.toFixed(1)} C ${rightX.toFixed(1)} ${botY.toFixed(1)}, ${leftX.toFixed(1)} ${botY.toFixed(1)}, ${leftX.toFixed(1)} ${topY.toFixed(1)} Z`
-})
-
-const tonguePathD = computed(() => {
-  const { cx, cy, rx, ry } = mouthGeometry.value
-  const tTop = cy + ry * 0.24
-  const tBot = cy + ry * 0.88
-  const trX = rx * 0.68
-  return `M ${(cx - trX).toFixed(1)} ${tTop.toFixed(1)} Q ${cx.toFixed(1)} ${(tTop - ry * 0.22).toFixed(1)} ${(cx + trX).toFixed(1)} ${tTop.toFixed(1)} Q ${cx.toFixed(1)} ${(tBot + 0.6).toFixed(1)} ${(cx - trX).toFixed(1)} ${tTop.toFixed(1)} Z`
 })
 
 const pointingArmStyle = computed<Record<string, string>>(() => {
-  const bobDeg = Math.sin(props.lipSyncWeights.volume * Math.PI * 1.5) * 6
+  const bobDeg = Math.sin(props.lipSyncWeights.volume * Math.PI * 1.4) * 5.5
   const effectiveAngle = pointSide.value === 'left'
     ? pointAngleDeg.value + bobDeg
     : -pointAngleDeg.value - bobDeg
+  const [fx, fy] = fingertipCoords.value
   return {
     '--arm-angle': `${effectiveAngle.toFixed(1)}deg`,
+    '--finger-x': `${fx}px`,
+    '--finger-y': `${fy}px`,
   }
 })
 
@@ -293,7 +369,7 @@ const statusBubbleText = computed(() => {
   return ''
 })
 
-// 全局鼠标跟踪 + 朗读目标方向探测
+// 全局鼠标跟踪 + 朗读目标方向探测 + 休闲多态调度
 let targetProx = 0
 let targetPullX = 0
 let targetPullY = 0
@@ -305,7 +381,94 @@ let nodTimer: ReturnType<typeof setTimeout> | null = null
 let pokeTimer: ReturnType<typeof setTimeout> | null = null
 let idleCycleTimer: ReturnType<typeof setInterval> | null = null
 let readingDetectTimer: ReturnType<typeof setInterval> | null = null
+let blinkScheduleTimer: ReturnType<typeof setTimeout> | null = null
+let blinkCloseTimer: ReturnType<typeof setTimeout> | null = null
+let doubleBlinkTimer: ReturnType<typeof setTimeout> | null = null
+let waveFrameTimer: ReturnType<typeof setInterval> | null = null
+let chewTimer: ReturnType<typeof setInterval> | null = null
+let sleepInactivityTimer: ReturnType<typeof setTimeout> | null = null
 let pokeIdx = 0
+
+function handleImageError(src: string) {
+  if (!src) return
+  failedUrls.value = { ...failedUrls.value, [src]: true }
+}
+
+function scheduleSleepTimer() {
+  if (sleepInactivityTimer) {
+    clearTimeout(sleepInactivityTimer)
+    sleepInactivityTimer = null
+  }
+  if (props.avatarState !== 'idle' || prefersReducedMotion()) return
+  sleepInactivityTimer = setTimeout(() => {
+    if (props.avatarState === 'idle' && !isDragging.value && !hoverExcited.value && !pokeTip.value) {
+      isSleeping.value = true
+    }
+  }, SLEEP_INACTIVITY_MS)
+}
+
+function wakeFromSleep() {
+  if (isSleeping.value) {
+    isSleeping.value = false
+    if (idleMotion.value === 'sleep') {
+      idleMotion.value = 'breathe'
+    }
+  }
+  scheduleSleepTimer()
+}
+
+function syncWaveTimer(active: boolean) {
+  if (waveFrameTimer) {
+    clearInterval(waveFrameTimer)
+    waveFrameTimer = null
+  }
+  if (!active || prefersReducedMotion()) {
+    waveAltFrame.value = false
+    return
+  }
+  waveFrameTimer = setInterval(() => {
+    waveAltFrame.value = !waveAltFrame.value
+  }, 340)
+}
+
+function syncChewTimer(active: boolean) {
+  if (chewTimer) {
+    clearInterval(chewTimer)
+    chewTimer = null
+  }
+  if (!active || prefersReducedMotion()) {
+    chewPhaseIdx.value = 0
+    return
+  }
+  chewPhaseIdx.value = 0
+  chewTimer = setInterval(() => {
+    chewPhaseIdx.value = (chewPhaseIdx.value + 1) % CHEW_LIP_CYCLE.length
+  }, 220)
+}
+
+function triggerBlinkCycle() {
+  if (prefersReducedMotion()) return
+  const nextDelay = 2800 + Math.round(Math.random() * 2000)
+  blinkScheduleTimer = setTimeout(() => {
+    if (!activeAnchor.value.eyesClosed && !isDragging.value) {
+      isBlinking.value = true
+      if (blinkCloseTimer) clearTimeout(blinkCloseTimer)
+      blinkCloseTimer = setTimeout(() => {
+        isBlinking.value = false
+        if (Math.random() < 0.25) {
+          if (doubleBlinkTimer) clearTimeout(doubleBlinkTimer)
+          doubleBlinkTimer = setTimeout(() => {
+            isBlinking.value = true
+            blinkCloseTimer = setTimeout(() => {
+              isBlinking.value = false
+            }, 115)
+          }, 125)
+        }
+      }, 145)
+    }
+    triggerBlinkCycle()
+  }, nextDelay)
+}
 
 function stepInteractiveSpring() {
   const reduced = prefersReducedMotion()
@@ -357,16 +520,20 @@ function updateLookTargetFromClientPoint(clientX: number, clientY: number) {
   const linearProx = clamp(1 - dist / radius, 0, 1)
   const prox = Math.pow(linearProx, 0.72)
 
+  if (prox > 0.25) {
+    wakeFromSleep()
+  }
+
   const normDenom = Math.max(48, dist)
   const nx = dx / normDenom
   const ny = dy / normDenom
 
   targetProx = prox
-  targetPullX = nx * 34 * prox
-  targetPullY = ny * 24 * prox
-  targetTiltY = clamp(nx * 22 * prox, -22, 22)
-  targetTiltX = clamp(-ny * 14 * prox, -14, 14)
-  targetTiltZ = clamp(nx * 7 * prox, -7, 7)
+  targetPullX = nx * 30 * prox
+  targetPullY = ny * 22 * prox
+  targetTiltY = clamp(nx * 20 * prox, -20, 20)
+  targetTiltX = clamp(-ny * 13 * prox, -13, 13)
+  targetTiltZ = clamp(nx * 6 * prox, -6, 6)
 
   if (prefersReducedMotion()) {
     targetPullX = 0
@@ -403,32 +570,43 @@ function updateReadingPointDirection() {
   if (typeof document === 'undefined') return
   const pos = resolvedPosition.value
   const cx = pos.x + figureWidth.value * 0.5
-  const cy = pos.y + figureHeight.value * 0.48
+  const cy = pos.y + figureHeight.value * 0.46
 
-  const targetEl =
+  const activeContainer =
     document.querySelector('[data-speaking-active="true"]') ||
     document.querySelector('.tutor-assistant-body') ||
     document.querySelector('.tutor-main-pane')
 
-  if (!targetEl || typeof targetEl.getBoundingClientRect !== 'function') {
+  if (!activeContainer || typeof activeContainer.getBoundingClientRect !== 'function') {
     pointSide.value = cx >= viewportW.value * 0.45 ? 'left' : 'right'
-    pointAngleDeg.value = 22
+    pointAngleDeg.value = 16
     return
   }
 
-  const rect = targetEl.getBoundingClientRect()
-  const targetX = rect.left + rect.width * 0.5
-  const targetY = rect.top + Math.min(rect.height * 0.35, 160)
+  const cursorFocus = activeContainer.querySelector?.('.streaming-cursor')
+  const proseFocus =
+    activeContainer.querySelector?.('.tutor-answer-prose, .tutor-streaming-prose, .markdown-prose') ||
+    activeContainer
+
+  const rectSource = (cursorFocus && typeof cursorFocus.getBoundingClientRect === 'function')
+    ? cursorFocus.getBoundingClientRect()
+    : proseFocus.getBoundingClientRect()
+
+  const targetX = rectSource.left + Math.max(rectSource.width, 16) * 0.5
+  const targetY = rectSource.height > 200
+    ? rectSource.top + Math.min(rectSource.height * 0.4, 175)
+    : rectSource.top + rectSource.height * 0.5
+
   pointSide.value = targetX <= cx ? 'left' : 'right'
 
-  const dx = Math.max(80, Math.abs(targetX - cx))
+  const dx = Math.max(84, Math.abs(targetX - cx))
   const dy = targetY - cy
   const rad = Math.atan2(dy, dx)
-  // 正值代表朝向目标消息抬高指读，负值代表向下方消息压低指读
-  pointAngleDeg.value = clamp(Math.round((-rad * 180) / Math.PI), -24, 38)
+  pointAngleDeg.value = clamp(Math.round((-rad * 180) / Math.PI), -22, 34)
 }
 
 function triggerPokeInteraction() {
+  wakeFromSleep()
   pokeTip.value = POKE_LINES[pokeIdx % POKE_LINES.length]
   pokeIdx += 1
   if (pokeTimer) clearTimeout(pokeTimer)
@@ -436,8 +614,7 @@ function triggerPokeInteraction() {
     pokeTip.value = ''
   }, 2800)
 
-  // 轻点角色顺便来个小蹦跳
-  idleMotion.value = 'hop'
+  idleMotion.value = 'wave'
   nodPulseActive.value = true
   if (nodTimer) clearTimeout(nodTimer)
   nodTimer = setTimeout(() => {
@@ -480,6 +657,7 @@ function onDragEnd(event: PointerEvent) {
     dragPosition.value = null
     emit('update:position', finalPos)
     updateReadingPointDirection()
+    scheduleSleepTimer()
   } else {
     dragPosition.value = null
     triggerPokeInteraction()
@@ -489,6 +667,7 @@ function onDragEnd(event: PointerEvent) {
 function onFigurePointerDown(event: PointerEvent) {
   if (event.button !== 0 && event.pointerType !== 'touch') return
   event.preventDefault()
+  wakeFromSleep()
   const start = resolvedPosition.value
   dragPointerId = event.pointerId
   dragStartPointerX = event.clientX
@@ -501,6 +680,11 @@ function onFigurePointerDown(event: PointerEvent) {
   window.addEventListener('pointermove', onDragMove)
   window.addEventListener('pointerup', onDragEnd)
   window.addEventListener('pointercancel', onDragEnd)
+}
+
+function onFigurePointerEnter() {
+  hoverExcited.value = true
+  wakeFromSleep()
 }
 
 function onFigureKeydown(event: KeyboardEvent) {
@@ -528,19 +712,17 @@ function handleWindowResize() {
 function startIdleMotionCycle() {
   if (idleCycleTimer) clearInterval(idleCycleTimer)
   idleCycleTimer = setInterval(() => {
-    if (props.avatarState !== 'idle' || isDragging.value || hoverExcited.value || prefersReducedMotion()) return
+    if (props.avatarState !== 'idle' || isSleeping.value || isDragging.value || hoverExcited.value || prefersReducedMotion()) return
     const curIdx = IDLE_MOTION_SEQUENCE.indexOf(idleMotion.value)
     const nextIdx = (curIdx + 1) % IDLE_MOTION_SEQUENCE.length
     idleMotion.value = IDLE_MOTION_SEQUENCE[nextIdx]
-  }, 5200)
+  }, IDLE_ROTATE_INTERVAL_MS)
 }
 
 async function loadManifest() {
   if (typeof fetch !== 'function') {
     emit('manifest-loaded', {
       skins: skinList.value,
-      voices: [...DEFAULT_SPEECH_VOICES],
-      defaultVoice: 'custom-audio-clone',
     })
     return
   }
@@ -557,6 +739,7 @@ async function loadManifest() {
         ...DEFAULT_MANIFEST,
         ...parsed,
         tts: { ...DEFAULT_MANIFEST.tts, ...parsed.tts },
+        poseAnchors: parsed.poseAnchors || DEFAULT_MANIFEST.poseAnchors,
         skins: parsed.skins,
       }
     }
@@ -565,8 +748,6 @@ async function loadManifest() {
   }
   emit('manifest-loaded', {
     skins: skinList.value,
-    voices: manifest.value.tts?.voices?.length ? manifest.value.tts.voices : [...DEFAULT_SPEECH_VOICES],
-    defaultVoice: manifest.value.tts?.defaultVoice,
   })
 }
 
@@ -582,12 +763,31 @@ watch(
 )
 
 watch(
-  isActivelySpeaking,
-  (speaking) => {
+  () => props.avatarState,
+  (state) => {
+    if (state !== 'idle') {
+      isSleeping.value = false
+      if (sleepInactivityTimer) {
+        clearTimeout(sleepInactivityTimer)
+        sleepInactivityTimer = null
+      }
+    } else {
+      scheduleSleepTimer()
+    }
+  },
+  { immediate: true },
+)
+
+watch(isWavingActive, syncWaveTimer, { immediate: true })
+watch(isEatingActive, syncChewTimer, { immediate: true })
+
+watch(
+  () => [isActivelySpeaking.value, props.position?.x, props.position?.y] as const,
+  ([speaking]) => {
     if (speaking) {
       updateReadingPointDirection()
       if (!readingDetectTimer) {
-        readingDetectTimer = setInterval(updateReadingPointDirection, 600)
+        readingDetectTimer = setInterval(updateReadingPointDirection, 380)
       }
     } else if (readingDetectTimer) {
       clearInterval(readingDetectTimer)
@@ -604,13 +804,6 @@ watch(
   },
 )
 
-watch(
-  () => props.skinId,
-  () => {
-    spriteLoadFailed.value = false
-  },
-)
-
 onMounted(async () => {
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', handleWindowResize)
@@ -618,6 +811,8 @@ onMounted(async () => {
     document.addEventListener('mouseleave', onDocumentMouseLeave)
   }
   startIdleMotionCycle()
+  triggerBlinkCycle()
+  scheduleSleepTimer()
   await loadManifest()
 })
 
@@ -630,6 +825,12 @@ onBeforeUnmount(() => {
   if (pokeTimer) clearTimeout(pokeTimer)
   if (idleCycleTimer) clearInterval(idleCycleTimer)
   if (readingDetectTimer) clearInterval(readingDetectTimer)
+  if (blinkScheduleTimer) clearTimeout(blinkScheduleTimer)
+  if (blinkCloseTimer) clearTimeout(blinkCloseTimer)
+  if (doubleBlinkTimer) clearTimeout(doubleBlinkTimer)
+  if (waveFrameTimer) clearInterval(waveFrameTimer)
+  if (chewTimer) clearInterval(chewTimer)
+  if (sleepInactivityTimer) clearTimeout(sleepInactivityTimer)
   if (typeof window !== 'undefined') {
     window.removeEventListener('resize', handleWindowResize)
     window.removeEventListener('pointermove', onWindowPointerMove)
@@ -645,18 +846,26 @@ onBeforeUnmount(() => {
       class="avatar-character-root"
       :class="[
         `is-state-${avatarState}`,
-        `is-idle-${idleMotion}`,
+        `is-idle-${activeIdleActivity || idleMotion}`,
+        `is-pose-${activePoseKey}`,
+        `is-expr-${facialExpression}`,
         {
           'is-dragging': isDragging,
           'is-speaking': isActivelySpeaking,
           'is-waiting-audio': isWaitingForFirstAudio,
           'is-excited': hoverExcited || cursorProximity > 0.35,
           'is-nodding': nodPulseActive,
+          'is-blinking': isBlinking,
+          'is-sleeping': isSleepingActive,
           'is-pointing-left': isActivelySpeaking && pointSide === 'left',
           'is-pointing-right': isActivelySpeaking && pointSide === 'right',
         },
       ]"
       :style="rootFigureStyle"
+      :data-pose="activePoseKey"
+      :data-idle-activity="activeIdleActivity || undefined"
+      :data-expression="facialExpression"
+      :data-mouth-viseme="mouthVisual.viseme"
       data-testid="tutor-avatar-stage"
       aria-label="可拖动交互数字人助教"
     >
@@ -680,7 +889,7 @@ onBeforeUnmount(() => {
         :aria-label="`${nickname}：拖动调整位置，点击互动`"
         data-testid="avatar-orb-handle"
         @pointerdown="onFigurePointerDown"
-        @pointerenter="hoverExcited = true"
+        @pointerenter="onFigurePointerEnter"
         @pointerleave="hoverExcited = false"
         @keydown="onFigureKeydown"
       >
@@ -696,18 +905,18 @@ onBeforeUnmount(() => {
         <div class="avatar-character-rig">
           <div class="avatar-character-motion-layer" data-testid="avatar-sprite-stage">
             <img
-              v-if="!spriteLoadFailed"
+              v-if="skinImageSrc"
               :src="skinImageSrc"
               :alt="`${nickname}（${currentSkin.name}）`"
               class="avatar-character-img"
               draggable="false"
-              @error="spriteLoadFailed = true"
+              @error="handleImageError(skinImageSrc)"
             />
             <div v-else class="avatar-character-fallback" aria-hidden="true">
               {{ nickname.slice(0, 1) }}
             </div>
 
-            <!-- 288x320 严格对齐的面部表情与实时口型同步层 -->
+            <!-- 288x320 严格对齐的面部表情（眨眼/挑眉/腮红）与多音素同步口型层 -->
             <svg
               class="avatar-face-overlay"
               viewBox="0 0 288 320"
@@ -715,107 +924,243 @@ onBeforeUnmount(() => {
               data-testid="avatar-face-overlay"
             >
               <defs>
-                <radialGradient :id="`mouthMaskGrad-${currentSkin.id}`" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" :stop-color="mouthMaskFillVar" stop-opacity="0.98" />
-                  <stop offset="62%" :stop-color="mouthMaskFillVar" stop-opacity="0.9" />
-                  <stop offset="100%" :stop-color="mouthMaskFillVar" stop-opacity="0" />
+                <radialGradient :id="`mouthMaskGrad-${currentSkin.id}-${activePoseKey}`" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" :stop-color="mouthMaskFill" stop-opacity="0.99" />
+                  <stop offset="68%" :stop-color="mouthMaskFill" stop-opacity="0.94" />
+                  <stop offset="100%" :stop-color="mouthMaskFill" stop-opacity="0" />
+                </radialGradient>
+                <radialGradient :id="`eyeMaskGrad-${currentSkin.id}-${activePoseKey}`" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" :stop-color="eyeSkinFill" stop-opacity="0.98" />
+                  <stop offset="72%" :stop-color="eyeSkinFill" stop-opacity="0.92" />
+                  <stop offset="100%" :stop-color="eyeSkinFill" stop-opacity="0" />
                 </radialGradient>
               </defs>
 
-              <!-- 靠近/朗读/开心时的软萌腮红微光 -->
+              <!-- 动态红晕腮红 -->
               <ellipse
                 class="avatar-cheek-blush"
                 :cx="mouthCoords[0] - 25"
-                :cy="mouthCoords[1] - 6"
+                :cy="mouthCoords[1] - 5"
                 rx="9.5"
-                ry="5"
+                ry="4.8"
               />
               <ellipse
                 class="avatar-cheek-blush"
                 :cx="mouthCoords[0] + 25"
-                :cy="mouthCoords[1] - 6"
+                :cy="mouthCoords[1] - 5"
                 rx="9.5"
-                ry="5"
+                ry="4.8"
               />
 
-              <!-- 柔边肤色遮罩与实时樱桃嘴型（仅在朗读、思考或兴奋互动时覆盖） -->
+              <!-- 睁眼态动态眨眼 / 挑眉 / 星眼高光层 -->
+              <g
+                v-if="canShowEyeLayer"
+                class="avatar-eye-overlay"
+                data-testid="avatar-eye-overlay"
+              >
+                <g v-if="isBlinking || (facialExpression === 'cheerful' && isActivelySpeaking)">
+                  <template v-if="!activeAnchor.leftEyeWink && activeAnchor.leftEye">
+                    <ellipse
+                      :cx="activeAnchor.leftEye[0]"
+                      :cy="activeAnchor.leftEye[1]"
+                      rx="14"
+                      ry="11"
+                      :fill="`url(#eyeMaskGrad-${currentSkin.id}-${activePoseKey})`"
+                    />
+                    <path :d="leftEyeLidD" class="avatar-eyelid-arc" />
+                  </template>
+                  <template v-if="activeAnchor.rightEye">
+                    <ellipse
+                      :cx="activeAnchor.rightEye[0]"
+                      :cy="activeAnchor.rightEye[1]"
+                      rx="14"
+                      ry="11"
+                      :fill="`url(#eyeMaskGrad-${currentSkin.id}-${activePoseKey})`"
+                    />
+                    <path :d="rightEyeLidD" class="avatar-eyelid-arc" />
+                  </template>
+                </g>
+
+                <g v-if="!isBlinking && (facialExpression === 'enthusiastic' || hoverExcited || isPlayingActive || isEatingActive)">
+                  <path :d="leftBrowD" class="avatar-eyebrow-arc" />
+                  <path :d="rightBrowD" class="avatar-eyebrow-arc" />
+                  <circle
+                    v-if="!activeAnchor.leftEyeWink && activeAnchor.leftEye"
+                    class="avatar-eye-glint"
+                    :cx="activeAnchor.leftEye[0] - 2.5"
+                    :cy="activeAnchor.leftEye[1] - 2.5"
+                    r="2.1"
+                  />
+                  <circle
+                    v-if="activeAnchor.rightEye"
+                    class="avatar-eye-glint"
+                    :cx="activeAnchor.rightEye[0] - 2.5"
+                    :cy="activeAnchor.rightEye[1] - 2.5"
+                    r="2.1"
+                  />
+                </g>
+              </g>
+
+              <!-- 柔边肤色遮罩与高表现力多音素口型（说话与咀嚼吃甜点共用驱动） -->
               <g v-if="showAnimatedMouth" class="avatar-mouth-group" data-testid="avatar-animated-mouth">
                 <ellipse
                   :cx="mouthCoords[0]"
                   :cy="mouthCoords[1]"
-                  rx="8.8"
-                  ry="6.8"
-                  :fill="`url(#mouthMaskGrad-${currentSkin.id})`"
+                  rx="8.6"
+                  ry="6.4"
+                  :fill="`url(#mouthMaskGrad-${currentSkin.id}-${activePoseKey})`"
                 />
                 <ellipse
-                  v-if="mouthGeometry.mode === 'circle'"
-                  :cx="mouthGeometry.cx"
-                  :cy="mouthGeometry.cy"
-                  :rx="mouthGeometry.rx"
-                  :ry="mouthGeometry.ry"
+                  v-if="mouthVisual.mode === 'circle'"
+                  :cx="mouthVisual.cx"
+                  :cy="mouthVisual.cy"
+                  :rx="mouthVisual.rx"
+                  :ry="mouthVisual.ry"
                   class="avatar-mouth-shape"
+                  data-testid="avatar-mouth-shape"
                 />
                 <path
-                  v-else
-                  :d="mouthPathD"
-                  class="avatar-mouth-shape"
+                  v-else-if="mouthVisual.strokeOnly"
+                  :d="mouthVisual.pathD"
+                  class="avatar-mouth-smile-line"
+                  data-testid="avatar-mouth-shape"
                 />
-                <path
-                  v-if="mouthGeometry.showTongue"
-                  :d="tonguePathD"
-                  class="avatar-mouth-tongue"
-                />
+                <template v-else>
+                  <path
+                    :d="mouthVisual.pathD"
+                    class="avatar-mouth-shape"
+                    data-testid="avatar-mouth-shape"
+                  />
+                  <path
+                    v-if="mouthVisual.showTeeth"
+                    :d="mouthVisual.teethPathD"
+                    class="avatar-mouth-teeth"
+                  />
+                  <path
+                    v-if="mouthVisual.showTongue"
+                    :d="mouthVisual.tonguePathD"
+                    class="avatar-mouth-tongue"
+                  />
+                </template>
+              </g>
+
+              <!-- 休闲生活化道具与粒子层：娱乐音符 ♪ / 吃蛋糕与爱心 / 睡觉 Zzz -->
+              <g
+                v-if="isPlayingActive"
+                class="avatar-leisure-fx"
+                data-testid="avatar-leisure-fx"
+              >
+                <ellipse class="avatar-console-screen-glow" cx="144" cy="178" rx="18" ry="10" />
+                <text class="avatar-fx-note is-n1" x="62" y="102">♪</text>
+                <text class="avatar-fx-note is-n2" x="218" y="88">♫</text>
+                <text class="avatar-fx-note is-n3" x="236" y="122">♩</text>
+              </g>
+
+              <g
+                v-if="isEatingActive"
+                class="avatar-eat-dessert"
+                data-testid="avatar-eat-dessert"
+              >
+                <g class="avatar-cake-plate-group">
+                  <ellipse class="avatar-cake-plate" cx="176" cy="176" rx="22" ry="7" />
+                  <path class="avatar-cake-sponge" d="M 160 172 L 192 172 L 188 158 L 164 158 Z" />
+                  <path class="avatar-cake-cream" d="M 161 161 Q 168 166 176 161 Q 184 166 191 161 L 189 156 L 163 156 Z" />
+                  <circle class="avatar-cake-strawberry" cx="176" cy="151" r="6" />
+                  <path class="avatar-cake-leaf" d="M 173 145 L 176 142 L 179 145 L 176 147 Z" />
+                </g>
+                <text class="avatar-fx-heart is-h1" x="102" y="104">♥</text>
+                <text class="avatar-fx-heart is-h2" x="192" y="114">♥</text>
+              </g>
+
+              <g
+                v-if="isSleepingActive"
+                class="avatar-sleep-zzz"
+                data-testid="avatar-sleep-zzz"
+              >
+                <text class="avatar-sleep-z is-z1" x="186" y="86">z</text>
+                <text class="avatar-sleep-z is-z2" x="202" y="68">z</text>
+                <text class="avatar-sleep-z is-z3" x="218" y="48">Z</text>
               </g>
             </svg>
 
-            <!-- 朗读时从实际袖口小手处伸出并朝向正读文本的 Q 版指读食指与星光教鞭 -->
+            <!-- 朗读指字视觉引导层 -->
             <svg
               v-if="isActivelySpeaking"
               class="avatar-pointing-arm"
-              :class="pointSide === 'left' ? 'is-left' : 'is-right'"
+              :class="[
+                pointSide === 'left' ? 'is-left' : 'is-right',
+                hasDedicatedReadPose ? 'is-fingertip-beacon' : 'is-legacy-arm',
+              ]"
               :style="pointingArmStyle"
               viewBox="0 0 288 320"
               aria-hidden="true"
               data-testid="avatar-pointing-arm"
             >
-              <g v-if="pointSide === 'left'" class="avatar-arm-pivot-left">
-                <circle class="avatar-arm-cuff-badge" cx="74" cy="120" r="10.5" />
-                <path
-                  class="avatar-arm-sleeve"
-                  d="M 74 111 L 46 113 Q 40 120 46 127 L 74 129 Z"
-                />
-                <path
-                  class="avatar-arm-hand"
-                  d="M 48 112 C 42 110 34 113 18 114 C 12 114 11 121 18 122 L 35 122 C 34 127 40 130 47 128 Z"
-                />
-                <path
-                  class="avatar-arm-wand"
-                  d="M 16 118 L -18 118"
-                />
-                <path
-                  class="avatar-arm-pointer-star"
-                  d="M -26 107 L -22 115 L -14 118 L -22 121 L -26 129 L -30 121 L -38 118 L -30 115 Z"
-                />
-              </g>
-              <g v-else class="avatar-arm-pivot-right">
-                <circle class="avatar-arm-cuff-badge" cx="214" cy="120" r="10.5" />
-                <path
-                  class="avatar-arm-sleeve"
-                  d="M 214 111 L 242 113 Q 248 120 242 127 L 214 129 Z"
-                />
-                <path
-                  class="avatar-arm-hand"
-                  d="M 240 112 C 246 110 254 113 270 114 C 276 114 277 121 270 122 L 253 122 C 254 127 248 130 241 128 Z"
-                />
-                <path
-                  class="avatar-arm-wand"
-                  d="M 272 118 L 306 118"
-                />
-                <path
-                  class="avatar-arm-pointer-star"
-                  d="M 314 107 L 318 115 L 326 118 L 318 121 L 314 129 L 310 121 L 302 118 L 310 115 Z"
-                />
-              </g>
+              <template v-if="hasDedicatedReadPose">
+                <g
+                  class="avatar-beacon-pivot"
+                  :transform="`translate(${fingertipCoords[0]}, ${fingertipCoords[1]})`"
+                >
+                  <g :class="pointSide === 'left' ? 'avatar-beacon-dir-left' : 'avatar-beacon-dir-right'">
+                    <circle class="avatar-beacon-halo" cx="0" cy="0" r="8" />
+                    <path
+                      v-if="pointSide === 'left'"
+                      class="avatar-beacon-ray"
+                      d="M -6 0 L -34 0"
+                    />
+                    <path
+                      v-else
+                      class="avatar-beacon-ray"
+                      d="M 6 0 L 34 0"
+                    />
+                    <path
+                      class="avatar-arm-pointer-star"
+                      :transform="pointSide === 'left' ? 'translate(-40, 0)' : 'translate(40, 0)'"
+                      d="M 0 -10 L 3 -3 L 10 0 L 3 3 L 0 10 L -3 3 L -10 0 L -3 -3 Z"
+                    />
+                  </g>
+                </g>
+              </template>
+              <template v-else>
+                <g v-if="pointSide === 'left'" class="avatar-arm-pivot-left">
+                  <circle class="avatar-arm-cuff-badge" cx="74" cy="120" r="10.5" />
+                  <path
+                    class="avatar-arm-sleeve"
+                    d="M 74 111 L 46 113 Q 40 120 46 127 L 74 129 Z"
+                  />
+                  <path
+                    class="avatar-arm-hand"
+                    d="M 48 112 C 42 110 34 113 18 114 C 12 114 11 121 18 122 L 35 122 C 34 127 40 130 47 128 Z"
+                  />
+                  <path
+                    class="avatar-arm-wand"
+                    d="M 16 118 L -18 118"
+                  />
+                  <path
+                    class="avatar-arm-pointer-star"
+                    d="M -26 107 L -22 115 L -14 118 L -22 121 L -26 129 L -30 121 L -38 118 L -30 115 Z"
+                  />
+                </g>
+                <g v-else class="avatar-arm-pivot-right">
+                  <circle class="avatar-arm-cuff-badge" cx="214" cy="120" r="10.5" />
+                  <path
+                    class="avatar-arm-sleeve"
+                    d="M 214 111 L 242 113 Q 248 120 242 127 L 214 129 Z"
+                  />
+                  <path
+                    class="avatar-arm-hand"
+                    d="M 240 112 C 246 110 254 113 270 114 C 276 114 277 121 270 122 L 253 122 C 254 127 248 130 241 128 Z"
+                  />
+                  <path
+                    class="avatar-arm-wand"
+                    d="M 272 118 L 306 118"
+                  />
+                  <path
+                    class="avatar-arm-pointer-star"
+                    d="M 314 107 L 318 115 L 326 118 L 318 121 L 314 129 L 310 121 L 302 118 L 310 115 Z"
+                  />
+                </g>
+              </template>
             </svg>
           </div>
         </div>
@@ -850,7 +1195,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 240px;
+  max-width: 248px;
   padding: 5px 12px;
   color: var(--text);
   background: var(--surface-popover);
@@ -910,6 +1255,7 @@ onBeforeUnmount(() => {
   overflow: visible;
   transform-style: preserve-3d;
   transform: perspective(680px) rotateY(var(--tilt-y, 0deg)) rotateX(var(--tilt-x, 0deg)) rotateZ(var(--tilt-z, 0deg));
+  transition: transform 260ms var(--ease-out-expo);
 }
 
 .avatar-character-motion-layer {
@@ -917,24 +1263,49 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   overflow: visible;
-  transform-origin: center 78%;
+  transform-origin: center 82%;
   animation: char-idle-breathe 4s ease-in-out infinite;
 }
 
+.avatar-character-root.is-idle-wave .avatar-character-motion-layer {
+  animation: char-idle-wave 1.5s ease-in-out infinite;
+}
+
+.avatar-character-root.is-idle-play .avatar-character-motion-layer {
+  animation: char-idle-play 1.1s ease-in-out infinite;
+}
+
+.avatar-character-root.is-idle-eat .avatar-character-motion-layer {
+  animation: char-idle-eat 1.8s ease-in-out infinite;
+}
+
+.avatar-character-root.is-idle-rest .avatar-character-motion-layer {
+  animation: char-idle-rest 4.2s ease-in-out infinite;
+}
+
+.avatar-character-root.is-idle-sleep .avatar-character-motion-layer,
+.avatar-character-root.is-sleeping .avatar-character-motion-layer {
+  animation: char-idle-sleep 4.6s ease-in-out infinite;
+}
+
+.avatar-character-root.is-idle-ponder .avatar-character-motion-layer {
+  animation: char-think-ponder 2.8s ease-in-out infinite;
+}
+
 .avatar-character-root.is-idle-hop .avatar-character-motion-layer {
-  animation: char-idle-hop 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation: char-idle-hop 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 .avatar-character-root.is-idle-tilt .avatar-character-motion-layer {
-  animation: char-idle-tilt 3.6s ease-in-out infinite;
+  animation: char-idle-tilt 3.4s ease-in-out infinite;
 }
 
 .avatar-character-root.is-idle-sway .avatar-character-motion-layer {
-  animation: char-idle-sway 3.2s ease-in-out infinite;
+  animation: char-idle-sway 3.0s ease-in-out infinite;
 }
 
 .avatar-character-root.is-idle-stretch .avatar-character-motion-layer {
-  animation: char-idle-stretch 3.4s ease-in-out infinite;
+  animation: char-idle-stretch 3.2s ease-in-out infinite;
 }
 
 .avatar-character-root.is-state-thinking .avatar-character-motion-layer,
@@ -943,19 +1314,19 @@ onBeforeUnmount(() => {
 }
 
 .avatar-character-root.is-speaking .avatar-character-motion-layer {
-  animation: char-speak-bounce 0.85s ease-in-out infinite;
+  animation: char-speak-bounce 0.9s ease-in-out infinite;
 }
 
 .avatar-character-root.is-speaking.is-pointing-left .avatar-character-rig {
-  transform: perspective(680px) rotateY(calc(var(--tilt-y, 0deg) - 6deg)) rotateX(var(--tilt-x, 0deg)) rotateZ(calc(var(--tilt-z, 0deg) - 4deg));
+  transform: perspective(680px) rotateY(calc(var(--tilt-y, 0deg) - 9deg)) rotateX(var(--tilt-x, 0deg)) rotateZ(var(--tilt-z, 0deg));
 }
 
 .avatar-character-root.is-speaking.is-pointing-right .avatar-character-rig {
-  transform: perspective(680px) rotateY(calc(var(--tilt-y, 0deg) + 6deg)) rotateX(var(--tilt-x, 0deg)) rotateZ(calc(var(--tilt-z, 0deg) + 4deg));
+  transform: perspective(680px) rotateY(calc(var(--tilt-y, 0deg) + 9deg)) rotateX(var(--tilt-x, 0deg)) rotateZ(var(--tilt-z, 0deg));
 }
 
 .avatar-character-root.is-nodding .avatar-character-motion-layer {
-  transform: translateY(5px) rotate(-2deg);
+  transform: translateY(4px) rotate(-1.6deg);
 }
 
 .avatar-character-root.is-excited .avatar-character-motion-layer {
@@ -1030,6 +1401,30 @@ onBeforeUnmount(() => {
   transition: opacity 200ms var(--ease-out-expo);
 }
 
+.avatar-eye-overlay {
+  pointer-events: none;
+}
+
+.avatar-eyelid-arc {
+  fill: none;
+  stroke: var(--avatar-eyelid-stroke);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.avatar-eyebrow-arc {
+  fill: none;
+  stroke: var(--avatar-eyebrow-stroke);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+.avatar-eye-glint {
+  fill: var(--avatar-mouth-highlight);
+  opacity: 0.9;
+}
+
 .avatar-mouth-group {
   transform-origin: center;
 }
@@ -1041,10 +1436,152 @@ onBeforeUnmount(() => {
   stroke-linejoin: round;
 }
 
+.avatar-mouth-smile-line {
+  fill: none;
+  stroke: var(--avatar-mouth-stroke);
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.avatar-mouth-teeth {
+  fill: var(--avatar-mouth-highlight);
+}
+
 .avatar-mouth-tongue {
   fill: var(--avatar-mouth-tongue);
 }
 
+/* 娱乐游戏与音乐粒子效果 */
+.avatar-leisure-fx,
+.avatar-eat-dessert,
+.avatar-sleep-zzz {
+  pointer-events: none;
+}
+
+.avatar-console-screen-glow {
+  fill: var(--avatar-console-glow);
+  animation: fx-screen-pulse 1.2s ease-in-out infinite;
+}
+
+.avatar-fx-note {
+  font-size: 16px;
+  font-weight: 700;
+  fill: var(--avatar-fx-music);
+  animation: fx-float-up 2s ease-in-out infinite;
+}
+
+.avatar-fx-note.is-n2 {
+  fill: var(--avatar-fx-music-alt);
+  animation-delay: 0.55s;
+}
+
+.avatar-fx-note.is-n3 {
+  font-size: 14px;
+  fill: var(--accent);
+  animation-delay: 1.1s;
+}
+
+/* 吃草莓蛋糕与爱心特效 */
+.avatar-cake-plate-group {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fx-dessert-bob 0.9s ease-in-out infinite;
+}
+
+.avatar-cake-plate {
+  fill: var(--avatar-cake-plate);
+  stroke: var(--avatar-cake-stroke);
+  stroke-width: 1.6;
+}
+
+.avatar-cake-sponge {
+  fill: var(--avatar-cake-sponge);
+  stroke: var(--avatar-cake-stroke);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.avatar-cake-cream {
+  fill: var(--avatar-cake-cream);
+  stroke: var(--avatar-cake-stroke);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.avatar-cake-strawberry {
+  fill: var(--avatar-cake-strawberry);
+  stroke: var(--avatar-cake-stroke);
+  stroke-width: 1.5;
+}
+
+.avatar-cake-leaf {
+  fill: var(--avatar-cake-leaf);
+  stroke: var(--avatar-cake-stroke);
+  stroke-width: 1.1;
+  stroke-linejoin: round;
+}
+
+.avatar-fx-heart {
+  font-size: 15px;
+  font-weight: 700;
+  fill: var(--avatar-fx-heart);
+  animation: fx-float-up 1.9s ease-in-out infinite;
+}
+
+.avatar-fx-heart.is-h2 {
+  font-size: 12px;
+  animation-delay: 0.7s;
+}
+
+/* 睡觉 Zzz 气泡动画 */
+.avatar-sleep-z {
+  font-size: 14px;
+  font-weight: 700;
+  fill: var(--avatar-fx-sleep);
+  animation: fx-sleep-drift 2.8s ease-in-out infinite;
+}
+
+.avatar-sleep-z.is-z2 {
+  font-size: 16px;
+  animation-delay: 0.65s;
+}
+
+.avatar-sleep-z.is-z3 {
+  font-size: 20px;
+  animation-delay: 1.3s;
+}
+
+/* 新版指尖星芒指引光束（伴随真实指读手势） */
+.avatar-beacon-pivot {
+  pointer-events: none;
+}
+
+.avatar-beacon-dir-left {
+  transform: rotate(var(--arm-angle, 16deg));
+  animation: beacon-pulse-left 0.72s ease-in-out infinite;
+}
+
+.avatar-beacon-dir-right {
+  transform: rotate(var(--arm-angle, -16deg));
+  animation: beacon-pulse-right 0.72s ease-in-out infinite;
+}
+
+.avatar-beacon-halo {
+  fill: color-mix(in srgb, var(--accent) 26%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.avatar-beacon-ray {
+  stroke: var(--accent);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 5 4;
+  opacity: 0.9;
+}
+
+/* 旧版无姿态 manifest 兜底 SVG 手臂 */
 .avatar-arm-pivot-left {
   transform-box: view-box;
   transform-origin: 74px 120px;
@@ -1096,42 +1633,101 @@ onBeforeUnmount(() => {
 
 @keyframes char-idle-breathe {
   0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-5px) scale(1.022); }
+  50% { transform: translateY(-4px) scale(1.018); }
+}
+
+@keyframes char-idle-wave {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50% { transform: translateY(-5px) rotate(3deg); }
+}
+
+@keyframes char-idle-play {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  25% { transform: translateY(-4px) rotate(1.8deg); }
+  50% { transform: translateY(-1px) rotate(-1deg); }
+  75% { transform: translateY(-4px) rotate(2deg); }
+}
+
+@keyframes char-idle-eat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-4px) scale(1.022, 0.99); }
+}
+
+@keyframes char-idle-rest {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg) scale(1); }
+  50% { transform: translateY(-3px) rotate(2deg) scale(1.012, 0.99); }
+}
+
+@keyframes char-idle-sleep {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-3px) scale(1.026, 0.985); }
 }
 
 @keyframes char-idle-hop {
   0%, 100% { transform: translateY(0) scale(1, 1); }
   20% { transform: translateY(3px) scale(1.04, 0.95); }
-  45% { transform: translateY(-12px) scale(0.97, 1.04); }
+  45% { transform: translateY(-11px) scale(0.97, 1.04); }
   65% { transform: translateY(2px) scale(1.03, 0.97); }
   82% { transform: translateY(-4px) scale(1); }
 }
 
 @keyframes char-idle-tilt {
   0%, 100% { transform: rotate(0deg) translateY(0); }
-  30% { transform: rotate(-7deg) translateY(-3px); }
-  70% { transform: rotate(6deg) translateY(-2px); }
+  35% { transform: rotate(-6.5deg) translateY(-3px); }
+  72% { transform: rotate(5.5deg) translateY(-2px); }
 }
 
 @keyframes char-idle-sway {
   0%, 100% { transform: translateX(0) rotate(0deg); }
-  25% { transform: translateX(-5px) rotate(-4deg); }
-  75% { transform: translateX(5px) rotate(4deg); }
+  25% { transform: translateX(-5px) rotate(-3.8deg); }
+  75% { transform: translateX(5px) rotate(3.8deg); }
 }
 
 @keyframes char-idle-stretch {
   0%, 100% { transform: translateY(0) scale(1); }
-  45% { transform: translateY(-7px) scale(1.045, 1.07); }
+  45% { transform: translateY(-7px) scale(1.04, 1.06); }
 }
 
 @keyframes char-think-ponder {
-  0%, 100% { transform: rotate(-4deg) translateY(-2px); }
-  50% { transform: rotate(3deg) translateY(-6px); }
+  0%, 100% { transform: rotate(-3.2deg) translateY(-2px); }
+  50% { transform: rotate(2.6deg) translateY(-5px); }
 }
 
 @keyframes char-speak-bounce {
   0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-4px) scale(1.025); }
+  50% { transform: translateY(-3.5px) scale(1.018); }
+}
+
+@keyframes fx-screen-pulse {
+  0%, 100% { opacity: 0.28; }
+  50% { opacity: 0.72; }
+}
+
+@keyframes fx-float-up {
+  0% { opacity: 0; transform: translateY(6px) scale(0.8); }
+  30% { opacity: 0.95; transform: translateY(-4px) scale(1.06); }
+  100% { opacity: 0; transform: translateY(-22px) scale(0.92); }
+}
+
+@keyframes fx-dessert-bob {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50% { transform: translateY(-6px) rotate(2deg); }
+}
+
+@keyframes fx-sleep-drift {
+  0% { opacity: 0; transform: translate(0, 6px) scale(0.8); }
+  35% { opacity: 0.9; transform: translate(3px, -5px) scale(1.05); }
+  100% { opacity: 0; transform: translate(7px, -18px) scale(1.18); }
+}
+
+@keyframes beacon-pulse-left {
+  0%, 100% { transform: rotate(var(--arm-angle, 16deg)) translateX(0); }
+  50% { transform: rotate(calc(var(--arm-angle, 16deg) + 3deg)) translateX(-4px); }
+}
+
+@keyframes beacon-pulse-right {
+  0%, 100% { transform: rotate(var(--arm-angle, -16deg)) translateX(0); }
+  50% { transform: rotate(calc(var(--arm-angle, -16deg) - 3deg)) translateX(4px); }
 }
 
 @keyframes arm-point-bob-left {
@@ -1157,6 +1753,7 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .avatar-character-root,
   .avatar-character-stage,
+  .avatar-character-rig,
   .avatar-character-img,
   .avatar-character-sparkles,
   .avatar-cheek-blush {
@@ -1166,6 +1763,13 @@ onBeforeUnmount(() => {
   .avatar-character-motion-layer,
   .avatar-sparkle-star,
   .avatar-sparkle-dot,
+  .avatar-console-screen-glow,
+  .avatar-fx-note,
+  .avatar-cake-plate-group,
+  .avatar-fx-heart,
+  .avatar-sleep-z,
+  .avatar-beacon-dir-left,
+  .avatar-beacon-dir-right,
   .avatar-arm-pivot-left,
   .avatar-arm-pivot-right,
   .avatar-arm-pointer-star {

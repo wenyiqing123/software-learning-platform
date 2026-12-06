@@ -13,10 +13,9 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$workspaceRoot = Split-Path -Parent (Split-Path -Parent $repoRoot)
-$mechaQaRoot = Join-Path $workspaceRoot 'Mecha-QA'
-$modelPath = Join-Path $mechaQaRoot 'output\air_ticket-finetuned-model-riddle_new\model'
-$nebulaPath = Join-Path $mechaQaRoot 'Mecha-QA-main\nebula'
+$bridgeRoot = Join-Path $repoRoot 'python-knowledge-bridge'
+$modelPath = Join-Path $bridgeRoot 'models\scoring-model'
+$nebulaPath = Join-Path $bridgeRoot 'nebula'
 $releaseRoot = "/opt/software-learning-platform/releases/$ImageTag"
 $remoteGraphRoot = "$releaseRoot/graph"
 $artifactRoot = Join-Path $repoRoot 'deploy-artifacts'
@@ -32,7 +31,7 @@ $images = @(
 
 foreach ($path in @($modelPath, $nebulaPath)) {
     if (-not (Test-Path -LiteralPath $path -PathType Container)) {
-        throw "Required read-only Mecha-QA dependency is missing: $path"
+        throw "Required bundled knowledge bridge dependency is missing: $path"
     }
 }
 $remoteCheck = & ssh -o BatchMode=yes -o ConnectTimeout=10 $Server 'docker info >/dev/null'
@@ -64,10 +63,10 @@ if ((Test-Path -LiteralPath $imageArchive) -or (Test-Path -LiteralPath $graphArc
 & docker save --output $imageArchive @images
 if ($LASTEXITCODE -ne 0) { throw 'Docker image archive creation failed.' }
 
-Push-Location $mechaQaRoot
+Push-Location $bridgeRoot
 try {
-    & tar.exe -cf $graphArchive 'Mecha-QA-main/nebula' 'output/air_ticket-finetuned-model-riddle_new/model'
-    if ($LASTEXITCODE -ne 0) { throw 'Mecha-QA read-only dependency archive creation failed.' }
+    & tar.exe -cf $graphArchive --exclude '__pycache__' 'nebula' 'models/scoring-model'
+    if ($LASTEXITCODE -ne 0) { throw 'Bundled knowledge bridge dependency archive creation failed.' }
 } finally {
     Pop-Location
 }

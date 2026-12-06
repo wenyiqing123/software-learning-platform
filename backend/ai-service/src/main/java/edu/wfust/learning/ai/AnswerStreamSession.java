@@ -59,7 +59,9 @@ final class AnswerStreamSession {
 
     private void run() {
         workerThread = Thread.currentThread();
-        if (!send("status", Map.of("stage", request.mode() == QaMode.DIRECT ? "generating" : "retrieving"))) return;
+        boolean skipLookupStage = request.mode() == QaMode.DIRECT
+                || (request.hasAttachments() && request.question().isBlank());
+        if (!send("status", Map.of("stage", skipLookupStage ? "generating" : "retrieving"))) return;
         try {
             AnswerService.PreparedAnswer result = service.prepare(request);
             synchronized (this) {
@@ -90,6 +92,24 @@ final class AnswerStreamSession {
                 AnswerResponse validated = service.executePrepared(result);
                 synchronized (this) {
                     if (terminal) return;
+                    if ("KNOWLEDGE_INSUFFICIENT".equals(validated.errorCode())
+                            || "KNOWLEDGE_CONFLICT".equals(validated.errorCode())) {
+                        String fallback = validated.error() != null && !validated.error().isBlank()
+                                ? validated.error()
+                                : "当前课程图谱检索证据不足，无法可靠回答该问题，请结合教材原文核对。";
+                        AnswerResponse honest = new AnswerResponse(validated.question(), validated.mode(), fallback,
+                                validated.entities(), validated.triples(), validated.hasEvidence(),
+                                validated.latencyMs(), validated.prompt(), null, validated.provenance(),
+                                validated.timings(), validated.usage(), null, validated.grounding(),
+                                validated.experimentType(), validated.modelVariant(), validated.resultKey(),
+                                validated.knowledgeMatched());
+                        if (!send("delta", Map.of("content", fallback))) return;
+                        if (!send("done", honest)) return;
+                        terminal = true;
+                        cleanup(false);
+                        emitter.complete();
+                        return;
+                    }
                     if (validated.errorCode() != null || validated.answer().isBlank()) {
                         fail(new AiFailure(HttpStatus.SERVICE_UNAVAILABLE,
                                 validated.errorCode() == null ? "ANSWER_EVIDENCE_MISMATCH" : validated.errorCode(),

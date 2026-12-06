@@ -8,7 +8,8 @@ export interface TtsSynthesizeOptions {
   timeoutMs?: number
 }
 
-const DEFAULT_TTS_TIMEOUT_MS = 16000
+const DEFAULT_TTS_TIMEOUT_MS = 35000
+const LOCKED_CLONE_VOICE_ID = 'custom-audio-clone'
 
 export async function synthesizeSpeech(options: TtsSynthesizeOptions): Promise<ArrayBuffer> {
   const cleanText = options.text.trim()
@@ -32,7 +33,7 @@ export async function synthesizeSpeech(options: TtsSynthesizeOptions): Promise<A
 
   const payload = JSON.stringify({
     text: cleanText,
-    ...(options.voice ? { voice: options.voice } : {}),
+    voice: LOCKED_CLONE_VOICE_ID,
     ...(options.rate !== undefined ? { rate: options.rate } : {}),
   })
 

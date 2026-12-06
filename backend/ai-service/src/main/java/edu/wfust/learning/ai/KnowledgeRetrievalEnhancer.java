@@ -32,7 +32,9 @@ public class KnowledgeRetrievalEnhancer {
             Map.entry("实体关系图", new AliasRule("实体关系图E-R图", "e-r")),
             Map.entry("e-r图", new AliasRule("实体关系图E-R图", "实体关系图")),
             Map.entry("er图", new AliasRule("实体关系图E-R图", "实体关系图")),
-            Map.entry("需求规格说明书", new AliasRule("软件需求规格说明书", "软件需求规格说明书"))
+            Map.entry("需求规格说明书", new AliasRule("软件需求规格说明书", "软件需求规格说明书")),
+            Map.entry("预订", new AliasRule("订票", "订票")),
+            Map.entry("预定", new AliasRule("订票", "订票"))
     );
 
     private static final List<String> BRIDGE_PREDICATE_KEYWORDS = List.of(
@@ -263,6 +265,9 @@ public class KnowledgeRetrievalEnhancer {
                 if (bridgeNormalized.contains(objectKey) || containsAnyToken(objectKey, questionTokens)) {
                     weight += 0.05;
                 }
+                if (!isStructuralQuestion(normalizedQuestion) && isExplanatoryPredicate(triple.predicate())) {
+                    weight += 0.12;
+                }
             }
             weighted.add(new ScoredTriple(triple, weight));
         }
@@ -328,6 +333,18 @@ public class KnowledgeRetrievalEnhancer {
             }
         }
         return false;
+    }
+
+    private static boolean isStructuralQuestion(String normalizedQuestion) {
+        return normalizedQuestion.contains("包含") || normalizedQuestion.contains("组成")
+                || normalizedQuestion.contains("构成") || normalizedQuestion.contains("分解");
+    }
+
+    private static boolean isExplanatoryPredicate(String predicate) {
+        return predicate != null && (predicate.contains("说明") || predicate.contains("描述")
+                || predicate.contains("定义") || predicate.contains("含义")
+                || predicate.contains("处理逻辑") || predicate.contains("规则")
+                || predicate.contains("条件"));
     }
 
     private static boolean containsSentencePunctuation(String text) {

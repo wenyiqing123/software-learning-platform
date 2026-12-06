@@ -224,6 +224,61 @@ describe('CycleExpandCards', () => {
     wLocked.unmount()
   })
 
+  it('keeps continuous spring transition frames for discrete mouse wheel ticks (deltaY 100/120 & deltaMode=1)', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(15_000)
+    setupManualRaf()
+
+    const w = mountDeck(makeCards(6), { enableWheel: true, expandedHeight: 208, capsuleHeight: 56 })
+    const stageEl = w.get('.cycle-deck-stage').element
+
+    // 1. 触发单格离散鼠标滚轮（120px）：严禁零帧瞬跳到第 2 张，必须保持原位并开启 rAF 动画
+    stageEl.dispatchEvent(new WheelEvent('wheel', { deltaY: 120, cancelable: true }))
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('0')
+    expect(parseFloat((w.get('.cycle-card[data-index="0"]').element as HTMLElement).style.height)).toBe(208)
+    expect(rafQueue.length).toBeGreaterThan(0)
+
+    // 2. 推进 3 帧（~48ms），第 2 张卡片应处于平滑展开过渡中间尺寸（56px < h < 208px）
+    for (let i = 0; i < 3; i++) {
+      nowMs += 16
+      const batch = rafQueue.splice(0, rafQueue.length)
+      for (const cb of batch) cb(nowMs)
+    }
+    await nextTick()
+    const midHeight = parseFloat((w.get('.cycle-card[data-index="1"]').element as HTMLElement).style.height)
+    expect(midHeight).toBeGreaterThan(56)
+    expect(midHeight).toBeLessThan(208)
+
+    // 3. 停滚 120ms 并收敛：稳稳落位第 2 张且清除动态模糊
+    vi.advanceTimersByTime(120)
+    flushSpringFrames()
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('1')
+    expect((w.get('.cycle-card.is-active').element as HTMLElement).style.filter).toBe('')
+
+    // 4. 连续快速两格 Windows 鼠标滚轮（100px + 100px），连贯推进两张（1 -> 3）
+    stageEl.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, cancelable: true }))
+    await nextTick()
+    vi.advanceTimersByTime(32)
+    stageEl.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, cancelable: true }))
+    await nextTick()
+    vi.advanceTimersByTime(120)
+    flushSpringFrames()
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('3')
+
+    // 5. Firefox 行模式滚轮（deltaMode=1, deltaY=-3）顺滑回退一格（3 -> 2）
+    stageEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -3, deltaMode: 1, cancelable: true }))
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('3')
+    vi.advanceTimersByTime(120)
+    flushSpringFrames()
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('2')
+    w.unmount()
+  })
+
   it('debounces rapid clicks on inactive capsules and cleans up pending snap timer on unmount', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(20_000)

@@ -99,4 +99,16 @@ class KnowledgeRetrievalEnhancerTest {
         assertThat(result.triples().getFirst().score()).isEqualTo(0.78);
         verify(client, times(1)).retrieve(eq(question), eq(List.of()), eq(List.of()));
     }
+
+    @Test
+    void mapsBookingSynonymToCanonicalEntityWithoutDuplicatingExplicitName() {
+        PythonKnowledgeClient client = mock(PythonKnowledgeClient.class);
+        KnowledgeRetrievalEnhancer enhancer = new KnowledgeRetrievalEnhancer(client);
+
+        var plan = enhancer.buildResolutionPlan("旅客通过身份验证后，就可以预订任何航班吗？", List.of());
+        assertThat(plan.initialEntities()).containsExactly("订票");
+
+        var directPlan = enhancer.buildResolutionPlan("哪些旅客可以进行订票操作？", List.of());
+        assertThat(directPlan.initialEntities()).isEmpty();
+    }
 }

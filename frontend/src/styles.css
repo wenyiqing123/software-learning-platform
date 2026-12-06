@@ -20,22 +20,28 @@
 .course-switch-copy strong{font-size:13px}
 .course-switch-copy small{margin-top:3px;color:var(--text-muted);font-size:12px}
 .course-switch>svg{color:var(--text-subtle)}
-.primary-nav{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:22px 2px 0 0;scrollbar-color:var(--border-strong) transparent;scrollbar-width:thin}
+.primary-nav{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:22px 8px 8px;margin:0 -6px;scrollbar-color:var(--border-strong) transparent;scrollbar-width:thin}
+.is-sidebar-collapsed .primary-nav{padding:20px 6px 8px;margin:0 -6px}
 .nav-group+.nav-group{margin-top:16px}
 .nav-label{padding:0 12px;margin:0 0 9px;color:var(--text-subtle);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
 .nav-group-wrap{display:grid;gap:2px}
 .sidebar-nav-enter{animation:sidebar-nav-in 320ms var(--ease-out-expo) calc(min(var(--nav-index,0),4) * 35ms) backwards}
 @keyframes sidebar-nav-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
-.nav-item{position:relative;width:100%;min-height:38px;display:flex;align-items:center;gap:10px;padding:0 12px;color:var(--text-muted);border:0;border-radius:var(--radius-sm);background:transparent;text-align:left;cursor:pointer;transition:color var(--motion-fast),background-color var(--motion-fast),box-shadow var(--motion-fast)}
+.nav-item{position:relative;width:100%;min-height:38px;display:flex;align-items:center;gap:10px;padding:0 11px;color:var(--text-muted);border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;text-align:left;cursor:pointer;transition:color var(--motion-fast),background-color var(--motion-fast),border-color var(--motion-fast),box-shadow var(--motion-fast)}
 .is-sidebar-collapsed .nav-item{justify-content:center;min-height:42px;padding:0}
 .is-sidebar-collapsed .nav-count{position:absolute;right:6px;top:4px;min-width:16px;height:16px;padding:0 4px}
 .nav-item span{flex:1;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nav-item:hover{color:var(--accent);background:var(--surface-soft)}
-.nav-item.active{position:relative;color:var(--accent-strong);background:var(--accent-soft);font-weight:600;box-shadow:inset 2px 0 0 var(--accent)}
-.nav-sublist{display:grid;gap:2px;margin:2px 0 6px 19px;padding-left:10px;border-left:1px solid var(--border-soft)}
-.nav-subitem{display:flex;align-items:center;min-height:32px;padding:0 10px;color:var(--text-muted);border-radius:var(--radius-sm);font-size:13px;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color var(--motion-fast),background-color var(--motion-fast)}
+.nav-item.active{position:relative;color:var(--dock-selected-text);background:var(--dock-selected-bg);border-color:var(--dock-selected-border);font-weight:600;box-shadow:var(--dock-selected-ring)}
+.nav-group-items.squash-track[data-squash-variant="nav-primary"]>.squash-thumb{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent);border-radius:var(--radius-sm)}
+.nav-sublist.squash-track[data-squash-variant="nav-sub"]>.squash-thumb{background:var(--accent-soft);box-shadow:none;border-radius:var(--radius-sm)}
+:is(.breadcrumb-menu,.nav-flyout-menu,.user-menu-dropdown).squash-track[data-squash-variant="menu"]>.squash-thumb{background:var(--accent-soft);box-shadow:none;border-radius:var(--radius-xs)}
+.squash-track[data-squash-positioned="true"][data-squash-track="ready"] :is(.nav-item,.nav-subitem,.nav-flyout-item,.breadcrumb-menu-item).active{background:transparent;box-shadow:none}
+:is(.breadcrumb-menu,.nav-flyout-menu,.user-menu-dropdown).squash-track[data-squash-hover="true"][data-squash-positioned="true"][data-squash-track="ready"] :is(.breadcrumb-menu-item,.nav-flyout-item,.user-menu-item):is(:hover,:focus-visible){background:transparent;color:var(--accent-strong)}
+.nav-sublist{display:grid;gap:2px;margin:2px -6px 6px 19px;padding:4px 6px 4px 10px;border-left:1px solid var(--border-soft)}
+.nav-subitem{display:flex;align-items:center;min-height:32px;padding:0 9px;color:var(--text-muted);border:1px solid transparent;border-radius:var(--radius-sm);font-size:13px;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color var(--motion-fast),background-color var(--motion-fast),border-color var(--motion-fast)}
 .nav-subitem:hover{color:var(--accent);background:var(--surface-soft)}
-.nav-subitem.active{color:var(--accent-strong);background:var(--accent-soft);font-weight:600}
+.nav-subitem.active{color:var(--dock-selected-text);background:var(--dock-selected-bg);border-color:var(--dock-selected-border);font-weight:600}
 .nav-flyout-menu{position:fixed;z-index:95;min-width:176px;max-width:240px;max-height:min(70dvh,420px);overflow-y:auto;overscroll-behavior:contain;padding:6px;background:var(--surface-popover);backdrop-filter:blur(12px);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-popover);display:grid;gap:2px}
 .nav-flyout-menu::before{content:'';position:absolute;top:0;bottom:0;left:-14px;width:14px}
 .nav-flyout-title{padding:6px 10px 4px;color:var(--text-subtle);font-size:12px;font-weight:650}
@@ -196,7 +202,7 @@
 .brand{justify-content:center;padding:0}
 .brand>span:last-child,.course-switch-copy,.course-switch>svg,.nav-label,.help-box,.sidebar-version{display:none}
 .course-switch{justify-content:center;min-height:48px;margin-top:24px;padding:6px}
-.primary-nav{padding-top:20px}
+.primary-nav{padding:20px 6px 8px;margin:0 -4px}
 .nav-item{justify-content:center;padding:0}
 .nav-item span{display:none}
 .nav-count{position:absolute;right:1px;top:0;min-width:16px;height:16px}
@@ -210,7 +216,7 @@
 .is-sidebar-collapsed .sidebar{padding:6px 8px max(6px,env(safe-area-inset-bottom))}
 .brand,.course-switch,.sidebar-bottom,.sidebar-toggle-btn,.topbar-divider,.breadcrumb-root,.breadcrumb-root-sep,.nav-sublist{display:none}
 .topbar{padding:0 var(--page-gutter)}
-.primary-nav{display:flex;width:100%;gap:6px;overflow:auto;padding:0}
+.primary-nav{display:flex;width:100%;gap:6px;overflow:auto;margin:0;padding:4px 6px}
 .nav-group,.nav-group+.nav-group{display:flex;margin:0;flex-shrink:0}
 .nav-group-toggle{display:none}
 .nav-group-items{display:flex}

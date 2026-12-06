@@ -27,6 +27,8 @@ import HoverMenu from './components/HoverMenu.vue'
 import KeyboardShortcutsModal from './components/KeyboardShortcutsModal.vue'
 import { prefetchRoute, prefetchRoutes } from './domain/routePrefetch'
 import { isEditableShortcutContext } from './domain/shortcuts'
+import { vSquashTrack } from './directives/vSquashTrack'
+import { vFloatingDock } from './directives/vFloatingDock'
 
 const router = useRouter()
 const route = useRoute()
@@ -394,7 +396,23 @@ const currentYear = new Date().getFullYear()
       <button v-if="!isAdmin" class="course-switch" title="课程空间" @mouseenter="prefetchRoute('/courses')" @focus="prefetchRoute('/courses')" @click="router.push('/courses')"><span class="course-badge"><BookOpenCheck :size="18" /></span><span class="course-switch-copy"><strong>课程空间</strong><small>查看与选择课程</small></span><ChevronDown :size="16" /></button>
       <nav ref="primaryNav" class="primary-nav" :aria-label="isAdmin ? '管理员主导航' : '学生主导航'">
         <div class="nav-group">
-          <div class="nav-group-items">
+          <div
+            v-squash-track="{ itemSelector: '.nav-item', variant: 'nav-primary' }"
+            v-floating-dock="{
+              itemSelector: '.nav-item',
+              variant: 'menu',
+              axis: 'auto',
+              labelSelector: isSidebarCollapsed ? false : '.dock-label',
+              maxScale: isSidebarCollapsed ? 1.14 : 1.045,
+              maxLiftPx: 2,
+              radiusPx: 118,
+              maxMarginBonusPx: isSidebarCollapsed ? 4 : 3,
+              maxTotalExpandPx: 12,
+              maxCrossExpandPx: isSidebarCollapsed ? 8 : 10,
+              singleRowScroll: false,
+            }"
+            class="nav-group-items"
+          >
             <div
               v-for="(item, navIdx) in activeNavGroups"
               :key="item.id"
@@ -414,7 +432,7 @@ const currentYear = new Date().getFullYear()
                 @click="onPrimaryItemClick(item)"
               >
                 <component :is="item.icon" :size="18" :stroke-width="1.8" />
-                <span>{{ item.label }}</span>
+                <span class="dock-label">{{ item.label }}</span>
                 <em
                   v-if="!isAdmin && item.id === 'practice' && practicePendingCount > 0"
                   class="nav-count"
@@ -423,6 +441,19 @@ const currentYear = new Date().getFullYear()
               </button>
               <div
                 v-if="!isSidebarCollapsed && isGroupOpen(item.id)"
+                v-squash-track="{ itemSelector: '.nav-subitem', variant: 'nav-sub' }"
+                v-floating-dock="{
+                  itemSelector: '.nav-subitem',
+                  variant: 'menu',
+                  axis: 'y',
+                  maxScale: 1.045,
+                  maxLiftPx: 1.5,
+                  radiusPx: 96,
+                  maxMarginBonusPx: 2.5,
+                  maxTotalExpandPx: 10,
+                  maxCrossExpandPx: 8,
+                  singleRowScroll: false,
+                }"
                 class="nav-sublist"
                 :aria-label="`${item.label}子菜单`"
               >
@@ -435,7 +466,7 @@ const currentYear = new Date().getFullYear()
                   @mouseenter="prefetchRoute(sub.path)"
                   @focus="prefetchRoute(sub.path)"
                 >
-                  {{ sub.label }}
+                  <span class="dock-label">{{ sub.label }}</span>
                 </RouterLink>
               </div>
             </div>
@@ -487,6 +518,7 @@ const currentYear = new Date().getFullYear()
               menu-class="breadcrumb-menu"
               menu-label="切换页面"
               menu-test-id="breadcrumb-menu"
+              :menu-squash="{ itemSelector: '.breadcrumb-menu-item', trackHover: true, variant: 'menu', durationMs: 280 }"
               :open-delay="100"
               :close-delay="210"
               @open="onBreadcrumbMenuOpen"
@@ -628,6 +660,7 @@ const currentYear = new Date().getFullYear()
             align="end"
             menu-class="user-menu-dropdown"
             menu-label="用户菜单"
+            :menu-squash="{ itemSelector: '.user-menu-item', trackHover: true, variant: 'menu', durationMs: 280 }"
             :open-delay="110"
             :close-delay="210"
             :disabled="loggingOut"
@@ -680,6 +713,7 @@ const currentYear = new Date().getFullYear()
     <Transition name="nav-flyout-pop">
       <div
         v-if="isSidebarCollapsed && hoveredGroup && hoveredSubItems.length"
+        v-squash-track="{ itemSelector: '.nav-flyout-item', trackHover: true, variant: 'menu', durationMs: 280 }"
         class="nav-flyout-menu"
         role="menu"
         :aria-label="`${hoveredGroup.label}菜单`"

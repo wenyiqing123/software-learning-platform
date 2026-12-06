@@ -1,6 +1,8 @@
 package edu.wfust.learning.ai;
 
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -11,6 +13,7 @@ import java.util.*;
 /** Experiment-only evidence selection followed by extractively constrained generation. */
 @Component("defaultGroundedRankedAnswer")
 public final class GroundedRankedAnswer {
+    private static final Logger LOG = LoggerFactory.getLogger(GroundedRankedAnswer.class);
     public static final String VERSION = "ranked-grounded-v3";
     private static final String SELECT_SYSTEM = """
             [EVIDENCE_SELECTION_V1]
@@ -146,9 +149,12 @@ public final class GroundedRankedAnswer {
             return state.outcome(answer, null);
         } catch (AiFailure failure) {
             if (!Set.of("INSUFFICIENT", "CONFLICT").contains(state.status)) state.status = failure.code();
+            LOG.warn("Ranked grounded QA rejected/failed status={} message={}", state.status, failure.getMessage());
             return state.outcome("", failure);
         } catch (RuntimeException failure) {
             state.status = "MODEL_UNAVAILABLE";
+            LOG.warn("Ranked grounded QA model invocation failed type={} message={}",
+                    failure.getClass().getSimpleName(), failure.getMessage(), failure);
             return state.outcome("", AiFailure.model(failure));
         }
     }

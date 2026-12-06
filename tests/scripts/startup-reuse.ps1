@@ -3,7 +3,9 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $parentDir = Split-Path -Parent $projectRoot
 $launcher = @(
+    (Join-Path $parentDir '本地项目脚本\一键启动学习平台.bat'),
     (Join-Path $parentDir '本地启动脚本\一键启动学习平台.bat'),
+    (Join-Path $projectRoot 'scripts/start.ps1'),
     (Join-Path $parentDir '一键启动学习平台.bat')
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 $ports = @(5173, 8080, 8081, 8082, 8999)

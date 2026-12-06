@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { learningApi } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
+import { vSquashTrack } from '../directives/vSquashTrack'
 import AdminView from './AdminView.vue'
 import QuestionBankView from './QuestionBankView.vue'
 import AdminDiagnosisView from './AdminDiagnosisView.vue'
@@ -42,7 +43,7 @@ onMounted(async () => {
 <template>
   <div class="page-stack admin-center-page">
     <SectionHeading eyebrow="管理员工作台 · 内容资产" title="内容与题库中心" description="在同一个工作台维护课程、知识点、题库版本、错因诊断、已发布微课与学生未解疑问答疑。" />
-    <nav class="admin-center-tabs" role="tablist" aria-label="内容与题库中心">
+    <nav v-squash-track="{ variant: 'surface' }" class="admin-center-tabs" role="tablist" aria-label="内容与题库中心">
       <button
         v-for="tab in tabs"
         :key="tab.key"

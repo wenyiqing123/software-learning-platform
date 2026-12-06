@@ -100,4 +100,23 @@ describe('VisualizationViewport', () => {
     expect(revealEl.style.filter).toBe('')
     wrapper.unmount()
   })
+
+  it('renders searchable input and emits search on input and Enter', async () => {
+    const wrapper = mount(VisualizationViewport, {
+      props: {
+        title: '课程知识关系',
+        searchable: true,
+        searchValue: '需求分析',
+      },
+      slots: { default: '<div data-testid="canvas">canvas</div>' },
+    })
+
+    const input = wrapper.get('.visualization-search input')
+    expect((input.element as HTMLInputElement).value).toBe('需求分析')
+    await input.setValue('用例图')
+    await input.trigger('keydown.enter')
+    expect(wrapper.emitted('search')?.[0]).toEqual(['用例图'])
+    expect(wrapper.emitted('search')?.[1]).toEqual(['用例图'])
+    wrapper.unmount()
+  })
 })

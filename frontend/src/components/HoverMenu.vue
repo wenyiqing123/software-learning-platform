@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { vSquashTrack, type SquashTrackBindingValue } from '../directives/vSquashTrack'
 
 const props = withDefaults(defineProps<{
   /** 可选外部受控开关状态（配合 v-model:open 使用） */
@@ -20,6 +21,8 @@ const props = withDefaults(defineProps<{
   menuLabel?: string
   /** 可选面板 data-testid */
   menuTestId?: string
+  /** 可选菜单项 Squash & Stretch 跟随滑块配置 */
+  menuSquash?: SquashTrackBindingValue
   /** 是否禁用交互 */
   disabled?: boolean
 }>(), {
@@ -32,6 +35,7 @@ const props = withDefaults(defineProps<{
   menuRole: 'menu',
   menuLabel: undefined,
   menuTestId: undefined,
+  menuSquash: false,
   disabled: false,
 })
 
@@ -289,6 +293,7 @@ onBeforeUnmount(() => {
       >
         <div
           ref="panelRef"
+          v-squash-track="menuSquash"
           class="hover-menu-panel"
           :class="menuClass"
           :role="menuRole"

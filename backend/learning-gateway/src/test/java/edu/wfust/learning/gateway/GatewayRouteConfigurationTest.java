@@ -35,6 +35,7 @@ class GatewayRouteConfigurationTest {
         var routes = routes(Map.of());
 
         assertThat(route(routes, "tts-service").getUri()).hasToString("http://127.0.0.1:8999");
+        assertThat(route(routes, "file-parser-service").getUri()).hasToString("http://127.0.0.1:8999");
         assertThat(route(routes, "ai-service").getUri()).hasToString("http://127.0.0.1:8082");
         assertThat(route(routes, "learning-service").getUri()).hasToString("http://127.0.0.1:8081");
     }
@@ -43,8 +44,11 @@ class GatewayRouteConfigurationTest {
     void ttsRouteCoversSpeechSynthesisBeforeAiAndLearningRoutes() throws IOException {
         var routeDefinitions = routes(Map.of());
         var tts = route(routeDefinitions, "tts-service");
+        var files = route(routeDefinitions, "file-parser-service");
         assertThat(tts.getOrder()).isEqualTo(-2);
+        assertThat(files.getOrder()).isEqualTo(-2);
         assertThat(matchingRoute(routeDefinitions, "/api/tts/synthesize").getId()).isEqualTo("tts-service");
+        assertThat(matchingRoute(routeDefinitions, "/api/files/parse").getId()).isEqualTo("file-parser-service");
     }
 
     @Test

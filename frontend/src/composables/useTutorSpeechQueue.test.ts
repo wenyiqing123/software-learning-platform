@@ -35,36 +35,38 @@ describe('useTutorSpeechQueue', () => {
     })
   })
 
-  it('enables autoSpeak with default cloned voice custom-audio-clone and migrates legacy default prefs', () => {
+  it('locks voice strictly to custom-audio-clone, removes setVoice, and force-migrates legacy prefs', () => {
     const first = createSpeechHarness()
     expect(first.queue.autoSpeak.value).toBe(true)
     expect(first.queue.voice.value).toBe('custom-audio-clone')
     expect(first.queue.rate.value).toBe(1.0)
+    expect((first.queue as Record<string, unknown>).setVoice).toBeUndefined()
 
     first.queue.toggleAutoSpeak()
     first.queue.setRate(1.15)
-    first.queue.setVoice('zh-CN-YunxiNeural')
     first.stopScope()
 
     const second = createSpeechHarness()
     expect(second.queue.autoSpeak.value).toBe(false)
     expect(second.queue.rate.value).toBe(1.15)
-    expect(second.queue.voice.value).toBe('zh-CN-YunxiNeural')
+    expect(second.queue.voice.value).toBe('custom-audio-clone')
     second.stopScope()
 
-    // 老版本默认 zh-CN-XiaoxiaoNeural 缓存（无 voiceVersion）应自动迁移到新默认音色并保留语速
-    localStorage.setItem(
-      'slp-tutor-speech-prefs',
-      JSON.stringify({ autoSpeak: true, rate: 1.15, voice: 'zh-CN-XiaoxiaoNeural' }),
-    )
-    const migrated = createSpeechHarness()
-    expect(migrated.queue.voice.value).toBe('custom-audio-clone')
-    expect(migrated.queue.rate.value).toBe(1.15)
-    expect(JSON.parse(localStorage.getItem('slp-tutor-speech-prefs') || '{}')).toMatchObject({
-      voice: 'custom-audio-clone',
-      voiceVersion: 2,
-    })
-    migrated.stopScope()
+    // 历史版本里无论保存过什么其他音色，都必须强制锁定并迁回专属克隆音色
+    for (const legacyVoice of ['zh-CN-XiaoxiaoNeural', 'zh-CN-YunxiNeural', 'zh-CN-XiaoyiNeural']) {
+      localStorage.setItem(
+        'slp-tutor-speech-prefs',
+        JSON.stringify({ autoSpeak: true, rate: 1.15, voice: legacyVoice, voiceVersion: 2 }),
+      )
+      const migrated = createSpeechHarness()
+      expect(migrated.queue.voice.value).toBe('custom-audio-clone')
+      expect(migrated.queue.rate.value).toBe(1.15)
+      expect(JSON.parse(localStorage.getItem('slp-tutor-speech-prefs') || '{}')).toMatchObject({
+        voice: 'custom-audio-clone',
+        voiceVersion: 3,
+      })
+      migrated.stopScope()
+    }
   })
 
   it('splits SSE stream sentences, prefetches N+1 sentence, and supports aborting mid-flight', async () => {
@@ -241,6 +243,62 @@ describe('useTutorSpeechQueue', () => {
     expect(activeSource).not.toBeNull()
 
     vi.unstubAllGlobals()
+    stopScope()
+  })
+
+  it('never switches to OS speechSynthesis mid-answer after cloned voice playback has started', async () => {
+    const speakSpy = vi.fn()
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      writable: true,
+      value: { getVoices: () => [{ lang: 'zh-CN', name: 'Other' }], speak: speakSpy, cancel: vi.fn() },
+    })
+    ;(globalThis as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance = class {
+      constructor(public text: string) {}
+    }
+
+    let activeSource: { onended?: (() => void) | null } | null = null
+    class FakeAudioContext {
+      state: 'running' | 'suspended' | 'closed' = 'running'
+      sampleRate = 22050
+      destination = {}
+      currentTime = 0
+      resume = vi.fn().mockResolvedValue(undefined)
+      close = vi.fn().mockResolvedValue(undefined)
+      createAnalyser() {
+        return {
+          fftSize: 512,
+          frequencyBinCount: 256,
+          smoothingTimeConstant: 0.45,
+          connect: vi.fn(),
+          getByteTimeDomainData: (arr: Uint8Array) => arr.fill(128),
+          getByteFrequencyData: (arr: Uint8Array) => arr.fill(0),
+        }
+      }
+      decodeAudioData = vi.fn().mockResolvedValue({ duration: 0.5 })
+      createBufferSource() {
+        const src = { buffer: null as unknown, onended: null as (() => void) | null, connect: vi.fn(), start: vi.fn(() => { activeSource = src }), stop: vi.fn(), disconnect: vi.fn() }
+        return src
+      }
+    }
+    Object.defineProperty(window, 'AudioContext', { configurable: true, writable: true, value: FakeAudioContext })
+
+    synthesizeSpeechMock
+      .mockResolvedValueOnce(new ArrayBuffer(16))
+      .mockRejectedValueOnce(new Error('temporary glitch'))
+
+    const { queue, stopScope } = createSpeechHarness()
+    queue.beginStreamSession('__stream__')
+    queue.pushStreamDelta('第一句用克隆音色正常播放。第二句就算异常也不能切换音色。')
+    queue.finishStreamSession()
+    await flushPromises()
+
+    // 结束第 1 句，触发第 2 句（第 2 句失败但因同轮已使用克隆音色，严禁调用 speechSynthesis 变声）
+    const playedSource = activeSource as { onended?: (() => void) | null } | null
+    playedSource?.onended?.()
+    await flushPromises()
+    expect(speakSpy).not.toHaveBeenCalled()
+
     stopScope()
   })
 })

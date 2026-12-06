@@ -20,7 +20,7 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 
 /**
- * 为透传至 python-bridge 的 /api/tts/** 路由补充与 ai-service/learning-service 同源的 JWT 鉴权：
+ * 为透传至 python-bridge 的 /api/tts/** 与 /api/files/** 路由补充与 ai-service/learning-service 同源的 JWT 鉴权：
  * 未配置有效密钥（fail-closed）或令牌缺失、篡改、过期时统一返回 401 JSON，驱动前端自动续期。
  */
 @Component
@@ -39,10 +39,18 @@ public class TtsJwtAuthGlobalFilter implements GlobalFilter, Ordered {
         }
     }
 
+    private static boolean requiresJwt(String path) {
+        if (path == null) {
+            return false;
+        }
+        return "/api/tts".equals(path) || path.startsWith("/api/tts/")
+                || "/api/files".equals(path) || path.startsWith("/api/files/");
+    }
+
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         String path = exchange.getRequest().getURI().getPath();
-        if (path == null || (!"/api/tts".equals(path) && !path.startsWith("/api/tts/"))) {
+        if (!requiresJwt(path)) {
             return chain.filter(exchange);
         }
 
@@ -75,11 +83,15 @@ public class TtsJwtAuthGlobalFilter implements GlobalFilter, Ordered {
 
     private static Mono<Void> unauthorized(ServerWebExchange exchange) {
         String traceId = resolveTraceId(exchange);
+        String path = exchange.getRequest().getURI().getPath();
+        String message = path != null && path.startsWith("/api/files")
+                ? "请先登录后上传解析文件"
+                : "请先登录后使用语音播报";
         exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
         exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
         exchange.getResponse().getHeaders().set(TraceHeaders.REQUEST_ID, traceId);
 
-        String payload = "{\"code\":\"UNAUTHORIZED\",\"message\":\"请先登录后使用语音播报\",\"traceId\":\""
+        String payload = "{\"code\":\"UNAUTHORIZED\",\"message\":\"" + message + "\",\"traceId\":\""
                 + escapeJson(traceId) + "\"}";
         DataBuffer buffer = exchange.getResponse().bufferFactory().wrap(payload.getBytes(StandardCharsets.UTF_8));
         return exchange.getResponse().writeWith(Mono.just(buffer));

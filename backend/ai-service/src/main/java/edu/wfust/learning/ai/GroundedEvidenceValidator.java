@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 final class GroundedEvidenceValidator {
     private static final Pattern NUMBER = Pattern.compile("[0-9]+(?:\\.[0-9]+)?");
     private static final Pattern MULTI_FACT_QUESTION = Pattern.compile("分别|比较|对比|区别|差异|各自|异同|相同点|不同点");
+    private static final Set<String> META_PREDICATES = Set.of("说明", "描述");
     private final ObjectMapper json;
 
     GroundedEvidenceValidator(ObjectMapper json) { this.json = json; }
@@ -19,9 +20,11 @@ final class GroundedEvidenceValidator {
     boolean coversFacts(String answer, List<GroundedRankedAnswer.Evidence> evidence) {
         String normalized = normalize(answer);
         for (var fact : evidence) {
+            String normalizedPredicate = normalize(fact.predicate());
+            boolean meta = META_PREDICATES.contains(normalizedPredicate);
             if (!normalized.contains(normalize(fact.subject()))
-                    || !normalized.contains(normalize(fact.predicate()))
-                    || !normalized.contains(normalize(fact.object()))) return false;
+                    || (!meta && !normalized.contains(normalizedPredicate))
+                    || !coversObject(normalized, fact.object(), meta)) return false;
         }
         String facts = json.writeValueAsString(evidence);
         if ((answer.contains("例如") || answer.contains("比如")) && !facts.contains("例如") && !facts.contains("比如")) return false;
@@ -31,6 +34,22 @@ final class GroundedEvidenceValidator {
         NUMBER.matcher(values).results().forEach(match -> sourceNumbers.add(match.group()));
         while (numbers.find()) if (!sourceNumbers.contains(numbers.group())) return false;
         return true;
+    }
+
+    private boolean coversObject(String normalizedAnswer, String object, boolean metaPredicate) {
+        String normalizedObject = normalize(object);
+        if (normalizedAnswer.contains(normalizedObject)) return true;
+        if (!metaPredicate || object == null) return false;
+        String[] clauses = object.split("[，,、；;]+");
+        if (clauses.length < 2) return false;
+        int checked = 0;
+        for (String clause : clauses) {
+            String normClause = normalize(clause);
+            if (normClause.length() < 2) continue;
+            checked++;
+            if (!normalizedAnswer.contains(normClause)) return false;
+        }
+        return checked >= 2;
     }
 
     boolean requiresMultipleEvidence(String question, String taskType) {

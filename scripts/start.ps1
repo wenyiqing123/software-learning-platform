@@ -29,11 +29,12 @@ function Wait-Endpoint([string]$Url, [string]$Name, [System.Diagnostics.Process]
     throw "$Name did not become healthy at $Url. Inspect logs/$Name.out.log."
 }
 function Assert-ProjectPort([int]$Port) {
+    $rootNormalized = $projectRoot.Replace('/', '\')
     $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
     $isProject = $false
     foreach ($ownerId in @($listeners | Select-Object -ExpandProperty OwningProcess -Unique)) {
         $owner = Get-CimInstance Win32_Process -Filter "ProcessId=$ownerId" -ErrorAction SilentlyContinue
-        if ($owner -and $owner.CommandLine -and $owner.CommandLine.IndexOf($projectRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        if ($owner -and $owner.CommandLine -and $owner.CommandLine.Replace('/', '\').IndexOf($rootNormalized, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
             $isProject = $true
         }
     }
@@ -77,7 +78,7 @@ if ($QwenMatrixForThisRun) {
         $aiOwner = Get-NetTCPConnection -State Listen -LocalPort 8082 -ErrorAction SilentlyContinue |
             Select-Object -First 1 -ExpandProperty OwningProcess
         $aiProcess = if ($aiOwner) { Get-CimInstance Win32_Process -Filter "ProcessId=$aiOwner" -ErrorAction SilentlyContinue } else { $null }
-        if (-not $aiProcess -or -not $aiProcess.CommandLine -or $aiProcess.CommandLine.IndexOf($projectRoot, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        if (-not $aiProcess -or -not $aiProcess.CommandLine -or $aiProcess.CommandLine.Replace('/', '\').IndexOf($projectRoot.Replace('/', '\'), [StringComparison]::OrdinalIgnoreCase) -lt 0) {
             throw 'Port 8082 is not owned by this project; refusing to restart it for Qwen matrix.'
         }
         Stop-Process -Id $aiOwner -Force

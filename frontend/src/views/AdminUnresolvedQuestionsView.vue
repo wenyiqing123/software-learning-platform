@@ -442,10 +442,12 @@ onBeforeUnmount(() => {
 .unresolved-search-box {
   display: inline-flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 8px;
   min-width: 0;
   flex: 1 1 240px;
   max-width: 360px;
+  min-height: var(--control-height-small);
   padding: 0 12px;
   background: var(--surface);
   border: 1px solid var(--border-default);
@@ -454,24 +456,49 @@ onBeforeUnmount(() => {
   transition: border-color var(--motion), box-shadow var(--motion);
 }
 
+.unresolved-search-box:hover {
+  border-color: var(--border-strong);
+}
+
 .unresolved-search-box:focus-within {
   border-color: var(--border-focus);
   box-shadow: var(--focus-ring);
+  outline: 2px solid transparent;
+  outline-offset: 0;
+}
+
+.unresolved-search-box > svg {
+  flex: none;
+  pointer-events: none;
 }
 
 .unresolved-search-box input {
-  flex: 1;
+  flex: 1 1 auto;
+  width: auto;
   min-width: 0;
+  min-height: calc(var(--control-height-small) - 2px);
+  padding: 0;
   border: 0;
+  border-radius: 0;
+  outline: 0;
   background: transparent;
-  min-height: 32px;
-  padding: 4px 0;
+  box-shadow: none;
   font-size: 13px;
   color: var(--text);
 }
 
-.unresolved-search-box input:focus {
-  outline: none;
+.unresolved-search-box input:is(:hover, :focus, :focus-visible, :-moz-ui-invalid) {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.unresolved-search-box input:is(:autofill, :-webkit-autofill, :-webkit-autofill:hover, :-webkit-autofill:focus) {
+  -webkit-text-fill-color: var(--text);
+  -webkit-box-shadow: 0 0 0 1000px var(--surface) inset;
+  box-shadow: 0 0 0 1000px var(--surface) inset;
+  caret-color: var(--text);
 }
 
 .unresolved-workbench {

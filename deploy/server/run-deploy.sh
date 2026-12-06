@@ -14,7 +14,7 @@ cd "$release"
 sha256sum -c "$tag.images.tar.sha256"
 sha256sum -c "$tag.graph.tar.sha256"
 tar -xf "$tag.graph.tar" -C graph
-chmod -R a-w graph/Mecha-QA-main/nebula graph/output/air_ticket-finetuned-model-riddle_new/model
+chmod -R a-w graph/nebula graph/models/scoring-model
 install -m 0750 provision-data.sh "$root/provision-data.sh"
 install -m 0644 compose.server.yml "$root/compose.server.yml"
 docker load -i "$tag.images.tar" >/dev/null

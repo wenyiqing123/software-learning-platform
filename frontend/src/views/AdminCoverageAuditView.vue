@@ -7,6 +7,8 @@ import { api, apiError } from '../api/http'
 import type { Course, CoverageAuditGap, CoverageAuditItem, CoverageAuditReport, CoverageGapCode } from '../api/types'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SectionHeading from '../components/SectionHeading.vue'
+import { vSquashTrack } from '../directives/vSquashTrack'
+import { vFloatingDock } from '../directives/vFloatingDock'
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
@@ -155,7 +157,7 @@ onBeforeUnmount(() => {
 
     <section class="content-section coverage-table-section">
       <div class="coverage-toolbar">
-        <div class="coverage-filter-pills" role="tablist" aria-label="按资源缺口筛选" data-testid="coverage-filter-pills">
+        <div v-squash-track="{ itemSelector: '.coverage-filter-pill', variant: 'accent-soft-bordered' }" v-floating-dock="{ itemSelector: '.coverage-filter-pill', variant: 'pill' }" class="coverage-filter-pills" role="tablist" aria-label="按资源缺口筛选" data-testid="coverage-filter-pills">
           <button
             v-for="pill in gapFilterOptions"
             :key="pill.key"
@@ -167,8 +169,10 @@ onBeforeUnmount(() => {
             :data-testid="`coverage-filter-${pill.key}`"
             @click="gapFilter = pill.key"
           >
-            <span>{{ pill.label }}</span>
-            <span class="coverage-pill-count">{{ pill.count }}</span>
+            <span class="dock-label">
+              <span>{{ pill.label }}</span>
+              <span class="coverage-pill-count">{{ pill.count }}</span>
+            </span>
           </button>
         </div>
 
@@ -333,8 +337,12 @@ onBeforeUnmount(() => {
 
 .coverage-filter-pills {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
+  padding: 12px 6px 8px;
+  margin: -12px -6px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .coverage-filter-pill {
@@ -353,9 +361,9 @@ onBeforeUnmount(() => {
 }
 
 .coverage-filter-pill.active {
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  color: var(--dock-selected-text);
+  background: var(--dock-selected-bg);
+  border-color: var(--dock-selected-border);
 }
 
 .coverage-pill-count {

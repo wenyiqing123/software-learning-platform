@@ -105,7 +105,9 @@ public class AnswerService {
 
     public PreparedAnswer prepare(AnswerRequest request) {
         requireInteractive(request);
-        AnswerSnapshot snapshot = request.mode() == QaMode.DIRECT ? AnswerSnapshot.direct()
+        boolean skipKnowledgeLookup = request.mode() == QaMode.DIRECT
+                || (request.hasAttachments() && request.question().isBlank());
+        AnswerSnapshot snapshot = skipKnowledgeLookup ? AnswerSnapshot.direct()
                 : preparation().retrieveSnapshot(request, false);
         if (snapshot.failure() != null) throw snapshot.failure();
         return preparation().prepare(request, snapshot, null);
@@ -147,5 +149,12 @@ public class AnswerService {
     }
 
     public record PreparedAnswer(AnswerRequest request, String prompt, edu.wfust.learning.ai.client.PythonKnowledgeResponse knowledge,
-                                 AnswerResponse.Provenance provenance, long retrievalMs) { }
+                                 AnswerResponse.Provenance provenance, long retrievalMs,
+                                 List<org.springframework.ai.content.Media> media) {
+        public PreparedAnswer(AnswerRequest request, String prompt,
+                              edu.wfust.learning.ai.client.PythonKnowledgeResponse knowledge,
+                              AnswerResponse.Provenance provenance, long retrievalMs) {
+            this(request, prompt, knowledge, provenance, retrievalMs, List.of());
+        }
+    }
 }

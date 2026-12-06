@@ -3,11 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Database, GraduationCap, MessageCircleQuestion, MessageSquare, Network, PanelLeftOpen, Plus, Settings, Sparkles, Volume2, VolumeX, X } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiError, learningApi } from '../api/client'
-import type { TutorSession } from '../api/tutor'
+import type { TutorSession, StreamAskAttachmentPayload } from '../api/tutor'
+import type { TutorUploadedAttachment, TutorAttachmentCategory } from '../api/files'
 import type { StudentUnresolvedQuestion, TutorHintResult, UnresolvedTriageResult } from '../api/types'
 import { useTeacherReplyNotifications } from '../composables/useTeacherReplyNotifications'
 import { useTutorAvatarPrefs } from '../composables/useTutorAvatarPrefs'
-import { DEFAULT_SPEECH_VOICES, useTutorSpeechQueue, type SpeechVoiceOption } from '../composables/useTutorSpeechQueue'
+import { useTutorSpeechQueue } from '../composables/useTutorSpeechQueue'
 import type { NormalizedCitationTriple } from '../domain/citationAlignment'
 import {
   LOCKED_TUTOR_MODE,
@@ -15,6 +16,7 @@ import {
   hasHintLevelInLatestTurn,
   stripLegacyModePrefix,
   type TutorAnswerResult,
+  type TutorAttachmentSummary,
   type TutorChatMessage,
   type TutorContextChip,
   type TutorQuickPrompt,
@@ -25,6 +27,8 @@ import TutorConversationList from '../components/TutorConversationList.vue'
 import TutorMessageList from '../components/TutorMessageList.vue'
 import TutorComposer from '../components/TutorComposer.vue'
 import TutorAvatarStage, { type AvatarSkinEntry, type AvatarState } from '../components/TutorAvatarStage.vue'
+import { DEFAULT_AVATAR_SKINS } from '../domain/avatarRig'
+import { vSquashTrack } from '../directives/vSquashTrack'
 import TutorAvatarSettingsModal from '../components/TutorAvatarSettingsModal.vue'
 import FeynmanTeachBackPanel from '../components/FeynmanTeachBackPanel.vue'
 import TutorTeacherQaPanel from '../components/TutorTeacherQaPanel.vue'
@@ -92,6 +96,117 @@ const streamingEvidence = ref<{ triples?: unknown[] } | null>(null)
 const streamingStage = ref<'idle' | 'connecting' | 'knowledge' | 'streaming' | 'done'>('idle')
 const error = ref('')
 const failedQuestion = ref('')
+const pendingAttachments = ref<TutorUploadedAttachment[]>([])
+const failedAttachments = ref<TutorUploadedAttachment[]>([])
+const uploadingFiles = ref(false)
+const uploadError = ref('')
+
+const MAX_UPLOAD_ATTACHMENTS = 5
+
+function revokeAttachmentPreview(item: TutorUploadedAttachment) {
+  if (item.previewUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(item.previewUrl)
+  }
+}
+
+function clearPendingAttachments() {
+  for (const item of pendingAttachments.value) {
+    revokeAttachmentPreview(item)
+  }
+  pendingAttachments.value = []
+  uploadError.value = ''
+}
+
+function inferAttachmentCategory(file: File): TutorAttachmentCategory {
+  const ext = (file.name.split('.').pop() || '').toLowerCase()
+  if (ext === 'docx' || ext === 'doc') return 'word'
+  if (ext === 'pdf') return 'pdf'
+  if (ext === 'pptx' || ext === 'ppt') return 'ppt'
+  if (['xlsx', 'xlsm', 'xls', 'csv', 'tsv'].includes(ext)) return 'excel'
+  if (file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'].includes(ext)) return 'image'
+  if (['json', 'yaml', 'yml', 'xml', 'sql', 'java', 'py', 'ts', 'tsx', 'js', 'jsx', 'vue', 'html', 'css', 'c', 'cpp', 'h', 'sh', 'ps1'].includes(ext)) {
+    return 'code'
+  }
+  return 'text'
+}
+
+async function handleAddFiles(files: File[]) {
+  if (!files.length || loading.value || hintLoading.value) return
+  uploadError.value = ''
+
+  const activeCount = pendingAttachments.value.filter(item => item.status !== 'error').length
+  const availableSlots = MAX_UPLOAD_ATTACHMENTS - activeCount
+  if (availableSlots <= 0) {
+    uploadError.value = `单次最多上传 ${MAX_UPLOAD_ATTACHMENTS} 个文件，请先移除部分附件。`
+    return
+  }
+
+  const chosen = files.slice(0, availableSlots)
+  if (files.length > availableSlots) {
+    uploadError.value = `最多支持 ${MAX_UPLOAD_ATTACHMENTS} 个附件，已忽略超出部分。`
+  }
+
+  const placeholders = chosen.map((file, idx) => {
+    const ext = (file.name.split('.').pop() || '').toLowerCase()
+    const category = inferAttachmentCategory(file)
+    const previewUrl =
+      category === 'image' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+        ? URL.createObjectURL(file)
+        : undefined
+    const placeholder: TutorUploadedAttachment = {
+      id: `pending-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+      name: file.name || '未命名文件',
+      extension: ext,
+      category,
+      mimeType: file.type || 'application/octet-stream',
+      sizeBytes: file.size,
+      charCount: 0,
+      truncated: false,
+      summaryHint: '正在解析...',
+      extractedText: '',
+      status: 'parsing',
+      previewUrl,
+    }
+    return { file, placeholder }
+  })
+
+  pendingAttachments.value = [
+    ...pendingAttachments.value.filter(item => item.status !== 'error'),
+    ...placeholders.map(entry => entry.placeholder),
+  ]
+
+  uploadingFiles.value = true
+  try {
+    await Promise.all(
+      placeholders.map(async ({ file, placeholder }) => {
+        try {
+          const parsedList = await learningApi.parseTutorFiles([file])
+          const parsed = parsedList[0]
+          if (!parsed) throw new Error('未能解析文件内容')
+          pendingAttachments.value = pendingAttachments.value.map(item =>
+            item.id === placeholder.id
+              ? { ...parsed, status: 'ready', previewUrl: placeholder.previewUrl }
+              : item
+          )
+        } catch (cause) {
+          const msg = apiError(cause, '文件解析失败')
+          pendingAttachments.value = pendingAttachments.value.map(item =>
+            item.id === placeholder.id ? { ...item, status: 'error', error: msg } : item
+          )
+        }
+      })
+    )
+  } finally {
+    uploadingFiles.value = pendingAttachments.value.some(item => item.status === 'parsing')
+  }
+}
+
+function handleRemoveAttachment(id: string) {
+  const target = pendingAttachments.value.find(item => item.id === id)
+  if (target) revokeAttachmentPreview(target)
+  pendingAttachments.value = pendingAttachments.value.filter(item => item.id !== id)
+  if (!pendingAttachments.value.length) uploadError.value = ''
+}
 
 const sessions = ref<TutorSession[]>([])
 const sessionId = ref<number | null>(null)
@@ -187,13 +302,7 @@ const messageListRef = ref<InstanceType<typeof TutorMessageList> | null>(null)
 const speech = useTutorSpeechQueue()
 const avatarPrefs = useTutorAvatarPrefs()
 const settingsOpen = ref(false)
-const manifestSkins = ref<AvatarSkinEntry[]>([
-  { id: 'default', name: '星光原版', imageUrl: '/avatar/skins/default.png', fallbackImageUrl: '/avatar/skins/default.png', tone: 'default', mouth: [137, 137] },
-  { id: 'moonlight', name: '月光银白', imageUrl: '/avatar/skins/moonlight.png', fallbackImageUrl: '/avatar/skins/moonlight.png', tone: 'moonlight', mouth: [144, 138] },
-  { id: 'sakura', name: '樱花粉恋', imageUrl: '/avatar/skins/sakura.png', fallbackImageUrl: '/avatar/skins/sakura.png', tone: 'sakura', mouth: [143, 138.5] },
-  { id: 'cyber', name: '赛博冰蓝', imageUrl: '/avatar/skins/cyber.png', fallbackImageUrl: '/avatar/skins/cyber.png', tone: 'cyber', mouth: [140.5, 138.5] },
-])
-const manifestVoices = ref<SpeechVoiceOption[]>([...DEFAULT_SPEECH_VOICES])
+const manifestSkins = ref<AvatarSkinEntry[]>(DEFAULT_AVATAR_SKINS)
 
 const greetingActive = ref(true)
 const happyActive = ref(false)
@@ -230,22 +339,9 @@ function handleMessageSoundToggle() {
   speech.setAutoSpeak(true)
 }
 
-function handleManifestLoaded(payload: { skins: AvatarSkinEntry[]; voices: SpeechVoiceOption[]; defaultVoice?: string }) {
+function handleManifestLoaded(payload: { skins: AvatarSkinEntry[] }) {
   if (payload.skins?.length) {
     manifestSkins.value = payload.skins
-  }
-  if (payload.voices?.length) {
-    manifestVoices.value = payload.voices
-  }
-  if (payload.defaultVoice && typeof window !== 'undefined') {
-    try {
-      const hasOverride = Boolean(window.localStorage.getItem('slp-tutor-speech-prefs'))
-      if (!hasOverride && payload.defaultVoice !== speech.voice.value) {
-        speech.setVoice(payload.defaultVoice)
-      }
-    } catch {
-      // 忽略读取异常
-    }
   }
 }
 
@@ -612,6 +708,7 @@ function stopGenerating() {
 onBeforeUnmount(() => {
   stopGenerating()
   speech.dispose()
+  clearPendingAttachments()
   if (greetingTimer) clearTimeout(greetingTimer)
   if (happyTimer) clearTimeout(happyTimer)
 })
@@ -620,6 +717,8 @@ async function selectSession() {
   error.value = ''
   historyError.value = ''
   failedQuestion.value = ''
+  failedAttachments.value = []
+  clearPendingAttachments()
   failedAsHint.value = false
   streamingAnswer.value = ''
   streamingEvidence.value = null
@@ -651,6 +750,8 @@ function newSession() {
   draftStepHint.value = false
   messages.value = []
   failedQuestion.value = ''
+  failedAttachments.value = []
+  clearPendingAttachments()
   failedAsHint.value = false
   error.value = ''
   streamingAnswer.value = ''
@@ -733,13 +834,24 @@ async function ensureActiveSession(titleSource: string): Promise<number> {
   return created.id
 }
 
-async function appendUserPrompt(activeSessionId: number, prompt: string, clearComposerInput: boolean) {
-  const userMessage = await learningApi.saveMessage(activeSessionId, {
+async function appendUserPrompt(
+  activeSessionId: number,
+  prompt: string,
+  clearComposerInput: boolean,
+  attachments?: TutorAttachmentSummary[]
+) {
+  const metadata = attachments?.length ? { attachments } : undefined
+  const saved = await learningApi.saveMessage(activeSessionId, {
     role: 'USER',
     content: prompt,
     mode: LOCKED_TUTOR_MODE,
-  })
-  messages.value.push(userMessage as TutorChatMessage)
+    ...(metadata ? { metadata } : {}),
+  }) as TutorChatMessage
+  const userMessage: TutorChatMessage = {
+    ...saved,
+    metadata: saved?.metadata && Object.keys(saved.metadata).length ? saved.metadata : metadata,
+  }
+  messages.value.push(userMessage)
   if (clearComposerInput) {
     question.value = ''
   }
@@ -756,8 +868,9 @@ function buildHistoryContext() {
   return { historyMessages, historyEntities }
 }
 
-async function saveAndPushHintMessage(activeSessionId: number, data: TutorHintResult) {
+async function saveAndPushHintMessage(activeSessionId: number, data: TutorHintResult): Promise<string> {
   const hintContent = `第${data.level}级学习提示：${data.content}`.slice(0, 20000)
+  let pushedMsg: TutorChatMessage
   try {
     const saved = await learningApi.saveMessage(activeSessionId, {
       role: 'ASSISTANT',
@@ -766,19 +879,23 @@ async function saveAndPushHintMessage(activeSessionId: number, data: TutorHintRe
       metadata: { hint: data },
     }) as TutorChatMessage
     historyError.value = ''
-    messages.value.push({
+    pushedMsg = {
       ...saved,
       metadata: saved?.metadata && Object.keys(saved.metadata).length ? saved.metadata : { hint: data },
-    })
+    }
   } catch (cause) {
     historyError.value = apiError(cause, '提示已生成，但历史记录保存失败')
-    messages.value.push({
+    pushedMsg = {
       role: 'ASSISTANT',
       content: hintContent,
       mode: `TUTOR_HINT_${data.level}`,
       metadata: { hint: data },
-    })
+    }
   }
+  const pushedIndex = messages.value.length
+  messages.value.push(pushedMsg)
+  const msgKey = pushedMsg.id != null ? `id:${pushedMsg.id}` : `idx:${pushedIndex}`
+  return `${msgKey}-hint`
 }
 
 const focusEntities = computed<string[]>(() => {
@@ -819,7 +936,7 @@ async function requestHint(promptOverride?: string, level = 1, sourceIndex?: num
     if (!promptOverride && question.value.trim() === prompt) {
       await appendUserPrompt(activeSessionId, prompt, true)
     }
-    await saveAndPushHintMessage(activeSessionId, data)
+    const hintMessageKey = await saveAndPushHintMessage(activeSessionId, data)
     if (speech.autoSpeak.value) {
       const hintSpeechText =
         data.level === 2 && data.evidence?.length
@@ -827,7 +944,7 @@ async function requestHint(promptOverride?: string, level = 1, sourceIndex?: num
           : (data.content || '')
       if (hintSpeechText.trim()) {
         pendingHappyAfterSpeech.value = true
-        speech.speakMessage(`hint-${Date.now()}`, hintSpeechText)
+        speech.speakMessage(hintMessageKey, hintSpeechText)
       }
     } else {
       triggerHappyBriefly()
@@ -853,10 +970,10 @@ async function submitStepHint(prompt: string, retrying: boolean, fromExplicitPro
     }
     const { historyMessages, historyEntities } = buildHistoryContext()
     const data = await fetchTutorHint(prompt, 1, historyMessages, historyEntities)
-    await saveAndPushHintMessage(activeSessionId, data)
+    const hintMessageKey = await saveAndPushHintMessage(activeSessionId, data)
     if (speech.autoSpeak.value && data.content?.trim()) {
       pendingHappyAfterSpeech.value = true
-      speech.speakMessage(`hint-${Date.now()}`, data.content)
+      speech.speakMessage(hintMessageKey, data.content)
     } else {
       triggerHappyBriefly()
     }
@@ -871,17 +988,23 @@ async function submitStepHint(prompt: string, retrying: boolean, fromExplicitPro
 
 async function submit(options: { retry?: boolean; prompt?: string; forceHint?: boolean } = {}) {
   const prompt = (options.prompt ?? question.value).trim()
-  if (!prompt || loading.value || hintLoading.value) return
+  const retrying = Boolean(options.retry)
+  const attachmentsToSend = retrying
+    ? failedAttachments.value
+    : (!options.prompt ? pendingAttachments.value.filter(item => item.status !== 'parsing' && item.status !== 'error') : [])
+
+  if ((!prompt && !attachmentsToSend.length) || loading.value || hintLoading.value || uploadingFiles.value) return
   speech.unlockAudio()
   greetingActive.value = false
   happyActive.value = false
   pendingHappyAfterSpeech.value = false
   speech.stop()
 
-  const retrying = Boolean(options.retry)
-  const useStepHint = options.forceHint !== undefined
-    ? options.forceHint
-    : (retrying ? failedAsHint.value : stepHintEnabled.value)
+  const useStepHint = attachmentsToSend.length
+    ? false
+    : options.forceHint !== undefined
+      ? options.forceHint
+      : (retrying ? failedAsHint.value : stepHintEnabled.value)
 
   if (useStepHint) {
     await submitStepHint(prompt, retrying, Boolean(options.prompt))
@@ -891,6 +1014,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
   loading.value = true
   error.value = ''
   failedQuestion.value = ''
+  failedAttachments.value = []
   failedAsHint.value = false
   streamingAnswer.value = ''
   streamingEvidence.value = null
@@ -899,10 +1023,31 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
   messageListRef.value?.scrollToBottom(false)
   speech.beginStreamSession('__stream__')
 
+  const attachmentSummaries: TutorAttachmentSummary[] = attachmentsToSend.map(item => ({
+    id: item.id,
+    name: item.name,
+    extension: item.extension,
+    category: item.category,
+    summaryHint: item.summaryHint,
+  }))
+  const askAttachments: StreamAskAttachmentPayload[] = attachmentsToSend.map(item => ({
+    id: item.id,
+    name: item.name,
+    category: item.category,
+    extension: item.extension,
+    mimeType: item.mimeType,
+    extractedText: item.extractedText,
+    ...(item.imageDataUrl ? { imageDataUrl: item.imageDataUrl } : {}),
+  }))
+  const displayPrompt = prompt || `请解析并总结我上传的文件：${attachmentsToSend.map(item => item.name).join('、').slice(0, 180)}`
+
   try {
-    const activeSessionId = await ensureActiveSession(prompt)
+    const activeSessionId = await ensureActiveSession(displayPrompt)
     if (!retrying) {
-      await appendUserPrompt(activeSessionId, prompt, !options.prompt)
+      await appendUserPrompt(activeSessionId, displayPrompt, !options.prompt, attachmentSummaries)
+      if (attachmentsToSend.length) {
+        clearPendingAttachments()
+      }
     }
 
     const { historyMessages, historyEntities } = buildHistoryContext()
@@ -931,6 +1076,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
         historyMessages,
         historyEntities,
         ...(focusEntities.value.length ? { entities: focusEntities.value } : {}),
+        ...(askAttachments.length ? { attachments: askAttachments } : {}),
       }
     )
     streamingStage.value = 'done'
@@ -972,7 +1118,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
       } else {
         triggerHappyBriefly()
       }
-      const zeroTriples = !data.error && Array.isArray(data.triples) && data.triples.length === 0
+      const zeroTriples = !attachmentsToSend.length && !data.error && Array.isArray(data.triples) && data.triples.length === 0
       if (zeroTriples) {
         const msgKey = savedMessage.id != null ? `id:${savedMessage.id}` : `idx:${pushedIndex}`
         await triggerEscalation(msgKey, {
@@ -1000,6 +1146,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
       error.value = apiError(e, 'AI 服务或知识图谱服务暂不可用，请检查依赖状态')
     }
     failedQuestion.value = prompt
+    failedAttachments.value = attachmentsToSend
   } finally {
     loading.value = false
     streamingStage.value = 'idle'
@@ -1092,7 +1239,7 @@ function toggleSidebarDesktop() {
               <Plus :size="14" />
               <span>新对话</span>
             </button>
-            <div class="tutor-activity-tabs" role="tablist" aria-label="助教学习活动切换">
+            <div v-squash-track="{ itemSelector: '.tutor-activity-tab', variant: 'surface' }" class="tutor-activity-tabs" role="tablist" aria-label="助教学习活动切换">
               <button
                 type="button"
                 role="tab"
@@ -1197,6 +1344,7 @@ function toggleSidebarDesktop() {
             :loading="loading"
             :error="error"
             :retry-question="failedQuestion"
+            :can-retry="Boolean(failedQuestion.trim() || failedAttachments.length)"
             :quick-prompts="quickPrompts"
             :hint-loading="hintLoading"
             :unresolved-by-key="unresolvedByKey"
@@ -1231,10 +1379,15 @@ function toggleSidebarDesktop() {
               :question="question"
               :loading="loading"
               :hint-loading="hintLoading"
+              :uploading-files="uploadingFiles"
               :step-hint-enabled="stepHintEnabled"
               :context="context"
+              :attachments="pendingAttachments"
+              :upload-error="uploadError"
               @update:question="question = $event"
               @update:step-hint-enabled="stepHintEnabled = $event"
+              @add-files="handleAddFiles"
+              @remove-attachment="handleRemoveAttachment"
               @submit="submit()"
               @stop="stopGenerating"
               @dismiss-context="contextDismissed = true"
@@ -1373,8 +1526,6 @@ function toggleSidebarDesktop() {
       :look-at-enabled="avatarPrefs.lookAtEnabled.value"
       :auto-speak="speech.autoSpeak.value"
       :rate="speech.rate.value"
-      :voice="speech.voice.value"
-      :voices="manifestVoices"
       :is-speaking="speech.isSpeaking.value"
       @close="settingsOpen = false"
       @update:nickname="avatarPrefs.setNickname"
@@ -1384,7 +1535,6 @@ function toggleSidebarDesktop() {
       @update:look-at-enabled="avatarPrefs.setLookAtEnabled"
       @toggle-auto-speak="speech.unlockAudio(); speech.toggleAutoSpeak()"
       @update:rate="speech.setRate"
-      @update:voice="speech.setVoice"
       @preview-voice="previewAvatarVoice"
       @reset-position="avatarPrefs.resetPosition()"
       @reset-all="avatarPrefs.resetAll()"

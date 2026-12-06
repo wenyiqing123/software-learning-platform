@@ -31,3 +31,13 @@ model-training/**/*.pth
 model-training/**/*.ckpt
 model-training/**/*.gguf
 model-training/**/*.onnx
+# 知识检索与声纹 TTS 桥接服务的运行环境及大体积二进制权重留在本地，不纳入源码版本库
+python-knowledge-bridge/.venv/
+**/__pycache__/
+**/*.py[cod]
+python-knowledge-bridge/.env
+python-knowledge-bridge/models/**/*.bin
+python-knowledge-bridge/models/**/*.safetensors
+python-knowledge-bridge/assets/**/*.pth
+python-knowledge-bridge/assets/**/*.wav
+python-knowledge-bridge/assets/**/*.mp3

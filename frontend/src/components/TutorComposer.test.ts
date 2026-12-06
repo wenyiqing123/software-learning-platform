@@ -76,4 +76,41 @@ describe('TutorComposer', () => {
     await wrapper.get('.tutor-context-close').trigger('click')
     expect(wrapper.emitted('dismiss-context')).toHaveLength(1)
   })
+
+  it('renders uploaded attachments above textarea, allows files-only submit, and emits add/remove events', async () => {
+    const attachments = [
+      {
+        id: 'att-word-1',
+        name: '实验报告模板——计算机组成原理.docx',
+        extension: 'docx',
+        category: 'word' as const,
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        sizeBytes: 12040,
+        charCount: 380,
+        truncated: false,
+        summaryHint: 'Word 文档 · 380 字',
+        extractedText: '实验目的与要求',
+        status: 'ready' as const,
+      },
+    ]
+    const wrapper = mount(TutorComposer, { props: { ...baseProps, question: '', attachments } })
+
+    const strip = wrapper.get('[data-testid="tutor-attachment-strip"]')
+    expect(strip.text()).toContain('实验报告模板——计算机组成原理.docx')
+    expect(strip.text()).toContain('W')
+
+    // 附件卡片位于 textarea 上方
+    const stripEl = strip.element
+    const textareaEl = wrapper.get('#question-input').element
+    expect(stripEl.compareDocumentPosition(textareaEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    // 不输入文字也可直接发送附件解析请求
+    const sendBtn = wrapper.get('[data-testid="tutor-send"]')
+    expect(sendBtn.attributes('disabled')).toBeUndefined()
+    await sendBtn.trigger('click')
+    expect(wrapper.emitted('submit')).toHaveLength(1)
+
+    await wrapper.get('[data-testid="tutor-attachment-remove"]').trigger('click')
+    expect(wrapper.emitted('remove-attachment')).toEqual([['att-word-1']])
+  })
 })

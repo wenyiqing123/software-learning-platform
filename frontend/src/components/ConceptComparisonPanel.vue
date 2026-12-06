@@ -14,6 +14,8 @@ import ContentSkeleton from './ContentSkeleton.vue'
 import RealProgressBar from './RealProgressBar.vue'
 import SkeletonCrossfade from './SkeletonCrossfade.vue'
 import { useObservableProgress } from '../composables/useObservableProgress'
+import { vSquashTrack } from '../directives/vSquashTrack'
+import { vFloatingDock } from '../directives/vFloatingDock'
 
 const props = withDefaults(defineProps<{
   coursePoints?: KnowledgePoint[]
@@ -194,7 +196,7 @@ onBeforeUnmount(() => {
           <p class="eyebrow">图谱集合对比</p>
           <h2>双概念知识结构对比矩阵</h2>
         </div>
-        <div class="compare-presets" data-testid="compare-presets">
+        <div v-squash-track="{ itemSelector: '.compare-preset-btn', variant: 'surface' }" v-floating-dock="{ itemSelector: '.compare-preset-btn', variant: 'pill' }" class="compare-presets" data-testid="compare-presets">
           <span class="compare-presets-label">高频预设：</span>
           <button
             v-for="preset in CONCEPT_COMPARISON_PRESETS"
@@ -205,7 +207,7 @@ onBeforeUnmount(() => {
             :data-testid="`compare-preset-${preset.id}`"
             @click="applyPreset(preset)"
           >
-            {{ preset.label }}
+            <span class="dock-label">{{ preset.label }}</span>
           </button>
         </div>
       </div>
@@ -445,14 +447,20 @@ onBeforeUnmount(() => {
 
 .compare-presets {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
+  padding: 12px 6px 8px;
+  margin: -12px -6px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .compare-presets-label {
+  flex: none;
   color: var(--text-muted);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .compare-preset-btn {
@@ -469,21 +477,21 @@ onBeforeUnmount(() => {
 }
 
 .compare-preset-btn:hover {
-  color: var(--accent-strong);
-  border-color: var(--border-focus);
+  color: var(--dock-selected-text);
+  border-color: var(--dock-selected-border);
 }
 
 .compare-preset-btn:focus-visible {
-  color: var(--accent-strong);
-  border-color: var(--border-focus);
+  color: var(--dock-selected-text);
+  border-color: var(--dock-selected-border);
   box-shadow: var(--focus-ring);
   outline: none;
 }
 
 .compare-preset-btn.active {
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  color: var(--dock-selected-text);
+  background: var(--dock-selected-bg);
+  border-color: var(--dock-selected-border);
   font-weight: 600;
 }
 

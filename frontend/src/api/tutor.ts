@@ -35,12 +35,27 @@ export const sessionMessages = (id: number) => api.get('/tutor/sessions/' + id +
 export const saveMessage = (id: number, payload: { role: string; content: string; mode: string; metadata?: unknown }) => api.post('/tutor/sessions/' + id + '/messages', payload).then(r => r.data)
 export const deleteSession = (id: number) => api.delete('/tutor/sessions/' + id).then(r => r.data)
 
+export interface StreamAskAttachmentPayload {
+  id: string
+  name: string
+  category: string
+  extension: string
+  mimeType: string
+  extractedText: string
+  imageDataUrl?: string | null
+}
+
 export async function streamAsk(
   question: string,
   mode: string,
   onEvent: (name: string, payload: any) => void,
   signal?: AbortSignal,
-  history?: { historyMessages: string[]; historyEntities: string[]; entities?: string[] }
+  history?: {
+    historyMessages: string[]
+    historyEntities: string[]
+    entities?: string[]
+    attachments?: StreamAskAttachmentPayload[]
+  }
 ) {
   const request = () => fetch('/api/ai/ask/stream', {
     method: 'POST', signal,

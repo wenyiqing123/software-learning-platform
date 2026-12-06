@@ -3,7 +3,8 @@ import { ref } from 'vue'
 import { Eye, EyeOff, RotateCcw, SlidersHorizontal, Volume2, X } from '@lucide/vue'
 import SpringModal from './SpringModal.vue'
 import { AVATAR_ORB_SIZES, type AvatarOrbSize } from '../composables/useTutorAvatarPrefs'
-import { SPEECH_RATE_OPTIONS, type SpeechRateOption, type SpeechVoiceOption } from '../composables/useTutorSpeechQueue'
+import { SPEECH_RATE_OPTIONS, LOCKED_CLONE_VOICE_LABEL, type SpeechRateOption } from '../composables/useTutorSpeechQueue'
+import { vSquashTrack } from '../directives/vSquashTrack'
 
 export interface AvatarSkinOption {
   id: string
@@ -22,8 +23,6 @@ const props = defineProps<{
   lookAtEnabled: boolean
   autoSpeak: boolean
   rate: number
-  voice: string
-  voices: ReadonlyArray<SpeechVoiceOption>
   isSpeaking: boolean
 }>()
 
@@ -36,7 +35,6 @@ const emit = defineEmits<{
   'update:lookAtEnabled': [value: boolean]
   'toggle-auto-speak': []
   'update:rate': [value: SpeechRateOption]
-  'update:voice': [value: string]
   'preview-voice': []
   'reset-position': []
   'reset-all': []
@@ -78,7 +76,7 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
           </span>
           <div>
             <h2 id="avatar-settings-title" class="avatar-settings-title">数字人助教设置</h2>
-            <p class="avatar-settings-subtitle">自定义 2D 助教形象、换装皮肤、互动动效与同步语音音色</p>
+            <p class="avatar-settings-subtitle">自定义 2D 助教形象、换装皮肤、互动动效与同步语音朗读</p>
           </div>
         </div>
         <button
@@ -137,7 +135,7 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
 
             <div class="form-field">
               <span class="form-label">立绘尺寸</span>
-              <div class="avatar-segment-group" role="group" aria-label="立绘尺寸">
+              <div v-squash-track="{ itemSelector: '.avatar-segment-btn', variant: 'accent-soft' }" class="avatar-segment-group" role="group" aria-label="立绘尺寸">
                 <button
                   v-for="item in sizeEntries"
                   :key="item.key"
@@ -156,7 +154,7 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
 
           <div class="form-field">
             <span class="form-label">主题皮肤</span>
-            <div class="avatar-skin-grid" role="radiogroup" aria-label="选择数字人皮肤">
+            <div v-squash-track="{ itemSelector: '.avatar-skin-card', variant: 'accent-soft-bordered' }" class="avatar-skin-grid" role="radiogroup" aria-label="选择数字人皮肤">
               <button
                 v-for="skin in skins"
                 :key="skin.id"
@@ -180,8 +178,8 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
 
         <div class="form-section">
           <div class="form-section-head">
-            <h3 class="form-section-title">音文同步朗读与音色</h3>
-            <p class="form-section-desc">回答时根据真实音频播放进度同步显示文字与嘴型，可在正在读的消息旁一键开关声音</p>
+            <h3 class="form-section-title">音文同步朗读与语速</h3>
+            <p class="form-section-desc">回答时根据真实音频播放进度同步显示文字与嘴型，音色已固定为你的专属克隆音色</p>
           </div>
 
           <div class="avatar-toggle-row">
@@ -204,21 +202,16 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
 
           <div class="avatar-two-col">
             <div class="form-field">
-              <label class="form-label" for="avatar-voice-select">朗读音色</label>
-              <select
-                id="avatar-voice-select"
-                class="avatar-setting-select"
-                :value="voice"
-                data-testid="avatar-setting-voice"
-                @change="emit('update:voice', ($event.target as HTMLSelectElement).value)"
-              >
-                <option v-for="v in voices" :key="v.id" :value="v.id">{{ v.label }}</option>
-              </select>
+              <span class="form-label">当前音色</span>
+              <div class="avatar-locked-voice-pill" data-testid="avatar-setting-locked-voice">
+                <Volume2 :size="13" aria-hidden="true" />
+                <span>{{ LOCKED_CLONE_VOICE_LABEL }}</span>
+              </div>
             </div>
 
             <div class="form-field">
               <span class="form-label">语速调节</span>
-              <div class="avatar-segment-group" role="group" aria-label="语速调节">
+              <div v-squash-track="{ itemSelector: '.avatar-segment-btn', variant: 'accent-soft' }" class="avatar-segment-group" role="group" aria-label="语速调节">
                 <button
                   v-for="opt in SPEECH_RATE_OPTIONS"
                   :key="opt"
@@ -380,8 +373,7 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
   overscroll-behavior: contain;
 }
 
-.avatar-setting-input,
-.avatar-setting-select {
+.avatar-setting-input {
   width: 100%;
   min-height: 38px;
   padding: 7px 12px;
@@ -391,6 +383,32 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
   border-radius: var(--radius-sm);
   font: inherit;
   font-size: 13px;
+  outline: none;
+  transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+
+.avatar-setting-input:hover:not(:disabled, :focus) {
+  border-color: var(--border-strong);
+}
+
+.avatar-setting-input:focus {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring-soft);
+  outline: none;
+}
+
+.avatar-locked-voice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 7px 12px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--border-focus) 32%, var(--border-default));
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .avatar-skin-grid {

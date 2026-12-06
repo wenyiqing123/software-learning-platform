@@ -6,6 +6,7 @@ import { mermaidThemeVariables } from '../domain/vizPalette'
 import BlurReveal from './BlurReveal.vue'
 import ShimmerSkeleton from './ShimmerSkeleton.vue'
 import SpringModal from './SpringModal.vue'
+import { vSquashTrack } from '../directives/vSquashTrack'
 
 const props = defineProps<{
   code: string
@@ -220,7 +221,7 @@ onBeforeUnmount(() => {
         <span v-else-if="copyState === 'failed'" class="mermaid-status-text" role="status">复制失败</span>
       </div>
       <div class="mermaid-actions">
-        <div class="mermaid-mode-tabs" role="group" aria-label="图表视图切换">
+        <div v-squash-track="{ itemSelector: '.mermaid-tab-btn', variant: 'surface' }" class="mermaid-mode-tabs" role="group" aria-label="图表视图切换">
           <button
             type="button"
             class="mermaid-tab-btn"

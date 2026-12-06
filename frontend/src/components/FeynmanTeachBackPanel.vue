@@ -21,6 +21,8 @@ import { apiError, learningApi, type FeynmanEvaluateResponse, type KnowledgePoin
 import { buildMissingTripleRemediations } from '../domain/feynmanRemediation'
 import MarkdownContent from './MarkdownContent.vue'
 import RealProgressBar from './RealProgressBar.vue'
+import { vSquashTrack } from '../directives/vSquashTrack'
+import { vFloatingDock } from '../directives/vFloatingDock'
 
 const props = withDefaults(defineProps<{
   initialKnowledgePoint?: string
@@ -312,7 +314,7 @@ function jumpToGraph(entity: string) {
               {{ point.name }}
             </option>
           </datalist>
-          <div v-if="topicOptions.length" class="feynman-topic-chips" aria-label="课程知识点快选">
+          <div v-if="topicOptions.length" v-squash-track="{ itemSelector: '.feynman-chip-btn', variant: 'surface' }" v-floating-dock="{ itemSelector: '.feynman-chip-btn', variant: 'pill' }" class="feynman-topic-chips" aria-label="课程知识点快选">
             <button
               v-for="point in topicOptions"
               :key="point.id"
@@ -322,7 +324,7 @@ function jumpToGraph(entity: string) {
               :disabled="loading"
               @click="selectQuickTopic(point)"
             >
-              {{ point.name }}
+              <span class="dock-label">{{ point.name }}</span>
             </button>
           </div>
           <span v-else-if="pointsLoading" class="feynman-subhint">正在加载课程知识点列表…</span>
@@ -666,8 +668,12 @@ function jumpToGraph(entity: string) {
 
 .feynman-topic-chips {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
+  padding: 12px 6px 8px;
+  margin: -12px -6px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .feynman-chip-btn {
@@ -684,14 +690,14 @@ function jumpToGraph(entity: string) {
 }
 
 .feynman-chip-btn:hover:not(:disabled) {
-  color: var(--accent-strong);
-  border-color: var(--border-focus);
+  color: var(--dock-selected-text);
+  border-color: var(--dock-selected-border);
 }
 
 .feynman-chip-btn.active {
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  border-color: var(--border-focus);
+  color: var(--dock-selected-text);
+  background: var(--dock-selected-bg);
+  border-color: var(--dock-selected-border);
   font-weight: 600;
 }
 

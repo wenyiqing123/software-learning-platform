@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $base = 'http://127.0.0.1:8080'
 $root = Split-Path -Parent $PSScriptRoot
 $values = @{}

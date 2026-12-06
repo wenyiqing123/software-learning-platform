@@ -126,6 +126,39 @@ class AnswerStreamSessionTest {
         verifyNoInteractions(model);
     }
 
+    @Test void qwenRankedSseEmitsHonestAssistantDoneWhenSelectionReportsInsufficient() throws Exception {
+        when(python.retrieve(anyString(), anyList(), anyList())).thenReturn(singleFactEvidence());
+        ChatModel rankedModel = mock(ChatModel.class);
+        when(rankedModel.call(any(Prompt.class)))
+                .thenReturn(modelText("{\"status\":\"INSUFFICIENT\",\"taskType\":\"SINGLE_FACT\",\"selectedIds\":[]}"));
+        service = withDedicatedRankedModel(rankedModel);
+
+        start(QaMode.RANKED, Duration.ofSeconds(3));
+        await(emitter.finished);
+
+        assertThat(emitter.names()).containsExactly("status", "knowledge", "delta", "done");
+        AnswerResponse donePayload = (AnswerResponse) emitter.events.getLast().payload();
+        assertThat(donePayload.errorCode()).isNull();
+        assertThat(donePayload.answer()).contains("现有课程证据不足");
+        verify(rankedModel, times(1)).call(any(Prompt.class));
+        verifyNoInteractions(model);
+    }
+
+    @Test void interactiveStreamPassesBoundarySystemPromptWhenDedicatedRankedIsDisabled() throws Exception {
+        when(python.retrieve(anyString(), anyList(), anyList())).thenReturn(singleFactEvidence());
+        when(model.stream(any(Prompt.class))).thenReturn(Flux.just(text("不能，原文限定了航班有余票。")));
+
+        start(QaMode.RANKED, Duration.ofSeconds(3));
+        await(emitter.finished);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(Prompt.class);
+        verify(model).stream(captor.capture());
+        assertThat(captor.getValue().getInstructions()).hasSize(2);
+        assertThat(captor.getValue().getInstructions().getFirst().getText()).contains("严禁只截取一半", "现有课程证据未说明具体处理方式");
+        assertThat(captor.getValue().getInstructions().get(1).getText()).contains("[1] raw first -[rel]-> high", "问题：question");
+        assertThat(emitter.names()).containsExactly("status", "knowledge", "delta", "done");
+    }
+
     @Test void synchronousFailureHasOneSafeErrorNoDoneAndNoDroppedReactiveError() throws Exception {
         when(model.stream(any(Prompt.class))).thenReturn(Flux.error(new IllegalStateException("Bearer sk-sensitive")));
         start(QaMode.DIRECT, Duration.ofSeconds(2));

@@ -20,11 +20,14 @@
 .fullscreen-node-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
 .graph-viewport-footer{justify-content:space-between;width:100%}
 .graph-legend,.graph-examples{color:var(--text-muted);font-size:12px}
+.graph-examples{flex-wrap:nowrap;max-width:100%;padding:8px 6px;margin:-8px -6px;overflow-x:auto;scrollbar-width:none}
+.graph-examples>span{flex:none;white-space:nowrap}
 .legend-node{width:9px;height:9px;background:var(--accent-soft);border:1px solid var(--border-focus);border-radius:50%}
 .legend-line{width:16px;height:1px;background:var(--border-strong)}
 .graph-hint svg{color:var(--text-subtle)}
 .graph-examples button{min-height:30px;padding:3px 8px;color:var(--accent-strong);background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-sm);font-size:12px}
 .graph-examples button:hover{background:var(--accent-soft)}
+.graph-examples button.active{color:var(--dock-selected-text);background:var(--dock-selected-bg);border-color:var(--dock-selected-border)}
 .entity-panel{padding:var(--card-padding);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--card-radius);box-shadow:var(--shadow-xs)}
 .entity-panel h2{margin:0;color:var(--text);font-size:18px;overflow-wrap:anywhere}
 .entity-type{display:inline-flex;margin-top:8px;padding:2px 8px;color:var(--accent-strong);background:var(--accent-soft);border-radius:var(--radius-pill);font-size:12px}

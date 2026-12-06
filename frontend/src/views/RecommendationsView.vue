@@ -16,6 +16,7 @@ import RevealSection from '../components/RevealSection.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
 import { useDeckViewMode } from '../composables/useDeckViewMode'
 import { vReveal } from '../directives/vReveal'
+import { vSquashTrack } from '../directives/vSquashTrack'
 import {
   effectiveMasteryPercent,
   normalizeReviewUrgency,
@@ -138,7 +139,7 @@ onBeforeUnmount(() => {
   <div class="page-stack">
     <SectionHeading v-reveal eyebrow="基于你的学习记录" title="为你推荐" description="基于掌握度、错题与先修关系的可解释规则推荐。">
       <div class="rec-header-tools">
-        <div class="rec-mode-switch" role="tablist" aria-label="推荐展示模式">
+        <div v-squash-track="{ variant: 'surface' }" class="rec-mode-switch" role="tablist" aria-label="推荐展示模式">
           <button type="button" role="tab" class="rec-mode-btn" :class="{ active: viewMode === 'deck' }" :aria-selected="viewMode === 'deck'" data-testid="rec-mode-deck" @click="viewMode = 'deck'">滚轮聚焦</button>
           <button type="button" role="tab" class="rec-mode-btn" :class="{ active: viewMode === 'list' }" :aria-selected="viewMode === 'list'" data-testid="rec-mode-list" @click="viewMode = 'list'">全部列表</button>
         </div>

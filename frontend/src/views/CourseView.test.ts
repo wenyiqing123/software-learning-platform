@@ -323,6 +323,81 @@ describe('CourseView', () => {
     expect((topDialog!.querySelector('[aria-label="笔记标签"]') as HTMLInputElement).value).toBe('易错点')
     wrapper.unmount()
   })
+
+  it('recomputes accurate scroll reading percentage when clicking completed or unread outline items', async () => {
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true })
+    Object.defineProperty(window, 'scrollY', { value: 170, configurable: true })
+    Object.defineProperty(document.documentElement, 'clientHeight', { value: 900, configurable: true })
+    Object.defineProperty(document.documentElement, 'scrollHeight', { value: 1800, configurable: true })
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      cb(0)
+      return 1
+    })
+
+    const { wrapper } = await mountCourseView({ courseId: '1', sectionId: '102' })
+    try {
+      const articleEl = wrapper.get('article.study-reading').element as HTMLElement
+      vi.spyOn(articleEl, 'getBoundingClientRect').mockReturnValue({
+        top: 84,
+        left: 0,
+        right: 720,
+        bottom: 1484,
+        width: 720,
+        height: 1400,
+        x: 0,
+        y: 84,
+        toJSON: () => ({}),
+      })
+
+      const outlineButtons = wrapper.findAll('.outline-item')
+      await outlineButtons[0].trigger('click')
+      await flushPromises()
+
+      const bar = wrapper.get('[data-testid="reading-progress-bar"]')
+      expect(bar.text()).toContain('本节阅读 0%')
+      expect(bar.attributes('aria-valuenow')).toBe('0')
+
+      // 继续向下滚动到小节中段（start=174, span=726, scrollY=537 -> 50%）
+      Object.defineProperty(window, 'scrollY', { value: 537, configurable: true })
+      vi.spyOn(articleEl, 'getBoundingClientRect').mockReturnValue({
+        top: -283,
+        left: 0,
+        right: 720,
+        bottom: 1117,
+        width: 720,
+        height: 1400,
+        x: 0,
+        y: -283,
+        toJSON: () => ({}),
+      })
+      window.dispatchEvent(new Event('scroll'))
+      await flushPromises()
+      expect(bar.text()).toContain('本节阅读 50%')
+
+      // 点击切到未读小节 102 并重置滚动回顶部，应实时回落为 0%
+      Object.defineProperty(window, 'scrollY', { value: 170, configurable: true })
+      await outlineButtons[1].trigger('click')
+      await flushPromises()
+      vi.spyOn(wrapper.get('article.study-reading').element, 'getBoundingClientRect').mockReturnValue({
+        top: 84,
+        left: 0,
+        right: 720,
+        bottom: 1484,
+        width: 720,
+        height: 1400,
+        x: 0,
+        y: 84,
+        toJSON: () => ({}),
+      })
+      window.dispatchEvent(new Event('scroll'))
+      await flushPromises()
+      expect(wrapper.get('[data-testid="reading-progress-bar"]').text()).toContain('本节阅读 0%')
+    } finally {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+      wrapper.unmount()
+    }
+  })
 })
 
 afterEach(() => {

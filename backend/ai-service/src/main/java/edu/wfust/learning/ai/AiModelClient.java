@@ -7,6 +7,7 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.content.Media;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
@@ -30,25 +31,39 @@ public final class AiModelClient {
     public ModelSettings settings() { return settings; }
     public void requireConfigured() { settings.requireConfigured(); }
     private Prompt prompt(String text) {
-        return prompt(text, null);
+        return prompt(text, null, List.of(), settings.options());
     }
     private Prompt prompt(String text, String systemMessage) {
-        return prompt(text, systemMessage, settings.options());
+        return prompt(text, systemMessage, List.of(), settings.options());
     }
     private Prompt prompt(String text, String systemMessage, org.springframework.ai.openai.OpenAiChatOptions options) {
+        return prompt(text, systemMessage, List.of(), options);
+    }
+    private Prompt prompt(String text, String systemMessage, List<Media> media,
+                          org.springframework.ai.openai.OpenAiChatOptions options) {
         // A UserMessage preserves Python's braces, newlines and whitespace without template evaluation.
         List<Message> messages = new ArrayList<>();
         if (systemMessage != null && !systemMessage.isBlank()) messages.add(new SystemMessage(systemMessage));
-        messages.add(new UserMessage(text));
+        UserMessage userMessage = media == null || media.isEmpty()
+                ? new UserMessage(text)
+                : UserMessage.builder().text(text).media(media).build();
+        messages.add(userMessage);
         return new Prompt(messages, options);
     }
     public ChatResponse call(String text) {
         return call(text, null);
     }
+    public ChatResponse callWithMedia(String text, List<Media> media) {
+        requireConfigured();
+        try {
+            return requireAnswer(model.call(prompt(text, null, media, settings.options())));
+        } catch (AiFailure failure) { throw failure; }
+        catch (RuntimeException exception) { throw AiFailure.model(exception); }
+    }
     public ChatResponse call(String text, String systemMessage) {
         requireConfigured();
         try {
-            return requireAnswer(model.call(prompt(text, systemMessage)));
+            return requireAnswer(model.call(prompt(text, systemMessage, List.of(), settings.options())));
         } catch (AiFailure failure) { throw failure; }
         catch (RuntimeException exception) { throw AiFailure.model(exception); }
     }
@@ -65,9 +80,16 @@ public final class AiModelClient {
         catch (RuntimeException exception) { throw AiFailure.model(exception); }
     }
     public Flux<ChatResponse> stream(String text) {
+        return streamWithMedia(text, List.of());
+    }
+    public Flux<ChatResponse> streamWithMedia(String text, List<Media> media) {
+        return streamWithMedia(text, null, media);
+    }
+
+    public Flux<ChatResponse> streamWithMedia(String text, String systemMessage, List<Media> media) {
         return Flux.defer(() -> {
             requireConfigured();
-            return model.stream(prompt(text));
+            return model.stream(prompt(text, systemMessage, media, settings.options()));
         }).timeout(settings.httpTimeout()).onErrorMap(error -> error instanceof AiFailure ? error : AiFailure.model(error));
     }
     private ChatResponse requireAnswer(ChatResponse response) {

@@ -21,6 +21,7 @@ class AnswerCoordinatorTest {
         var model = mock(AiModelClient.class);
         var prompt = new PythonKnowledgeResponse("question", List.of(), List.of(new PythonTriple("加工", "命名", "动宾短语", .9)), " ORIGINAL PROMPT ", true, "template");
         when(model.settings()).thenReturn(new ModelSettings("http://provider", "key", "model", .2, 128, Duration.ofSeconds(1)));
+        when(knowledge.spaceId()).thenReturn(2);
         when(knowledge.retrieve(anyString(), anyList(), anyList())).thenReturn(prompt);
 
         var coordinator = new AnswerPreparationCoordinator(knowledge, new PromptStrategy(JsonMapper.builder().build()), model, null, null);
@@ -28,6 +29,7 @@ class AnswerCoordinatorTest {
 
         assertThat(prepared.prompt()).isEqualTo(" ORIGINAL PROMPT ");
         assertThat(prepared.provenance().promptSource()).isEqualTo("PYTHON_ORIGINAL");
+        assertThat(prepared.provenance().spaceId()).isEqualTo(2);
         assertThat(prepared.knowledge().triples()).hasSize(1);
     }
 }

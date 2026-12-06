@@ -7,6 +7,7 @@ import ElTooltip from 'element-plus/es/components/tooltip/index.mjs'
 import { useDelayedLoading } from '../composables/useDelayedLoading'
 import BlurReveal from './BlurReveal.vue'
 import ContentSkeleton, { type SkeletonVariant } from './ContentSkeleton.vue'
+import { vFloatingDock } from '../directives/vFloatingDock'
 
 const props = withDefaults(defineProps<{
   title: string
@@ -176,7 +177,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-if="searchable" class="visualization-search"><Search :size="14" /><input :value="searchValue" :placeholder="searchPlaceholder" aria-label="搜索图谱节点" @input="emit('search', ($event.target as HTMLInputElement).value)" @keydown.enter.prevent="emit('search', ($event.target as HTMLInputElement).value)" /></div>
-      <div class="visualization-actions" aria-label="图谱工具">
+      <div v-floating-dock="{ itemSelector: '.el-button', variant: 'icon', maxScale: 1.18, maxLiftPx: 4, radiusPx: 92, maxMarginBonusPx: 2.5, maxTotalExpandPx: 14, selectionMode: 'reactive', singleRowScroll: false }" class="visualization-actions" aria-label="图谱工具">
         <ElTooltip content="2D 图谱" :placement="isFullscreen ? 'bottom' : 'top'" :teleported="!isFullscreen">
           <ElButton text :type="mode === '2d' ? 'primary' : 'info'" aria-label="2D 图谱" :aria-pressed="mode === '2d'" @click="emit('mode-change', '2d')"><Network :size="15" /></ElButton>
         </ElTooltip>
@@ -225,23 +226,29 @@ onBeforeUnmount(() => {
 <style scoped>
 .visualization-viewport{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr);grid-auto-rows:auto;min-width:0;overflow:hidden;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-xs)}
 .visualization-viewport.is-fullscreen,.visualization-viewport:fullscreen{position:fixed;inset:0;z-index:1200;display:block;width:100%;height:100vh;height:100dvh;border:0;border-radius:0;box-shadow:none;background:var(--surface-soft)}
-.visualization-toolbar{position:relative;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 16px;border-bottom:1px solid var(--border-soft)}
+.visualization-toolbar{position:relative;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:12px 14px;border-bottom:1px solid var(--border-soft)}
 .visualization-viewport.is-fullscreen .visualization-toolbar,.visualization-viewport:fullscreen .visualization-toolbar{position:absolute;top:16px;left:16px;right:16px;z-index:4;padding:0;border-bottom:0;align-items:flex-start;justify-content:space-between;gap:12px;pointer-events:none}
 .visualization-heading,.visualization-title-row,.visualization-actions,.visualization-search{display:flex;align-items:center;gap:8px}
-.visualization-heading{flex:1 1 190px;min-width:0}
+.visualization-heading{flex:3 1 298px;min-width:0}
 .visualization-heading>div{min-width:0;overflow-wrap:anywhere}
 .visualization-viewport.is-fullscreen .visualization-heading,.visualization-viewport:fullscreen .visualization-heading{flex:0 1 auto;max-width:min(560px,calc(100vw - 32px));padding:12px 16px;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(12px);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-sm);pointer-events:auto}
 .visualization-mark{display:grid;place-items:center;flex:0 0 32px;height:32px;color:var(--accent);background:var(--accent-soft);border-radius:var(--radius-sm)}
 .visualization-title-row{flex-wrap:wrap;font-size:14px}
 .visualization-heading p{margin:3px 0 0;color:var(--text-muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
-.visualization-search{flex:1 1 140px;min-width:0;padding:0 12px;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-default);border-radius:var(--radius-sm)}
+.visualization-search{flex:0.55 3 114px;max-width:168px;flex-wrap:nowrap;min-width:0;min-height:36px;padding:0 9px;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-default);border-radius:var(--radius-sm);transition:border-color var(--motion),box-shadow var(--motion)}
+.visualization-search:hover{border-color:var(--border-strong)}
+.visualization-search:focus-within{border-color:var(--border-focus);box-shadow:var(--focus-ring);outline:2px solid transparent;outline-offset:0}
+.visualization-search>svg{flex:none;pointer-events:none}
 .visualization-viewport.is-fullscreen .visualization-search,.visualization-viewport:fullscreen .visualization-search{flex:0 1 260px;max-width:100%;min-height:46px;background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(12px);box-shadow:var(--shadow-sm);pointer-events:auto}
-.visualization-search input{width:100%;min-height:34px;padding:4px 0;border:0;background:transparent;outline:0;font-size:13px}
-.visualization-search:focus-within{border-color:var(--border-focus);box-shadow:var(--focus-ring)}
-.visualization-actions{flex-wrap:wrap;gap:8px;padding:3px;background:var(--surface-tint);border-radius:var(--radius-sm)}
+.visualization-search input{flex:1 1 auto;width:auto;min-width:0;min-height:34px;padding:0;border:0;border-radius:0;outline:0;background:transparent;box-shadow:none;color:var(--text);font-size:13px}
+.visualization-search input:is(:hover,:focus,:focus-visible,:-moz-ui-invalid){border:0;outline:0;box-shadow:none;background:transparent}
+.visualization-search input:is(:autofill,:-webkit-autofill,:-webkit-autofill:hover,:-webkit-autofill:focus){-webkit-text-fill-color:var(--text);-webkit-box-shadow:0 0 0 1000px var(--surface-soft) inset;box-shadow:0 0 0 1000px var(--surface-soft) inset;caret-color:var(--text)}
+.visualization-viewport.is-fullscreen .visualization-search input:is(:autofill,:-webkit-autofill,:-webkit-autofill:hover,:-webkit-autofill:focus),.visualization-viewport:fullscreen .visualization-search input:is(:autofill,:-webkit-autofill,:-webkit-autofill:hover,:-webkit-autofill:focus){-webkit-box-shadow:0 0 0 1000px var(--surface) inset;box-shadow:0 0 0 1000px var(--surface) inset}
+.visualization-actions{flex:none;justify-content:center;flex-wrap:nowrap;gap:4px;min-width:240px;padding:4px 8px;background:var(--surface-tint);border-radius:var(--radius-sm)}
 .visualization-viewport.is-fullscreen .visualization-actions,.visualization-viewport:fullscreen .visualization-actions{margin-left:auto;background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:blur(12px);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-sm);pointer-events:auto}
-.visualization-actions :deep(.el-button){width:40px;height:40px;padding:0;margin:0;color:var(--text-muted);border-radius:var(--radius-sm)}
-.visualization-actions :deep(.el-button:hover),.visualization-actions :deep(.el-button[aria-pressed=true]){color:var(--accent-strong);background:var(--surface);box-shadow:var(--shadow-xs)}
+.visualization-actions :deep(.el-button){width:36px;height:36px;padding:0;margin:0;color:var(--text-muted);border:1px solid transparent;border-radius:var(--radius-sm)}
+.visualization-actions :deep(.el-button:hover){color:var(--dock-selected-text);background:var(--surface);box-shadow:var(--shadow-xs)}
+.visualization-actions :deep(.el-button[aria-pressed=true]){color:var(--dock-selected-text);background:var(--dock-selected-bg);border-color:var(--dock-selected-border);box-shadow:var(--dock-selected-ring)}
 .visualization-stage{position:relative;display:grid;grid-template-rows:minmax(0,1fr);isolation:isolate;min-height:390px;background:var(--surface-soft) radial-gradient(var(--border-default) 1px,transparent 1px) 0 0 / 20px 20px}
 .visualization-viewport.is-fullscreen .visualization-stage,.visualization-viewport:fullscreen .visualization-stage{position:absolute;inset:0;width:100%;height:100%;min-height:100%;z-index:0}
 .visualization-stage > :slotted(*){width:100%;height:100%;min-width:0}
@@ -262,6 +269,6 @@ onBeforeUnmount(() => {
 .visualization-footer{padding:12px 16px;border-top:1px solid var(--border-soft)}
 .visualization-viewport.is-fullscreen .visualization-footer,.visualization-viewport:fullscreen .visualization-footer{position:absolute;bottom:16px;left:16px;right:auto;z-index:4;max-width:calc(100vw - 32px);padding:8px 16px;border-top:0;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(12px);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-sm);pointer-events:auto}
 .visualization-overlay{position:absolute;right:16px;bottom:56px;z-index:4;max-width:min(320px,calc(100vw - 32px));pointer-events:auto}
-@media(max-width:700px){.visualization-stage{min-height:320px}.visualization-toolbar,.visualization-footer{padding-inline:12px}}
-@media(max-width:620px){.visualization-state{padding:var(--card-padding)}.visualization-viewport.is-fullscreen .visualization-toolbar,.visualization-viewport:fullscreen .visualization-toolbar{top:12px;left:12px;right:12px}.visualization-viewport.is-fullscreen .visualization-footer,.visualization-viewport:fullscreen .visualization-footer{bottom:12px;left:12px;max-width:calc(100vw - 24px)}.visualization-overlay{right:12px;bottom:64px;max-width:calc(100vw - 24px)}}
+@media(max-width:700px){.visualization-stage{min-height:320px}.visualization-toolbar,.visualization-footer{padding-inline:12px}.visualization-search{flex:1 1 180px;max-width:none}}
+@media(max-width:620px){.visualization-state{padding:var(--card-padding)}.visualization-actions{min-width:0;max-width:100%;overflow-x:auto}.visualization-viewport.is-fullscreen .visualization-toolbar,.visualization-viewport:fullscreen .visualization-toolbar{top:12px;left:12px;right:12px}.visualization-viewport.is-fullscreen .visualization-footer,.visualization-viewport:fullscreen .visualization-footer{bottom:12px;left:12px;max-width:calc(100vw - 24px)}.visualization-overlay{right:12px;bottom:64px;max-width:calc(100vw - 24px)}}
 </style>

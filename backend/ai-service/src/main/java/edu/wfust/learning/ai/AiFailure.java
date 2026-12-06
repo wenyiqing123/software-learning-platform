@@ -21,8 +21,34 @@ public class AiFailure extends RuntimeException {
     public String code() { return code; }
     public boolean configured() { return configured; }
     public static AiFailure model(Throwable cause) {
+        if (hasCauseKeyword(cause, "413", "prompt exceeds", "token limit", "context length", "too large")) {
+            return new AiFailure(HttpStatus.PAYLOAD_TOO_LARGE, "AI_PROMPT_TOO_LONG",
+                    "上传的文件或对话内容过长，超出模型单次处理上限，请精简附件或分批发送。", true, cause);
+        }
+        if (hasCauseKeyword(cause, "401", "invalid_api_key", "authentication", "unauthorized")) {
+            return new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "MODEL_AUTH_FAILED",
+                    "本地或上游模型鉴权失败，请检查模型 API 密钥配置。", false, cause);
+        }
         return new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "MODEL_UNAVAILABLE",
                 "模型服务暂不可用，请检查模型配置后重试。", true, cause);
+    }
+
+    private static boolean hasCauseKeyword(Throwable cause, String... keywords) {
+        Throwable cursor = cause;
+        int depth = 0;
+        while (cursor != null && depth++ < 12) {
+            String msg = cursor.getMessage();
+            if (msg != null) {
+                String lower = msg.toLowerCase(java.util.Locale.ROOT);
+                for (String keyword : keywords) {
+                    if (lower.contains(keyword)) {
+                        return true;
+                    }
+                }
+            }
+            cursor = cursor.getCause();
+        }
+        return false;
     }
     public static AiFailure modelEmpty() {
         return new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "MODEL_EMPTY",

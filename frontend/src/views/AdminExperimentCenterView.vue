@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import SectionHeading from '../components/SectionHeading.vue'
+import { vSquashTrack } from '../directives/vSquashTrack'
 import ExperimentsView from './ExperimentsView.vue'
 import ExperimentTaskAdminView from './ExperimentTaskAdminView.vue'
 import EvaluationAdminView from './EvaluationAdminView.vue'
@@ -21,7 +22,7 @@ function selectTab(key: string) { void router.replace({ path: '/admin/experiment
 <template>
   <div class="page-stack admin-center-page">
     <SectionHeading eyebrow="管理员工作台 · 研究与评价" title="实验与评价中心" description="统一管理问答对照、实验任务分组和去标识化评价统计。" />
-    <nav class="admin-center-tabs" role="tablist" aria-label="实验与评价中心">
+    <nav v-squash-track="{ variant: 'surface' }" class="admin-center-tabs" role="tablist" aria-label="实验与评价中心">
       <button
         v-for="tab in tabs"
         :key="tab.key"

@@ -656,9 +656,12 @@ onBeforeUnmount(() => {
 .user-filters{gap:12px 16px}
 .user-filters label{display:flex;align-items:center;gap:8px;min-width:0;color:var(--text-muted);font-size:13px}
 .user-search-field{flex:1 1 210px;flex-wrap:nowrap;min-width:0;min-height:var(--control-height-small);padding:0 12px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);transition:border-color var(--motion),box-shadow var(--motion)}
-.user-search-field:focus-within{border-color:var(--border-focus);box-shadow:var(--focus-ring)}
-.user-search-field input{flex:1 1 auto;width:auto;min-width:0;min-height:calc(var(--control-height-small) - 2px);padding:0;border:0;background:transparent;outline:0;font-size:13px}
-.user-search-field input:focus{box-shadow:none}
+.user-search-field:hover{border-color:var(--border-strong)}
+.user-search-field:focus-within{border-color:var(--border-focus);box-shadow:var(--focus-ring);outline:2px solid transparent;outline-offset:0}
+.user-search-field>svg{flex:none;pointer-events:none}
+.user-search-field input{flex:1 1 auto;width:auto;min-width:0;min-height:calc(var(--control-height-small) - 2px);padding:0;border:0;border-radius:0;outline:0;background:transparent;box-shadow:none;color:var(--text);font-size:13px}
+.user-search-field input:is(:hover,:focus,:focus-visible,:-moz-ui-invalid){border:0;outline:0;box-shadow:none;background:transparent}
+.user-search-field input:is(:autofill,:-webkit-autofill,:-webkit-autofill:hover,:-webkit-autofill:focus){-webkit-text-fill-color:var(--text);-webkit-box-shadow:0 0 0 1000px var(--surface) inset;box-shadow:0 0 0 1000px var(--surface) inset;caret-color:var(--text)}
 .user-filters select{min-height:var(--control-height-small)}
 .user-total-count{margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:var(--text-muted);font-size:13px;font-variant-numeric:tabular-nums}
 .user-table-card{background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-xs);overflow:hidden;transition:opacity var(--motion)}

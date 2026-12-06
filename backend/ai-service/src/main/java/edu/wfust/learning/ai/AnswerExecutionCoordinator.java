@@ -9,6 +9,12 @@ import java.util.List;
 /** Owns model invocation, strategy dispatch and public response assembly. */
 final class AnswerExecutionCoordinator {
     static final String ZERO_EVIDENCE_ANSWER = "当前内容在课程知识图谱中暂未查询到相关资料，为避免提供未经课程依据验证的信息，系统暂不直接生成解答。";
+    static final String INTERACTIVE_BOUNDARY_SYSTEM = """
+            你是严谨的软件工程课程助教。请严格仅依据下方按相关性从高到低排列的课程证据作答：
+            1. 优先采用最直接回答问题的核心证据（优先看“说明”“处理逻辑”“定义”“规则”等），忽略编号、表字段明细、数据流平衡等无关背景；先用 1～2 句简明直接作答。
+            2. 若某条证据同时带有主体限定和对象限定（例如“……的旅客，对……的航班进行……”），回答必须同时完整保留两边全部限定条件，严禁只截取一半而遗漏主体或对象前提。
+            3. 面对“只要……就可以……吗？”“通过……就可以……任何……吗？”等以偏概全或全称概括提问时，只要证据中存在额外限定条件，必须明确回答“不能”或“不可以”，并指出被遗漏的限制条件（不要误答成“未说明具体处理方式”，也不要把前置条件错说成“充分条件”）。
+            4. 仅当问题追问“未满足条件时系统会怎样处理/报错/跳转”等具体处理流程、且证据确实未记载时，直接回答“现有课程证据未说明具体处理方式”，严禁反推或编造“拒绝请求”“跳转登录”“无法订票”等原文未提及的结论。""".strip();
 
     private final AiModelClient modelClient;
     private final PromptStrategy promptStrategy;
@@ -41,13 +47,15 @@ final class AnswerExecutionCoordinator {
 
     boolean usesDedicatedRankedModel(AnswerService.PreparedAnswer prepared) {
         return dedicatedGroundedRanked != null && prepared.request().mode() == QaMode.RANKED
-                && prepared.provenance().comparisonId() == null;
+                && prepared.provenance().comparisonId() == null
+                && !prepared.request().hasAttachments();
     }
 
     /** 交互式问答在图谱 0 三元组命中时统一短路返回诚实提示，避免自由模型幻觉与专有模型报错中断。 */
     boolean isInteractiveZeroEvidence(AnswerService.PreparedAnswer prepared) {
         if (prepared == null || prepared.provenance().comparisonId() != null
-                || prepared.request().mode() == QaMode.DIRECT) {
+                || prepared.request().mode() == QaMode.DIRECT
+                || prepared.request().hasAttachments()) {
             return false;
         }
         PythonKnowledgeResponse knowledge = prepared.knowledge();
@@ -64,6 +72,13 @@ final class AnswerExecutionCoordinator {
         try {
             if (isInteractiveZeroEvidence(prepared)) {
                 return zeroEvidenceResponse(prepared);
+            }
+            if (prepared.request().hasAttachments()) {
+                QaExecutionStrategy.Outcome outcome = QaExecutionStrategy.Outcome.from(
+                        modelClient.callWithMedia(prepared.prompt(), prepared.media()));
+                long generationMs = AnswerService.elapsedMs(startedAt);
+                return response(prepared, outcome.answer(), prepared.retrievalMs() + generationMs,
+                        generationMs, outcome.usage(), outcome.failure(), outcome.grounding());
             }
             boolean dedicated = usesDedicatedRankedModel(prepared);
             AiModelClient generationModel = dedicated ? dedicatedRankedModel : modelClient;
@@ -84,7 +99,28 @@ final class AnswerExecutionCoordinator {
         }
     }
 
-    Flux<ChatResponse> stream(AnswerService.PreparedAnswer prepared) { return modelClient.stream(prepared.prompt()); }
+    Flux<ChatResponse> stream(AnswerService.PreparedAnswer prepared) {
+        boolean useBoundaryPrompt = prepared != null && prepared.provenance().comparisonId() == null
+                && prepared.request().mode() == QaMode.RANKED && !prepared.request().hasAttachments()
+                && !isInteractiveZeroEvidence(prepared) && !usesDedicatedRankedModel(prepared);
+        String system = useBoundaryPrompt ? INTERACTIVE_BOUNDARY_SYSTEM : null;
+        String prompt = useBoundaryPrompt ? buildInteractivePrompt(prepared) : prepared.prompt();
+        return modelClient.streamWithMedia(prompt, system, prepared.media());
+    }
+
+    static String buildInteractivePrompt(AnswerService.PreparedAnswer prepared) {
+        var triples = prepared.knowledge().triples();
+        int limit = Math.min(8, triples.size());
+        StringBuilder sb = new StringBuilder("课程证据（按相关性从高到低）：\n");
+        for (int i = 0; i < limit; i++) {
+            var t = triples.get(i);
+            sb.append('[').append(i + 1).append("] ")
+                    .append(t.subject()).append(" -[").append(t.predicate()).append("]-> ")
+                    .append(t.object()).append('\n');
+        }
+        sb.append("\n问题：").append(prepared.request().question());
+        return sb.toString();
+    }
 
     AnswerResponse completed(AnswerService.PreparedAnswer prepared, String answer, long totalMs,
                              long generationMs, AnswerResponse.TokenUsage usage) {

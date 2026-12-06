@@ -156,6 +156,22 @@ class GatewayFiltersTest {
         }).block();
         assertThat(allowed.get()).isTrue();
         assertThat(validExchange.getResponse().getStatusCode()).isNull();
+
+        // /api/files/parse 同样执行 fail-closed JWT 鉴权
+        var missingFilesToken = MockServerWebExchange.from(MockServerHttpRequest.post("/api/files/parse").build());
+        filter.filter(missingFilesToken, ex -> Mono.empty()).block();
+        assertThat(missingFilesToken.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        var filesAllowed = new AtomicBoolean(false);
+        var validFilesExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/files/parse")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + validToken)
+                        .build());
+        filter.filter(validFilesExchange, ex -> {
+            filesAllowed.set(true);
+            return Mono.empty();
+        }).block();
+        assertThat(filesAllowed.get()).isTrue();
     }
 
     @Test

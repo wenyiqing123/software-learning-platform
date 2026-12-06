@@ -90,4 +90,15 @@ class PythonKnowledgeClientTest {
                             .isInstanceOf(KnowledgeServiceUnavailableException.class));
         }
     }
+
+    @Test void forwardsConfiguredSpaceIdWhenSpecified() throws Exception {
+        try (HttpStub http = new HttpStub()) {
+            http.responder = request -> new HttpStub.Reply(200, response(1), 0);
+            var customClient = new PythonKnowledgeClient(http.baseUrl(), Duration.ofSeconds(1), Duration.ofSeconds(3),
+                    4096, 200, 2, json);
+            customClient.retrieve("question", List.of(), List.of());
+            var payload = json.readTree(http.takeRequest().body());
+            assertThat(payload.path("spaceId").asInt()).isEqualTo(2);
+        }
+    }
 }

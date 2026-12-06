@@ -19,6 +19,14 @@ class GroundedEvidenceValidatorTest {
     }
 
     @Test
+    void exemptsMetaExplanatoryPredicatesWhenSubjectAndObjectAreCovered() {
+        var evidence = List.of(new GroundedRankedAnswer.Evidence("T1", "订票", "说明", "通过身份验证的旅客，对有余票的航班进行订票操作", 0.8));
+
+        assertThat(validator.coversFacts("通过身份验证的旅客，可以对有余票的航班进行订票操作。", evidence)).isTrue();
+        assertThat(validator.coversFacts("只要航班有余票，旅客就可以直接订票。", evidence)).isFalse();
+    }
+
+    @Test
     void classifiesExplicitComparisonAndMultiQuestionPromptsAsMultiFact() {
         assertThat(validator.requiresMultipleEvidence("分别说明输入和输出？", "SINGLE_FACT")).isTrue();
         assertThat(validator.requiresMultipleEvidence("什么是数据流图？", "SINGLE_FACT")).isFalse();

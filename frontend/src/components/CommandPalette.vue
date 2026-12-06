@@ -407,14 +407,31 @@ function onInputKeydown(event: KeyboardEvent) {
 }
 
 .command-palette-input {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  padding: 0;
   border: 0;
+  border-radius: 0;
+  box-shadow: none;
   background: transparent;
   color: var(--text);
   font: inherit;
   font-size: 15px;
   outline: none;
+}
+
+.command-palette-input:is(:hover, :focus, :focus-visible, :-moz-ui-invalid) {
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+}
+
+.command-palette-input:is(:autofill, :-webkit-autofill, :-webkit-autofill:hover, :-webkit-autofill:focus) {
+  -webkit-text-fill-color: var(--text);
+  -webkit-box-shadow: 0 0 0 1000px var(--surface) inset;
+  box-shadow: 0 0 0 1000px var(--surface) inset;
+  caret-color: var(--text);
 }
 
 .command-palette-input::placeholder {

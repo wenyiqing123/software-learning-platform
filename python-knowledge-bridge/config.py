@@ -1,0 +1,47 @@
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Settings:
+    """独立内置的知识图谱检索与声纹克隆 TTS 服务配置。"""
+
+    bridge_root: Path
+    project_root: Path
+    nebula_host: str
+    nebula_port: int
+    nebula_account: str
+    nebula_password: str
+    scoring_model_path: Path
+    scoring_device: str
+    default_space_id: int
+    host: str
+    port: int
+    entity_cache_seconds: int
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        bridge_root = Path(__file__).resolve().parent
+        # 默认直接指向本目录内置的 nebula/ 与 models/scoring-model/，实现完全项目隔离
+        default_project_root = bridge_root
+        project_root_env = os.getenv("BRIDGE_GRAPH_ROOT") or os.getenv("MECHA_QA_PROJECT_ROOT")
+        project_root = Path(project_root_env).resolve() if project_root_env else default_project_root.resolve()
+        default_model = bridge_root / "models" / "scoring-model"
+
+        return cls(
+            bridge_root=bridge_root,
+            project_root=project_root,
+            nebula_host=os.getenv("NEBULA_HOST", "localhost"),
+            nebula_port=int(os.getenv("NEBULA_PORT", "9669")),
+            nebula_account=os.getenv("NEBULA_ACCOUNT", "root"),
+            nebula_password=os.getenv("NEBULA_PASSWORD", "nebula"),
+            scoring_model_path=Path(os.getenv("SCORING_MODEL_PATH", str(default_model))).resolve(),
+            scoring_device=os.getenv("SCORING_DEVICE", "cpu"),
+            default_space_id=int(os.getenv("NEBULA_SPACE_ID", "1")),
+            host=os.getenv("BRIDGE_HOST", "127.0.0.1"),
+            port=int(os.getenv("BRIDGE_PORT", "8999")),
+            entity_cache_seconds=int(os.getenv("ENTITY_CACHE_SECONDS", "300")),
+        )

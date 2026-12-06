@@ -44,6 +44,57 @@ function resolveAudioContextCtor(): typeof AudioContext | null {
   return win.AudioContext || win.webkitAudioContext || null
 }
 
+interface AudioEnvelopeBounds {
+  activeStartSec: number
+  activeSpanSec: number
+}
+
+function detectAudibleBounds(decoded: AudioBuffer, fallbackDurationSec: number): AudioEnvelopeBounds {
+  if (typeof decoded.getChannelData !== 'function' || !decoded.length || !decoded.sampleRate) {
+    return { activeStartSec: 0, activeSpanSec: fallbackDurationSec }
+  }
+  const channel = decoded.getChannelData(0)
+  const sampleRate = decoded.sampleRate
+  const hop = Math.max(1, Math.round(sampleRate * 0.01))
+  const frameCount = Math.floor(channel.length / hop)
+  if (frameCount < 4) {
+    return { activeStartSec: 0, activeSpanSec: fallbackDurationSec }
+  }
+
+  const peaks = new Float32Array(frameCount)
+  let globalPeak = 0
+  for (let f = 0; f < frameCount; f++) {
+    const start = f * hop
+    const end = Math.min(channel.length, start + hop)
+    let frameMax = 0
+    for (let i = start; i < end; i++) {
+      const abs = Math.abs(channel[i])
+      if (abs > frameMax) frameMax = abs
+    }
+    peaks[f] = frameMax
+    if (frameMax > globalPeak) globalPeak = frameMax
+  }
+
+  if (globalPeak <= 0.002) {
+    return { activeStartSec: 0, activeSpanSec: fallbackDurationSec }
+  }
+
+  const threshold = Math.max(0.012, globalPeak * 0.03)
+  let firstActive = 0
+  while (firstActive < frameCount - 1 && peaks[firstActive] < threshold) {
+    firstActive += 1
+  }
+  let lastActive = frameCount - 1
+  while (lastActive > firstActive && peaks[lastActive] < threshold) {
+    lastActive -= 1
+  }
+
+  const activeStartSec = Math.max(0, (firstActive * hop) / sampleRate - 0.02)
+  const activeEndSec = Math.min(fallbackDurationSec, ((lastActive + 1) * hop) / sampleRate + 0.03)
+  const activeSpanSec = Math.max(0.08, activeEndSec - activeStartSec)
+  return { activeStartSec, activeSpanSec }
+}
+
 /**
  * 实时音频口型分析器：
  * - Web Audio API 路径：经 AnalyserNode 实时提取时域 RMS 振幅与低/中/高频能量，驱动 aa / ih / ou / ee / oh 平滑开合；
@@ -64,6 +115,8 @@ export function useAudioLipSync() {
   let fallbackStartedAt = 0
   let playbackStartCtxTime = 0
   let playbackDurationSec = 0
+  let playbackActiveStartSec = 0
+  let playbackActiveSpanSec = 0
   let activeCallbacks: PlayAudioBufferCallbacks | null = null
 
   function ensureContext(): { audioCtx: AudioContext; analyser: AnalyserNode } | null {
@@ -180,7 +233,9 @@ export function useAudioLipSync() {
     }
 
     if (audioCtx && playbackDurationSec > 0) {
-      const progress = clamp01((audioCtx.currentTime - playbackStartCtxTime) / playbackDurationSec)
+      const elapsedSec = audioCtx.currentTime - playbackStartCtxTime
+      const span = playbackActiveSpanSec > 0 ? playbackActiveSpanSec : playbackDurationSec
+      const progress = clamp01((elapsedSec - playbackActiveStartSec) / span)
       activeCallbacks?.onProgress?.(progress)
     }
 
@@ -234,6 +289,9 @@ export function useAudioLipSync() {
     source.connect(ctxPair.analyser)
     currentSource = source
     playbackDurationSec = Math.max(0.12, Number.isFinite(decoded.duration) ? decoded.duration : 0.12)
+    const bounds = detectAudibleBounds(decoded, playbackDurationSec)
+    playbackActiveStartSec = bounds.activeStartSec
+    playbackActiveSpanSec = bounds.activeSpanSec
     activeCallbacks = callbacks || null
 
     await new Promise<void>((resolve, reject) => {
@@ -246,6 +304,8 @@ export function useAudioLipSync() {
           currentSource = null
           activeCallbacks = null
           playbackDurationSec = 0
+          playbackActiveStartSec = 0
+          playbackActiveSpanSec = 0
           cancelFrameLoop()
           resetWeights()
           isAnalyzing.value = false
@@ -276,6 +336,8 @@ export function useAudioLipSync() {
         currentSource = null
         activeCallbacks = null
         playbackDurationSec = 0
+        playbackActiveStartSec = 0
+        playbackActiveSpanSec = 0
         cancelFrameLoop()
         resetWeights()
         isAnalyzing.value = false
@@ -310,6 +372,8 @@ export function useAudioLipSync() {
     fallbackActive = false
     activeCallbacks = null
     playbackDurationSec = 0
+    playbackActiveStartSec = 0
+    playbackActiveSpanSec = 0
     clearCurrentSource()
     cancelFrameLoop()
     resetWeights()

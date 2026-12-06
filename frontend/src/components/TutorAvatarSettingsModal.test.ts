@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import TutorAvatarSettingsModal from './TutorAvatarSettingsModal.vue'
-import { DEFAULT_SPEECH_VOICES } from '../composables/useTutorSpeechQueue'
 
 const SKINS = [
   { id: 'default', name: '星光原版', fallbackImageUrl: '/avatar/skins/default.png', tone: 'default' },
@@ -15,7 +14,7 @@ describe('TutorAvatarSettingsModal', () => {
     document.body.innerHTML = ''
   })
 
-  it('removes 3D/VRM options and allows toggling visibility, skin, size, lookAt and voice settings', async () => {
+  it('removes 3D/VRM and voice-switching options while keeping visibility, skin, size, lookAt and rate controls', async () => {
     const wrapper = mount(TutorAvatarSettingsModal, {
       attachTo: document.body,
       props: {
@@ -28,8 +27,6 @@ describe('TutorAvatarSettingsModal', () => {
         lookAtEnabled: true,
         autoSpeak: true,
         rate: 1.0,
-        voice: 'custom-audio-clone',
-        voices: DEFAULT_SPEECH_VOICES,
         isSpeaking: false,
       },
     })
@@ -37,9 +34,11 @@ describe('TutorAvatarSettingsModal', () => {
 
     const modal = document.body.querySelector('[data-testid="avatar-settings-modal"]')
     expect(modal).not.toBeNull()
-    // 确认已彻底移除 3D/VRM 相关选项
+    // 确认已彻底移除 3D/VRM 及切换音色选项
     expect(document.body.querySelector('[data-testid="avatar-setting-mode-auto"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="avatar-setting-import-vrm"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="avatar-setting-voice"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="avatar-setting-locked-voice"]')?.textContent).toContain('专属克隆音色')
 
     ;(document.body.querySelector('[data-testid="avatar-setting-visible"]') as HTMLButtonElement).click()
     expect(wrapper.emitted('update:visible')?.[0]).toEqual([false])
@@ -57,11 +56,6 @@ describe('TutorAvatarSettingsModal', () => {
 
     ;(document.body.querySelector('[data-testid="avatar-setting-autospeak"]') as HTMLButtonElement).click()
     expect(wrapper.emitted('toggle-auto-speak')).toHaveLength(1)
-
-    const voiceSelect = document.body.querySelector('[data-testid="avatar-setting-voice"]') as HTMLSelectElement
-    voiceSelect.value = 'zh-CN-YunxiNeural'
-    voiceSelect.dispatchEvent(new Event('change'))
-    expect(wrapper.emitted('update:voice')?.[0]).toEqual(['zh-CN-YunxiNeural'])
 
     ;(document.body.querySelector('[data-testid="avatar-setting-rate-1.15"]') as HTMLButtonElement).click()
     expect(wrapper.emitted('update:rate')?.[0]).toEqual([1.15])

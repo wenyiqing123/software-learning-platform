@@ -1,0 +1,59 @@
+{
+  "batchSizeProbePeakAllocatedMiB": 4524.2,
+  "batchSizeProbeProjectedFreeMiB": 2917,
+  "bestAdapter": "best-adapter",
+  "bestValidationAssistantLoss": 0.03426284087113409,
+  "computeCapability": [
+    7,
+    5
+  ],
+  "dtype": "torch.float16",
+  "effectiveBatchSize": 8,
+  "epochs": [
+    {
+      "epoch": 1,
+      "trainLossMeanByBatch": 0.0225975068751228,
+      "validationAssistantLoss": 0.03426284087113409
+    }
+  ],
+  "gpu": "Tesla T4",
+  "gpuMemoryAtStart": {
+    "freeMiB": 7737,
+    "totalMiB": 15198
+  },
+  "gradientAccumulation": 8,
+  "gradientCheckpointing": true,
+  "initAdapter": "D:\\SXJ\\qwen35-finetune\\output\\qwen35-ranked-unreviewed\\best-adapter",
+  "learningRate": 0.0001,
+  "maxCudaMemoryMiB": 4586.3,
+  "maxSequenceLength": 1024,
+  "microBatchSize": 1,
+  "minimumFreeVramMiB": 6144,
+  "minimumProbeReserveMiB": 1024,
+  "minimumTotalVramMiB": 14336,
+  "model": "Qwen/Qwen3.5-0.8B",
+  "nativeBf16": false,
+  "profile": "16gb-speed-first-lora",
+  "revision": "2fc06364715b967f1860aea9cf38778875588b17",
+  "strategy": "ranked-grounded-v3",
+  "taskCounts": {
+    "EVIDENCE_SELECTION": 738,
+    "GROUNDED_ANSWER": 678
+  },
+  "teacherReviewed": false,
+  "totalParameters": 858397248,
+  "trainableParameters": 5411328,
+  "trainingRows": {
+    "overLimit": 0,
+    "overLimitCaseIds": [],
+    "records": 1416,
+    "used": 1416
+  },
+  "unreviewedTemplateLabelAcknowledged": true,
+  "validationRows": {
+    "overLimit": 0,
+    "overLimitCaseIds": [],
+    "records": 142,
+    "used": 142
+  }
+}

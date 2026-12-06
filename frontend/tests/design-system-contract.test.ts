@@ -218,4 +218,29 @@ describe('design system source contracts', () => {
     expect(dark.text.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(darkBlock, '--text'))
     expect(dark.line.replace(/\s+/g, '').toLowerCase()).toBe(readCssToken(darkBlock, '--border-default'))
   })
+
+  it('keeps all composite search/icon inputs free of inner border-radius and focus box-shadow leaks', () => {
+    const compositeInputChecks: Array<{ file: string; wrapper: string; control: string }> = [
+      { file: 'styles-design-system.css', wrapper: '.search-field-wrap', control: 'input' },
+      { file: 'styles-learning.css', wrapper: '.search-field', control: 'input' },
+      { file: 'components/VisualizationViewport.vue', wrapper: '.visualization-search', control: 'input' },
+      { file: 'views/NotesAndBookmarksView.vue', wrapper: '.notes-hub-search', control: 'input' },
+      { file: 'views/AdminUnresolvedQuestionsView.vue', wrapper: '.unresolved-search-box', control: 'input' },
+      { file: 'views/AdminUserManagementView.vue', wrapper: '.user-search-field', control: 'input' },
+      { file: 'components/TutorTeacherQaPanel.vue', wrapper: '.teacher-qa-search', control: 'input' },
+      { file: 'components/CommandPalette.vue', wrapper: '.command-palette-head', control: '.command-palette-input' },
+      { file: 'views/LoginView.vue', wrapper: '.login-field', control: 'input' },
+      { file: 'components/TutorComposer.vue', wrapper: '.tutor-composer-capsule', control: '.tutor-composer-textarea' },
+    ]
+
+    for (const { file, wrapper, control } of compositeInputChecks) {
+      const compact = style(file).replace(/\s+/g, '')
+      const focusSelector = wrapper === '.login-field' ? '.login-field>div:focus-within' : `${wrapper}:focus-within`
+      expect(compact, `${file} missing ${focusSelector}`).toContain(focusSelector)
+      expect(compact, `${file} inner ${control} must zero border-radius`).toContain('border-radius:0')
+      expect(compact, `${file} inner ${control} must zero box-shadow`).toContain('box-shadow:none')
+      expect(compact, `${file} inner ${control} must cover :focus-visible`).toContain(':focus-visible')
+      expect(compact, `${file} inner ${control} must cover :-moz-ui-invalid`).toContain(':-moz-ui-invalid')
+    }
+  })
 })

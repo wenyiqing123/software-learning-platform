@@ -289,6 +289,7 @@ function formatDateTime(value?: string | null): string {
 .teacher-qa-search {
   display: inline-flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 7px;
   flex: 1 1 220px;
   max-width: 320px;
@@ -301,24 +302,49 @@ function formatDateTime(value?: string | null): string {
   transition: border-color var(--motion), box-shadow var(--motion);
 }
 
+.teacher-qa-search:hover {
+  border-color: var(--border-strong);
+}
+
 .teacher-qa-search:focus-within {
   border-color: var(--border-focus);
   box-shadow: var(--focus-ring);
+  outline: 2px solid transparent;
+  outline-offset: 0;
+}
+
+.teacher-qa-search > svg {
+  flex: none;
+  pointer-events: none;
 }
 
 .teacher-qa-search input {
-  flex: 1;
+  flex: 1 1 auto;
+  width: auto;
   min-width: 0;
   border: 0;
+  border-radius: 0;
   background: transparent;
+  box-shadow: none;
+  outline: none;
   min-height: 30px;
-  padding: 3px 0;
+  padding: 0;
   font-size: 13px;
   color: var(--text);
 }
 
-.teacher-qa-search input:focus {
+.teacher-qa-search input:is(:hover, :focus, :focus-visible, :-moz-ui-invalid) {
+  border: 0;
   outline: none;
+  box-shadow: none;
+  background: transparent;
+}
+
+.teacher-qa-search input:is(:autofill, :-webkit-autofill, :-webkit-autofill:hover, :-webkit-autofill:focus) {
+  -webkit-text-fill-color: var(--text);
+  -webkit-box-shadow: 0 0 0 1000px var(--surface) inset;
+  box-shadow: 0 0 0 1000px var(--surface) inset;
+  caret-color: var(--text);
 }
 
 .teacher-qa-empty {

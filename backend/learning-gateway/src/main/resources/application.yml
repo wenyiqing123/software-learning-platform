@@ -17,6 +17,11 @@ spring:
               uri: ${PYTHON_KNOWLEDGE_URL:http://127.0.0.1:8999}
               predicates:
                 - Path=/api/tts/**
+            - id: file-parser-service
+              order: -2
+              uri: ${PYTHON_KNOWLEDGE_URL:http://127.0.0.1:8999}
+              predicates:
+                - Path=/api/files/**
             - id: ai-service
               order: -1
               uri: ${AI_SERVICE_URL:http://127.0.0.1:8082}
