@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import App from './App.vue'
@@ -9,17 +9,40 @@ const session = vi.hoisted(() => ({
   error: { value: '' },
   refresh: vi.fn(),
 }))
-vi.mock('./state/session', () => ({ useSession: () => session, resetSession: vi.fn() }))
-vi.mock('./composables/useLearningMetrics', () => ({
-  useLearningMetrics: () => ({ overview: { value: null }, loading: { value: false }, error: { value: '' }, reload: vi.fn() }),
-  resetLearningMetrics: vi.fn(),
+const metricsState = vi.hoisted(() => ({
+  overview: null as any,
+  dueReviewCount: null as any,
+  dueFlashcardCount: null as any,
 }))
+vi.mock('./state/session', () => ({ useSession: () => session, resetSession: vi.fn() }))
+vi.mock('./composables/useLearningMetrics', async () => {
+  const { ref } = await import('vue')
+  metricsState.overview = ref(null)
+  metricsState.dueReviewCount = ref(0)
+  metricsState.dueFlashcardCount = ref(0)
+  return {
+    useLearningMetrics: () => ({
+      overview: metricsState.overview,
+      dueReviewCount: metricsState.dueReviewCount,
+      dueFlashcardCount: metricsState.dueFlashcardCount,
+      loading: ref(false),
+      error: ref(''),
+      reload: vi.fn(),
+    }),
+    resetLearningMetrics: vi.fn(),
+  }
+})
 vi.mock('./composables/useSystemStatus', () => ({
   useSystemStatus: () => ({ status: { value: null }, loading: { value: false }, error: { value: '' }, reload: vi.fn() }),
 }))
 vi.mock('./api/client', () => ({ learningApi: { logout: vi.fn() } }))
 
 describe('App role navigation', () => {
+  beforeEach(() => {
+    metricsState.overview.value = null
+    metricsState.dueReviewCount.value = 0
+    metricsState.dueFlashcardCount.value = 0
+  })
   it('renders two-level administrator navigation with active submenus, breadcrumb sync and collapsed flyout', async () => {
     session.user.value = { id: 1, username: 'admin', displayName: '管理员', role: 'ADMIN' }
     const routes = [
@@ -499,6 +522,61 @@ describe('App role navigation', () => {
       expect(flyoutMenu!.dataset.squashVariant).toBe('menu')
       expect(flyoutMenu!.dataset.squashHover).toBe('true')
       expect(flyoutMenu!.querySelector('[data-testid="squash-thumb"]')).not.toBeNull()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows pending badges on practice submenus, flyout menu, and aggregates total on practice parent group', async () => {
+    session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
+    metricsState.overview.value = { mastery: 68, completed: 12, wrongCount: 7, accuracy: 80, activity: [] }
+    metricsState.dueReviewCount.value = 3
+    metricsState.dueFlashcardCount.value = 0
+
+    const routes = [
+      { path: '/practice', component: { template: '<div />' } },
+      { path: '/adaptive-practice', component: { template: '<div />' } },
+      { path: '/wrong-book', component: { template: '<div />' } },
+      { path: '/review', component: { template: '<div />' } },
+      { path: '/flashcards', component: { template: '<div />' } },
+    ]
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/wrong-book')
+    await router.isReady()
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+    await flushPromises()
+
+    try {
+      expect(wrapper.get('[data-testid="nav-group-count-practice"]').text()).toBe('10')
+      expect(wrapper.get('[data-testid="nav-sub-count-wrong-book"]').text()).toBe('7')
+      expect(wrapper.get('[data-testid="nav-sub-count-review"]').text()).toBe('3')
+      expect(wrapper.find('[data-testid="nav-sub-count-flashcards"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="nav-sub-count-practice"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="nav-sub-count-adaptive-practice"]').exists()).toBe(false)
+
+      // 到期闪卡增加 2 张 -> 子菜单显示 2，父级汇总更新为 12
+      metricsState.dueFlashcardCount.value = 2
+      await flushPromises()
+      expect(wrapper.get('[data-testid="nav-sub-count-flashcards"]').text()).toBe('2')
+      expect(wrapper.get('[data-testid="nav-group-count-practice"]').text()).toBe('12')
+
+      // 折叠侧栏悬停「练习与复习」-> 悬浮子菜单同样展示角标
+      await wrapper.get('[data-testid="sidebar-collapse-toggle"]').trigger('click')
+      await flushPromises()
+      await wrapper.findAll('.primary-nav .nav-item')[2]!.trigger('mouseenter')
+      await flushPromises()
+      const flyout = document.body.querySelector('[data-testid="sidebar-flyout-menu"]')
+      expect(flyout).not.toBeNull()
+      expect(flyout!.querySelector('[data-testid="nav-flyout-count-wrong-book"]')?.textContent).toBe('7')
+      expect(flyout!.querySelector('[data-testid="nav-flyout-count-review"]')?.textContent).toBe('3')
+      expect(flyout!.querySelector('[data-testid="nav-flyout-count-flashcards"]')?.textContent).toBe('2')
+
+      // 超过 99 显示为 99+
+      metricsState.overview.value = { mastery: 68, completed: 12, wrongCount: 95, accuracy: 80, activity: [] }
+      metricsState.dueReviewCount.value = 8
+      metricsState.dueFlashcardCount.value = 0
+      await flushPromises()
+      expect(wrapper.get('[data-testid="nav-group-count-practice"]').text()).toBe('99+')
     } finally {
       wrapper.unmount()
     }

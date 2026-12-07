@@ -75,6 +75,23 @@ describe('spaced review page', () => {
     wrapper.unmount()
   })
 
+  it('retries transient 500 on due list load and degrades safely if paused list fails', async () => {
+    learning.spacedReviewsDue
+      .mockRejectedValueOnce({ response: { status: 500 } })
+      .mockResolvedValueOnce([structuredClone(card)])
+    learning.spacedReviewsPaused.mockRejectedValueOnce({ response: { status: 500 } })
+
+    const wrapper = await mountWithRouter(ReviewView, '/review')
+    await new Promise(resolve => setTimeout(resolve, 230))
+    await flushPromises()
+
+    expect(learning.spacedReviewsDue).toHaveBeenCalledTimes(2)
+    expect(learning.spacedReviewsPaused).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.inline-notice').exists()).toBe(false)
+    expect(wrapper.text()).toContain(card.question)
+    wrapper.unmount()
+  })
+
 })
 
 describe('daily plan page', () => {

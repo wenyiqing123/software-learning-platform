@@ -24,6 +24,6 @@ describe('tutor API', () => {
       historyMessages: [],
       historyEntities: [],
       entities: ['加工'],
-    })
+    }, { timeout: 90_000 })
   })
 })

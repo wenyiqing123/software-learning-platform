@@ -768,7 +768,7 @@ function printHandout() {
   flex-wrap: nowrap;
   gap: 8px;
   padding: 12px 6px 8px;
-  margin: -12px -6px;
+  margin: -12px -6px 8px;
   overflow-x: auto;
   scrollbar-width: none;
 }

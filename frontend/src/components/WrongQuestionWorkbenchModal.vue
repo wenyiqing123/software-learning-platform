@@ -398,6 +398,9 @@ async function submitSimilar(attemptQuestionId: number) {
       }
     }
     emitUpdated(res.remediationStatus, res.verifiedCount, res.targetVerifyCount, res.autoMastered)
+    if (res.autoMastered) {
+      window.dispatchEvent(new Event('learning:changed'))
+    }
   } finally {
     submittingId.value = null
   }
@@ -408,6 +411,9 @@ async function seedFlashcard() {
   seedingFlashcard.value = true
   try {
     const res = await createWrongQuestionFlashcard(props.questionId)
+    if (!res.alreadyExists) {
+      window.dispatchEvent(new Event('learning:changed'))
+    }
     seedFeedback.value = {
       message: res.alreadyExists ? `提示：${res.message}` : res.message,
       targetRoute: '/flashcards'

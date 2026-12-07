@@ -8,6 +8,7 @@ interface Props {
   compact?: boolean
   currentView?: 'course' | 'graph' | 'practice' | 'review' | 'tutor'
   showReturn?: boolean
+  hideBreadcrumbs?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -15,6 +16,7 @@ const props = withDefaults(defineProps<Props>(), {
   compact: false,
   currentView: undefined,
   showReturn: false,
+  hideBreadcrumbs: false,
 })
 
 const safeContext = computed<LearningContext>(() => props.context || {})
@@ -47,7 +49,7 @@ const shouldShowReturn = computed(() => {
 
 <template>
   <nav class="context-actions" :class="{ compact }" aria-label="学习上下文快捷入口">
-    <div v-if="breadcrumbs.length" class="context-breadcrumbs" aria-label="学习路径面包屑">
+    <div v-if="!hideBreadcrumbs && breadcrumbs.length" class="context-breadcrumbs" aria-label="学习路径面包屑">
       <span v-for="(item, idx) in breadcrumbs" :key="idx" class="breadcrumb-item">
         <span v-if="idx > 0" class="breadcrumb-separator">/</span>
         {{ item }}

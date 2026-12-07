@@ -13,6 +13,7 @@ export const cognitiveDiagnosisPathway = (courseId?: number, refreshGuidance = f
         ...(courseId !== undefined ? { courseId } : {}),
         ...(refreshGuidance ? { refreshGuidance: true } : {}),
       },
+      timeout: 65_000,
     })
     .then(r => r.data)
 
@@ -20,6 +21,7 @@ export const startDiagnosisCycle = (courseId?: number) =>
   api
     .post<CognitiveDiagnosisPathwayResponse>('/diagnosis/cycles/start', null, {
       params: courseId !== undefined ? { courseId } : undefined,
+      timeout: 65_000,
     })
     .then(r => r.data)
 

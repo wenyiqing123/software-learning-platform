@@ -31,7 +31,10 @@ export const updateStudyPlanTask = (taskId: number, action: 'COMPLETE' | 'SKIP')
 export const adaptivePractice = (params: { limit?: number; courseId?: number } = {}) => api.get<AdaptivePracticeItem[]>('/adaptive-practice', { params }).then((r) => r.data)
 export const diagnoseAnswer = (questionId: number, selected: string[]) => api.post<QuizDiagnosis[]>('/quizzes/' + questionId + '/diagnosis', { selected }).then((r) => r.data)
 export const analyzeWrongQuestion = (questionId: number, forceRefresh = false) =>
-  api.post<WrongQuestionAnalysis>(`/quiz/wrong-questions/${questionId}/analyze`, null, { params: forceRefresh ? { forceRefresh: true } : undefined }).then((r) => r.data)
+  api.post<WrongQuestionAnalysis>(`/quiz/wrong-questions/${questionId}/analyze`, null, {
+    params: forceRefresh ? { forceRefresh: true } : undefined,
+    timeout: 65_000,
+  }).then((r) => r.data)
 export const getWrongQuestionRemediationContext = (questionId: number) =>
   api.get<WrongQuestionRemediationContext>(`/quiz/wrong-questions/${questionId}/remediation-context`).then((r) => r.data)
 export const getSimilarQuestions = (questionId: number, limit = 4) =>

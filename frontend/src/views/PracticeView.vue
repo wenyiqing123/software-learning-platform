@@ -656,7 +656,7 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
   flex-wrap: nowrap;
   gap: 8px;
   padding: 12px 6px 8px;
-  margin: -12px -6px;
+  margin: -12px -6px 0;
   overflow-x: auto;
   scrollbar-width: none;
 }

@@ -14,9 +14,12 @@ import type {
 
 export interface TutorSession { id: number; title: string; createdAt?: string; updatedAt?: string }
 
-export const ask = (question: string, mode: string) => api.post('/ai/ask', { question, mode }).then((r) => r.data)
+const AI_REQUEST_TIMEOUT_MS = 90_000
+
+export const ask = (question: string, mode: string) =>
+  api.post('/ai/ask', { question, mode }, { timeout: AI_REQUEST_TIMEOUT_MS }).then((r) => r.data)
 export const evaluateFeynmanExplanation = (payload: FeynmanEvaluateRequest) =>
-  api.post<FeynmanEvaluateResponse>('/ai/feynman/evaluate', payload).then((r) => r.data)
+  api.post<FeynmanEvaluateResponse>('/ai/feynman/evaluate', payload, { timeout: AI_REQUEST_TIMEOUT_MS }).then((r) => r.data)
 export const tutorHint = (
   question: string,
   level: number,
@@ -29,7 +32,7 @@ export const tutorHint = (
   historyMessages,
   historyEntities,
   ...(entities.length ? { entities } : {}),
-}).then((r) => r.data)
+}, { timeout: AI_REQUEST_TIMEOUT_MS }).then((r) => r.data)
 export const sessions = () => api.get<TutorSession[]>('/tutor/sessions').then(r => r.data)
 export const createSession = (title: string) => api.post<TutorSession>('/tutor/sessions', { title }).then(r => r.data)
 export const renameSession = (id: number, title: string) => api.patch<TutorSession>('/tutor/sessions/' + id, { title }).then(r => r.data)

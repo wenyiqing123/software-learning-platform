@@ -1338,7 +1338,7 @@ function toggleSidebarDesktop() {
               <span>数字人设置</span>
             </button>
             <div class="tutor-topbar-context-wrap">
-              <LearningContextActions :context="learningContext" current-view="tutor" compact />
+              <LearningContextActions :context="learningContext" current-view="tutor" compact hide-breadcrumbs />
             </div>
           </div>
         </header>
@@ -1668,6 +1668,15 @@ function toggleSidebarDesktop() {
 .tutor-topbar-context-wrap {
   display: flex;
   align-items: center;
+}
+
+.tutor-topbar-context-wrap :deep(.context-actions.compact) {
+  margin-top: 0;
+}
+
+.tutor-topbar-context-wrap :deep(.context-action) {
+  min-height: 28px;
+  padding: 4px 10px;
 }
 
 .tutor-topbar-voice-btn,

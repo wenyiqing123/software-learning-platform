@@ -81,20 +81,46 @@ function clearAnswer() {
   result.value = null
 }
 
+function extractStatus(cause: unknown): number | undefined {
+  return (cause as { response?: { status?: number } } | null)?.response?.status
+}
+
+function extractErrorMessage(cause: unknown, fallback: string): string {
+  const res = (cause as { response?: { data?: { message?: string; detail?: string } } } | null)?.response
+  return res?.data?.message || res?.data?.detail || fallback
+}
+
+async function fetchDueCardsWithRetry(targetId?: number): Promise<SpacedReviewCard[]> {
+  try {
+    return await learningApi.spacedReviewsDue(targetId)
+  } catch (cause) {
+    const status = extractStatus(cause)
+    if (status === 401 || status === 403 || status === 404) throw cause
+    await new Promise(resolve => globalThis.setTimeout(resolve, 200))
+    return await learningApi.spacedReviewsDue(targetId)
+  }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
     const targetId = typeof route.query.wrongQuestionId === 'string' ? Number(route.query.wrongQuestionId) : undefined
-    const [due, paused] = await Promise.all([learningApi.spacedReviewsDue(targetId), learningApi.spacedReviewsPaused()])
+    const due = await fetchDueCardsWithRetry(targetId)
+    let paused: SpacedReviewCard[] = []
+    try {
+      paused = await learningApi.spacedReviewsPaused()
+    } catch {
+      paused = []
+    }
     dueCards.value = due
     pausedCards.value = paused
     showingPaused.value = false
     index.value = 0
     clearAnswer()
     hasLoadedOnce.value = true
-  } catch {
-    error.value = '暂时无法读取复习题，请检查服务连接后重试。'
+  } catch (cause) {
+    error.value = extractErrorMessage(cause, '暂时无法读取复习题，请检查服务连接后重试。')
   } finally {
     loading.value = false
   }
@@ -120,8 +146,7 @@ async function submit() {
     })
     window.dispatchEvent(new Event('learning:changed'))
   } catch (cause) {
-    const response = cause as { response?: { data?: { message?: string; detail?: string } } }
-    error.value = response.response?.data?.message || response.response?.data?.detail || '提交失败，复习任务未更新。请重试。'
+    error.value = extractErrorMessage(cause, '提交失败，复习任务未更新。请重试。')
   } finally {
     submitting.value = false
   }

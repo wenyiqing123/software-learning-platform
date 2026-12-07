@@ -149,4 +149,27 @@ describe('LearningContextActions', () => {
     expect(courseWrapper.find('.context-tutor-link').exists()).toBe(true)
     expect(courseWrapper.find('.context-practice-link').exists()).toBe(true)
   })
+
+  it('hides context breadcrumbs when hideBreadcrumbs is true while keeping navigation links', async () => {
+    const router = createTestRouter()
+    await router.push('/')
+    await router.isReady()
+    const wrapper = mount(LearningContextActions, {
+      global: { plugins: [router] },
+      props: {
+        context: {
+          knowledgePointId: 3,
+          entity: 'UML用例图',
+        },
+        currentView: 'tutor',
+        compact: true,
+        hideBreadcrumbs: true,
+      },
+    })
+
+    expect(wrapper.find('.context-breadcrumbs').exists()).toBe(false)
+    expect(wrapper.find('.context-return-link').exists()).toBe(true)
+    expect(wrapper.find('.context-graph-link').attributes('href')).toContain('entity=' + encodeURIComponent('UML用例图'))
+    expect(wrapper.find('.context-practice-link').attributes('href')).toContain('knowledgePointId=3')
+  })
 })

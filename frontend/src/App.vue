@@ -138,8 +138,13 @@ function onPrimaryItemClick(item: NavGroup) {
   void router.push(item.path)
 }
 
-const { overview, reload } = useLearningMetrics(computed(() => session.user.value?.role))
-const practicePendingCount = computed(() => Math.max(0, Number(overview.value?.wrongCount || 0)))
+const { overview, dueReviewCount, dueFlashcardCount, reload } = useLearningMetrics(computed(() => session.user.value?.role))
+const wrongPendingCount = computed(() => Math.max(0, Number(overview.value?.wrongCount || 0)))
+const reviewDuePendingCount = computed(() => Math.max(0, Number(dueReviewCount?.value || 0)))
+const flashcardDuePendingCount = computed(() => Math.max(0, Number(dueFlashcardCount?.value || 0)))
+const practicePendingCount = computed(() => (
+  wrongPendingCount.value + reviewDuePendingCount.value + flashcardDuePendingCount.value
+))
 const { status: systemStatus, loading: statusLoading, error: statusError, reload: reloadStatus } = useSystemStatus()
 const healthOpen = ref(false)
 const healthWrapRef = ref<HTMLElement | null>(null)
@@ -185,6 +190,18 @@ function subItemKey(item: SectionItem) {
 
 function isSubItemActive(item: SectionItem) {
   return isNavSubItemActive(item, activeNavPath.value, route.query)
+}
+
+function subItemPendingCount(item: SectionItem): number {
+  if (isAdmin.value) return 0
+  if (item.path === '/wrong-book') return wrongPendingCount.value
+  if (item.path === '/review') return reviewDuePendingCount.value
+  if (item.path === '/flashcards') return flashcardDuePendingCount.value
+  return 0
+}
+
+function formatNavCount(count: number): string {
+  return count > 99 ? '99+' : String(count)
 }
 
 // 顶栏面包屑与当前菜单项同步及快捷切页控制
@@ -436,8 +453,9 @@ const currentYear = new Date().getFullYear()
                 <em
                   v-if="!isAdmin && item.id === 'practice' && practicePendingCount > 0"
                   class="nav-count"
-                  :aria-label="`待处理错题 ${practicePendingCount} 道`"
-                >{{ practicePendingCount > 99 ? '99+' : practicePendingCount }}</em>
+                  data-testid="nav-group-count-practice"
+                  :aria-label="`待处理练习与复习 ${practicePendingCount} 项`"
+                >{{ formatNavCount(practicePendingCount) }}</em>
               </button>
               <div
                 v-if="!isSidebarCollapsed && isGroupOpen(item.id)"
@@ -467,6 +485,12 @@ const currentYear = new Date().getFullYear()
                   @focus="prefetchRoute(sub.path)"
                 >
                   <span class="dock-label">{{ sub.label }}</span>
+                  <em
+                    v-if="subItemPendingCount(sub) > 0"
+                    class="nav-sub-count"
+                    :data-testid="`nav-sub-count-${sub.path.slice(1)}`"
+                    :aria-label="`${sub.label}待处理 ${subItemPendingCount(sub)} 项`"
+                  >{{ formatNavCount(subItemPendingCount(sub)) }}</em>
                 </RouterLink>
               </div>
             </div>
@@ -734,8 +758,16 @@ const currentYear = new Date().getFullYear()
           @focus="prefetchRoute(sub.path)"
           @click="hoveredGroupId = null"
         >
-          <span>{{ sub.label }}</span>
-          <ChevronRight :size="13" aria-hidden="true" />
+          <span class="nav-flyout-label">{{ sub.label }}</span>
+          <span class="nav-flyout-meta">
+            <em
+              v-if="subItemPendingCount(sub) > 0"
+              class="nav-sub-count"
+              :data-testid="`nav-flyout-count-${sub.path.slice(1)}`"
+              :aria-label="`${sub.label}待处理 ${subItemPendingCount(sub)} 项`"
+            >{{ formatNavCount(subItemPendingCount(sub)) }}</em>
+            <ChevronRight :size="13" aria-hidden="true" />
+          </span>
         </RouterLink>
       </div>
     </Transition>

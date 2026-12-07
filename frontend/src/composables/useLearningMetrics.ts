@@ -1,5 +1,6 @@
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { learningApi } from '../api/client'
+import type { FlashcardItem } from '../api/flashcards'
 import type { ReviewUrgency } from '../api/types'
 
 export interface KnowledgePointMetric {
@@ -36,6 +37,8 @@ const STALE_WINDOW_MS = 15_000
 
 const points = ref<KnowledgePointMetric[]>([])
 const overview = ref<OverviewMetric | null>(null)
+const dueReviewCount = ref(0)
+const dueFlashcardCount = ref(0)
 const loading = ref(false)
 const refreshing = ref(false)
 const error = ref('')
@@ -43,6 +46,12 @@ let ownerToken: string | null = null
 let requestId = 0
 let pending: Promise<void> | null = null
 let lastLoadedAt = 0
+
+function countScheduledDueFlashcards(cards: FlashcardItem[]): number {
+  return cards.filter(card => Boolean(
+    card?.due && (card.nextDueAt || card.lastReviewedAt || (card.reviewCount ?? 0) > 0),
+  )).length
+}
 
 export function weeklyActivity(activity: DailyActivity[], now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -67,6 +76,8 @@ export function resetLearningMetrics() {
   lastLoadedAt = 0
   overview.value = null
   points.value = []
+  dueReviewCount.value = 0
+  dueFlashcardCount.value = 0
   loading.value = false
   refreshing.value = false
   error.value = ''
@@ -87,6 +98,8 @@ function load(role?: Readonly<Ref<string | undefined>>, options: LoadMetricsOpti
   if (token !== ownerToken) {
     overview.value = null
     points.value = []
+    dueReviewCount.value = 0
+    dueFlashcardCount.value = 0
     lastLoadedAt = 0
   }
   ownerToken = token
@@ -98,13 +111,24 @@ function load(role?: Readonly<Ref<string | undefined>>, options: LoadMetricsOpti
   }
   error.value = ''
   pending = (async () => {
-    const [summary, knowledge] = await Promise.allSettled([learningApi.overview(), learningApi.knowledgePoints()])
+    const [summary, knowledge, dueReviews, dueCards] = await Promise.allSettled([
+      learningApi.overview(),
+      learningApi.knowledgePoints(),
+      typeof learningApi.spacedReviewsDue === 'function' ? learningApi.spacedReviewsDue() : Promise.resolve([]),
+      typeof learningApi.flashcards === 'function' ? learningApi.flashcards({ dueOnly: true }) : Promise.resolve([]),
+    ])
     if (request !== requestId) return
     if (localStorage.getItem('slp-access-token') !== token) { pending = null; return load() }
     overview.value = summary.status === 'fulfilled' ? summary.value : (hasExistingData ? overview.value : null)
     points.value = knowledge.status === 'fulfilled' && Array.isArray(knowledge.value)
       ? knowledge.value
       : (hasExistingData ? points.value : [])
+    if (dueReviews.status === 'fulfilled' && Array.isArray(dueReviews.value)) {
+      dueReviewCount.value = dueReviews.value.length
+    }
+    if (dueCards.status === 'fulfilled' && Array.isArray(dueCards.value)) {
+      dueFlashcardCount.value = countScheduledDueFlashcards(dueCards.value)
+    }
     const failures = []
     if (summary.status === 'rejected' || !overview.value) failures.push('学习统计暂不可用')
     if (knowledge.status === 'rejected') failures.push('知识点暂不可用')
@@ -135,5 +159,5 @@ export function useLearningMetrics(role?: Readonly<Ref<string | undefined>>) {
     window.removeEventListener('storage', onStorage)
   })
   if (role) watch(role, () => void load(role, { force: true }))
-  return { points, overview, loading, refreshing, error, reload }
+  return { points, overview, dueReviewCount, dueFlashcardCount, loading, refreshing, error, reload }
 }

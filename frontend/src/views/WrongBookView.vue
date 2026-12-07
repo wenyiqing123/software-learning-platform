@@ -285,7 +285,7 @@ function printHandout() {
     <div v-if="loadError" class="inline-notice" role="alert"><CircleAlert :size="16" /><span>{{ loadError }}</span><button class="text-button" :disabled="loading" @click="load()">重试加载</button></div>
     <div v-if="actionError" class="inline-notice" role="alert"><CircleAlert :size="16" /><span>{{ actionError }}</span><button v-if="retryId !== null" class="text-button" :disabled="busyId !== null" @click="markMastered(retryId)">重试更新</button></div>
     <RevealSection tag="section" class="wrong-summary" :delay="40"><div><p class="eyebrow">待处理错题</p><strong><AnimatedNumber :value="loaded ? pending.length : null" :ready="loaded" /></strong><span>{{ loaded ? '道题目待复习（不受搜索筛选影响）' : loading ? '正在读取个人错题记录' : '数量暂不可用' }}</span></div><div class="wrong-summary-note"><span class="summary-icon"><Sparkles :size="17" /></span><span>重新作答将记录复习结果；也可以在确认理解后标记为已掌握或从已掌握重新开启复习。</span></div></RevealSection>
-    <RevealSection v-if="loaded && wrongKpStats.length" tag="section" class="wrong-kp-distribution" :delay="75" data-testid="wrong-kp-distribution" aria-label="知识点错题分布统计">
+    <section v-if="loaded && wrongKpStats.length" class="wrong-kp-distribution" data-testid="wrong-kp-distribution" aria-label="知识点错题分布统计">
       <div ref="wrongDistRef" class="wrong-kp-dist-inner" :class="{ 'is-chart-in-view': wrongDistInView }">
         <div class="wrong-kp-dist-head">
           <div>
@@ -315,7 +315,7 @@ function printHandout() {
           </button>
         </div>
       </div>
-    </RevealSection>
+    </section>
     <section class="content-section wrong-list-section"><div class="section-title-row"><div><p class="eyebrow">逐题巩固</p><h2>{{ filterStatus === 'MASTERED' ? '已掌握错题' : filterStatus === 'ALL' ? '全部错题记录' : '待复习题目' }}</h2></div><div class="wrong-tools"><div v-squash-track="{ variant: 'surface' }" class="deck-view-switch no-print" role="group" aria-label="错题展示视图"><button type="button" class="deck-view-btn" :class="{ active: viewMode === 'deck' }" :aria-pressed="viewMode === 'deck'" data-testid="wrong-mode-deck" @click="viewMode = 'deck'"><Layers :size="13" />滚轮聚焦</button><button type="button" class="deck-view-btn" :class="{ active: viewMode === 'list' }" :aria-pressed="viewMode === 'list'" data-testid="wrong-mode-list" @click="viewMode = 'list'"><List :size="13" />全部列表</button></div><div v-squash-track="{ itemSelector: '.wrong-filter-pill', variant: 'surface' }" v-floating-dock="{ itemSelector: '.wrong-filter-pill', variant: 'pill', singleRowScroll: false, maxScale: 1.12, maxLiftPx: 3.5, maxMarginBonusPx: 3, maxTotalExpandPx: 14 }" class="wrong-filter-pills" role="tablist" aria-label="错题状态筛选"><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'UNMASTERED' }" :aria-selected="filterStatus === 'UNMASTERED'" @click="setFilter('UNMASTERED')"><span class="dock-label">待复习</span></button><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'MASTERED' }" :aria-selected="filterStatus === 'MASTERED'" @click="setFilter('MASTERED')"><span class="dock-label">已掌握</span></button><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'ALL' }" :aria-selected="filterStatus === 'ALL'" @click="setFilter('ALL')"><span class="dock-label">全部</span></button></div><label class="search-field"><Search :size="16" /><input v-model="search" placeholder="搜索题目或知识点" /></label></div></div>
       <SkeletonCrossfade
         :loading="loading && !loaded"
@@ -396,15 +396,15 @@ function printHandout() {
 .wrong-kp-summary-note { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .wrong-kp-clear-btn { font-size: 12px; }
 .wrong-kp-pills { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 8px; }
-.wrong-kp-pill { display: grid; gap: 6px; min-width: 0; padding: 8px 12px; color: var(--text); background: var(--surface); border: 1px solid var(--border-default); border-radius: var(--radius-sm); text-align: left; cursor: pointer; transition: border-color var(--motion), background-color var(--motion), box-shadow var(--motion); }
+.wrong-kp-pill { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; color: var(--text); background: var(--surface); border: 1px solid var(--border-default); border-radius: var(--radius-sm); text-align: left; cursor: pointer; transition: border-color var(--motion), background-color var(--motion), box-shadow var(--motion); }
 .wrong-kp-pill:hover { border-color: var(--border-focus); }
 .wrong-kp-pill:focus-visible { border-color: var(--border-focus); box-shadow: var(--focus-ring); outline: none; }
 .wrong-kp-pill.active { background: var(--accent-soft); border-color: var(--accent); box-shadow: var(--shadow-xs); }
-.wrong-kp-pill-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
-.wrong-kp-name { font-size: 13px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.wrong-kp-pill-top { display: grid; gap: 4px; min-width: 0; }
+.wrong-kp-name { font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
 .wrong-kp-pill.active .wrong-kp-name { color: var(--accent-strong); }
-.wrong-kp-count { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.wrong-kp-track { display: block; width: 100%; height: 4px; background: var(--surface-tint); border-radius: var(--radius-pill); overflow: hidden; }
+.wrong-kp-count { color: var(--text-muted); font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wrong-kp-track { display: block; width: 100%; height: 4px; margin-top: auto; background: var(--surface-tint); border-radius: var(--radius-pill); overflow: hidden; }
 .wrong-kp-fill { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-pill); transform: scaleX(0); transform-origin: left center; transition: transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms), width 520ms var(--ease-out-expo); }
 .is-chart-in-view .wrong-kp-fill { transform: scaleX(1); }
 .wrong-filter-pills { display: inline-flex; flex-wrap: nowrap; gap: 4px; padding: 3px 6px; background: var(--surface-soft); border: 1px solid var(--border-default); border-radius: var(--radius-sm); }
