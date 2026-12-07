@@ -122,4 +122,39 @@ describe('personal mastery map', () => {
     expect(wrapper.find('[data-testid="mastery-roadmap-board"]').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('flips roadmap knowledge cards to show prerequisite details and action links without misfires', async () => {
+    const { wrapper, router } = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="mastery-view-roadmap"]').trigger('click')
+    const card2 = wrapper.get('[data-testid="roadmap-flip-card-2"]')
+    const card2Back = wrapper.get('[data-testid="roadmap-flip-back-2"]')
+
+    expect(card2.attributes('aria-pressed')).toBe('false')
+    expect(card2Back.attributes('aria-hidden')).toBe('true')
+
+    // 点击路线图卡片正面翻转至背面
+    await card2.trigger('click')
+    expect(card2.attributes('aria-pressed')).toBe('true')
+    expect(card2Back.attributes('aria-hidden')).toBe('false')
+    expect(card2Back.text()).toContain('先修: 需求分析')
+
+    // 点击背面「图谱证据」按钮应打开抽屉且保持在背面
+    await wrapper.get('[data-testid="roadmap-evidence-2"]').trigger('click')
+    expect(card2.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('.evidence-drawer').text()).toContain('当前节点：数据流图')
+
+    // 点击背面「翻回」按钮恢复正面
+    await wrapper.get('[data-testid="roadmap-flip-back-btn-2"]').trigger('click')
+    expect(card2.attributes('aria-pressed')).toBe('false')
+
+    // 再翻开后点击背面「专项练习」路由跳转
+    await card2.trigger('click')
+    await wrapper.get('[data-testid="roadmap-practice-2"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/practice?knowledgePointId=2')
+
+    wrapper.unmount()
+  })
 })

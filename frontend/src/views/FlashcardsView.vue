@@ -10,6 +10,7 @@ import FeedbackState from '../components/FeedbackState.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import KbdBadge from '../components/KbdBadge.vue'
+import FlipCard3D from '../components/FlipCard3D.vue'
 import { vSquashTrack } from '../directives/vSquashTrack'
 
 interface Course { id: number; name: string; term: string }
@@ -23,6 +24,7 @@ const dueOnly = ref(false)
 const cards = ref<FlashcardItem[]>([])
 const currentIndex = ref(0)
 const flipped = ref(false)
+const cardResetEpoch = ref(0)
 const loading = ref(true)
 const hasLoadedOnce = ref(false)
 const submitting = ref(false)
@@ -34,6 +36,14 @@ const ratingPreviews = getSpacedRatingPreviews()
 
 const dueCount = computed(() => cards.value.filter((c) => c.due).length)
 const currentCard = computed(() => cards.value[currentIndex.value] ?? null)
+const cardResetKey = computed(() =>
+  currentCard.value ? `${currentCard.value.knowledgePointId}:${currentIndex.value}:${cardResetEpoch.value}` : 'empty',
+)
+
+function resetCardToFront() {
+  cardResetEpoch.value += 1
+  flipped.value = false
+}
 
 async function loadCourses() {
   try {
@@ -55,7 +65,7 @@ async function loadCards(keepIndex = false) {
     if (!keepIndex || currentIndex.value >= cards.value.length) {
       currentIndex.value = 0
     }
-    flipped.value = false
+    resetCardToFront()
     hasLoadedOnce.value = true
   } catch (cause) {
     error.value = apiError(cause, '主动回忆闪卡暂时无法加载，请稍后重试。')
@@ -73,13 +83,13 @@ function toggleFlip() {
 function goPrev() {
   if (!cards.value.length) return
   currentIndex.value = (currentIndex.value - 1 + cards.value.length) % cards.value.length
-  flipped.value = false
+  resetCardToFront()
 }
 
 function goNext() {
   if (!cards.value.length) return
   currentIndex.value = (currentIndex.value + 1) % cards.value.length
-  flipped.value = false
+  resetCardToFront()
 }
 
 async function submitRecall(rating: 0 | 1 | 2 | 3) {
@@ -90,6 +100,7 @@ async function submitRecall(rating: 0 | 1 | 2 | 3) {
   feedbackNotice.value = ''
   try {
     const updated = await learningApi.reviewFlashcard(card.knowledgePointId, rating)
+    window.dispatchEvent(new Event('learning:changed'))
     sessionReviewedCount.value += 1
     const preview = ratingPreviews.find((p) => p.rating === rating)
     feedbackNotice.value = `已记录「${card.name}」回忆评价，安排于${preview?.correctText || '稍后'}再次复习`
@@ -99,7 +110,7 @@ async function submitRecall(rating: 0 | 1 | 2 | 3) {
       if (currentIndex.value >= cards.value.length) {
         currentIndex.value = 0
       }
-      flipped.value = false
+      resetCardToFront()
     } else {
       cards.value = cards.value.map((item) =>
         item.knowledgePointId === updated.knowledgePointId ? updated : item,
@@ -185,6 +196,7 @@ function onFlashcardKeydown(event: KeyboardEvent) {
 watch(
   () => route.query.courseId,
   (raw) => {
+    if (route.path !== '/flashcards') return
     const next = Number(raw) || undefined
     if (next !== courseId.value) {
       courseId.value = next
@@ -304,57 +316,101 @@ onBeforeUnmount(() => {
         </span>
       </div>
 
-      <div
+      <FlipCard3D
+        v-model:flipped="flipped"
         class="flashcard-card"
-        :class="{ 'is-flipped': flipped }"
-        role="button"
-        tabindex="0"
-        :aria-label="flipped ? '闪卡背面：点击切回正面' : '闪卡正面：点击翻面查看解析'"
-        data-testid="flashcard-surface"
-        @click="toggleFlip"
-        @keydown.enter.prevent="toggleFlip"
+        :disabled="submitting"
+        :instant-reset-key="cardResetKey"
+        aria-label-front="闪卡正面：点击或按空格键翻面查看解析"
+        aria-label-back="闪卡背面：点击空白处或按空格键翻回正面"
+        surface-test-id="flashcard-surface"
+        front-test-id="flashcard-front"
+        back-test-id="flashcard-back"
       >
-        <div v-if="!flipped" class="flashcard-face flashcard-front" data-testid="flashcard-front">
-          <div class="flashcard-face-eyebrow">
-            <Layers :size="15" />
-            <span>{{ currentCard.chapterName || currentCard.courseName }}</span>
-          </div>
-          <h2 class="flashcard-concept">{{ currentCard.name }}</h2>
-          <p class="flashcard-entity-pill">图谱实体：{{ currentCard.graphEntity || currentCard.name }}</p>
-          <p class="flashcard-prompt-copy">请尝试不看提示，口头复述该概念的核心定义、工程用途及常见联系…</p>
-          <span class="flashcard-flip-cta"><Eye :size="15" />点击卡片或按空格键查看参考要点</span>
-        </div>
-
-        <div v-else class="flashcard-face flashcard-back" data-testid="flashcard-back" @click.stop>
-          <div class="flashcard-back-head">
-            <div>
-              <small>{{ currentCard.sectionTitle || currentCard.chapterName || currentCard.courseName }}</small>
-              <h2>{{ currentCard.name }}</h2>
+        <template #front>
+          <div class="flashcard-front-body">
+            <div class="flashcard-face-eyebrow">
+              <Layers :size="15" aria-hidden="true" />
+              <span>{{ currentCard.chapterName || currentCard.courseName }}</span>
             </div>
-            <button type="button" class="button button-outline button-small" @click="toggleFlip">
-              <RotateCw :size="14" />翻回正面
-            </button>
+            <h2 class="flashcard-concept">{{ currentCard.name }}</h2>
+            <p class="flashcard-entity-pill">图谱实体：{{ currentCard.graphEntity || currentCard.name }}</p>
+            <p class="flashcard-prompt-copy">请尝试不看提示，口头复述该概念的核心定义、工程用途及常见联系…</p>
+            <span class="flashcard-flip-cta"><Eye :size="15" aria-hidden="true" />点击卡片或按空格键查看参考要点</span>
           </div>
+        </template>
 
-          <div class="flashcard-summary-box">
-            <strong>核心要点</strong>
-            <p>{{ currentCard.summary || '可结合对应课程小节与知识图谱回顾详细解释。' }}</p>
-          </div>
+        <template #back="{ toggle }">
+          <div class="flashcard-back-body">
+            <div class="flashcard-back-head">
+              <div>
+                <small>{{ currentCard.sectionTitle || currentCard.chapterName || currentCard.courseName }}</small>
+                <h2>{{ currentCard.name }}</h2>
+              </div>
+              <button
+                type="button"
+                class="button button-outline button-small"
+                data-testid="flashcard-flip-back-btn"
+                @click="toggle"
+              >
+                <RotateCw :size="14" aria-hidden="true" />翻回正面
+              </button>
+            </div>
 
-          <div v-if="currentCard.objectives.length" class="flashcard-objectives">
-            <strong>关联学习目标</strong>
-            <ul>
-              <li v-for="(obj, oIdx) in currentCard.objectives" :key="oIdx">{{ obj }}</li>
-            </ul>
-          </div>
+            <div class="flashcard-summary-box">
+              <strong>核心要点</strong>
+              <p>{{ currentCard.summary || '可结合对应课程小节与知识图谱回顾详细解释。' }}</p>
+            </div>
 
-          <div class="flashcard-links">
-            <button type="button" class="text-button" @click="openReading(currentCard)"><BookOpen :size="14" />课程阅读</button>
-            <button type="button" class="text-button" @click="openGraph(currentCard)"><Network :size="14" />知识图谱</button>
-            <button type="button" class="text-button" @click="openFeynman(currentCard)"><GraduationCap :size="14" />费曼试讲</button>
+            <div class="flashcard-evidence-row">
+              <button
+                type="button"
+                class="flashcard-entity-link"
+                data-testid="flashcard-entity-jump"
+                @click="openGraph(currentCard)"
+              >
+                <Network :size="14" aria-hidden="true" />
+                <span>关联图谱依据：{{ currentCard.graphEntity || currentCard.name }}</span>
+              </button>
+            </div>
+
+            <div v-if="currentCard.objectives.length" class="flashcard-objectives">
+              <strong>关联学习目标</strong>
+              <ul>
+                <li v-for="(obj, oIdx) in currentCard.objectives" :key="oIdx">{{ obj }}</li>
+              </ul>
+            </div>
+
+            <div class="flashcard-links">
+              <button
+                type="button"
+                class="text-button"
+                data-testid="flashcard-open-reading"
+                @click="openReading(currentCard)"
+              >
+                <BookOpen :size="14" aria-hidden="true" />课程阅读
+              </button>
+              <button
+                type="button"
+                class="text-button"
+                data-testid="flashcard-open-graph"
+                @click="openGraph(currentCard)"
+              >
+                <Network :size="14" aria-hidden="true" />知识图谱
+              </button>
+              <button
+                type="button"
+                class="text-button"
+                data-testid="flashcard-open-feynman"
+                @click="openFeynman(currentCard)"
+              >
+                <GraduationCap :size="14" aria-hidden="true" />费曼试讲
+              </button>
+              <span class="flashcard-back-hint">点击空白处或按空格键翻回正面</span>
+            </div>
           </div>
-        </div>
-      </div>
+        </template>
+      </FlipCard3D>
 
       <div class="flashcard-controls">
         <button type="button" class="button button-outline" :disabled="cards.length <= 1" data-testid="flashcard-prev" @click="goPrev">
@@ -410,21 +466,40 @@ onBeforeUnmount(() => {
 .flashcard-due-badge { padding: 4px 12px; border-radius: var(--radius-pill); background: var(--surface-tint); color: var(--text-muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .flashcard-due-badge.is-due { background: var(--warning-soft); color: var(--warning-strong); }
 
-.flashcard-card { min-height: 300px; min-width: 0; padding: 28px; background: var(--surface); border: 1px solid var(--border-default); border-radius: var(--radius-md); box-shadow: var(--shadow-sm); display: flex; flex-direction: column; justify-content: center; overflow-wrap: anywhere; cursor: pointer; transition: border-color var(--motion), box-shadow var(--motion); }
-.flashcard-card:hover { border-color: var(--border-focus); }
-.flashcard-card.is-flipped { cursor: default; justify-content: flex-start; }
+.flashcard-card {
+  --flip-padding: 28px;
+  --flip-surface: var(--surface);
+  --flip-back-surface: var(--surface);
+  min-height: 300px;
+}
 
-.flashcard-face { width: 100%; min-width: 0; }
-.flashcard-front { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 16px; }
+.flashcard-front-body {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 16px;
+}
 .flashcard-face-eyebrow { display: inline-flex; align-items: center; gap: 6px; color: var(--text-subtle); font-size: 13px; font-weight: 600; }
 .flashcard-concept { margin: 0; font-size: 24px; color: var(--text); line-height: 1.3; overflow-wrap: anywhere; }
 .flashcard-entity-pill { margin: 0; padding: 4px 12px; max-width: 100%; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-strong); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .flashcard-prompt-copy { margin: 4px 0 0; max-width: 52ch; color: var(--text-muted); font-size: 14px; line-height: 1.65; }
 .flashcard-flip-cta { margin-top: 8px; display: inline-flex; align-items: center; gap: 6px; color: var(--accent-strong); font-size: 13px; font-weight: 600; }
 
-.flashcard-back { display: grid; gap: 16px; }
+.flashcard-back-body {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
 .flashcard-back-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border-soft); }
-.flashcard-back-head > div { min-width: 0; }
+.flashcard-back-head > div { min-width: 0; flex: 1; }
 .flashcard-back-head small { color: var(--text-subtle); font-size: 12px; }
 .flashcard-back-head h2 { margin: 4px 0 0; font-size: 20px; color: var(--text); overflow-wrap: anywhere; }
 .flashcard-summary-box,
@@ -432,13 +507,43 @@ onBeforeUnmount(() => {
 .flashcard-summary-box strong,
 .flashcard-objectives strong { font-size: 13px; color: var(--accent-strong); }
 .flashcard-summary-box p { margin: 0; color: var(--text); font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; }
+.flashcard-evidence-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.flashcard-entity-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: border-color var(--motion), background-color var(--motion);
+}
+.flashcard-entity-link:hover { border-color: var(--border-focus); }
 .flashcard-objectives ul { margin: 0; padding-left: 20px; color: var(--text-muted); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
-.flashcard-links { display: flex; flex-wrap: wrap; gap: 16px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+.flashcard-links {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+.flashcard-links .text-button { min-height: 36px; }
+.flashcard-back-hint { margin-left: auto; color: var(--text-subtle); font-size: 12px; }
 
 .flashcard-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .flashcard-reveal-wrap { flex: 1; display: flex; justify-content: center; }
 .flashcard-rating-grid { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.flashcard-rate-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 52px; padding: 8px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums; cursor: pointer; transition: border-color var(--motion), background var(--motion); }
+.flashcard-rate-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 54px; padding: 8px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums; cursor: pointer; transition: border-color var(--motion), background-color var(--motion); }
 .flashcard-rate-btn strong { font-size: 13px; }
 .flashcard-rate-btn small { font-size: 12px; color: var(--text-muted); }
 .flashcard-rate-btn.rate-0:hover { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
@@ -449,14 +554,15 @@ onBeforeUnmount(() => {
 @media (max-width: 720px) {
   .flashcard-shortcut-hint { width: 100%; margin-left: 0; }
   .flashcard-rating-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; order: -1; }
+  .flashcard-back-hint { width: 100%; margin-left: 0; }
 }
 @media (max-width: 620px) {
-  .flashcard-metrics,
-  .flashcard-card {
+  .flashcard-metrics {
     padding: var(--card-padding);
   }
   .flashcard-card {
-    min-height: 240px;
+    --flip-padding: var(--card-padding);
+    min-height: 260px;
   }
   .flashcard-concept {
     font-size: 20px;

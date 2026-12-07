@@ -94,11 +94,15 @@ describe('FlashcardsView', () => {
   it('flips card front/back, submits active recall rating to server, and advances queue', async () => {
     const { wrapper } = await mountFlashcards()
 
+    const surface = wrapper.get('[data-testid="flashcard-surface"]')
     expect(wrapper.get('[data-testid="flashcard-front"]').text()).toContain('需求分析')
-    expect(wrapper.find('[data-testid="flashcard-back"]').exists()).toBe(false)
+    expect(surface.attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-testid="flashcard-back"]').attributes('aria-hidden')).toBe('true')
 
     await wrapper.get('[data-testid="flashcard-flip-btn"]').trigger('click')
     const back = wrapper.get('[data-testid="flashcard-back"]')
+    expect(surface.attributes('aria-pressed')).toBe('true')
+    expect(back.attributes('aria-hidden')).toBe('false')
     expect(back.text()).toContain('需求分析回答系统必须完成什么')
     expect(back.text()).toContain('区分用户目标与系统边界')
 
@@ -107,7 +111,9 @@ describe('FlashcardsView', () => {
 
     expect(mocks.reviewFlashcard).toHaveBeenCalledWith(10, 3)
     expect(wrapper.get('[data-testid="flashcards-notice"]').text()).toContain('7 天后')
-    // 自动切到下一张卡片并回到正面
+    // 自动切到下一张卡片并瞬时回到正面
+    expect(surface.attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-testid="flashcard-back"]').attributes('aria-hidden')).toBe('true')
     expect(wrapper.get('[data-testid="flashcard-front"]').text()).toContain('数据流图 DFD')
 
     wrapper.unmount()
@@ -124,6 +130,31 @@ describe('FlashcardsView', () => {
 
     expect(mocks.flashcards).toHaveBeenLastCalledWith({ dueOnly: true })
     expect(wrapper.text()).toContain('当前没有待回忆的概念闪卡')
+    wrapper.unmount()
+  })
+
+  it('toggles once on focused Space without double-flipping and isolates back entity link clicks', async () => {
+    const { wrapper, router } = await mountFlashcards()
+    const surface = wrapper.get('[data-testid="flashcard-surface"]')
+
+    // 聚焦舞台按 Space 仅翻转一次，不会因冒泡到 window 二次抵消
+    await surface.trigger('keydown', { key: ' ', code: 'Space' })
+    expect(surface.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-testid="flashcard-back"]').attributes('aria-hidden')).toBe('false')
+
+    // 点击背面「翻回正面」按钮正常切回正面
+    await wrapper.get('[data-testid="flashcard-flip-back-btn"]').trigger('click')
+    expect(surface.attributes('aria-pressed')).toBe('false')
+
+    // 再翻至背面并点击图谱实体跳转按钮，不应误翻回正面且能跳转图谱
+    await surface.trigger('click')
+    expect(surface.attributes('aria-pressed')).toBe('true')
+    await wrapper.get('[data-testid="flashcard-entity-jump"]').trigger('click')
+    await flushPromises()
+
+    expect(surface.attributes('aria-pressed')).toBe('true')
+    expect(router.currentRoute.value.path).toBe('/knowledge')
+    expect(router.currentRoute.value.query).toEqual({ entity: '需求分析', courseId: '1' })
     wrapper.unmount()
   })
 })

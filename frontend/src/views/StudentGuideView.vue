@@ -10,9 +10,11 @@ import {
   Layers,
   MessageCircleQuestion,
   Network,
+  RotateCw,
   Sparkles,
 } from '@lucide/vue'
 import KbdBadge from '../components/KbdBadge.vue'
+import FlipCard3D from '../components/FlipCard3D.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
 import { vReveal } from '../directives/vReveal'
@@ -260,21 +262,110 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
             平台将学习过程组织为清晰的「<strong>学 → 探 → 问 → 练 → 固 → 评</strong>」六步闭环，左侧主导航固定归纳为 5 个核心模块，便于随时聚焦当前任务：
           </p>
           <div class="guide-step-grid">
-            <article class="guide-step-card">
-              <span class="guide-step-num">01</span>
-              <strong>概览与课程</strong>
-              <p>从 <RouterLink to="/dashboard">学习概览</RouterLink> 掌握今日计划与掌握进度，在 <RouterLink to="/courses">课程阅读</RouterLink> 中完成章节研读与笔记沉淀。</p>
-            </article>
-            <article class="guide-step-card">
-              <span class="guide-step-num">02</span>
-              <strong>图谱与助教</strong>
-              <p>使用 <RouterLink to="/knowledge">知识图谱</RouterLink> 理清概念关联，遇到疑惑可在 <RouterLink to="/tutor">AI 学习助教</RouterLink> 开展图文溯源提问或费曼试讲。</p>
-            </article>
-            <article class="guide-step-card">
-              <span class="guide-step-num">03</span>
-              <strong>练习、复习与评估</strong>
-              <p>通过 <RouterLink to="/practice">课程练习</RouterLink>、<RouterLink to="/wrong-book">错题整理</RouterLink> 与 <RouterLink to="/flashcards">概念闪卡</RouterLink> 按周期巩固记忆，在 <RouterLink to="/learning-report">学习报告</RouterLink> 查看阶段成效。</p>
-            </article>
+            <FlipCard3D
+              class="guide-step-card"
+              aria-label-front="01 概览与课程：点击翻面查看功能入口"
+              aria-label-back="01 概览与课程详情：点击空白处翻回正面"
+              surface-test-id="guide-step-card-01"
+              front-test-id="guide-step-front-01"
+              back-test-id="guide-step-back-01"
+            >
+              <template #front>
+                <div class="guide-step-face">
+                  <span class="guide-step-num">01</span>
+                  <strong>概览与课程</strong>
+                  <p class="guide-step-summary">把握每日学习节奏、章节阅读完成度与个人讲义沉淀。</p>
+                  <span class="guide-step-hint">点击翻面查看功能入口</span>
+                </div>
+              </template>
+              <template #back="{ toggle }">
+                <div class="guide-step-face">
+                  <div class="guide-step-back-head">
+                    <span class="guide-step-num">01</span>
+                    <strong>概览与课程</strong>
+                    <button
+                      type="button"
+                      class="text-button guide-step-back-btn"
+                      data-testid="guide-step-back-btn-01"
+                      @click="toggle"
+                    >
+                      <RotateCw :size="12" aria-hidden="true" />翻回
+                    </button>
+                  </div>
+                  <p>从 <RouterLink to="/dashboard">学习概览</RouterLink> 掌握今日计划与掌握进度，在 <RouterLink to="/courses">课程阅读</RouterLink> 中完成章节研读与笔记沉淀。</p>
+                </div>
+              </template>
+            </FlipCard3D>
+
+            <FlipCard3D
+              class="guide-step-card"
+              aria-label-front="02 图谱与助教：点击翻面查看功能入口"
+              aria-label-back="02 图谱与助教详情：点击空白处翻回正面"
+              surface-test-id="guide-step-card-02"
+              front-test-id="guide-step-front-02"
+              back-test-id="guide-step-back-02"
+            >
+              <template #front>
+                <div class="guide-step-face">
+                  <span class="guide-step-num">02</span>
+                  <strong>图谱与助教</strong>
+                  <p class="guide-step-summary">理清概念关联与先修路径，随时开启图谱溯源或费曼试讲。</p>
+                  <span class="guide-step-hint">点击翻面查看功能入口</span>
+                </div>
+              </template>
+              <template #back="{ toggle }">
+                <div class="guide-step-face">
+                  <div class="guide-step-back-head">
+                    <span class="guide-step-num">02</span>
+                    <strong>图谱与助教</strong>
+                    <button
+                      type="button"
+                      class="text-button guide-step-back-btn"
+                      data-testid="guide-step-back-btn-02"
+                      @click="toggle"
+                    >
+                      <RotateCw :size="12" aria-hidden="true" />翻回
+                    </button>
+                  </div>
+                  <p>使用 <RouterLink to="/knowledge">知识图谱</RouterLink> 理清概念关联，遇到疑惑可在 <RouterLink to="/tutor">AI 学习助教</RouterLink> 开展图文溯源提问或费曼试讲。</p>
+                </div>
+              </template>
+            </FlipCard3D>
+
+            <FlipCard3D
+              class="guide-step-card"
+              aria-label-front="03 练习、复习与评估：点击翻面查看功能入口"
+              aria-label-back="03 练习、复习与评估详情：点击空白处翻回正面"
+              surface-test-id="guide-step-card-03"
+              front-test-id="guide-step-front-03"
+              back-test-id="guide-step-back-03"
+            >
+              <template #front>
+                <div class="guide-step-face">
+                  <span class="guide-step-num">03</span>
+                  <strong>练习、复习与评估</strong>
+                  <p class="guide-step-summary">通过错题归因、SM-2 闪卡记忆与阶段报告实现有效巩固。</p>
+                  <span class="guide-step-hint">点击翻面查看功能入口</span>
+                </div>
+              </template>
+              <template #back="{ toggle }">
+                <div class="guide-step-face">
+                  <div class="guide-step-back-head">
+                    <span class="guide-step-num">03</span>
+                    <strong>练习、复习与评估</strong>
+                    <button
+                      type="button"
+                      class="text-button guide-step-back-btn"
+                      data-testid="guide-step-back-btn-03"
+                      @click="toggle"
+                    >
+                      <RotateCw :size="12" aria-hidden="true" />翻回
+                    </button>
+                  </div>
+                  <p>通过 <RouterLink to="/practice">课程练习</RouterLink>、<RouterLink to="/wrong-book">错题整理</RouterLink> 与 <RouterLink to="/flashcards">概念闪卡</RouterLink> 按周期巩固记忆，在 <RouterLink to="/learning-report">学习报告</RouterLink> 查看阶段成效。</p>
+                </div>
+              </template>
+            </FlipCard3D>
           </div>
           <div class="guide-callout">
             <strong>账户角色隔离说明：</strong>学生端账号仅访问个人学习记录与练习数据，无教师端题库编排或管理功能，确保学习与评测环境互不干扰。
@@ -598,14 +689,49 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 }
 
 .guide-step-card {
-  display: grid;
-  gap: 6px;
+  --flip-padding: 16px;
+  --flip-surface: var(--surface-soft);
+  --flip-back-surface: var(--surface);
+  --flip-border: var(--border-soft);
+  --flip-radius: var(--radius-sm);
+  --flip-shadow: none;
+}
+
+.guide-step-face {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   min-width: 0;
-  padding: 16px;
-  background: var(--surface-soft);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-sm);
   overflow-wrap: anywhere;
+}
+
+.guide-step-back-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.guide-step-back-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  min-height: 28px;
+  font-size: 12px;
+}
+
+.guide-step-summary {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.guide-step-hint {
+  margin-top: auto;
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .guide-step-num {
@@ -790,10 +916,12 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 
 @media (max-width: 620px) {
   .guide-quick-link,
-  .guide-step-card,
   .guide-sub-card,
   .guide-mobile-nav {
     padding: var(--card-padding);
+  }
+  .guide-step-card {
+    --flip-padding: var(--card-padding);
   }
 
   .guide-shortcut-row {

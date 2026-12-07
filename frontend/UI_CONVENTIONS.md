@@ -314,6 +314,7 @@ const { showLoading } = useDelayedLoading(() => loading.value && !hasData.value,
 | **全站图表与配套 KPI** | `useInViewOnce` + `<AnimatedNumber>` / `buildChartAnimationConfig` + `syncChartInstance` | `threshold: 0.2`，初始 `800ms`、更新 `520ms` 共用 `cubicOut` 曲线 | 实行 `ready && inView` 双重门控；筛选变更从旧值平滑过渡，禁止销毁实例重播 |
 | **浏览型长列表** | `<CycleExpandCards>` + `useDeckViewMode` + `.deck-view-switch` | 5 槽位视差纵深 + `220/26` 阻尼弹簧；`:enable-wheel="true"` 停滚 `110ms` 惯性吸附；`> 8` 条启 7 点滑动窗口 + 进度条 | 静止清除 `filter` / `.is-moving`；`items.length` 缩减安全收敛索引；管理端表格禁用 |
 | **居中弹窗与确认框** | `<SpringModal>` + `springModalMotion` / `<ConfirmDialog>` | 遮罩纯色底层 `0 -> 0.45`（`220ms`），卡片 `scale(0.8) -> 1` 弹簧（`260/20`），离场 `180ms` 无回弹轻缩至 `0.95` | 栈式管理层级、`Tab` 焦点陷阱与防 `body` 滚动抖动；抽屉与气泡保留原生方向动效 |
+| **3D 翻面信息卡** | `<FlipCard3D>`（`v-model:flipped` / 非受控 + `instantResetKey`） | 舞台 `perspective: 1100px`（移动 `960px`），`display: grid` 同格叠放，`560ms cubic-bezier(0.22, 1, 0.36, 1)` 仅过渡 `transform` | `backface-visibility: hidden` + `translateZ(1px)` 防穿透；`transitionend` 释放 `will-change`；切卡 `is-instant` 瞬时归正 |
 
 ### 三条不可突破的工程红线
 1. **严禁伪造假进度条**：全站任何位置禁止使用 `setInterval` 或假计时器匀速递增至 `90%` / `99%`；黑盒长耗时请求只能诚实呈现 `mode="indeterminate"` 与真实已等待秒数。
@@ -351,3 +352,29 @@ AI 助教页（`/tutor`）采用**纯 2D 原画透明立绘（无任何圆框或
 - **工作台双向出口**：`WrongQuestionWorkbenchModal.vue` 内图谱三元组跳转统一携带 `?entity=...` 对齐 `GraphView.vue`；费曼复述跳 `/tutor?activity=feynman&entity=...`；「让数字人语音精讲」携带 `prompt` + `autoSpeak=1` 跳 `/tutor`；「转交教师答疑」直调 `POST /api/tutor/unresolved-questions` 并做好客户端防连点。
 - **答疑记忆沉淀**：`TutorTeacherQaPanel.vue` 对已解答工单提供幂等「存入笔记」「生成闪卡」，兼容 `teacherName`/`repliedByName`、`sessionId`/`tutorSessionId`、`messageId`/`tutorMessageId`。
 - **微课与报告收口**：`MicroLessonView.vue` 提供小节进度打卡、可点击三元组与 `<LearningContextActions>`；`LearningReportView.vue` 展示错题验证式消错率与高频错因进度条（复用 `useInViewOnce` + `<AnimatedNumber>` + `prefers-reduced-motion`），并支持携带 `?knowledgePoint=` 直达 `WrongBookView.vue`。
+
+---
+
+## 14. 移动端友好 3D 翻面卡片规范（`<FlipCard3D>`）
+
+为“正面概览 ↔ 背面详解”双态卡片统一提供 `src/components/FlipCard3D.vue` 原语，确保桌面与移动端均具备原地零移位、无文字镜像、无误触与防偷跑特性：
+
+### 1. 核心 API 与 CSS 变量定制
+- **Props**：`flipped?: boolean`（配合 `v-model:flipped` 受控；省略即走非受控内部态）、`defaultFlipped?: boolean`、`disabled?: boolean`、`instantResetKey?: string | number`（切卡键值变化时跳过过渡直接归位正面）、`ariaLabelFront` / `ariaLabelBack`、`perspective`、`surfaceTestId` / `frontTestId` / `backTestId`。
+- **Emits / Slots**：`update:flipped`、`flip`；`#front` 与 `#back` 作用域插槽暴露 `{ flipped, toggle }`。
+- **Token 变量**：页面可通过 `--flip-padding`、`--flip-surface`、`--flip-back-surface`、`--flip-border`、`--flip-radius`、`--flip-shadow`、`--flip-perspective` 定制表面质感，严格复用 `styles-design-system.css` 变量（`0 #hex`）。
+
+### 2. 零布局偏移、防镜像与性能清理约定
+- **CLS = 0 同格叠放**：`.flip-card-inner` 使用 `display: grid`，正反面（`.flip-card-face`）共占 `grid-area: 1 / 1`，容器高度始终锁定为双面最大值，翻面全程外层 `top / left / width / height` 不发生位移。
+- **防镜像与中点 Z-fighting**：双面均声明 `backface-visibility: hidden` 与 `-webkit-backface-visibility: hidden`，分别应用 `rotateY(0deg) translateZ(1px)` 与 `rotateY(180deg) translateZ(1px)`，避免 Safari / 移动端 Chrome 在 90° 中点处图层穿插闪屏。
+- **按需合成层**：仅对 `transform` 执行 `560ms var(--ease-out-expo)` 过渡（严禁 `transition: all`）；翻转开始时激活 `.is-animating`（`will-change: transform`），`transitionend`（或 650ms 兜底定时器）后立即卸载，保证静止文字锐利。
+
+### 3. 移动端触控、切卡防偷跑与无障碍降级
+- **触控与控件隔离**：舞台开启 `touch-action: manipulation` 与 `-webkit-tap-highlight-color: transparent`；点击命中内部 `button`、`a`、`input`、`textarea`、`select`、`label`、`summary`、`[role="link"]`、`[contenteditable="true"]`、`[data-no-flip]` 或存在非空划词选区时跳过翻面。
+- **隐藏面惰性化与焦点回收**：非朝向面自动附带 `aria-hidden="true"`、`inert` 与 `pointer-events: none`，避免屏幕阅读器与移动端穿透点击隐藏控件；若翻面瞬间焦点落在新隐藏面内，自动回收到舞台焦点。
+- **切卡瞬时归正（`instantResetKey`）**：列表/队列切换（含仅剩 1 张卡提交评分自增 epoch）同步挂载 `.is-instant`（`transition: none`）并复位到正面，经双帧 `requestAnimationFrame` 提交首帧后再恢复过渡，严禁闪出新卡背面答案后再缓慢翻回。
+- **键盘与 `prefers-reduced-motion`**：舞台聚焦响应 `Enter` / `Space` 并阻止冒泡（避免与页面全局空格快捷键冲突）；在 `prefers-reduced-motion: reduce` 下自动关闭 3D 旋转，降级为同格柔和透明度切换。
+
+### 4. 已落地场景与禁用边界
+- **已落地页面**：`FlashcardsView.vue`（概念闪卡主卡）、`MasteryMapView.vue`（能力路线图 `.roadmap-card`）、`StudentGuideView.vue`（第 1 节学习闭环 3 张导览卡）。
+- **明确禁用场景**：不得替代已使用 `<CycleExpandCards>` 的长列表卡片，也不得用于表单输入区、管理端数据表格、`MicroLessonView.vue` 长文流或需要同屏横向对照的 `ConceptComparisonPanel.vue`。

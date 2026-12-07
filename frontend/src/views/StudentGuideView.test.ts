@@ -165,4 +165,28 @@ describe('StudentGuideView', () => {
 
     wrapper.unmount()
   })
+
+  it('flips section 1 step guide cards front/back while keeping back RouterLinks clickable without misfire', async () => {
+    const wrapper = await mountGuide()
+    const card1 = wrapper.get('[data-testid="guide-step-card-01"]')
+    const card1Back = wrapper.get('[data-testid="guide-step-back-01"]')
+
+    expect(card1.attributes('aria-pressed')).toBe('false')
+    expect(card1Back.attributes('aria-hidden')).toBe('true')
+
+    await card1.trigger('click')
+    expect(card1.attributes('aria-pressed')).toBe('true')
+    expect(card1Back.attributes('aria-hidden')).toBe('false')
+
+    // 点击背面入口链接不触发翻回正面
+    const dashboardLink = card1Back.get('a[href="/dashboard"]')
+    await dashboardLink.trigger('click')
+    expect(card1.attributes('aria-pressed')).toBe('true')
+
+    // 点击「翻回」按钮恢复正面
+    await wrapper.get('[data-testid="guide-step-back-btn-01"]').trigger('click')
+    expect(card1.attributes('aria-pressed')).toBe('false')
+
+    wrapper.unmount()
+  })
 })
