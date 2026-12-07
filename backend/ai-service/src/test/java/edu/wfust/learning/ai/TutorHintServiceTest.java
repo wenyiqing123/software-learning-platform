@@ -95,4 +95,28 @@ class TutorHintServiceTest {
         assertThat(levelTwo.evidence()).extracting(TutorHintResponse.HintEvidence::object)
                 .contains("应使用动宾短语描述处理逻辑", "必须采用动词+宾语的动宾短语形式");
     }
+
+    @Test void reusesRecentEvidenceAcrossHintLevelsForSameQuestion() {
+        String question = "数据流图中的加工应该如何规范命名？";
+        when(model.call(anyString(), anyString())).thenReturn(
+                new ChatResponse(List.of(new Generation(new AssistantMessage("请结合动词+宾语形式命名加工。")))));
+
+        var levelOne = service.hint(new TutorHintRequest(question, 1, List.of("先修前置：需求分析"), List.of("需求分析"), List.of("数据流图")));
+        // L1 completes one KnowledgeRetrievalEnhancer cycle (1-hop + bounded 2-hop expansion)
+        verify(knowledge, times(2)).retrieve(eq(question), anyList(), anyList(), anyList());
+
+        var levelTwo = service.hint(new TutorHintRequest(question, 2,
+                List.of("先修前置：需求分析", question, "第1级学习提示：" + levelOne.content()),
+                List.of("需求分析"), List.of("数据流图")));
+        var levelThree = service.hint(new TutorHintRequest(question, 3,
+                List.of("先修前置：需求分析", question, "第1级学习提示：" + levelOne.content(), "第2级学习提示：" + levelTwo.content()),
+                List.of("需求分析"), List.of("数据流图")));
+
+        assertThat(levelOne.hasEvidence()).isTrue();
+        assertThat(levelTwo.hasEvidence()).isTrue();
+        assertThat(levelThree.source()).isEqualTo("GRAPH_GROUNDED_MODEL");
+        // L2 & L3 hit TutorHintService's cache with zero additional Python bridge calls
+        verifyNoMoreInteractions(knowledge);
+        verify(model, times(1)).call(anyString(), anyString());
+    }
 }

@@ -2,33 +2,50 @@ package edu.wfust.learning.ai;
 
 import edu.wfust.learning.ai.client.PythonKnowledgeClient;
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
-import edu.wfust.learning.ai.client.PythonTriple;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Service
 public class TutorHintService {
     private static final int MAX_EVIDENCE = 5;
+    private static final int MAX_EVIDENCE_CACHE_ENTRIES = 128;
+    private static final Duration EVIDENCE_CACHE_TTL = Duration.ofMinutes(3);
+
     private final AiModelClient model;
     private final KnowledgeRetrievalEnhancer retrievalEnhancer;
+    private final Clock clock;
+    private final Map<EvidenceCacheKey, CachedEvidence> evidenceCache = new ConcurrentHashMap<>();
 
     public TutorHintService(PythonKnowledgeClient knowledge, @Qualifier("aiModelClient") AiModelClient model) {
-        this(knowledge, model, new KnowledgeRetrievalEnhancer(knowledge));
+        this(knowledge, model, new KnowledgeRetrievalEnhancer(knowledge), Clock.systemUTC());
     }
 
     @Autowired
     TutorHintService(PythonKnowledgeClient knowledge, @Qualifier("aiModelClient") AiModelClient model,
                      KnowledgeRetrievalEnhancer retrievalEnhancer) {
+        this(knowledge, model, retrievalEnhancer, Clock.systemUTC());
+    }
+
+    TutorHintService(PythonKnowledgeClient knowledge, AiModelClient model,
+                     KnowledgeRetrievalEnhancer retrievalEnhancer, Clock clock) {
         this.model = model;
         this.retrievalEnhancer = retrievalEnhancer;
+        this.clock = clock;
     }
 
     public TutorHintResponse hint(TutorHintRequest request) {
-        PythonKnowledgeResponse response = retrievalEnhancer.retrieve(
-                request.question(), request.entities(), request.historyMessages(), request.historyEntities(), true);
+        PythonKnowledgeResponse response = resolveEvidence(request);
         List<TutorHintResponse.HintEvidence> evidence = evidence(response);
         if (response == null || !response.hasEvidence() || evidence.isEmpty()) {
             return new TutorHintResponse(request.question(), request.level(),
@@ -46,7 +63,92 @@ public class TutorHintService {
         };
     }
 
+    /**
+     * 同一问题从 L1 逐步展开至 L2/L3 时复用短时图谱证据，避免每次重复耗时两跳检索。
+     */
+    private PythonKnowledgeResponse resolveEvidence(TutorHintRequest request) {
+        EvidenceCacheKey key = buildCacheKey(request);
+        Instant now = clock.instant();
+        CachedEvidence cached = evidenceCache.get(key);
+        if (cached != null) {
+            if (!cached.expiresAt().isBefore(now)) {
+                return cached.response();
+            }
+            evidenceCache.remove(key, cached);
+        }
+
+        PythonKnowledgeResponse response = retrievalEnhancer.retrieve(
+                request.question(), request.entities(), request.historyMessages(), request.historyEntities(), true);
+        if (hasUsableEvidence(response)) {
+            storeEvidence(key, response, now);
+        }
+        return response;
+    }
+
+    private void storeEvidence(EvidenceCacheKey key, PythonKnowledgeResponse response, Instant now) {
+        evidenceCache.entrySet().removeIf(entry -> entry.getValue().expiresAt().isBefore(now));
+        if (!evidenceCache.containsKey(key) && evidenceCache.size() >= MAX_EVIDENCE_CACHE_ENTRIES) {
+            evidenceCache.entrySet().stream()
+                    .min(Comparator.comparing(entry -> entry.getValue().expiresAt()))
+                    .ifPresent(oldest -> evidenceCache.remove(oldest.getKey(), oldest.getValue()));
+        }
+        evidenceCache.put(key, new CachedEvidence(response, now.plus(EVIDENCE_CACHE_TTL)));
+    }
+
+    private static boolean hasUsableEvidence(PythonKnowledgeResponse response) {
+        return response != null && response.hasEvidence()
+                && response.triples() != null && !response.triples().isEmpty();
+    }
+
+    private static EvidenceCacheKey buildCacheKey(TutorHintRequest request) {
+        String normalizedQuestion = normalizeText(request.question());
+        return new EvidenceCacheKey(
+                normalizedQuestion,
+                normalizeList(request.entities()),
+                normalizeHistoryMessagesForCache(normalizedQuestion, request.historyMessages()),
+                normalizeList(request.historyEntities())
+        );
+    }
+
+    private static List<String> normalizeHistoryMessagesForCache(String question, List<String> historyMessages) {
+        List<String> normalized = new ArrayList<>(normalizeList(historyMessages));
+        // L1 -> L2 -> L3 展开期间前端会追加当轮“第N级学习提示：…”及用户追问，剔除后可稳定复用同轮证据。
+        boolean removedHint = false;
+        while (!normalized.isEmpty() && isProgressiveHintMessage(normalized.get(normalized.size() - 1))) {
+            normalized.remove(normalized.size() - 1);
+            removedHint = true;
+        }
+        if (removedHint && !question.isEmpty() && !normalized.isEmpty()
+                && normalized.get(normalized.size() - 1).equals(question)) {
+            normalized.remove(normalized.size() - 1);
+        }
+        return List.copyOf(normalized);
+    }
+
+    private static boolean isProgressiveHintMessage(String message) {
+        return message.startsWith("第1级学习提示：")
+                || message.startsWith("第2级学习提示：")
+                || message.startsWith("第3级学习提示：");
+    }
+
+    private static List<String> normalizeList(List<String> items) {
+        if (items == null || items.isEmpty()) {
+            return List.of();
+        }
+        return items.stream()
+                .map(TutorHintService::normalizeText)
+                .filter(item -> !item.isEmpty())
+                .toList();
+    }
+
+    private static String normalizeText(String value) {
+        return value == null ? "" : value.trim();
+    }
+
     private List<TutorHintResponse.HintEvidence> evidence(PythonKnowledgeResponse response) {
+        if (response == null || response.triples() == null) {
+            return List.of();
+        }
         return response.triples().stream().limit(MAX_EVIDENCE)
                 .map(triple -> new TutorHintResponse.HintEvidence(triple.subject(), triple.predicate(), triple.object(), triple.score()))
                 .toList();
@@ -77,4 +179,13 @@ public class TutorHintService {
         String answer = response.getResult().getOutput().getText();
         return answer == null || answer.isBlank() ? "模型没有生成可用解析，请回到课程正文核对。" : answer;
     }
+
+    private record EvidenceCacheKey(
+            String question,
+            List<String> entities,
+            List<String> historyMessages,
+            List<String> historyEntities
+    ) {}
+
+    private record CachedEvidence(PythonKnowledgeResponse response, Instant expiresAt) {}
 }

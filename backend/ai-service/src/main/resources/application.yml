@@ -29,7 +29,7 @@ spring:
 
 ai:
   model:
-    http-timeout: ${AI_MODEL_HTTP_TIMEOUT:30s}
+    http-timeout: ${AI_MODEL_HTTP_TIMEOUT:60s}
   stream:
     timeout: ${AI_STREAM_TIMEOUT:120s}
 

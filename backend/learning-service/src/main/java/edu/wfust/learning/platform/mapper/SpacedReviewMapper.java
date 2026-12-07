@@ -13,7 +13,10 @@ public interface SpacedReviewMapper {
     @Insert("""
         INSERT IGNORE INTO spaced_review_schedule(user_id,wrong_question_id,due_at,last_attempt_id)
         SELECT w.user_id,w.id,w.last_wrong_at,(SELECT MAX(a.id) FROM quiz_attempt a WHERE a.user_id=w.user_id AND a.question_id=w.question_id)
-        FROM wrong_question w WHERE w.user_id=#{userId} AND w.status<>'MASTERED'
+        FROM wrong_question w
+        WHERE w.user_id=#{userId} AND w.status<>'MASTERED'
+          AND NOT EXISTS (SELECT 1 FROM spaced_review_schedule s WHERE s.user_id=w.user_id AND s.wrong_question_id=w.id)
+        ORDER BY w.id
         """) int synchronizeOpenWrongQuestions(@Param("userId") long userId);
     @Update("""
         UPDATE spaced_review_schedule s JOIN wrong_question w ON w.id=s.wrong_question_id AND w.user_id=s.user_id
