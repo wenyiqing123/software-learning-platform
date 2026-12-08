@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import List
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -14,6 +15,7 @@ from tts_service import synthesize_speech, warmup_voice_clone
 
 
 settings = Settings.from_env()
+logger = logging.getLogger("uvicorn.error")
 knowledge_service = KnowledgeService(settings)
 app = FastAPI(title="Software Learning Knowledge & TTS Bridge", version="0.2.0")
 
@@ -33,6 +35,7 @@ def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     try:
         return knowledge_service.retrieve(request)
     except Exception as exc:
+        logger.exception("知识图谱检索失败: %s", exc)
         raise HTTPException(status_code=503, detail=f"知识检索服务不可用: {exc}") from exc
 
 

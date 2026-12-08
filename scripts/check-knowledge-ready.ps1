@@ -30,7 +30,40 @@ $body = @{ question=$probeQuestion; entities=@($probeQuestion); historyEntities=
 try {
     $result = Invoke-RestMethod -Method Post -Uri ($baseUrl + '/api/knowledge/retrieve') -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec $TimeoutSeconds
 } catch {
-    throw 'Python Bridge 存活，但真实图谱检索失败。NebulaGraph 重启后旧客户端可能失效；请重启 python-knowledge-bridge/run.ps1 后再双击启动。详情见 logs/python-bridge.err.log。'
+    $errRecord = $_
+    $statusCode = ''
+    $rawDetail = ''
+    try {
+        if ($errRecord.Exception.Response) {
+            if ($errRecord.Exception.Response.StatusCode) {
+                $statusCode = [string][int]$errRecord.Exception.Response.StatusCode
+            }
+            $respStream = $errRecord.Exception.Response.GetResponseStream()
+            if ($respStream) {
+                if ($respStream.CanSeek) { [void]$respStream.Seek(0, [IO.SeekOrigin]::Begin) }
+                $reader = New-Object System.IO.StreamReader($respStream, [Text.Encoding]::UTF8)
+                try { $rawDetail = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            }
+        }
+    } catch { }
+    if ([string]::IsNullOrWhiteSpace($rawDetail) -and $errRecord.ErrorDetails -and $errRecord.ErrorDetails.Message) {
+        $rawDetail = [string]$errRecord.ErrorDetails.Message
+    }
+    $parsedDetail = ''
+    if (-not [string]::IsNullOrWhiteSpace($rawDetail)) {
+        try {
+            $parsedJson = $rawDetail | ConvertFrom-Json -ErrorAction Stop
+            if ($parsedJson.detail) { $parsedDetail = [string]$parsedJson.detail }
+            elseif ($parsedJson.message) { $parsedDetail = [string]$parsedJson.message }
+        } catch {
+            $parsedDetail = $rawDetail.Trim()
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($parsedDetail)) {
+        $parsedDetail = [string]$errRecord.Exception.Message
+    }
+    $httpSummary = if ($statusCode) { "HTTP ${statusCode}：${parsedDetail}" } else { $parsedDetail }
+    throw "Python Bridge 存活，但真实图谱检索失败（$httpSummary）。可能是 NebulaGraph 会话超时或服务重启导致旧连接失效；请重启 python-knowledge-bridge/run.ps1 或重新运行一键启动脚本自动恢复。详情见 logs/python-bridge.err.log。"
 }
 if (-not $result.hasEvidence -or @($result.triples).Count -eq 0) {
     throw "未检索到 ${probeQuestion}（spaceId=$configuredSpaceId）的知识证据，请检查图空间；不报告启动成功。"
