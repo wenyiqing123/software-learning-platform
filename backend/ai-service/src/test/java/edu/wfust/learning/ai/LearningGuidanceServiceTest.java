@@ -114,6 +114,7 @@ class LearningGuidanceServiceTest {
         );
 
         LearningGuidanceResponse response = service.generate(sampleRequest());
+        assertThat(response.source()).isEqualTo("RULE_FALLBACK");
         assertThat(response.evidenceHighlights()).isEmpty();
         assertThat(response.overview()).contains("基础知识薄弱型", "需求分析", "数据流图DFD");
         assertThat(response.stepAdvice()).hasSize(2);

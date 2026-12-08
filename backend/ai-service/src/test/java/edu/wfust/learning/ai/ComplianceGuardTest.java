@@ -1,8 +1,15 @@
 package edu.wfust.learning.ai;
 
+import edu.wfust.learning.ai.WrongQuestionAnalyzeModels.WrongQuestionAnalyzeRequest;
+import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
+import edu.wfust.learning.ai.client.PythonKnowledgeClient;
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
@@ -43,5 +50,40 @@ class ComplianceGuardTest {
         assertThat(trace).doesNotContain("[EVIDENCE_SELECTION_V1]");
         assertThat(trace).doesNotContain("[GROUNDED_ANSWER_V3]");
         assertThat(trace).doesNotContain("每条答案必须明确包含对应三元组");
+    }
+
+    @Test
+    void learningGuidanceFallbackAndWrongQuestionHallucinatedTriplesRespectHonestBoundary() {
+        PythonKnowledgeClient offlineKnowledge = mock(PythonKnowledgeClient.class);
+        when(offlineKnowledge.retrieve(anyString(), anyList(), anyList(), anyList()))
+                .thenThrow(new KnowledgeServiceUnavailableException("offline", null));
+        ChatModel nonJsonModel = mock(ChatModel.class);
+        when(nonJsonModel.call(any(Prompt.class)))
+                .thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage("非JSON正文")))));
+
+        var guidanceService = new LearningGuidanceService(
+                offlineKnowledge,
+                new AiModelClient(new ModelSettings("https://provider.example/v1", "test-key", "m", 0.2, 128, Duration.ofSeconds(2)), nonJsonModel),
+                JsonMapper.builder().build()
+        );
+        var guidance = guidanceService.generate(new LearningGuidanceRequest(
+                "薄弱型", "摘要",
+                List.of(new LearningGuidanceRequest.StepInput("需求分析", "需求分析", 30.0, "先修", List.of(), "课程", 10)),
+                List.of("需求分析 (30%)")
+        ));
+        assertThat(guidance.source()).isEqualTo("RULE_FALLBACK");
+
+        AiModelClient hallucinatingClient = mock(AiModelClient.class);
+        when(hallucinatingClient.call(anyString(), anyString(), anyInt()))
+                .thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage(
+                        "{\"errorType\":\"概念混淆\",\"rootCause\":\"混淆概念\",\"conceptContrast\":\"对比\",\"relatedTriples\":[{\"subject\":\"虚构\",\"predicate\":\"无\",\"object\":\"节点\",\"interpretation\":\"假证据\"}],\"remediationSteps\":[\"复盘\"]}")))));
+        var wqService = new WrongQuestionAnalyzeService(
+                hallucinatingClient,
+                mock(KnowledgeRetrievalEnhancer.class),
+                new com.fasterxml.jackson.databind.ObjectMapper()
+        );
+        var wq = wqService.analyze(new WrongQuestionAnalyzeRequest(
+                "题干", List.of(), List.of("B"), List.of("A"), "解析", List.of(), "需求分析", List.of()));
+        assertThat(wq.relatedTriples()).isEmpty();
     }
 }

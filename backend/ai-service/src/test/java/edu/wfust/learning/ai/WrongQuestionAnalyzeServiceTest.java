@@ -82,4 +82,41 @@ class WrongQuestionAnalyzeServiceTest {
         assertThat(response.relatedTriples()).hasSize(1);
         assertThat(response.remediationSteps()).isNotEmpty();
     }
+
+    @Test
+    void analyze_dropsFabricatedTriplesWhenGraphEmptyAndFiltersAgainstWhitelist() {
+        AiModelClient aiClient = mock(AiModelClient.class);
+        KnowledgeRetrievalEnhancer enhancer = mock(KnowledgeRetrievalEnhancer.class);
+        String fabricatedJson = """
+                {
+                  "errorType": "概念混淆",
+                  "rootCause": "概念边界混淆。",
+                  "conceptContrast": "对比辨析。",
+                  "relatedTriples": [
+                    {"subject": "虚构节点", "predicate": "依赖", "object": "不存在概念", "interpretation": "模型编造"},
+                    {"subject": "UML用例图", "predicate": "描述", "object": "参与者与系统功能边界", "interpretation": "真实图谱证据"}
+                  ],
+                  "remediationSteps": ["核对教材定义"]
+                }
+                """;
+        when(aiClient.call(anyString(), anyString(), anyInt()))
+                .thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage(fabricatedJson)))));
+
+        WrongQuestionAnalyzeService service = new WrongQuestionAnalyzeService(aiClient, enhancer, objectMapper);
+
+        // 1) 无图谱三元组输入时，模型编造的 relatedTriples 必须强制过滤为空
+        WrongQuestionAnalyzeRequest noTripleReq = new WrongQuestionAnalyzeRequest(
+                "题干", List.of(), List.of("B"), List.of("A"), "解析", List.of(), "UML 用例图", List.of());
+        WrongQuestionAnalyzeResponse emptyTriplesResp = service.analyze(noTripleReq);
+        assertThat(emptyTriplesResp.source()).isEqualTo("LLM");
+        assertThat(emptyTriplesResp.relatedTriples()).isEmpty();
+
+        // 2) 有真实三元组输入时，仅保留白名单内的真实三元组
+        WrongQuestionAnalyzeResponse groundedResp = service.analyze(sampleRequest());
+        assertThat(groundedResp.relatedTriples()).singleElement().satisfies(t -> {
+            assertThat(t.subject()).isEqualTo("UML用例图");
+            assertThat(t.object()).isEqualTo("参与者与系统功能边界");
+            assertThat(t.interpretation()).isEqualTo("真实图谱证据");
+        });
+    }
 }

@@ -28,6 +28,31 @@ class AiExperimentResponseGuardTest {
     }
 
     @Test
+    void qwenRankedMatrixVariantsAlsoStripFixedPromptBodies() {
+        var qwenBaseRanked = new LinkedHashMap<String, Object>();
+        qwenBaseRanked.put("mode", "RANKED");
+        qwenBaseRanked.put("resultKey", "QWEN_BASE_RANKED");
+        qwenBaseRanked.put("prompt", "secret-ranked-constraint");
+        qwenBaseRanked.put("systemPrompt", "secret-system");
+
+        var qwenLoraRanked = new LinkedHashMap<String, Object>();
+        qwenLoraRanked.put("mode", "QWEN_LORA_RANKED");
+        qwenLoraRanked.put("resultKey", "QWEN_LORA_RANKED");
+        qwenLoraRanked.put("prompt", "secret-lora-constraint");
+        qwenLoraRanked.put("fixedSystemPrompt", "secret-fixed");
+
+        var qwenRag = new LinkedHashMap<String, Object>();
+        qwenRag.put("mode", "RAG");
+        qwenRag.put("resultKey", "QWEN_LORA_RAG");
+        qwenRag.put("prompt", "visible-rag-prompt");
+
+        var sanitized = AiExperimentController.sanitizeResults(List.of(qwenBaseRanked, qwenLoraRanked, qwenRag));
+        assertThat(sanitized.get(0)).doesNotContainKeys("prompt", "systemPrompt");
+        assertThat(sanitized.get(1)).doesNotContainKeys("prompt", "fixedSystemPrompt");
+        assertThat(sanitized.get(2)).containsEntry("prompt", "visible-rag-prompt");
+    }
+
+    @Test
     void studentExperimentResponseEvaluationRemovesReferenceRubricAndPrompt() {
         var eval = new LinkedHashMap<String, Object>();
         eval.put("source", "SERVER_AI_SERVICE");

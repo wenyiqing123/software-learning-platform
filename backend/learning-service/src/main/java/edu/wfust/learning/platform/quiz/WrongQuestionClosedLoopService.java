@@ -228,6 +228,7 @@ public class WrongQuestionClosedLoopService {
      */
     public WrongAnalysisView analyze(long userId, long questionId, boolean forceRefresh, String authorization) {
         QuizQuestionEntity question = requireQuestion(questionId);
+        requireOwnedWrongOrAttempted(userId, questionId);
         List<String> wrongOptions = latestWrongOptions(userId, questionId);
         String normalizedWrongOpt = truncate(normalizeOptionsKey(wrongOptions), MAX_WRONG_OPTION_LEN);
 
@@ -324,6 +325,7 @@ public class WrongQuestionClosedLoopService {
 
     public RemediationContextView remediationContext(long userId, long questionId) {
         QuizQuestionEntity question = requireQuestion(questionId);
+        requireOwnedWrongOrAttempted(userId, questionId);
         KnowledgePointEntity kp = question.getKnowledgePointId() == null ? null : knowledgeMapper.selectById(question.getKnowledgePointId());
         WrongQuestionEntity wrongItem = wrongMapper.selectOne(new QueryWrapper<WrongQuestionEntity>()
                 .eq("user_id", userId).eq("question_id", questionId).last("LIMIT 1"));
@@ -351,6 +353,7 @@ public class WrongQuestionClosedLoopService {
     public List<SimilarQuestionView> similarQuestions(long userId, long questionId, int limit) {
         int safeLimit = Math.max(1, Math.min(limit, 8));
         QuizQuestionEntity source = requireQuestion(questionId);
+        requireOwnedWrongOrAttempted(userId, questionId);
         Long sourceKpId = source.getKnowledgePointId();
         KnowledgePointEntity sourceKp = sourceKpId == null ? null : knowledgeMapper.selectById(sourceKpId);
         String sourceKpName = sourceKp == null ? "" : sourceKp.getName();
@@ -576,6 +579,7 @@ public class WrongQuestionClosedLoopService {
     @Transactional
     public FlashcardSeedResponse toFlashcard(long userId, long questionId) {
         QuizQuestionEntity question = requireQuestion(questionId);
+        requireOwnedWrongOrAttempted(userId, questionId);
         Long kpId = question.getKnowledgePointId();
         if (kpId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该题目未关联知识点，无法生成防错闪卡");
@@ -598,6 +602,7 @@ public class WrongQuestionClosedLoopService {
     @Transactional
     public NoteSeedResponse toNote(long userId, long questionId) {
         QuizQuestionEntity question = requireQuestion(questionId);
+        requireOwnedWrongOrAttempted(userId, questionId);
         Long kpId = question.getKnowledgePointId();
         if (kpId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该题目未关联知识点，无法保存错题笔记");
@@ -794,6 +799,22 @@ public class WrongQuestionClosedLoopService {
             return transactionTemplate.execute(status -> action.get());
         }
         return action.get();
+    }
+
+    private void requireOwnedWrongOrAttempted(long userId, long questionId) {
+        long wrongCount = wrongMapper.selectCount(new QueryWrapper<WrongQuestionEntity>()
+                .eq("user_id", userId)
+                .eq("question_id", questionId));
+        if (wrongCount > 0L) {
+            return;
+        }
+        long attemptCount = attemptMapper.selectCount(new QueryWrapper<QuizAttemptEntity>()
+                .eq("user_id", userId)
+                .eq("question_id", questionId));
+        if (attemptCount > 0L) {
+            return;
+        }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "仅支持对已作答或已加入错题本的题目执行该操作");
     }
 
     private List<String> latestWrongOptions(long userId, long questionId) {

@@ -149,8 +149,7 @@ public class AiExperimentController {
     }
     private static Map<String,Object> sanitizeResult(Map<String,Object> raw){
         var result=new LinkedHashMap<>(raw);
-        String mode=String.valueOf(result.getOrDefault("resultKey",result.get("mode")));
-        if("RANKED".equalsIgnoreCase(mode)){
+        if(isRankedVariant(result)){
             result.remove("prompt");
             result.remove("systemPrompt");
             result.remove("systemPromptBody");
@@ -161,6 +160,18 @@ public class AiExperimentController {
             return key.equals("systemprompttext") || key.equals("fixedsystempromptbody");
         });
         return result;
+    }
+    private static boolean isRankedVariant(Map<String,Object> result){
+        for(String field:List.of("mode","resultKey")){
+            Object val=result.get(field);
+            if(val!=null){
+                String upper=String.valueOf(val).trim().toUpperCase(Locale.ROOT);
+                if("RANKED".equals(upper)||upper.endsWith("_RANKED")){
+                    return true;
+                }
+            }
+        }
+        return false;
     }
     private ExperimentView view(AiExperimentEntity entity){return new ExperimentView(entity.getId().toString(),entity.getQuestion(),entity.getCreatedAt()==null?LocalDateTime.now().toString():entity.getCreatedAt().toString(),sanitizeResults(json.readValue(entity.getResultsJson(),new TypeReference<>(){})),json.readValue(entity.getRatingsJson(),new TypeReference<>(){}),entity.getEvaluationJson()==null?Map.of("source","LEGACY_BROWSER_IMPORT"):json.readValue(entity.getEvaluationJson(),new TypeReference<>(){}),entity.getTaskId(),entity.getAssignmentId());}
 }

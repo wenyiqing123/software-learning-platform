@@ -58,5 +58,14 @@ describe('thesis compliance guards', () => {
     expect(grid).toContain("result.error ? '失败' : '成功'")
     expect(grid).toContain('v-else class="compare-answer"')
     expect(grid).toContain("result.mode !== 'RANKED'")
+    expect(grid).toContain('!isRankedMode(result.mode, result.resultKey)')
+  })
+
+  it('keeps guide and README free from inaccurate SM-2 claims while retaining decay wording', () => {
+    const guide = source('src/views/StudentGuideView.vue')
+    const readme = source('../README.md')
+    expect(guide).not.toContain('SM-2')
+    expect(readme).not.toContain('SM-2')
+    expect(guide).toContain('14 天记忆半衰期')
   })
 })

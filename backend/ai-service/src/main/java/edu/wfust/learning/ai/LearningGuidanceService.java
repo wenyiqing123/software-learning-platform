@@ -206,7 +206,7 @@ public class LearningGuidanceService {
                 overview,
                 stepAdvice,
                 "建议按步完成并触发再诊断，系统将自动移出已达标知识点。",
-                "LLM_GROUNDED",
+                "RULE_FALLBACK",
                 evidenceHighlights
         );
     }

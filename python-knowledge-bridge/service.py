@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import re
 import threading
 import time
 from typing import Dict, List, Sequence, Tuple
+
+LOG = logging.getLogger("knowledge_service")
 
 from config import Settings
 from entity_resolver import EntityResolver
@@ -123,8 +126,9 @@ class KnowledgeService:
                 return cached[1]
             try:
                 rows = self.retriever.list_triples(space_id)
-            except Exception:
-                return []
+            except Exception as exc:
+                LOG.warning("NebulaGraph list_triples failed for space_id=%s (%s): %s", space_id, type(exc).__name__, exc)
+                raise
             cleaned = [
                 [str(r[0]), str(r[1]), str(r[2])]
                 for r in rows

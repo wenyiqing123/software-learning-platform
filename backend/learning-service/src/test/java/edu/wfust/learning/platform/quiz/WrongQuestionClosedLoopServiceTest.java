@@ -137,6 +137,7 @@ class WrongQuestionClosedLoopServiceTest {
         q.setOptionsJson("[]");
         q.setAnswerJson("[\"B\"]");
         when(qMapper.selectById(10L)).thenReturn(q);
+        when(wMapper.selectCount(any())).thenReturn(1L);
         when(anaMapper.findByUserQuestionOption(1L, 10L, ""))
                 .thenReturn(null)
                 .thenReturn(null)
@@ -236,8 +237,11 @@ class WrongQuestionClosedLoopServiceTest {
         when(fcMapper.findCards(eq(1L), eq(null), eq(2L), any())).thenReturn(List.of());
         when(fcService.review(1L, 2L, 0)).thenThrow(new DuplicateKeyException("dup"));
 
+        WrongQuestionMapper wMapper = mock(WrongQuestionMapper.class);
+        when(wMapper.selectCount(any())).thenReturn(1L);
+
         WrongQuestionClosedLoopService service = new WrongQuestionClosedLoopService(
-                qMapper, mock(QuizAttemptMapper.class), mock(WrongQuestionMapper.class),
+                qMapper, mock(QuizAttemptMapper.class), wMapper,
                 mock(WrongQuestionAnalysisMapper.class), mock(WrongQuestionRemediationLogMapper.class),
                 mock(QuizOptionDiagnosisMapper.class), mock(KnowledgePointMapper.class), mock(KnowledgeMasteryMapper.class),
                 mock(PythonGraphClient.class), mock(AiWrongQuestionClient.class), mock(QuizService.class),
@@ -252,6 +256,53 @@ class WrongQuestionClosedLoopServiceTest {
 
         var fcSeed = service.toFlashcard(1L, 10L);
         assertThat(fcSeed.alreadyExists()).isTrue();
+    }
+
+    @Test
+    void rejectsUnownedAndUnattemptedQuestionAcrossLeakageEndpointsWith403() {
+        QuizQuestionMapper qMapper = mock(QuizQuestionMapper.class);
+        QuizAttemptMapper aMapper = mock(QuizAttemptMapper.class);
+        WrongQuestionMapper wMapper = mock(WrongQuestionMapper.class);
+        AiWrongQuestionClient aiClient = mock(AiWrongQuestionClient.class);
+        LearningNotesService notesService = mock(LearningNotesService.class);
+
+        QuizQuestionEntity variantQuestion = new QuizQuestionEntity();
+        variantQuestion.setId(99L);
+        variantQuestion.setKnowledgePointId(2L);
+        variantQuestion.setStem("未作答变式题");
+        variantQuestion.setAnswerJson("[\"C\"]");
+        variantQuestion.setExplanation("标准解析");
+        when(qMapper.selectById(99L)).thenReturn(variantQuestion);
+        when(wMapper.selectCount(any())).thenReturn(0L);
+        when(aMapper.selectCount(any())).thenReturn(0L);
+
+        WrongQuestionClosedLoopService service = new WrongQuestionClosedLoopService(
+                qMapper, aMapper, wMapper, mock(WrongQuestionAnalysisMapper.class),
+                mock(WrongQuestionRemediationLogMapper.class), mock(QuizOptionDiagnosisMapper.class),
+                mock(KnowledgePointMapper.class), mock(KnowledgeMasteryMapper.class),
+                mock(PythonGraphClient.class), aiClient, mock(QuizService.class),
+                mock(FlashcardService.class), mock(FlashcardMapper.class), notesService,
+                mock(LearningEventPublisher.class), new ObjectMapper(), fixedClock,
+                (StudyPlanMapper) null, (RedisCacheClient) null, (TransactionTemplate) null,
+                (CognitiveDiagnosisCycleMapper) null, (LearningNotesMapper) null);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.analyze(1L, 99L, false, "Bearer t"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .matches(ex -> ((org.springframework.web.server.ResponseStatusException) ex).getStatusCode().value() == 403);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.remediationContext(1L, 99L))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .matches(ex -> ((org.springframework.web.server.ResponseStatusException) ex).getStatusCode().value() == 403);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.similarQuestions(1L, 99L, 3))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .matches(ex -> ((org.springframework.web.server.ResponseStatusException) ex).getStatusCode().value() == 403);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.toFlashcard(1L, 99L))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .matches(ex -> ((org.springframework.web.server.ResponseStatusException) ex).getStatusCode().value() == 403);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.toNote(1L, 99L))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .matches(ex -> ((org.springframework.web.server.ResponseStatusException) ex).getStatusCode().value() == 403);
+
+        org.mockito.Mockito.verifyNoInteractions(aiClient, notesService);
     }
 
     private static WrongQuestionRemediationLogEntity log(Long attemptQId, String mode, boolean correct) {

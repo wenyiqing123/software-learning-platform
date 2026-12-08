@@ -40,9 +40,9 @@ const gridRef = ref<HTMLElement | null>(null)
 const { inView } = useInViewOnce(gridRef, { threshold: 0.2 })
 
 function isRankedMode(mode?: string, resultKey?: string): boolean {
-  const m = (mode || '').toUpperCase()
-  const r = (resultKey || '').toUpperCase()
-  return m.includes('RANKED') || r.includes('RANKED')
+  const m = (mode || '').trim().toUpperCase()
+  const r = (resultKey || '').trim().toUpperCase()
+  return m === 'RANKED' || m.endsWith('_RANKED') || r === 'RANKED' || r.endsWith('_RANKED')
 }
 </script>
 
@@ -111,7 +111,7 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
             </li>
           </ol>
         </details>
-        <details v-if="result.prompt && result.mode !== 'RANKED' && result.resultKey !== 'RANKED'">
+        <details v-if="result.prompt && result.mode !== 'RANKED' && !isRankedMode(result.mode, result.resultKey)">
           <summary>查看提示词（RANKED 不展示后台约束提示）</summary>
           <pre>{{ result.prompt }}</pre>
         </details>

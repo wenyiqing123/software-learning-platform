@@ -72,4 +72,19 @@ class ComplianceGuardTest {
         assertThat(json.get(0).has("answerJson")).isFalse();
         assertThat(json.toString()).doesNotContain("correctAnswer");
     }
+
+    @Test
+    void rankedVariantsStripPromptInExperimentResponseEvenForQwenMatrixKeys() {
+        var qwenLoraRanked = new java.util.LinkedHashMap<String, Object>();
+        qwenLoraRanked.put("mode", "RANKED");
+        qwenLoraRanked.put("resultKey", "QWEN_LORA_RANKED");
+        qwenLoraRanked.put("prompt", "secret-ranked-constraint");
+        qwenLoraRanked.put("provenance", Map.of("systemPromptVersion", "ranked-grounded-v3", "systemPromptSha256", "hash"));
+
+        var rows = new ExperimentExport().rows(List.of(new AiExperimentController.ExperimentView(
+                "2", "问题", "2026-12-09T00:00:00",
+                List.of(qwenLoraRanked), Map.of(), Map.of("experimentType", "QWEN_MATRIX", "metricsByMode", Map.of()), null, null)));
+        assertThat(rows.getFirst()).doesNotContainKey("prompt");
+        assertThat(rows.toString()).doesNotContain("secret-ranked-constraint");
+    }
 }

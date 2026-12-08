@@ -13,8 +13,13 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 错题 AI + 知识图谱三元组联合归因分析服务，支持 LLM 超时/异常时的确定性规则兜底。
@@ -126,10 +131,12 @@ public class WrongQuestionAnalyzeService {
             sb.append("标准解析：").append(request.standardExplanation()).append("\n");
         }
         if (!triples.isEmpty()) {
-            sb.append("知识图谱三元组证据：\n");
+            sb.append("知识图谱三元组证据（relatedTriples 字段必须严格且仅从以下列表选取，严禁编造或改写）：\n");
             for (TripleInput t : triples) {
                 sb.append("  - (").append(t.subject()).append(", ").append(t.predicate()).append(", ").append(t.object()).append(")\n");
             }
+        } else {
+            sb.append("知识图谱三元组证据：当前暂无可用图谱三元组，因此 relatedTriples 必须返回空数组 []，严禁编造或虚构三元组。\n");
         }
         return sb.toString();
     }
@@ -150,25 +157,44 @@ public class WrongQuestionAnalyzeService {
             if (rootCause.isBlank()) {
                 return null;
             }
-            List<TripleInsight> insights = new ArrayList<>();
-            JsonNode triplesNode = root.path("relatedTriples");
-            if (triplesNode.isArray()) {
-                for (JsonNode item : triplesNode) {
-                    String s = item.path("subject").asText("");
-                    String p = item.path("predicate").asText("");
-                    String o = item.path("object").asText("");
-                    String interp = item.path("interpretation").asText("");
-                    if (!s.isBlank() && !o.isBlank()) {
-                        insights.add(new TripleInsight(s, p, o, interp.isBlank() ? "支撑本题核心概念关系" : interp));
-                    }
-                    if (insights.size() >= 6) {
-                        break;
+            Map<String, TripleInput> whitelist = new LinkedHashMap<>();
+            if (fallbackTriples != null) {
+                for (TripleInput t : fallbackTriples) {
+                    if (t != null && t.subject() != null && !t.subject().isBlank()
+                            && t.object() != null && !t.object().isBlank()) {
+                        whitelist.putIfAbsent(tripleKey(t.subject(), t.predicate(), t.object()), t);
                     }
                 }
             }
-            if (insights.isEmpty() && fallbackTriples != null) {
-                for (TripleInput t : fallbackTriples.stream().limit(4).toList()) {
-                    insights.add(new TripleInsight(t.subject(), t.predicate(), t.object(), "图谱关联证据"));
+            List<TripleInsight> insights = new ArrayList<>();
+            if (!whitelist.isEmpty()) {
+                JsonNode triplesNode = root.path("relatedTriples");
+                Set<String> seenKeys = new LinkedHashSet<>();
+                if (triplesNode.isArray()) {
+                    for (JsonNode item : triplesNode) {
+                        String s = item.path("subject").asText("");
+                        String p = item.path("predicate").asText("");
+                        String o = item.path("object").asText("");
+                        String interp = item.path("interpretation").asText("");
+                        String key = tripleKey(s, p, o);
+                        TripleInput grounded = whitelist.get(key);
+                        if (grounded != null && seenKeys.add(key)) {
+                            insights.add(new TripleInsight(
+                                    grounded.subject(),
+                                    grounded.predicate(),
+                                    grounded.object(),
+                                    interp.isBlank() ? "支撑本题核心概念关系" : interp
+                            ));
+                        }
+                        if (insights.size() >= 6) {
+                            break;
+                        }
+                    }
+                }
+                if (insights.isEmpty()) {
+                    for (TripleInput t : fallbackTriples.stream().limit(4).toList()) {
+                        insights.add(new TripleInsight(t.subject(), t.predicate(), t.object(), "图谱关联证据"));
+                    }
                 }
             }
             List<String> steps = new ArrayList<>();
@@ -263,5 +289,13 @@ public class WrongQuestionAnalyzeService {
             return "";
         }
         return items.stream().filter(Objects::nonNull).reduce((a, b) -> a + "," + b).orElse("");
+    }
+
+    private static String tripleKey(String subject, String predicate, String object) {
+        return normalizeTriplePart(subject) + "\u0001" + normalizeTriplePart(predicate) + "\u0001" + normalizeTriplePart(object);
+    }
+
+    private static String normalizeTriplePart(String part) {
+        return part == null ? "" : part.trim().toLowerCase(Locale.ROOT);
     }
 }

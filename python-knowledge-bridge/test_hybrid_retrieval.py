@@ -62,6 +62,18 @@ class HybridRetrievalTests(unittest.TestCase):
         triples = [(t.subject, t.predicate, t.object) for t in response.triples]
         self.assertEqual(triples, [("旅客", "动作", "交款取票")])
 
+    def test_nebula_list_triples_failure_propagates_honestly_instead_of_returning_empty(self):
+        service = self.make_service()
+
+        def failing_list_triples(space_id: int, limit: int = 5000):
+            raise RuntimeError("NebulaGraph connection lost")
+
+        service.retriever.list_triples = failing_list_triples
+        with self.assertRaisesRegex(RuntimeError, "NebulaGraph connection lost"):
+            service.retrieve(
+                RetrieveRequest(question="旅客如何取票？", spaceId=2, topK=20)
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
