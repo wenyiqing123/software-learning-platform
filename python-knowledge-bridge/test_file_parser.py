@@ -120,6 +120,45 @@ class FileParserTests(unittest.TestCase):
         self.assertTrue(parsed["truncated"])
         self.assertLessEqual(len(parsed["extracted_text"]), MAX_EXTRACTED_CHARS + 40)
 
+    def test_rejects_xlsm_svg_spoofed_magic_zip_bomb_and_oversized_streaming_upload(self):
+        import asyncio
+        import zipfile
+        from fastapi import HTTPException
+        from starlette.datastructures import UploadFile
+        from app import parse_uploaded_files
+        from file_parser import MAX_FILE_BYTES
+
+        with self.assertRaisesRegex(ValueError, "不支持"):
+            parse_file_bytes("macro.xlsm", b"PK\x03\x04dummy")
+
+        with self.assertRaisesRegex(ValueError, "不支持"):
+            parse_file_bytes("vector.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>", "image/svg+xml")
+
+        with self.assertRaisesRegex(ValueError, "魔数校验失败"):
+            parse_file_bytes("fake.png", b"<svg>not png</svg>", "image/png")
+
+        with self.assertRaisesRegex(ValueError, "PDF"):
+            parse_file_bytes("fake.pdf", b"NOT_A_PDF", "application/pdf")
+
+        # Zip Bomb: 超过 MAX_ZIP_ENTRIES=500 条目应被拒绝
+        bomb_buf = io.BytesIO()
+        with zipfile.ZipFile(bomb_buf, "w") as zf:
+            for i in range(505):
+                zf.writestr(f"entry_{i}.xml", "a")
+        with self.assertRaisesRegex(ValueError, "过多压缩条目"):
+            parse_file_bytes("bomb.docx", bomb_buf.getvalue())
+
+        # 文件名路径穿越与控制字符清洗，且忽略客户端伪造 content_type
+        sanitized = parse_file_bytes("../../etc/evil\r\nname.txt", b"hello world", "text/html")
+        self.assertEqual(sanitized["name"], "evil name.txt")
+        self.assertEqual(sanitized["mime_type"], "text/plain")
+
+        # 流式读取超过 15 MB 提前阻断为 400
+        oversized = UploadFile(file=io.BytesIO(b"A" * (MAX_FILE_BYTES + 1024)), filename="huge.txt")
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(parse_uploaded_files(files=[oversized]))
+        self.assertEqual(ctx.exception.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

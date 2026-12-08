@@ -1,11 +1,14 @@
 package edu.wfust.learning.gateway;
 
+import edu.wfust.learning.common.AuthRevocationKeys;
 import edu.wfust.learning.common.ErrorCodes;
 import edu.wfust.learning.common.TraceHeaders;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.data.redis.core.ReactiveValueOperations;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
@@ -17,11 +20,16 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class GatewayFiltersTest {
 
@@ -205,5 +213,135 @@ class GatewayFiltersTest {
                         .build());
         rateLimitFilter.filter(blockedTts, okChain).block();
         assertThat(blockedTts.getResponse().getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    @Test
+    void stripsExternalInternalTokenIgnoresSpoofedXffAndEvictsBucketsWithoutClearingActiveLimit() {
+        var traceFilter = new TraceAndSecurityGlobalFilter();
+        var spoofedInternal = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/ai/compare")
+                        .header(AuthRevocationKeys.INTERNAL_SERVICE_TOKEN_HEADER, "forged-secret")
+                        .build());
+        AtomicReference<String> forwardedInternalHeader = new AtomicReference<>("untouched");
+        traceFilter.filter(spoofedInternal, ex -> {
+            forwardedInternalHeader.set(ex.getRequest().getHeaders().getFirst(AuthRevocationKeys.INTERNAL_SERVICE_TOKEN_HEADER));
+            return Mono.empty();
+        }).block();
+        assertThat(forwardedInternalHeader.get()).isNull();
+
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-11-30T10:00:15Z"), ZoneOffset.UTC);
+        var defaultFilter = new GatewayRateLimitGlobalFilter(true, 2, 10, 20, 10, fixedClock);
+        GatewayFilterChain okChain = ex -> Mono.empty();
+
+        // 1) 未配置 trusted-proxies 时伪造不同 X-Forwarded-For 仍按真实 remoteAddress 限流
+        for (int i = 0; i < 2; i++) {
+            var ex = MockServerWebExchange.from(MockServerHttpRequest.post("/api/auth/refresh")
+                    .header("X-Forwarded-For", "1.1.1." + i)
+                    .remoteAddress(new InetSocketAddress("10.1.1.9", 1000))
+                    .build());
+            defaultFilter.filter(ex, okChain).block();
+            assertThat(ex.getResponse().getStatusCode()).isNull();
+        }
+        var blockedRefresh = MockServerWebExchange.from(MockServerHttpRequest.post("/api/auth/refresh")
+                .header("X-Forwarded-For", "9.9.9.9")
+                .remoteAddress(new InetSocketAddress("10.1.1.9", 1000))
+                .build());
+        defaultFilter.filter(blockedRefresh, okChain).block();
+        assertThat(blockedRefresh.getResponse().getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+
+        // 2) 超过 4096 桶上限时按低频/过期淘汰至 75%，绝不清空高计数活跃限流桶
+        for (int i = 0; i < 4150; i++) {
+            int b3 = i / 250;
+            int b4 = (i % 250) + 1;
+            var fill = MockServerWebExchange.from(MockServerHttpRequest.post("/api/auth/login")
+                    .remoteAddress(new InetSocketAddress("192.168." + b3 + "." + b4, 2000))
+                    .build());
+            defaultFilter.filter(fill, okChain).block();
+        }
+        assertThat(defaultFilter.trackedBucketCount()).isLessThanOrEqualTo(4096);
+        var stillBlocked = MockServerWebExchange.from(MockServerHttpRequest.post("/api/auth/login")
+                .remoteAddress(new InetSocketAddress("10.1.1.9", 1000))
+                .build());
+        defaultFilter.filter(stillBlocked, okChain).block();
+        assertThat(stillBlocked.getResponse().getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+
+        // 3) 配置可信代理网段时从 X-Forwarded-For 自右向左取真实客户 IP
+        var trustedFilter = new GatewayRateLimitGlobalFilter(true, 1, 10, 20, 10, fixedClock, "172.18.0.0/16");
+        var clientA = MockServerWebExchange.from(MockServerHttpRequest.post("/api/auth/login")
+                .header("X-Forwarded-For", "8.8.8.8, 203.0.113.5, 172.18.0.2")
+                .remoteAddress(new InetSocketAddress("172.18.0.10", 8080))
+                .build());
+        trustedFilter.filter(clientA, okChain).block();
+        assertThat(clientA.getResponse().getStatusCode()).isNull();
+
+        var clientAAgain = MockServerWebExchange.from(MockServerHttpRequest.post("/api/auth/login")
+                .header("X-Forwarded-For", "4.4.4.4, 203.0.113.5")
+                .remoteAddress(new InetSocketAddress("172.18.0.10", 8080))
+                .build());
+        trustedFilter.filter(clientAAgain, okChain).block();
+        assertThat(clientAAgain.getResponse().getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void blocksRevokedDisabledAndFailClosedTokensAtGatewayAcrossApiRoutes() {
+        String secret = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        var key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
+        ReactiveValueOperations<String, String> ops = mock(ReactiveValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+
+        var checker = new GatewayTokenRevocationChecker(redis, true);
+        var filter = new TtsJwtAuthGlobalFilter(secret, checker);
+
+        String validJwt = Jwts.builder()
+                .subject("15")
+                .claim("role", "STUDENT")
+                .claim("iatMs", 2_000L)
+                .issuedAt(new Date(2_000L))
+                .expiration(Date.from(Instant.now().plusSeconds(300)))
+                .signWith(key)
+                .compact();
+
+        List<String> keys = List.of(
+                AuthRevocationKeys.authBlacklist(AuthRevocationKeys.sha256Hex(validJwt)),
+                AuthRevocationKeys.authUserDisabled(15L),
+                AuthRevocationKeys.authRevokedBefore(15L)
+        );
+
+        // 1) 黑名单命中的令牌访问普通 /api/courses 也被网关立即拦截为 401
+        when(ops.multiGet(keys)).thenReturn(Mono.just(Arrays.asList("1", null, null)));
+        var blacklisted = MockServerWebExchange.from(MockServerHttpRequest.get("/api/courses")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + validJwt)
+                .build());
+        filter.filter(blacklisted, ex -> Mono.empty()).block();
+        assertThat(blacklisted.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        // 2) 禁用标记拦截
+        when(ops.multiGet(keys)).thenReturn(Mono.just(Arrays.asList(null, "1", null)));
+        var disabled = MockServerWebExchange.from(MockServerHttpRequest.post("/api/ai/ask")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + validJwt)
+                .build());
+        filter.filter(disabled, ex -> Mono.empty()).block();
+        assertThat(disabled.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        // 3) Redis 异常时 Fail-Closed 拦截
+        when(ops.multiGet(anyList())).thenReturn(Mono.error(new IllegalStateException("redis timeout")));
+        var redisError = MockServerWebExchange.from(MockServerHttpRequest.get("/api/courses")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + validJwt)
+                .build());
+        filter.filter(redisError, ex -> Mono.empty()).block();
+        assertThat(redisError.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        // 4) 公开登录端点即使携带过期/黑名单旧令牌也允许到达认证服务重新登录
+        var loginAllowed = new AtomicBoolean(false);
+        var loginEx = MockServerWebExchange.from(MockServerHttpRequest.post("/api/auth/login")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer invalid.old.jwt")
+                .build());
+        filter.filter(loginEx, ex -> {
+            loginAllowed.set(true);
+            return Mono.empty();
+        }).block();
+        assertThat(loginAllowed.get()).isTrue();
     }
 }

@@ -54,9 +54,12 @@ public final class AiModelClient {
         return call(text, null);
     }
     public ChatResponse callWithMedia(String text, List<Media> media) {
+        return callWithMedia(text, null, media);
+    }
+    public ChatResponse callWithMedia(String text, String systemMessage, List<Media> media) {
         requireConfigured();
         try {
-            return requireAnswer(model.call(prompt(text, null, media, settings.options())));
+            return requireAnswer(model.call(prompt(text, systemMessage, media, settings.options())));
         } catch (AiFailure failure) { throw failure; }
         catch (RuntimeException exception) { throw AiFailure.model(exception); }
     }

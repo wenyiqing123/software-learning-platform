@@ -8,6 +8,13 @@ server:
 spring:
   application:
     name: learning-ai-service
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      username: ${REDIS_USERNAME:}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s
   ai:
     # Models are created only after ModelSettings validation, including when the key is absent.
     model:
@@ -32,6 +39,8 @@ ai:
     http-timeout: ${AI_MODEL_HTTP_TIMEOUT:60s}
   stream:
     timeout: ${AI_STREAM_TIMEOUT:120s}
+  service:
+    internal-token: ${AI_INTERNAL_SERVICE_TOKEN:}
 
 python:
   knowledge:
@@ -64,3 +73,8 @@ management:
     web:
       exposure:
         include: health,info
+
+slp:
+  security:
+    revocation:
+      fail-closed-on-redis-error: ${SLP_REVOCATION_FAIL_CLOSED:true}

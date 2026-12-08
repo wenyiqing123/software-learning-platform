@@ -72,11 +72,25 @@ async def parse_uploaded_files(files: List[UploadFile] = File(...)) -> ParseFile
         raise HTTPException(status_code=400, detail=f"单次最多上传 {MAX_FILES_PER_REQUEST} 个文件")
 
     parsed_items = []
+    chunk_size = 64 * 1024
+    max_total_bytes = 30 * 1024 * 1024
+    total_bytes = 0
     try:
         for upload in files:
-            raw = await upload.read()
-            if len(raw) > MAX_FILE_BYTES:
-                raise ValueError(f"文件 {upload.filename or '未命名文件'} 超过 15 MB 大小限制")
+            chunks: list[bytes] = []
+            file_bytes = 0
+            while True:
+                chunk = await upload.read(chunk_size)
+                if not chunk:
+                    break
+                file_bytes += len(chunk)
+                if file_bytes > MAX_FILE_BYTES:
+                    raise ValueError(f"文件 {upload.filename or '未命名文件'} 超过 15 MB 大小限制")
+                total_bytes += len(chunk)
+                if total_bytes > max_total_bytes:
+                    raise ValueError("单次批量上传总大小超过 30 MB 限制")
+                chunks.append(chunk)
+            raw = b"".join(chunks)
             parsed = await asyncio.to_thread(
                 parse_file_bytes,
                 upload.filename or "未命名文件",

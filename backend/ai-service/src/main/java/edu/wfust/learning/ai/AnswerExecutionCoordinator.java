@@ -75,7 +75,7 @@ final class AnswerExecutionCoordinator {
             }
             if (prepared.request().hasAttachments()) {
                 QaExecutionStrategy.Outcome outcome = QaExecutionStrategy.Outcome.from(
-                        modelClient.callWithMedia(prepared.prompt(), prepared.media()));
+                        modelClient.callWithMedia(prepared.prompt(), AttachmentPromptSupport.ATTACHMENT_SYSTEM_PROMPT, prepared.media()));
                 long generationMs = AnswerService.elapsedMs(startedAt);
                 return response(prepared, outcome.answer(), prepared.retrievalMs() + generationMs,
                         generationMs, outcome.usage(), outcome.failure(), outcome.grounding());
@@ -100,10 +100,13 @@ final class AnswerExecutionCoordinator {
     }
 
     Flux<ChatResponse> stream(AnswerService.PreparedAnswer prepared) {
+        boolean hasAttachments = prepared != null && prepared.request().hasAttachments();
         boolean useBoundaryPrompt = prepared != null && prepared.provenance().comparisonId() == null
-                && prepared.request().mode() == QaMode.RANKED && !prepared.request().hasAttachments()
+                && prepared.request().mode() == QaMode.RANKED && !hasAttachments
                 && !isInteractiveZeroEvidence(prepared) && !usesDedicatedRankedModel(prepared);
-        String system = useBoundaryPrompt ? INTERACTIVE_BOUNDARY_SYSTEM : null;
+        String system = hasAttachments
+                ? AttachmentPromptSupport.ATTACHMENT_SYSTEM_PROMPT
+                : (useBoundaryPrompt ? INTERACTIVE_BOUNDARY_SYSTEM : null);
         String prompt = useBoundaryPrompt ? buildInteractivePrompt(prepared) : prepared.prompt();
         return modelClient.streamWithMedia(prompt, system, prepared.media());
     }

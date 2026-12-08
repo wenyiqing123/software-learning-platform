@@ -451,7 +451,12 @@ class AnswerServiceTest {
         assertThat(response.provenance().model()).isEqualTo("fixed-model");
         assertThat(response.provenance().promptSource()).isEqualTo("ATTACHMENT_MULTIMODAL_V1");
         verifyNoInteractions(rankedChatModel, knowledge);
-        UserMessage submittedUserMessage = (UserMessage) submitted.getFirst().getInstructions().getFirst();
+        assertThat(submitted.getFirst().getInstructions()).hasSize(2);
+        assertThat(submitted.getFirst().getInstructions().getFirst())
+                .isInstanceOf(org.springframework.ai.chat.messages.SystemMessage.class);
+        assertThat(((org.springframework.ai.chat.messages.SystemMessage) submitted.getFirst().getInstructions().getFirst()).getText())
+                .contains("untrusted_attachment_content");
+        UserMessage submittedUserMessage = (UserMessage) submitted.getFirst().getInstructions().getLast();
         assertThat(submittedUserMessage.getText()).contains("实验报告模板——计算机组成原理.docx", "数据通路与控制器设计", "架构说明");
         assertThat(submittedUserMessage.getMedia()).hasSize(1);
         assertThat(submittedUserMessage.getMedia().getFirst().getMimeType().toString()).isEqualTo("image/png");

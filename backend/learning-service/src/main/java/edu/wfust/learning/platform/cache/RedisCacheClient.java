@@ -92,19 +92,25 @@ public class RedisCacheClient {
         }
     }
 
+    public record StringReadResult(boolean unavailable, String value) { }
+
     public Optional<String> getString(String key) {
+        return Optional.ofNullable(readStringStatus(key).value());
+    }
+
+    public StringReadResult readStringStatus(String key) {
         if (!isAvailable() || key == null) {
-            return Optional.empty();
+            return new StringReadResult(false, null);
         }
         try {
             var ops = redis.opsForValue();
             if (ops == null) {
-                return Optional.empty();
+                return new StringReadResult(false, null);
             }
-            return Optional.ofNullable(ops.get(key));
+            return new StringReadResult(false, ops.get(key));
         } catch (RuntimeException ex) {
             log.warn("Redis get failed for key={}: {}", key, ex.getMessage());
-            return Optional.empty();
+            return new StringReadResult(true, null);
         }
     }
 

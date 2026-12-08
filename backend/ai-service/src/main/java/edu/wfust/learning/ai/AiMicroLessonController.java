@@ -1,5 +1,7 @@
 package edu.wfust.learning.ai;
 
+import org.springframework.security.access.prepost.PreAuthorize;
+
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -25,6 +27,7 @@ public class AiMicroLessonController {
 
     public AiMicroLessonController(@Qualifier("aiModelClient") AiModelClient model) { this.model = model; }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/micro-lesson")
     public MicroLessonResponse generate(@Valid @RequestBody MicroLessonRequest request) {
         var response = model.call(request.question(), SYSTEM_PROMPT, MICRO_LESSON_MAX_TOKENS);

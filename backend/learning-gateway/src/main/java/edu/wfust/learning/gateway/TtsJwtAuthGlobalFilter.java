@@ -1,9 +1,12 @@
 package edu.wfust.learning.gateway;
 
+import edu.wfust.learning.common.AuthRevocationKeys;
 import edu.wfust.learning.common.TraceHeaders;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
@@ -18,25 +21,47 @@ import reactor.core.publisher.Mono;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.util.Set;
 
 /**
- * 为透传至 python-bridge 的 /api/tts/** 与 /api/files/** 路由补充与 ai-service/learning-service 同源的 JWT 鉴权：
- * 未配置有效密钥（fail-closed）或令牌缺失、篡改、过期时统一返回 401 JSON，驱动前端自动续期。
+ * 网关层统一 JWT 签名与跨服务撤销拦截过滤器：
+ * 1) 对 /api/tts/** 与 /api/files/** 执行强制 fail-closed JWT 校验；
+ * 2) 对其余需鉴权的 /api/** 路由，只要携带 Bearer 令牌即与 Redis 撤销列表联动提前阻断已登出/禁用令牌。
  */
 @Component
 public class TtsJwtAuthGlobalFilter implements GlobalFilter, Ordered {
     private static final String BEARER_PREFIX = "Bearer ";
     private static final int MIN_SECRET_BYTES = 32;
+    private static final Set<String> PUBLIC_API_PATHS = Set.of(
+            "/api/auth/login",
+            "/api/auth/register",
+            "/api/auth/refresh",
+            "/api/ai/matrix-health"
+    );
 
     private final SecretKey key;
+    private final GatewayTokenRevocationChecker revocationChecker;
 
-    public TtsJwtAuthGlobalFilter(@Value("${security.jwt.secret:}") String secret) {
+    public TtsJwtAuthGlobalFilter(String secret) {
+        this(secret, (GatewayTokenRevocationChecker) null);
+    }
+
+    @Autowired
+    public TtsJwtAuthGlobalFilter(
+            @Value("${security.jwt.secret:}") String secret,
+            ObjectProvider<GatewayTokenRevocationChecker> revocationCheckerProvider
+    ) {
+        this(secret, revocationCheckerProvider == null ? null : revocationCheckerProvider.getIfAvailable());
+    }
+
+    TtsJwtAuthGlobalFilter(String secret, GatewayTokenRevocationChecker revocationChecker) {
         if (secret != null && !secret.isBlank()) {
             byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
             this.key = bytes.length >= MIN_SECRET_BYTES ? Keys.hmacShaKeyFor(bytes) : null;
         } else {
             this.key = null;
         }
+        this.revocationChecker = revocationChecker;
     }
 
     private static boolean requiresJwt(String path) {
@@ -47,19 +72,27 @@ public class TtsJwtAuthGlobalFilter implements GlobalFilter, Ordered {
                 || "/api/files".equals(path) || path.startsWith("/api/files/");
     }
 
+    private static boolean shouldCheckBearerOnApiRoute(String path) {
+        if (path == null || !path.startsWith("/api/") || PUBLIC_API_PATHS.contains(path)) {
+            return false;
+        }
+        return true;
+    }
+
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         String path = exchange.getRequest().getURI().getPath();
-        if (!requiresJwt(path)) {
-            return chain.filter(exchange);
-        }
-
-        if (key == null) {
-            return unauthorized(exchange);
-        }
-
+        boolean mandatoryJwt = requiresJwt(path);
         String header = exchange.getRequest().getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
-        if (header == null || !header.startsWith(BEARER_PREFIX)) {
+        boolean hasBearer = header != null && header.startsWith(BEARER_PREFIX);
+
+        if (!mandatoryJwt) {
+            if (!hasBearer || revocationChecker == null || !shouldCheckBearerOnApiRoute(path)) {
+                return chain.filter(exchange);
+            }
+        }
+
+        if (key == null || !hasBearer) {
             return unauthorized(exchange);
         }
 
@@ -68,25 +101,41 @@ public class TtsJwtAuthGlobalFilter implements GlobalFilter, Ordered {
             return unauthorized(exchange);
         }
 
+        Claims claims;
         try {
-            Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+            claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
             String subject = claims.getSubject();
             if (subject == null || subject.isBlank()) {
+                return unauthorized(exchange);
+            }
+            String role = claims.get("role", String.class);
+            if (role != null && !role.isBlank() && !AuthRevocationKeys.isAllowedRole(role)) {
                 return unauthorized(exchange);
             }
         } catch (RuntimeException ignored) {
             return unauthorized(exchange);
         }
 
-        return chain.filter(exchange);
+        if (revocationChecker == null) {
+            return chain.filter(exchange);
+        }
+        return revocationChecker.isRevoked(token, claims)
+                .flatMap(revoked -> Boolean.TRUE.equals(revoked)
+                        ? unauthorized(exchange)
+                        : chain.filter(exchange));
     }
 
     private static Mono<Void> unauthorized(ServerWebExchange exchange) {
         String traceId = resolveTraceId(exchange);
         String path = exchange.getRequest().getURI().getPath();
-        String message = path != null && path.startsWith("/api/files")
-                ? "请先登录后上传解析文件"
-                : "请先登录后使用语音播报";
+        String message;
+        if (path != null && path.startsWith("/api/files")) {
+            message = "请先登录后上传解析文件";
+        } else if (path != null && path.startsWith("/api/tts")) {
+            message = "请先登录后使用语音播报";
+        } else {
+            message = "登录状态已失效，请重新登录";
+        }
         exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
         exchange.getResponse().getHeaders().setContentType(MediaType.APPLICATION_JSON);
         exchange.getResponse().getHeaders().set(TraceHeaders.REQUEST_ID, traceId);

@@ -14,16 +14,22 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 网关轻量级固定窗口限流过滤器：
- * 基于有界内存计数器按「客户端 IP + 接口分组」进行分钟级限流，适配低内存容器部署，
- * 对 /actuator 探针端点豁免，超限时返回标准 429 JSON 错误与 Retry-After 响应头。
+ * - 仅当直连对端属于配置的可信反向代理时，才解析 X-Forwarded-For / X-Real-IP，防客户端伪造 IP 绕过限流；
+ * - 桶数超限按过期窗口与低频优先淘汰至 75%，绝不全清活跃限流记录。
  */
 @Component
 public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
@@ -36,6 +42,7 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
     private final int apiPerMinute;
     private final int ttsPerMinute;
     private final Clock clock;
+    private final List<IpSubnet> trustedProxySubnets;
     private final ConcurrentHashMap<String, WindowBucket> buckets = new ConcurrentHashMap<>();
 
     @Autowired
@@ -44,12 +51,13 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
             @Value("${gateway.rate-limit.auth-per-minute:60}") int authPerMinute,
             @Value("${gateway.rate-limit.ai-per-minute:60}") int aiPerMinute,
             @Value("${gateway.rate-limit.api-per-minute:600}") int apiPerMinute,
-            @Value("${gateway.rate-limit.tts-per-minute:180}") int ttsPerMinute) {
-        this(enabled, authPerMinute, aiPerMinute, apiPerMinute, ttsPerMinute, Clock.systemUTC());
+            @Value("${gateway.rate-limit.tts-per-minute:180}") int ttsPerMinute,
+            @Value("${gateway.rate-limit.trusted-proxies:}") String trustedProxies) {
+        this(enabled, authPerMinute, aiPerMinute, apiPerMinute, ttsPerMinute, Clock.systemUTC(), trustedProxies);
     }
 
     GatewayRateLimitGlobalFilter(boolean enabled, int authPerMinute, int aiPerMinute, int apiPerMinute, Clock clock) {
-        this(enabled, authPerMinute, aiPerMinute, apiPerMinute, 180, clock);
+        this(enabled, authPerMinute, aiPerMinute, apiPerMinute, 180, clock, "");
     }
 
     GatewayRateLimitGlobalFilter(
@@ -59,12 +67,24 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
             int apiPerMinute,
             int ttsPerMinute,
             Clock clock) {
+        this(enabled, authPerMinute, aiPerMinute, apiPerMinute, ttsPerMinute, clock, "");
+    }
+
+    GatewayRateLimitGlobalFilter(
+            boolean enabled,
+            int authPerMinute,
+            int aiPerMinute,
+            int apiPerMinute,
+            int ttsPerMinute,
+            Clock clock,
+            String trustedProxies) {
         this.enabled = enabled;
         this.authPerMinute = Math.max(1, authPerMinute);
         this.aiPerMinute = Math.max(1, aiPerMinute);
         this.apiPerMinute = Math.max(1, apiPerMinute);
         this.ttsPerMinute = Math.max(1, ttsPerMinute);
         this.clock = clock == null ? Clock.systemUTC() : clock;
+        this.trustedProxySubnets = parseTrustedProxies(trustedProxies);
     }
 
     @Override
@@ -114,9 +134,25 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
             return;
         }
         buckets.entrySet().removeIf(entry -> entry.getValue().windowIndex < currentWindow);
-        if (buckets.size() > MAX_TRACKED_BUCKETS) {
-            buckets.clear();
+        if (buckets.size() <= MAX_TRACKED_BUCKETS) {
+            return;
         }
+        int targetKeep = (MAX_TRACKED_BUCKETS * 3) / 4;
+        int toEvict = buckets.size() - targetKeep;
+        List<Map.Entry<String, WindowBucket>> snapshot = new ArrayList<>(buckets.entrySet());
+        snapshot.sort(Comparator
+                .<Map.Entry<String, WindowBucket>>comparingLong(e -> e.getValue().windowIndex)
+                .thenComparingInt(e -> e.getValue().counter.get()));
+        for (int i = 0; i < snapshot.size() && toEvict > 0; i++) {
+            Map.Entry<String, WindowBucket> victim = snapshot.get(i);
+            if (buckets.remove(victim.getKey(), victim.getValue())) {
+                toEvict--;
+            }
+        }
+    }
+
+    int trackedBucketCount() {
+        return buckets.size();
     }
 
     private int limitFor(RouteGroup group) {
@@ -129,7 +165,7 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
     }
 
     private static RouteGroup resolveGroup(String path) {
-        if ("/api/auth/login".equals(path) || "/api/auth/register".equals(path)) {
+        if ("/api/auth/login".equals(path) || "/api/auth/register".equals(path) || "/api/auth/refresh".equals(path)) {
             return RouteGroup.AUTH;
         }
         if (path.startsWith("/api/tts")) {
@@ -141,20 +177,71 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
         return RouteGroup.API;
     }
 
-    private static String resolveClientIp(ServerWebExchange exchange) {
+    private String resolveClientIp(ServerWebExchange exchange) {
+        InetSocketAddress remote = exchange.getRequest().getRemoteAddress();
+        String remoteIp = (remote != null && remote.getAddress() != null)
+                ? remote.getAddress().getHostAddress()
+                : "unknown";
+        if (trustedProxySubnets.isEmpty() || !isTrustedProxy(remoteIp)) {
+            return remoteIp;
+        }
+
         String forwardedFor = exchange.getRequest().getHeaders().getFirst("X-Forwarded-For");
         if (forwardedFor != null && !forwardedFor.isBlank()) {
-            int comma = forwardedFor.indexOf(',');
-            String first = (comma >= 0 ? forwardedFor.substring(0, comma) : forwardedFor).trim();
-            if (!first.isEmpty()) {
-                return first;
+            String[] parts = forwardedFor.split(",");
+            for (int i = parts.length - 1; i >= 0; i--) {
+                String candidate = parts[i].trim();
+                if (!candidate.isEmpty() && !isTrustedProxy(candidate)) {
+                    return candidate;
+                }
             }
         }
-        InetSocketAddress remote = exchange.getRequest().getRemoteAddress();
-        if (remote != null && remote.getAddress() != null) {
-            return remote.getAddress().getHostAddress();
+
+        String realIp = exchange.getRequest().getHeaders().getFirst("X-Real-IP");
+        if (realIp != null && !realIp.isBlank()) {
+            String trimmed = realIp.trim();
+            if (!isTrustedProxy(trimmed)) {
+                return trimmed;
+            }
         }
-        return "unknown";
+        return remoteIp;
+    }
+
+    private boolean isTrustedProxy(String ip) {
+        if (ip == null || ip.isBlank() || "unknown".equals(ip) || trustedProxySubnets.isEmpty()) {
+            return false;
+        }
+        byte[] addressBytes;
+        try {
+            addressBytes = InetAddress.getByName(ip).getAddress();
+        } catch (UnknownHostException ex) {
+            return false;
+        }
+        for (IpSubnet subnet : trustedProxySubnets) {
+            if (subnet.matches(addressBytes)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<IpSubnet> parseTrustedProxies(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        List<IpSubnet> parsed = new ArrayList<>();
+        for (String token : raw.split(",")) {
+            String trimmed = token.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            try {
+                parsed.add(IpSubnet.parse(trimmed));
+            } catch (IllegalArgumentException | UnknownHostException ignored) {
+                // 忽略格式错误的代理配置项，避免影响网关启动
+            }
+        }
+        return List.copyOf(parsed);
     }
 
     private static String resolveTraceId(ServerWebExchange exchange) {
@@ -184,6 +271,38 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
 
         WindowBucket(long windowIndex) {
             this.windowIndex = windowIndex;
+        }
+    }
+
+    private record IpSubnet(byte[] networkBytes, int prefixBits) {
+        static IpSubnet parse(String cidrOrIp) throws UnknownHostException {
+            int slash = cidrOrIp.indexOf('/');
+            String host = slash >= 0 ? cidrOrIp.substring(0, slash).trim() : cidrOrIp;
+            byte[] bytes = InetAddress.getByName(host).getAddress();
+            int maxBits = bytes.length * 8;
+            int prefix = slash >= 0 ? Integer.parseInt(cidrOrIp.substring(slash + 1).trim()) : maxBits;
+            if (prefix < 0 || prefix > maxBits) {
+                throw new IllegalArgumentException("Invalid prefix length: " + cidrOrIp);
+            }
+            return new IpSubnet(bytes, prefix);
+        }
+
+        boolean matches(byte[] candidate) {
+            if (candidate == null || candidate.length != networkBytes.length) {
+                return false;
+            }
+            int fullBytes = prefixBits / 8;
+            for (int i = 0; i < fullBytes; i++) {
+                if (candidate[i] != networkBytes[i]) {
+                    return false;
+                }
+            }
+            int remainingBits = prefixBits % 8;
+            if (remainingBits == 0) {
+                return true;
+            }
+            int mask = (0xFF << (8 - remainingBits)) & 0xFF;
+            return (candidate[fullBytes] & mask) == (networkBytes[fullBytes] & mask);
         }
     }
 }

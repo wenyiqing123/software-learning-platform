@@ -4,6 +4,13 @@ server:
 spring:
   application:
     name: learning-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      username: ${REDIS_USERNAME:}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s
   cloud:
     gateway:
       server:
@@ -49,3 +56,9 @@ gateway:
     ai-per-minute: ${GATEWAY_RATE_LIMIT_AI_PER_MINUTE:60}
     api-per-minute: ${GATEWAY_RATE_LIMIT_API_PER_MINUTE:600}
     tts-per-minute: ${GATEWAY_RATE_LIMIT_TTS_PER_MINUTE:180}
+    trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:}
+
+slp:
+  security:
+    revocation:
+      fail-closed-on-redis-error: ${SLP_REVOCATION_FAIL_CLOSED:true}

@@ -1,5 +1,6 @@
 package edu.wfust.learning.ai.security;
 
+import edu.wfust.learning.common.AuthRevocationKeys;
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -26,6 +27,10 @@ public class AiSecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/info", "/api/ai/matrix-health").permitAll()
                         .requestMatchers("/api/ai/feynman/**").hasRole("STUDENT")
                         .requestMatchers("/api/ai/learning-guidance").hasRole("STUDENT")
+                        .requestMatchers("/api/ai/wrong-question/**").hasRole("STUDENT")
+                        .requestMatchers("/api/ai/micro-lesson").hasRole("ADMIN")
+                        .requestMatchers("/api/ai/compare", "/api/ai/compare/**")
+                        .hasAnyAuthority("ROLE_ADMIN", AuthRevocationKeys.INTERNAL_EXPERIMENT_AUTHORITY)
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();

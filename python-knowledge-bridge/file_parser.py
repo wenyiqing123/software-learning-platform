@@ -7,6 +7,7 @@ import logging
 import re
 import threading
 import uuid
+import zipfile
 from pathlib import Path
 from typing import Any, Optional
 
@@ -19,12 +20,19 @@ MAX_FILE_BYTES = 15 * 1024 * 1024
 MAX_EXTRACTED_CHARS = 12_000
 MAX_PDF_PAGES = 40
 MAX_PDF_OCR_PAGES = 12
+MAX_PDF_OCR_EDGE_PX = 2048
 MAX_PPT_SLIDES = 80
 MAX_SHEETS = 10
 MAX_SHEET_ROWS = 200
 MAX_IMAGE_EDGE_PX = 768
 MAX_PNG_INLINE_BYTES = 450_000
 MIN_PDF_NATIVE_TEXT_CHARS = 25
+MAX_ZIP_ENTRIES = 500
+MAX_ZIP_UNCOMPRESSED_BYTES = 60 * 1024 * 1024
+MAX_ZIP_COMPRESSION_RATIO = 100
+MAX_FILENAME_LEN = 120
+
+Image.MAX_IMAGE_PIXELS = 25_000_000
 
 LEGACY_BINARY_HINTS = {
     ".doc": "暂不支持旧版二进制 .doc 格式，请先另存为 .docx 或 PDF 后再上传",
@@ -39,6 +47,15 @@ IMAGE_MIME_BY_EXT = {
     ".webp": "image/webp",
     ".bmp": "image/bmp",
     ".gif": "image/gif",
+}
+
+SAFE_MIME_BY_EXT = {
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pdf": "application/pdf",
+    ".csv": "text/csv",
+    ".tsv": "text/tab-separated-values",
 }
 
 CODE_EXTENSIONS = {
@@ -79,6 +96,16 @@ def _ocr_rgb_image(rgb_image: Image.Image) -> str:
         return ""
 
 
+def _detect_text_encoding(sample: bytes) -> str:
+    for encoding in ("utf-8-sig", "utf-8", "gb18030", "latin-1"):
+        try:
+            sample.decode(encoding)
+            return encoding
+        except UnicodeDecodeError:
+            continue
+    return "utf-8"
+
+
 def _decode_text_bytes(raw: bytes) -> str:
     for encoding in ("utf-8-sig", "utf-8", "gb18030", "latin-1"):
         try:
@@ -104,6 +131,49 @@ def _format_table_rows(rows: list[list[str]]) -> list[str]:
         if any(cells):
             formatted.append(" | ".join(cells))
     return formatted
+
+
+def _validate_office_zip(raw: bytes, clean_name: str) -> None:
+    if not raw.startswith(b"PK\x03\x04"):
+        raise ValueError(f"文件 {clean_name} 不是有效的 Office OOXML 文档")
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_ZIP_ENTRIES:
+                raise ValueError(f"文件 {clean_name} 包含过多压缩条目，已拒绝解析")
+            total_uncompressed = 0
+            for info in infos:
+                if info.file_size < 0 or info.compress_size < 0:
+                    raise ValueError(f"文件 {clean_name} 压缩头异常")
+                if info.filename.lower().endswith("vbaproject.bin"):
+                    raise ValueError(f"文件 {clean_name} 包含禁用宏脚本，已拒绝解析")
+                total_uncompressed += info.file_size
+                if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
+                    raise ValueError(f"文件 {clean_name} 解压体积超出安全上限，已拒绝解析")
+                if info.file_size > 1024 * 1024:
+                    if info.compress_size == 0 or (info.file_size / info.compress_size) > MAX_ZIP_COMPRESSION_RATIO:
+                        raise ValueError(f"文件 {clean_name} 压缩比异常，已拒绝解析")
+    except zipfile.BadZipFile as exc:
+        raise ValueError(f"文件 {clean_name} 不是有效的压缩包结构") from exc
+
+
+def _validate_pdf_magic(raw: bytes, clean_name: str) -> None:
+    if not raw.lstrip(b"\x00\t\r\n ").startswith(b"%PDF-"):
+        raise ValueError(f"文件 {clean_name} 不是有效的 PDF 文件")
+
+
+def _detect_image_mime(raw: bytes) -> Optional[str]:
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    if raw.startswith(b"BM"):
+        return "image/bmp"
+    return None
 
 
 def _parse_docx(raw: bytes) -> tuple[str, str]:
@@ -140,7 +210,11 @@ def _parse_pdf(raw: bytes) -> tuple[str, str]:
             page_text = page.get_text("text").strip()
             if len(page_text) < MIN_PDF_NATIVE_TEXT_CHARS:
                 if ocr_pages_used < MAX_PDF_OCR_PAGES:
-                    pix = page.get_pixmap(dpi=150)
+                    rect = page.rect
+                    longest_pt = max(float(rect.width), float(rect.height), 1.0)
+                    zoom = min(150.0 / 72.0, MAX_PDF_OCR_EDGE_PX / longest_pt)
+                    zoom = max(zoom, 0.2)
+                    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
                     rgb = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
                     ocr_text = _ocr_rgb_image(rgb).strip()
                     ocr_pages_used += 1
@@ -198,14 +272,22 @@ def _parse_pptx(raw: bytes) -> tuple[str, str]:
 def _parse_excel(raw: bytes, ext: str) -> tuple[str, str]:
     if ext in {".csv", ".tsv"}:
         delimiter = "\t" if ext == ".tsv" else ","
-        text = _decode_text_bytes(raw)
-        rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
-        sliced = rows[:MAX_SHEET_ROWS]
+        encoding = _detect_text_encoding(raw[:65536])
+        sliced: list[list[str]] = []
+        has_more = False
+        with io.TextIOWrapper(io.BytesIO(raw), encoding=encoding, errors="replace", newline="") as text_stream:
+            reader = csv.reader(text_stream, delimiter=delimiter)
+            for row in reader:
+                if len(sliced) >= MAX_SHEET_ROWS:
+                    has_more = True
+                    break
+                sliced.append(row)
         lines = _format_table_rows(sliced)
-        if len(rows) > MAX_SHEET_ROWS:
-            lines.append(f"...[共 {len(rows)} 行，仅保留前 {MAX_SHEET_ROWS} 行]")
+        if has_more:
+            lines.append(f"...[超过 {MAX_SHEET_ROWS} 行，仅保留前 {MAX_SHEET_ROWS} 行]")
         joined, _ = _clean_text("\n".join(lines))
-        return joined, f"表格 · {len(rows)} 行"
+        row_label = f"{len(sliced)}+" if has_more else str(len(sliced))
+        return joined, f"表格 · {row_label} 行"
 
     import openpyxl
 
@@ -252,16 +334,24 @@ def _encode_image_data_url(rgb_image: Image.Image) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(jpg_buf.getvalue()).decode("ascii")
 
 
-def _parse_image(raw: bytes) -> tuple[str, str, str]:
-    with Image.open(io.BytesIO(raw)) as opened:
-        orig_w, orig_h = opened.size
-        rgb = opened.convert("RGB")
-        data_url = _encode_image_data_url(rgb)
-        ocr_raw = _ocr_rgb_image(rgb)
+def _parse_image(raw: bytes) -> tuple[str, str, str, str]:
+    detected_mime = _detect_image_mime(raw)
+    if not detected_mime:
+        raise ValueError("图片魔数校验失败或格式不受支持，仅允许 PNG/JPEG/WEBP/GIF/BMP")
+    try:
+        with Image.open(io.BytesIO(raw)) as opened:
+            orig_w, orig_h = opened.size
+            if orig_w * orig_h > (Image.MAX_IMAGE_PIXELS or 25_000_000):
+                raise ValueError("图片像素尺寸超出安全上限")
+            rgb = opened.convert("RGB")
+            data_url = _encode_image_data_url(rgb)
+            ocr_raw = _ocr_rgb_image(rgb)
+    except Image.DecompressionBombError as exc:
+        raise ValueError("图片尺寸过大或存在解压炸弹风险，已拒绝解析") from exc
 
     ocr_clean, _ = _clean_text(ocr_raw)
     hint = f"图片 {orig_w}×{orig_h}" + (f" · 识别 {len(ocr_clean)} 字" if ocr_clean else " · 图像语义解析")
-    return ocr_clean, hint, data_url
+    return ocr_clean, hint, data_url, detected_mime
 
 
 def _resolve_category(ext: str) -> str:
@@ -271,7 +361,7 @@ def _resolve_category(ext: str) -> str:
         return "pdf"
     if ext == ".pptx":
         return "ppt"
-    if ext in {".xlsx", ".xlsm", ".csv", ".tsv"}:
+    if ext in {".xlsx", ".csv", ".tsv"}:
         return "excel"
     if ext in IMAGE_MIME_BY_EXT:
         return "image"
@@ -283,11 +373,20 @@ def _resolve_category(ext: str) -> str:
 
 
 def _sanitize_filename(filename: str) -> str:
-    name = Path(filename or "未命名文件").name.strip()
-    return name or "未命名文件"
+    raw_name = (filename or "未命名文件").replace("\\", "/").split("/")[-1]
+    stripped = "".join(" " if (ord(ch) < 32 or ord(ch) == 127) else ch for ch in raw_name)
+    cleaned = re.sub(r"\s+", " ", stripped).strip().lstrip(".")
+    if not cleaned:
+        return "未命名文件"
+    if len(cleaned) > MAX_FILENAME_LEN:
+        suffix = Path(cleaned).suffix[:16]
+        stem_budget = max(1, MAX_FILENAME_LEN - len(suffix))
+        cleaned = cleaned[:stem_budget].rstrip() + suffix
+    return cleaned or "未命名文件"
 
 
 def parse_file_bytes(filename: str, raw: bytes, content_type: Optional[str] = None) -> dict[str, Any]:
+    del content_type  # 不采信客户端声明的 Content-Type，统一以服务端扩展名与魔数检测为准
     clean_name = _sanitize_filename(filename)
     ext = Path(clean_name).suffix.lower()
 
@@ -303,17 +402,23 @@ def parse_file_bytes(filename: str, raw: bytes, content_type: Optional[str] = No
         raise ValueError(f"暂不支持 {ext or '未知'} 格式文件，请上传 Word(.docx)、PDF、PPT(.pptx)、Excel/CSV、文本/代码或图片")
 
     image_data_url: Optional[str] = None
+    mime_type = SAFE_MIME_BY_EXT.get(ext, "text/plain" if category in {"text", "code"} else "application/octet-stream")
     try:
         if category == "word":
+            _validate_office_zip(raw, clean_name)
             text, hint = _parse_docx(raw)
         elif category == "pdf":
+            _validate_pdf_magic(raw, clean_name)
             text, hint = _parse_pdf(raw)
         elif category == "ppt":
+            _validate_office_zip(raw, clean_name)
             text, hint = _parse_pptx(raw)
         elif category == "excel":
+            if ext == ".xlsx":
+                _validate_office_zip(raw, clean_name)
             text, hint = _parse_excel(raw, ext)
         elif category == "image":
-            text, hint, image_data_url = _parse_image(raw)
+            text, hint, image_data_url, mime_type = _parse_image(raw)
         else:
             decoded = _decode_text_bytes(raw)
             text, _ = _clean_text(decoded)
@@ -327,7 +432,6 @@ def parse_file_bytes(filename: str, raw: bytes, content_type: Optional[str] = No
         raise ValueError(f"未能从 {clean_name} 中提取到有效文字内容")
 
     truncated = "...[内容过长，已保留前 12000 字]" in text
-    mime_type = (content_type or "").split(";")[0].strip() or IMAGE_MIME_BY_EXT.get(ext, "application/octet-stream")
     return {
         "id": uuid.uuid4().hex[:12],
         "name": clean_name,

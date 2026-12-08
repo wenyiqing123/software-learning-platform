@@ -1,6 +1,8 @@
 package edu.wfust.learning.aitests;
 
 import edu.wfust.learning.ai.security.*;
+import edu.wfust.learning.common.AuthRevocationKeys;
+import io.jsonwebtoken.Jwts;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
@@ -56,14 +58,65 @@ class AiSecurityConfigTest {
         mvc.perform(post("/api/ai/feynman/evaluate").header("Authorization", "Bearer student-jwt"))
                 .andExpect(status().isOk());
     }
+    @Test void microLessonRequiresAdminEvenWithInternalToken() throws Exception {
+        mvc.perform(post("/api/ai/micro-lesson")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/ai/micro-lesson").header("Authorization", "Bearer student-jwt"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/ai/micro-lesson")
+                        .header("Authorization", "Bearer student-jwt")
+                        .header(AuthRevocationKeys.INTERNAL_SERVICE_TOKEN_HEADER, "internal-secret"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/ai/micro-lesson").header("Authorization", "Bearer admin-jwt"))
+                .andExpect(status().isOk());
+    }
+    @Test void compareEndpointsBlockDirectStudentAndAllowAdminOrInternalExperimentCall() throws Exception {
+        mvc.perform(post("/api/ai/compare")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/ai/compare").header("Authorization", "Bearer student-jwt"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/ai/compare/qwen-matrix").header("Authorization", "Bearer student-jwt"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/ai/compare")
+                        .header("Authorization", "Bearer student-jwt")
+                        .header(AuthRevocationKeys.INTERNAL_SERVICE_TOKEN_HEADER, "internal-secret"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/ai/compare/qwen-matrix")
+                        .header("Authorization", "Bearer student-jwt")
+                        .header(AuthRevocationKeys.INTERNAL_SERVICE_TOKEN_HEADER, "internal-secret"))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/ai/compare").header("Authorization", "Bearer admin-jwt"))
+                .andExpect(status().isOk());
+    }
+    @Test void wrongQuestionAnalyzeRequiresStudentRole() throws Exception {
+        mvc.perform(post("/api/ai/wrong-question/analyze").header("Authorization", "Bearer admin-jwt"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/ai/wrong-question/analyze").header("Authorization", "Bearer student-jwt"))
+                .andExpect(status().isOk());
+    }
+    @Test void revokedOrInvalidRoleOrNonNumericSubjectTokenGetsUnauthorized() throws Exception {
+        mvc.perform(get("/api/ai/guarded").header("Authorization", "Bearer revoked-jwt"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/ai/guarded").header("Authorization", "Bearer bad-subject-jwt"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/ai/guarded").header("Authorization", "Bearer bad-role-jwt"))
+                .andExpect(status().isUnauthorized());
+    }
 
     @org.springframework.boot.test.context.TestConfiguration @EnableWebSecurity @EnableWebMvc @Import(AiSecurityConfig.class)
     static class TestConfiguration {
         @Bean AiJwtFilter jwtFilter() {
             AiJwtService jwt = mock(AiJwtService.class);
-            when(jwt.parse("admin-jwt")).thenReturn(io.jsonwebtoken.Jwts.claims().subject("1").add("role", "ADMIN").build());
-            when(jwt.parse("student-jwt")).thenReturn(io.jsonwebtoken.Jwts.claims().subject("9").add("role", "STUDENT").build());
-            return new AiJwtFilter(jwt);
+            var adminClaims = Jwts.claims().subject("1").add("role", "ADMIN").build();
+            var studentClaims = Jwts.claims().subject("9").add("role", "STUDENT").build();
+            var revokedClaims = Jwts.claims().subject("9").add("role", "STUDENT").build();
+            when(jwt.parse("admin-jwt")).thenReturn(adminClaims);
+            when(jwt.parse("student-jwt")).thenReturn(studentClaims);
+            when(jwt.parse("revoked-jwt")).thenReturn(revokedClaims);
+            when(jwt.parse("bad-subject-jwt")).thenReturn(Jwts.claims().subject("student-x").add("role", "STUDENT").build());
+            when(jwt.parse("bad-role-jwt")).thenReturn(Jwts.claims().subject("9").add("role", "SUPER_ADMIN").build());
+
+            AiTokenRevocationChecker checker = mock(AiTokenRevocationChecker.class);
+            when(checker.isRevoked("revoked-jwt", revokedClaims)).thenReturn(true);
+            return new AiJwtFilter(jwt, checker, "internal-secret");
         }
         @Bean ErrorEndpoint endpoint() { return new ErrorEndpoint(); }
     }
@@ -76,5 +129,9 @@ class AiSecurityConfigTest {
         @GetMapping("/api/ai/guarded") String guarded() { return "guarded"; }
         @GetMapping("/api/ai/matrix-health") String matrixHealth() { return "ok"; }
         @PostMapping("/api/ai/feynman/evaluate") String feynman() { return "ok"; }
+        @PostMapping("/api/ai/micro-lesson") String microLesson() { return "ok"; }
+        @PostMapping("/api/ai/compare") String compare() { return "ok"; }
+        @PostMapping("/api/ai/compare/qwen-matrix") String compareMatrix() { return "ok"; }
+        @PostMapping("/api/ai/wrong-question/analyze") String wrongAnalyze() { return "ok"; }
     }
 }

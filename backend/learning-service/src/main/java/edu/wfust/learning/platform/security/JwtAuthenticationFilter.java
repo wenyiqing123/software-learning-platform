@@ -1,5 +1,6 @@
 package edu.wfust.learning.platform.security;
 
+import edu.wfust.learning.common.AuthRevocationKeys;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -41,11 +42,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             try {
                 String token = header.substring(7);
                 Claims claims = jwtService.parse(token);
-                if (tokenRevocationService != null && tokenRevocationService.isRevoked(token, claims)) {
+                String role = claims.get("role", String.class);
+                Long userId = AuthRevocationKeys.parsePositiveUserId(claims.getSubject());
+                if (userId == null || !AuthRevocationKeys.isAllowedRole(role)
+                        || (tokenRevocationService != null && tokenRevocationService.isRevoked(token, claims))) {
                     SecurityContextHolder.clearContext();
                 } else {
-                    String role = claims.get("role", String.class);
-                    var authentication = new UsernamePasswordAuthenticationToken(claims.getSubject(), null,
+                    var authentication = new UsernamePasswordAuthenticationToken(String.valueOf(userId), null,
                             List.of(new SimpleGrantedAuthority("ROLE_" + role)));
                     SecurityContextHolder.getContext().setAuthentication(authentication);
                 }

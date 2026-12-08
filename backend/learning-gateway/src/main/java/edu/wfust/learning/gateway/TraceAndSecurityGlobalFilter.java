@@ -1,5 +1,6 @@
 package edu.wfust.learning.gateway;
 
+import edu.wfust.learning.common.AuthRevocationKeys;
 import edu.wfust.learning.common.TraceHeaders;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,7 +33,10 @@ public class TraceAndSecurityGlobalFilter implements GlobalFilter, Ordered {
         exchange.getAttributes().put(ATTR_TRACE_ID, traceId);
 
         ServerHttpRequest mutatedRequest = exchange.getRequest().mutate()
-                .headers(headers -> headers.set(TraceHeaders.REQUEST_ID, traceId))
+                .headers(headers -> {
+                    headers.set(TraceHeaders.REQUEST_ID, traceId);
+                    headers.remove(AuthRevocationKeys.INTERNAL_SERVICE_TOKEN_HEADER);
+                })
                 .build();
         ServerWebExchange mutatedExchange = exchange.mutate().request(mutatedRequest).build();
 

@@ -1,16 +1,13 @@
 package edu.wfust.learning.platform.cache;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
+import edu.wfust.learning.common.AuthRevocationKeys;
 
 /**
  * 全项目统一 Redis Key 命名规范常量。
  * 所有 Key 均以 "slp:" 开头，严格匹配生产环境 ACL 前缀隔离策略 (~slp:*)。
  */
 public final class RedisKeys {
-    public static final String PREFIX = "slp:";
+    public static final String PREFIX = AuthRevocationKeys.PREFIX;
 
     private RedisKeys() {
     }
@@ -41,11 +38,15 @@ public final class RedisKeys {
     }
 
     public static String authRevokedBefore(long userId) {
-        return PREFIX + "auth:revoked-before:" + userId;
+        return AuthRevocationKeys.authRevokedBefore(userId);
     }
 
     public static String authBlacklist(String tokenHash) {
-        return PREFIX + "auth:blacklist:" + tokenHash;
+        return AuthRevocationKeys.authBlacklist(tokenHash);
+    }
+
+    public static String authUserDisabled(long userId) {
+        return AuthRevocationKeys.authUserDisabled(userId);
     }
 
     public static String loginFailure(String principalHash) {
@@ -57,12 +58,6 @@ public final class RedisKeys {
     }
 
     public static String sha256Hex(String input) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest((input == null ? "" : input).getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 algorithm unavailable", ex);
-        }
+        return AuthRevocationKeys.sha256Hex(input);
     }
 }

@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -45,11 +46,13 @@ public class AiController {
     @PostMapping("/ask")
     public AnswerResponse ask(@Valid @RequestBody AnswerRequest request) { return answerService.answer(request); }
 
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('INTERNAL_EXPERIMENT_CALL')")
     @PostMapping("/compare")
     public List<AnswerResponse> compare(@Valid @RequestBody CompareRequest request) {
         return answerService.compare(request.question(), Boolean.TRUE.equals(request.includeAblations()));
     }
 
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('INTERNAL_EXPERIMENT_CALL')")
     @PostMapping("/compare/qwen-matrix")
     public List<AnswerResponse> compareQwenMatrix(@Valid @RequestBody CompareMatrixRequest request) {
         return answerService.compareQwenMatrix(request.question());

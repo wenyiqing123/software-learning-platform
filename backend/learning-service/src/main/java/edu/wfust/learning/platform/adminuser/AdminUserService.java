@@ -187,9 +187,11 @@ public class AdminUserService {
         }
         existing.setEnabled(enabled);
         sysUserMapper.updateById(existing);
+        if (tokenRevocationService != null) {
+            tokenRevocationService.markUserDisabled(targetUserId, !enabled);
+        }
         if (!enabled) {
             refreshTokenMapper.revokeAllActiveByUserId(targetUserId, LocalDateTime.now());
-            revokeAccessTokens(targetUserId);
         }
         return loadSingleSummary(targetUserId);
     }

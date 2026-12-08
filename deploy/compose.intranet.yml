@@ -179,11 +179,19 @@ services:
         APP_PORT: 8082
     restart: unless-stopped
     depends_on:
+      redis:
+        condition: service_healthy
       python-bridge:
         condition: service_healthy
     environment:
       TZ: ${TZ:-Asia/Shanghai}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      AI_INTERNAL_SERVICE_TOKEN: ${AI_INTERNAL_SERVICE_TOKEN:-}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_USERNAME: ${REDIS_USERNAME:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+      SLP_REVOCATION_FAIL_CLOSED: ${SLP_REVOCATION_FAIL_CLOSED:-true}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:?Set OPENAI_BASE_URL}
       OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY}
       OPENAI_MODEL: ${OPENAI_MODEL:-qwen35-base}
@@ -254,6 +262,7 @@ services:
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8082}
       AI_SERVICE_CONNECT_TIMEOUT: ${AI_SERVICE_CONNECT_TIMEOUT:-3s}
       AI_SERVICE_READ_TIMEOUT: ${AI_SERVICE_READ_TIMEOUT:-100s}
+      AI_INTERNAL_SERVICE_TOKEN: ${AI_INTERNAL_SERVICE_TOKEN:-}
       SLP_BOOTSTRAP_ADMIN_USERNAME: ${SLP_BOOTSTRAP_ADMIN_USERNAME:-admin}
       SLP_BOOTSTRAP_ADMIN_PASSWORD: ${SLP_BOOTSTRAP_ADMIN_PASSWORD:?Set SLP_BOOTSTRAP_ADMIN_PASSWORD}
       SLP_BOOTSTRAP_ADMIN_DISPLAY_NAME: ${SLP_BOOTSTRAP_ADMIN_DISPLAY_NAME:-课程管理员}
@@ -275,6 +284,8 @@ services:
         APP_PORT: 8080
     restart: unless-stopped
     depends_on:
+      redis:
+        condition: service_healthy
       python-bridge:
         condition: service_healthy
       learning-service:
@@ -284,6 +295,12 @@ services:
     environment:
       TZ: ${TZ:-Asia/Shanghai}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_USERNAME: ${REDIS_USERNAME:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+      SLP_REVOCATION_FAIL_CLOSED: ${SLP_REVOCATION_FAIL_CLOSED:-true}
+      GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:-}
       PYTHON_KNOWLEDGE_URL: ${PYTHON_KNOWLEDGE_URL:-http://python-bridge:8999}
       LEARNING_SERVICE_URL: ${LEARNING_SERVICE_URL:-http://learning-service:8081}
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8082}
