@@ -73,10 +73,6 @@ services:
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       AI_INTERNAL_SERVICE_TOKEN: ${AI_INTERNAL_SERVICE_TOKEN:-}
-      REDIS_HOST: ${REDIS_HOST:-redis}
-      REDIS_PORT: ${REDIS_PORT:-6379}
-      REDIS_USERNAME: ${REDIS_USERNAME:?Set REDIS_USERNAME}
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
       SLP_REVOCATION_FAIL_CLOSED: ${SLP_REVOCATION_FAIL_CLOSED:-true}
       PYTHON_KNOWLEDGE_URL: ${PYTHON_KNOWLEDGE_URL:-http://python-bridge:8999}
       PYTHON_KNOWLEDGE_SPACE_ID: ${PYTHON_KNOWLEDGE_SPACE_ID:-1}
@@ -212,6 +208,8 @@ services:
     networks:
       - app
       - cloudchat-data
+
+  frontend:
     image: software-learning/frontend:${IMAGE_TAG:?Set IMAGE_TAG}
     restart: unless-stopped
     init: true
