@@ -16,10 +16,14 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import java.util.Map;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -39,16 +43,33 @@ public class MicroLessonService {
     private final AiMicroLessonClient ai;
     private final ObjectMapper json;
     private final Clock clock;
+    private final TransactionTemplate transactionTemplate;
 
     public MicroLessonService(CourseMapper courses, CourseStudyMapper study, KnowledgePointMapper points,
                               QuizQuestionMapper questions, MicroLessonMapper drafts, PythonGraphClient graph,
                               AiMicroLessonClient ai, ObjectMapper json, Clock clock) {
+        this(courses, study, points, questions, drafts, graph, ai, json, clock, (TransactionTemplate) null);
+    }
+
+    @Autowired
+    public MicroLessonService(CourseMapper courses, CourseStudyMapper study, KnowledgePointMapper points,
+                              QuizQuestionMapper questions, MicroLessonMapper drafts, PythonGraphClient graph,
+                              AiMicroLessonClient ai, ObjectMapper json, Clock clock,
+                              ObjectProvider<TransactionTemplate> transactionTemplateProvider) {
+        this(courses, study, points, questions, drafts, graph, ai, json, clock,
+                transactionTemplateProvider == null ? null : transactionTemplateProvider.getIfAvailable());
+    }
+
+    MicroLessonService(CourseMapper courses, CourseStudyMapper study, KnowledgePointMapper points,
+                       QuizQuestionMapper questions, MicroLessonMapper drafts, PythonGraphClient graph,
+                       AiMicroLessonClient ai, ObjectMapper json, Clock clock,
+                       TransactionTemplate transactionTemplate) {
         this.courses = courses; this.study = study; this.points = points; this.questions = questions;
         this.drafts = drafts; this.graph = graph; this.ai = ai; this.json = json; this.clock = clock;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @PreAuthorize("hasRole('ADMIN')")
-    @Transactional
     public DraftView generate(Long userId, String authorization, GenerateRequest request) {
         CourseEntity course = enabledCourse(request == null ? null : request.courseId());
         if (request.sectionId() == null || request.sectionId() <= 0) throw bad("请选择课程小节");
@@ -59,6 +80,7 @@ public class MicroLessonService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "课程小节知识点不存在或已停用");
         }
 
+        // 远程图谱与 AI 调用在无事务阶段执行，避免长 IO 占用数据库连接池
         PythonGraphClient.PythonGraphResponse graphResponse = graph.retrieve(section.graphEntity(), 12);
         if (graphResponse == null || !graphResponse.hasEvidence() || graphResponse.triples() == null || graphResponse.triples().isEmpty()) {
             throw bad("图谱没有返回足够证据，暂不生成微课草稿");
@@ -66,7 +88,8 @@ public class MicroLessonService {
         List<String> objectives = readList(section.objectivesJson(), new TypeReference<List<String>>() { });
         List<TripleView> triples = graphResponse.triples().stream()
             .map(item -> new TripleView(item.subject(), item.predicate(), item.object(), item.score())).toList();
-        List<CommonErrorView> commonErrors = (drafts.commonErrors(point.getId()) == null ? List.<MicroLessonMapper.CommonErrorRow>of() : drafts.commonErrors(point.getId()))
+        List<MicroLessonMapper.CommonErrorRow> rawCommonErrors = drafts.commonErrors(point.getId());
+        List<CommonErrorView> commonErrors = (rawCommonErrors == null ? List.<MicroLessonMapper.CommonErrorRow>of() : rawCommonErrors)
             .stream().map(item -> new CommonErrorView(item.stem(), item.explanation(), item.wrongCount() == null ? 0 : item.wrongCount())).toList();
         List<SelfTestView> selfTests = questions.selectList(new QueryWrapper<QuizQuestionEntity>()
                 .eq("knowledge_point_id", point.getId()).eq("enabled", true).orderByAsc("id").last("LIMIT 3"))
@@ -82,8 +105,18 @@ public class MicroLessonService {
         row.setPrerequisitesJson(writeJson(prerequisites));
         row.setEvidenceJson(writeJson(new EvidenceView(course.getId(), section.id(), point.getId(), section.graphEntity(), triples.size(), LocalDateTime.now(clock))));
         row.setCreatedBy(userId);
-        drafts.insert(row);
+        executeInTx(() -> {
+            drafts.insert(row);
+            return row;
+        });
         return view(row, section.title());
+    }
+
+    private <T> T executeInTx(Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
     }
 
     @PreAuthorize("hasRole('ADMIN')")

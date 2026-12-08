@@ -39,6 +39,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -54,6 +55,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * 融合多源学情与知识图谱约束的认知诊断、最简路径生成、LLM 循证导学与再诊断闭环服务。
@@ -73,6 +76,7 @@ public class CognitiveDiagnosisService {
     private final Clock clock;
     private final RedisCacheClient cacheClient;
     private final WrongQuestionAnalysisMapper analysisMapper;
+    private final TransactionTemplate transactionTemplate;
 
     public CognitiveDiagnosisService(
             CourseMapper courseMapper,
@@ -89,7 +93,7 @@ public class CognitiveDiagnosisService {
     ) {
         this(courseMapper, pointMapper, masteryMapper, wrongQuestionMapper, diagnosisMapper,
                 feynmanRecordMapper, cycleMapper, guidanceClient, redis, json, clock,
-                (RedisCacheClient) null, (WrongQuestionAnalysisMapper) null);
+                (RedisCacheClient) null, (WrongQuestionAnalysisMapper) null, (TransactionTemplate) null);
     }
 
     @Autowired
@@ -106,13 +110,15 @@ public class CognitiveDiagnosisService {
             ObjectMapper json,
             Clock clock,
             ObjectProvider<RedisCacheClient> cacheProvider,
-            ObjectProvider<WrongQuestionAnalysisMapper> analysisMapperProvider
+            ObjectProvider<WrongQuestionAnalysisMapper> analysisMapperProvider,
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider
     ) {
         this(
                 courseMapper, pointMapper, masteryMapper, wrongQuestionMapper, diagnosisMapper,
                 feynmanRecordMapper, cycleMapper, guidanceClient, redis, json, clock,
                 cacheProvider == null ? null : cacheProvider.getIfAvailable(),
-                analysisMapperProvider == null ? null : analysisMapperProvider.getIfAvailable()
+                analysisMapperProvider == null ? null : analysisMapperProvider.getIfAvailable(),
+                transactionTemplateProvider == null ? null : transactionTemplateProvider.getIfAvailable()
         );
     }
 
@@ -131,6 +137,27 @@ public class CognitiveDiagnosisService {
             RedisCacheClient cacheClient,
             WrongQuestionAnalysisMapper analysisMapper
     ) {
+        this(courseMapper, pointMapper, masteryMapper, wrongQuestionMapper, diagnosisMapper,
+                feynmanRecordMapper, cycleMapper, guidanceClient, redis, json, clock,
+                cacheClient, analysisMapper, (TransactionTemplate) null);
+    }
+
+    CognitiveDiagnosisService(
+            CourseMapper courseMapper,
+            KnowledgePointMapper pointMapper,
+            KnowledgeMasteryMapper masteryMapper,
+            WrongQuestionMapper wrongQuestionMapper,
+            CognitiveDiagnosisMapper diagnosisMapper,
+            FeynmanDiagnosisRecordMapper feynmanRecordMapper,
+            CognitiveDiagnosisCycleMapper cycleMapper,
+            AiLearningGuidanceClient guidanceClient,
+            StringRedisTemplate redis,
+            ObjectMapper json,
+            Clock clock,
+            RedisCacheClient cacheClient,
+            WrongQuestionAnalysisMapper analysisMapper,
+            TransactionTemplate transactionTemplate
+    ) {
         this.courseMapper = courseMapper;
         this.pointMapper = pointMapper;
         this.masteryMapper = masteryMapper;
@@ -144,6 +171,7 @@ public class CognitiveDiagnosisService {
         this.clock = clock == null ? MasteryRetentionPolicy.DEFAULT_CLOCK : clock;
         this.cacheClient = cacheClient != null ? cacheClient : (redis == null ? null : new RedisCacheClient(redis, json, true));
         this.analysisMapper = analysisMapper;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @Transactional
@@ -178,7 +206,6 @@ public class CognitiveDiagnosisService {
         );
     }
 
-    @Transactional
     public LearningPathwayResponse learningPathway(
             long userId,
             Long requestedCourseId,
@@ -189,29 +216,122 @@ public class CognitiveDiagnosisService {
         List<NodeState> states = computeCourseStates(userId, course.getId());
         ProfileResult profile = LearnerProfileClassifier.classify(states);
         PlannedPathway planned = KnowledgePathPlanner.plan(states, profile);
+        String plannedStepsJson = writeJson(planned.steps());
 
         CognitiveDiagnosisCycleEntity active = findLatestCycle(userId, course.getId(), "ACTIVE");
         List<String> recentErrorTypes = loadRecentErrorTypes(userId, course.getId());
-        GuidanceResult guidance;
+
+        PersistedCycle persisted;
         if (active == null) {
-            guidance = guidanceClient.generate(authorization, profile, planned.steps(), planned.rankedWeakNodes(), recentErrorTypes);
-            active = createCycleRecord(userId, course.getId(), profile, planned.steps(), guidance);
-            bumpTeachingDashboardAfterCommit();
+            GuidanceResult generatedGuidance = guidanceClient.generate(
+                    authorization, profile, planned.steps(), planned.rankedWeakNodes(), recentErrorTypes);
+            String generatedGuidanceJson = writeJson(generatedGuidance);
+            persisted = executeInTx(() -> {
+                CognitiveDiagnosisCycleEntity existingActive = findLatestCycle(userId, course.getId(), "ACTIVE");
+                if (existingActive == null) {
+                    CognitiveDiagnosisCycleEntity created = createCycleRecord(
+                            userId, course.getId(), profile, planned.steps(), generatedGuidance);
+                    bumpTeachingDashboardAfterCommit();
+                    return new PersistedCycle(created, generatedGuidance);
+                }
+                return syncActiveCycleIfNeeded(
+                        existingActive, profile, plannedStepsJson, generatedGuidance, generatedGuidanceJson, refreshGuidance);
+            });
         } else {
             GuidanceResult cached = readGuidance(active.getGuidanceJson());
-            if (refreshGuidance || cached == null) {
-                guidance = guidanceClient.generate(authorization, profile, planned.steps(), planned.rankedWeakNodes(), recentErrorTypes);
+            boolean needRefresh = refreshGuidance || cached == null;
+            GuidanceResult resolvedGuidance = needRefresh
+                    ? guidanceClient.generate(authorization, profile, planned.steps(), planned.rankedWeakNodes(), recentErrorTypes)
+                    : cached;
+            String resolvedGuidanceJson = writeJson(resolvedGuidance);
+
+            boolean changed = needRefresh
+                    || !Objects.equals(active.getProfileType(), profile.profileType())
+                    || !Objects.equals(active.getRecommendedPathJson(), plannedStepsJson)
+                    || !Objects.equals(active.getGuidanceJson(), resolvedGuidanceJson);
+
+            if (!changed) {
+                persisted = new PersistedCycle(active, resolvedGuidance);
             } else {
-                guidance = cached;
+                final long expectedActiveId = active.getId();
+                persisted = executeInTx(() -> {
+                    CognitiveDiagnosisCycleEntity current = findLatestCycle(userId, course.getId(), "ACTIVE");
+                    if (current == null) {
+                        CognitiveDiagnosisCycleEntity created = createCycleRecord(
+                                userId, course.getId(), profile, planned.steps(), resolvedGuidance);
+                        bumpTeachingDashboardAfterCommit();
+                        return new PersistedCycle(created, resolvedGuidance);
+                    }
+                    boolean forceUpdateGuidance = needRefresh || !Objects.equals(current.getId(), expectedActiveId);
+                    return syncActiveCycleIfNeeded(
+                            current, profile, plannedStepsJson, resolvedGuidance, resolvedGuidanceJson, forceUpdateGuidance);
+                });
             }
-            active.setProfileType(profile.profileType());
-            active.setRecommendedPathJson(writeJson(planned.steps()));
-            active.setGuidanceJson(writeJson(guidance));
-            active.setUpdatedAt(LocalDateTime.now(clock));
-            cycleMapper.updateById(active);
-            bumpTeachingDashboardAfterCommit();
         }
 
+        return buildPathwayResponse(userId, course, states, profile, planned, persisted.guidance(), persisted.cycle());
+    }
+
+    public LearningPathwayResponse startNewCycle(long userId, Long requestedCourseId, String authorization) {
+        CourseEntity course = resolveTargetCourse(requestedCourseId);
+        List<NodeState> states = computeCourseStates(userId, course.getId());
+        ProfileResult profile = LearnerProfileClassifier.classify(states);
+        PlannedPathway planned = KnowledgePathPlanner.plan(states, profile);
+        List<String> recentErrorTypes = loadRecentErrorTypes(userId, course.getId());
+
+        // 严格在无事务状态下调用外部 LLM，待响应完成后再进入短事务切换周期，杜绝先锁表再等慢 IO
+        GuidanceResult guidance = guidanceClient.generate(
+                authorization, profile, planned.steps(), planned.rankedWeakNodes(), recentErrorTypes);
+
+        CognitiveDiagnosisCycleEntity active = executeInTx(() -> {
+            cycleMapper.supersedeActiveCycles(userId, course.getId());
+            CognitiveDiagnosisCycleEntity created = createCycleRecord(userId, course.getId(), profile, planned.steps(), guidance);
+            bumpTeachingDashboardAfterCommit();
+            return created;
+        });
+
+        return buildPathwayResponse(userId, course, states, profile, planned, guidance, active);
+    }
+
+    private PersistedCycle syncActiveCycleIfNeeded(
+            CognitiveDiagnosisCycleEntity current,
+            ProfileResult profile,
+            String plannedStepsJson,
+            GuidanceResult candidateGuidance,
+            String candidateGuidanceJson,
+            boolean forceUpdateGuidance
+    ) {
+        GuidanceResult existingGuidance = readGuidance(current.getGuidanceJson());
+        GuidanceResult effectiveGuidance = (forceUpdateGuidance || existingGuidance == null)
+                ? candidateGuidance : existingGuidance;
+        String effectiveGuidanceJson = (forceUpdateGuidance || existingGuidance == null)
+                ? candidateGuidanceJson : current.getGuidanceJson();
+
+        boolean needsUpdate = !Objects.equals(current.getProfileType(), profile.profileType())
+                || !Objects.equals(current.getRecommendedPathJson(), plannedStepsJson)
+                || !Objects.equals(current.getGuidanceJson(), effectiveGuidanceJson);
+        if (!needsUpdate) {
+            return new PersistedCycle(current, effectiveGuidance);
+        }
+
+        current.setProfileType(profile.profileType());
+        current.setRecommendedPathJson(plannedStepsJson);
+        current.setGuidanceJson(effectiveGuidanceJson);
+        current.setUpdatedAt(LocalDateTime.now(clock));
+        cycleMapper.updateById(current);
+        bumpTeachingDashboardAfterCommit();
+        return new PersistedCycle(current, effectiveGuidance);
+    }
+
+    private LearningPathwayResponse buildPathwayResponse(
+            long userId,
+            CourseEntity course,
+            List<NodeState> states,
+            ProfileResult profile,
+            PlannedPathway planned,
+            GuidanceResult guidance,
+            CognitiveDiagnosisCycleEntity active
+    ) {
         CognitiveDiagnosisCycleEntity latestCompleted = findLatestCycle(userId, course.getId(), "COMPLETED");
         RediagnosisReport latestReport = latestCompleted == null
                 ? null
@@ -244,12 +364,11 @@ public class CognitiveDiagnosisService {
         );
     }
 
-    @Transactional
-    public LearningPathwayResponse startNewCycle(long userId, Long requestedCourseId, String authorization) {
-        CourseEntity course = resolveTargetCourse(requestedCourseId);
-        cycleMapper.supersedeActiveCycles(userId, course.getId());
-        bumpTeachingDashboardAfterCommit();
-        return learningPathway(userId, course.getId(), true, authorization);
+    private <T> T executeInTx(Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
     }
 
     @Transactional
@@ -669,4 +788,5 @@ public class CognitiveDiagnosisService {
     private static double round2(double v) { return Math.round(v * 100.0) / 100.0; }
 
     private record SwitchedResource(String label, String resource, String route) { }
+    private record PersistedCycle(CognitiveDiagnosisCycleEntity cycle, GuidanceResult guidance) { }
 }

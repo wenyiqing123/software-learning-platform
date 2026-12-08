@@ -56,7 +56,8 @@ class TeachingDashboardMapperRoleTest {
                 TeachingDashboardMapper.Overview.class,
                 TeachingDashboardMapper.DailyPractice.class,
                 TeachingDashboardMapper.DailyReading.class,
-                TeachingDashboardMapper.WeakPoint.class
+                TeachingDashboardMapper.WeakPoint.class,
+                TeachingDashboardMapper.CommonMistake.class
         );
 
         for (Class<?> dto : dtos) {
@@ -66,5 +67,17 @@ class TeachingDashboardMapperRoleTest {
             assertThat(names)
                     .doesNotContain("userId", "user_id", "username", "userName", "studentId", "studentName");
         }
+    }
+
+    @Test
+    void commonMistakesComputesStudentModeAggregationNotLatestSingleRow() throws Exception {
+        String sql = getSelectSql("commonMistakes", Long.class);
+        assertThat(sql).contains("sys_user u ON u.id = w.user_id AND u.role = 'STUDENT'");
+        assertThat(sql).contains("sys_user u_opt ON u_opt.id = a_opt.user_id AND u_opt.role = 'STUDENT'");
+        assertThat(sql).contains("sys_user u_err ON u_err.id = a_err.user_id AND u_err.role = 'STUDENT'");
+        assertThat(sql).contains("sys_user u1 ON u1.id = a1.user_id AND u1.role = 'STUDENT'");
+        assertThat(sql).contains("sys_user u2 ON u2.id = a2.user_id AND u2.role = 'STUDENT'");
+        assertThat(sql).contains("GROUP BY a_opt.last_wrong_option");
+        assertThat(sql).contains("GROUP BY a_err.error_type");
     }
 }

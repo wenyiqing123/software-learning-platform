@@ -117,4 +117,55 @@ class MicroLessonServiceTest {
         assertThatThrownBy(() -> service.updateDraft(11L, new MicroLessonService.UpdateDraftRequest("标题", "正文")))
             .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
     }
+
+    @Test
+    void generateRunsRemoteIoOutsideTransactionAndQueriesCommonErrorsOnlyOnce() throws Exception {
+        var generateMethod = MicroLessonService.class.getMethod("generate", Long.class, String.class, MicroLessonService.GenerateRequest.class);
+        assertThat(generateMethod.isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class)).isFalse();
+
+        var events = new java.util.ArrayList<String>();
+        var txManager = mock(org.springframework.transaction.PlatformTransactionManager.class);
+        when(txManager.getTransaction(any())).thenAnswer(inv -> {
+            events.add("tx.begin");
+            return new org.springframework.transaction.support.SimpleTransactionStatus();
+        });
+        doAnswer(inv -> {
+            events.add("tx.commit");
+            return null;
+        }).when(txManager).commit(any());
+        var txTemplate = new org.springframework.transaction.support.TransactionTemplate(txManager);
+
+        var serviceWithTx = new MicroLessonService(
+                courses, study, points, questions, drafts, graph, ai,
+                JsonMapper.builder().build(),
+                Clock.fixed(Instant.parse("2026-11-19T04:00:00Z"), ZoneId.of("Asia/Shanghai")),
+                txTemplate
+        );
+
+        var course = new CourseEntity(); course.setId(1L); course.setEnabled(true);
+        when(courses.selectById(1L)).thenReturn(course);
+        when(study.section(1L, 21L)).thenReturn(new CourseStudyMapper.SectionRow(21L, 1L, 2L, 31L,
+                "理解数据流图", "[]", "[]", "[]", 1, "数据流图 DFD", "数据流图DFD"));
+        var point = new KnowledgePointEntity(); point.setId(31L); point.setCourseId(1L); point.setEnabled(true); point.setPrerequisitesJson("[]");
+        when(points.selectById(31L)).thenReturn(point);
+        when(drafts.commonErrors(31L)).thenReturn(List.of(new MicroLessonMapper.CommonErrorRow("题干", "解析", 3L)));
+        when(graph.retrieve("数据流图DFD", 12)).thenAnswer(inv -> {
+            events.add("graph.retrieve");
+            return new PythonGraphClient.PythonGraphResponse("数据流图DFD", List.of(),
+                    List.of(new PythonGraphClient.Triple("加工", "命名", "动宾短语", 0.9)), "prompt", true, "template");
+        });
+        when(ai.generate(any(), any())).thenAnswer(inv -> {
+            events.add("ai.generate");
+            return new AiMicroLessonClient.GenerationResult("微课正文");
+        });
+        when(drafts.insert(any(MicroLessonDraftEntity.class))).thenAnswer(inv -> {
+            events.add("drafts.insert");
+            return 1;
+        });
+
+        serviceWithTx.generate(7L, "Bearer token", new MicroLessonService.GenerateRequest(1L, 21L));
+
+        verify(drafts, times(1)).commonErrors(31L);
+        assertThat(events).containsExactly("graph.retrieve", "ai.generate", "tx.begin", "drafts.insert", "tx.commit");
+    }
 }

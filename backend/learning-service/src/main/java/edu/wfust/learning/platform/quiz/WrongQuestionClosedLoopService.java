@@ -54,6 +54,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -241,6 +242,7 @@ public class WrongQuestionClosedLoopService {
 
         KnowledgePointEntity kp = question.getKnowledgePointId() == null ? null : knowledgeMapper.selectById(question.getKnowledgePointId());
         String kpName = kp != null ? kp.getName() : "";
+        String graphEntityKey = resolveGraphEntityKey(kp);
 
         List<QuizOptionDiagnosisEntity> diagEntities = diagnosisMapper.selectList(
                 new QueryWrapper<QuizOptionDiagnosisEntity>()
@@ -252,7 +254,7 @@ public class WrongQuestionClosedLoopService {
                 .map(d -> new AiWrongQuestionClient.StaticDiagnosis(d.getOptionKey(), d.getRationale()))
                 .toList();
 
-        List<AiWrongQuestionClient.TripleEvidence> triples = fetchTriplesCached(kpName, 8);
+        List<AiWrongQuestionClient.TripleEvidence> triples = fetchTriplesCached(graphEntityKey, 8);
         List<QuizService.OptionView> options = readOptions(question.getOptionsJson());
         List<String> correctOptions = readStringList(question.getAnswerJson());
 
@@ -357,18 +359,19 @@ public class WrongQuestionClosedLoopService {
         Long sourceKpId = source.getKnowledgePointId();
         KnowledgePointEntity sourceKp = sourceKpId == null ? null : knowledgeMapper.selectById(sourceKpId);
         String sourceKpName = sourceKp == null ? "" : sourceKp.getName();
+        String sourceGraphKey = resolveGraphEntityKey(sourceKp);
 
         Set<String> neighborNames = new LinkedHashSet<>();
         Map<String, String> entityToTriple = new HashMap<>();
-        if (!sourceKpName.isBlank()) {
-            for (AiWrongQuestionClient.TripleEvidence t : fetchTriplesCached(sourceKpName, 10)) {
+        if (!sourceGraphKey.isBlank()) {
+            for (AiWrongQuestionClient.TripleEvidence t : fetchTriplesCached(sourceGraphKey, 10)) {
                 String label = t.subject() + " - " + t.predicate() + " -> " + t.object();
-                if (!t.subject().equalsIgnoreCase(sourceKpName)) {
+                if (!t.subject().equalsIgnoreCase(sourceKpName) && !t.subject().equalsIgnoreCase(sourceGraphKey)) {
                     String lower = t.subject().toLowerCase(Locale.ROOT);
                     neighborNames.add(lower);
                     entityToTriple.putIfAbsent(lower, label);
                 }
-                if (!t.object().equalsIgnoreCase(sourceKpName)) {
+                if (!t.object().equalsIgnoreCase(sourceKpName) && !t.object().equalsIgnoreCase(sourceGraphKey)) {
                     String lower = t.object().toLowerCase(Locale.ROOT);
                     neighborNames.add(lower);
                     entityToTriple.putIfAbsent(lower, label);
@@ -758,12 +761,23 @@ public class WrongQuestionClosedLoopService {
                 .eq("user_id", userId).eq("knowledge_point_id", kpId).last("LIMIT 1"));
     }
 
-    private List<AiWrongQuestionClient.TripleEvidence> fetchTriplesCached(String kpName, int topK) {
-        if (kpName == null || kpName.isBlank()) return List.of();
-        String trimmed = kpName.trim();
+    private static String resolveGraphEntityKey(KnowledgePointEntity kp) {
+        if (kp == null) {
+            return "";
+        }
+        if (kp.getGraphEntity() != null && !kp.getGraphEntity().isBlank()) {
+            return kp.getGraphEntity().trim();
+        }
+        return kp.getName() == null ? "" : kp.getName().trim();
+    }
+
+    private List<AiWrongQuestionClient.TripleEvidence> fetchTriplesCached(String kpEntity, int topK) {
+        if (kpEntity == null || kpEntity.isBlank()) return List.of();
+        String trimmed = kpEntity.trim();
+        String cacheKey = RedisKeys.graphEntity(trimmed);
         if (cache != null) {
             try {
-                var cachedGraph = cache.get(RedisKeys.graphEntity(trimmed), GraphResponse.class);
+                var cachedGraph = cache.get(cacheKey, GraphResponse.class);
                 if (cachedGraph.isPresent() && cachedGraph.get().edges() != null && !cachedGraph.get().edges().isEmpty()) {
                     return cachedGraph.get().edges().stream()
                             .limit(topK)
@@ -777,7 +791,8 @@ public class WrongQuestionClosedLoopService {
         if (graphClient == null) return List.of();
         try {
             PythonGraphClient.PythonGraphResponse res = graphClient.retrieve(trimmed, topK);
-            if (res != null && res.triples() != null) {
+            if (res != null && res.triples() != null && !res.triples().isEmpty()) {
+                backfillGraphCache(cacheKey, res);
                 return res.triples().stream()
                         .map(t -> new AiWrongQuestionClient.TripleEvidence(t.subject(), t.predicate(), t.object(), t.score()))
                         .toList();
@@ -786,6 +801,34 @@ public class WrongQuestionClosedLoopService {
             log.warn("调用 Python 图谱检索失败 entity={}: {}", trimmed, ex.getMessage());
         }
         return List.of();
+    }
+
+    private void backfillGraphCache(String cacheKey, PythonGraphClient.PythonGraphResponse res) {
+        if (cache == null || res == null || res.triples() == null || res.triples().isEmpty()) {
+            return;
+        }
+        try {
+            var nodes = new LinkedHashMap<String, GraphResponse.GraphNode>();
+            var unique = new LinkedHashMap<List<String>, GraphResponse.GraphEdge>();
+            var validTriples = res.triples().stream()
+                    .filter(t -> t.subject() != null && !t.subject().isBlank()
+                            && t.object() != null && !t.object().isBlank()
+                            && t.predicate() != null && !t.predicate().isBlank())
+                    .toList();
+            for (var t : validTriples) {
+                nodes.putIfAbsent(t.subject(), new GraphResponse.GraphNode(t.subject(), t.subject(), "knowledge"));
+                nodes.putIfAbsent(t.object(), new GraphResponse.GraphNode(t.object(), t.object(), "knowledge"));
+                var edge = new GraphResponse.GraphEdge(
+                        t.subject(), t.object(), t.predicate(), Double.isFinite(t.score()) ? t.score() : 0);
+                unique.merge(List.of(t.subject(), t.predicate(), t.object()), edge,
+                        (o, n) -> o.score() >= n.score() ? o : n);
+            }
+            if (!nodes.isEmpty()) {
+                cache.set(cacheKey, new GraphResponse(List.copyOf(nodes.values()), List.copyOf(unique.values()), validTriples, true), Duration.ofMinutes(10));
+            }
+        } catch (RuntimeException ex) {
+            log.warn("回填知识图谱 Redis 缓存失败 key={}: {}", cacheKey, ex.getMessage());
+        }
     }
 
     private void bumpTeachingDashboard() {

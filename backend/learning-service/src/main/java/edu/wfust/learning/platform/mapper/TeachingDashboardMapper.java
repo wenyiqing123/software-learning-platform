@@ -60,8 +60,28 @@ public interface TeachingDashboardMapper {
                COALESCE(kp.name, '软件工程基础') AS knowledgePointName,
                top_w.wrongLearners AS wrongLearners,
                top_w.totalWrongCount AS totalWrongCount,
-               COALESCE(a.last_wrong_option, '') AS topWrongOption,
-               COALESCE(a.error_type, '概念混淆') AS commonErrorType,
+               COALESCE((
+                   SELECT a_opt.last_wrong_option
+                   FROM wrong_question_analysis a_opt
+                   JOIN sys_user u_opt ON u_opt.id = a_opt.user_id AND u_opt.role = 'STUDENT'
+                   WHERE a_opt.question_id = top_w.questionId
+                     AND a_opt.last_wrong_option IS NOT NULL
+                     AND a_opt.last_wrong_option <> ''
+                   GROUP BY a_opt.last_wrong_option
+                   ORDER BY COUNT(*) DESC, MAX(a_opt.updated_at) DESC, a_opt.last_wrong_option ASC
+                   LIMIT 1
+               ), '') AS topWrongOption,
+               COALESCE(a.error_type, (
+                   SELECT a_err.error_type
+                   FROM wrong_question_analysis a_err
+                   JOIN sys_user u_err ON u_err.id = a_err.user_id AND u_err.role = 'STUDENT'
+                   WHERE a_err.question_id = top_w.questionId
+                     AND a_err.error_type IS NOT NULL
+                     AND a_err.error_type <> ''
+                   GROUP BY a_err.error_type
+                   ORDER BY COUNT(*) DESC, MAX(a_err.updated_at) DESC, a_err.error_type ASC
+                   LIMIT 1
+               ), '概念混淆') AS commonErrorType,
                COALESCE(a.root_cause, q.explanation) AS commonRootCause,
                COALESCE(a.related_triples_json, '[]') AS relatedTriplesJson
         FROM (
@@ -84,7 +104,13 @@ public interface TeachingDashboardMapper {
             FROM wrong_question_analysis a1
             JOIN sys_user u1 ON u1.id = a1.user_id AND u1.role = 'STUDENT'
             WHERE a1.question_id = top_w.questionId
-            ORDER BY a1.updated_at DESC, a1.id DESC
+            ORDER BY (
+                SELECT COUNT(*)
+                FROM wrong_question_analysis a2
+                JOIN sys_user u2 ON u2.id = a2.user_id AND u2.role = 'STUDENT'
+                WHERE a2.question_id = a1.question_id
+                  AND a2.error_type = a1.error_type
+            ) DESC, a1.updated_at DESC, a1.id DESC
             LIMIT 1
         )
         ORDER BY top_w.totalWrongCount DESC, top_w.wrongLearners DESC, q.id ASC

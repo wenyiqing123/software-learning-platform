@@ -305,6 +305,65 @@ class WrongQuestionClosedLoopServiceTest {
         org.mockito.Mockito.verifyNoInteractions(aiClient, notesService);
     }
 
+    @Test
+    void analyzeUsesGraphEntityCacheKeyAndBackfillsGraphCacheOnMiss() {
+        QuizQuestionMapper qMapper = mock(QuizQuestionMapper.class);
+        QuizAttemptMapper aMapper = mock(QuizAttemptMapper.class);
+        WrongQuestionMapper wMapper = mock(WrongQuestionMapper.class);
+        WrongQuestionAnalysisMapper anaMapper = mock(WrongQuestionAnalysisMapper.class);
+        QuizOptionDiagnosisMapper diagMapper = mock(QuizOptionDiagnosisMapper.class);
+        KnowledgePointMapper kpMapper = mock(KnowledgePointMapper.class);
+        PythonGraphClient gClient = mock(PythonGraphClient.class);
+        AiWrongQuestionClient aiClient = mock(AiWrongQuestionClient.class);
+        RedisCacheClient cache = mock(RedisCacheClient.class);
+
+        QuizQuestionEntity q = new QuizQuestionEntity();
+        q.setId(15L);
+        q.setKnowledgePointId(5L);
+        q.setStem("数据流图题目");
+        q.setOptionsJson("[]");
+        q.setAnswerJson("[\"B\"]");
+        when(qMapper.selectById(15L)).thenReturn(q);
+        when(wMapper.selectCount(any())).thenReturn(1L);
+
+        var kp = new edu.wfust.learning.platform.entity.KnowledgePointEntity();
+        kp.setId(5L);
+        kp.setName("数据流图展示名");
+        kp.setGraphEntity("数据流图DFD");
+        when(kpMapper.selectById(5L)).thenReturn(kp);
+        when(diagMapper.selectList(any())).thenReturn(List.of());
+
+        String expectedKey = edu.wfust.learning.platform.cache.RedisKeys.graphEntity("数据流图DFD");
+        when(cache.get(expectedKey, edu.wfust.learning.platform.knowledge.GraphResponse.class))
+                .thenReturn(java.util.Optional.empty());
+        when(gClient.retrieve("数据流图DFD", 8)).thenReturn(new PythonGraphClient.PythonGraphResponse(
+                "数据流图DFD",
+                List.of(),
+                List.of(new PythonGraphClient.Triple("数据流图DFD", "包含", "加工", 0.92)),
+                "prompt",
+                true,
+                "template"
+        ));
+        when(aiClient.analyze(any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new AiWrongQuestionClient.AnalyzeResult(
+                        "概念混淆", "根因", "辨析", List.of(), List.of("步骤"), "RULE_FALLBACK"));
+
+        WrongQuestionClosedLoopService service = new WrongQuestionClosedLoopService(
+                qMapper, aMapper, wMapper, anaMapper, mock(WrongQuestionRemediationLogMapper.class),
+                diagMapper, kpMapper, mock(KnowledgeMasteryMapper.class),
+                gClient, aiClient, mock(QuizService.class), mock(FlashcardService.class),
+                mock(FlashcardMapper.class), mock(LearningNotesService.class),
+                mock(LearningEventPublisher.class), new ObjectMapper(), fixedClock,
+                (StudyPlanMapper) null, cache, (TransactionTemplate) null,
+                (CognitiveDiagnosisCycleMapper) null, (LearningNotesMapper) null);
+
+        service.analyze(1L, 15L, true, null);
+
+        verify(cache).get(expectedKey, edu.wfust.learning.platform.knowledge.GraphResponse.class);
+        verify(gClient).retrieve("数据流图DFD", 8);
+        verify(cache).set(eq(expectedKey), any(edu.wfust.learning.platform.knowledge.GraphResponse.class), eq(java.time.Duration.ofMinutes(10)));
+    }
+
     private static WrongQuestionRemediationLogEntity log(Long attemptQId, String mode, boolean correct) {
         WrongQuestionRemediationLogEntity e = new WrongQuestionRemediationLogEntity();
         e.setAttemptQuestionId(attemptQId);
