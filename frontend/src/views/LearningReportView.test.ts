@@ -3,13 +3,17 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import LearningReportView from './LearningReportView.vue'
 
-const learning = vi.hoisted(() => ({ learningReport: vi.fn(), exportLearningReport: vi.fn() }))
+const learning = vi.hoisted(() => ({
+  learningReport: vi.fn(),
+  learningPortfolio: vi.fn(),
+  exportLearningReport: vi.fn(),
+}))
 const http = vi.hoisted(() => ({ get: vi.fn() }))
 vi.mock('../api/client', () => ({ learningApi: learning, api: http, apiError: vi.fn(() => '加载失败') }))
 
-async function mountPage() {
+async function mountPage(initialPath = '/learning-report') {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/learning-report', component: LearningReportView }] })
-  await router.push('/learning-report')
+  await router.push(initialPath)
   await router.isReady()
   return mount(LearningReportView, { global: { plugins: [router] } })
 }
@@ -18,6 +22,45 @@ beforeEach(() => {
   vi.resetAllMocks()
   http.get.mockResolvedValue({ data: [{ id: 1, name: '软件工程', term: '2026 秋季' }] })
   learning.learningReport.mockResolvedValue({ from: '2026-11-13', to: '2026-11-19', days: 7, courseName: '软件工程', reading: { totalSections: 8, completedSections: 3, completedInPeriod: 1 }, practice: { attempts: 4, correct: 3, accuracy: 75 }, reviews: { reviews: 2, correct: 1, accuracy: 50 }, plans: { totalTasks: 3, completedTasks: 2, plannedMinutes: 45, completedMinutes: 30 }, dailyActivity: [{ date: '2026-11-18', attempts: 2, correct: 1, readingCompleted: 1 }], chapters: [{ chapterId: 1, chapterName: '需求分析', totalSections: 4, completedSections: 2, completedInPeriod: 1 }], knowledge: [{ pointId: 1, pointName: '需求分析', mastery: 75, attempts: 4, correct: 3, dueReviewCount: 1 }] })
+  learning.learningPortfolio.mockResolvedValue({
+    from: '2026-11-13',
+    to: '2026-11-19',
+    days: 7,
+    courseName: '软件工程',
+    generatedAt: '2026-11-19T12:00:00',
+    reading: { totalSections: 8, completedSections: 3, completedInPeriod: 1 },
+    practice: { attempts: 4, correct: 3, accuracy: 75 },
+    reviews: { reviews: 2, correct: 1, accuracy: 50 },
+    plans: { totalTasks: 3, completedTasks: 2, plannedMinutes: 45, completedMinutes: 30 },
+    diagnosis: {
+      cycleId: 5,
+      courseId: 1,
+      courseName: '软件工程',
+      profileType: 'FOUNDATION_WEAK',
+      profileLabel: '基础知识薄弱型',
+      status: 'ACTIVE',
+      thresholdPercent: 60,
+      resolvedWeakCount: 1,
+      overview: '需先补强前置概念。',
+      encouragement: '建议对照知识图谱完成二次复述。',
+      evidenceHighlights: ['需求分析保持回落'],
+    },
+    retentionWarnings: [
+      { pointId: 1, pointName: '需求分析', currentMastery: 75, peakMastery: 80, effectiveMastery: 42, daysSinceLastPractice: 15, reviewUrgency: 'DUE', attempts: 4, correct: 3, dueReviewCount: 1 },
+    ],
+    wrongQuestions: [
+      { wrongId: 11, questionId: 21, courseId: 1, courseName: '软件工程', pointId: 1, pointName: '需求分析', questionType: 'SINGLE', stem: '加工如何命名？', wrongCount: 2, status: 'UNMASTERED', errorType: '概念混淆', rootCause: '误将名词短语当作加工命名规范', conceptContrast: '加工应使用动宾短语', relatedTriples: ['加工 → 命名规则 → 动宾短语'] },
+    ],
+    feynmanRecords: [
+      { recordId: 31, pointId: 1, pointName: '需求分析', courseId: 1, courseName: '软件工程', coveredCount: 3, missingCount: 1, misconceptionCount: 0, comprehensionScore: 75, guidanceHint: '遗漏 1 项关联关键概念，建议补充。' },
+    ],
+    notes: [
+      { noteId: 41, title: '需求要点', content: '区分功能与非功能需求', tags: ['考点'], courseId: 1, courseName: '软件工程', targetName: '需求分析' },
+    ],
+    bookmarks: [
+      { targetType: 'SECTION', targetId: 51, title: '数据流图精讲', courseId: 1, courseName: '软件工程', pointName: '需求分析', graphEntity: '数据流图' },
+    ],
+  })
 })
 
 describe('learning report page', () => {
@@ -33,6 +76,64 @@ describe('learning report page', () => {
     expect(learning.learningReport).toHaveBeenLastCalledWith(14, undefined)
     expect(wrapper.find('[data-testid="learning-analytics-charts"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="analytics-heatmap-chart"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('switches to review handout mode, toggles sections live, and triggers utf-8 markdown download', async () => {
+    const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:handout-test')
+    const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    const wrapper = await mountPage()
+    await flushPromises()
+    expect(learning.learningPortfolio).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="report-mode-handout"]').trigger('click')
+    await flushPromises()
+    expect(learning.learningPortfolio).toHaveBeenCalledWith(7, undefined)
+    expect(wrapper.find('[data-testid="study-portfolio-handout"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('基础知识薄弱型')
+    expect(wrapper.text()).toContain('加工 → 命名规则 → 动宾短语')
+
+    // 取消勾选错题归因板块后预览区实时隐藏
+    await wrapper.get('[data-testid="handout-toggle-wrongQuestions"]').setValue(false)
+    expect(wrapper.find('[data-testid="handout-section-wrongQuestions"]').exists()).toBe(false)
+
+    // 触发导出 Markdown
+    await wrapper.get('[data-testid="handout-export-md"]').trigger('click')
+    expect(createObjectUrl).toHaveBeenCalledTimes(1)
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+    expect(revokeObjectUrl).toHaveBeenCalledWith('blob:handout-test')
+
+    createObjectUrl.mockRestore()
+    revokeObjectUrl.mockRestore()
+    clickSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('supports opening directly with ?mode=handout and displays honest empty placeholders when student has no records', async () => {
+    learning.learningPortfolio.mockResolvedValueOnce({
+      from: '2026-11-13',
+      to: '2026-11-19',
+      days: 7,
+      courseName: '全部启用课程',
+      generatedAt: '2026-11-19T12:00:00',
+      reading: { totalSections: 0, completedSections: 0, completedInPeriod: 0 },
+      practice: { attempts: 0, correct: 0, accuracy: 0 },
+      reviews: { reviews: 0, correct: 0, accuracy: 0 },
+      plans: { totalTasks: 0, completedTasks: 0, plannedMinutes: 0, completedMinutes: 0 },
+      diagnosis: null,
+      retentionWarnings: [],
+      wrongQuestions: [],
+      feynmanRecords: [],
+      notes: [],
+      bookmarks: [],
+    })
+    const wrapper = await mountPage('/learning-report?mode=handout')
+    await flushPromises()
+    expect(learning.learningPortfolio).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="handout-section-wrongQuestions"]').text()).toContain('暂无记录')
+    expect(wrapper.find('[data-testid="handout-section-feynman"]').text()).toContain('暂无记录')
     wrapper.unmount()
   })
 })

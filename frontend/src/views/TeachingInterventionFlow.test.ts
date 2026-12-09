@@ -91,9 +91,15 @@ describe('TeachingDashboardView commonMistakes intervention', () => {
       path: '/admin/content',
       query: {
         tab: 'micro-lessons',
+        source: 'teaching-mistake',
         courseId: '1',
         knowledgePointId: '5',
-        mistakeHint: '概念混淆 · 高频误选 A · 卡壳三元组 UML用例图 → 描述 → 参与者与系统功能边界'
+        knowledgePointName: 'UML 用例图',
+        questionId: '88',
+        topWrongOption: 'A',
+        topic: '用例图与类图的核心区别是什么？',
+        mistakeHint: '概念混淆 · 高频误选 A · 卡壳三元组 UML用例图 → 描述 → 参与者与系统功能边界',
+        referenceSummary: '容易混淆静态结构建模与功能需求建模',
       }
     })
   })

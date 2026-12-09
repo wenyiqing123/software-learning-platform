@@ -1,12 +1,13 @@
 import type { AxiosProgressEvent } from 'axios'
 import { api } from './http'
-import type { GraphResponse, KnowledgePoint, LearningReport, MasteryMap, PrerequisitePath, PrerequisiteQualityReport } from './types'
+import type { GraphResponse, KnowledgePoint, LearningReport, MasteryMap, PrerequisitePath, PrerequisiteQualityReport, StudyPortfolio } from './types'
 
 export const knowledgePoints = (courseId?: number) => api.get<KnowledgePoint[]>('/knowledge/points', { params: courseId ? { courseId } : undefined }).then((r) => r.data)
 export const learningPath = (targetId: number) => api.get<PrerequisitePath>('/knowledge/learning-path', { params: { targetId } }).then((r) => r.data)
 export const prerequisiteQuality = (courseId: number) => api.get<PrerequisiteQualityReport>('/admin/courses/' + courseId + '/prerequisite-quality').then((r) => r.data)
 export const masteryMap = (courseId?: number) => api.get<MasteryMap>('/knowledge/mastery-map', { params: courseId ? { courseId } : undefined }).then((r) => r.data)
 export const learningReport = (days = 7, courseId?: number) => api.get<LearningReport>('/reports/learning', { params: { days, ...(courseId ? { courseId } : {}) } }).then((r) => r.data)
+export const learningPortfolio = (days = 7, courseId?: number) => api.get<StudyPortfolio>('/reports/portfolio', { params: { days, ...(courseId ? { courseId } : {}) } }).then((r) => r.data)
 export const exportLearningReport = (
   days = 7,
   courseId?: number,

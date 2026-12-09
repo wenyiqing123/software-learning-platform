@@ -28,6 +28,11 @@ public class LearningReportController {
     public LearningReportService.ReportView learning(Authentication auth, @RequestParam(defaultValue="7") @Min(1) @Max(30) int days, @RequestParam(required=false) @Positive Long courseId) {
         return service.report(Long.parseLong(auth.getName()), days, courseId);
     }
+
+    @GetMapping("/portfolio")
+    public LearningReportService.StudyPortfolioView portfolio(Authentication auth, @RequestParam(defaultValue="7") @Min(1) @Max(30) int days, @RequestParam(required=false) @Positive Long courseId) {
+        return service.portfolio(Long.parseLong(auth.getName()), days, courseId);
+    }
     @GetMapping("/learning/export")
     public ResponseEntity<byte[]> export(Authentication auth, @RequestParam(defaultValue="7") @Min(1) @Max(30) int days, @RequestParam(required=false) @Positive Long courseId) {
         var report=service.report(Long.parseLong(auth.getName()), days, courseId);

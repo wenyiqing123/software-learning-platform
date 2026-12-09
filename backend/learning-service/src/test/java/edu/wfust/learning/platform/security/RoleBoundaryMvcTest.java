@@ -20,6 +20,8 @@ import edu.wfust.learning.platform.questionbank.QuestionBankController;
 import edu.wfust.learning.platform.questionbank.QuestionBankService;
 import edu.wfust.learning.platform.quiz.QuizDiagnosisController;
 import edu.wfust.learning.platform.quiz.QuizDiagnosisService;
+import edu.wfust.learning.platform.report.LearningReportController;
+import edu.wfust.learning.platform.report.LearningReportService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -174,6 +176,16 @@ public class RoleBoundaryMvcTest {
                     mock(KnowledgeMasteryMapper.class)
             );
         }
+
+        @Bean
+        LearningReportService learningReportService() {
+            return mock(LearningReportService.class);
+        }
+
+        @Bean
+        LearningReportController learningReportController(LearningReportService service) {
+            return new LearningReportController(service);
+        }
     }
 
     @Autowired
@@ -191,9 +203,13 @@ public class RoleBoundaryMvcTest {
     @Autowired
     private FlashcardService flashcardServiceProxy;
 
+    @Autowired
+    private LearningReportService learningReportServiceProxy;
+
     private AdaptivePracticeService adaptivePracticeService;
     private MicroLessonService microLessonService;
     private FlashcardService flashcardService;
+    private LearningReportService learningReportService;
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -204,7 +220,8 @@ public class RoleBoundaryMvcTest {
         adaptivePracticeService = AopTestUtils.getUltimateTargetObject(adaptivePracticeServiceProxy);
         microLessonService = AopTestUtils.getUltimateTargetObject(microLessonServiceProxy);
         flashcardService = AopTestUtils.getUltimateTargetObject(flashcardServiceProxy);
-        reset(experimentMapper, adaptivePracticeService, microLessonService, flashcardService);
+        learningReportService = AopTestUtils.getUltimateTargetObject(learningReportServiceProxy);
+        reset(experimentMapper, adaptivePracticeService, microLessonService, flashcardService, learningReportService);
     }
 
     @Test
@@ -296,5 +313,12 @@ public class RoleBoundaryMvcTest {
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                         .content("{\"selected\":[\"A\"]}"))
                 .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/reports/portfolio").with(user("3").roles("ADMIN")))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(learningReportService);
+        mockMvc.perform(get("/api/reports/portfolio").with(user("1").roles("STUDENT")))
+                .andExpect(status().isOk());
+        verify(learningReportService).portfolio(1L, 7, null);
     }
 }

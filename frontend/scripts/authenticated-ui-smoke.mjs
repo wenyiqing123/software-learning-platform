@@ -270,6 +270,51 @@ function apiResponse(url, role, scenario, method, body = null) {
     return json({ message: '请先完成对应课程阅读、正确作答或复习，再标记计划任务完成' }, 409)
   }
   if (path === '/api/reports/learning') return json({ from: '2026-11-15', to: '2026-11-21', days: 7, courseName: '软件工程', reading: { totalSections: 8, completedSections: 3, completedInPeriod: 2 }, practice: { attempts: 12, correct: 9, accuracy: 75 }, reviews: { reviews: 2, correct: 1, accuracy: 50 }, plans: { totalTasks: 3, completedTasks: 1, plannedMinutes: 30, completedMinutes: 10 }, dailyActivity: [3, 4, 5].map((attempts, index) => ({ date: `2026-11-${19 + index}`, attempts, correct: attempts - 1, readingCompleted: index === 0 ? 0 : 1 })), chapters: [{ chapterId: 1, chapterName: '软件需求', totalSections: 4, completedSections: 2, completedInPeriod: 1 }, { chapterId: 2, chapterName: '软件设计', totalSections: 4, completedSections: 1, completedInPeriod: 1 }], knowledge: coursePoints.map(point => ({ pointId: point.id, pointName: point.name, mastery: point.mastery, attempts: 4, correct: Math.round(point.mastery / 25), dueReviewCount: point.id === 12 ? 1 : 0 })) })
+  if (path === '/api/reports/portfolio') return json({
+    from: '2026-11-15',
+    to: '2026-11-21',
+    days: 7,
+    courseId: 3,
+    courseName: '软件工程',
+    generatedAt: '2026-11-21T10:30:00',
+    reading: { totalSections: 8, completedSections: 3, completedInPeriod: 2 },
+    practice: { attempts: 12, correct: 9, accuracy: 75 },
+    reviews: { reviews: 2, correct: 1, accuracy: 50 },
+    plans: { totalTasks: 3, completedTasks: 1, plannedMinutes: 30, completedMinutes: 10 },
+    diagnosisClosure: { completedCycles: 1, resolvedWeakPoints: 1, averageGain: 14.5 },
+    wrongRemediation: { unmasteredCount: 1, masteredTotal: 2, verifiedCount: 2, periodRemediatedCount: 1, remediationRate: 66.7, errorTypeDistribution: [{ errorType: '概念混淆', count: 2 }] },
+    diagnosis: {
+      cycleId: 5,
+      courseId: 3,
+      courseName: '软件工程',
+      profileType: 'FOUNDATION_WEAK',
+      profileLabel: '基础知识薄弱型',
+      status: 'ACTIVE',
+      thresholdPercent: 60,
+      averageGain: 14.5,
+      resolvedWeakCount: 1,
+      overview: '需优先夯实数据流图与需求分析共享先修基础。',
+      encouragement: '考前优先对照图谱三元组完成错题变式巩固。',
+      evidenceHighlights: ['数据流图距上次有效练习已过 16 天', '需求边界辨析待二次复述'],
+      updatedAt: '2026-11-21T09:00:00',
+    },
+    retentionWarnings: [
+      { pointId: 12, pointName: '数据流图', currentMastery: 72, peakMastery: 78, effectiveMastery: 44, daysSinceLastPractice: 16, reviewUrgency: 'DUE', attempts: 4, correct: 2, dueReviewCount: 1 },
+      { pointId: 11, pointName: '需求分析', currentMastery: 78, peakMastery: 80, effectiveMastery: 59, daysSinceLastPractice: 6, reviewUrgency: 'FADING', attempts: 4, correct: 3, dueReviewCount: 0 },
+    ],
+    wrongQuestions: [
+      { wrongId: 21, questionId: 101, courseId: 3, courseName: '软件工程', pointId: 12, pointName: '数据流图', questionType: 'SINGLE', stem: '数据流图中加工命名规范应当采用哪种词组结构？', wrongCount: 2, status: 'UNMASTERED', lastWrongAt: '2026-11-20T14:00:00', errorType: '概念混淆', rootCause: '混淆了加工与数据存储的命名句法规则', conceptContrast: '加工使用动宾短语，数据存储使用名词短语', relatedTriples: ['加工 → 命名规则 → 动宾短语'] },
+    ],
+    feynmanRecords: [
+      { recordId: 31, pointId: 12, pointName: '数据流图', courseId: 3, courseName: '软件工程', coveredCount: 3, missingCount: 1, misconceptionCount: 1, comprehensionScore: 70, guidanceHint: '存在 1 处概念理解偏差与 1 项关键概念遗漏，建议结合图谱梳理。', createdAt: '2026-11-20T18:00:00' },
+    ],
+    notes: [
+      { noteId: 41, title: '数据流图考前校验口诀', content: '逐层分解保持父子图输入输出数据流完全平衡。', tags: ['考点', '数据流图'], courseId: 3, courseName: '软件工程', pointId: 12, targetName: '数据流图', sectionId: 32, updatedAt: '2026-11-21T08:00:00' },
+    ],
+    bookmarks: [
+      { targetType: 'SECTION', targetId: 32, title: '数据流图', courseId: 3, courseName: '软件工程', pointId: 12, pointName: '数据流图', graphEntity: '数据流图DFD', createdAt: '2026-11-21T08:30:00' },
+    ],
+  })
   if (path === '/api/experiments') return json([experimentRun])
   if (path === '/api/admin/experiments/fixed-suite') return json({
     suiteVersion: '2026.1',
@@ -688,6 +733,8 @@ const visualScenarios = {
       await page.screenshot({ path: path.join(auditDir, `student-guide-${page.viewportSize().width}x${page.viewportSize().height}.png`) })
       await page.locator('.breadcrumb-root').click()
       await page.waitForURL(url => url.pathname === '/dashboard')
+      await page.getByTestId('student-guide-page').waitFor({ state: 'detached' })
+      await page.locator('.page-content h1').first().waitFor({ state: 'visible' })
     } },
     { route: '/tutor', name: 'tutor-unresolved-escalation', async check(page) {
       await page.locator('#question-input').fill('领域事件与集成事件该如何划分边界？')
@@ -823,6 +870,12 @@ const visualScenarios = {
       await page.locator('.task-card').first().waitFor()
       await page.getByText('顺序 A→B').first().waitFor()
     } },
+    { route: '/learning-report?mode=handout', name: 'student-review-handout', async check(page) {
+      await page.getByTestId('study-portfolio-handout').waitFor({ state: 'visible' })
+      await page.getByText('基础知识薄弱型').waitFor({ state: 'visible' })
+      await page.getByText('加工 → 命名规则 → 动宾短语').waitFor({ state: 'visible' })
+      await page.getByTestId('handout-section-notes').getByText('数据流图考前校验口诀').waitFor({ state: 'visible' })
+    } },
   ],
   ADMIN: [
     { route: '/admin/content?tab=question-bank', name: 'unsaved-route-confirm', async check(page) {
@@ -936,6 +989,12 @@ const visualScenarios = {
       await page.getByTestId('sidebar-collapse-toggle').click()
       await page.locator('.primary-nav .nav-subitem', { hasText: '教学总览' }).click()
       await page.waitForURL(url => url.pathname === '/teaching-dashboard')
+    } },
+    { route: '/admin/content?tab=unresolved', name: 'admin-teaching-feedback-flow', async check(page) {
+      await page.getByTestId('unresolved-feedback-micro').waitFor({ state: 'visible' })
+      await page.getByTestId('unresolved-feedback-micro').click()
+      await page.waitForURL(url => url.pathname === '/admin/content' && url.searchParams.get('tab') === 'micro-lessons' && url.searchParams.get('source') === 'unresolved')
+      await page.getByTestId('micro-lesson-mistake-hint').waitFor({ state: 'visible' })
     } },
   ],
   GUEST: [],

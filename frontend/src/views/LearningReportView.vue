@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { ArrowRight, BarChart3, BookOpenCheck, CircleAlert, Download, RotateCcw, Target } from '@lucide/vue'
-import { api, apiError, learningApi, type LearningReport } from '../api/client'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowRight, BarChart3, BookOpenCheck, CircleAlert, Download, FileText, RotateCcw, Target } from '@lucide/vue'
+import { api, apiError, learningApi, type LearningReport, type StudyPortfolio } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import RevealSection from '../components/RevealSection.vue'
@@ -10,20 +10,26 @@ import StaggerGroup from '../components/StaggerGroup.vue'
 import LearningAnalyticsCharts from '../components/LearningAnalyticsCharts.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
+import StudyPortfolioHandoutPanel from '../components/StudyPortfolioHandoutPanel.vue'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { useObservableProgress } from '../composables/useObservableProgress'
 import { vReveal } from '../directives/vReveal'
 
 interface Course { id: number; name: string; term: string }
 const router = useRouter()
+const route = useRoute()
 const courses = ref<Course[]>([])
 const courseId = ref<number | undefined>()
 const days = ref(7)
+const viewMode = ref<'analytics' | 'handout'>(route?.query?.mode === 'handout' ? 'handout' : 'analytics')
 const report = ref<LearningReport | null>(null)
+const portfolio = ref<StudyPortfolio | null>(null)
 const loading = ref(true)
+const portfolioLoading = ref(false)
 const exporting = ref(false)
 const exportProgress = useObservableProgress({ mode: 'determinate', delayMs: 150, completeHoldMs: 420 })
 const error = ref('')
+const portfolioError = ref('')
 const completionRate = computed(() => report.value?.reading.totalSections ? Math.round(report.value.reading.completedSections / report.value.reading.totalSections * 100) : 0)
 const planRate = computed(() => report.value?.plans.totalTasks ? Math.round(report.value.plans.completedTasks / report.value.plans.totalTasks * 100) : 0)
 const reportHeatmapDays = computed(() =>
@@ -63,6 +69,7 @@ function goWrongBook(knowledgePoint?: string) {
 }
 
 let reportLoadSeq = 0
+let portfolioLoadSeq = 0
 async function loadCourses() { try { courses.value = (await api.get<Course[]>('/courses')).data } catch { courses.value = [] } }
 async function load() {
   const seq = ++reportLoadSeq
@@ -76,6 +83,45 @@ async function load() {
     if (seq === reportLoadSeq) error.value = apiError(cause, '阶段性学习报告暂时无法加载。')
   } finally {
     if (seq === reportLoadSeq) loading.value = false
+  }
+}
+async function loadPortfolio() {
+  const seq = ++portfolioLoadSeq
+  portfolioLoading.value = true
+  portfolioError.value = ''
+  try {
+    const res = await learningApi.learningPortfolio(days.value, courseId.value)
+    if (seq !== portfolioLoadSeq) return
+    portfolio.value = res
+  } catch (cause) {
+    if (seq === portfolioLoadSeq) portfolioError.value = apiError(cause, '个人考前复习讲义暂时无法汇编，请稍后重试。')
+  } finally {
+    if (seq === portfolioLoadSeq) portfolioLoading.value = false
+  }
+}
+function handleFilterChange() {
+  if (viewMode.value === 'handout') {
+    report.value = null
+    void loadPortfolio()
+  } else {
+    portfolio.value = null
+    void load()
+  }
+}
+function reloadActiveView() {
+  if (viewMode.value === 'handout') {
+    void loadPortfolio()
+  } else {
+    void load()
+  }
+}
+function switchViewMode(nextMode: 'analytics' | 'handout') {
+  if (viewMode.value === nextMode) return
+  viewMode.value = nextMode
+  if (nextMode === 'handout') {
+    if (!portfolio.value && !portfolioLoading.value) void loadPortfolio()
+  } else if (!report.value && !loading.value) {
+    void load()
   }
 }
 async function download() {
@@ -95,15 +141,51 @@ async function download() {
     exportProgress.fail('报告导出失败', msg)
   } finally { exporting.value = false }
 }
-onMounted(async () => { await loadCourses(); await load() })
+onMounted(async () => {
+  await loadCourses()
+  if (viewMode.value === 'handout') {
+    loading.value = false
+    await loadPortfolio()
+  } else {
+    await load()
+  }
+})
 </script>
 
 <template>
   <div class="page-stack report-page">
-    <SectionHeading v-reveal eyebrow="学习过程记录" title="阶段性学习报告" description="按时间范围汇总可追溯的阅读、练习、复习和计划执行数据，不用单一分数给学习者贴标签。">
-      <div class="report-actions"><button class="button button-outline" aria-label="刷新学习报告" :disabled="loading" @click="load"><RotateCcw :size="15" />刷新</button><button class="button button-dark" :disabled="!report || exporting" @click="download"><Download :size="15" />{{ exporting ? '导出中…' : '导出 CSV' }}</button></div>
+    <SectionHeading v-reveal class="no-print" eyebrow="学习过程记录" title="阶段性学习报告" description="按时间范围汇总可追溯的阅读、练习、复习和计划执行数据，不用单一分数给学习者贴标签。">
+      <div class="report-actions">
+        <div class="report-mode-tabs" role="tablist" aria-label="报告视图模式">
+          <button
+            type="button"
+            role="tab"
+            class="report-mode-btn"
+            :class="{ active: viewMode === 'analytics' }"
+            :aria-selected="viewMode === 'analytics'"
+            data-testid="report-mode-analytics"
+            @click="switchViewMode('analytics')"
+          >
+            <BarChart3 :size="14" />阶段性报告
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="report-mode-btn"
+            :class="{ active: viewMode === 'handout' }"
+            :aria-selected="viewMode === 'handout'"
+            data-testid="report-mode-handout"
+            @click="switchViewMode('handout')"
+          >
+            <FileText :size="14" />考前复习讲义
+          </button>
+        </div>
+        <button class="button button-outline" aria-label="刷新学习报告" :disabled="viewMode === 'handout' ? portfolioLoading : loading" @click="reloadActiveView"><RotateCcw :size="15" />刷新</button>
+        <button v-if="viewMode === 'analytics'" class="button button-dark" :disabled="!report || exporting" @click="download"><Download :size="15" />{{ exporting ? '导出中…' : '导出 CSV' }}</button>
+      </div>
     </SectionHeading>
     <RealProgressBar
+      class="no-print"
       :visible="exportProgress.visible.value"
       :mode="exportProgress.mode.value"
       :status="exportProgress.status.value"
@@ -112,9 +194,26 @@ onMounted(async () => { await loadCourses(); await load() })
       :detail="exportProgress.detail.value"
       size="compact"
     />
-    <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16" />{{ error }}<button class="text-button" @click="load">重试</button></div>
-    <section class="report-controls workspace-toolbar"><label><BarChart3 :size="15" />统计范围<select v-model.number="days" data-testid="report-days" @change="load"><option :value="7">近 7 天</option><option :value="14">近 14 天</option><option :value="30">近 30 天</option></select></label><label><BookOpenCheck :size="15" />课程<select v-model.number="courseId" @change="load"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><span v-if="report" class="report-period">{{ report.from }} 至 {{ report.to }} · {{ report.courseName }}</span></section>
+    <div v-if="viewMode === 'analytics' && error" class="inline-notice no-print" role="alert"><CircleAlert :size="16" />{{ error }}<button class="text-button" @click="load">重试</button></div>
+    <div v-if="viewMode === 'handout' && portfolioError" class="inline-notice no-print" role="alert"><CircleAlert :size="16" />{{ portfolioError }}<button class="text-button" @click="loadPortfolio">重试</button></div>
+    <section class="report-controls workspace-toolbar no-print"><label><BarChart3 :size="15" />统计范围<select v-model.number="days" data-testid="report-days" @change="handleFilterChange"><option :value="7">近 7 天</option><option :value="14">近 14 天</option><option :value="30">近 30 天</option></select></label><label><BookOpenCheck :size="15" />课程<select v-model.number="courseId" data-testid="report-course" @change="handleFilterChange"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><span v-if="viewMode === 'analytics' && report" class="report-period">{{ report.from }} 至 {{ report.to }} · {{ report.courseName }}</span><span v-else-if="viewMode === 'handout' && portfolio" class="report-period">{{ portfolio.from }} 至 {{ portfolio.to }} · {{ portfolio.courseName }}</span></section>
     <AsyncContentBoundary
+      v-if="viewMode === 'handout'"
+      :loading="portfolioLoading"
+      :has-data="Boolean(portfolio)"
+      :empty="!portfolioLoading && !portfolio && !portfolioError"
+      skeleton="report"
+      :skeleton-rows="4"
+      min-height="340px"
+      loading-title="正在汇编个人考前复习讲义"
+      loading-text="正在汇总诊断摘要、遗忘预警、错题归因、费曼复述与个人笔记，请稍候。"
+      empty-title="暂无复习讲义数据"
+      empty-text="完成学习阅读、答题或笔记沉淀后，这里将自动汇总个人考前复习讲义。"
+    >
+      <StudyPortfolioHandoutPanel v-if="portfolio" :portfolio="portfolio" />
+    </AsyncContentBoundary>
+    <AsyncContentBoundary
+      v-else
       :loading="loading"
       :has-data="Boolean(report)"
       :empty="!loading && !report && !error"
@@ -225,6 +324,10 @@ onMounted(async () => { await loadCourses(); await load() })
 <style scoped>
 .report-page{font-variant-numeric:tabular-nums}
 .report-actions,.report-controls,.report-controls label,.report-panel-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.report-mode-tabs{display:inline-flex;align-items:center;gap:4px;padding:3px;background:var(--surface-soft);border:1px solid var(--border-default);border-radius:var(--radius-sm)}
+.report-mode-btn{display:inline-flex;align-items:center;gap:5px;min-height:var(--control-height-small);padding:4px 12px;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--text-muted);font:inherit;font-size:13px;font-weight:500;cursor:pointer;transition:background var(--motion),color var(--motion)}
+.report-mode-btn:hover{color:var(--text)}
+.report-mode-btn.active{background:var(--surface);color:var(--accent-strong);font-weight:600;box-shadow:var(--shadow-xs)}
 .report-controls{padding:12px 16px;background:var(--surface-tint);border-radius:var(--radius-md);color:var(--text-muted);font-size:13px}
 .report-controls select{min-height:var(--control-height-small)}
 .report-period{margin-left:auto;font-size:12px}

@@ -125,6 +125,154 @@ public interface LearningReportMapper {
         """)
     List<ErrorTypeItem> errorTypeDistribution(@Param("userId") Long userId, @Param("courseId") Long courseId);
 
+    @Select("""
+        SELECT c.id AS cycleId,
+               c.course_id AS courseId,
+               co.name AS courseName,
+               c.profile_type AS profileType,
+               c.status AS status,
+               c.threshold_score AS thresholdScore,
+               c.average_gain AS averageGain,
+               c.resolved_weak_count AS resolvedWeakCount,
+               c.guidance_json AS guidanceJson,
+               c.updated_at AS updatedAt
+        FROM cognitive_diagnosis_cycle c
+        JOIN course co ON co.id = c.course_id AND co.enabled = TRUE
+        WHERE c.user_id = #{userId}
+          AND (#{courseId} IS NULL OR c.course_id = #{courseId})
+        ORDER BY c.updated_at DESC, c.id DESC
+        LIMIT 1
+        """)
+    DiagnosisCycleSummary latestDiagnosisCycle(@Param("userId") Long userId, @Param("courseId") Long courseId);
+
+    @Select("""
+        SELECT w.id AS wrongId,
+               w.question_id AS questionId,
+               q.course_id AS courseId,
+               c.name AS courseName,
+               q.knowledge_point_id AS pointId,
+               kp.name AS pointName,
+               q.question_type AS questionType,
+               q.stem AS stem,
+               w.wrong_count AS wrongCount,
+               w.status AS status,
+               w.last_wrong_at AS lastWrongAt,
+               a.error_type AS errorType,
+               a.root_cause AS rootCause,
+               a.concept_contrast AS conceptContrast,
+               COALESCE(a.related_triples_json, '[]') AS relatedTriplesJson
+        FROM wrong_question w
+        JOIN quiz_question q ON q.id = w.question_id AND q.enabled = TRUE
+        JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
+        LEFT JOIN knowledge_point kp ON kp.id = q.knowledge_point_id AND kp.enabled = TRUE
+        LEFT JOIN (
+            SELECT a1.user_id, a1.question_id, a1.error_type, a1.root_cause, a1.concept_contrast, a1.related_triples_json
+            FROM wrong_question_analysis a1
+            JOIN (
+                SELECT user_id, question_id, MAX(id) AS latest_id
+                FROM wrong_question_analysis
+                WHERE user_id = #{userId}
+                GROUP BY user_id, question_id
+            ) latest ON latest.latest_id = a1.id
+        ) a ON a.user_id = w.user_id AND a.question_id = w.question_id
+        WHERE w.user_id = #{userId}
+          AND (#{courseId} IS NULL OR c.id = #{courseId})
+        ORDER BY CASE WHEN w.status <> 'MASTERED' THEN 0 ELSE 1 END ASC,
+                 w.wrong_count DESC,
+                 w.last_wrong_at DESC,
+                 w.id DESC
+        LIMIT 30
+        """)
+    List<WrongPortfolioRow> wrongPortfolioItems(@Param("userId") Long userId, @Param("courseId") Long courseId);
+
+    @Select("""
+        SELECT f.id AS recordId,
+               kp.id AS pointId,
+               kp.name AS pointName,
+               c.id AS courseId,
+               c.name AS courseName,
+               f.covered_count AS coveredCount,
+               f.missing_count AS missingCount,
+               f.misconception_count AS misconceptionCount,
+               f.comprehension_score AS comprehensionScore,
+               f.created_at AS createdAt
+        FROM feynman_diagnosis_record f
+        JOIN knowledge_point kp ON kp.id = f.knowledge_point_id AND kp.enabled = TRUE
+        JOIN course c ON c.id = kp.course_id AND c.enabled = TRUE
+        WHERE f.user_id = #{userId}
+          AND (#{courseId} IS NULL OR c.id = #{courseId})
+        ORDER BY f.created_at DESC, f.id DESC
+        LIMIT 20
+        """)
+    List<FeynmanPortfolioRow> feynmanPortfolioRecords(@Param("userId") Long userId, @Param("courseId") Long courseId);
+
+    @Select("""
+        SELECT n.id AS noteId,
+               n.title AS title,
+               n.content AS content,
+               n.tags_json AS tagsJson,
+               COALESCE(c1.id, c2.id) AS courseId,
+               COALESCE(c1.name, c2.name, '通用笔记') AS courseName,
+               COALESCE(kp2.id, kp1.id) AS pointId,
+               COALESCE(kp2.name, kp1.name, s.title, '') AS targetName,
+               n.section_id AS sectionId,
+               n.updated_at AS updatedAt
+        FROM learning_note n
+        LEFT JOIN course_study_section s ON s.id = n.section_id
+        LEFT JOIN course c1 ON c1.id = s.course_id
+        LEFT JOIN knowledge_point kp1 ON kp1.id = s.knowledge_point_id AND kp1.enabled = TRUE
+        LEFT JOIN knowledge_point kp2 ON kp2.id = n.knowledge_point_id AND kp2.enabled = TRUE
+        LEFT JOIN course c2 ON c2.id = kp2.course_id
+        WHERE n.user_id = #{userId}
+          AND (n.section_id IS NULL OR c1.enabled = TRUE)
+          AND (n.knowledge_point_id IS NULL OR (kp2.enabled = TRUE AND c2.enabled = TRUE))
+          AND (#{courseId} IS NULL OR COALESCE(c1.id, c2.id) = #{courseId})
+        ORDER BY n.updated_at DESC, n.id DESC
+        LIMIT 30
+        """)
+    List<NotePortfolioRow> notePortfolioItems(@Param("userId") Long userId, @Param("courseId") Long courseId);
+
+    @Select("""
+        SELECT 'SECTION' AS targetType,
+               b.section_id AS targetId,
+               s.title AS title,
+               s.course_id AS courseId,
+               c.name AS courseName,
+               kp.id AS pointId,
+               kp.name AS pointName,
+               kp.graph_entity AS graphEntity,
+               b.created_at AS createdAt
+        FROM learning_section_bookmark b
+        JOIN course_study_section s ON s.id = b.section_id
+        JOIN course c ON c.id = s.course_id AND c.enabled = TRUE
+        LEFT JOIN knowledge_point kp ON kp.id = s.knowledge_point_id AND kp.enabled = TRUE
+        WHERE b.user_id = #{userId}
+          AND (#{courseId} IS NULL OR c.id = #{courseId})
+        ORDER BY b.created_at DESC
+        LIMIT 20
+        """)
+    List<BookmarkPortfolioRow> sectionBookmarkPortfolio(@Param("userId") Long userId, @Param("courseId") Long courseId);
+
+    @Select("""
+        SELECT 'KNOWLEDGE_POINT' AS targetType,
+               b.knowledge_point_id AS targetId,
+               kp.name AS title,
+               kp.course_id AS courseId,
+               c.name AS courseName,
+               kp.id AS pointId,
+               kp.name AS pointName,
+               kp.graph_entity AS graphEntity,
+               b.created_at AS createdAt
+        FROM learning_point_bookmark b
+        JOIN knowledge_point kp ON kp.id = b.knowledge_point_id AND kp.enabled = TRUE
+        JOIN course c ON c.id = kp.course_id AND c.enabled = TRUE
+        WHERE b.user_id = #{userId}
+          AND (#{courseId} IS NULL OR c.id = #{courseId})
+        ORDER BY b.created_at DESC
+        LIMIT 20
+        """)
+    List<BookmarkPortfolioRow> pointBookmarkPortfolio(@Param("userId") Long userId, @Param("courseId") Long courseId);
+
     record ReadingSummary(Long totalSections, Long completedSections, Long completedInPeriod) { }
     record ChapterSummary(Long chapterId, String chapterName, Long totalSections, Long completedSections, Long completedInPeriod) { }
     record PracticeSummary(Long attempts, Long correct) { }
@@ -140,4 +288,19 @@ public interface LearningReportMapper {
     }
     record WrongRemediationSummary(Long unmasteredCount, Long masteredTotal, Long verifiedCount, Long periodRemediatedCount) { }
     record ErrorTypeItem(String errorType, Long count) { }
+    record DiagnosisCycleSummary(Long cycleId, Long courseId, String courseName, String profileType, String status,
+                                 Double thresholdScore, Double averageGain, Integer resolvedWeakCount,
+                                 String guidanceJson, LocalDateTime updatedAt) { }
+    record WrongPortfolioRow(Long wrongId, Long questionId, Long courseId, String courseName, Long pointId,
+                             String pointName, String questionType, String stem, Integer wrongCount, String status,
+                             LocalDateTime lastWrongAt, String errorType, String rootCause, String conceptContrast,
+                             String relatedTriplesJson) { }
+    record FeynmanPortfolioRow(Long recordId, Long pointId, String pointName, Long courseId, String courseName,
+                               Integer coveredCount, Integer missingCount, Integer misconceptionCount,
+                               Double comprehensionScore, LocalDateTime createdAt) { }
+    record NotePortfolioRow(Long noteId, String title, String content, String tagsJson, Long courseId,
+                            String courseName, Long pointId, String targetName, Long sectionId,
+                            LocalDateTime updatedAt) { }
+    record BookmarkPortfolioRow(String targetType, Long targetId, String title, Long courseId, String courseName,
+                                Long pointId, String pointName, String graphEntity, LocalDateTime createdAt) { }
 }

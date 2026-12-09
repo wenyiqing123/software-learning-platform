@@ -603,4 +603,110 @@ export interface FeynmanDiagnosisRecordResponse {
   createdAt: string
 }
 
+export interface StudyPortfolioDiagnosis {
+  cycleId: number
+  courseId: number
+  courseName: string
+  profileType: string
+  profileLabel: string
+  status: string
+  thresholdPercent: number
+  averageGain?: number | null
+  resolvedWeakCount: number
+  overview: string
+  encouragement: string
+  evidenceHighlights: string[]
+  updatedAt?: string | null
+}
+
+export interface StudyPortfolioRetentionWarning {
+  pointId: number
+  pointName: string
+  currentMastery: number
+  peakMastery: number
+  effectiveMastery: number
+  daysSinceLastPractice: number
+  reviewUrgency: ReviewUrgency | string
+  attempts: number
+  correct: number
+  dueReviewCount: number
+}
+
+export interface StudyPortfolioWrongItem {
+  wrongId: number
+  questionId: number
+  courseId: number
+  courseName: string
+  pointId?: number | null
+  pointName: string
+  questionType: string
+  stem: string
+  wrongCount: number
+  status: string
+  lastWrongAt?: string | null
+  errorType: string
+  rootCause: string
+  conceptContrast: string
+  relatedTriples: string[]
+}
+
+export interface StudyPortfolioFeynmanRecord {
+  recordId: number
+  pointId: number
+  pointName: string
+  courseId: number
+  courseName: string
+  coveredCount: number
+  missingCount: number
+  misconceptionCount: number
+  comprehensionScore: number
+  guidanceHint: string
+  createdAt?: string | null
+}
+
+export interface StudyPortfolioNoteItem {
+  noteId: number
+  title: string
+  content: string
+  tags: string[]
+  courseId?: number | null
+  courseName: string
+  pointId?: number | null
+  targetName: string
+  sectionId?: number | null
+  updatedAt?: string | null
+}
+
+export interface StudyPortfolioBookmarkItem {
+  targetType: string
+  targetId: number
+  title: string
+  courseId: number
+  courseName: string
+  pointId?: number | null
+  pointName: string
+  graphEntity: string
+  createdAt?: string | null
+}
+
+export interface StudyPortfolio {
+  from: string
+  to: string
+  days: number
+  courseId?: number | null
+  courseName: string
+  generatedAt: string
+  reading: LearningReport['reading']
+  practice: LearningReport['practice']
+  reviews: LearningReport['reviews']
+  plans: LearningReport['plans']
+  diagnosisClosure?: LearningReportDiagnosisClosure | null
+  wrongRemediation?: LearningReportWrongRemediation | null
+  diagnosis?: StudyPortfolioDiagnosis | null
+  retentionWarnings: StudyPortfolioRetentionWarning[]
+  wrongQuestions: StudyPortfolioWrongItem[]
+  feynmanRecords: StudyPortfolioFeynmanRecord[]
+  notes: StudyPortfolioNoteItem[]
+  bookmarks: StudyPortfolioBookmarkItem[]
+}
 
