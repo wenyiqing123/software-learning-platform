@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { CheckCircle2, Clock3, MessageCircleQuestion, RotateCcw, Search, Send } from '@lucide/vue'
 import { apiError, learningApi } from '../api/client'
 import type { AdminUnresolvedQuestionItem, AdminUnresolvedQuestionSummary, UnresolvedQuestionStatus } from '../api/types'
+import { buildTeachingFeedbackRoute, type TeachingFeedbackTargetTab } from '../domain/teachingFeedback'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
@@ -15,6 +17,7 @@ const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: fa
 const emit = defineEmits<{
   'pending-change': [count: number]
 }>()
+const router = useRouter()
 
 const statusFilter = ref<'ALL' | UnresolvedQuestionStatus>('ALL')
 const keyword = ref('')
@@ -289,6 +292,38 @@ onMounted(() => {
   void loadQuestions()
 })
 
+async function jumpToTeachingFeedback(tab: TeachingFeedbackTargetTab) {
+  const current = selectedItem.value
+  if (!current || submitting.value) return
+  if (isDirty.value) {
+    const confirmed = await requestConfirm({
+      title: '前往教研反哺工作台',
+      message: '当前教师解答草稿尚未提交，跳转后未提交输入将会丢失，确认继续吗？',
+      confirmLabel: '确认跳转',
+      cancelLabel: '继续编辑',
+      tone: 'warning',
+    })
+    if (!confirmed) return
+  }
+  const replySummary = (draftReply.value || current.teacherReply || current.aiFallbackAnswer || '').trim()
+  const hint = [
+    current.knowledgePointHint ? `未覆盖实体：${current.knowledgePointHint}` : 'AI 知识图谱未覆盖提问',
+    current.questionText,
+  ].filter(Boolean).join(' · ')
+  const target = buildTeachingFeedbackRoute(tab, {
+    source: 'unresolved',
+    knowledgePointName: current.knowledgePointHint || undefined,
+    topic: current.questionText,
+    mistakeHint: hint,
+    referenceSummary: replySummary || undefined,
+  })
+  // 确认放弃未提交回复后再清空脏状态，防止 router.beforeEach 再次弹出离开确认框
+  if (isDirty.value) {
+    syncDraftToSelection(current)
+  }
+  void router?.push(target)
+}
+
 onBeforeUnmount(() => {
   active = false
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
@@ -491,6 +526,39 @@ onBeforeUnmount(() => {
           <span class="unresolved-block-label">已发布给学生的解答预览</span>
           <MarkdownContent :content="selectedItem.teacherReply" />
         </div>
+
+        <section class="unresolved-feedback-bar" data-testid="unresolved-feedback-actions" aria-label="教研反哺工作流">
+          <div class="unresolved-feedback-copy">
+            <strong>教研沉淀与反哺</strong>
+            <small>将该高价值疑问一键带入内容工作台进行手工审核编修（仅预填上下文，不自动落库或触发生成）。</small>
+          </div>
+          <div class="unresolved-feedback-buttons">
+            <button
+              type="button"
+              class="button button-outline button-small"
+              data-testid="unresolved-feedback-micro"
+              @click="jumpToTeachingFeedback('micro-lessons')"
+            >
+              草拟针对性微课
+            </button>
+            <button
+              type="button"
+              class="button button-outline button-small"
+              data-testid="unresolved-feedback-quiz"
+              @click="jumpToTeachingFeedback('course')"
+            >
+              补录巩固题目
+            </button>
+            <button
+              type="button"
+              class="button button-outline button-small"
+              data-testid="unresolved-feedback-diagnosis"
+              @click="jumpToTeachingFeedback('diagnosis')"
+            >
+              配置错因诊断
+            </button>
+          </div>
+        </section>
       </article>
     </div>
     <ConfirmDialog
@@ -805,6 +873,42 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
   overflow-wrap: anywhere;
+}
+
+.unresolved-feedback-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 16px;
+  background: var(--surface-soft);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.unresolved-feedback-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.unresolved-feedback-copy strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.unresolved-feedback-copy small {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.unresolved-feedback-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 @media (max-width: 960px) {

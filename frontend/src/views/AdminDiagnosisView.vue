@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { CircleAlert, Plus, Save, Trash2 } from '@lucide/vue'
 import { api, apiError, type ConfiguredQuizDiagnosis } from '../api/client'
+import { formatFeedbackSourceLabel, hasFeedbackContextSignal, parseTeachingFeedbackQuery } from '../domain/teachingFeedback'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
@@ -12,15 +13,17 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 interface Course { id: number; name: string; term: string }
 interface Point { id: number; name: string; enabled: boolean }
 interface Option { key: string; text: string }
-interface Question { id: number; courseId: number; stem: string; options: Option[]; answer: string[]; enabled: boolean }
+interface Question { id: number; courseId: number; knowledgePointId?: number; stem: string; options: Option[]; answer: string[]; enabled: boolean }
 interface Draft { optionKey: string; knowledgePointId: number | null; rationale: string }
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const route = useRoute()
-const queryCourseId = (() => {
-  const raw = Number(route?.query?.courseId)
-  return Number.isInteger(raw) && raw > 0 ? raw : null
-})()
+const feedbackContext = parseTeachingFeedbackQuery(route?.query as Record<string, unknown> | undefined)
+const queryCourseId = feedbackContext.courseId ?? null
+const feedbackDismissed = ref(false)
+const showFeedbackBanner = computed(() => !feedbackDismissed.value && hasFeedbackContextSignal(feedbackContext))
+const feedbackSourceLabel = formatFeedbackSourceLabel(feedbackContext.source)
+let feedbackApplied = false
 
 const loading = ref(true)
 const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
@@ -67,7 +70,28 @@ async function loadQuestionData(onStep?: (label: string) => void) {
     if (seq !== questionDataSeq || courseId.value !== selectedCourseId) return
     points.value = pointResponse.data
     questions.value = questionResponse.data.filter(question => question.enabled)
-    questionId.value = questions.value[0]?.id ?? null
+    let targetQuestionId: number | null = null
+    if (!feedbackApplied) {
+      if (feedbackContext.questionId && questions.value.some(q => q.id === feedbackContext.questionId)) {
+        targetQuestionId = feedbackContext.questionId
+      } else if (feedbackContext.knowledgePointId) {
+        targetQuestionId = questions.value.find(q => q.knowledgePointId === feedbackContext.knowledgePointId)?.id ?? null
+      }
+      if (!targetQuestionId && feedbackContext.knowledgePointName) {
+        const targetKpName = feedbackContext.knowledgePointName.trim().toLowerCase()
+        const matchedPoint = points.value.find(p =>
+          p.name.trim().toLowerCase() === targetKpName || p.name.trim().toLowerCase().includes(targetKpName),
+        )
+        if (matchedPoint) {
+          targetQuestionId = questions.value.find(q => q.knowledgePointId === matchedPoint.id)?.id ?? null
+        }
+        if (!targetQuestionId) {
+          targetQuestionId = questions.value.find(q => q.stem.toLowerCase().includes(targetKpName))?.id ?? null
+        }
+      }
+      feedbackApplied = true
+    }
+    questionId.value = targetQuestionId ?? questions.value[0]?.id ?? null
   } catch (cause) {
     if (seq === questionDataSeq) error.value = failure(cause)
   }
@@ -92,6 +116,41 @@ async function loadConfiguration(onStep?: (label: string) => void) {
 function addDraft() {
   const key = distractors.value.find(option => !drafts.value.some(draft => draft.optionKey === option.key))?.key || ''
   drafts.value.push({ optionKey: key, knowledgePointId: availablePoints.value[0]?.id ?? null, rationale: '' })
+}
+function prefillFeedbackDraft() {
+  if (!selectedQuestion.value || !distractors.value.length) return
+  const preferredOption = feedbackContext.topWrongOption
+    && distractors.value.some(option => option.key === feedbackContext.topWrongOption)
+    && !drafts.value.some(draft => draft.optionKey === feedbackContext.topWrongOption)
+    ? feedbackContext.topWrongOption
+    : ''
+  const key = preferredOption
+    || distractors.value.find(option => !drafts.value.some(draft => draft.optionKey === option.key))?.key
+    || ''
+  if (!key) {
+    notice.value = '当前题目的全部干扰项均已在编辑区中。'
+    return
+  }
+  const targetKpName = feedbackContext.knowledgePointName?.trim().toLowerCase()
+  const matchedKp = (feedbackContext.knowledgePointId
+    ? availablePoints.value.find(p => p.id === feedbackContext.knowledgePointId)
+    : undefined)
+    ?? (targetKpName
+      ? availablePoints.value.find(p =>
+          p.name.trim().toLowerCase() === targetKpName || p.name.trim().toLowerCase().includes(targetKpName),
+        )
+      : undefined)
+  const rationaleText = [
+    feedbackContext.mistakeHint,
+    feedbackContext.referenceSummary,
+    feedbackContext.topic && feedbackContext.topic !== feedbackContext.mistakeHint ? `围绕提问「${feedbackContext.topic}」易混淆` : '',
+  ].filter(Boolean).join('；') || '请教师补充该干扰项对应的混淆知识点与依据。'
+  drafts.value.push({
+    optionKey: key,
+    knowledgePointId: matchedKp?.id ?? availablePoints.value[0]?.id ?? null,
+    rationale: rationaleText.slice(0, 480),
+  })
+  notice.value = `已根据盲区上下文预填干扰项 ${key} 的错因草稿（未自动保存，请核对后点击保存配置）。`
 }
 function removeDraft(index: number) { drafts.value.splice(index, 1) }
 async function save() {
@@ -213,6 +272,24 @@ onMounted(initialize)
     <template v-else-if="authorized">
       <div v-if="error" class="admin-message error" role="alert"><CircleAlert :size="16" />{{ error }}</div>
       <div v-if="notice" class="admin-message success" role="status">{{ notice }}</div>
+      <section v-if="showFeedbackBanner" class="diagnosis-feedback-banner" data-testid="diagnosis-feedback-banner">
+        <div class="diagnosis-feedback-copy">
+          <strong>{{ feedbackSourceLabel }}<template v-if="feedbackContext.knowledgePointName"> · {{ feedbackContext.knowledgePointName }}</template></strong>
+          <span v-if="feedbackContext.mistakeHint || feedbackContext.topic">{{ feedbackContext.mistakeHint || feedbackContext.topic }}</span>
+        </div>
+        <div class="diagnosis-feedback-actions">
+          <button
+            type="button"
+            class="button button-outline button-small"
+            data-testid="diagnosis-prefill-draft-btn"
+            :disabled="saving || !selectedQuestion || drafts.length >= distractors.length"
+            @click="prefillFeedbackDraft"
+          >
+            按盲区预填一条草稿（不自动保存）
+          </button>
+          <button type="button" class="text-button" @click="feedbackDismissed = true">收起</button>
+        </div>
+      </section>
       <section class="diagnosis-admin-panel">
         <div class="diagnosis-filters"><label>课程<select :value="courseId" :disabled="saving" aria-label="错因课程" @change="onCourseSelect"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><label>题目<select :value="questionId" :disabled="saving" aria-label="错因题目" @change="onQuestionSelect"><option v-for="question in questions" :key="question.id" :value="question.id">#{{ question.id }} · {{ question.stem }}</option></select></label></div>
         <div v-if="!selectedQuestion" class="admin-empty">当前课程没有可配置的启用题目。</div>
@@ -257,6 +334,12 @@ onMounted(initialize)
 .admin-message.success { color: var(--accent-strong); background: var(--accent-soft); }
 .admin-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 16px; color: var(--text-muted); text-align: center; background: var(--surface); border: 1px solid var(--border-default); border-radius: var(--radius-md); font-size: 13px; }
 .form-hint { margin: 16px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.8; }
+.diagnosis-feedback-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 12px 16px; background: var(--accent-soft); border: 1px solid var(--border-focus); border-radius: var(--radius-sm); }
+.diagnosis-feedback-copy { display: grid; gap: 3px; min-width: 0; flex: 1 1 260px; overflow-wrap: anywhere; }
+.diagnosis-feedback-copy strong { color: var(--accent-strong); font-size: 13px; }
+.diagnosis-feedback-copy span { color: var(--text); font-size: 12px; }
+.diagnosis-feedback-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.text-button { border: 0; background: transparent; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; }
 @media(max-width:700px){.diagnosis-admin-panel{padding:16px}.diagnosis-filters{flex-direction:column;align-items:stretch}.diagnosis-filters label{flex-direction:column;align-items:stretch}.diagnosis-filters select{max-width:100%}}
 @media(max-width:620px){.diagnosis-admin-panel,.diagnosis-draft{padding:var(--card-padding)}}
 </style>

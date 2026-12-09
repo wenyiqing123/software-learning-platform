@@ -254,4 +254,43 @@ describe('AdminUnresolvedQuestionsView', () => {
     windowConfirmSpy.mockRestore()
     wrapper.unmount()
   })
+
+  it('navigates with structured feedback context to micro-lessons/course/diagnosis and protects dirty reply drafts', async () => {
+    const { wrapper, router } = await mountView()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="unresolved-feedback-actions"]').get('[data-testid="unresolved-feedback-micro"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/admin/content')
+    expect(router.currentRoute.value.query).toMatchObject({
+      tab: 'micro-lessons',
+      source: 'unresolved',
+      knowledgePointName: '领域建模',
+      topic: '领域事件与集成事件该如何选型？',
+    })
+
+    await router.push('/admin/content?tab=unresolved')
+    await flushPromises()
+
+    // 若教师已编辑草稿但取消确认，则拦截跳转并保留当前草稿
+    await wrapper.get('[data-testid="admin-teacher-reply-input"]').setValue('未提交回复草稿')
+    await wrapper.get('[data-testid="unresolved-feedback-diagnosis"]').trigger('click')
+    await flushPromises()
+    ;(document.body.querySelector('[data-testid="confirm-dialog-cancel"]') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe('unresolved')
+    expect((wrapper.get('[data-testid="admin-teacher-reply-input"]').element as HTMLTextAreaElement).value).toBe('未提交回复草稿')
+
+    // 确认后携带来源上下文前往错因配置
+    await wrapper.get('[data-testid="unresolved-feedback-diagnosis"]').trigger('click')
+    await flushPromises()
+    ;(document.body.querySelector('[data-testid="confirm-dialog-confirm"]') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(router.currentRoute.value.query).toMatchObject({
+      tab: 'diagnosis',
+      source: 'unresolved',
+      knowledgePointName: '领域建模',
+    })
+    wrapper.unmount()
+  })
 })

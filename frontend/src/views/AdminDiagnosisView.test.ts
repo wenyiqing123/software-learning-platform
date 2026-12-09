@@ -104,4 +104,46 @@ describe('admin diagnosis configuration', () => {
     expect(wrapper.text()).toContain('边界值如何选取？')
     wrapper.unmount()
   })
+
+  it('locates target question from mistake feedback, prefills distractor draft only on click, and isolates non-admin users', async () => {
+    http.get.mockImplementation(async (path: string) => {
+      if (path === '/auth/me') return { data: { role: 'ADMIN' } }
+      if (path === '/admin/courses') return { data: [{ id: 1, name: '软件工程', term: '2026 秋季' }] }
+      if (path === '/admin/knowledge-points') return { data: [{ id: 4, name: '数据流图', enabled: true }, { id: 5, name: '加工命名', enabled: true }] }
+      if (path === '/admin/questions') {
+        return {
+          data: [
+            { id: 41, courseId: 1, knowledgePointId: 4, type: 'SINGLE', stem: '基础题', options: [{ key: 'A', text: '正' }, { key: 'B', text: '误' }], answer: ['A'], enabled: true },
+            { id: 42, courseId: 1, knowledgePointId: 5, type: 'SINGLE', stem: '加工命名规范？', options: [{ key: 'A', text: '动宾短语' }, { key: 'B', text: '名词短语' }], answer: ['A'], enabled: true },
+          ],
+        }
+      }
+      if (path.startsWith('/admin/questions/')) return { data: [] }
+      throw new Error('Unexpected API path: ' + path)
+    })
+
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/diagnostics', component: AdminDiagnosisView }] })
+    await router.push('/admin/diagnostics?source=teaching-mistake&courseId=1&questionId=42&knowledgePointId=5&knowledgePointName=加工命名&topWrongOption=B&mistakeHint=高频误选名词短语')
+    await router.isReady()
+    const wrapper = mount(AdminDiagnosisView, { global: { plugins: [router] } })
+    await flushPromises()
+
+    expect((wrapper.get('select[aria-label="错因题目"]').element as HTMLSelectElement).value).toBe('42')
+    expect(wrapper.get('[data-testid="diagnosis-feedback-banner"]').text()).toContain('来自班级共性错因')
+    expect(http.put).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="diagnosis-prefill-draft-btn"]').trigger('click')
+    expect((wrapper.get('select[aria-label="错因选项 1"]').element as HTMLSelectElement).value).toBe('B')
+    expect((wrapper.get('select[aria-label="混淆知识点 1"]').element as HTMLSelectElement).value).toBe('5')
+    expect((wrapper.get('textarea[aria-label="错因匹配依据 1"]').element as HTMLTextAreaElement).value).toContain('高频误选名词短语')
+    expect(http.put).not.toHaveBeenCalled()
+    wrapper.unmount()
+
+    http.get.mockResolvedValue({ data: { role: 'STUDENT' } })
+    const denied = await mountPage()
+    await flushPromises()
+    expect(denied.text()).toContain('需要管理员权限')
+    expect(http.get.mock.calls.filter(call => call[0] === '/admin/questions/41/diagnostics')).toHaveLength(0)
+    denied.unmount()
+  })
 })

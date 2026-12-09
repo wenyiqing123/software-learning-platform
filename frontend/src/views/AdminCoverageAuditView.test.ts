@@ -141,4 +141,33 @@ describe('AdminCoverageAuditView', () => {
     expect(wrapper.get('[data-testid="coverage-empty-state"]').text()).toContain('当前课程暂无可统计知识点')
     wrapper.unmount()
   })
+
+  it('offers one-click feedback links from coverage gaps while keeping existing gap-fix route contract', async () => {
+    const { wrapper, router } = await mountAuditView()
+
+    await wrapper.get('[data-testid="coverage-feedback-micro-12"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/admin/content')
+    expect(router.currentRoute.value.query).toMatchObject({
+      tab: 'micro-lessons',
+      source: 'coverage',
+      courseId: '3',
+      knowledgePointId: '12',
+      knowledgePointName: '数据存储',
+      gapCode: 'NO_QUESTIONS',
+    })
+
+    await router.push('/admin/content?tab=coverage')
+    await flushPromises()
+    await wrapper.get('[data-testid="coverage-feedback-bank-12"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toMatchObject({
+      tab: 'question-bank',
+      source: 'coverage',
+      courseId: '3',
+      knowledgePointId: '12',
+      knowledgePointName: '数据存储',
+    })
+    wrapper.unmount()
+  })
 })

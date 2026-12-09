@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, apiError, type Course, type MicroLessonDraft } from '../api/client'
+import { buildMicroLessonAppendDraft, formatFeedbackSourceLabel, hasFeedbackContextSignal, parseTeachingFeedbackQuery } from '../domain/teachingFeedback'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
@@ -16,9 +17,10 @@ const props = withDefaults(defineProps<{
   embedded: false
 })
 const route = useRoute()
-const queryCourseId = Number(route?.query?.courseId) || undefined
-const queryKnowledgePointId = Number(route?.query?.knowledgePointId) || undefined
-const mistakeHint = ref(typeof route?.query?.mistakeHint === 'string' ? route.query.mistakeHint : '')
+const feedbackContext = computed(() => parseTeachingFeedbackQuery(route?.query as Record<string, unknown> | undefined))
+const feedbackDismissed = ref(false)
+const showFeedbackBanner = computed(() => !feedbackDismissed.value && hasFeedbackContextSignal(feedbackContext.value))
+const feedbackSourceLabel = computed(() => formatFeedbackSourceLabel(feedbackContext.value.source))
 
 interface StudySection { id: number; chapterName?: string; title: string; knowledgePointId?: number; knowledgePointName?: string }
 const courses = ref<Course[]>([])
@@ -73,6 +75,7 @@ async function loadCourses() {
   try {
     const list = (await api.get<Course[]>('/admin/courses')).data
     courses.value = Array.isArray(list) ? list : []
+    const queryCourseId = feedbackContext.value.courseId
     if (!courseId.value) {
       courseId.value = (queryCourseId && courses.value.some(c => c.id === queryCourseId) ? queryCourseId : undefined) ?? courses.value[0]?.id
     }
@@ -87,10 +90,19 @@ async function loadSections() {
     if (seq !== sectionsLoadSeq || courseId.value !== selectedCourseId) return
     sections.value = Array.isArray(list) ? list : []
     if (!sectionId.value || !sections.value.some(section => section.id === sectionId.value)) {
-      const matched = queryKnowledgePointId
-        ? sections.value.find(section => section.knowledgePointId === queryKnowledgePointId)
+      const targetKpId = feedbackContext.value.knowledgePointId
+      const targetKpName = feedbackContext.value.knowledgePointName?.trim().toLowerCase()
+      const byKpId = targetKpId
+        ? sections.value.find(section => section.knowledgePointId === targetKpId)
         : undefined
-      sectionId.value = matched?.id ?? sections.value[0]?.id
+      const byKpName = !byKpId && targetKpName
+        ? sections.value.find(section =>
+            (section.knowledgePointName || '').trim().toLowerCase() === targetKpName
+            || (section.knowledgePointName || '').trim().toLowerCase().includes(targetKpName)
+            || section.title.trim().toLowerCase().includes(targetKpName),
+          )
+        : undefined
+      sectionId.value = byKpId?.id ?? byKpName?.id ?? sections.value[0]?.id
     }
   } catch (cause) { if (seq === sectionsLoadSeq) error.value = apiError(cause, '课程小节暂时无法加载。') }
 }
@@ -124,6 +136,12 @@ function cancelEditDraft() {
   editTitle.value = ''
   editGeneratedText.value = ''
   editBaseline.value = null
+}
+function appendFeedbackToDraft() {
+  const snippet = buildMicroLessonAppendDraft(feedbackContext.value)
+  const current = editGeneratedText.value.trimEnd()
+  editGeneratedText.value = current ? `${current}\n\n${snippet}` : snippet
+  notice.value = '已将盲区参考要点追加至当前草稿正文（未自动保存，请审校后保存）。'
 }
 async function saveEditDraft() {
   if (!editingDraftId.value || working.value) return
@@ -197,7 +215,14 @@ onBeforeUnmount(() => {
     />
     <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>
     <div v-if="notice" class="inline-notice success" role="status">{{ notice }}</div>
-    <div v-if="mistakeHint" class="inline-notice" data-testid="micro-lesson-mistake-hint">教研干预参考：{{ mistakeHint }}</div>
+    <div v-if="showFeedbackBanner" class="inline-notice feedback-context-banner" data-testid="micro-lesson-mistake-hint">
+      <div class="feedback-banner-body">
+        <strong>{{ feedbackSourceLabel }}<template v-if="feedbackContext.knowledgePointName"> · {{ feedbackContext.knowledgePointName }}</template></strong>
+        <p v-if="feedbackContext.mistakeHint || feedbackContext.topic">教研干预参考：{{ feedbackContext.mistakeHint || feedbackContext.topic }}</p>
+        <small v-if="feedbackContext.referenceSummary">答疑/归因参考：{{ feedbackContext.referenceSummary }}</small>
+      </div>
+      <button type="button" class="text-button" @click="feedbackDismissed = true">收起提示</button>
+    </div>
     <RealProgressBar
       :visible="initProgress.visible.value"
       :mode="initProgress.mode.value"
@@ -268,6 +293,16 @@ onBeforeUnmount(() => {
             <label>微课标题<input v-model="editTitle" :aria-label="'编辑微课标题 ' + draft.id" maxlength="160" :disabled="working" /></label>
             <label>微课正文（Markdown）<textarea v-model="editGeneratedText" :aria-label="'编辑微课正文 ' + draft.id" rows="6" maxlength="12000" :disabled="working"></textarea></label>
             <div class="draft-editor-actions">
+              <button
+                v-if="hasFeedbackContextSignal(feedbackContext)"
+                type="button"
+                class="text-button"
+                data-testid="micro-lesson-append-feedback"
+                :disabled="working"
+                @click="appendFeedbackToDraft"
+              >
+                追加盲区参考到正文（不自动保存）
+              </button>
               <button type="button" class="text-button" :disabled="working" @click="cancelEditDraft">取消</button>
               <button type="submit" class="primary-button" :disabled="working || !editTitle.trim() || !editGeneratedText.trim()">保存修改</button>
             </div>
@@ -511,6 +546,40 @@ onBeforeUnmount(() => {
 .success {
   border-color: var(--accent-soft);
   color: var(--accent);
+}
+
+.feedback-context-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border-focus);
+  border-radius: var(--radius-sm);
+}
+
+.feedback-banner-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.feedback-banner-body strong {
+  color: var(--accent-strong);
+  font-size: 13px;
+}
+
+.feedback-banner-body p {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.feedback-banner-body small {
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 @media (max-width: 700px) {

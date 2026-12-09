@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import MicroLessonAdminView from './MicroLessonAdminView.vue'
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
@@ -60,6 +61,50 @@ describe('MicroLessonAdminView', () => {
     await flushPromises()
     expect(http.put).toHaveBeenCalledWith('/admin/micro-lessons/11/publish')
     expect(wrapper.text()).toContain('已发布')
+    wrapper.unmount()
+  })
+
+  it('matches section by knowledgePointName from feedback query and appends draft snippet without auto-generating or saving', async () => {
+    http.get.mockImplementation(async (path: string) => {
+      if (path === '/admin/courses') return { data: [{ id: 1, name: '软件工程', term: '2026 秋季' }] }
+      if (path === '/admin/micro-lessons/courses/1/sections') {
+        return {
+          data: [
+            { id: 20, chapterName: '需求分析', title: '需求获取', knowledgePointId: 11, knowledgePointName: '需求分析' },
+            { id: 21, chapterName: '结构化分析', title: '理解数据流图', knowledgePointId: 12, knowledgePointName: '数据流图 DFD' },
+          ],
+        }
+      }
+      if (path === '/admin/micro-lessons') {
+        return { data: [{ id: 11, courseId: 1, sectionId: 21, title: '理解数据流图', status: 'DRAFT', generatedText: '已有正文', evidence: { tripleCount: 1 } }] }
+      }
+      throw new Error('unexpected path: ' + path)
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/admin/content', component: MicroLessonAdminView }],
+    })
+    await router.push('/admin/content?tab=micro-lessons&source=unresolved&courseId=1&knowledgePointName=数据流图&mistakeHint=加工命名模糊&referenceSummary=使用动宾短语')
+    await router.isReady()
+
+    const wrapper = mount(MicroLessonAdminView, { global: { plugins: [router] } })
+    await flushPromises()
+
+    expect((wrapper.get('select[aria-label="微课小节"]').element as HTMLSelectElement).value).toBe('21')
+    expect(wrapper.get('[data-testid="micro-lesson-mistake-hint"]').text()).toContain('来自学生未解疑问')
+    expect(wrapper.get('[data-testid="micro-lesson-mistake-hint"]').text()).toContain('加工命名模糊')
+    expect(http.post).not.toHaveBeenCalled()
+    expect(http.put).not.toHaveBeenCalled()
+
+    await wrapper.get('button[aria-label="编辑微课 11"]').trigger('click')
+    await wrapper.get('[data-testid="micro-lesson-append-feedback"]').trigger('click')
+    const draftTextarea = wrapper.get('textarea[aria-label="编辑微课正文 11"]').element as HTMLTextAreaElement
+    expect(draftTextarea.value).toContain('已有正文')
+    expect(draftTextarea.value).toContain('教研盲区定向点拨：数据流图')
+    expect(draftTextarea.value).toContain('使用动宾短语')
+    expect(http.post).not.toHaveBeenCalled()
+    expect(http.put).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })

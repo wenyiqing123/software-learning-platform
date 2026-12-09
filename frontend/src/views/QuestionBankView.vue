@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { api, apiError, type Course, type QuestionBankImportResult, type QuestionBankPreviewQuestion, type QuestionBankVersion } from '../api/client'
+import { buildQuestionBankTemplateJson, formatFeedbackSourceLabel, hasFeedbackContextSignal, parseTeachingFeedbackQuery } from '../domain/teachingFeedback'
 import SectionHeading from '../components/SectionHeading.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackState from '../components/FeedbackState.vue'
@@ -37,6 +39,11 @@ const importProgress = useObservableProgress({
   autoHideOnComplete: true,
 })
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+const route = useRoute()
+const feedbackContext = computed(() => parseTeachingFeedbackQuery(route?.query as Record<string, unknown> | undefined))
+const feedbackDismissed = ref(false)
+const showFeedbackBanner = computed(() => !feedbackDismissed.value && hasFeedbackContextSignal(feedbackContext.value))
+const feedbackSourceLabel = computed(() => formatFeedbackSourceLabel(feedbackContext.value.source))
 
 const jsonPrecheck = computed(() => {
   const raw = questionsJson.value.trim()
@@ -68,8 +75,8 @@ const jsonPrecheck = computed(() => {
 function downloadTemplate() {
   const sample = [
     {
-      courseId: selectedCourseId.value || 1,
-      knowledgePointId: 1,
+      courseId: selectedCourseId.value || feedbackContext.value.courseId || 1,
+      knowledgePointId: feedbackContext.value.knowledgePointId || 1,
       type: 'SINGLE',
       stem: '软件需求分析阶段最重要的输出文档是什么？',
       options: [
@@ -90,6 +97,16 @@ function downloadTemplate() {
   link.click()
   link.remove()
   URL.revokeObjectURL(url)
+}
+
+function prefillFeedbackTemplate() {
+  workspaceView.value = 'all'
+  const label = feedbackContext.value.knowledgePointName || feedbackContext.value.topic || '重点知识点'
+  if (!versionName.value.trim()) {
+    versionName.value = `盲区巩固_${label.slice(0, 20)}`
+  }
+  questionsJson.value = buildQuestionBankTemplateJson(feedbackContext.value, selectedCourseId.value || 1)
+  notice.value = '已将盲区针对性题目模板预填到草稿区（请修改题干和选项后手动创建版本并导入）。'
 }
 
 async function togglePreview(versionId: number) {
@@ -121,7 +138,10 @@ useUnsavedChanges(isDirty)
 async function loadCourses() {
   try {
     courses.value = (await api.get<Course[]>('/admin/courses')).data
-    if (!selectedCourseId.value && courses.value.length) selectedCourseId.value = courses.value[0].id
+    const queryCourseId = feedbackContext.value.courseId
+    if (!selectedCourseId.value && courses.value.length) {
+      selectedCourseId.value = (queryCourseId && courses.value.some(c => c.id === queryCourseId) ? queryCourseId : undefined) ?? courses.value[0].id
+    }
   } catch (cause) { error.value = apiError(cause, '课程列表暂时无法加载。') }
 }
 
@@ -298,6 +318,16 @@ onMounted(async () => { loading.value = true; await loadCourses(); await loadVer
     />
     <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>
     <div v-if="notice" class="inline-notice success" role="status">{{ notice }}</div>
+    <section v-if="showFeedbackBanner" class="bank-feedback-banner" data-testid="question-bank-feedback-banner">
+      <div class="bank-feedback-copy">
+        <strong>{{ feedbackSourceLabel }}<template v-if="feedbackContext.knowledgePointName"> · {{ feedbackContext.knowledgePointName }}</template></strong>
+        <span v-if="feedbackContext.mistakeHint || feedbackContext.topic">{{ feedbackContext.mistakeHint || feedbackContext.topic }}</span>
+      </div>
+      <div class="bank-feedback-actions">
+        <button type="button" class="template-button" data-testid="question-bank-prefill-btn" @click="prefillFeedbackTemplate">预填针对性题目模板（不自动导入）</button>
+        <button type="button" class="text-button" @click="feedbackDismissed = true">收起</button>
+      </div>
+    </section>
     <FeedbackState v-if="loading" :loading="loading" :delay-ms="150" skeleton="cards" :skeleton-rows="3" min-height="260px" loading-title="正在加载题库配置" loading-text="正在读取课程版本和导入状态，请稍候。" />
     <template v-else>
       <section class="question-bank-toolbar workspace-toolbar">
@@ -375,5 +405,5 @@ onMounted(async () => { loading.value = true; await loadCourses(); await loadVer
 <style scoped>
 .question-bank-page{min-width:0;font-variant-numeric:tabular-nums}
 .question-bank-toolbar,.question-bank-panel,.version-list,.import-result{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);box-shadow:var(--shadow-sm)}
-.question-bank-toolbar{display:flex;gap:16px;flex-wrap:wrap;align-items:end;padding:16px 20px}.workspace-tabs{display:inline-flex;gap:4px;max-width:100%;overflow-x:auto;margin-left:auto;padding:3px;background:var(--surface-soft);border:1px solid var(--border-default);border-radius:var(--radius-sm)}.workspace-tab{min-height:30px;padding:4px 12px;color:var(--text-muted);background:transparent;border:0;border-radius:var(--radius-xs);font-size:12px;font-weight:600;cursor:pointer}.workspace-tab.active{color:var(--accent-strong);background:var(--surface)}.import-head-actions,.version-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.template-button{min-height:32px;padding:4px 12px;color:var(--accent-strong);background:var(--accent-soft);border:1px solid var(--border-focus);border-radius:var(--radius-sm);font-size:12px;cursor:pointer}.precheck-banner{padding:12px;background:var(--warning-soft);border-radius:var(--radius-sm);font-size:12px;color:var(--warning-strong);overflow-wrap:anywhere}.precheck-banner.ok{background:var(--accent-soft);color:var(--accent-strong)}.precheck-banner ul{margin:6px 0 0;padding-left:20px}.version-preview-panel{margin-top:12px;min-width:0;padding:16px;background:var(--surface-soft);border-radius:var(--radius-sm)}.version-preview-panel h3{margin:0 0 10px;font-size:14px}.preview-error{color:var(--danger);font-size:12px}.preview-question-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}.preview-question-item{display:grid;gap:4px;min-width:0;padding:12px;background:var(--surface);border:1px solid var(--border-soft);border-radius:var(--radius-xs);font-size:13px;overflow-wrap:anywhere}.preview-question-meta{display:flex;flex-wrap:wrap;gap:8px;color:var(--text-muted);font-size:12px}.question-bank-toolbar label,.question-bank-panel label:not(.file-button){display:grid;gap:6px;min-width:0;color:var(--text-muted);font-size:12px}.question-bank-toolbar select,.question-bank-panel input:not([type=file]),.question-bank-panel textarea{border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:inherit;min-width:0;max-width:100%}.question-bank-toolbar select,.question-bank-panel input:not([type=file]){min-height:36px;padding:0 12px}.question-bank-columns{display:grid;grid-template-columns:minmax(260px,.7fr) minmax(380px,1.3fr);gap:16px}.question-bank-panel,.version-list{display:grid;gap:16px;padding:var(--card-padding)}.panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.panel-heading h2,.version-list h2{margin:0;color:var(--text);font-size:15px}.question-bank-panel textarea{width:100%;max-height:240px;overflow-y:auto;resize:vertical;padding:12px;line-height:1.55}.primary-button{min-height:36px;border:0;border-radius:var(--radius-sm);padding:0 16px;background:var(--accent);color:var(--surface);cursor:pointer}.primary-button:hover:not(:disabled){background:var(--accent-strong)}.primary-button:disabled,.text-button:disabled{opacity:.5;cursor:not-allowed}.field-hint{margin:0;color:var(--text-muted);font-size:12px;line-height:1.6}.file-button{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid var(--border-default);border-radius:var(--radius-sm);color:var(--text);cursor:pointer}.file-button:focus-within{outline:2px solid var(--accent);outline-offset:2px}.file-button input{position:absolute;width:1px;height:1px;opacity:0}.import-result{padding:16px;color:var(--text);font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.import-result ul{margin:10px 0 0;padding-left:20px;color:var(--danger)}.version-list{margin-top:16px}.version-table{display:grid}.version-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:16px;min-width:0;padding:12px 0;border-top:1px solid var(--border-soft);overflow-wrap:anywhere}.version-row strong,.version-row small{display:block}.version-row small{margin-top:4px;color:var(--text-muted);font-size:12px}.status-tag{padding:4px 7px;border-radius:var(--radius-sm);font-size:12px}.status-tag.draft{background:var(--warning-soft);color:var(--warning)}.status-tag.published{background:var(--accent-soft);color:var(--accent)}.status-tag.archived{background:var(--surface-soft);color:var(--text-muted)}.text-button{border:0;background:transparent;color:var(--accent);cursor:pointer;font:inherit;font-size:12px}.success{border-color:var(--accent-soft);color:var(--accent)}@media(max-width:1020px){.question-bank-columns{grid-template-columns:1fr}}@media(max-width:760px){.version-row{grid-template-columns:1fr auto}.version-row .text-button{grid-column:1/-1;justify-self:start}}@media(max-width:620px){.question-bank-toolbar,.question-bank-panel,.version-list,.import-result{padding:var(--card-padding)}.question-bank-toolbar label{width:100%}.workspace-tabs{margin-left:0}}
+.question-bank-toolbar{display:flex;gap:16px;flex-wrap:wrap;align-items:end;padding:16px 20px}.workspace-tabs{display:inline-flex;gap:4px;max-width:100%;overflow-x:auto;margin-left:auto;padding:3px;background:var(--surface-soft);border:1px solid var(--border-default);border-radius:var(--radius-sm)}.workspace-tab{min-height:30px;padding:4px 12px;color:var(--text-muted);background:transparent;border:0;border-radius:var(--radius-xs);font-size:12px;font-weight:600;cursor:pointer}.workspace-tab.active{color:var(--accent-strong);background:var(--surface)}.import-head-actions,.version-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.template-button{min-height:32px;padding:4px 12px;color:var(--accent-strong);background:var(--accent-soft);border:1px solid var(--border-focus);border-radius:var(--radius-sm);font-size:12px;cursor:pointer}.precheck-banner{padding:12px;background:var(--warning-soft);border-radius:var(--radius-sm);font-size:12px;color:var(--warning-strong);overflow-wrap:anywhere}.precheck-banner.ok{background:var(--accent-soft);color:var(--accent-strong)}.precheck-banner ul{margin:6px 0 0;padding-left:20px}.version-preview-panel{margin-top:12px;min-width:0;padding:16px;background:var(--surface-soft);border-radius:var(--radius-sm)}.version-preview-panel h3{margin:0 0 10px;font-size:14px}.preview-error{color:var(--danger);font-size:12px}.preview-question-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}.preview-question-item{display:grid;gap:4px;min-width:0;padding:12px;background:var(--surface);border:1px solid var(--border-soft);border-radius:var(--radius-xs);font-size:13px;overflow-wrap:anywhere}.preview-question-meta{display:flex;flex-wrap:wrap;gap:8px;color:var(--text-muted);font-size:12px}.question-bank-toolbar label,.question-bank-panel label:not(.file-button){display:grid;gap:6px;min-width:0;color:var(--text-muted);font-size:12px}.question-bank-toolbar select,.question-bank-panel input:not([type=file]),.question-bank-panel textarea{border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:inherit;min-width:0;max-width:100%}.question-bank-toolbar select,.question-bank-panel input:not([type=file]){min-height:36px;padding:0 12px}.question-bank-columns{display:grid;grid-template-columns:minmax(260px,.7fr) minmax(380px,1.3fr);gap:16px}.question-bank-panel,.version-list{display:grid;gap:16px;padding:var(--card-padding)}.panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.panel-heading h2,.version-list h2{margin:0;color:var(--text);font-size:15px}.question-bank-panel textarea{width:100%;max-height:240px;overflow-y:auto;resize:vertical;padding:12px;line-height:1.55}.primary-button{min-height:36px;border:0;border-radius:var(--radius-sm);padding:0 16px;background:var(--accent);color:var(--surface);cursor:pointer}.primary-button:hover:not(:disabled){background:var(--accent-strong)}.primary-button:disabled,.text-button:disabled{opacity:.5;cursor:not-allowed}.field-hint{margin:0;color:var(--text-muted);font-size:12px;line-height:1.6}.file-button{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid var(--border-default);border-radius:var(--radius-sm);color:var(--text);cursor:pointer}.file-button:focus-within{outline:2px solid var(--accent);outline-offset:2px}.file-button input{position:absolute;width:1px;height:1px;opacity:0}.import-result{padding:16px;color:var(--text);font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.import-result ul{margin:10px 0 0;padding-left:20px;color:var(--danger)}.version-list{margin-top:16px}.version-table{display:grid}.version-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:16px;min-width:0;padding:12px 0;border-top:1px solid var(--border-soft);overflow-wrap:anywhere}.version-row strong,.version-row small{display:block}.version-row small{margin-top:4px;color:var(--text-muted);font-size:12px}.status-tag{padding:4px 7px;border-radius:var(--radius-sm);font-size:12px}.status-tag.draft{background:var(--warning-soft);color:var(--warning)}.status-tag.published{background:var(--accent-soft);color:var(--accent)}.status-tag.archived{background:var(--surface-soft);color:var(--text-muted)}.text-button{border:0;background:transparent;color:var(--accent);cursor:pointer;font:inherit;font-size:12px}.success{border-color:var(--accent-soft);color:var(--accent)}.bank-feedback-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;padding:12px 16px;background:var(--accent-soft);border:1px solid var(--border-focus);border-radius:var(--radius-sm)}.bank-feedback-copy{display:grid;gap:3px;min-width:0;flex:1 1 260px;overflow-wrap:anywhere}.bank-feedback-copy strong{color:var(--accent-strong);font-size:13px}.bank-feedback-copy span{color:var(--text);font-size:12px}.bank-feedback-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}@media(max-width:1020px){.question-bank-columns{grid-template-columns:1fr}}@media(max-width:760px){.version-row{grid-template-columns:1fr auto}.version-row .text-button{grid-column:1/-1;justify-self:start}}@media(max-width:620px){.question-bank-toolbar,.question-bank-panel,.version-list,.import-result{padding:var(--card-padding)}.question-bank-toolbar label{width:100%}.workspace-tabs{margin-left:0}}
 </style>

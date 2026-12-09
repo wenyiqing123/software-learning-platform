@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, type PrerequisiteQualityReport } from '../api/client'
+import { formatFeedbackSourceLabel, hasFeedbackContextSignal, parseTeachingFeedbackQuery } from '../domain/teachingFeedback'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import AdminCoursePanel from '../components/AdminCoursePanel.vue'
@@ -18,9 +19,14 @@ type QuestionType = 'SINGLE' | 'MULTIPLE' | 'TRUE_FALSE'
 interface Question { id: number; courseId: number; knowledgePointId: number; type: QuestionType; stem: string; options: Option[]; answer: string[]; explanation: string; difficulty: number; enabled: boolean; source: string }
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const route = useRoute()
-const prefillCourseId = Number(route?.query?.courseId) || null
-const prefillKpId = Number(route?.query?.knowledgePointId) || null
-const prefillHint = typeof route?.query?.mistakeHint === 'string' ? route.query.mistakeHint : ''
+const feedbackContext = parseTeachingFeedbackQuery(route?.query as Record<string, unknown> | undefined)
+const prefillCourseId = feedbackContext.courseId ?? null
+const prefillKpId = feedbackContext.knowledgePointId ?? null
+const prefillKpName = feedbackContext.knowledgePointName ?? ''
+const prefillHint = [feedbackContext.mistakeHint, feedbackContext.topic && feedbackContext.topic !== feedbackContext.mistakeHint ? feedbackContext.topic : ''].filter(Boolean).join(' · ')
+const feedbackDismissed = ref(false)
+const showFeedbackBanner = computed(() => !feedbackDismissed.value && hasFeedbackContextSignal(feedbackContext))
+const feedbackSourceLabel = formatFeedbackSourceLabel(feedbackContext.source)
 const prefillApplied = ref(false)
 const loading = ref(true)
 const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
@@ -163,12 +169,24 @@ async function loadCourse(onStep?: (label: string) => void) {
     ])
     if (version !== listVersion) return
     points.value = pointResponse.data; questions.value = questionResponse.data
-    if (!prefillApplied.value && (prefillKpId || prefillHint)) {
-      if (prefillKpId && points.value.some(p => p.id === prefillKpId)) {
-        questionDraft.knowledgePointId = prefillKpId
+    if (!prefillApplied.value && (prefillKpId || prefillKpName || prefillHint || feedbackContext.referenceSummary)) {
+      const normalizedKpName = prefillKpName.trim().toLowerCase()
+      const matchedKp = (prefillKpId ? points.value.find(p => p.id === prefillKpId) : undefined)
+        ?? (normalizedKpName
+          ? points.value.find(p =>
+              p.name.trim().toLowerCase() === normalizedKpName
+              || p.name.trim().toLowerCase().includes(normalizedKpName),
+            )
+          : undefined)
+      if (matchedKp) {
+        questionDraft.knowledgePointId = matchedKp.id
       }
-      if (prefillHint) {
-        questionDraft.explanation = `【教研干预参考】${prefillHint}`
+      const explanationPrefill = [
+        prefillHint ? `【教研干预参考】${prefillHint}` : '',
+        feedbackContext.referenceSummary ? `解答参考：${feedbackContext.referenceSummary}` : '',
+      ].filter(Boolean).join(' ')
+      if (explanationPrefill) {
+        questionDraft.explanation = explanationPrefill
       }
       resetQuestionBaseline()
       prefillApplied.value = true
@@ -351,7 +369,13 @@ onMounted(initialize)
     <div v-else-if="forbidden" class="admin-empty" role="alert"><strong>需要管理员权限</strong><p>请使用本地环境配置的管理员账号登录。</p><RouterLink to="/courses">返回课程学习</RouterLink></div>
     <div v-if="error" class="admin-message error" role="alert">{{ error }} <button v-if="!authorized" class="text-button" @click="initialize">重试</button></div>
     <div v-if="notice" class="admin-message success" role="status">{{ notice }}</div>
-    <div v-if="prefillHint" class="admin-message" data-testid="admin-question-prefill-hint">教研干预参考：{{ prefillHint }}</div>
+    <div v-if="showFeedbackBanner" class="admin-message admin-feedback-banner" data-testid="admin-course-feedback-banner">
+      <div class="admin-feedback-copy">
+        <strong>{{ feedbackSourceLabel }}<template v-if="prefillKpName"> · {{ prefillKpName }}</template></strong>
+        <span v-if="prefillHint" data-testid="admin-question-prefill-hint">教研干预参考：{{ prefillHint }}（仅预填新建题表单，未自动保存）</span>
+      </div>
+      <button type="button" class="text-button" @click="feedbackDismissed = true">收起</button>
+    </div>
     <template v-if="authorized && !loading">
       <AdminCoursePanel :courses="courses" :course-draft="courseDraft" :edit-course-id="editCourseId" :saving="saving" :prerequisite-quality="prerequisiteQuality" :quality-loading="qualityLoading" :quality-error="qualityError" :selected-course="selectedCourse" :points="points" :point-draft="pointDraft" :edit-point-id="editPointId" @new-course="newCourse" @edit-course="editCourse" @toggle-course="toggleCourse" @save-course="saveCourse" @retry-quality="loadCourse" @new-point="newPoint" @edit-point="editPoint" @toggle-point="togglePoint" @save-point="savePoint" />
       <AdminQuestionPanel :courses="courses" :selected-course="selectedCourse" :course-id="courseId" :course-loading="courseLoading" :saving="saving" :points="points" :questions="questions" :filtered-questions="filteredQuestions" :point-names="pointNames" :types="types" :search="search" :edit-question-id="editQuestionId" :question-draft="questionDraft" @select-course="selectCourse" @update-search="updateSearch" @edit-question="editQuestion" @toggle-question="toggleQuestion" @reset-question="resetQuestion" @change-type="changeType" @toggle-answer="toggleAnswer" @remove-option="removeOption" @add-option="addOption" @save-question="saveQuestion" />
@@ -382,5 +406,21 @@ onMounted(initialize)
   border-radius: var(--radius-sm);
   font-size: 12px;
   font-weight: 700;
+}
+
+.admin-feedback-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border-focus);
+}
+
+.admin-feedback-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 </style>

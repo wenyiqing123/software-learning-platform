@@ -254,4 +254,23 @@ describe('QuestionBankView', () => {
     wrapper.unmount()
     vi.useRealTimers()
   })
+
+  it('shows feedback banner and fills question template only after explicit teacher click without auto-creating or importing', async () => {
+    const { wrapper } = await renderWithRouter(
+      '/admin/question-bank?source=coverage&courseId=1&knowledgePointId=12&knowledgePointName=数据存储&mistakeHint=缺乏练习题',
+    )
+    expect(wrapper.get('[data-testid="question-bank-feedback-banner"]').text()).toContain('来自覆盖度体检缺口')
+    expect(wrapper.get('[data-testid="question-bank-feedback-banner"]').text()).toContain('数据存储')
+    expect(http.post).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="question-bank-prefill-btn"]').trigger('click')
+    expect((wrapper.get('[data-testid="version-name"]').element as HTMLInputElement).value).toContain('数据存储')
+    const jsonText = (wrapper.get('[data-testid="questions-json"]').element as HTMLTextAreaElement).value
+    const parsed = JSON.parse(jsonText) as Array<Record<string, unknown>>
+    expect(parsed[0].courseId).toBe(1)
+    expect(parsed[0].knowledgePointId).toBe(12)
+    expect(String(parsed[0].stem)).toContain('【待教师完善题干】')
+    expect(http.post).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 })

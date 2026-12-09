@@ -191,4 +191,18 @@ describe('administration', () => {
     expect(wrapper.text()).toContain('题2')
     wrapper.unmount()
   })
+
+  it('prefills new question point and explanation from teaching feedback route without auto-submitting', async () => {
+    const { wrapper } = await render(
+      AdminView,
+      '/admin?source=unresolved&courseId=1&knowledgePointName=需求分析&mistakeHint=边界混淆&referenceSummary=先区分业务目标与验收条件',
+    )
+    expect(wrapper.get('[data-testid="admin-course-feedback-banner"]').text()).toContain('来自学生未解疑问')
+    expect((wrapper.get('select[aria-label="题目知识点"]').element as HTMLSelectElement).value).toBe('11')
+    expect((wrapper.get('textarea[aria-label="答案解析"]').element as HTMLTextAreaElement).value).toContain('边界混淆')
+    expect((wrapper.get('textarea[aria-label="答案解析"]').element as HTMLTextAreaElement).value).toContain('先区分业务目标与验收条件')
+    expect(http.post).not.toHaveBeenCalled()
+    expect(http.put).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 })

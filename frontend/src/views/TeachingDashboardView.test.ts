@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import TeachingDashboardView from './TeachingDashboardView.vue'
 
 const http = vi.hoisted(() => ({ get: vi.fn() }))
@@ -96,6 +97,77 @@ describe('TeachingDashboardView', () => {
     expect(panel.text()).toContain('+14.5%')
     expect(panel.text()).toContain('基础知识薄弱型')
     expect(panel.text()).toContain('3 人')
+    wrapper.unmount()
+  })
+
+  it('links weak points and common mistakes to content governance with prefill context without triggering writes', async () => {
+    http.get.mockImplementation(async (path: string) => {
+      if (path === '/admin/courses') return { data: [{ id: 3, name: '软件工程', term: '2026 秋季' }] }
+      if (path === '/admin/teaching-dashboard') {
+        return {
+          data: {
+            from: '2026-11-13',
+            to: '2026-11-19',
+            days: 7,
+            courseId: 3,
+            courseName: '软件工程',
+            overview: { activeLearners: 4, totalSections: 8, completedReads: 3, attempts: 20, correct: 15, openWrong: 2, averageMastery: 62.5 },
+            dailyActivity: [],
+            weakPoints: [{ pointId: 12, pointName: '数据流图', averageMastery: 38, attempts: 6, learners: 4 }],
+            commonMistakes: [{
+              questionId: 41,
+              courseId: 3,
+              knowledgePointId: 12,
+              knowledgePointName: '数据流图',
+              questionStem: '加工命名应该遵循什么规范？',
+              commonErrorType: '概念混淆',
+              topWrongOption: 'B',
+              stuckTriple: '数据流图-表示-加工',
+              commonRootCause: '容易与数据存储名称混用',
+              totalWrongCount: 5,
+              wrongLearners: 3,
+            }],
+          },
+        }
+      }
+      throw new Error('unexpected path: ' + path)
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/teaching-dashboard', component: TeachingDashboardView },
+        { path: '/admin/content', component: { template: '<div>Content</div>' } },
+      ],
+    })
+    await router.push('/teaching-dashboard')
+    await router.isReady()
+
+    const wrapper = mount(TeachingDashboardView, { global: { plugins: [router] } })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="weak-intervene-micro-12"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/admin/content')
+    expect(router.currentRoute.value.query).toMatchObject({
+      tab: 'micro-lessons',
+      source: 'teaching-weak',
+      knowledgePointId: '12',
+      knowledgePointName: '数据流图',
+    })
+
+    await router.push('/teaching-dashboard')
+    await flushPromises()
+    await wrapper.get('[data-testid="intervene-diagnosis-41"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toMatchObject({
+      tab: 'diagnosis',
+      source: 'teaching-mistake',
+      courseId: '3',
+      knowledgePointId: '12',
+      questionId: '41',
+      topWrongOption: 'B',
+    })
     wrapper.unmount()
   })
 })

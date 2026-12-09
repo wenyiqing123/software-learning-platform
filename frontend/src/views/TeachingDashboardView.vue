@@ -3,6 +3,9 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { BarChart3, CircleAlert, RefreshCw, Users } from '@lucide/vue'
 import { api, apiError, type TeachingCommonMistake, type TeachingDashboard } from '../api/client'
+import { buildTeachingFeedbackRoute } from '../domain/teachingFeedback'
+
+type TeachingWeakPoint = TeachingDashboard['weakPoints'][number]
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import RevealSection from '../components/RevealSection.vue'
@@ -38,20 +41,36 @@ async function load(){
     if(seq===loadSeq) loading.value=false
   }
 }
-function openGovernance(tab:'course'|'diagnosis'){void router?.push({path:'/admin/content',query:{tab,...(courseId.value?{courseId:String(courseId.value)}:{})}})}
-function openIntervention(tab: 'micro-lessons' | 'course', item: TeachingCommonMistake) {
+function openGovernance(tab: 'course' | 'diagnosis' | 'micro-lessons', point?: TeachingWeakPoint) {
+  const target = buildTeachingFeedbackRoute(tab, {
+    ...(point ? { source: 'teaching-weak' as const } : {}),
+    courseId: courseId.value,
+    ...(point ? {
+      knowledgePointId: point.pointId,
+      knowledgePointName: point.pointName,
+      topic: point.pointName,
+      mistakeHint: `薄弱知识点「${point.pointName}」平均掌握度 ${point.averageMastery}%（${point.learners} 名学习者，${point.attempts} 次作答）`,
+    } : {}),
+  })
+  void router?.push(target)
+}
+
+function openIntervention(tab: 'micro-lessons' | 'course' | 'diagnosis', item: TeachingCommonMistake) {
   const hint = [item.commonErrorType, item.topWrongOption ? `高频误选 ${item.topWrongOption}` : '', item.stuckTriple ? `卡壳三元组 ${item.stuckTriple}` : '']
     .filter(Boolean)
     .join(' · ')
-  void router?.push({
-    path: '/admin/content',
-    query: {
-      tab,
-      ...(item.courseId ? { courseId: String(item.courseId) } : (courseId.value ? { courseId: String(courseId.value) } : {})),
-      ...(item.knowledgePointId ? { knowledgePointId: String(item.knowledgePointId) } : {}),
-      ...(hint ? { mistakeHint: hint } : {})
-    }
+  const target = buildTeachingFeedbackRoute(tab, {
+    source: 'teaching-mistake',
+    courseId: item.courseId || courseId.value,
+    knowledgePointId: item.knowledgePointId,
+    knowledgePointName: item.knowledgePointName,
+    questionId: item.questionId,
+    topWrongOption: item.topWrongOption || undefined,
+    topic: item.questionStem,
+    mistakeHint: hint || item.commonErrorType,
+    referenceSummary: item.commonRootCause || undefined,
   })
+  void router?.push(target)
 }
 onMounted(async()=>{await loadCourses();await load()})
 </script>
@@ -91,7 +110,7 @@ onMounted(async()=>{await loadCourses();await load()})
           </section>
           <section v-if="dashboard.weakPoints.length" class="teaching-panel">
             <div class="teaching-panel-heading"><p class="eyebrow">掌握明细</p><h2>薄弱知识点</h2></div>
-            <div ref="weakListRef" class="weak-point-list" :class="{'is-chart-in-view':weakListInView}"><article v-for="(point,pIdx) in dashboard.weakPoints" :key="point.pointId"><div><strong>{{ point.pointName }}</strong><span><AnimatedNumber :value="point.averageMastery" :ready="Boolean(dashboard)" :in-view="weakListInView" decimals="auto" suffix="%" /></span></div><div class="weak-progress"><i :style="{width:point.averageMastery+'%','--bar-delay':`${Math.min(pIdx*45,270)}ms`}"></i></div><div class="weak-point-foot"><small>{{ point.learners }} 名学习者 · {{ point.attempts }} 次答题</small><div class="weak-actions"><button type="button" class="text-button" @click="openGovernance('course')">维护题目</button><button type="button" class="text-button" @click="openGovernance('diagnosis')">配置错因</button></div></div></article></div>
+            <div ref="weakListRef" class="weak-point-list" :class="{'is-chart-in-view':weakListInView}"><article v-for="(point,pIdx) in dashboard.weakPoints" :key="point.pointId"><div><strong>{{ point.pointName }}</strong><span><AnimatedNumber :value="point.averageMastery" :ready="Boolean(dashboard)" :in-view="weakListInView" decimals="auto" suffix="%" /></span></div><div class="weak-progress"><i :style="{width:point.averageMastery+'%','--bar-delay':`${Math.min(pIdx*45,270)}ms`}"></i></div><div class="weak-point-foot"><small>{{ point.learners }} 名学习者 · {{ point.attempts }} 次答题</small><div class="weak-actions"><button type="button" class="text-button" :data-testid="`weak-intervene-micro-${point.pointId}`" @click="openGovernance('micro-lessons', point)">草拟微课</button><button type="button" class="text-button" @click="openGovernance('course', point)">维护题目</button><button type="button" class="text-button" @click="openGovernance('diagnosis', point)">配置错因</button></div></div></article></div>
           </section>
         </RevealSection>
         <RevealSection v-if="hasDiagnosisSummary && dashboard.diagnosisSummary" tag="section" class="teaching-panel teaching-diagnosis-panel" :delay="120" data-testid="teaching-diagnosis-panel" aria-label="班级认知诊断画像分布">
@@ -134,6 +153,7 @@ onMounted(async()=>{await loadCourses();await load()})
               <div class="mistake-actions">
                 <button type="button" class="text-button" :data-testid="`intervene-micro-${mistake.questionId}`" @click="openIntervention('micro-lessons', mistake)">生成定向微课草稿</button>
                 <button type="button" class="text-button" :data-testid="`intervene-quiz-${mistake.questionId}`" @click="openIntervention('course', mistake)">补录巩固变式题</button>
+                <button type="button" class="text-button" :data-testid="`intervene-diagnosis-${mistake.questionId}`" @click="openIntervention('diagnosis', mistake)">配置错因诊断</button>
               </div>
             </article>
           </div>

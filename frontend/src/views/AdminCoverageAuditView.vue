@@ -5,6 +5,7 @@ import { ArrowRight, CheckCircle2, CircleAlert, ClipboardCheck, RotateCcw, Searc
 import { adminCoverageAudit } from '../api/admin'
 import { api, apiError } from '../api/http'
 import type { Course, CoverageAuditGap, CoverageAuditItem, CoverageAuditReport, CoverageGapCode } from '../api/types'
+import { buildTeachingFeedbackRoute, type TeachingFeedbackTargetTab } from '../domain/teachingFeedback'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import { vSquashTrack } from '../directives/vSquashTrack'
@@ -98,6 +99,32 @@ function jumpToFix(item: CoverageAuditItem, gap: CoverageAuditGap) {
       courseId: String(item.courseId),
     },
   })
+}
+
+function jumpToFeedbackWorkflow(item: CoverageAuditItem, mode: 'micro' | 'bank') {
+  let targetTab: TeachingFeedbackTargetTab = 'micro-lessons'
+  if (mode === 'bank') {
+    if (item.gaps.some(g => g.code === 'NO_QUESTIONS')) {
+      targetTab = 'question-bank'
+    } else if (item.gaps.some(g => g.code === 'NO_DIAGNOSIS')) {
+      targetTab = 'diagnosis'
+    } else {
+      targetTab = 'course'
+    }
+  }
+  const primaryGap = item.gaps[0]
+  const gapSummary = item.gaps.map(g => g.label).join('、')
+  const routeTarget = buildTeachingFeedbackRoute(targetTab, {
+    source: 'coverage',
+    courseId: item.courseId,
+    knowledgePointId: item.knowledgePointId,
+    knowledgePointName: item.knowledgePointName,
+    gapCode: primaryGap?.code,
+    topic: item.knowledgePointName,
+    mistakeHint: gapSummary ? `覆盖度缺口：${gapSummary}` : undefined,
+    referenceSummary: `课程：${item.courseName} · 图谱实体：${item.graphEntity}`,
+  })
+  void router?.push(routeTarget)
 }
 
 watch(selectedCourseId, () => {
@@ -241,6 +268,24 @@ onBeforeUnmount(() => {
                     >
                       <span>{{ gap.actionLabel }}</span>
                       <ArrowRight :size="12" />
+                    </button>
+                  </div>
+                  <div class="coverage-feedback-bar" :data-testid="`coverage-feedback-bar-${item.knowledgePointId}`">
+                    <button
+                      type="button"
+                      class="coverage-feedback-btn"
+                      :data-testid="`coverage-feedback-micro-${item.knowledgePointId}`"
+                      @click="jumpToFeedbackWorkflow(item, 'micro')"
+                    >
+                      草拟针对性微课
+                    </button>
+                    <button
+                      type="button"
+                      class="coverage-feedback-btn"
+                      :data-testid="`coverage-feedback-bank-${item.knowledgePointId}`"
+                      @click="jumpToFeedbackWorkflow(item, 'bank')"
+                    >
+                      补充题库 / 错因
                     </button>
                   </div>
                 </div>
@@ -529,6 +574,34 @@ onBeforeUnmount(() => {
 .coverage-fix-btn:hover {
   border-color: var(--border-focus);
   background: var(--accent-soft);
+}
+
+.coverage-feedback-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-soft);
+}
+
+.coverage-feedback-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  color: var(--accent);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border-default));
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.coverage-feedback-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--border-focus);
 }
 
 .coverage-ok-badge {
