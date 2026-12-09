@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{
   isSyncing?: boolean
   syncedText?: string
   autoSpeak?: boolean
+  speechFallbackNotice?: string
   escalation?: StudentUnresolvedQuestion | null
   triageResult?: UnresolvedTriageResult | null
   escalationBusy?: boolean
@@ -25,6 +26,7 @@ const props = withDefaults(defineProps<{
   isSyncing: false,
   syncedText: '',
   autoSpeak: true,
+  speechFallbackNotice: '',
   escalation: null,
   triageResult: null,
   escalationBusy: false,
@@ -123,7 +125,7 @@ onBeforeUnmount(() => {
     <div v-if="isActiveReading && !item.error" class="tutor-reading-banner" role="status">
       <span class="tutor-reading-label">
         <span class="tutor-reading-wave" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span>{{ isSyncing && !displayedAnswer ? '正在同步语音准备讲解…' : '正在同步朗读此回答' }}</span>
+        <span>{{ isSyncing && !displayedAnswer ? '正在同步语音准备讲解…' : (speechFallbackNotice || '正在同步朗读此回答') }}</span>
       </span>
       <button
         type="button"

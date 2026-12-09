@@ -30,6 +30,7 @@ const loading = ref(true)
 const hasLoadedOnce = ref(false)
 const submitting = ref(false)
 const error = ref('')
+let loadSeq = 0
 const cards = computed(() => showingPaused.value ? pausedCards.value : dueCards.value)
 const current = computed(() => cards.value[index.value])
 const answers = computed(() => result.value?.correctAnswer ?? [])
@@ -102,35 +103,39 @@ async function fetchDueCardsWithRetry(targetId?: number): Promise<SpacedReviewCa
 }
 
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
     const targetId = typeof route.query.wrongQuestionId === 'string' ? Number(route.query.wrongQuestionId) : undefined
     const due = await fetchDueCardsWithRetry(targetId)
+    if (seq !== loadSeq) return
     let paused: SpacedReviewCard[] = []
     try {
       paused = await learningApi.spacedReviewsPaused()
     } catch {
       paused = []
     }
+    if (seq !== loadSeq) return
     dueCards.value = due
     pausedCards.value = paused
     showingPaused.value = false
     index.value = 0
+    workbenchOpen.value = false
     clearAnswer()
     hasLoadedOnce.value = true
   } catch (cause) {
-    error.value = extractErrorMessage(cause, '暂时无法读取复习题，请检查服务连接后重试。')
+    if (seq === loadSeq) error.value = extractErrorMessage(cause, '暂时无法读取复习题，请检查服务连接后重试。')
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
-function showPaused() { showingPaused.value=true; index.value=0; clearAnswer() }
-function showDue() { showingPaused.value=false; index.value=0; clearAnswer() }
+function showPaused() { if (submitting.value) return; showingPaused.value=true; index.value=0; workbenchOpen.value=false; clearAnswer() }
+function showDue() { if (submitting.value) return; showingPaused.value=false; index.value=0; workbenchOpen.value=false; clearAnswer() }
 
 function toggle(key: string) {
-  if (!current.value || result.value || showingPaused.value) return
+  if (!current.value || result.value || showingPaused.value || submitting.value) return
   selected.value = current.value.questionType === 'MULTIPLE'
     ? selected.value.includes(key) ? selected.value.filter(value => value !== key) : [...selected.value, key]
     : [key]
@@ -138,15 +143,19 @@ function toggle(key: string) {
 
 async function submit() {
   if (!current.value || !selected.value.length || rating.value === null || submitting.value) return
+  const seq = loadSeq
+  const targetWrongId = current.value.wrongQuestionId
   submitting.value = true
   error.value = ''
   try {
-    result.value = await learningApi.submitSpacedReview(current.value.wrongQuestionId, {
+    const response = await learningApi.submitSpacedReview(targetWrongId, {
       answer: [...selected.value], recallRating: rating.value, requestKey: crypto.randomUUID(),
     })
+    if (seq !== loadSeq || current.value?.wrongQuestionId !== targetWrongId) return
+    result.value = response
     window.dispatchEvent(new Event('learning:changed'))
   } catch (cause) {
-    error.value = extractErrorMessage(cause, '提交失败，复习任务未更新。请重试。')
+    if (seq === loadSeq) error.value = extractErrorMessage(cause, '提交失败，复习任务未更新。请重试。')
   } finally {
     submitting.value = false
   }
@@ -154,20 +163,25 @@ async function submit() {
 
 async function setState(state: 'ACTIVE' | 'PAUSED' | 'MASTERED') {
   if (!current.value || submitting.value) return
+  const seq = loadSeq
+  const targetWrongId = current.value.wrongQuestionId
   submitting.value = true
   error.value = ''
   try {
-    await learningApi.setSpacedReviewState(current.value.wrongQuestionId, state)
+    await learningApi.setSpacedReviewState(targetWrongId, state)
+    if (seq !== loadSeq) return
     await load()
     window.dispatchEvent(new Event('learning:changed'))
   } catch {
-    error.value = '复习状态更新失败，请检查服务连接后重试。'
+    if (seq === loadSeq) error.value = '复习状态更新失败，请检查服务连接后重试。'
   } finally {
     submitting.value = false
   }
 }
 
 function next() {
+  if (submitting.value) return
+  workbenchOpen.value = false
   if (index.value + 1 < cards.value.length) {
     index.value++
     clearAnswer()
@@ -244,7 +258,7 @@ onBeforeUnmount(() => {
           </label>
           <small>答题错误时，下次间隔固定缩短到 10 分钟；评分仅用于按既定固定间隔（10分钟/1天/3天/7天）安排下次复习。</small>
         </fieldset>
-        <div class="review-actions"><button class="button button-outline" @click="setState('PAUSED')"><Pause :size="15" />暂停此题</button><button class="button button-dark" :disabled="!selected.length || rating === null || submitting" @click="submit">{{ submitting ? '提交中…' : '提交复习' }}<ArrowRight :size="15" /></button></div>
+        <div class="review-actions"><button class="button button-outline" :disabled="submitting" @click="setState('PAUSED')"><Pause :size="15" />暂停此题</button><button class="button button-dark" :disabled="!selected.length || rating === null || submitting" @click="submit">{{ submitting ? '提交中…' : '提交复习' }}<ArrowRight :size="15" /></button></div>
       </template>
       <div v-else class="review-result" :class="result.correct ? 'result-correct' : 'result-wrong'">
         <strong>{{ result.correct ? '回答正确' : '本次回答有误' }}</strong><p>{{ result.explanation || '服务端暂未提供解析。' }}</p>
@@ -265,7 +279,7 @@ onBeforeUnmount(() => {
           <BookOpen :size="14" />重读对应小节
         </RouterLink>
         <button class="text-button" @click="router.push('/wrong-book')"><BookOpen :size="14" />错题整理</button>
-        <button class="text-button" @click="setState('MASTERED')">手动标记已掌握</button>
+        <button class="text-button" :disabled="submitting" @click="setState('MASTERED')">手动标记已掌握</button>
       </div>
     </section>
     <section v-else class="empty-state"><CircleCheck :size="25" /><strong>{{ showingPaused ? '没有暂停的错题' : dueCards.length ? '本次到期复习已完成' : '目前没有到期复习' }}</strong><span>{{ dueCards.length ? '稍后刷新查看新到期任务。' : '错题答错后会进入复习队列。' }}</span><button v-if="showingPaused" class="button button-outline" @click="showDue">返回到期队列</button><button v-else class="button button-outline" @click="router.push('/study-plan')">查看每日计划<ArrowRight :size="15" /></button></section>

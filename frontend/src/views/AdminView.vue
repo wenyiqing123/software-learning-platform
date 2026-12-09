@@ -63,7 +63,15 @@ const { isDirty: isQuestionDirty, resetBaseline: resetQuestionBaseline } = useFo
   difficulty: questionDraft.difficulty,
 }))
 
-const isDirty = computed(() => isCourseDirty() || isQuestionDirty())
+const { isDirty: isPointDirty, resetBaseline: resetPointBaseline } = useFormBaseline(() => ({
+  name: pointDraft.name,
+  graphEntity: pointDraft.graphEntity,
+  description: pointDraft.description,
+  sortOrder: pointDraft.sortOrder,
+  prerequisiteIds: pointDraft.prerequisiteIds,
+}))
+
+const isDirty = computed(() => isCourseDirty() || isPointDirty() || isQuestionDirty())
 const { confirmIfDirty } = useUnsavedChanges(isDirty)
 
 const selectedCourse = computed(() => courses.value.find(c => c.id === courseId.value))
@@ -73,7 +81,7 @@ const types: Record<QuestionType, string> = { SINGLE: '单选题', MULTIPLE: '�
 function failure(cause: unknown) { const e = cause as { response?: { status?: number; data?: { message?: string; detail?: string } } }; return e.response?.data?.message || e.response?.data?.detail || (e.response?.status === 403 ? '当前账号没有管理权限。' : '操作未完成，请检查输入并重试。') }
 function newCourse() { editCourseId.value = null; Object.assign(courseDraft, { code: '', name: '', term: '', description: '', graphSpaceId: 1 }); resetCourseBaseline() }
 function editCourse(course: Course) { editCourseId.value = course.id; Object.assign(courseDraft, { code: course.code, name: course.name, term: course.term, description: course.description, graphSpaceId: 1 }); resetCourseBaseline(); notice.value = '' }
-function newPoint() { editPointId.value = null; Object.assign(pointDraft, { name: '', graphEntity: '', description: '', sortOrder: 0, prerequisiteIds: [] }) }
+function newPoint() { editPointId.value = null; Object.assign(pointDraft, { name: '', graphEntity: '', description: '', sortOrder: 0, prerequisiteIds: [] }); resetPointBaseline() }
 function editPoint(point: Point) {
   editPointId.value = point.id
   Object.assign(pointDraft, {
@@ -83,9 +91,11 @@ function editPoint(point: Point) {
     sortOrder: point.sortOrder ?? 0,
     prerequisiteIds: [...(point.prerequisiteIds || [])],
   })
+  resetPointBaseline()
   notice.value = ''
 }
 async function savePoint() {
+  if (saving.value) return
   if (!courseId.value || !pointDraft.name.trim() || !pointDraft.graphEntity.trim()) {
     error.value = '知识点名称与图谱实体名均不能为空。'
     return
@@ -164,9 +174,12 @@ async function loadCourse(onStep?: (label: string) => void) {
       prefillApplied.value = true
     }
     try {
-      prerequisiteQuality.value = (await api.get<PrerequisiteQualityReport>('/admin/courses/' + courseId.value + '/prerequisite-quality')).data
+      const quality = (await api.get<PrerequisiteQualityReport>('/admin/courses/' + courseId.value + '/prerequisite-quality')).data
+      if (version !== listVersion) return
+      prerequisiteQuality.value = quality
       qualityError.value = ''
     } catch {
+      if (version !== listVersion) return
       prerequisiteQuality.value = null
       qualityError.value = '先修关系检查暂时不可用，请重试。'
     } finally {

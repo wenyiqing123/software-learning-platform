@@ -1,62 +1,42 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseTutorFiles } from './files'
 
-const refreshAccessToken = vi.fn()
-vi.mock('./http', () => ({
-  refreshAccessToken: () => refreshAccessToken(),
+const httpMocks = vi.hoisted(() => ({
+  refreshAccessToken: vi.fn(),
 }))
 
-describe('parseTutorFiles', () => {
+vi.mock('./http', async () => {
+  const actual = await vi.importActual<typeof import('./http')>('./http')
+  return {
+    ...actual,
+    refreshAccessToken: httpMocks.refreshAccessToken,
+  }
+})
+
+describe('files api client', () => {
   beforeEach(() => {
-    vi.restoreAllMocks()
+    vi.clearAllMocks()
     localStorage.clear()
   })
 
-  it('posts multipart files with bearer token and refreshes once on 401', async () => {
-    localStorage.setItem('slp-access-token', 'expired-token')
-    localStorage.setItem('slp-refresh-token', 'refresh-token')
-    refreshAccessToken.mockImplementationOnce(async () => {
-      localStorage.setItem('slp-access-token', 'fresh-token')
-      return 'fresh-token'
-    })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
 
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'UNAUTHORIZED' }), { status: 401 }))
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            files: [
-              {
-                id: 'f1',
-                name: 'notes.md',
-                extension: 'md',
-                category: 'text',
-                mimeType: 'text/markdown',
-                sizeBytes: 12,
-                charCount: 4,
-                truncated: false,
-                summaryHint: '文本 · 4 字',
-                extractedText: '测试内容',
-                imageDataUrl: null,
-              },
-            ],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
-      )
-    vi.stubGlobal('fetch', fetchMock)
+  it('calls refreshAccessToken on 401 even when refresh token is missing and unwraps 422 Pydantic validation detail', async () => {
+    httpMocks.refreshAccessToken.mockRejectedValueOnce(new Error('请重新登录'))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 })))
 
-    const file = new File(['测试内容'], 'notes.md', { type: 'text/markdown' })
-    const result = await parseTutorFiles([file])
+    const sample = new File(['hello'], 'notes.txt', { type: 'text/plain' })
+    await expect(parseTutorFiles([sample])).rejects.toThrow('请重新登录')
+    expect(httpMocks.refreshAccessToken).toHaveBeenCalledTimes(1)
 
-    expect(refreshAccessToken).toHaveBeenCalledTimes(1)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(fetchMock.mock.calls[1][0]).toBe('/api/files/parse')
-    expect((fetchMock.mock.calls[1][1] as RequestInit).headers).toEqual({
-      Authorization: 'Bearer fresh-token',
-    })
-    expect(result).toHaveLength(1)
-    expect(result[0].extractedText).toBe('测试内容')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: [{ loc: ['body', 'files'], msg: '不支持该文件格式' }] }), {
+        status: 422,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    ))
+    await expect(parseTutorFiles([sample])).rejects.toThrow('不支持该文件格式')
   })
 })

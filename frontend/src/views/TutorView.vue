@@ -722,7 +722,10 @@ onBeforeUnmount(() => {
   if (happyTimer) clearTimeout(happyTimer)
 })
 
+let sessionLoadSeq = 0
+
 async function selectSession() {
+  const seq = ++sessionLoadSeq
   error.value = ''
   historyError.value = ''
   failedQuestion.value = ''
@@ -734,9 +737,11 @@ async function selectSession() {
   messages.value = []
   if (!sessionId.value) return
   try {
-    messages.value = await learningApi.sessionMessages(Number(sessionId.value)) as TutorChatMessage[]
+    const loaded = await learningApi.sessionMessages(Number(sessionId.value)) as TutorChatMessage[]
+    if (seq !== sessionLoadSeq) return
+    messages.value = loaded
   } catch (e) {
-    historyError.value = apiError(e)
+    if (seq === sessionLoadSeq) historyError.value = apiError(e)
   }
 }
 
@@ -751,6 +756,7 @@ function selectSessionById(id: number) {
 }
 
 function newSession() {
+  sessionLoadSeq++
   abortController?.abort()
   pendingHappyAfterSpeech.value = false
   speech.stop()
@@ -1367,6 +1373,7 @@ function toggleSidebarDesktop() {
             :is-waiting-for-first-audio="speech.isWaitingForFirstAudio.value"
             :synced-message-key="speech.syncedMessageKey.value"
             :synced-text="speech.syncedText.value"
+            :speech-fallback-notice="speech.speechFallbackNotice.value"
             @retry="retryQuestion"
             @copy="copyAnswer"
             @regenerate="regenerateQuestion"

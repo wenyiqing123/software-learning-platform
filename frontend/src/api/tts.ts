@@ -1,4 +1,4 @@
-import { refreshAccessToken } from './http'
+import { extractApiErrorDetail, refreshAccessToken } from './http'
 
 export interface TtsSynthesizeOptions {
   text: string
@@ -23,7 +23,7 @@ export async function synthesizeSpeech(options: TtsSynthesizeOptions): Promise<A
   const timeoutController = new AbortController()
   const timeoutMs = options.timeoutMs ?? DEFAULT_TTS_TIMEOUT_MS
   const timer = globalThis.setTimeout(() => {
-    timeoutController.abort(new DOMException('TTS request timed out', 'AbortError'))
+    timeoutController.abort(new DOMException('TTS request timed out', 'TimeoutError'))
   }, timeoutMs)
 
   const forwardAbort = () => {
@@ -56,13 +56,13 @@ export async function synthesizeSpeech(options: TtsSynthesizeOptions): Promise<A
 
   try {
     let response = await sendRequest()
-    if (response.status === 401 && typeof localStorage !== 'undefined' && localStorage.getItem('slp-refresh-token')) {
+    if (response.status === 401) {
       await refreshAccessToken()
       response = await sendRequest()
     }
     if (!response.ok) {
       const detail = await response.json().catch(() => ({}))
-      throw new Error(detail?.message || detail?.detail || `TTS 请求失败 (${response.status})`)
+      throw new Error(extractApiErrorDetail(detail, `TTS 请求失败 (${response.status})`))
     }
     const contentType = (response.headers.get('content-type') || '').toLowerCase()
     if (contentType && !contentType.includes('audio/') && !contentType.includes('application/octet-stream')) {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, apiError, type Course, type MicroLessonDraft } from '../api/client'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -8,6 +8,7 @@ import MarkdownContent from '../components/MarkdownContent.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import { useObservableProgress } from '../composables/useObservableProgress'
+import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 
 const props = withDefaults(defineProps<{
   embedded?: boolean
@@ -55,8 +56,18 @@ const confirmPublishLessonId = ref<number | null>(null)
 const editingDraftId = ref<number | null>(null)
 const editTitle = ref('')
 const editGeneratedText = ref('')
+const editBaseline = ref<{ title: string; generatedText: string } | null>(null)
 const error = ref('')
 const notice = ref('')
+let sectionsLoadSeq = 0
+let draftsLoadSeq = 0
+
+const isDraftDirty = computed(() =>
+  editingDraftId.value !== null
+  && editBaseline.value !== null
+  && (editTitle.value !== editBaseline.value.title || editGeneratedText.value !== editBaseline.value.generatedText),
+)
+useUnsavedChanges(isDraftDirty, { message: '当前微课草稿修订尚未保存，确定要离开吗？' })
 
 async function loadCourses() {
   try {
@@ -68,9 +79,12 @@ async function loadCourses() {
   } catch (cause) { error.value = apiError(cause, '课程列表暂时无法加载。') }
 }
 async function loadSections() {
-  if (!courseId.value) { sections.value = []; sectionId.value = undefined; return }
+  const seq = ++sectionsLoadSeq
+  const selectedCourseId = courseId.value
+  if (!selectedCourseId) { sections.value = []; sectionId.value = undefined; return }
   try {
-    const list = (await api.get<StudySection[]>('/admin/micro-lessons/courses/' + courseId.value + '/sections')).data
+    const list = (await api.get<StudySection[]>('/admin/micro-lessons/courses/' + selectedCourseId + '/sections')).data
+    if (seq !== sectionsLoadSeq || courseId.value !== selectedCourseId) return
     sections.value = Array.isArray(list) ? list : []
     if (!sectionId.value || !sections.value.some(section => section.id === sectionId.value)) {
       const matched = queryKnowledgePointId
@@ -78,17 +92,20 @@ async function loadSections() {
         : undefined
       sectionId.value = matched?.id ?? sections.value[0]?.id
     }
-  } catch (cause) { error.value = apiError(cause, '课程小节暂时无法加载。') }
+  } catch (cause) { if (seq === sectionsLoadSeq) error.value = apiError(cause, '课程小节暂时无法加载。') }
 }
 async function loadDrafts() {
-  if (!courseId.value) { drafts.value = []; return }
+  const seq = ++draftsLoadSeq
+  const selectedCourseId = courseId.value
+  if (!selectedCourseId) { drafts.value = []; return }
   try {
-    const list = (await api.get<MicroLessonDraft[]>('/admin/micro-lessons', { params: { courseId: courseId.value } })).data
+    const list = (await api.get<MicroLessonDraft[]>('/admin/micro-lessons', { params: { courseId: selectedCourseId } })).data
+    if (seq !== draftsLoadSeq || courseId.value !== selectedCourseId) return
     drafts.value = Array.isArray(list) ? list : []
-  } catch (cause) { error.value = apiError(cause, '微课草稿暂时无法加载。') }
+  } catch (cause) { if (seq === draftsLoadSeq) error.value = apiError(cause, '微课草稿暂时无法加载。') }
 }
 async function generate() {
-  if (!courseId.value || !sectionId.value) { error.value = '请选择课程小节。'; return }
+  if (working.value || !courseId.value || !sectionId.value) { if (!courseId.value || !sectionId.value) error.value = '请选择课程小节。'; return }
   beginWorking('正在服务端生成证据微课草稿…'); error.value = ''; notice.value = ''
   try { await api.post('/admin/micro-lessons/generate', { courseId: courseId.value, sectionId: sectionId.value }); notice.value = '证据微课草稿已生成，发布前不会影响正式课程正文。'; await loadDrafts() }
   catch (cause) { error.value = apiError(cause, '证据微课生成失败。') }
@@ -98,6 +115,7 @@ function startEditDraft(draft: MicroLessonDraft) {
   editingDraftId.value = draft.id
   editTitle.value = draft.title
   editGeneratedText.value = draft.generatedText
+  editBaseline.value = { title: draft.title, generatedText: draft.generatedText }
   error.value = ''
   notice.value = ''
 }
@@ -105,6 +123,7 @@ function cancelEditDraft() {
   editingDraftId.value = null
   editTitle.value = ''
   editGeneratedText.value = ''
+  editBaseline.value = null
 }
 async function saveEditDraft() {
   if (!editingDraftId.value || working.value) return
@@ -119,6 +138,7 @@ async function saveEditDraft() {
       generatedText: editGeneratedText.value.trim(),
     })
     editingDraftId.value = null
+    editBaseline.value = null
     notice.value = '微课草稿内容已更新。'
     await loadDrafts()
   } catch (cause) { error.value = apiError(cause, '微课草稿保存失败。') }
@@ -140,7 +160,7 @@ async function executePublish() {
   catch (cause) { error.value = apiError(cause, '微课发布失败。') }
   finally { endWorking() }
 }
-watch(courseId, async () => { sectionId.value = undefined; await loadSections(); await loadDrafts() })
+watch(courseId, async () => { cancelEditDraft(); sectionId.value = undefined; await loadSections(); await loadDrafts() })
 onMounted(async () => {
   initProgress.start({ mode: 'stepped', totalSteps: 3, label: '正在加载课程列表…' })
   try {
@@ -212,7 +232,7 @@ onBeforeUnmount(() => {
     <template v-else>
       <section class="micro-toolbar">
         <label>课程
-          <select v-model.number="courseId" aria-label="微课课程">
+          <select v-model.number="courseId" :disabled="working" aria-label="微课课程">
             <option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option>
           </select>
         </label>

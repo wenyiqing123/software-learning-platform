@@ -200,4 +200,58 @@ describe('AdminUnresolvedQuestionsView', () => {
     windowConfirmSpy.mockRestore()
     wrapper.unmount()
   })
+
+  it('prevents cross-student draft leak when switching filters or when selected item disappears, and enforces 2-4000 limit', async () => {
+    const windowConfirmSpy = vi.spyOn(window, 'confirm').mockImplementation(() => true)
+    const { wrapper } = await mountView()
+    await flushPromises()
+
+    // 长度不足2字时禁用提交按钮
+    await wrapper.get('[data-testid="admin-teacher-reply-input"]').setValue('好')
+    expect(wrapper.get('[data-testid="admin-teacher-reply-submit"]').attributes('disabled')).toBeDefined()
+
+    // 写入发给问题101（李同学）的未提交草稿
+    await wrapper.get('[data-testid="admin-teacher-reply-input"]').setValue('写给李同学的专属草稿')
+
+    // 切换筛选状态前应弹出 ConfirmDialog，取消后保留草稿与列表
+    await wrapper.get('[data-testid="admin-unresolved-filter-resolved"]').trigger('click')
+    await flushPromises()
+    expect(windowConfirmSpy).not.toHaveBeenCalled()
+    expect(document.body.querySelectorAll('[data-testid="confirm-dialog"]')).toHaveLength(1)
+    ;(document.body.querySelector('[data-testid="confirm-dialog-cancel"]') as HTMLButtonElement).click()
+    await flushPromises()
+    expect((wrapper.get('[data-testid="admin-teacher-reply-input"]').element as HTMLTextAreaElement).value).toBe('写给李同学的专属草稿')
+
+    // 确认切换筛选后，列表只剩下问题100（王同学），绝不携带李同学草稿
+    mocks.adminUnresolvedQuestions.mockResolvedValueOnce({
+      pendingCount: 0,
+      resolvedCount: 1,
+      totalCount: 1,
+      items: [
+        {
+          id: 100,
+          studentId: 9,
+          studentUsername: 'stu02',
+          studentDisplayName: '王同学',
+          questionText: '需求规格说明书为什么要区分功能性与非功能性需求？',
+          status: 'RESOLVED',
+          teacherReply: '非功能性需求决定系统架构质量边界。',
+          repliedBy: 1,
+          repliedByName: '张老师',
+          repliedAt: '2026-11-27T12:00:00Z',
+          studentRead: true,
+          createdAt: '2026-11-27T11:00:00Z',
+          updatedAt: '2026-11-27T12:00:00Z',
+        },
+      ],
+    })
+    await wrapper.get('[data-testid="admin-unresolved-filter-resolved"]').trigger('click')
+    await flushPromises()
+    ;(document.body.querySelector('[data-testid="confirm-dialog-confirm"]') as HTMLButtonElement).click()
+    await flushPromises()
+
+    expect((wrapper.get('[data-testid="admin-teacher-reply-input"]').element as HTMLTextAreaElement).value).toBe('非功能性需求决定系统架构质量边界。')
+    windowConfirmSpy.mockRestore()
+    wrapper.unmount()
+  })
 })

@@ -62,8 +62,22 @@ function goWrongBook(knowledgePoint?: string) {
   })
 }
 
+let reportLoadSeq = 0
 async function loadCourses() { try { courses.value = (await api.get<Course[]>('/courses')).data } catch { courses.value = [] } }
-async function load() { loading.value = true; error.value = ''; try { report.value = await learningApi.learningReport(days.value, courseId.value) } catch (cause) { error.value = apiError(cause, '阶段性学习报告暂时无法加载。') } finally { loading.value = false } }
+async function load() {
+  const seq = ++reportLoadSeq
+  loading.value = true
+  error.value = ''
+  try {
+    const res = await learningApi.learningReport(days.value, courseId.value)
+    if (seq !== reportLoadSeq) return
+    report.value = res
+  } catch (cause) {
+    if (seq === reportLoadSeq) error.value = apiError(cause, '阶段性学习报告暂时无法加载。')
+  } finally {
+    if (seq === reportLoadSeq) loading.value = false
+  }
+}
 async function download() {
   if (exporting.value) return
   exporting.value = true

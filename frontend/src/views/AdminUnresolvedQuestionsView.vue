@@ -18,6 +18,7 @@ const emit = defineEmits<{
 
 const statusFilter = ref<'ALL' | UnresolvedQuestionStatus>('ALL')
 const keyword = ref('')
+const keywordInput = ref('')
 const loading = ref(true)
 const error = ref('')
 const feedback = ref<{ type: 'ok' | 'err'; text: string } | null>(null)
@@ -31,6 +32,7 @@ const summary = ref<AdminUnresolvedQuestionSummary>({
 const selectedId = ref<number | null>(null)
 const draftReply = ref('')
 const submitting = ref(false)
+const replyLength = computed(() => draftReply.value.trim().length)
 
 let requestSeq = 0
 let active = true
@@ -102,7 +104,7 @@ function syncDraftToSelection(item: AdminUnresolvedQuestionItem | null) {
 }
 
 async function selectItem(item: AdminUnresolvedQuestionItem) {
-  if (item.id === selectedId.value) return
+  if (submitting.value || item.id === selectedId.value) return
   if (isDirty.value) {
     const confirmed = await requestConfirm({
       title: '切换答疑问题',
@@ -118,6 +120,72 @@ async function selectItem(item: AdminUnresolvedQuestionItem) {
   syncDraftToSelection(item)
 }
 
+async function handleStatusFilterChange(nextStatus: 'ALL' | UnresolvedQuestionStatus) {
+  if (submitting.value || statusFilter.value === nextStatus) return
+  if (isDirty.value) {
+    const confirmed = await requestConfirm({
+      title: '切换筛选状态',
+      message: '当前回复尚未提交，切换筛选条件将重置列表并丢失未保存内容，确定切换吗？',
+      confirmLabel: '确认切换',
+      cancelLabel: '继续编辑',
+      tone: 'warning',
+    })
+    if (!confirmed) return
+  }
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = null
+  }
+  statusFilter.value = nextStatus
+  selectedId.value = null
+  draftReply.value = ''
+  feedback.value = null
+  await loadQuestions()
+}
+
+async function handleRefresh() {
+  if (loading.value || submitting.value) return
+  if (isDirty.value) {
+    const confirmed = await requestConfirm({
+      title: '刷新答疑队列',
+      message: '当前回复尚未提交，刷新队列后若问题位置变更可能清空未保存内容，确定刷新吗？',
+      confirmLabel: '确认刷新',
+      cancelLabel: '继续编辑',
+      tone: 'warning',
+    })
+    if (!confirmed) return
+    draftReply.value = ''
+  }
+  await loadQuestions()
+}
+
+async function applyKeywordSearch() {
+  const nextKeyword = keywordInput.value
+  if (nextKeyword === keyword.value) return
+  if (submitting.value) {
+    keywordInput.value = keyword.value
+    return
+  }
+  if (isDirty.value) {
+    const confirmed = await requestConfirm({
+      title: '检索答疑队列',
+      message: '当前回复尚未提交，检索将重置队列并清空未保存内容，确定继续检索吗？',
+      confirmLabel: '继续检索',
+      cancelLabel: '继续编辑',
+      tone: 'warning',
+    })
+    if (!confirmed) {
+      keywordInput.value = keyword.value
+      return
+    }
+    draftReply.value = ''
+  }
+  keyword.value = nextKeyword
+  selectedId.value = null
+  feedback.value = null
+  await loadQuestions()
+}
+
 async function loadQuestions() {
   const seq = ++requestSeq
   loading.value = true
@@ -128,6 +196,8 @@ async function loadQuestions() {
       keyword: keyword.value,
     })
     if (!active || seq !== requestSeq) return
+    const prevSelectedId = selectedId.value
+    const prevDirty = isDirty.value
     summary.value = {
       pendingCount: Number(data?.pendingCount ?? 0),
       resolvedCount: Number(data?.resolvedCount ?? 0),
@@ -135,10 +205,24 @@ async function loadQuestions() {
       items: Array.isArray(data?.items) ? data.items : [],
     }
     emit('pending-change', summary.value.pendingCount)
-    const nextSelected = summary.value.items.find(item => item.id === selectedId.value) || summary.value.items[0] || null
-    selectedId.value = nextSelected?.id ?? null
-    if (!isDirty.value) {
+    const matchedPrev = prevSelectedId !== null
+      ? summary.value.items.find(item => item.id === prevSelectedId) || null
+      : null
+    if (matchedPrev) {
+      selectedId.value = matchedPrev.id
+      if (!prevDirty) {
+        syncDraftToSelection(matchedPrev)
+      }
+    } else {
+      const nextSelected = summary.value.items[0] || null
+      selectedId.value = nextSelected?.id ?? null
       syncDraftToSelection(nextSelected)
+      if (prevSelectedId !== null && prevDirty) {
+        feedback.value = {
+          type: 'err',
+          text: '原待答疑问题已离开当前列表，已重置回复草稿以防止错发给其他学生。',
+        }
+      }
     }
   } catch (cause) {
     if (!active || seq !== requestSeq) return
@@ -153,11 +237,19 @@ async function loadQuestions() {
 async function submitReply() {
   const current = selectedItem.value
   const replyText = draftReply.value.trim()
-  if (!current || !replyText || submitting.value) return
+  if (!current || submitting.value) return
+  if (replyText.length < 2 || replyText.length > 4000) {
+    feedback.value = {
+      type: 'err',
+      text: '教师解答长度需在 2 至 4000 个字符之间。',
+    }
+    return
+  }
+  const targetQuestionId = current.id
   submitting.value = true
   feedback.value = null
   try {
-    const updated = await learningApi.replyAdminUnresolvedQuestion(current.id, replyText)
+    const updated = await learningApi.replyAdminUnresolvedQuestion(targetQuestionId, replyText)
     const wasPending = current.status === 'PENDING'
     const nextItems = summary.value.items.map(item => (item.id === updated.id ? updated : item))
     summary.value = {
@@ -186,14 +278,10 @@ async function submitReply() {
   }
 }
 
-watch(statusFilter, () => {
-  void loadQuestions()
-})
-
-watch(keyword, () => {
+watch(keywordInput, () => {
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
   searchDebounceTimer = setTimeout(() => {
-    void loadQuestions()
+    void applyKeywordSearch()
   }, 240)
 })
 
@@ -242,8 +330,9 @@ onBeforeUnmount(() => {
           type="button"
           class="button button-small"
           :class="statusFilter === 'ALL' ? 'button-dark' : 'button-outline'"
+          :disabled="submitting"
           data-testid="admin-unresolved-filter-all"
-          @click="statusFilter = 'ALL'"
+          @click="handleStatusFilterChange('ALL')"
         >
           全部 ({{ summary.totalCount }})
         </button>
@@ -251,8 +340,9 @@ onBeforeUnmount(() => {
           type="button"
           class="button button-small"
           :class="statusFilter === 'PENDING' ? 'button-dark' : 'button-outline'"
+          :disabled="submitting"
           data-testid="admin-unresolved-filter-pending"
-          @click="statusFilter = 'PENDING'"
+          @click="handleStatusFilterChange('PENDING')"
         >
           待处理 ({{ summary.pendingCount }})
         </button>
@@ -260,8 +350,9 @@ onBeforeUnmount(() => {
           type="button"
           class="button button-small"
           :class="statusFilter === 'RESOLVED' ? 'button-dark' : 'button-outline'"
+          :disabled="submitting"
           data-testid="admin-unresolved-filter-resolved"
-          @click="statusFilter = 'RESOLVED'"
+          @click="handleStatusFilterChange('RESOLVED')"
         >
           已解答 ({{ summary.resolvedCount }})
         </button>
@@ -270,8 +361,9 @@ onBeforeUnmount(() => {
       <label class="unresolved-search-box" aria-label="检索学生提问">
         <Search :size="14" aria-hidden="true" />
         <input
-          v-model="keyword"
+          v-model="keywordInput"
           type="search"
+          :disabled="submitting"
           placeholder="搜索问题、学生姓名或知识点..."
           data-testid="admin-unresolved-search"
         >
@@ -280,9 +372,9 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="button button-outline button-small"
-        :disabled="loading"
+        :disabled="loading || submitting"
         data-testid="admin-unresolved-refresh"
-        @click="loadQuestions"
+        @click="handleRefresh"
       >
         <RotateCcw :size="14" aria-hidden="true" />
         <span>刷新队列</span>
@@ -309,6 +401,7 @@ onBeforeUnmount(() => {
           type="button"
           class="unresolved-queue-item"
           :class="{ active: selectedItem?.id === item.id }"
+          :disabled="submitting"
           :data-testid="`admin-unresolved-item-${item.id}`"
           @click="selectItem(item)"
         >
@@ -362,16 +455,19 @@ onBeforeUnmount(() => {
             id="admin-teacher-reply-input"
             v-model="draftReply"
             rows="6"
-            maxlength="8000"
+            maxlength="4000"
+            :disabled="submitting"
             placeholder="请输入清晰、可操作的解答内容，例如概念辨析、课程章节点拨与示例说明..."
             data-testid="admin-teacher-reply-input"
           />
-          <p class="form-helper">提交后将立即把教师解答状态同步并推送至对应学生端通知。</p>
+          <p class="form-helper">
+            需填写 2 至 4000 字（当前 {{ replyLength }} / 4000 字），提交后将立即推送至对应学生端通知。
+          </p>
           <div class="unresolved-reply-actions">
             <button
               type="submit"
               class="button button-dark"
-              :disabled="submitting || !draftReply.trim()"
+              :disabled="submitting || replyLength < 2 || replyLength > 4000"
               data-testid="admin-teacher-reply-submit"
             >
               <span v-if="submitting" class="button-spinner" aria-hidden="true"></span>

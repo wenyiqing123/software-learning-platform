@@ -4,9 +4,34 @@ export const api = axios.create({ baseURL: '/api', timeout: 20_000, headers: { '
 
 let refreshInFlight: Promise<string> | null = null
 
-function clearSession() {
-  for (const key of ['slp-access-token', 'slp-refresh-token', 'slp-user-name', 'slp-user-role']) localStorage.removeItem(key)
-  window.dispatchEvent(new Event('session:changed'))
+export function notifySessionChanged() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('session:changed'))
+  }
+}
+
+export function clearFeynmanDraftStorage() {
+  if (typeof window === 'undefined') return
+  try {
+    const storage = window.sessionStorage
+    if (!storage) return
+    for (let i = storage.length - 1; i >= 0; i--) {
+      const key = storage.key(i)
+      if (key && key.startsWith('slp:feynman-draft')) {
+        storage.removeItem(key)
+      }
+    }
+  } catch {
+    // 忽略隐私模式或测试环境存储不可用异常
+  }
+}
+
+export function clearSession() {
+  for (const key of ['slp-access-token', 'slp-refresh-token', 'slp-user-name', 'slp-user-role', 'slp-user-id']) {
+    localStorage.removeItem(key)
+  }
+  clearFeynmanDraftStorage()
+  notifySessionChanged()
   if (window.location.pathname !== '/login') {
     try {
       window.location.assign('/login')
@@ -51,7 +76,29 @@ api.interceptors.response.use((response) => response, async (error) => {
   return api(config)
 })
 
+export function extractApiErrorDetail(payload: unknown, fallback = '请求未完成，请稍后重试'): string {
+  if (!payload) return fallback
+  if (typeof payload === 'string') return payload.trim() || fallback
+  if (typeof payload !== 'object') return fallback
+  const data = payload as { detail?: unknown; message?: unknown; error?: unknown }
+  if (typeof data.detail === 'string' && data.detail.trim()) return data.detail
+  if (Array.isArray(data.detail) && data.detail.length > 0) {
+    const first = data.detail[0] as { msg?: unknown; loc?: unknown } | string
+    if (typeof first === 'string' && first.trim()) return first
+    if (first && typeof first === 'object' && typeof first.msg === 'string' && first.msg.trim()) {
+      return first.msg
+    }
+  }
+  if (typeof data.message === 'string' && data.message.trim()) return data.message
+  if (typeof data.error === 'string' && data.error.trim()) return data.error
+  return fallback
+}
+
 export function apiError(error: unknown, fallback = '请求未完成，请稍后重试'): string {
-  if (axios.isAxiosError(error)) return error.response?.data?.message || (error.code === 'ECONNABORTED' ? '请求耗时较长，请稍后重试' : fallback)
+  if (axios.isAxiosError(error)) {
+    const detail = extractApiErrorDetail(error.response?.data, '')
+    if (detail) return detail
+    return error.code === 'ECONNABORTED' ? '请求耗时较长，请稍后重试' : fallback
+  }
   return error instanceof Error ? error.message : fallback
 }

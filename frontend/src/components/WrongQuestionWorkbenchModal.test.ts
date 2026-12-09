@@ -126,8 +126,8 @@ describe('WrongQuestionWorkbenchModal', () => {
             template: '<div data-testid="progress-stub" :data-value="value">{{ currentStep }}/{{ totalSteps }} ({{ value }}%)</div>'
           },
           AnimatedNumber: {
-            props: ['value', 'decimals', 'prefix', 'suffix', 'ready'],
-            template: '<span>{{ prefix }}{{ value }}{{ suffix }}</span>'
+            props: ['value', 'decimals', 'prefix', 'suffix', 'showPlusSign', 'ready'],
+            template: '<span>{{ prefix || (showPlusSign && value > 0 ? "+" : "") }}{{ value }}{{ suffix }}</span>'
           }
         }
       }
@@ -226,5 +226,90 @@ describe('WrongQuestionWorkbenchModal', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="wq-analyze-skeleton"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="wq-analysis-body"]').text()).toContain('边界混淆')
+  })
+
+  it('catches verify/flashcard/note errors cleanly, formats negative masteryDelta without +-, and ignores stale cross-question responses', async () => {
+    const wrapper = mountModal()
+    await flushPromises()
+
+    // 1. 负数掌握度变更绝不能渲染 +-4.5%
+    vi.mocked(practiceApi.submitWrongQuestionVerifyAttempt).mockResolvedValueOnce({
+      attemptId: 902,
+      sourceQuestionId: 101,
+      attemptQuestionId: 202,
+      correct: false,
+      correctAnswer: ['A'],
+      explanation: '请复习用例图边界',
+      verificationMode: 'SIMILAR_VARIANT',
+      verifiedCount: 1,
+      targetVerifyCount: 2,
+      autoMastered: false,
+      remediationStatus: 'VERIFYING',
+      masteryDelta: -4.5,
+      nextAction: '建议重学用例图'
+    })
+    await wrapper.find('input[type="radio"]').setValue(true)
+    const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('提交验证'))!
+    await submitBtn.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('-4.5%')
+    expect(wrapper.text()).not.toContain('+-4.5%')
+
+    // 2. submitSimilar / seedFlashcard / seedNote 失败时均能捕获并提示用户
+    vi.mocked(practiceApi.submitWrongQuestionVerifyAttempt).mockRejectedValueOnce(new Error('验证提交服务异常'))
+    await submitBtn.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="wq-verify-error"]').text()).toContain('验证提交服务异常')
+
+    vi.mocked(practiceApi.createWrongQuestionFlashcard).mockRejectedValueOnce(new Error('闪卡写入失败'))
+    await wrapper.get('[data-testid="wq-seed-flashcard"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="wq-seed-error"]').text()).toContain('闪卡写入失败')
+
+    vi.mocked(practiceApi.createWrongQuestionNote).mockRejectedValueOnce(new Error('笔记服务忙'))
+    await wrapper.get('[data-testid="wq-seed-note"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="wq-seed-error"]').text()).toContain('笔记服务忙')
+
+    // 3. 快速切题后，旧题慢请求返回绝不能覆盖新题内容
+    let resolveStaleCtx!: (val: any) => void
+    vi.mocked(practiceApi.getWrongQuestionRemediationContext).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveStaleCtx = resolve })
+    )
+    vi.mocked(practiceApi.getSimilarQuestions).mockResolvedValueOnce([])
+    await wrapper.setProps({ questionId: 205 })
+
+    vi.mocked(practiceApi.getWrongQuestionRemediationContext).mockResolvedValueOnce({
+      questionId: 306,
+      knowledgePointId: 9,
+      knowledgePointName: '面向对象设计',
+      wrongCount: 1,
+      remediationStatus: 'PENDING',
+      verifiedCount: 0,
+      targetVerifyCount: 2,
+      analysis: null,
+      logs: []
+    })
+    vi.mocked(practiceApi.getSimilarQuestions).mockResolvedValueOnce([])
+    await wrapper.setProps({ questionId: 306 })
+    await flushPromises()
+    expect(wrapper.text()).toContain('面向对象设计')
+
+    // 旧题目 205 的延迟响应回传 -> 必须丢弃，绝不覆盖题目 306
+    resolveStaleCtx({
+      questionId: 205,
+      knowledgePointId: 7,
+      knowledgePointName: '过时的旧题知识点',
+      wrongCount: 3,
+      remediationStatus: 'VERIFIED',
+      verifiedCount: 2,
+      targetVerifyCount: 2,
+      analysis: null,
+      logs: []
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('面向对象设计')
+    expect(wrapper.text()).not.toContain('过时的旧题知识点')
+    wrapper.unmount()
   })
 })

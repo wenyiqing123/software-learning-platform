@@ -85,8 +85,20 @@ async function onSubmit() {
     localStorage.removeItem('slp-refresh-token')
     localStorage.removeItem('slp-user-name')
     localStorage.removeItem('slp-user-role')
+    localStorage.removeItem('slp-user-id')
+    try {
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const key = sessionStorage.key(i)
+        if (key && key.startsWith('slp:feynman-draft')) {
+          sessionStorage.removeItem(key)
+        }
+      }
+    } catch {
+      // 忽略存储不可用异常
+    }
     resetSession()
     resetLearningMetrics()
+    window.dispatchEvent(new Event('session:changed'))
 
     emit('update:modelValue', false)
     emit('success')

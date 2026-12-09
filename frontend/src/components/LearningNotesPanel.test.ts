@@ -154,4 +154,39 @@ describe('LearningNotesPanel', () => {
     })
     wrapper.unmount()
   })
+
+  it('isolates section draft cache by userId and clears draft on logout session change', async () => {
+    localStorage.setItem('slp-access-token', 'token-u1')
+    localStorage.setItem('slp-user-id', '101')
+    const wrapper = mount(LearningNotesPanel, { props: { sectionId: 101, knowledgePointId: 2 } })
+    await flushPromises()
+
+    await wrapper.get('[aria-label="笔记内容"]').setValue('用户101的私有未提交草稿')
+    await wrapper.setProps({ sectionId: 102 })
+    await flushPromises()
+    expect((wrapper.get('[aria-label="笔记内容"]').element as HTMLTextAreaElement).value).toBe('')
+
+    // 切换回小节101，同账号应恢复自己的草稿
+    await wrapper.setProps({ sectionId: 101 })
+    await flushPromises()
+    expect((wrapper.get('[aria-label="笔记内容"]').element as HTMLTextAreaElement).value).toBe('用户101的私有未提交草稿')
+
+    // 登出后切换账号为 102：禁止看到用户101的草稿
+    localStorage.removeItem('slp-access-token')
+    localStorage.setItem('slp-user-id', '102')
+    window.dispatchEvent(new Event('session:changed'))
+    await flushPromises()
+    expect((wrapper.get('[aria-label="笔记内容"]').element as HTMLTextAreaElement).value).toBe('')
+
+    localStorage.setItem('slp-access-token', 'token-u2')
+    window.dispatchEvent(new Event('session:changed'))
+    await flushPromises()
+    await wrapper.setProps({ sectionId: 102 })
+    await wrapper.setProps({ sectionId: 101 })
+    await flushPromises()
+    expect((wrapper.get('[aria-label="笔记内容"]').element as HTMLTextAreaElement).value).toBe('')
+
+    localStorage.clear()
+    wrapper.unmount()
+  })
 })

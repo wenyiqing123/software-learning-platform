@@ -137,6 +137,7 @@ export function useTutorSpeechQueue() {
   const speechBackend = ref<'idle' | 'edge-tts' | 'web-speech'>('idle')
   const sentenceEndedTick = ref(0)
   const lastError = ref('')
+  const speechFallbackNotice = ref('')
 
   // 音文进度同步状态（仅在启用自动朗读且支持 Web Audio 时激活门控）
   const isSyncingText = ref(false)
@@ -217,11 +218,15 @@ export function useTutorSpeechQueue() {
         return buffer
       })
       .catch((err) => {
-        const isAbort =
-          controller.signal.aborted ||
-          (err instanceof DOMException && err.name === 'AbortError') ||
-          (err instanceof Error && err.name === 'AbortError')
-        if (!isAbort && task.gen === generation) {
+        const errName = (err as { name?: string } | null)?.name
+        const isTimeout = errName === 'TimeoutError'
+        const isUserCancel =
+          !isTimeout && (
+            task.gen !== generation
+            || controller.signal.aborted
+            || errName === 'AbortError'
+          )
+        if (!isUserCancel && task.gen === generation) {
           consecutiveTtsFailures += 1
         }
         return null
@@ -260,9 +265,14 @@ export function useTutorSpeechQueue() {
 
     return new Promise<void>((resolve) => {
       let settled = false
+      let watchdogTimer: ReturnType<typeof setTimeout> | null = null
       const cleanup = () => {
         if (settled) return
         settled = true
+        if (watchdogTimer) {
+          globalThis.clearTimeout(watchdogTimer)
+          watchdogTimer = null
+        }
         if (cancelActivePlaybackWait === cancelHandler) {
           cancelActivePlaybackWait = null
         }
@@ -279,6 +289,13 @@ export function useTutorSpeechQueue() {
         cleanup()
       }
       cancelActivePlaybackWait = cancelHandler
+
+      const watchdogMs = Math.min(30_000, Math.max(8_000, Math.round((text.length * 450) / speechRate) + 4_000))
+      watchdogTimer = globalThis.setTimeout(() => {
+        if (!settled) {
+          cancelHandler()
+        }
+      }, watchdogMs)
 
       try {
         const utterance = new SpeechSynthesisUtterance(text)
@@ -315,8 +332,6 @@ export function useTutorSpeechQueue() {
 
     if (audioBuffer) {
       try {
-        usedClonedBackendInTurn = true
-        speechBackend.value = 'edge-tts'
         await new Promise<void>((resolve, reject) => {
           let settled = false
           const cancelWait = () => {
@@ -331,7 +346,9 @@ export function useTutorSpeechQueue() {
             .playAudioBuffer(audioBuffer, {
               onStart: () => {
                 if (task.gen === generation) {
+                  usedClonedBackendInTurn = true
                   speechBackend.value = 'edge-tts'
+                  speechFallbackNotice.value = ''
                   clearFirstAudioTimeout()
                   isWaitingForFirstAudio.value = false
                 }
@@ -375,13 +392,15 @@ export function useTutorSpeechQueue() {
     if (task.gen === generation && isSyncingText.value) {
       releaseSyncedText()
     }
-    // 同一回答若已经以专属克隆音色起播，禁止中途突变为系统 Web Speech 音色
     if (usedClonedBackendInTurn) {
       if (task.gen === generation) {
         completedRaw += task.raw
         sentenceEndedTick.value += 1
       }
       return
+    }
+    if (task.gen === generation) {
+      speechFallbackNotice.value = '专属声线暂时忙碌，已切换标准音色朗读'
     }
     await playWithWebSpeech(task.text, task.gen, task.rate)
     if (task.gen === generation) {
@@ -481,12 +500,14 @@ export function useTutorSpeechQueue() {
     isSpeaking.value = false
     activeMessageKey.value = ''
     speechBackend.value = 'idle'
+    speechFallbackNotice.value = ''
   }
 
   function beginStreamSession(messageKey = '__stream__') {
     stop()
     consecutiveTtsFailures = 0
     usedClonedBackendInTurn = false
+    speechFallbackNotice.value = ''
     streamActive = true
     streamEnqueuedAny = false
     completedRaw = ''
@@ -582,6 +603,7 @@ export function useTutorSpeechQueue() {
     speechBackend: shallowReadonly(speechBackend),
     sentenceEndedTick: shallowReadonly(sentenceEndedTick),
     lastError: shallowReadonly(lastError),
+    speechFallbackNotice: shallowReadonly(speechFallbackNotice),
     isSyncingText: shallowReadonly(isSyncingText),
     isWaitingForFirstAudio: shallowReadonly(isWaitingForFirstAudio),
     syncedMessageKey: shallowReadonly(syncedMessageKey),

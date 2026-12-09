@@ -25,10 +25,18 @@ async function submit() {
     localStorage.setItem('slp-refresh-token', result.refreshToken)
     localStorage.setItem('slp-user-name', result.user.displayName)
     localStorage.setItem('slp-user-role', result.user.role)
+    if (typeof result.user?.id === 'number' && Number.isFinite(result.user.id)) {
+      localStorage.setItem('slp-user-id', String(result.user.id))
+    } else {
+      localStorage.removeItem('slp-user-id')
+    }
+    window.dispatchEvent(new Event('session:changed'))
     router.replace(result.user.role === 'ADMIN' ? '/teaching-dashboard' : '/dashboard')
   } catch (cause) {
-    const response = (cause as { response?: { data?: { detail?: string; message?: string } } }).response
-    error.value = response?.data?.detail || response?.data?.message || '暂时无法连接账户服务，请确认后端已经启动。'
+    const response = (cause as { response?: { data?: { detail?: string | Array<{ msg?: string }>; message?: string } } }).response
+    const rawDetail = response?.data?.detail
+    const arrayDetail = Array.isArray(rawDetail) && typeof rawDetail[0]?.msg === 'string' ? rawDetail[0].msg : ''
+    error.value = (typeof rawDetail === 'string' ? rawDetail : arrayDetail) || response?.data?.message || '暂时无法连接账户服务，请确认后端已经启动。'
   } finally {
     busy.value = false
   }

@@ -12,6 +12,7 @@ import SectionHeading from '../components/SectionHeading.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import { useDeckViewMode } from '../composables/useDeckViewMode'
+import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import { vReveal } from '../directives/vReveal'
 import { vSquashTrack } from '../directives/vSquashTrack'
 import { vFloatingDock } from '../directives/vFloatingDock'
@@ -31,6 +32,15 @@ const restoreDeckAfterEdit = ref(false)
 const editingNoteId = ref<number | null>(null)
 const confirmDeleteNote = ref<LearningNote | null>(null)
 const editDraft = reactive({ title: '', content: '', tags: '' })
+let editBaseline: { title: string; content: string; tags: string } | null = null
+let notesLoadSeq = 0
+
+const isEditDirty = computed(() =>
+  editingNoteId.value !== null
+  && editBaseline !== null
+  && (editDraft.title !== editBaseline.title || editDraft.content !== editBaseline.content || editDraft.tags !== editBaseline.tags),
+)
+useUnsavedChanges(isEditDirty, { message: '当前正在编辑的笔记尚未保存，确定要离开吗？' })
 
 const allTags = computed(() => {
   const counts = new Map<string, number>()
@@ -84,6 +94,7 @@ function startEdit(note: LearningNote) {
   editDraft.title = note.title || ''
   editDraft.content = note.content
   editDraft.tags = (note.tags || []).join(', ')
+  editBaseline = { title: editDraft.title, content: editDraft.content, tags: editDraft.tags }
   notice.value = ''
   error.value = ''
 }
@@ -93,6 +104,7 @@ function cancelEdit() {
   editDraft.title = ''
   editDraft.content = ''
   editDraft.tags = ''
+  editBaseline = null
   if (restoreDeckAfterEdit.value) {
     restoreDeckAfterEdit.value = false
     viewMode.value = 'deck'
@@ -100,6 +112,7 @@ function cancelEdit() {
 }
 
 async function loadAll() {
+  const seq = ++notesLoadSeq
   loading.value = true
   error.value = ''
   try {
@@ -107,6 +120,7 @@ async function loadAll() {
       notesApi.notes(),
       notesApi.bookmarksList(),
     ])
+    if (seq !== notesLoadSeq) return
     notes.value = Array.isArray(noteRows) ? noteRows : []
     bookmarks.value = Array.isArray(bookmarkRows) ? bookmarkRows : []
     if (activeTag.value && !allTags.value.some((item) => item.tag === activeTag.value)) {
@@ -114,9 +128,9 @@ async function loadAll() {
     }
     hasLoadedOnce.value = true
   } catch (cause) {
-    error.value = apiError(cause, '暂时无法读取个人笔记与收藏，请稍后重试。')
+    if (seq === notesLoadSeq) error.value = apiError(cause, '暂时无法读取个人笔记与收藏，请稍后重试。')
   } finally {
-    loading.value = false
+    if (seq === notesLoadSeq) loading.value = false
   }
 }
 

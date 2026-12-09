@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { CircleAlert, Plus, Save, Trash2 } from '@lucide/vue'
 import { api, apiError, type ConfiguredQuizDiagnosis } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
@@ -15,6 +16,11 @@ interface Question { id: number; courseId: number; stem: string; options: Option
 interface Draft { optionKey: string; knowledgePointId: number | null; rationale: string }
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+const route = useRoute()
+const queryCourseId = (() => {
+  const raw = Number(route?.query?.courseId)
+  return Number.isInteger(raw) && raw > 0 ? raw : null
+})()
 
 const loading = ref(true)
 const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
@@ -31,6 +37,8 @@ const courseId = ref<number | null>(null)
 const questionId = ref<number | null>(null)
 const drafts = ref<Draft[]>([])
 const baselineDrafts = ref('')
+let questionDataSeq = 0
+let configurationSeq = 0
 
 const isDirty = computed(() => baselineDrafts.value !== '' && JSON.stringify(drafts.value) !== baselineDrafts.value)
 const { confirmIfDirty } = useUnsavedChanges(isDirty)
@@ -39,30 +47,45 @@ const selectedQuestion = computed(() => questions.value.find(question => questio
 const distractors = computed(() => selectedQuestion.value?.options.filter(option => !selectedQuestion.value?.answer.includes(option.key)) ?? [])
 const availablePoints = computed(() => points.value.filter(point => point.enabled))
 
-function failure(cause: unknown) { return apiError(cause, '错因关联配置暂时不可用，请稍后重试。') }
+function failure(cause: unknown) {
+  const err = cause as { response?: { data?: { message?: unknown; detail?: unknown } } }
+  const msg = err?.response?.data?.message || err?.response?.data?.detail
+  return typeof msg === 'string' && msg.trim() ? msg : '错因关联配置暂时不可用，请稍后重试。'
+}
 function clearEditor() { configurations.value = []; drafts.value = []; baselineDrafts.value = ''; questionId.value = null }
 
 async function loadQuestionData(onStep?: (label: string) => void) {
-  if (!courseId.value) { points.value = []; questions.value = []; clearEditor(); return }
+  const seq = ++questionDataSeq
+  const selectedCourseId = courseId.value
+  if (!selectedCourseId) { points.value = []; questions.value = []; clearEditor(); return }
   clearEditor(); error.value = ''
   try {
     const [pointResponse, questionResponse] = await Promise.all([
-      api.get<Point[]>('/admin/knowledge-points', { params: { courseId: courseId.value } }).finally(() => onStep?.('正在加载知识点与题目…')),
-      api.get<Question[]>('/admin/questions', { params: { courseId: courseId.value } }).finally(() => onStep?.('正在加载知识点与题目…')),
+      api.get<Point[]>('/admin/knowledge-points', { params: { courseId: selectedCourseId } }).finally(() => onStep?.('正在加载知识点与题目…')),
+      api.get<Question[]>('/admin/questions', { params: { courseId: selectedCourseId } }).finally(() => onStep?.('正在加载知识点与题目…')),
     ])
+    if (seq !== questionDataSeq || courseId.value !== selectedCourseId) return
     points.value = pointResponse.data
     questions.value = questionResponse.data.filter(question => question.enabled)
     questionId.value = questions.value[0]?.id ?? null
-  } catch (cause) { error.value = failure(cause) }
+  } catch (cause) {
+    if (seq === questionDataSeq) error.value = failure(cause)
+  }
 }
 
 async function loadConfiguration(onStep?: (label: string) => void) {
-  if (!questionId.value) { configurations.value = []; drafts.value = []; baselineDrafts.value = '[]'; onStep?.('错因配置初始化完成'); return }
+  const seq = ++configurationSeq
+  const selectedQuestionId = questionId.value
+  if (!selectedQuestionId) { configurations.value = []; drafts.value = []; baselineDrafts.value = '[]'; onStep?.('错因配置初始化完成'); return }
   try {
-    configurations.value = (await api.get<ConfiguredQuizDiagnosis[]>('/admin/questions/' + questionId.value + '/diagnostics')).data
+    const response = (await api.get<ConfiguredQuizDiagnosis[]>('/admin/questions/' + selectedQuestionId + '/diagnostics')).data
+    if (seq !== configurationSeq || questionId.value !== selectedQuestionId) return
+    configurations.value = response
     drafts.value = configurations.value.map(item => ({ optionKey: item.optionKey, knowledgePointId: item.knowledgePointId, rationale: item.rationale }))
     baselineDrafts.value = JSON.stringify(drafts.value)
-  } catch (cause) { error.value = failure(cause) }
+  } catch (cause) {
+    if (seq === configurationSeq) error.value = failure(cause)
+  }
   finally { onStep?.('已读取错因关联配置') }
 }
 
@@ -72,11 +95,13 @@ function addDraft() {
 }
 function removeDraft(index: number) { drafts.value.splice(index, 1) }
 async function save() {
-  if (!questionId.value) return
+  if (!questionId.value || saving.value) return
   if (drafts.value.some(draft => !draft.optionKey || !draft.knowledgePointId || !draft.rationale.trim())) { error.value = '每条错因关联都需要选择干扰项、混淆知识点并填写匹配依据。'; return }
+  const targetQuestionId = questionId.value
   saving.value = true; error.value = ''; notice.value = ''
   try {
-    const response = await api.put<ConfiguredQuizDiagnosis[]>('/admin/questions/' + questionId.value + '/diagnostics', { entries: drafts.value.map(draft => ({ optionKey: draft.optionKey, knowledgePointId: draft.knowledgePointId, rationale: draft.rationale.trim() })) })
+    const response = await api.put<ConfiguredQuizDiagnosis[]>('/admin/questions/' + targetQuestionId + '/diagnostics', { entries: drafts.value.map(draft => ({ optionKey: draft.optionKey, knowledgePointId: draft.knowledgePointId, rationale: draft.rationale.trim() })) })
+    if (questionId.value !== targetQuestionId) return
     configurations.value = response.data
     baselineDrafts.value = JSON.stringify(drafts.value)
     notice.value = '错因关联已保存；学生端只会看到这些课程配置的匹配。'
@@ -135,7 +160,7 @@ async function initialize() {
     authorized.value = true
     courses.value = (await api.get<Course[]>('/admin/courses')).data
     advance('正在加载知识点与启用题目…')
-    courseId.value = courses.value[0]?.id ?? null
+    courseId.value = (queryCourseId && courses.value.some(c => c.id === queryCourseId) ? queryCourseId : null) ?? courses.value[0]?.id ?? null
     if (!courseId.value) {
       initProgress.complete({ label: '错因配置加载完成' })
       return
@@ -189,7 +214,7 @@ onMounted(initialize)
       <div v-if="error" class="admin-message error" role="alert"><CircleAlert :size="16" />{{ error }}</div>
       <div v-if="notice" class="admin-message success" role="status">{{ notice }}</div>
       <section class="diagnosis-admin-panel">
-        <div class="diagnosis-filters"><label>课程<select :value="courseId" aria-label="错因课程" @change="onCourseSelect"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><label>题目<select :value="questionId" aria-label="错因题目" @change="onQuestionSelect"><option v-for="question in questions" :key="question.id" :value="question.id">#{{ question.id }} · {{ question.stem }}</option></select></label></div>
+        <div class="diagnosis-filters"><label>课程<select :value="courseId" :disabled="saving" aria-label="错因课程" @change="onCourseSelect"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><label>题目<select :value="questionId" :disabled="saving" aria-label="错因题目" @change="onQuestionSelect"><option v-for="question in questions" :key="question.id" :value="question.id">#{{ question.id }} · {{ question.stem }}</option></select></label></div>
         <div v-if="!selectedQuestion" class="admin-empty">当前课程没有可配置的启用题目。</div>
         <template v-else>
           <div class="diagnosis-question"><p class="eyebrow">{{ selectedQuestion.options.length - selectedQuestion.answer.length }} 个可配置干扰项</p><h2>{{ selectedQuestion.stem }}</h2><p>正确答案：{{ selectedQuestion.answer.join('、') }}。不要把正确答案配置为错因。</p></div>

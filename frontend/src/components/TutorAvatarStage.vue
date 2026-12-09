@@ -362,7 +362,11 @@ const pointingArmStyle = computed<Record<string, string>>(() => {
 const statusBubbleText = computed(() => {
   if (pokeTip.value) return pokeTip.value
   if (props.isWaitingForFirstAudio) return '同步语音准备中…'
-  if (isActivelySpeaking.value) return '看这里，正在给你讲这段 ✨'
+  if (isActivelySpeaking.value) {
+    return props.speechBackend === 'web-speech'
+      ? '标准音色为你讲解这段 ✨'
+      : '看这里，正在给你讲这段 ✨'
+  }
   if (props.avatarState === 'thinking') return '正在翻阅图谱梳理答案…'
   if (props.avatarState === 'greeting') return `你好呀，我是${props.nickname.split('·')[0].trim()}~`
   if (props.avatarState === 'happy') return '讲解完成啦，还有哪里想看？'

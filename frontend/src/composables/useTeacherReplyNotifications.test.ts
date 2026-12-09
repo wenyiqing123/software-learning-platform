@@ -86,4 +86,31 @@ describe('useTeacherReplyNotifications', () => {
     expect(notifications.latestToast.value).toBeNull()
     notifications.stop()
   })
+
+  it('stops reconnect loop on 403 or failed token refresh and resets state on logout', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 403 }))
+      vi.stubGlobal('fetch', fetchMock)
+      const notifications = useTeacherReplyNotifications()
+      notifications.setUnreadCount(4)
+      notifications.start()
+      await flushPromises()
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(10000)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      notifications.setUnreadCount(3)
+      localStorage.removeItem('slp-access-token')
+      window.dispatchEvent(new Event('session:changed'))
+      expect(notifications.unreadCount.value).toBe(0)
+      expect(notifications.latestToast.value).toBeNull()
+
+      notifications.reset()
+      expect(notifications.unreadCount.value).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

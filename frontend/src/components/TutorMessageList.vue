@@ -41,6 +41,7 @@ const props = withDefaults(defineProps<{
   isWaitingForFirstAudio?: boolean
   syncedMessageKey?: string
   syncedText?: string
+  speechFallbackNotice?: string
 }>(), {
   streamingStage: 'idle',
   quickPrompts: () => [],
@@ -56,6 +57,7 @@ const props = withDefaults(defineProps<{
   isWaitingForFirstAudio: false,
   syncedMessageKey: '',
   syncedText: '',
+  speechFallbackNotice: '',
 })
 
 const emit = defineEmits<{
@@ -385,6 +387,7 @@ defineExpose({ scrollToBottom })
                   :is-syncing="isSyncingText && syncedMessageKey === `${messageEscalationKey(message, index)}-${rIdx}`"
                   :synced-text="syncedMessageKey === `${messageEscalationKey(message, index)}-${rIdx}` ? syncedText : ''"
                   :auto-speak="autoSpeak"
+                  :speech-fallback-notice="speechFallbackNotice"
                   :escalation="rIdx === 0 ? unresolvedByKey[messageEscalationKey(message, index)] : null"
                   :triage-result="rIdx === 0 ? triageByKey[messageEscalationKey(message, index)] : null"
                   :escalation-busy="rIdx === 0 ? Boolean(escalationBusyKeys[messageEscalationKey(message, index)]) : false"

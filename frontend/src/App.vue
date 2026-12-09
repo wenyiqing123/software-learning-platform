@@ -145,7 +145,7 @@ const flashcardDuePendingCount = computed(() => Math.max(0, Number(dueFlashcardC
 const practicePendingCount = computed(() => (
   wrongPendingCount.value + reviewDuePendingCount.value + flashcardDuePendingCount.value
 ))
-const { status: systemStatus, loading: statusLoading, error: statusError, reload: reloadStatus } = useSystemStatus()
+const { status: systemStatus, loading: statusLoading, error: statusError, reload: reloadStatus, reset: resetStatus } = useSystemStatus()
 const healthOpen = ref(false)
 const healthWrapRef = ref<HTMLElement | null>(null)
 const primaryNav = ref<HTMLElement | null>(null)
@@ -267,31 +267,58 @@ function navigate(view: string, entity?: string) {
   void router.push({ path: paths[view] || (isAdmin.value ? '/teaching-dashboard' : '/dashboard'), query: entity ? { entity } : undefined })
 }
 function refreshShell(background = false) {
-  if (route.path === '/login') { resetSession(); resetLearningMetrics(); return }
+  if (route.path === '/login') {
+    resetSession()
+    resetLearningMetrics()
+    resetStatus?.()
+    teacherNotifications.reset?.()
+    return
+  }
   const opts = { force: !background }
   void session.refresh(opts)
   void reload(opts)
   void reloadStatus(opts)
 }
 function onStorage(event: StorageEvent) {
-  if (event.key === null || event.key === 'slp-access-token') refreshShell(false)
+  if (event.key === null || event.key === 'slp-access-token' || event.key === 'slp-user-role' || event.key === 'slp-user-id') {
+    refreshShell(false)
+  }
+}
+function onSessionChanged() {
+  refreshShell(false)
 }
 async function logout() {
   if (loggingOut.value) return
   loggingOut.value = true
   const refreshToken = localStorage.getItem('slp-refresh-token')
+  const accessToken = localStorage.getItem('slp-access-token')
   try {
-    if (refreshToken) await learningApi.logout(refreshToken)
+    if (refreshToken || accessToken) await learningApi.logout(refreshToken || '')
   } catch { /* Clear local credentials even when server sign-out is unavailable. */ }
   finally {
     localStorage.removeItem('slp-access-token')
     localStorage.removeItem('slp-refresh-token')
     localStorage.removeItem('slp-user-name')
     localStorage.removeItem('slp-user-role')
-    teacherNotifications.stop()
-    teacherNotifications.dismissToast()
+    localStorage.removeItem('slp-user-id')
+    try {
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const key = sessionStorage.key(i)
+        if (key && key.startsWith('slp:feynman-draft')) {
+          sessionStorage.removeItem(key)
+        }
+      }
+    } catch { /* Ignore sessionStorage errors */ }
+    if (typeof teacherNotifications.reset === 'function') {
+      teacherNotifications.reset()
+    } else {
+      teacherNotifications.stop()
+      teacherNotifications.dismissToast()
+    }
     resetSession()
     resetLearningMetrics()
+    resetStatus?.()
+    window.dispatchEvent(new Event('session:changed'))
     loggingOut.value = false
     void router.replace('/login')
   }
@@ -314,6 +341,11 @@ watch(() => route.fullPath, () => {
   refreshShell(true)
   ensureActiveSection()
 }, { immediate: true })
+watch(() => session.user.value?.id, (nextId, prevId) => {
+  if (prevId !== undefined && nextId !== prevId) {
+    teacherNotifications.reset?.()
+  }
+})
 watch([isStudent, activePath], ([student, path]) => {
   if (student && path !== '/login') {
     teacherNotifications.start()
@@ -380,6 +412,7 @@ function onGlobalOutsideInteract(event: Event) {
 }
 onMounted(() => {
   window.addEventListener('storage', onStorage)
+  window.addEventListener('session:changed', onSessionChanged)
   window.addEventListener('keydown', onGlobalKeydown)
   window.addEventListener('pointerdown', onGlobalOutsideInteract, true)
   window.addEventListener('click', onGlobalOutsideInteract, true)
@@ -388,6 +421,7 @@ onBeforeUnmount(() => {
   cancelFlyoutClose()
   teacherNotifications.stop()
   window.removeEventListener('storage', onStorage)
+  window.removeEventListener('session:changed', onSessionChanged)
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('pointerdown', onGlobalOutsideInteract, true)
   window.removeEventListener('click', onGlobalOutsideInteract, true)

@@ -164,8 +164,9 @@ function persistDraftForCurrent() {
 }
 
 function goToQuestion(targetIndex: number) {
-  if (targetIndex < 0 || targetIndex >= questions.value.length) return
+  if (submitting.value || targetIndex < 0 || targetIndex >= questions.value.length) return
   persistDraftForCurrent()
+  workbenchOpen.value = false
   batchCompleted.value = false
   index.value = targetIndex
   submitError.value = ''

@@ -5,8 +5,8 @@ import { ArrowRight, BrainCircuit, Clock3, Network, RotateCcw, Target } from '@l
 import {
   learningApi,
   type CognitiveDiagnosisPathwayResponse,
+  type RecommendationItem,
   type RediagnosisReport,
-  type ReviewUrgency,
 } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
@@ -25,21 +25,8 @@ import {
   RETENTION_RULE_SUMMARY,
 } from '../domain/masteryRetention'
 
-interface Recommendation {
-  id: number
-  knowledgePointId?: number
-  title: string
-  reason: string
-  kind: string
-  score: number
-  knowledgePoint?: string
-  peakMastery?: number
-  effectiveMastery?: number
-  daysSinceLastPractice?: number
-  reviewUrgency?: ReviewUrgency
-}
 const router = useRouter()
-const cards = ref<Recommendation[]>([])
+const cards = ref<RecommendationItem[]>([])
 const loading = ref(true)
 const error = ref('')
 const pathway = ref<CognitiveDiagnosisPathwayResponse | null>(null)
@@ -50,49 +37,60 @@ const busyStartCycle = ref(false)
 const pathwayError = ref('')
 const icons = [BrainCircuit, RotateCcw, Network, Target]
 let requestId = 0
+let pathwayRequestId = 0
 const { viewMode } = useDeckViewMode('slp-view-mode-recommendations', 'deck')
 const hasCards = computed(() => !error.value && cards.value.length > 0)
+const isPathwayMutating = computed(() => busyGuidance.value || busyStartCycle.value || busyRediagnose.value)
 async function loadPathway(refreshGuidance = false) {
   if (typeof learningApi?.cognitiveDiagnosisPathway !== 'function') return
+  if (refreshGuidance && isPathwayMutating.value) return
+  const seq = ++pathwayRequestId
   pathwayError.value = ''
   if (refreshGuidance) busyGuidance.value = true
   try {
     const data = await learningApi.cognitiveDiagnosisPathway(undefined, refreshGuidance)
+    if (seq !== pathwayRequestId) return
     pathway.value = data?.profile ? data : null
     if (data?.activeCycle?.latestRediagnosis && !rediagnosisReport.value) {
       rediagnosisReport.value = data.activeCycle.latestRediagnosis
     }
   } catch {
-    if (refreshGuidance) pathwayError.value = '导学建议暂时无法刷新，请稍后重试。'
+    if (seq === pathwayRequestId && refreshGuidance) pathwayError.value = '导学建议暂时无法刷新，请稍后重试。'
   } finally {
-    busyGuidance.value = false
+    if (seq === pathwayRequestId) busyGuidance.value = false
   }
 }
 async function handleStartCycle() {
-  if (typeof learningApi?.startDiagnosisCycle !== 'function') return
+  if (typeof learningApi?.startDiagnosisCycle !== 'function' || isPathwayMutating.value) return
+  const seq = ++pathwayRequestId
   busyStartCycle.value = true
   pathwayError.value = ''
   try {
-    pathway.value = await learningApi.startDiagnosisCycle()
+    const data = await learningApi.startDiagnosisCycle()
+    if (seq !== pathwayRequestId) return
+    pathway.value = data
     rediagnosisReport.value = null
   } catch {
-    pathwayError.value = '开启新一轮周期失败，请稍后重试。'
+    if (seq === pathwayRequestId) pathwayError.value = '开启新一轮周期失败，请稍后重试。'
   } finally {
-    busyStartCycle.value = false
+    if (seq === pathwayRequestId) busyStartCycle.value = false
   }
 }
 async function handleRediagnose() {
   const cycleId = pathway.value?.activeCycle?.cycleId
-  if (!cycleId || typeof learningApi?.rediagnoseCycle !== 'function') return
+  if (!cycleId || typeof learningApi?.rediagnoseCycle !== 'function' || isPathwayMutating.value) return
+  const seq = ++pathwayRequestId
   busyRediagnose.value = true
   pathwayError.value = ''
   try {
-    rediagnosisReport.value = await learningApi.rediagnoseCycle(cycleId)
+    const report = await learningApi.rediagnoseCycle(cycleId)
+    if (seq !== pathwayRequestId) return
+    rediagnosisReport.value = report
     await loadPathway(false)
   } catch {
-    pathwayError.value = '再诊断暂时无法完成，请稍后重试。'
+    if (seq === pathwayRequestId) pathwayError.value = '再诊断暂时无法完成，请稍后重试。'
   } finally {
-    busyRediagnose.value = false
+    if (seq === pathwayRequestId) busyRediagnose.value = false
   }
 }
 async function reload() {
@@ -113,15 +111,15 @@ async function reload() {
     if (request === requestId) loading.value = false
   }
 }
-function pointId(item: Recommendation) {
+function pointId(item: RecommendationItem) {
   const id = item.knowledgePointId ?? item.id
   return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
-function practice(item: Recommendation) {
+function practice(item: RecommendationItem) {
   const id = pointId(item)
   if (id !== undefined) void router.push({ path: '/practice', query: { knowledgePointId: String(id) } })
 }
-function graph(item: Recommendation) {
+function graph(item: RecommendationItem) {
   if (item.knowledgePoint) void router.push({ path: '/knowledge', query: { entity: item.knowledgePoint } })
 }
 function refreshRecommendations() { void reload() }
@@ -131,6 +129,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   requestId++
+  pathwayRequestId++
   window.removeEventListener('learning:changed', refreshRecommendations)
 })
 </script>

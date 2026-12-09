@@ -74,6 +74,34 @@ describe('admin diagnosis configuration', () => {
     expect(wrapper.get('textarea[aria-label="错因匹配依据 1"]').text()).toContain('')
     expect((wrapper.get('textarea[aria-label="错因匹配依据 1"]').element as HTMLTextAreaElement).value).toBe('未保存的依据草稿')
 
+    confirmSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('preselects course matching route.query.courseId when navigating from teaching dashboard', async () => {
+    http.get.mockImplementation(async (path: string, config?: { params?: { courseId?: number } }) => {
+      if (path === '/auth/me') return { data: { role: 'ADMIN' } }
+      if (path === '/admin/courses') return { data: [{ id: 1, name: '软件工程', term: '2026 秋季' }, { id: 2, name: '软件测试', term: '2026 春季' }] }
+      if (path === '/admin/knowledge-points') {
+        expect(config?.params?.courseId).toBe(2)
+        return { data: [{ id: 24, name: '边界值分析', enabled: true }] }
+      }
+      if (path === '/admin/questions') {
+        expect(config?.params?.courseId).toBe(2)
+        return { data: [{ id: 241, courseId: 2, knowledgePointId: 24, type: 'SINGLE', stem: '边界值如何选取？', options: [{ key: 'A', text: 'min/max 及邻域' }, { key: 'B', text: '随机值' }], answer: ['A'], enabled: true }] }
+      }
+      if (path === '/admin/questions/241/diagnostics') return { data: [] }
+      throw new Error('Unexpected API path: ' + path)
+    })
+
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/diagnostics', component: AdminDiagnosisView }] })
+    await router.push('/admin/diagnostics?courseId=2')
+    await router.isReady()
+    const wrapper = mount(AdminDiagnosisView, { global: { plugins: [router] } })
+    await flushPromises()
+
+    expect((wrapper.get('select[aria-label="错因课程"]').element as HTMLSelectElement).value).toBe('2')
+    expect(wrapper.text()).toContain('边界值如何选取？')
     wrapper.unmount()
   })
 })

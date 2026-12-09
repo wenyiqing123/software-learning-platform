@@ -13,9 +13,9 @@ import * as recommendation from './recommendation'
 import * as system from './system'
 import * as tutor from './tutor'
 import * as tts from './tts'
-import { api, apiError, refreshAccessToken, shouldRefreshAfterUnauthorized } from './http'
+import { api, apiError, clearSession, extractApiErrorDetail, notifySessionChanged, refreshAccessToken, shouldRefreshAfterUnauthorized } from './http'
 
-export { api, apiError, refreshAccessToken, shouldRefreshAfterUnauthorized }
+export { api, apiError, clearSession, extractApiErrorDetail, notifySessionChanged, refreshAccessToken, shouldRefreshAfterUnauthorized }
 export * from './types'
 
 /**

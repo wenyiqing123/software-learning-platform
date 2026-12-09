@@ -117,6 +117,8 @@ export function useAudioLipSync() {
   let playbackDurationSec = 0
   let playbackActiveStartSec = 0
   let playbackActiveSpanSec = 0
+  let playbackGen = 0
+  let settleActivePlayback: (() => void) | null = null
   let activeCallbacks: PlayAudioBufferCallbacks | null = null
 
   function ensureContext(): { audioCtx: AudioContext; analyser: AnalyserNode } | null {
@@ -271,6 +273,26 @@ export function useAudioLipSync() {
     }
   }
 
+  const AUDIO_RESUME_TIMEOUT_MS = 1800
+
+  function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const timer = globalThis.setTimeout(() => {
+        reject(new DOMException(message, 'TimeoutError'))
+      }, timeoutMs)
+      promise.then(
+        (value) => {
+          globalThis.clearTimeout(timer)
+          resolve(value)
+        },
+        (err) => {
+          globalThis.clearTimeout(timer)
+          reject(err)
+        },
+      )
+    })
+  }
+
   async function playAudioBuffer(arrayBuffer: ArrayBuffer, callbacks?: PlayAudioBufferCallbacks): Promise<void> {
     const ctxPair = ensureContext()
     if (!ctxPair || typeof ctxPair.audioCtx.decodeAudioData !== 'function') {
@@ -278,12 +300,16 @@ export function useAudioLipSync() {
     }
 
     stop()
+    const myGen = playbackGen
 
     if (ctxPair.audioCtx.state === 'suspended') {
-      await ctxPair.audioCtx.resume()
+      await withTimeout(ctxPair.audioCtx.resume(), AUDIO_RESUME_TIMEOUT_MS, 'AudioContext resume timed out')
+      if (myGen !== playbackGen) return
     }
 
     const decoded = await ctxPair.audioCtx.decodeAudioData(arrayBuffer.slice(0))
+    if (myGen !== playbackGen) return
+
     const source = ctxPair.audioCtx.createBufferSource()
     source.buffer = decoded
     source.connect(ctxPair.analyser)
@@ -296,9 +322,13 @@ export function useAudioLipSync() {
 
     await new Promise<void>((resolve, reject) => {
       let settled = false
-      const finish = () => {
+      const finish = (cancelled = false) => {
         if (settled) return
         settled = true
+        if (settleActivePlayback === cancelResolve) {
+          settleActivePlayback = null
+        }
+        source.onended = null
         const endedCallbacks = activeCallbacks
         if (currentSource === source) {
           currentSource = null
@@ -315,12 +345,16 @@ export function useAudioLipSync() {
         } catch {
           // 忽略断开异常
         }
-        endedCallbacks?.onProgress?.(1)
-        endedCallbacks?.onEnded?.()
+        if (!cancelled) {
+          endedCallbacks?.onProgress?.(1)
+          endedCallbacks?.onEnded?.()
+        }
         resolve()
       }
+      const cancelResolve = () => finish(true)
+      settleActivePlayback = cancelResolve
 
-      source.onended = finish
+      source.onended = () => finish(false)
       try {
         isAnalyzing.value = true
         playbackStartCtxTime = ctxPair.audioCtx.currentTime
@@ -333,6 +367,10 @@ export function useAudioLipSync() {
       } catch (err) {
         if (settled) return
         settled = true
+        if (settleActivePlayback === cancelResolve) {
+          settleActivePlayback = null
+        }
+        source.onended = null
         currentSource = null
         activeCallbacks = null
         playbackDurationSec = 0
@@ -369,12 +407,16 @@ export function useAudioLipSync() {
   }
 
   function stop() {
+    playbackGen += 1
     fallbackActive = false
+    const settlePending = settleActivePlayback
+    settleActivePlayback = null
     activeCallbacks = null
     playbackDurationSec = 0
     playbackActiveStartSec = 0
     playbackActiveSpanSec = 0
     clearCurrentSource()
+    settlePending?.()
     cancelFrameLoop()
     resetWeights()
     isAnalyzing.value = false

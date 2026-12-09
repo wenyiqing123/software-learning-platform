@@ -72,17 +72,21 @@ watch(
 async function saveQaToNote() {
   const item = selectedItem.value
   if (!item || item.status !== 'RESOLVED' || savingNote.value) return
+  const targetId = item.id
   savingNote.value = true
   seedError.value = ''
   try {
-    const res = await createTeacherQaNote(item.id)
+    const res = await createTeacherQaNote(targetId)
+    if (selectedItem.value?.id !== targetId) return
     seedNotice.value = {
       text: res.alreadyExists ? `提示：${res.message}` : res.message,
       route: '/notes',
       label: '前往学习笔记'
     }
   } catch {
-    seedError.value = '存入学习笔记失败，请稍后重试。'
+    if (selectedItem.value?.id === targetId) {
+      seedError.value = '存入学习笔记失败，请稍后重试。'
+    }
   } finally {
     savingNote.value = false
   }
@@ -91,17 +95,21 @@ async function saveQaToNote() {
 async function saveQaToFlashcard() {
   const item = selectedItem.value
   if (!item || item.status !== 'RESOLVED' || savingFlashcard.value) return
+  const targetId = item.id
   savingFlashcard.value = true
   seedError.value = ''
   try {
-    const res = await createTeacherQaFlashcard(item.id)
+    const res = await createTeacherQaFlashcard(targetId)
+    if (selectedItem.value?.id !== targetId) return
     seedNotice.value = {
       text: res.alreadyExists ? `提示：${res.message}` : res.message,
       route: '/flashcards',
       label: '前往复习闪卡'
     }
   } catch {
-    seedError.value = '生成复习闪卡失败，请稍后重试。'
+    if (selectedItem.value?.id === targetId) {
+      seedError.value = '生成复习闪卡失败，请稍后重试。'
+    }
   } finally {
     savingFlashcard.value = false
   }

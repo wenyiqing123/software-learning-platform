@@ -16,9 +16,11 @@ let timer: ReturnType<typeof setInterval> | null = null
 let pending: Promise<void> | null = null
 let requestId = 0
 let lastLoadedAt = 0
+let ownerToken: string | null = null
 
 export function resetSystemStatus() {
   requestId++
+  ownerToken = null
   status.value = null
   loading.value = false
   error.value = ''
@@ -29,12 +31,19 @@ export function resetSystemStatus() {
 async function load(options: ReloadStatusOptions = {}) {
   const token = localStorage.getItem('slp-access-token')
   if (!token) { resetSystemStatus(); return }
-  if (pending) return pending
+  if (token === ownerToken && pending) return pending
 
   const force = options.force !== false
-  if (!force && status.value && !error.value && Date.now() - lastLoadedAt < STATUS_STALE_WINDOW_MS) {
+  if (!force && token === ownerToken && status.value && !error.value && Date.now() - lastLoadedAt < STATUS_STALE_WINDOW_MS) {
     return
   }
+
+  if (token !== ownerToken) {
+    status.value = null
+    error.value = ''
+    lastLoadedAt = 0
+  }
+  ownerToken = token
 
   const request = ++requestId
   loading.value = true
@@ -59,23 +68,33 @@ async function load(options: ReloadStatusOptions = {}) {
 
 export function useSystemStatus() {
   const reload = (options?: ReloadStatusOptions) => load(options)
+  const onSessionChanged = () => {
+    const token = localStorage.getItem('slp-access-token')
+    if (!token) {
+      resetSystemStatus()
+      return
+    }
+    requestId++
+    pending = null
+    lastLoadedAt = 0
+    void load({ force: true })
+  }
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key === 'slp-access-token') {
-      requestId++
-      pending = null
-      lastLoadedAt = 0
-      void load({ force: true })
+      onSessionChanged()
     }
   }
   onMounted(() => {
     void load({ force: false })
     timer = window.setInterval(() => void load({ force: true }), 60_000)
     window.addEventListener('storage', onStorage)
+    window.addEventListener('session:changed', onSessionChanged)
   })
   onBeforeUnmount(() => {
     if (timer !== null) window.clearInterval(timer)
     timer = null
     window.removeEventListener('storage', onStorage)
+    window.removeEventListener('session:changed', onSessionChanged)
   })
-  return { status, loading, error, reload }
+  return { status, loading, error, reload, reset: resetSystemStatus }
 }

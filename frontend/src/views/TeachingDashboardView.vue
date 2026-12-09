@@ -23,8 +23,21 @@ const weakListRef=ref<HTMLElement|null>(null)
 const diagnosisInnerRef=ref<HTMLElement|null>(null)
 const {inView:weakListInView}=useInViewOnce(weakListRef,{threshold:0.2})
 const {inView:diagnosisInView}=useInViewOnce(diagnosisInnerRef,{threshold:0.2})
+let loadSeq=0
 async function loadCourses(){try{courses.value=(await api.get<Course[]>('/admin/courses')).data}catch(cause){error.value=apiError(cause,'课程列表暂时无法加载。')}}
-async function load(){loading.value=true;error.value='';try{dashboard.value=(await api.get<TeachingDashboard>('/admin/teaching-dashboard',{params:{days:days.value,courseId:courseId.value}})).data}catch(cause){error.value=apiError(cause,'教学看板暂时无法加载。')}finally{loading.value=false}}
+async function load(){
+  const seq=++loadSeq
+  loading.value=true;error.value=''
+  try{
+    const res=(await api.get<TeachingDashboard>('/admin/teaching-dashboard',{params:{days:days.value,courseId:courseId.value}})).data
+    if(seq!==loadSeq) return
+    dashboard.value=res
+  }catch(cause){
+    if(seq===loadSeq) error.value=apiError(cause,'教学看板暂时无法加载。')
+  }finally{
+    if(seq===loadSeq) loading.value=false
+  }
+}
 function openGovernance(tab:'course'|'diagnosis'){void router?.push({path:'/admin/content',query:{tab,...(courseId.value?{courseId:String(courseId.value)}:{})}})}
 function openIntervention(tab: 'micro-lessons' | 'course', item: TeachingCommonMistake) {
   const hint = [item.commonErrorType, item.topWrongOption ? `高频误选 ${item.topWrongOption}` : '', item.stuckTriple ? `卡壳三元组 ${item.stuckTriple}` : '']

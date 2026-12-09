@@ -301,4 +301,76 @@ describe('useTutorSpeechQueue', () => {
 
     stopScope()
   })
+
+  it('falls back to web speech when audio decode fails before playback starts, trips circuit breaker on TimeoutError, and guards stuck speechSynthesis with watchdog', async () => {
+    vi.useFakeTimers()
+    const speakSpy = vi.fn((utt: { onstart?: () => void; onend?: () => void }) => {
+      utt.onstart?.()
+      // 刻意不调用 onend，验证 watchdog 能安全解锁卡死的语音播放
+    })
+    const cancelSpy = vi.fn()
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      writable: true,
+      value: { getVoices: () => [{ lang: 'zh-CN', name: 'Xiaoxiao' }], speak: speakSpy, cancel: cancelSpy },
+    })
+    ;(globalThis as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance = class {
+      constructor(public text: string) {}
+    }
+
+    class BrokenDecodeAudioContext {
+      state: 'running' | 'suspended' | 'closed' = 'running'
+      sampleRate = 22050
+      destination = {}
+      currentTime = 0
+      resume = vi.fn().mockResolvedValue(undefined)
+      close = vi.fn().mockResolvedValue(undefined)
+      createAnalyser() {
+        return {
+          fftSize: 512,
+          frequencyBinCount: 256,
+          smoothingTimeConstant: 0.45,
+          connect: vi.fn(),
+          getByteTimeDomainData: vi.fn(),
+          getByteFrequencyData: vi.fn(),
+        }
+      }
+      decodeAudioData = vi.fn().mockRejectedValue(new Error('corrupt mp3'))
+    }
+    Object.defineProperty(window, 'AudioContext', { configurable: true, writable: true, value: BrokenDecodeAudioContext })
+
+    // 2 次连续 TimeoutError 后应触发熔断：第 3 句不再发起后端请求
+    synthesizeSpeechMock
+      .mockResolvedValueOnce(new ArrayBuffer(12))
+      .mockRejectedValueOnce(new DOMException('TTS request timed out', 'TimeoutError'))
+      .mockRejectedValueOnce(new DOMException('TTS request timed out', 'TimeoutError'))
+
+    const { queue, stopScope } = createSpeechHarness()
+    queue.speakMessage('msg-decode-fail', '第一句解码失败降级播。')
+    await flushPromises()
+
+    expect(speakSpy).toHaveBeenCalledTimes(1)
+    expect(queue.speechFallbackNotice.value).toContain('标准')
+    expect(queue.isSpeaking.value).toBe(true)
+
+    // 推进 watchdog 超时，强制解锁卡住的 speechSynthesis
+    await vi.advanceTimersByTimeAsync(15000)
+    await flushPromises()
+    expect(cancelSpy).toHaveBeenCalled()
+    expect(queue.isSpeaking.value).toBe(false)
+
+    // 再次请求：连续两次 TimeoutError 应计入 consecutiveTtsFailures>=2 触发熔断，第 3 句直走降级
+    synthesizeSpeechMock.mockClear()
+    queue.beginStreamSession('__timeout__')
+    queue.pushStreamDelta('超时第一句结束。超时第二句结束。第三句应当熔断跳过网络。')
+    queue.finishStreamSession()
+    await flushPromises()
+    for (let step = 0; step < 4; step++) {
+      await vi.advanceTimersByTimeAsync(15000)
+      await flushPromises()
+    }
+
+    expect(synthesizeSpeechMock).toHaveBeenCalledTimes(2)
+    stopScope()
+  })
 })

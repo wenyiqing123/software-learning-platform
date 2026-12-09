@@ -118,7 +118,7 @@ function load(role?: Readonly<Ref<string | undefined>>, options: LoadMetricsOpti
       typeof learningApi.flashcards === 'function' ? learningApi.flashcards({ dueOnly: true }) : Promise.resolve([]),
     ])
     if (request !== requestId) return
-    if (localStorage.getItem('slp-access-token') !== token) { pending = null; return load() }
+    if (localStorage.getItem('slp-access-token') !== token) { pending = null; return load(role, { force: true }) }
     overview.value = summary.status === 'fulfilled' ? summary.value : (hasExistingData ? overview.value : null)
     points.value = knowledge.status === 'fulfilled' && Array.isArray(knowledge.value)
       ? knowledge.value
@@ -144,18 +144,27 @@ function load(role?: Readonly<Ref<string | undefined>>, options: LoadMetricsOpti
 export function useLearningMetrics(role?: Readonly<Ref<string | undefined>>) {
   const reload = (options?: LoadMetricsOptions) => load(role, options)
   const onLearningChanged = () => { void load(role, { force: true }) }
+  const onSessionChanged = () => {
+    if (!localStorage.getItem('slp-access-token') || role?.value === 'ADMIN') {
+      resetLearningMetrics()
+      return
+    }
+    void load(role, { force: true })
+  }
   const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === 'slp-access-token' || event.key === 'slp-user-role') {
-      void load(role, { force: true })
+    if (event.key === null || event.key === 'slp-access-token' || event.key === 'slp-user-role' || event.key === 'slp-user-id') {
+      onSessionChanged()
     }
   }
   onMounted(() => {
     void load(role, { force: false })
     window.addEventListener('learning:changed', onLearningChanged)
+    window.addEventListener('session:changed', onSessionChanged)
     window.addEventListener('storage', onStorage)
   })
   onBeforeUnmount(() => {
     window.removeEventListener('learning:changed', onLearningChanged)
+    window.removeEventListener('session:changed', onSessionChanged)
     window.removeEventListener('storage', onStorage)
   })
   if (role) watch(role, () => void load(role, { force: true }))

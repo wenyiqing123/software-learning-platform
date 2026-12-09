@@ -124,8 +124,8 @@
             <div v-if="verifyFeedback" class="wq-verify-banner" :class="verifyFeedback.correct ? 'is-pass' : 'is-fail'">
               <div class="wq-verify-title">
                 <strong>{{ verifyFeedback.autoMastered ? '验证已消错！' : (verifyFeedback.correct ? '回答正确，继续巩固' : '本题仍有偏差') }}</strong>
-                <span v-if="verifyFeedback.masteryDelta !== 0" class="wq-delta-pill">
-                  掌握度 <AnimatedNumber :value="verifyFeedback.masteryDelta" :decimals="1" prefix="+" suffix="%" />
+                <span v-if="verifyFeedback.masteryDelta !== 0" class="wq-delta-pill" :class="{ 'is-negative': verifyFeedback.masteryDelta < 0 }">
+                  掌握度 <AnimatedNumber :value="verifyFeedback.masteryDelta" :decimals="1" :show-plus-sign="true" suffix="%" />
                 </span>
               </div>
               <p>{{ verifyFeedback.nextAction }}</p>
@@ -165,7 +165,7 @@
                   <button
                     type="button"
                     class="button button-small button-dark"
-                    :disabled="submittingId === item.id || !(selectedAnswers[item.id]?.length)"
+                    :disabled="submittingId !== null || !(selectedAnswers[item.id]?.length)"
                     @click="submitSimilar(item.id)"
                   >
                     {{ submittingId === item.id ? '判题中…' : '提交验证' }}
@@ -174,6 +174,7 @@
               </article>
             </div>
             <p v-else class="wq-muted-tip">暂无同源相似题，可直接点击下方沉淀防错闪卡或错题笔记。</p>
+            <p v-if="verifyError" class="wq-error-text" data-testid="wq-verify-error" role="alert">{{ verifyError }}</p>
           </section>
 
           <!-- Step 3: 一键沉淀与高阶检验 -->
@@ -213,6 +214,7 @@
               {{ seedFeedback.message }}
               <button type="button" class="btn-link" @click="router.push(seedFeedback.targetRoute)">立即查看</button>
             </p>
+            <p v-if="seedError" class="wq-error-text" data-testid="wq-seed-error" role="alert">{{ seedError }}</p>
             <p v-if="teacherNotice" class="wq-seed-feedback" data-testid="wq-teacher-notice">
               {{ teacherNotice.message }}
               <button v-if="teacherNotice.ticketId" type="button" class="btn-link" @click="openTeacherTicket(teacherNotice.ticketId)">查看教师答疑</button>
@@ -286,13 +288,25 @@ const similarQuestions = ref<SimilarQuestionItem[]>([])
 const selectedAnswers = ref<Record<number, string[]>>({})
 const submittingId = ref<number | null>(null)
 const verifyFeedback = ref<WrongQuestionVerifyResult | null>(null)
+const verifyingErrorFallback = '巩固验证提交失败，请稍后重试。'
+const verifyError = ref('')
 const seedingFlashcard = ref(false)
 const seedingNote = ref(false)
 const seedFeedback = ref<{ message: string; targetRoute: string } | null>(null)
+const seedError = ref('')
 const escalatingTeacher = ref(false)
 const teacherTicket = ref<StudentUnresolvedQuestion | null>(null)
 const teacherNotice = ref<{ message: string; ticketId?: number } | null>(null)
 const teacherError = ref('')
+let activeSessionSeq = 0
+
+function extractActionError(cause: unknown, fallback: string): string {
+  const res = (cause as { response?: { data?: { message?: unknown; detail?: unknown } } } | null)?.response?.data
+  if (typeof res?.message === 'string' && res.message.trim()) return res.message
+  if (typeof res?.detail === 'string' && res.detail.trim()) return res.detail
+  if (cause instanceof Error && cause.message.trim()) return cause.message
+  return fallback
+}
 
 const verifiedCount = computed(() => context.value?.verifiedCount ?? 0)
 const targetVerifyCount = computed(() => context.value?.targetVerifyCount ?? 2)
@@ -320,50 +334,83 @@ const statusBadgeClass = computed(() => {
 })
 
 watch(() => [props.open, props.questionId] as const, async ([isOpen, qId]) => {
-  if (!isOpen || !qId) return
-  await loadWorkbench(qId)
+  const seq = ++activeSessionSeq
+  if (!isOpen || !qId) {
+    loading.value = false
+    analyzing.value = false
+    submittingId.value = null
+    seedingFlashcard.value = false
+    seedingNote.value = false
+    escalatingTeacher.value = false
+    return
+  }
+  await loadWorkbench(qId, seq)
 }, { immediate: true })
 
-async function loadWorkbench(qId: number) {
+function isCurrentSession(seq: number, qId: number): boolean {
+  return seq === activeSessionSeq && props.open && props.questionId === qId
+}
+
+async function loadWorkbench(qId: number, seq = activeSessionSeq) {
   loading.value = true
+  analyzing.value = false
+  submittingId.value = null
+  seedingFlashcard.value = false
+  seedingNote.value = false
+  escalatingTeacher.value = false
   analyzeError.value = ''
+  verifyError.value = ''
+  seedError.value = ''
   verifyFeedback.value = null
   seedFeedback.value = null
   teacherTicket.value = null
   teacherNotice.value = null
   teacherError.value = ''
   selectedAnswers.value = {}
+  context.value = null
+  analysis.value = null
+  similarQuestions.value = []
   try {
     const [ctx, sims] = await Promise.all([
       getWrongQuestionRemediationContext(qId),
       getSimilarQuestions(qId, 4)
     ])
+    if (!isCurrentSession(seq, qId)) return
     context.value = ctx
     analysis.value = ctx.analysis ?? null
     similarQuestions.value = sims
-  } catch {
-    analyzeError.value = '加载闭环上下文失败，请稍后重试。'
+  } catch (err) {
+    if (!isCurrentSession(seq, qId)) return
+    analyzeError.value = extractActionError(err, '加载闭环上下文失败，请稍后重试。')
   } finally {
-    loading.value = false
+    if (seq === activeSessionSeq) {
+      loading.value = false
+    }
   }
 }
 
 async function runAnalyze(forceRefresh = false) {
-  if (!props.questionId) return
+  const qId = props.questionId
+  if (!qId || !props.open || analyzing.value) return
+  const seq = activeSessionSeq
   analyzing.value = true
   analyzeError.value = ''
   try {
-    const res = await analyzeWrongQuestion(props.questionId, forceRefresh)
+    const res = await analyzeWrongQuestion(qId, forceRefresh)
+    if (!isCurrentSession(seq, qId)) return
     analysis.value = res
     if (context.value) {
       const nextStatus = context.value.remediationStatus === 'PENDING' ? 'ANALYZED' : context.value.remediationStatus
       context.value = { ...context.value, analysis: res, remediationStatus: nextStatus }
-      emitUpdated(nextStatus, context.value.verifiedCount, context.value.targetVerifyCount, nextStatus === 'VERIFIED')
+      emitUpdated(nextStatus, context.value.verifiedCount, context.value.targetVerifyCount, nextStatus === 'VERIFIED', qId)
     }
-  } catch {
-    analyzeError.value = 'AI 归因分析暂时不可用，请稍后再试。'
+  } catch (err) {
+    if (!isCurrentSession(seq, qId)) return
+    analyzeError.value = extractActionError(err, 'AI 归因分析暂时不可用，请稍后再试。')
   } finally {
-    analyzing.value = false
+    if (seq === activeSessionSeq) {
+      analyzing.value = false
+    }
   }
 }
 
@@ -382,12 +429,16 @@ function toggleOption(qId: number, type: string, key: string) {
 }
 
 async function submitSimilar(attemptQuestionId: number) {
-  if (!props.questionId) return
+  const qId = props.questionId
+  if (!qId || !props.open || submittingId.value !== null) return
   const answer = selectedAnswers.value[attemptQuestionId] ?? []
   if (!answer.length) return
+  const seq = activeSessionSeq
   submittingId.value = attemptQuestionId
+  verifyError.value = ''
   try {
-    const res = await submitWrongQuestionVerifyAttempt(props.questionId, { attemptQuestionId, answer })
+    const res = await submitWrongQuestionVerifyAttempt(qId, { attemptQuestionId, answer })
+    if (!isCurrentSession(seq, qId)) return
     verifyFeedback.value = res
     if (context.value) {
       context.value = {
@@ -397,20 +448,29 @@ async function submitSimilar(attemptQuestionId: number) {
         remediationStatus: res.remediationStatus
       }
     }
-    emitUpdated(res.remediationStatus, res.verifiedCount, res.targetVerifyCount, res.autoMastered)
+    emitUpdated(res.remediationStatus, res.verifiedCount, res.targetVerifyCount, res.autoMastered, qId)
     if (res.autoMastered) {
       window.dispatchEvent(new Event('learning:changed'))
     }
+  } catch (err) {
+    if (!isCurrentSession(seq, qId)) return
+    verifyError.value = extractActionError(err, verifyingErrorFallback)
   } finally {
-    submittingId.value = null
+    if (seq === activeSessionSeq) {
+      submittingId.value = null
+    }
   }
 }
 
 async function seedFlashcard() {
-  if (!props.questionId) return
+  const qId = props.questionId
+  if (!qId || !props.open || seedingFlashcard.value) return
+  const seq = activeSessionSeq
   seedingFlashcard.value = true
+  seedError.value = ''
   try {
-    const res = await createWrongQuestionFlashcard(props.questionId)
+    const res = await createWrongQuestionFlashcard(qId)
+    if (!isCurrentSession(seq, qId)) return
     if (!res.alreadyExists) {
       window.dispatchEvent(new Event('learning:changed'))
     }
@@ -418,22 +478,36 @@ async function seedFlashcard() {
       message: res.alreadyExists ? `提示：${res.message}` : res.message,
       targetRoute: '/flashcards'
     }
+  } catch (err) {
+    if (!isCurrentSession(seq, qId)) return
+    seedError.value = extractActionError(err, '生成防错闪卡失败，请稍后重试。')
   } finally {
-    seedingFlashcard.value = false
+    if (seq === activeSessionSeq) {
+      seedingFlashcard.value = false
+    }
   }
 }
 
 async function seedNote() {
-  if (!props.questionId) return
+  const qId = props.questionId
+  if (!qId || !props.open || seedingNote.value) return
+  const seq = activeSessionSeq
   seedingNote.value = true
+  seedError.value = ''
   try {
-    const res = await createWrongQuestionNote(props.questionId)
+    const res = await createWrongQuestionNote(qId)
+    if (!isCurrentSession(seq, qId)) return
     seedFeedback.value = {
       message: res.alreadyExists ? `提示：${res.message}` : res.message,
       targetRoute: '/notes'
     }
+  } catch (err) {
+    if (!isCurrentSession(seq, qId)) return
+    seedError.value = extractActionError(err, '存入错题笔记失败，请稍后重试。')
   } finally {
-    seedingNote.value = false
+    if (seq === activeSessionSeq) {
+      seedingNote.value = false
+    }
   }
 }
 
@@ -483,16 +557,18 @@ function speakInTutor() {
 }
 
 async function escalateToTeacher() {
-  if (!props.questionId || escalatingTeacher.value) return
+  const qId = props.questionId
+  if (!qId || !props.open || escalatingTeacher.value) return
   if (teacherTicket.value) {
     teacherNotice.value = { message: '该错题已提交教师答疑工单，请勿重复提交。', ticketId: teacherTicket.value.id }
     return
   }
+  const seq = activeSessionSeq
   escalatingTeacher.value = true
   teacherError.value = ''
   try {
     const kpName = context.value?.knowledgePointName || props.knowledgePoint || ''
-    const questionText = `[错题工作台#${props.questionId}] ${props.questionStem || '错题求助'}`
+    const questionText = `[错题工作台#${qId}] ${props.questionStem || '错题求助'}`
     const fallbackLines = [
       analysis.value?.errorType ? `错因类型：${analysis.value.errorType}` : '',
       analysis.value?.rootCause ? `AI剖析：${analysis.value.rootCause}` : '',
@@ -503,15 +579,19 @@ async function escalateToTeacher() {
       ...(fallbackLines ? { aiFallbackAnswer: fallbackLines } : {}),
       ...(kpName ? { knowledgePointHint: kpName.slice(0, 120) } : {})
     })
+    if (!isCurrentSession(seq, qId)) return
     teacherTicket.value = ticket
     teacherNotice.value = {
       message: ticket.duplicate ? '该错题此前已提交过待解答工单，已为您关联原工单。' : '已提交给任课教师，教师解答后将实时通知您。',
       ticketId: ticket.id
     }
-  } catch {
-    teacherError.value = '提交教师答疑失败，请稍后重试。'
+  } catch (err) {
+    if (!isCurrentSession(seq, qId)) return
+    teacherError.value = extractActionError(err, '提交教师答疑失败，请稍后重试。')
   } finally {
-    escalatingTeacher.value = false
+    if (seq === activeSessionSeq) {
+      escalatingTeacher.value = false
+    }
   }
 }
 
@@ -531,11 +611,12 @@ function emitUpdated(
   remediationStatus: RemediationStatus,
   vCount: number,
   tCount: number,
-  mastered: boolean
+  mastered: boolean,
+  targetQuestionId = props.questionId
 ) {
-  if (!props.questionId) return
+  if (!targetQuestionId) return
   emit('updated', {
-    questionId: props.questionId,
+    questionId: targetQuestionId,
     hasAnalysis: Boolean(analysis.value),
     remediationStatus,
     verifiedCount: vCount,

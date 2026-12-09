@@ -16,6 +16,8 @@ let streamAbort: AbortController | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 let loopGeneration = 0
+let activeToken: string | null = null
+let sessionListenerRegistered = false
 
 function clearReconnectTimer() {
   if (reconnectTimer) {
@@ -72,11 +74,11 @@ export function decrementUnreadTeacherReplies() {
   }
 }
 
-async function openSseOnce(generation: number): Promise<void> {
-  if (!active || generation !== loopGeneration) return
-  if (typeof fetch !== 'function' || typeof localStorage === 'undefined') return
+async function openSseOnce(generation: number): Promise<'retry' | 'stop'> {
+  if (!active || generation !== loopGeneration) return 'stop'
+  if (typeof fetch !== 'function' || typeof localStorage === 'undefined') return 'stop'
   const token = localStorage.getItem('slp-access-token')
-  if (!token) return
+  if (!token) return 'stop'
 
   streamAbort?.abort()
   const controller = new AbortController()
@@ -93,14 +95,22 @@ async function openSseOnce(generation: number): Promise<void> {
 
   try {
     let response = await request()
-    if (!active || generation !== loopGeneration || controller.signal.aborted) return
+    if (!active || generation !== loopGeneration || controller.signal.aborted) return 'stop'
     if (response.status === 401 && typeof refreshAccessToken === 'function') {
-      await refreshAccessToken()
-      if (!active || generation !== loopGeneration || controller.signal.aborted) return
+      try {
+        await refreshAccessToken()
+      } catch {
+        return 'stop'
+      }
+      if (!active || generation !== loopGeneration || controller.signal.aborted) return 'stop'
+      if (!localStorage.getItem('slp-access-token')) return 'stop'
       response = await request()
     }
+    if (response.status === 401 || response.status === 403) {
+      return 'stop'
+    }
     if (!response.ok || !response.body || typeof response.body.getReader !== 'function') {
-      return
+      return 'retry'
     }
     streamConnected.value = true
     const reader = response.body.getReader()
@@ -130,6 +140,7 @@ async function openSseOnce(generation: number): Promise<void> {
         if (done) break
       }
       parser.finish()
+      return active && generation === loopGeneration ? 'retry' : 'stop'
     } finally {
       streamConnected.value = false
       await reader.cancel().catch(() => {})
@@ -137,6 +148,9 @@ async function openSseOnce(generation: number): Promise<void> {
     }
   } catch {
     streamConnected.value = false
+    return !active || generation !== loopGeneration || controller.signal.aborted || !localStorage.getItem('slp-access-token')
+      ? 'stop'
+      : 'retry'
   } finally {
     if (streamAbort === controller) {
       streamAbort = null
@@ -154,14 +168,49 @@ function scheduleReconnect(generation: number) {
 
 async function runStreamLoop(generation: number) {
   if (!active || generation !== loopGeneration) return
-  await openSseOnce(generation)
+  const outcome = await openSseOnce(generation)
   if (!active || generation !== loopGeneration) return
+  if (outcome === 'stop') {
+    stopTeacherReplyNotifications()
+    return
+  }
   scheduleReconnect(generation)
 }
 
+function syncSessionNotifications() {
+  if (typeof localStorage === 'undefined') return
+  const token = localStorage.getItem('slp-access-token')
+  if (!token) {
+    resetTeacherReplyNotifications()
+    return
+  }
+  if (active && activeToken && token !== activeToken) {
+    resetTeacherReplyNotifications()
+    startTeacherReplyNotifications()
+  }
+}
+
+function ensureSessionListener() {
+  if (sessionListenerRegistered || typeof window === 'undefined') return
+  sessionListenerRegistered = true
+  window.addEventListener('session:changed', syncSessionNotifications)
+  window.addEventListener('storage', (event) => {
+    if (event.key === null || event.key === 'slp-access-token' || event.key === 'slp-user-role') {
+      syncSessionNotifications()
+    }
+  })
+}
+
 export function startTeacherReplyNotifications() {
-  if (active) return
+  ensureSessionListener()
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('slp-access-token') : null
+  if (!token) return
+  if (active && activeToken === token) return
+  if (active && activeToken !== token) {
+    resetTeacherReplyNotifications()
+  }
   active = true
+  activeToken = token
   const generation = ++loopGeneration
   void syncUnreadTeacherReplies()
   void runStreamLoop(generation)
@@ -169,6 +218,7 @@ export function startTeacherReplyNotifications() {
 
 export function stopTeacherReplyNotifications() {
   active = false
+  activeToken = null
   loopGeneration++
   clearReconnectTimer()
   if (streamAbort) {
@@ -197,5 +247,6 @@ export function useTeacherReplyNotifications() {
     dismissToast: dismissTeacherReplyToast,
     start: startTeacherReplyNotifications,
     stop: stopTeacherReplyNotifications,
+    reset: resetTeacherReplyNotifications,
   }
 }

@@ -24,6 +24,7 @@ export function resetSession() {
   lastLoadedAt = 0
   user.value = null
   localStorage.removeItem('slp-user-role')
+  localStorage.removeItem('slp-user-id')
   loading.value = false
   error.value = ''
 }
@@ -56,6 +57,9 @@ export function refreshSession(options: RefreshSessionOptions = {}): Promise<voi
       user.value = account
       lastLoadedAt = Date.now()
       localStorage.setItem('slp-user-role', account.role)
+      if (typeof account.id === 'number' && Number.isFinite(account.id)) {
+        localStorage.setItem('slp-user-id', String(account.id))
+      }
     } catch {
       if (request !== requestId) return
       if (localStorage.getItem('slp-access-token') !== token) { pending = null; return refreshSession() }

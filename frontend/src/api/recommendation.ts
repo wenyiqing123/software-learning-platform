@@ -1,3 +1,4 @@
 import { api } from './http'
+import type { RecommendationItem } from './types'
 
-export const recommendations = () => api.get('/recommendations').then((r) => r.data)
+export const recommendations = (): Promise<RecommendationItem[]> => api.get<RecommendationItem[]>('/recommendations').then((r) => r.data)

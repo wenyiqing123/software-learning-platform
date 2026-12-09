@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import {
   ArrowRight,
@@ -40,7 +40,19 @@ const emit = defineEmits<{
 
 const router = useRouter()
 
-const FEYNMAN_DRAFT_KEY = 'slp:feynman-draft'
+const FEYNMAN_DRAFT_KEY_PREFIX = 'slp:feynman-draft:'
+function resolveFeynmanDraftScope(): string {
+  if (typeof localStorage === 'undefined') return 'anon'
+  return (
+    localStorage.getItem('slp-user-id')?.trim()
+    || localStorage.getItem('slp-user-name')?.trim()
+    || 'anon'
+  )
+}
+function resolveFeynmanDraftKey(scope = resolveFeynmanDraftScope()): string {
+  return `${FEYNMAN_DRAFT_KEY_PREFIX}${scope}`
+}
+
 interface FeynmanDraftCache {
   topic: string
   explanation: string
@@ -54,9 +66,11 @@ interface FeynmanRoundSnapshot {
   time: string
 }
 
-function readDraftCache(): FeynmanDraftCache | null {
+let activeFeynmanScope = resolveFeynmanDraftScope()
+
+function readDraftCache(scope = activeFeynmanScope): FeynmanDraftCache | null {
   try {
-    const raw = window.sessionStorage?.getItem(FEYNMAN_DRAFT_KEY)
+    const raw = window.sessionStorage?.getItem(resolveFeynmanDraftKey(scope))
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<FeynmanDraftCache>
     if (typeof parsed.topic !== 'string' || typeof parsed.explanation !== 'string') return null
@@ -86,13 +100,14 @@ const rounds = ref<FeynmanRoundSnapshot[]>([])
 const explanationRef = ref<HTMLTextAreaElement | null>(null)
 
 watch([knowledgePoint, studentExplanation], ([nextTopic, nextExplanation]) => {
+  const key = resolveFeynmanDraftKey(activeFeynmanScope)
   try {
     if (!nextTopic.trim() && !nextExplanation.trim()) {
-      window.sessionStorage?.removeItem(FEYNMAN_DRAFT_KEY)
+      window.sessionStorage?.removeItem(key)
       return
     }
     window.sessionStorage?.setItem(
-      FEYNMAN_DRAFT_KEY,
+      key,
       JSON.stringify({ topic: nextTopic, explanation: nextExplanation }),
     )
   } catch {
@@ -136,8 +151,51 @@ async function loadCoursePoints() {
   }
 }
 
+function syncFeynmanSessionBoundary() {
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('slp-access-token') : null
+  const nextScope = resolveFeynmanDraftScope()
+  if (!token || nextScope !== activeFeynmanScope) {
+    activeFeynmanScope = nextScope
+    if (!token) {
+      knowledgePoint.value = props.initialKnowledgePoint.trim()
+      studentExplanation.value = ''
+      error.value = ''
+      result.value = null
+      diagnosisSynced.value = null
+      rounds.value = []
+      return
+    }
+    const restored = readDraftCache(nextScope)
+    const initialTrimmed = props.initialKnowledgePoint.trim()
+    knowledgePoint.value = initialTrimmed || restored?.topic || ''
+    studentExplanation.value = restored && (!initialTrimmed || restored.topic.trim() === initialTrimmed)
+      ? restored.explanation
+      : ''
+    error.value = ''
+    result.value = null
+    diagnosisSynced.value = null
+  }
+}
+
+function onFeynmanStorageSync(event: StorageEvent) {
+  if (event.key === null || event.key === 'slp-access-token' || event.key === 'slp-user-id' || event.key === 'slp-user-name') {
+    syncFeynmanSessionBoundary()
+  }
+}
+
 onMounted(() => {
   void loadCoursePoints()
+  if (typeof window !== 'undefined') {
+    window.addEventListener('session:changed', syncFeynmanSessionBoundary)
+    window.addEventListener('storage', onFeynmanStorageSync)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('session:changed', syncFeynmanSessionBoundary)
+    window.removeEventListener('storage', onFeynmanStorageSync)
+  }
 })
 
 watch(() => props.courseId, () => {
@@ -154,7 +212,7 @@ function clearForm() {
   result.value = null
   diagnosisSynced.value = null
   try {
-    window.sessionStorage?.removeItem(FEYNMAN_DRAFT_KEY)
+    window.sessionStorage?.removeItem(resolveFeynmanDraftKey(activeFeynmanScope))
   } catch {
     // 忽略存储清理异常
   }

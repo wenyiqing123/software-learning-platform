@@ -166,4 +166,28 @@ describe('FeynmanTeachBackPanel', () => {
     expect(syncBar.text()).toContain('需求分析')
     wrapper.unmount()
   })
+
+  it('isolates feynman draft by userId and clears on logout session:changed', async () => {
+    localStorage.setItem('slp-access-token', 'token-stu-1')
+    localStorage.setItem('slp-user-id', '201')
+    sessionStorage.clear()
+
+    const { wrapper } = await mountPanel({ courseId: 3 })
+    await wrapper.get('[data-testid="feynman-topic-input"]').setValue('需求工程')
+    await wrapper.get('[data-testid="feynman-explanation-input"]').setValue('用户201的费曼解释草稿内容')
+    await flushPromises()
+
+    expect(sessionStorage.getItem('slp:feynman-draft:201')).toContain('用户201的费曼解释草稿内容')
+
+    // 登出后更换为用户 202：不能恢复 201 的草稿
+    localStorage.removeItem('slp-access-token')
+    localStorage.setItem('slp-user-id', '202')
+    window.dispatchEvent(new Event('session:changed'))
+    await flushPromises()
+    expect((wrapper.get('[data-testid="feynman-explanation-input"]').element as HTMLTextAreaElement).value).toBe('')
+
+    wrapper.unmount()
+    localStorage.clear()
+    sessionStorage.clear()
+  })
 })

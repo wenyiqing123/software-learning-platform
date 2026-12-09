@@ -31,6 +31,7 @@ const submitting = ref(false)
 const error = ref('')
 const feedbackNotice = ref('')
 const sessionReviewedCount = ref(0)
+let cardLoadSeq = 0
 
 const ratingPreviews = getSpacedRatingPreviews()
 
@@ -54,6 +55,7 @@ async function loadCourses() {
 }
 
 async function loadCards(keepIndex = false) {
+  const seq = ++cardLoadSeq
   loading.value = true
   error.value = ''
   try {
@@ -61,6 +63,7 @@ async function loadCards(keepIndex = false) {
       ...(courseId.value ? { courseId: courseId.value } : {}),
       dueOnly: dueOnly.value,
     })
+    if (seq !== cardLoadSeq) return
     cards.value = Array.isArray(list) ? list : []
     if (!keepIndex || currentIndex.value >= cards.value.length) {
       currentIndex.value = 0
@@ -68,10 +71,14 @@ async function loadCards(keepIndex = false) {
     resetCardToFront()
     hasLoadedOnce.value = true
   } catch (cause) {
-    error.value = apiError(cause, '主动回忆闪卡暂时无法加载，请稍后重试。')
-    cards.value = []
+    if (seq === cardLoadSeq) {
+      error.value = apiError(cause, '主动回忆闪卡暂时无法加载，请稍后重试。')
+      cards.value = []
+    }
   } finally {
-    loading.value = false
+    if (seq === cardLoadSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -95,11 +102,13 @@ function goNext() {
 async function submitRecall(rating: 0 | 1 | 2 | 3) {
   const card = currentCard.value
   if (!card || submitting.value) return
+  const seq = cardLoadSeq
   submitting.value = true
   error.value = ''
   feedbackNotice.value = ''
   try {
     const updated = await learningApi.reviewFlashcard(card.knowledgePointId, rating)
+    if (seq !== cardLoadSeq) return
     window.dispatchEvent(new Event('learning:changed'))
     sessionReviewedCount.value += 1
     const preview = ratingPreviews.find((p) => p.rating === rating)
@@ -118,7 +127,7 @@ async function submitRecall(rating: 0 | 1 | 2 | 3) {
       goNext()
     }
   } catch (cause) {
-    error.value = apiError(cause, '保存闪卡复习结果失败，请稍后重试。')
+    if (seq === cardLoadSeq) error.value = apiError(cause, '保存闪卡复习结果失败，请稍后重试。')
   } finally {
     submitting.value = false
   }

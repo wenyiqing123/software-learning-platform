@@ -22,6 +22,7 @@ const saving=ref(false)
 const error=ref('')
 const taskHint=ref<TaskHint|null>(null)
 let hintTimer:ReturnType<typeof setTimeout>|null=null
+let loadSeq=0
 const used=computed(()=>plan.value?.tasks.filter(task=>task.state==='COMPLETED').reduce((sum,task)=>sum+task.minutes,0)??0)
 const scheduled=computed(()=>plan.value?.tasks.reduce((sum,task)=>sum+task.minutes,0)??0)
 function clearHintTimer(){
@@ -45,16 +46,41 @@ function showTaskHint(task:StudyPlanTask,message:string){
   taskHint.value={ taskId:task.id, title:task.title, type:task.type, path:task.path, message }
   scheduleHintDismiss()
 }
-async function load(){loading.value=true;error.value='';try{plan.value=await learningApi.studyPlanToday();budget.value=plan.value.budgetMinutes}catch{error.value='暂时无法读取每日计划，请检查服务连接后重试。'}finally{loading.value=false}}
-async function generate(){if(saving.value)return;saving.value=true;error.value='';dismissTaskHint();try{plan.value=await learningApi.generateStudyPlan(budget.value)}catch(cause){const e=cause as {response?:{data?:{message?:string;detail?:string}}};error.value=e.response?.data?.message||e.response?.data?.detail||'计划生成失败，请检查服务连接。'}finally{saving.value=false}}
+async function load(){
+  const seq=++loadSeq
+  loading.value=true;error.value=''
+  try{
+    const loaded=await learningApi.studyPlanToday()
+    if(seq!==loadSeq) return
+    plan.value=loaded;budget.value=loaded.budgetMinutes
+  }catch{
+    if(seq===loadSeq) error.value='暂时无法读取每日计划，请检查服务连接后重试。'
+  }finally{
+    if(seq===loadSeq) loading.value=false
+  }
+}
+async function generate(){
+  if(saving.value)return
+  const seq=++loadSeq
+  saving.value=true;error.value='';dismissTaskHint()
+  try{
+    const generated=await learningApi.generateStudyPlan(budget.value)
+    if(seq===loadSeq) plan.value=generated
+  }catch(cause){
+    if(seq===loadSeq){const e=cause as {response?:{data?:{message?:string;detail?:string}}};error.value=e.response?.data?.message||e.response?.data?.detail||'计划生成失败，请检查服务连接。'}
+  }finally{saving.value=false}
+}
 async function action(task:StudyPlanTask,kind:'COMPLETE'|'SKIP'){
   if(saving.value)return
+  const seq=++loadSeq
   saving.value=true;error.value=''
   try{
     await learningApi.updateStudyPlanTask(task.id,kind)
     if(taskHint.value?.taskId===task.id) dismissTaskHint()
-    plan.value=await learningApi.studyPlanToday()
+    const refreshed=await learningApi.studyPlanToday()
+    if(seq===loadSeq) plan.value=refreshed
   }catch(cause){
+    if(seq!==loadSeq) return
     const e=cause as {response?:{data?:{message?:string;detail?:string}}}
     const msg=e.response?.data?.message||e.response?.data?.detail||'请先完成对应课程阅读、正确作答或复习，再标记计划任务完成'
     if(kind==='COMPLETE'){

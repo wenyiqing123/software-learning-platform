@@ -1,4 +1,4 @@
-import { refreshAccessToken } from './http'
+import { extractApiErrorDetail, refreshAccessToken } from './http'
 
 export type TutorAttachmentCategory = 'word' | 'pdf' | 'ppt' | 'excel' | 'text' | 'code' | 'image'
 
@@ -40,14 +40,14 @@ export async function parseTutorFiles(files: File[]): Promise<TutorUploadedAttac
   }
 
   let response = await sendRequest()
-  if (response.status === 401 && typeof localStorage !== 'undefined' && localStorage.getItem('slp-refresh-token')) {
+  if (response.status === 401) {
     await refreshAccessToken()
     response = await sendRequest()
   }
 
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
-    throw new Error(payload?.detail || payload?.message || `文件解析失败 (${response.status})`)
+    throw new Error(extractApiErrorDetail(payload, `文件解析失败 (${response.status})`))
   }
   return Array.isArray(payload?.files) ? payload.files : []
 }

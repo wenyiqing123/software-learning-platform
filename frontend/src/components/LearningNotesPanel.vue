@@ -1,5 +1,15 @@
+<script lang="ts">
+interface SectionDraft { editingId: number | null; title: string; content: string; tags: string }
+const draftCache = new Map<string, SectionDraft>()
+if (typeof window !== 'undefined') {
+  window.addEventListener('session:changed', () => {
+    draftCache.clear()
+  })
+}
+</script>
+
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Bookmark, ChevronDown, NotebookPen, X } from '@lucide/vue'
 import { api, apiError, type LearningBookmark, type LearningNote } from '../api/client'
 import { buildQuickNoteTags, parseNoteTags } from '../domain/noteTags'
@@ -7,8 +17,18 @@ import ConfirmDialog from './ConfirmDialog.vue'
 import LearningNotesBody from './LearningNotesBody.vue'
 import SpringModal from './SpringModal.vue'
 
-interface SectionDraft { editingId: number | null; title: string; content: string; tags: string }
-const draftCache = new Map<number, SectionDraft>()
+function resolveDraftScope(): string {
+  if (typeof localStorage === 'undefined') return 'anon'
+  return (
+    localStorage.getItem('slp-user-id')?.trim()
+    || localStorage.getItem('slp-user-name')?.trim()
+    || 'anon'
+  )
+}
+
+function buildDraftKey(sectionId: number, scope = resolveDraftScope()): string {
+  return `${scope}:${sectionId}`
+}
 
 const props = defineProps<{ sectionId: number; knowledgePointId?: number; knowledgePointName?: string; sectionTitle?: string; startCollapsed?: boolean }>()
 const emit = defineEmits<{
@@ -28,6 +48,7 @@ const collapsed = ref(Boolean(props.startCollapsed))
 const composerModalOpen = ref(false)
 const modalBodyRef = ref<{ focusContent: () => void; getContentInput: () => HTMLTextAreaElement | null } | null>(null)
 const draft = reactive({ title: '', content: '', tags: '' })
+let activeDraftScope = resolveDraftScope()
 
 const modalTitle = computed(() => (props.sectionTitle ? `课程笔记 · ${props.sectionTitle}` : '课程笔记'))
 const quickTags = computed(() => buildQuickNoteTags(props.knowledgePointName))
@@ -64,7 +85,7 @@ function resetDraft(clearCache = true) {
   draft.title = ''
   draft.content = ''
   draft.tags = ''
-  if (clearCache) draftCache.delete(props.sectionId)
+  if (clearCache) draftCache.delete(buildDraftKey(props.sectionId, activeDraftScope))
 }
 function failure(cause: unknown) { return apiError(cause, '学习记录暂时无法保存，请稍后重试。') }
 async function load() {
@@ -136,12 +157,13 @@ async function toggleBookmark() {
 
 defineExpose({ prefillExcerpt, toggleBookmark, openComposer, closeComposer })
 watch(() => props.sectionId, (nextId, prevId) => {
+  const keyScope = activeDraftScope
   if (prevId && (draft.title.trim() || draft.content.trim() || draft.tags.trim() || editingId.value !== null)) {
-    draftCache.set(prevId, { editingId: editingId.value, title: draft.title, content: draft.content, tags: draft.tags })
+    draftCache.set(buildDraftKey(prevId, keyScope), { editingId: editingId.value, title: draft.title, content: draft.content, tags: draft.tags })
   } else if (prevId) {
-    draftCache.delete(prevId)
+    draftCache.delete(buildDraftKey(prevId, keyScope))
   }
-  const restored = draftCache.get(nextId)
+  const restored = draftCache.get(buildDraftKey(nextId, keyScope))
   if (restored) {
     editingId.value = restored.editingId
     draft.title = restored.title
@@ -153,7 +175,45 @@ watch(() => props.sectionId, (nextId, prevId) => {
   }
   void load()
 })
-onMounted(() => void load())
+
+function syncDraftSessionBoundary() {
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('slp-access-token') : null
+  const nextScope = resolveDraftScope()
+  if (!token || nextScope !== activeDraftScope) {
+    draftCache.clear()
+    resetDraft(false)
+    activeDraftScope = nextScope
+    if (!token) {
+      notes.value = []
+      bookmarked.value = false
+      error.value = ''
+      notice.value = ''
+      return
+    }
+    void load()
+  }
+}
+
+function onStorageSync(event: StorageEvent) {
+  if (event.key === null || event.key === 'slp-access-token' || event.key === 'slp-user-id' || event.key === 'slp-user-name') {
+    syncDraftSessionBoundary()
+  }
+}
+
+onMounted(() => {
+  void load()
+  if (typeof window !== 'undefined') {
+    window.addEventListener('session:changed', syncDraftSessionBoundary)
+    window.addEventListener('storage', onStorageSync)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('session:changed', syncDraftSessionBoundary)
+    window.removeEventListener('storage', onStorageSync)
+  }
+})
 </script>
 
 <template>
