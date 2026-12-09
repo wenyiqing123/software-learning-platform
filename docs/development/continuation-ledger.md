@@ -622,3 +622,25 @@
   - 后端 Maven 全量（JDK 21 `21.0.13+9`）：`learning-service` **209/209**、`ai-service` **117/117**、`learning-gateway` **5/5**，合计 **331/331 passed**（0 失败 / 0 错误 / 0 跳过）；
   - 前端 Vitest：`83 passed (83)` 测试文件、**318 passed (318)** 用例；
   - 样式、构建与 Playwright：`scan-vue-classes.mjs --check` **71 文件 / 2,572 处类名 / 0 missing**；全仓 `0 !important`（4 份全局 CSS 共 `73,609 B`）；`npm run build` **3.09s**（`0 error / 0 chunk warning`）；Playwright 双视口 **212/212 场景 passed**（目视抽检 `student-guide`、`tutor-escalated`、`tutor-teacher-qa` 与 `admin-unresolved-qa` 截图后已清空 `.ui-visual-review`）；`git diff --check` 退出码 **0**。
+
+### V23 深度闭环审计加固与第 3 批收官记录（2026-12-09）
+
+- **分支与策略边界**：基于 `11a7391` 在独立分支 `fix/p0-backend-closure` 分三批次稳健推进（先审计记录 `adbfb37` `docs/development/audit-and-oss-round3-plan.md`，再先后完成第 1、2 批全栈缺陷止血闭环与第 3 批 2 项收官新功能），全程严守 **外部 Mecha-QA / NebulaGraph / 模型权重零修改**、**`RANKED` 后台约束零泄露** 与 **不推送远程** 红线，最终数据库结构严格定格在 **Flyway V23**（共 23 个不可变迁移脚本）。
+- **第 1 批 — 后端安全止血、长事务拆解与学术纠偏**：
+  1. `4c176bd`（`fix(security)`）：打通 `learning-service` / `ai-service`（`AiJwtFilter`） / `learning-gateway`（`TraceAndSecurityGlobalFilter`、`TtsJwtAuthGlobalFilter`）的 Redis Access Token 撤销与禁用校验；消除 `TokenRevocationService` 与网关限流边界风险及 XFF 首值信任漏洞；收紧 `/api/ai/micro-lesson` 与 `/api/ai/compare*` 为 `ADMIN` 角色；加固 `AttachmentPromptSupport` 与 `python-knowledge-bridge` 解析魔数/流式限长/Zip Bomb/图像像素限制。
+  2. `73467d8`（`fix(compliance)`）：封堵未作答变式题套取标准答案旁路；`WrongQuestionAnalyzeService` 对三元组实施检索白名单过滤；`python-knowledge-bridge` 透出 NebulaGraph 503 异常；修正降级来源误标、Qwen 矩阵脱敏与合规守卫范围（同步全面替换过期措辞为“透明固定间隔复习规则”）。
+  3. `4a70842`（`fix(reliability)`）& `380ac07`（`fix(deploy)`）：将 `MicroLessonService`、`CognitiveDiagnosisService` 远程 IO 彻底移出 DB 事务，加固 `UnresolvedQuestionNotificationBroker` 原子列表维护与连接数上限，对齐图谱缓存键与 MySQL 8 `ONLY_FULL_GROUP_BY` 共性错因众数聚合，并对齐 `compose.server.yml`。
+- **第 2 批 — 前端状态机/隐私隔离、后端死锁/信号/缓存/链路追踪闭环**：
+  1. `a8389ae`（`fix(frontend)`）：修复 `AdminUnresolvedQuestionsView` 切换筛选/选项时的脏草稿错发、`useTeacherReplyNotifications` 登出退订重置、`LearningNotesPanel` 按账号隔离草稿、`WrongQuestionWorkbenchModal` 递增序号与 `try/catch` 兜底，以及 `useAudioLipSync` / `useTutorSpeechQueue` 超时锁死与熔断计次漏洞，补齐前后端 DTO 与 `useUnsavedChanges` 防丢守卫。
+  2. `32252c2`（`fix(backend)`）：新增 `V23__batch2_reliability_indexes.sql`，统一跨表写锁顺序消除 AB-BA 死锁，修复错传主键与事务前解锁问题，将 V17 保持度与 V18 闪卡 `recallRating >= 2` 刷钟贯通全链路并补全缓存与快照失效闭环。
+  3. `93d913c`（`fix(observability)`）& `137d5a1`（`test(frontend)`）：贯通 `AnswerStreamSession`、`ComparisonExecutor` 及 Python Bridge 的全链路 `X-Trace-Id` 透传，补齐 `/api/admin/**` 安全兜底与 SSE 25s 心跳/用户下线断流，收紧 `tts_service.py` 20s 总预算与 `ffmpeg` 子进程超时；对齐冒烟夹具并通过全部门禁。
+- **第 3 批 — 高价值新功能收官与 V23 文档同步（0 新增迁移，维持 V23）**：
+  1. **`R3-NF-1`（`27cd321` `feat(admin): connect blind-spot insights to micro-lesson and question-bank workflows`）**：新建 `domain/teachingFeedback.ts`，将 `AdminUnresolvedQuestionsView`、`TeachingDashboardView`、`AdminCoverageAuditView` 的盲区一键路由跳转至 `MicroLessonAdminView`、`AdminView`、`QuestionBankView`、`AdminDiagnosisView` 并支持显式预填（绝不未经确认自动落库或触发 LLM），同步修正跳转脏草稿二次确认弹窗与 11px 字号违规。
+  2. **`R3-NF-3`（`86245f9` `feat(report): add student study portfolio and printable review handout export`）**：扩展 `LearningReportMapper`（6 条 H2/MySQL8 兼容只读查询，严禁查询 `answer_json`）、`LearningReportService.portfolio(...)` 与 `LearningReportController` `GET /api/reports/portfolio`（`@PreAuthorize("hasRole('STUDENT')")`），补充 `LearningReportServiceTest`、`RoleBoundaryMvcTest` 与 `LearningReportPortfolioIntegrationTest`；前端新增 `domain/reviewHandout.ts`、`StudyPortfolioHandoutPanel.vue`、改造 `LearningReportView.vue` 与 `@media print` 样式并扩充 `authenticated-ui-smoke.mjs`（新增 `student-review-handout` 与 `admin-teaching-feedback-flow`，强化 `student-guide-topbar` 回退等待）。
+  3. **`P2-4`（Commit 3 本次文档对齐）**：全面同步 `README.md`、`docs/api.md`、`docs/ui-design.md`、`docs/test-report.md`、`docs/毕业设计工程验收报告.md`、`docs/答辩现场演示剧本与故障应急清单.md` 与本台账至 **V23**。
+- **V23 终版全仓实测门禁结果**：
+  - 后端 Maven 四模块（Temurin JDK `21.0.13+9`）：`learning-common` **5/5**、`learning-service` **278/278**、`ai-service` **149/149**、`learning-gateway` **13/13**，合计 **445/445 passed**（0 失败 / 0 错误 / 0 跳过）；
+  - Python Knowledge Bridge（`.venv` `unittest discover`）：**27/27 passed**；
+  - 前端全量 Vitest（`npx vitest run --maxWorkers=2`）：**121 passed (121)** 个测试文件 / **501 passed (501)** 项用例通过；
+  - AST 样式与生产构建：`scan-vue-classes.mjs --check` **90** Vue 文件 / **3,999** 处用法 / **0 missing classes**；全仓 `git grep -n "!important" frontend/src/` 严格 **0** 命中；4 份全局 CSS 共 **104,014 B**；`npm run build` 耗时 **3.14s**（**0 error / 0 chunk warning**）；
+  - Playwright 双视口 UI 冒烟（`node scripts/authenticated-ui-smoke.mjs`）：**216/216 场景 passed**（`1440×900` & `1280×800`，0 横向溢出，抽检确认后已彻底删除 `frontend/.ui-visual-review`）；`git diff --check` 退出码 **0**。

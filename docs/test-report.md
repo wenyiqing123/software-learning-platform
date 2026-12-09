@@ -442,5 +442,30 @@ git diff --check:  pass
 
 ### 4. 答辩现场仍需手动确认的外部依赖检查项
 
-1. **Docker 容器化真实网络连通与镜像版本**：确认 MySQL 8.0（已自动执行至 V22 Flyway 迁移）、Redis、RabbitMQ、NebulaGraph（含图空间与 `NEBULA_PASSWORD` 非默认口令）服务均处于健康状态；
+1. **Docker 容器化真实网络连通与镜像版本**：确认 MySQL 8.0（已自动执行至 **V23** Flyway 迁移，共 23 个不可变脚本）、Redis、RabbitMQ、NebulaGraph（含图空间与 `NEBULA_PASSWORD` 非默认口令）服务均处于健康状态；
 2. **外部大模型与 TTS 运行时凭证**：确认真实环境中已配置有效 `OPENAI_API_KEY` 与目标模型服务（`deepseek-chat` / `qwen35-base`），以及 `python-knowledge-bridge` 宿主可正常连通轻量语音合成端点（`edge-tts` / 备选兜底）或确认离线降级静音展示策略。
+
+## V23 深度体检加固与第 3 批新功能收官验收报告（2026-12-09）
+
+基于 `11a7391` 在独立分支 `fix/p0-backend-closure` 完成 **第 1 批后端高危安全/长事务止血与合规纠偏**（`4c176bd`、`73467d8`、`4a70842`、`380ac07`）、**第 2 批前端隐私/状态机闭环与后端死锁/信号/缓存/链路追踪加固**（`a8389ae`、`32252c2`、`93d913c`、`137d5a1`，含 `V23__batch2_reliability_indexes.sql`），以及 **第 3 批两大收官新功能**（`R3-NF-1` 教研反哺闭环、`R3-NF-3` 个人考前复习讲义组装导出；严格维持 **V23 零新增数据库迁移**）。
+
+### 1. V23 终版全仓门禁实测矩阵
+
+| 验收维度 | 运行环境与执行命令 | 实测通过结果 | 结论 |
+| --- | --- | ---: | --- |
+| **Java 后端四模块全量回归** | Temurin JDK `21.0.13+9`；`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"` | **445/445 passed** | **100% 通过** |
+| ├─ `learning-common` | `AuthRevocationKeysTest`（3/3）、`TraceHeadersTest`（2/2） | **5/5 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `learning-service` | 含 `LearningReportServiceTest`（3/3）、`LearningReportPortfolioIntegrationTest`（1/1，H2 MySQL 模式 V10/V20/V21 实跑跨生隔离与 `ONLY_FULL_GROUP_BY` 去重）、`RoleBoundaryMvcTest`（6/6，含 `/api/reports/portfolio` 学生 200/管理员 403）、`Batch2IndexMigrationTest`、`AuthAndAdminSseDisconnectTest` 等全部用例 | **278/278 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `ai-service` | 含 `AiTokenRevocationCheckerTest`、`WrongQuestionAnalyzeServiceTest`、`AttachmentPromptSupportTest`、`AiSecurityConfigTest` 等全部用例 | **149/149 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| └─ `learning-gateway` | `GatewayFiltersTest`（7/7）+ `GatewayRouteConfigurationTest`（6/6） | **13/13 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| **Python Knowledge Bridge** | `python-knowledge-bridge/.venv`；`.\.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v`（含文件流式/魔数/Zip Bomb/路径清洗、NebulaGraph 503 透传与 TTS 预算/ffmpeg 超时降级） | **27/27 passed**（`OK`） | **100% 通过** |
+| **前端单元与集成测试** | `cd frontend; npx vitest run --maxWorkers=2`（含 `teachingFeedback.test.ts`、`reviewHandout.test.ts`、`LearningReportView.test.ts`、全部教研反哺测试、`design-system-contract.test.ts`、`compliance-guard.test.ts`） | **121 文件 / 501 项 passed** | **100% 通过** |
+| **AST 类名与 CSS 合规扫描** | `node scripts/scan-vue-classes.mjs --check` & `git grep -n "!important" frontend/src/` | **90** Vue 文件 / **3,999** 类用法 / **0 missing classes**；4 份全局 CSS 共 **104,014 B**；**0 `!important`**；0 `.vue <style>` `#hex` / 非法字号 | **100% 合规** |
+| **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | 构建 **3.14s**（**0 error / 0 chunk warning**） | **100% 通过** |
+| **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（新增 `student-review-handout` 与 `admin-teaching-feedback-flow`，强化 `student-guide-topbar` 回退等待；`1440×900` & `1280×800`） | **216/216 场景 passed**（0 横向溢出、0 按钮挤压、0 控制台异常；抽检新场景双视口截图后已清空 `.ui-visual-review`） | **100% 通过** |
+| **代码规范与迁移卫生** | `git diff --check` & `backend/.../db/migration` 脚本盘点 | `git diff --check` 退出码 **0**；Flyway 严格停留在 **V23**（共 **23** 个脚本） | **通过** |
+
+### 2. 第 3 批新增特性专项校验要点
+
+1. **`R3-NF-1` 教研反哺联动核验**：`AdminUnresolvedQuestionsView`、`TeachingDashboardView`、`AdminCoverageAuditView` 跳转传参经纯函数 `buildTeachingFeedbackRoute` 统一组装，跳转微课、课程题库、批量题库与错因诊断后只展示来源上下文并供显式按需预填，不未经教师确认自动写库或自动发起高成本 LLM 生成；存在未提交回复草稿时由 `ConfirmDialog` 确认丢弃后再重置基线跳转，杜绝二次确认弹窗与跨人草稿串扰。
+2. **`R3-NF-3` 个人复习讲义汇编核验**：后端 `GET /api/reports/portfolio` 严格锁定 `ROLE_STUDENT` 本人数据，实测 `ADMIN` 越权返回 `403`；H2 集成测试实测隔离其他学生记录、过滤停用课程题目并严格不查询 `answer_json`；前端支持 5 板块实时勾选隐藏、无数据时诚实显示“暂无记录”、Markdown 转义（防止 `#`/`|`/`<script>` 破坏结构）及 `@media print` 清晰排版（0 `!important`）。

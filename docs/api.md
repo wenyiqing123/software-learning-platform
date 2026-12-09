@@ -39,8 +39,9 @@
 | GET | /diagnosis/learning-pathway | 仅 STUDENT；可选 `courseId`、`refreshGuidance`；融合难度加权客观表现、14 天半衰期保持、费曼主观理解与未掌握错题计算多源认知状态 `theta`，判定 6+1 类典型学情画像，按公式(3)（`0.3*outdeg + 0.5*(1-theta) + 0.2*pre`）与拓扑+BFS 生成 2–5 步最简先修路径，调用 `/ai/learning-guidance` 生成循证导学建议（离线时自动降级 `RULE_FALLBACK`），并维护 `ACTIVE` 闭环周期快照 |
 | POST | /diagnosis/cycles/start | 仅 STUDENT；可选 `courseId`；归档既有 `ACTIVE` 周期为 `SUPERSEDED`，以当前认知状态作为新基线开启新一轮导学闭环 |
 | POST | /diagnosis/cycles/{cycleId}/rediagnose | 仅 STUDENT 且仅归属本人（越权返回 404）；对比初诊基线与当前多源认知状态计算增益 `averageGain`，达标（≥ 60%）节点标记 `RESOLVED` 移出薄弱集，增幅不显著（< 5%）节点标记 `NEEDS_REINFORCEMENT` 并自动切换推荐学习资源类型进行二次强化 |
-| GET | /reports/learning?days=7&courseId=... | 当前用户阶段性学习报告；days 为1–30，按课程返回阅读、练习、复习、计划、每日活动、章节、知识点数据及可选 `diagnosisClosure` 导学闭环汇总 |
+| GET | /reports/learning?days=7&courseId=... | 当前用户阶段性学习报告；days 为1–30，按课程返回阅读、练习、复习、计划、每日活动、章节、知识点数据及可选 `diagnosisClosure`/`wrongRemediation` 闭环汇总 |
 | GET | /reports/learning/export?days=7&courseId=... | 同口径 UTF-8 CSV 导出；仅导出当前用户可见汇总 |
+| GET | /reports/portfolio?days=7&courseId=... | **仅 STUDENT（ADMIN 403、未登录 401）**；零迁移只读聚合个人学习成长档案 / 考前复习讲义，返回最新 V20 认知诊断摘要、V17 遗忘预警薄弱清单、V21 错题本归因要点与真实关联三元组（绝不含 `answer_json`/`explanation`）、费曼自检遗漏点、个人笔记与启用课程收藏 |
 | GET | /learning/notes?sectionId=... | 当前用户的课程小节笔记；可选知识点筛选，结果按最近更新时间排序 |
 | POST | /learning/notes | 创建本人笔记；sectionId 与 knowledgePointId 必须二选一，支持标题、正文和最多10个标签 |
 | PUT / DELETE | /learning/notes/{id} | 更新或删除本人笔记；不能操作其他用户记录 |
@@ -140,7 +141,7 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 
 - `GET /admin/experiments/fixed-suite` 为管理员提供只读的固定实验套件 manifest，包含 8 个由系统预置的典型案例（仅含 `caseId`、`question`、`sourceSection` 与 `knowledgePoint`），不含答案 key，也不构成教师审核过的参考答案 corpus。
 - 批次实验队列仅驻留浏览器内存（browser-only batch queue），逐项调用真实 `POST /experiments/run` 并独立保存，失败继续推进；队列与进度不声称服务端持久队列或刷新恢复；现有 compare endpoint 超时时间最长支持 600s。
-- 数据库 Flyway 迁移已应用至 **V20**（`V20__cognitive_diagnosis_closed_loop.sql` 新增 `feynman_diagnosis_record` 与 `cognitive_diagnosis_cycle` 表，连同 `V19__tutor_unresolved_questions.sql`、`V18__flashcard_review_state.sql`、`V17__knowledge_mastery_peak.sql` 与 `V16` 实验顺序字段），历史 V1–V20 迁移严格不可变，未来扩展预留 V21+。
+- 数据库 Flyway 迁移已应用至 **V23**（在 V20 `V20__cognitive_diagnosis_closed_loop.sql` 基础上包含 `V21__wrong_question_closed_loop.sql`、`V22__wrong_question_indexes.sql` 与 `V23__batch2_reliability_indexes.sql` 共 23 个不可变迁移脚本）。
 
 ## 最终合规守卫
 
@@ -179,3 +180,9 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 - `POST /api/tutor/unresolved-questions/{id}/to-flashcard`（`learning-service`，STUDENT）：仅限 `RESOLVED` 工单，幂等生成复习闪卡并返回 `{ knowledgePointId, knowledgePointName, alreadyExists, message }`。
 - `GET /api/reports/learning` & `/export`：向后兼容新增 `wrongRemediation`（`{ unmasteredCount, masteredTotal, verifiedCount, periodRemediatedCount, remediationRate, errorTypeDistribution: [{ errorType, count }] }`）与对应 CSV 汇总行。
 - `POST /api/ai/learning-guidance`（`ai-service`，STUDENT）：请求模型新增可选兼容字段 `recentErrorTypes: string[]`，用于将近期未消错高频错因融入导学建议与规则兜底。
+
+## V23 安全治理、可靠性闭环与复习讲义接口对齐（第 1–3 批）
+
+- **跨服务鉴权与撤销闭环**：`learning-service`、`ai-service`（`AiJwtFilter`）与 `learning-gateway`（`TraceAndSecurityGlobalFilter` / `TtsJwtAuthGlobalFilter`）统一通过 Redis 校验证书撤销（密码修改/强退/登出）及用户启用状态（`enabled=false`）；`/api/ai/micro-lesson` 与 `/api/ai/compare*` 严格收紧为 `ADMIN` 角色；`TokenRevocationService` 与网关限流均采用有界 LRU/过期清理并消除 X-Forwarded-For 首值伪造漏洞。
+- **防泄漏、长事务与链路追踪闭环**：`/api/quiz/wrong-questions/{questionId}/analyze` 与 `to-note` 严格校验 `(userId, questionId)` 必须已属于当前学生错题本或历史作答记录；`WrongQuestionAnalyzeService` 对模型返回的 `relatedTriples` 执行检索结果白名单过滤；`python-knowledge-bridge` 对 NebulaGraph 异常透出 503 而不返回空 200；`MicroLessonService`、`CognitiveDiagnosisService` 将远程 HTTP/LLM IO 移出数据库事务；`UnresolvedQuestionNotificationBroker` 增设 25s SSE 心跳与下线断流；全链路透传 `X-Trace-Id` 与 MDC 日志跟踪。
+- **学生个人考前复习讲义聚合接口（`GET /api/reports/portfolio`）**：继承 `LearningReportController` 类级 `@PreAuthorize("hasRole('STUDENT')")`；仅以 `auth.getName()` 为 `userId` 查询个人启用课程数据；`wrongQuestions` 返回已入错题本的题干、归因、概念辨析与至多 3 条真实关联三元组，严禁查询或透出 `answer_json`/`explanation` 与任何后台约束文本。

@@ -146,7 +146,7 @@
   - 四份全局 CSS 最终大小与职责边界：
     - `styles-design-system.css`（28,734 B）：全站唯一 token 源；统一冷灰白画布 `#f7f8fa`、白色内容层、浅灰绿次级层与克制墨绿品牌色 `#0f766e`；映射 Element Plus `--el-*` 变量（主色、边框、表头/hover、对话框圆角 12px、输入框圆角 8px、无障碍 focus-ring）；管理通用按钮（`.button-dark`, `.button-outline` 等）、通用输入框、反馈状态与无障碍减弱动效适配；
     - `styles.css`（15,535 B）：掌控 App shell 响应式框架布局、侧边栏折叠/展开、顶部栏、面包屑导航、页面标题排版与全站媒体查询（900px 折叠侧栏、620px 移动端底部导航）；
-    - `styles-learning.css`（11,389 B）：纯粹内聚于学习与评测业务领域，覆盖选择/判断题卡（`.quiz-layout`, `.answer-option`）、错题行、艾宾浩斯复习队列、动态学习计划卡、微课阅读流、Paas 桌面单行 9 格量表与实验结果网格；
+    - `styles-learning.css`（11,389 B）：纯粹内聚于学习与评测业务领域，覆盖选择/判断题卡（`.quiz-layout`, `.answer-option`）、错题行、固定间隔复习队列、动态学习计划卡、微课阅读流、Paas 桌面单行 9 格量表与实验结果网格；
     - `styles-graph.css`（3,297 B）：内聚于知识图谱画布容器、图例、工具栏、先修路径层级面板与全屏沉浸视口；
     - 四文件合计 **58,955 B**；全仓全局 CSS 与全部 49 个 Vue SFC 模板中 `!important` 严格为 0。
 - **双角色空间与工作台架构锁定**：
@@ -238,3 +238,14 @@
   - `App.vue` 集成角色敏感的全局 SSE 通知监听器（仅在 `STUDENT` 登录态建连、支持 4s 退避重连与零阻塞 `networkidle`），老师解答后于窗口右下角弹出可直达 `/tutor?activity=teacher&questionId=...` 的实时通知浮窗；`TutorTeacherQaPanel.vue` 具备符合语义层级的 `<h1>` + `.section-description`、状态筛选与 Markdown 教师解答渲染，打开即自动同步已读并扣减未读角标。
 - **管理端“学生答疑”工作台（`AdminUnresolvedQuestionsView.vue` / `AdminContentCenterView.vue`）**：在“内容与题库中心”接入第 6 标签页与左侧二级子菜单 **“学生答疑”**，支持三项待办/已办/累计 KPI 统计、状态筛选与关键词检索、左侧提问队列 + 右侧详情/Markdown 教师解答编辑（附 `useUnsavedChanges` 未提交离开防丢确认），提交后即时更新待处理计数。
 - **学生端专属使用文档（`StudentGuideView.vue` / `/guide`）**：在 `App.vue` 顶栏 `快速检索 Ctrl K` **紧邻左侧**放置角色隔离的 **“使用文档”** 快捷入口（`ADMIN` 严格不可见，保持学生端左侧 5 组导航结构不变），提供吸顶目录 + 移动端下拉章节切换 + 7 个无学术越界措辞的核心功能使用指南章节与 `<KbdBadge>` 快捷键速查；全局四份 CSS（`styles-design-system.css` 34,750 B、`styles.css` 23,243 B、`styles-learning.css` 11,389 B、`styles-graph.css` 4,227 B）合计 **73,609 B**，全仓严格 **0 `!important`**、**0 missing classes**。
+
+### V23 第 3 批：教师端教研反哺联动与学生端考前复习讲义设计规范（2026-12-09）
+
+- **`R3-NF-1` 教师端“高频盲区 → 一键教研反哺”路由上下文设计（`domain/teachingFeedback.ts`）**：
+  - 统一串联管理端 **V19 未解问题（`AdminUnresolvedQuestionsView.vue`）**、**教学总览薄弱知识点与共性错因（`TeachingDashboardView.vue`）** 及 **资产覆盖体检（`AdminCoverageAuditView.vue`）** 至目标内容工作台（`MicroLessonAdminView.vue`、`AdminView.vue`、`QuestionBankView.vue`、`AdminDiagnosisView.vue`）；
+  - **防误触发与脏草稿保护**：仅做 URL Query 上下文展示（如来源卡片 `micro-lesson-mistake-hint` / `diagnosis-feedback-banner` / `question-bank-feedback-banner`）与手动点击显式预填按钮操作，严禁自动提交落库或自动触发 LLM 请求；若离开前教师回复框存在未提交输入，由 `ConfirmDialog` 先行确认放弃后再清空脏状态跳转，避免与 `useUnsavedChanges` 路由守卫二次弹窗冲突；保持管理员 3 大顶层工作台不变。
+- **`R3-NF-3` 学生个人考前复习讲义与打印规范（`StudyPortfolioHandoutPanel.vue` / `LearningReportView.vue` / `domain/reviewHandout.ts`）**：
+  - 在 `LearningReportView.vue` 顶部融入紧凑双模式分段切换（`阶段性报告` / `考前复习讲义`，支持 `?mode=handout` 直达），由独立请求序号保护并发切换；
+  - `StudyPortfolioHandoutPanel.vue` 顶部工具栏（`.handout-controls.no-print`）提供 5 大真实数据板块复选框（概况与诊断摘要、遗忘预警与薄弱点、错题归因要点、费曼自检遗漏点、个人笔记与收藏）、一键下载 UTF-8 Markdown（`.md`，由纯函数 `buildReviewHandoutMarkdown` 对特殊标题 `#`/`|`/`` ` ``/HTML 进行安全转义）以及 `window.print()` 打印 / 另存 PDF 按钮；
+  - 样式与排版严格遵循单层 `.handout-sheet` + `.handout-subcard` 层次（`var(--surface)` / `var(--surface-soft)` / `var(--surface-tint)` 避免嵌套白卡）、零 `#hex`、字号均落于设计系统离散阶梯（最小 `12px`）、`@media print`（定义于 `styles-design-system.css`）自动隐藏导航栏、顶部栏与操作按钮且全仓严格维持 **`0 !important`**；
+  - **V23 终版静态与双视口基线**：四份全局 CSS 精确共 **104,014 B**（`styles-design-system.css` 58,044 B、`styles.css` 29,094 B、`styles-learning.css` 12,246 B、`styles-graph.css` 4,630 B）；`scan-vue-classes.mjs --check` 扫描 **90 个 Vue 文件 / 3,999 处模板类名用法 / 0 missing classes**；Playwright 双视口（`1440×900` & `1280×800`）覆盖 `student-review-handout` 与 `admin-teaching-feedback-flow` 共 **216/216 场景 passed**（0 横向溢出、0 按钮挤压）。
