@@ -20,8 +20,8 @@ public interface TeachingDashboardMapper {
           (SELECT COUNT(*) FROM course_study_progress p JOIN sys_user up ON up.id=p.user_id AND up.role='STUDENT' JOIN course_study_section s2 ON s2.id=p.section_id JOIN course c4 ON c4.id=s2.course_id AND c4.enabled=TRUE WHERE p.completed=TRUE AND p.updated_at>=#{start} AND p.updated_at<#{end} AND (#{courseId} IS NULL OR c4.id=#{courseId})) AS completedReads,
           (SELECT COUNT(*) FROM quiz_attempt a2 JOIN sys_user ua2 ON ua2.id=a2.user_id AND ua2.role='STUDENT' JOIN quiz_question q2 ON q2.id=a2.question_id JOIN course c5 ON c5.id=q2.course_id AND c5.enabled=TRUE WHERE a2.submitted_at>=#{start} AND a2.submitted_at<#{end} AND (#{courseId} IS NULL OR c5.id=#{courseId})) AS attempts,
           (SELECT COALESCE(SUM(CASE WHEN a3.is_correct=TRUE THEN 1 ELSE 0 END),0) FROM quiz_attempt a3 JOIN sys_user ua3 ON ua3.id=a3.user_id AND ua3.role='STUDENT' JOIN quiz_question q3 ON q3.id=a3.question_id JOIN course c6 ON c6.id=q3.course_id AND c6.enabled=TRUE WHERE a3.submitted_at>=#{start} AND a3.submitted_at<#{end} AND (#{courseId} IS NULL OR c6.id=#{courseId})) AS correct,
-          (SELECT COUNT(*) FROM wrong_question w JOIN sys_user uw ON uw.id=w.user_id AND uw.role='STUDENT' JOIN quiz_question q4 ON q4.id=w.question_id JOIN course c7 ON c7.id=q4.course_id AND c7.enabled=TRUE WHERE w.status<>'MASTERED' AND (#{courseId} IS NULL OR c7.id=#{courseId})) AS openWrong,
-          (SELECT COALESCE(AVG(m.mastery_score),0) FROM knowledge_mastery m JOIN sys_user um ON um.id=m.user_id AND um.role='STUDENT' JOIN knowledge_point kp ON kp.id=m.knowledge_point_id JOIN course c8 ON c8.id=kp.course_id AND c8.enabled=TRUE WHERE (#{courseId} IS NULL OR c8.id=#{courseId})) AS averageMastery
+          (SELECT COUNT(*) FROM wrong_question w JOIN sys_user uw ON uw.id=w.user_id AND uw.role='STUDENT' JOIN quiz_question q4 ON q4.id=w.question_id AND q4.enabled=TRUE JOIN course c7 ON c7.id=q4.course_id AND c7.enabled=TRUE WHERE w.status<>'MASTERED' AND (#{courseId} IS NULL OR c7.id=#{courseId})) AS openWrong,
+          (SELECT COALESCE(AVG(m.mastery_score),0) FROM knowledge_mastery m JOIN sys_user um ON um.id=m.user_id AND um.role='STUDENT' JOIN knowledge_point kp ON kp.id=m.knowledge_point_id AND kp.enabled=TRUE JOIN course c8 ON c8.id=kp.course_id AND c8.enabled=TRUE WHERE (#{courseId} IS NULL OR c8.id=#{courseId})) AS averageMastery
         """)
     Overview overview(@Param("courseId") Long courseId, @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
 
@@ -117,10 +117,24 @@ public interface TeachingDashboardMapper {
         """)
     List<CommonMistake> commonMistakes(@Param("courseId") Long courseId);
 
+    @Select("""
+        SELECT kp.id AS pointId,
+               m.mastery_score AS masteryScore,
+               m.peak_mastery AS peakMastery,
+               m.last_studied_at AS lastStudiedAt
+        FROM knowledge_mastery m
+        JOIN sys_user u ON u.id = m.user_id AND u.role = 'STUDENT'
+        JOIN knowledge_point kp ON kp.id = m.knowledge_point_id AND kp.enabled = TRUE
+        JOIN course c ON c.id = kp.course_id AND c.enabled = TRUE
+        WHERE (#{courseId} IS NULL OR c.id = #{courseId})
+        """)
+    List<StudentMasteryRow> studentMasteryRows(@Param("courseId") Long courseId);
+
     record Overview(Long activeLearners,Long totalSections,Long completedReads,Long attempts,Long correct,Long openWrong,Double averageMastery) { }
     record DailyPractice(LocalDate day,Long activeLearners,Long attempts,Long correct) { }
     record DailyReading(LocalDate day,Long completedReads) { }
     record WeakPoint(Long pointId,String pointName,Double averageMastery,Long attempts,Long learners) { }
+    record StudentMasteryRow(Long pointId,Double masteryScore,Double peakMastery,LocalDateTime lastStudiedAt) { }
     record CommonMistake(Long questionId,String questionStem,Long courseId,Long knowledgePointId,String knowledgePointName,Long wrongLearners,Long totalWrongCount,String topWrongOption,String commonErrorType,String commonRootCause,String relatedTriplesJson) { }
 }
 

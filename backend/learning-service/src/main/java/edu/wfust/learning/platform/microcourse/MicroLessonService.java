@@ -1,13 +1,18 @@
 package edu.wfust.learning.platform.microcourse;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import edu.wfust.learning.platform.admin.AdminPayloads;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.course.content.CourseStudyMapper;
+import edu.wfust.learning.platform.entity.CognitiveDiagnosisCycleEntity;
 import edu.wfust.learning.platform.entity.CourseEntity;
 import edu.wfust.learning.platform.entity.KnowledgePointEntity;
 import edu.wfust.learning.platform.entity.MicroLessonDraftEntity;
 import edu.wfust.learning.platform.entity.QuizQuestionEntity;
 import edu.wfust.learning.platform.knowledge.PythonGraphClient;
+import edu.wfust.learning.platform.mapper.CognitiveDiagnosisCycleMapper;
 import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
 import edu.wfust.learning.platform.mapper.MicroLessonMapper;
@@ -44,29 +49,46 @@ public class MicroLessonService {
     private final ObjectMapper json;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
+    private final CognitiveDiagnosisCycleMapper cycleMapper;
+    private final RedisCacheClient cache;
 
     public MicroLessonService(CourseMapper courses, CourseStudyMapper study, KnowledgePointMapper points,
                               QuizQuestionMapper questions, MicroLessonMapper drafts, PythonGraphClient graph,
                               AiMicroLessonClient ai, ObjectMapper json, Clock clock) {
-        this(courses, study, points, questions, drafts, graph, ai, json, clock, (TransactionTemplate) null);
+        this(courses, study, points, questions, drafts, graph, ai, json, clock, (TransactionTemplate) null, (CognitiveDiagnosisCycleMapper) null, (RedisCacheClient) null);
     }
 
     @Autowired
     public MicroLessonService(CourseMapper courses, CourseStudyMapper study, KnowledgePointMapper points,
                               QuizQuestionMapper questions, MicroLessonMapper drafts, PythonGraphClient graph,
                               AiMicroLessonClient ai, ObjectMapper json, Clock clock,
-                              ObjectProvider<TransactionTemplate> transactionTemplateProvider) {
+                              ObjectProvider<TransactionTemplate> transactionTemplateProvider,
+                              ObjectProvider<CognitiveDiagnosisCycleMapper> cycleMapperProvider,
+                              ObjectProvider<RedisCacheClient> cacheProvider) {
         this(courses, study, points, questions, drafts, graph, ai, json, clock,
-                transactionTemplateProvider == null ? null : transactionTemplateProvider.getIfAvailable());
+                transactionTemplateProvider == null ? null : transactionTemplateProvider.getIfAvailable(),
+                cycleMapperProvider == null ? null : cycleMapperProvider.getIfAvailable(),
+                cacheProvider == null ? null : cacheProvider.getIfAvailable());
     }
 
     MicroLessonService(CourseMapper courses, CourseStudyMapper study, KnowledgePointMapper points,
                        QuizQuestionMapper questions, MicroLessonMapper drafts, PythonGraphClient graph,
                        AiMicroLessonClient ai, ObjectMapper json, Clock clock,
                        TransactionTemplate transactionTemplate) {
+        this(courses, study, points, questions, drafts, graph, ai, json, clock, transactionTemplate, (CognitiveDiagnosisCycleMapper) null, (RedisCacheClient) null);
+    }
+
+    MicroLessonService(CourseMapper courses, CourseStudyMapper study, KnowledgePointMapper points,
+                       QuizQuestionMapper questions, MicroLessonMapper drafts, PythonGraphClient graph,
+                       AiMicroLessonClient ai, ObjectMapper json, Clock clock,
+                       TransactionTemplate transactionTemplate,
+                       CognitiveDiagnosisCycleMapper cycleMapper,
+                       RedisCacheClient cache) {
         this.courses = courses; this.study = study; this.points = points; this.questions = questions;
         this.drafts = drafts; this.graph = graph; this.ai = ai; this.json = json; this.clock = clock;
         this.transactionTemplate = transactionTemplate;
+        this.cycleMapper = cycleMapper;
+        this.cache = cache;
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -137,6 +159,23 @@ public class MicroLessonService {
         LocalDateTime publishedAt = LocalDateTime.now(clock);
         drafts.markPublished(id, publishedAt);
         current.setStatus("PUBLISHED"); current.setPublishedAt(publishedAt);
+        if (cycleMapper != null) {
+            cycleMapper.update(null, new UpdateWrapper<CognitiveDiagnosisCycleEntity>()
+                    .eq("course_id", current.getCourseId())
+                    .eq("status", "ACTIVE")
+                    .set("guidance_json", "")
+                    .set("updated_at", publishedAt));
+        }
+        if (cache != null) {
+            final Long courseId = current.getCourseId();
+            cache.runAfterCommit(() -> {
+                cache.bumpVersion(RedisKeys.catalogVersion());
+                cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+                if (courseId != null) {
+                    cache.bumpVersion(RedisKeys.teachingDashboardVersion(courseId));
+                }
+            });
+        }
         return view(current, sectionTitle(current));
     }
 

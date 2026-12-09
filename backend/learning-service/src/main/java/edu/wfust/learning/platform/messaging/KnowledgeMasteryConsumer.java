@@ -96,15 +96,16 @@ public class KnowledgeMasteryConsumer {
             }
         }
 
+        try {
+            snapshots.deleteForUser(event.userId());
+        } catch (RuntimeException ignored) {
+            // 事务内提前清理旧快照，避免 afterCommit 并发反向删错其他线程重建的新快照
+        }
         eventMapper.update(null, new UpdateWrapper<LearningEventEntity>().eq("id", stored.getId()).set("processed_at", LocalDateTime.now()));
         cache.runAfterCommit(() -> {
-            cache.delete(RedisKeys.recommendation(event.userId()), RedisKeys.dashboardOverview(event.userId()));
+            String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
+            cache.delete(RedisKeys.recommendation(event.userId(), catalogVer), RedisKeys.dashboardOverview(event.userId(), catalogVer));
             cache.bumpVersion(RedisKeys.teachingDashboardVersion());
-            try {
-                snapshots.deleteForUser(event.userId());
-            } catch (RuntimeException ignored) {
-                // MySQL snapshot is rebuilt on the next recommendation miss.
-            }
         });
     }
 }

@@ -16,9 +16,10 @@ public interface CognitiveDiagnosisMapper {
         SELECT q.knowledge_point_id AS knowledgePointId,
                q.difficulty AS difficulty,
                COUNT(*) AS totalCount,
-               COALESCE(SUM(CASE WHEN a.is_correct = TRUE THEN 1 ELSE 0 END), 0) AS correctCount
+               COALESCE(SUM(CASE WHEN a.is_correct = TRUE THEN 1 ELSE 0 END), 0) AS correctCount,
+               MAX(a.submitted_at) AS latestSubmittedAt
         FROM quiz_attempt a
-        JOIN quiz_question q ON q.id = a.question_id
+        JOIN quiz_question q ON q.id = a.question_id AND q.enabled = TRUE
         WHERE a.user_id = #{userId}
           AND q.course_id = #{courseId}
           AND q.knowledge_point_id IS NOT NULL
@@ -82,7 +83,7 @@ public interface CognitiveDiagnosisMapper {
     @Select("""
         SELECT q.knowledge_point_id AS knowledgePointId, COUNT(*) AS errorCount
         FROM quiz_attempt a
-        JOIN quiz_question q ON q.id = a.question_id
+        JOIN quiz_question q ON q.id = a.question_id AND q.enabled = TRUE
         WHERE a.user_id = #{userId}
           AND q.course_id = #{courseId}
           AND q.knowledge_point_id IS NOT NULL
@@ -132,7 +133,12 @@ public interface CognitiveDiagnosisMapper {
         """)
     StudentClosureRow studentClosureSummary(@Param("userId") long userId, @Param("courseId") Long courseId);
 
-    record DifficultyAttemptRow(Long knowledgePointId, Integer difficulty, Long totalCount, Long correctCount) { }
+    record DifficultyAttemptRow(Long knowledgePointId, Integer difficulty, Long totalCount, Long correctCount,
+                                LocalDateTime latestSubmittedAt) {
+        public DifficultyAttemptRow(Long knowledgePointId, Integer difficulty, Long totalCount, Long correctCount) {
+            this(knowledgePointId, difficulty, totalCount, correctCount, null);
+        }
+    }
     record LatestFeynmanRow(Long knowledgePointId, Integer coveredCount, Integer missingCount,
                             Integer misconceptionCount, Double comprehensionScore, LocalDateTime createdAt) { }
     record SectionResourceRow(Long knowledgePointId, Long sectionId, String sectionTitle, Boolean sectionCompleted,

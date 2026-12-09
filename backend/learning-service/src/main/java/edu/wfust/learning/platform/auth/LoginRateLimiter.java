@@ -11,7 +11,11 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -69,15 +73,23 @@ public class LoginRateLimiter {
         }
         long nowMs = clock.millis();
         cleanupLocalIfOversized(nowMs);
-        FailureState current = readActiveState(key, nowMs);
-        long windowEndMs = current != null ? current.windowEndMillis() : nowMs + window.toMillis();
-        int nextCount = current != null ? current.count() + 1 : 1;
-        FailureState updated = new FailureState(nextCount, windowEndMs);
+        FailureState remoteBaseline = readRemoteIfAvailable(key, nowMs);
+        FailureState updated = localStates.compute(key, (k, local) -> {
+            FailureState current = (local != null && local.windowEndMillis() > nowMs) ? local : null;
+            if (remoteBaseline != null && (current == null || remoteBaseline.count() > current.count())) {
+                current = remoteBaseline;
+            }
+            long windowEndMs = current != null ? current.windowEndMillis() : nowMs + window.toMillis();
+            int nextCount = current != null ? current.count() + 1 : 1;
+            return new FailureState(nextCount, windowEndMs);
+        });
 
-        localStates.put(key, updated);
-        long remainingMs = Math.max(1000L, windowEndMs - nowMs);
-        if (cache != null) {
-            cache.set(key, updated, Duration.ofMillis(remainingMs));
+        FailureState latest = localStates.get(key);
+        FailureState toSync = (latest != null && latest.windowEndMillis() > nowMs && latest.count() >= updated.count())
+                ? latest : updated;
+        long remainingMs = Math.max(1000L, toSync.windowEndMillis() - nowMs);
+        if (cache != null && (latest == null || Objects.equals(latest, toSync))) {
+            cache.set(key, toSync, Duration.ofMillis(remainingMs));
         }
     }
 
@@ -102,22 +114,34 @@ public class LoginRateLimiter {
                 localStates.remove(key, local);
             }
         }
-        if (cache != null && cache.isAvailable()) {
-            FailureState remote = cache.get(key, FailureState.class).orElse(null);
-            if (remote != null && remote.windowEndMillis() > nowMs) {
-                if (best == null || remote.count() > best.count()) {
-                    best = remote;
-                }
-            }
+        FailureState remote = readRemoteIfAvailable(key, nowMs);
+        if (remote != null && (best == null || remote.count() > best.count())) {
+            best = remote;
         }
         return best;
+    }
+
+    private FailureState readRemoteIfAvailable(String key, long nowMs) {
+        if (cache == null || !cache.isAvailable()) {
+            return null;
+        }
+        FailureState remote = cache.get(key, FailureState.class).orElse(null);
+        return (remote != null && remote.windowEndMillis() > nowMs) ? remote : null;
     }
 
     private void cleanupLocalIfOversized(long nowMs) {
         if (localStates.size() > MAX_LOCAL_BUCKETS) {
             localStates.entrySet().removeIf(entry -> entry.getValue().windowEndMillis() <= nowMs);
             if (localStates.size() > MAX_LOCAL_BUCKETS) {
-                localStates.clear();
+                // 仅按最早过期时间驱逐约 1/4 的冷桶，防止全量 clear() 放行正在被限流的账号
+                int toEvict = Math.max(1, MAX_LOCAL_BUCKETS / 4);
+                List<Map.Entry<String, FailureState>> oldest = localStates.entrySet().stream()
+                        .sorted(Comparator.comparingLong(e -> e.getValue().windowEndMillis()))
+                        .limit(toEvict)
+                        .toList();
+                for (var entry : oldest) {
+                    localStates.remove(entry.getKey(), entry.getValue());
+                }
             }
         }
     }

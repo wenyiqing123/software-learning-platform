@@ -18,6 +18,7 @@ public interface FlashcardMapper {
         "       ch.name AS chapterName, sec.id AS sectionId, sec.title AS sectionTitle,",
         "       sec.objectives_json AS objectivesJson, kp.name AS name, kp.graph_entity AS graphEntity,",
         "       kp.description AS summary, COALESCE(km.mastery_score, 0) AS masteryScore,",
+        "       km.peak_mastery AS peakMastery, km.last_studied_at AS lastStudiedAt,",
         "       fr.recall_rating AS recallRating, COALESCE(fr.review_count, 0) AS reviewCount,",
         "       fr.interval_minutes AS intervalMinutes, fr.next_due_at AS nextDueAt, fr.last_reviewed_at AS lastReviewedAt",
         "FROM knowledge_point kp",
@@ -84,6 +85,43 @@ public interface FlashcardMapper {
         @Param("reviewedAt") LocalDateTime reviewedAt
     );
 
+    @Insert("""
+        INSERT INTO flashcard_review_state(
+            user_id, knowledge_point_id, recall_rating, review_count, interval_minutes, next_due_at, last_reviewed_at
+        )
+        VALUES(
+            #{userId}, #{knowledgePointId}, 0, 0, 0, #{nextDueAt}, NULL
+        )
+        """)
+    int insertQueuedState(
+        @Param("userId") long userId,
+        @Param("knowledgePointId") long knowledgePointId,
+        @Param("nextDueAt") LocalDateTime nextDueAt
+    );
+
+    @Update("""
+        UPDATE flashcard_review_state
+        SET next_due_at = #{nextDueAt},
+            updated_at = #{nextDueAt}
+        WHERE user_id = #{userId} AND knowledge_point_id = #{knowledgePointId} AND next_due_at > #{nextDueAt}
+        """)
+    int markDueNow(
+        @Param("userId") long userId,
+        @Param("knowledgePointId") long knowledgePointId,
+        @Param("nextDueAt") LocalDateTime nextDueAt
+    );
+
+    @Update("""
+        UPDATE knowledge_mastery
+        SET last_studied_at = #{reviewedAt}
+        WHERE user_id = #{userId} AND knowledge_point_id = #{knowledgePointId}
+        """)
+    int touchMasteryStudiedAt(
+        @Param("userId") long userId,
+        @Param("knowledgePointId") long knowledgePointId,
+        @Param("reviewedAt") LocalDateTime reviewedAt
+    );
+
     record FlashcardRow(
         Long knowledgePointId,
         Long courseId,
@@ -96,10 +134,23 @@ public interface FlashcardMapper {
         String graphEntity,
         String summary,
         BigDecimal masteryScore,
+        BigDecimal peakMastery,
+        LocalDateTime lastStudiedAt,
         Integer recallRating,
         Integer reviewCount,
         Integer intervalMinutes,
         LocalDateTime nextDueAt,
         LocalDateTime lastReviewedAt
-    ) { }
+    ) {
+        public FlashcardRow(
+                Long knowledgePointId, Long courseId, String courseName, String chapterName,
+                Long sectionId, String sectionTitle, String objectivesJson, String name,
+                String graphEntity, String summary, BigDecimal masteryScore,
+                Integer recallRating, Integer reviewCount, Integer intervalMinutes,
+                LocalDateTime nextDueAt, LocalDateTime lastReviewedAt) {
+            this(knowledgePointId, courseId, courseName, chapterName, sectionId, sectionTitle,
+                    objectivesJson, name, graphEntity, summary, masteryScore, null, null,
+                    recallRating, reviewCount, intervalMinutes, nextDueAt, lastReviewedAt);
+        }
+    }
 }

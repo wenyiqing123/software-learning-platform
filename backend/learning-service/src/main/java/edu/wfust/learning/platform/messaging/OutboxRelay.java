@@ -21,7 +21,7 @@ import java.util.UUID;
 @Component
 public class OutboxRelay {
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
-    private static final Duration LOCK_LEASE = Duration.ofMillis(2500);
+    private static final Duration LOCK_LEASE = Duration.ofSeconds(30);
 
     private final LearningEventMapper eventMapper;
     private final RabbitTemplate rabbitTemplate;

@@ -45,11 +45,14 @@ public interface StudyPlanMapper {
     List<ReadingCandidate> readingCandidates(@Param("userId") long userId);
     @Select("""
         SELECT q.id AS targetId,q.stem AS title,COALESCE(kp.name,'课程练习') AS detail,c.id AS courseId,
-               COALESCE(m.mastery_score,0) AS mastery
+               COALESCE(m.mastery_score,0) AS mastery,
+               m.peak_mastery AS peakMastery,
+               m.last_studied_at AS lastStudiedAt
         FROM quiz_question q JOIN course c ON c.id=q.course_id AND c.enabled=TRUE
         LEFT JOIN knowledge_point kp ON kp.id=q.knowledge_point_id
         LEFT JOIN knowledge_mastery m ON m.knowledge_point_id=q.knowledge_point_id AND m.user_id=#{userId}
-        WHERE q.enabled=TRUE AND COALESCE(m.mastery_score,0)<60
+        WHERE q.enabled=TRUE AND (kp.id IS NULL OR kp.enabled=TRUE)
+          AND (COALESCE(m.mastery_score,0)<60 OR m.last_studied_at IS NOT NULL)
           AND NOT EXISTS (SELECT 1 FROM wrong_question w WHERE w.user_id=#{userId} AND w.question_id=q.id AND w.status<>'MASTERED')
         ORDER BY COALESCE(m.mastery_score,0),q.difficulty DESC,q.id
         """)
@@ -71,12 +74,14 @@ public interface StudyPlanMapper {
         public String getDetail(){return detail;} public void setDetail(String value){detail=value;}
     }
     class PracticeCandidate {
-        private Long targetId,courseId; private String title,detail; private Double mastery;
+        private Long targetId,courseId; private String title,detail; private Double mastery,peakMastery; private LocalDateTime lastStudiedAt;
         public Long getTargetId(){return targetId;} public void setTargetId(Long value){targetId=value;}
         public Long getCourseId(){return courseId;} public void setCourseId(Long value){courseId=value;}
         public String getTitle(){return title;} public void setTitle(String value){title=value;}
         public String getDetail(){return detail;} public void setDetail(String value){detail=value;}
         public Double getMastery(){return mastery;} public void setMastery(Double value){mastery=value;}
+        public Double getPeakMastery(){return peakMastery;} public void setPeakMastery(Double value){peakMastery=value;}
+        public LocalDateTime getLastStudiedAt(){return lastStudiedAt;} public void setLastStudiedAt(LocalDateTime value){lastStudiedAt=value;}
     }
 }
 

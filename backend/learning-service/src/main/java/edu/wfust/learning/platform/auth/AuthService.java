@@ -10,7 +10,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -26,35 +28,45 @@ public class AuthService {
     private final RefreshTokenMapper refreshTokenMapper;
     private final TokenRevocationService tokenRevocationService;
     private final LoginRateLimiter loginRateLimiter;
+    private final TransactionTemplate txTemplate;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     public AuthService(SysUserMapper userMapper, PasswordEncoder passwordEncoder, JwtService jwtService, RefreshTokenMapper refreshTokenMapper) {
-        this(userMapper, passwordEncoder, jwtService, refreshTokenMapper, (TokenRevocationService) null, (LoginRateLimiter) null);
+        this(userMapper, passwordEncoder, jwtService, refreshTokenMapper, (TokenRevocationService) null, (LoginRateLimiter) null, (PlatformTransactionManager) null);
     }
 
     AuthService(SysUserMapper userMapper, PasswordEncoder passwordEncoder, JwtService jwtService,
                 RefreshTokenMapper refreshTokenMapper, TokenRevocationService tokenRevocationService,
                 LoginRateLimiter loginRateLimiter) {
+        this(userMapper, passwordEncoder, jwtService, refreshTokenMapper, tokenRevocationService, loginRateLimiter, (PlatformTransactionManager) null);
+    }
+
+    AuthService(SysUserMapper userMapper, PasswordEncoder passwordEncoder, JwtService jwtService,
+                RefreshTokenMapper refreshTokenMapper, TokenRevocationService tokenRevocationService,
+                LoginRateLimiter loginRateLimiter, PlatformTransactionManager txManager) {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.refreshTokenMapper = refreshTokenMapper;
         this.tokenRevocationService = tokenRevocationService;
         this.loginRateLimiter = loginRateLimiter;
+        this.txTemplate = txManager == null ? null : new TransactionTemplate(txManager);
     }
 
     @Autowired
     public AuthService(SysUserMapper userMapper, PasswordEncoder passwordEncoder, JwtService jwtService,
                        RefreshTokenMapper refreshTokenMapper,
                        ObjectProvider<TokenRevocationService> revocationProvider,
-                       ObjectProvider<LoginRateLimiter> rateLimiterProvider) {
+                       ObjectProvider<LoginRateLimiter> rateLimiterProvider,
+                       ObjectProvider<PlatformTransactionManager> txManagerProvider) {
         this(
                 userMapper,
                 passwordEncoder,
                 jwtService,
                 refreshTokenMapper,
                 revocationProvider == null ? null : revocationProvider.getIfAvailable(),
-                rateLimiterProvider == null ? null : rateLimiterProvider.getIfAvailable()
+                rateLimiterProvider == null ? null : rateLimiterProvider.getIfAvailable(),
+                txManagerProvider == null ? null : txManagerProvider.getIfAvailable()
         );
     }
 
@@ -74,12 +86,12 @@ public class AuthService {
         return toResponse(user);
     }
 
-    @Transactional
     public AuthResponse login(LoginRequest request) {
         if (loginRateLimiter != null) {
             loginRateLimiter.checkAllowed(request.username());
         }
         SysUserEntity user = userMapper.findByUsername(request.username());
+        // 慢 BCrypt 校验置于数据库事务外，避免占用连接池
         if (user == null || !Boolean.TRUE.equals(user.getEnabled()) || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             if (loginRateLimiter != null) {
                 loginRateLimiter.recordFailure(request.username());
@@ -88,6 +100,9 @@ public class AuthService {
         }
         if (loginRateLimiter != null) {
             loginRateLimiter.clearFailures(request.username());
+        }
+        if (txTemplate != null) {
+            return txTemplate.execute(status -> toResponse(user));
         }
         return toResponse(user);
     }

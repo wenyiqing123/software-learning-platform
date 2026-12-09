@@ -74,7 +74,8 @@ public class RecommendationService {
     }
 
     public List<Recommendation> forUser(long userId) {
-        String key = RedisKeys.recommendation(userId);
+        String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
+        String key = RedisKeys.recommendation(userId, catalogVer);
         // 先读取 Redis 缓存再决定是否开启数据库事务，避免缓存命中时占用数据库连接
         Optional<List<Recommendation>> cached = cache.get(key, new TypeReference<>() { });
         if (cached.isPresent()) {

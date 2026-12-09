@@ -63,7 +63,7 @@ class TutorUnresolvedQuestionSeedTest {
         kp.setName("UML 用例图");
         when(kpMapper.selectList(any())).thenReturn(List.of(kp));
         when(flashcardMapper.findCards(eq(1L), eq(null), eq(5L), any())).thenReturn(List.of());
-        when(flashcardService.review(1L, 5L, 0)).thenThrow(new DuplicateKeyException("dup"));
+        when(flashcardService.enqueueForImmediateReview(1L, 5L)).thenThrow(new DuplicateKeyException("dup"));
 
         TutorUnresolvedQuestionService service = new TutorUnresolvedQuestionService(
                 db, broker, notesService, notesMapper, flashcardService, flashcardMapper, kpMapper, fixedClock);
@@ -94,5 +94,34 @@ class TutorUnresolvedQuestionSeedTest {
         assertThatThrownBy(() -> service.toNote(1L, 16L))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void toFlashcard_rejectsAmbiguousUnmatchedQuestionInsteadOfDefaultingToFirstPoint() {
+        JdbcTemplate db = mock(JdbcTemplate.class);
+        var resolved = new TutorUnresolvedQuestionService.StudentQuestionView(
+                17L, null, null, "请问这门课期末考试安排在什么时间？", null, null,
+                "RESOLVED", "请关注教务处具体通知。", 2L, "张老师",
+                LocalDateTime.of(2026, 12, 7, 10, 0), true, null,
+                LocalDateTime.of(2026, 12, 7, 9, 0), LocalDateTime.of(2026, 12, 7, 10, 0), false);
+        when(db.query(anyString(), any(RowMapper.class), eq(17L), eq(1L))).thenReturn(List.of(resolved));
+
+        KnowledgePointMapper kpMapper = mock(KnowledgePointMapper.class);
+        var firstKp = new KnowledgePointEntity();
+        firstKp.setId(1L);
+        firstKp.setName("需求分析");
+        firstKp.setGraphEntity("需求分析");
+        when(kpMapper.selectList(any())).thenReturn(List.of(firstKp));
+
+        TutorUnresolvedQuestionService service = new TutorUnresolvedQuestionService(
+                db, mock(UnresolvedQuestionNotificationBroker.class), mock(LearningNotesService.class),
+                mock(LearningNotesMapper.class), mock(FlashcardService.class), mock(FlashcardMapper.class),
+                kpMapper, fixedClock);
+
+        assertThatThrownBy(() -> service.toFlashcard(1L, 17L))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST))
+                .hasMessageContaining("未能自动匹配到具体课程知识点");
     }
 }

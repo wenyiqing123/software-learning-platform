@@ -12,6 +12,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -60,16 +61,20 @@ public final class CognitiveStateCalculator {
 
             List<Long> prerequisites = parsePrerequisites(kpId, kp.getPrerequisitesJson(), enabledIds, sortById, json);
             KnowledgeMasteryEntity mastery = masteryByPoint.get(kpId);
-            MasteryRetentionPolicy.RetentionSnapshot retention = retentionPolicy.evaluate(mastery, clock);
             LatestFeynmanRow feynman = feynmanByPoint.get(kpId);
             List<DifficultyAttemptRow> diffRows = attemptsByPoint.getOrDefault(kpId, List.of());
 
             int attemptTotal = 0;
             double weightedTotal = 0.0;
             double weightedCorrect = 0.0;
+            LocalDateTime latestAttemptAt = null;
             for (DifficultyAttemptRow row : diffRows) {
                 long count = row.totalCount() == null ? 0L : row.totalCount();
                 long correct = row.correctCount() == null ? 0L : row.correctCount();
+                if (row.latestSubmittedAt() != null
+                        && (latestAttemptAt == null || row.latestSubmittedAt().isAfter(latestAttemptAt))) {
+                    latestAttemptAt = row.latestSubmittedAt();
+                }
                 if (count <= 0) continue;
                 int diff = row.difficulty() == null ? 2 : Math.max(1, Math.min(5, row.difficulty()));
                 double weight = 0.8 + 0.1 * diff;
@@ -80,6 +85,22 @@ public final class CognitiveStateCalculator {
             if (attemptTotal == 0 && mastery != null && mastery.getAttemptCount() != null) {
                 attemptTotal = mastery.getAttemptCount();
             }
+
+            // 取 knowledge_mastery.last_studied_at 与 quiz_attempt 最新作答时间的最大值，消除 Outbox 异步窗口造成的过时衰减
+            LocalDateTime effectiveLastPracticedAt = mastery == null ? null : mastery.getLastStudiedAt();
+            if (latestAttemptAt != null
+                    && (effectiveLastPracticedAt == null || latestAttemptAt.isAfter(effectiveLastPracticedAt))) {
+                effectiveLastPracticedAt = latestAttemptAt;
+            }
+            MasteryRetentionPolicy.RetentionSnapshot retention = mastery != null
+                    ? retentionPolicy.evaluate(
+                            mastery.getMasteryScore() == null ? 0.0 : mastery.getMasteryScore().doubleValue(),
+                            mastery.getPeakMastery() == null ? null : mastery.getPeakMastery().doubleValue(),
+                            effectiveLastPracticedAt,
+                            clock)
+                    : (latestAttemptAt != null && attemptTotal > 0
+                            ? retentionPolicy.evaluate(null, null, latestAttemptAt, clock)
+                            : MasteryRetentionPolicy.RetentionSnapshot.EMPTY);
 
             boolean hasObjective = weightedTotal > 0.0 || (mastery != null && attemptTotal > 0);
             double objectiveBase = weightedTotal > 0.0

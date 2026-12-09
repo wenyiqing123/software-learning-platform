@@ -52,7 +52,7 @@ public class AdminService {
         row.setEnabled(true);
         try { points.insert(row); }
         catch (DuplicateKeyException e) { throw new ResponseStatusException(HttpStatus.CONFLICT, "同一课程下图谱实体已存在"); }
-        evictCatalogCaches();
+        evictCatalogCaches(row.getCourseId());
         return pointView(row);
     }
     @Transactional
@@ -63,7 +63,7 @@ public class AdminService {
         copyPoint(request, prereqIds, row);
         try { points.updateById(row); }
         catch (DuplicateKeyException e) { throw new ResponseStatusException(HttpStatus.CONFLICT, "同一课程下图谱实体已存在"); }
-        evictCatalogCaches();
+        evictCatalogCaches(row.getCourseId());
         return pointView(row);
     }
     @Transactional
@@ -71,7 +71,7 @@ public class AdminService {
         var row = knowledgePoint(id);
         row.setEnabled(enabled);
         points.updateById(row);
-        evictCatalogCaches();
+        evictCatalogCaches(row.getCourseId());
         return pointView(row);
     }
     @Transactional
@@ -79,33 +79,43 @@ public class AdminService {
         ensureUniqueCourse(request, null);
         var row = new CourseEntity(); copyCourse(request, row); row.setEnabled(true);
         try { courses.insert(row); } catch (DuplicateKeyException e) { throw conflict(); }
-        evictCatalogCaches();
+        evictCatalogCaches(row.getId());
         return row;
     }
     @Transactional
     public CourseEntity updateCourse(Long id, AdminPayloads.CourseRequest request) {
         var row = course(id); ensureUniqueCourse(request, id); copyCourse(request, row);
         try { courses.updateById(row); } catch (DuplicateKeyException e) { throw conflict(); }
-        evictCatalogCaches();
+        evictCatalogCaches(row.getId());
         return row;
     }
     @Transactional
     public CourseEntity setCourseEnabled(Long id, boolean enabled) {
         var row = course(id); row.setEnabled(enabled); courses.updateById(row);
-        evictCatalogCaches();
+        evictCatalogCaches(row.getId());
         return row;
     }
 
-    private void evictCatalogCaches() {
+    private void evictCatalogCaches(Long courseId) {
         if (cache == null) return;
         cache.runAfterCommit(() -> {
             cache.delete(RedisKeys.courseCatalog());
+            cache.bumpVersion(RedisKeys.catalogVersion());
             cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+            if (courseId != null) {
+                cache.bumpVersion(RedisKeys.teachingDashboardVersion(courseId));
+            }
         });
     }
-    private void bumpTeachingDashboardAfterCommit() {
+    private void bumpQuestionCachesAfterCommit(Long courseId) {
         if (cache == null) return;
-        cache.runAfterCommit(() -> cache.bumpVersion(RedisKeys.teachingDashboardVersion()));
+        cache.runAfterCommit(() -> {
+            cache.bumpVersion(RedisKeys.catalogVersion());
+            cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+            if (courseId != null) {
+                cache.bumpVersion(RedisKeys.teachingDashboardVersion(courseId));
+            }
+        });
     }
     public List<QuestionView> questions(Long courseId) {
         var query = new QueryWrapper<QuizQuestionEntity>().orderByAsc("id");
@@ -117,13 +127,13 @@ public class AdminService {
         validateMapping(request);
         var row = new QuizQuestionEntity(); copyQuestion(request, row); row.setEnabled(true); row.setSource("ADMIN");
         questions.insert(row);
-        bumpTeachingDashboardAfterCommit();
+        bumpQuestionCachesAfterCommit(row.getCourseId());
         return view(row);
     }
     @Transactional
     public QuestionView updateQuestion(Long id, AdminPayloads.QuestionRequest request) {
         var row = question(id); validateMapping(request); copyQuestion(request, row); questions.updateById(row);
-        bumpTeachingDashboardAfterCommit();
+        bumpQuestionCachesAfterCommit(row.getCourseId());
         return view(row);
     }
     @Transactional
@@ -136,7 +146,7 @@ public class AdminService {
                 read(row.getAnswerJson(), new TypeReference<List<String>>() { }), row.getExplanation(), row.getDifficulty()));
         }
         row.setEnabled(enabled); questions.updateById(row);
-        bumpTeachingDashboardAfterCommit();
+        bumpQuestionCachesAfterCommit(row.getCourseId());
         return view(row);
     }
     private void validateMapping(AdminPayloads.QuestionRequest request) {

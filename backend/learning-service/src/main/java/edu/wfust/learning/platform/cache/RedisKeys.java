@@ -16,8 +16,26 @@ public final class RedisKeys {
         return PREFIX + "recommendation:" + userId;
     }
 
+    public static String recommendation(long userId, String catalogVersion) {
+        if (catalogVersion == null || catalogVersion.isBlank() || "v0".equals(catalogVersion)) {
+            return recommendation(userId);
+        }
+        return PREFIX + "recommendation:" + catalogVersion.trim() + ":" + userId;
+    }
+
     public static String dashboardOverview(long userId) {
         return PREFIX + "dashboard:overview:" + userId;
+    }
+
+    public static String dashboardOverview(long userId, String catalogVersion) {
+        if (catalogVersion == null || catalogVersion.isBlank() || "v0".equals(catalogVersion)) {
+            return dashboardOverview(userId);
+        }
+        return PREFIX + "dashboard:overview:" + catalogVersion.trim() + ":" + userId;
+    }
+
+    public static String catalogVersion() {
+        return PREFIX + "ver:catalog";
     }
 
     public static String courseCatalog() {
@@ -32,9 +50,21 @@ public final class RedisKeys {
         return PREFIX + "teaching:dashboard:ver";
     }
 
+    public static String teachingDashboardVersion(Long courseId) {
+        return courseId == null ? teachingDashboardVersion() : PREFIX + "teaching:dashboard:ver:" + courseId;
+    }
+
     public static String teachingDashboard(Long courseId, int days, String version) {
         String safeVersion = (version == null || version.isBlank()) ? "v0" : version;
         return PREFIX + "teaching:dashboard:" + safeVersion + ":" + (courseId == null ? "all" : courseId) + ":" + days;
+    }
+
+    public static String wrongQuestionNoteSeedLock(long userId, long questionId) {
+        return PREFIX + "lock:note-seed:" + userId + ":" + questionId;
+    }
+
+    public static String teacherQaNoteSeedLock(long userId, long ticketId) {
+        return PREFIX + "lock:qa-note-seed:" + userId + ":" + ticketId;
     }
 
     public static String authRevokedBefore(long userId) {

@@ -2,6 +2,7 @@ package edu.wfust.learning.platform.flashcard;
 
 import edu.wfust.learning.platform.cache.RedisCacheClient;
 import edu.wfust.learning.platform.cache.RedisKeys;
+import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.FlashcardMapper;
 import edu.wfust.learning.platform.messaging.LearningEventPublisher;
 import edu.wfust.learning.platform.quiz.SpacedReviewPolicy;
@@ -28,6 +29,7 @@ public class FlashcardService {
     private final LearningEventPublisher eventPublisher;
     private final RedisCacheClient cache;
     private final SpacedReviewPolicy policy = new SpacedReviewPolicy();
+    private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
 
     public FlashcardService(FlashcardMapper mapper, ObjectMapper json, Clock clock) {
         this(mapper, json, clock, (LearningEventPublisher) null, (RedisCacheClient) null);
@@ -83,6 +85,9 @@ public class FlashcardService {
                 mapper.updateState(userId, knowledgePointId, recallRating, intervalMinutes, nextDueAt, now);
             }
         }
+        if (recallRating >= 2) {
+            mapper.touchMasteryStudiedAt(userId, knowledgePointId, now);
+        }
         if (eventPublisher != null) {
             eventPublisher.publishFlashcardReviewed(userId, knowledgePointId);
         }
@@ -99,9 +104,37 @@ public class FlashcardService {
         return toView(rows.getFirst(), now);
     }
 
+    @Transactional
+    public FlashcardView enqueueForImmediateReview(long userId, long knowledgePointId) {
+        if (mapper.existsEnabledPoint(knowledgePointId) <= 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "知识点不存在或已停用");
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        List<FlashcardMapper.FlashcardRow> existing = mapper.findCards(userId, null, knowledgePointId, now);
+        if (existing.isEmpty() || existing.getFirst().nextDueAt() == null) {
+            try {
+                mapper.insertQueuedState(userId, knowledgePointId, now);
+            } catch (DuplicateKeyException ignored) {
+                mapper.markDueNow(userId, knowledgePointId, now);
+            }
+        } else if (existing.getFirst().nextDueAt().isAfter(now)) {
+            mapper.markDueNow(userId, knowledgePointId, now);
+        }
+        if (cache != null) {
+            cache.runAfterCommit(() -> cache.delete(RedisKeys.dashboardOverview(userId), RedisKeys.recommendation(userId)));
+        }
+        List<FlashcardMapper.FlashcardRow> rows = mapper.findCards(userId, null, knowledgePointId, now);
+        if (rows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "知识点不存在或已停用");
+        }
+        return toView(rows.getFirst(), now);
+    }
+
     private FlashcardView toView(FlashcardMapper.FlashcardRow row, LocalDateTime now) {
         boolean isDue = row.nextDueAt() == null || !row.nextDueAt().isAfter(now);
-        double mastery = row.masteryScore() == null ? 0.0 : row.masteryScore().doubleValue();
+        double rawMastery = row.masteryScore() == null ? 0.0 : row.masteryScore().doubleValue();
+        Double peakMastery = row.peakMastery() == null ? null : row.peakMastery().doubleValue();
+        double effectiveMastery = retentionPolicy.evaluate(rawMastery, peakMastery, row.lastStudiedAt(), clock).effectiveMastery();
         return new FlashcardView(
             row.knowledgePointId(),
             row.courseId(),
@@ -113,7 +146,7 @@ public class FlashcardService {
             row.name(),
             row.graphEntity(),
             row.summary() == null ? "" : row.summary(),
-            BigDecimal.valueOf(mastery).intValue(),
+            (int) Math.round(effectiveMastery),
             row.recallRating(),
             row.reviewCount() == null ? 0 : row.reviewCount(),
             row.intervalMinutes(),

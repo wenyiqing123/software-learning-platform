@@ -9,11 +9,14 @@ import edu.wfust.learning.platform.entity.QuizAttemptEntity;
 import edu.wfust.learning.platform.entity.QuizQuestionEntity;
 import edu.wfust.learning.platform.cache.RedisCacheClient;
 import edu.wfust.learning.platform.cache.RedisKeys;
+import edu.wfust.learning.platform.entity.CourseEntity;
 import edu.wfust.learning.platform.entity.WrongQuestionEntity;
 import edu.wfust.learning.platform.entity.WrongQuestionRemediationLogEntity;
+import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
 import edu.wfust.learning.platform.mapper.QuizAttemptMapper;
 import edu.wfust.learning.platform.mapper.QuizQuestionMapper;
+import edu.wfust.learning.platform.mapper.SpacedReviewMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionAnalysisMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionRemediationLogMapper;
@@ -26,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -46,24 +50,35 @@ public class QuizService {
     private final WrongQuestionAnalysisMapper analysisMapper;
     private final WrongQuestionRemediationLogMapper remediationLogMapper;
     private final RedisCacheClient cache;
+    private final SpacedReviewMapper spacedReviewMapper;
+    private final CourseMapper courseMapper;
 
     public QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
                        KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher) {
         this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher,
-                (WrongQuestionAnalysisMapper) null, (WrongQuestionRemediationLogMapper) null, (RedisCacheClient) null);
+                (WrongQuestionAnalysisMapper) null, (WrongQuestionRemediationLogMapper) null, (RedisCacheClient) null,
+                (SpacedReviewMapper) null, (CourseMapper) null);
     }
 
     public QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
                        KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher,
                        WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper) {
         this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher,
-                analysisMapper, remediationLogMapper, (RedisCacheClient) null);
+                analysisMapper, remediationLogMapper, (RedisCacheClient) null, (SpacedReviewMapper) null, (CourseMapper) null);
     }
 
     QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
                 KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher,
                 WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper,
                 RedisCacheClient cache) {
+        this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher,
+                analysisMapper, remediationLogMapper, cache, (SpacedReviewMapper) null, (CourseMapper) null);
+    }
+
+    QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
+                KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher,
+                WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper,
+                RedisCacheClient cache, SpacedReviewMapper spacedReviewMapper, CourseMapper courseMapper) {
         this.questionMapper = questionMapper;
         this.attemptMapper = attemptMapper;
         this.wrongMapper = wrongMapper;
@@ -74,15 +89,22 @@ public class QuizService {
         this.analysisMapper = analysisMapper;
         this.remediationLogMapper = remediationLogMapper;
         this.cache = cache;
+        this.spacedReviewMapper = spacedReviewMapper;
+        this.courseMapper = courseMapper;
     }
 
     @Autowired
     public QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
                        KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher,
                        WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper,
-                       ObjectProvider<RedisCacheClient> cacheProvider) {
+                       ObjectProvider<RedisCacheClient> cacheProvider,
+                       ObjectProvider<SpacedReviewMapper> spacedReviewMapperProvider,
+                       ObjectProvider<CourseMapper> courseMapperProvider) {
         this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher,
-                analysisMapper, remediationLogMapper, cacheProvider == null ? null : cacheProvider.getIfAvailable());
+                analysisMapper, remediationLogMapper,
+                cacheProvider == null ? null : cacheProvider.getIfAvailable(),
+                spacedReviewMapperProvider == null ? null : spacedReviewMapperProvider.getIfAvailable(),
+                courseMapperProvider == null ? null : courseMapperProvider.getIfAvailable());
     }
 
     public List<QuestionView> questions(Long knowledgePointId) {
@@ -169,6 +191,11 @@ public class QuizService {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         Map<Long, KnowledgePointEntity> pointMap = loadPointsByIds(pointIds);
+        Set<Long> courseIds = questionMap.values().stream()
+                .map(QuizQuestionEntity::getCourseId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, CourseEntity> courseMap = loadCoursesByIds(courseIds);
 
         Set<Long> analyzedIds = analysisMapper == null ? Set.of()
                 : new java.util.HashSet<>(analysisMapper.findAnalyzedQuestionIds(userId));
@@ -176,7 +203,14 @@ public class QuizService {
                 : remediationLogMapper.findCorrectLogsByUser(userId).stream()
                         .collect(Collectors.groupingBy(WrongQuestionRemediationLogEntity::getSourceQuestionId));
 
-        return wrongItems.stream().map(item -> {
+        return wrongItems.stream().filter(item -> {
+            QuizQuestionEntity q = questionMap.get(item.getQuestionId());
+            if (q == null || Boolean.FALSE.equals(q.getEnabled())) return false;
+            CourseEntity course = q.getCourseId() == null ? null : courseMap.get(q.getCourseId());
+            if (course != null && Boolean.FALSE.equals(course.getEnabled())) return false;
+            KnowledgePointEntity kp = q.getKnowledgePointId() == null ? null : pointMap.get(q.getKnowledgePointId());
+            return kp == null || !Boolean.FALSE.equals(kp.getEnabled());
+        }).map(item -> {
             QuizQuestionEntity question = questionMap.get(item.getQuestionId());
             KnowledgePointEntity point = question == null || question.getKnowledgePointId() == null
                     ? null : pointMap.get(question.getKnowledgePointId());
@@ -187,11 +221,11 @@ public class QuizService {
             return new WrongQuestionView(
                     item.getId(),
                     item.getQuestionId(),
-                    question == null ? "题目已删除" : question.getStem(),
+                    question.getStem(),
                     point == null ? "软件工程基础" : point.getName(),
                     item.getWrongCount(),
                     item.getStatus(),
-                    question == null ? null : question.getKnowledgePointId(),
+                    question.getKnowledgePointId(),
                     hasAnalysis,
                     remediationStatus,
                     verifiedCount,
@@ -203,10 +237,13 @@ public class QuizService {
     @Transactional
     public void markMastered(Long userId, Long wrongItemId) {
         WrongQuestionEntity wrong = wrongMapper.selectOne(new QueryWrapper<WrongQuestionEntity>()
-                .eq("id", wrongItemId).eq("user_id", userId).last("LIMIT 1"));
+                .eq("id", wrongItemId).eq("user_id", userId).last("LIMIT 1 FOR UPDATE"));
         if (wrong == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "错题不存在");
         wrongMapper.update(null, new UpdateWrapper<WrongQuestionEntity>().eq("id", wrongItemId).eq("user_id", userId)
                 .set("status", "MASTERED").setSql("mastered_at = CURRENT_TIMESTAMP(6)"));
+        if (spacedReviewMapper != null) {
+            spacedReviewMapper.setState(userId, wrongItemId, "MASTERED", LocalDateTime.now());
+        }
         eventPublisher.publishWrongQuestionChanged(userId, wrongItemId);
         evictUserCachesAfterCommit(userId);
     }
@@ -214,7 +251,8 @@ public class QuizService {
     private void evictUserCachesAfterCommit(Long userId) {
         if (cache == null || userId == null) return;
         cache.runAfterCommit(() -> {
-            cache.delete(RedisKeys.dashboardOverview(userId), RedisKeys.recommendation(userId));
+            String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
+            cache.delete(RedisKeys.dashboardOverview(userId, catalogVer), RedisKeys.recommendation(userId, catalogVer));
             cache.bumpVersion(RedisKeys.teachingDashboardVersion());
         });
     }
@@ -255,8 +293,29 @@ public class QuizService {
     }
 
     private void markExistingWrongMastered(Long userId, Long questionId) {
+        WrongQuestionEntity wrong = wrongMapper.findOwnedForUpdate(userId, questionId);
         wrongMapper.update(null, new UpdateWrapper<WrongQuestionEntity>().eq("user_id", userId).eq("question_id", questionId)
                 .set("status", "MASTERED").setSql("mastered_at = CURRENT_TIMESTAMP(6)"));
+        if (spacedReviewMapper != null && wrong != null && wrong.getId() != null) {
+            spacedReviewMapper.setState(userId, wrong.getId(), "MASTERED", LocalDateTime.now());
+        }
+    }
+
+    private Map<Long, CourseEntity> loadCoursesByIds(Collection<Long> ids) {
+        if (courseMapper == null || ids == null || ids.isEmpty()) return Map.of();
+        Map<Long, CourseEntity> map = new HashMap<>();
+        List<CourseEntity> batch = courseMapper.selectByIds(ids);
+        if (batch != null && !batch.isEmpty()) {
+            for (CourseEntity c : batch) {
+                if (c != null && c.getId() != null) map.put(c.getId(), c);
+            }
+            return map;
+        }
+        for (Long id : ids) {
+            CourseEntity fallback = courseMapper.selectById(id);
+            if (fallback != null) map.put(id, fallback);
+        }
+        return map;
     }
 
     private QuestionView toView(QuizQuestionEntity question, Map<Long, KnowledgePointEntity> pointMap) {

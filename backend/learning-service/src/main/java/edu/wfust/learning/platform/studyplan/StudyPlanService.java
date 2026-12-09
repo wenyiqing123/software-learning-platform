@@ -1,5 +1,6 @@
 package edu.wfust.learning.platform.studyplan;
 
+import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.StudyPlanMapper;
 import edu.wfust.learning.platform.mapper.SpacedReviewMapper;
 import org.springframework.http.HttpStatus;
@@ -9,6 +10,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +22,7 @@ public class StudyPlanService {
     private final StudyPlanMapper plans;
     private final SpacedReviewMapper reviews;
     private final Clock clock;
+    private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
 
     public StudyPlanService(StudyPlanMapper plans,SpacedReviewMapper reviews,Clock clock) {
         this.plans=plans;this.reviews=reviews;this.clock=clock;
@@ -35,6 +39,9 @@ public class StudyPlanService {
     public PlanView generate(long userId,int budget) {
         if(budget<5 || budget>240) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"每日学习时长需在 5–240 分钟之间");
         LocalDate date=LocalDate.now(clock);
+        reviews.synchronizeOpenWrongQuestions(userId);
+        reviews.reopenNewlyUnmastered(userId);
+        reviews.resetAfterNewAttempt(userId);
         StudyPlanMapper.PlanRow plan=new StudyPlanMapper.PlanRow(null,userId,date,budget);
         plans.savePlan(plan);
         plan=plans.findPlan(userId,date);
@@ -47,15 +54,27 @@ public class StudyPlanService {
         if(completedMinutes>budget) throw new ResponseStatusException(HttpStatus.CONFLICT,"已完成任务预计用时超过新预算，请提高预算后刷新");
         int remaining=budget-completedMinutes,order=1;
         LocalDateTime tomorrow=date.plusDays(1).atStartOfDay();
-        reviews.synchronizeOpenWrongQuestions(userId);
-        reviews.reopenNewlyUnmastered(userId);
-        reviews.resetAfterNewAttempt(userId);
         for(var candidate:plans.reviewCandidates(userId,tomorrow))
             remaining=add(plan,userId,"REVIEW",candidate.getTargetId(),candidate.getTitle(),candidate.getDetail(),REVIEW_MINUTES,"已到复习时间",remaining,order++,finalized,candidate.getCourseId());
         for(var candidate:plans.readingCandidates(userId))
             remaining=add(plan,userId,"READING",candidate.getTargetId(),candidate.getTitle(),candidate.getDetail(),READ_MINUTES,"课程小节尚未标记完成",remaining,order++,finalized,candidate.getCourseId());
-        for(var candidate:plans.practiceCandidates(userId))
+        record ScoredPractice(StudyPlanMapper.PracticeCandidate candidate, double effective) { }
+        List<ScoredPractice> practiceList = new ArrayList<>();
+        var rawPractice = plans.practiceCandidates(userId);
+        if (rawPractice != null) {
+            for (var candidate : rawPractice) {
+                double effective = retentionPolicy.evaluate(
+                        candidate.getMastery(), candidate.getPeakMastery(), candidate.getLastStudiedAt(), clock).effectiveMastery();
+                if (effective < MasteryRetentionPolicy.MASTERED_THRESHOLD) {
+                    practiceList.add(new ScoredPractice(candidate, effective));
+                }
+            }
+            practiceList.sort(Comparator.comparingDouble(ScoredPractice::effective));
+        }
+        for(var sp : practiceList) {
+            var candidate = sp.candidate();
             remaining=add(plan,userId,"PRACTICE",candidate.getTargetId(),candidate.getTitle(),candidate.getDetail(),PRACTICE_MINUTES,"相关知识点掌握记录低于 60",remaining,order++,finalized,candidate.getCourseId());
+        }
         return view(plan,plans.tasks(userId,plan.id()));
     }
 

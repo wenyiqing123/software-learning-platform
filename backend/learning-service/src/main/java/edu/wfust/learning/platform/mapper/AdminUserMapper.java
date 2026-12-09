@@ -112,6 +112,8 @@ public interface AdminUserMapper {
         <script>
         SELECT w.user_id AS userId, COUNT(*) AS countValue
         FROM wrong_question w
+        JOIN quiz_question q ON q.id = w.question_id AND q.enabled = TRUE
+        JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
         WHERE w.status &lt;&gt; 'MASTERED'
           AND w.user_id IN
           <foreach item="uid" collection="userIds" open="(" separator="," close=")">#{uid}</foreach>
@@ -124,6 +126,9 @@ public interface AdminUserMapper {
         <script>
         SELECT s.user_id AS userId, COUNT(*) AS countValue
         FROM spaced_review_schedule s
+        JOIN wrong_question w ON w.id = s.wrong_question_id AND w.status &lt;&gt; 'MASTERED'
+        JOIN quiz_question q ON q.id = w.question_id AND q.enabled = TRUE
+        JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
         WHERE s.state = 'ACTIVE'
           AND s.due_at &lt;= CURRENT_TIMESTAMP
           AND s.user_id IN
@@ -132,6 +137,21 @@ public interface AdminUserMapper {
         </script>
         """)
     List<UserSimpleCountRow> selectDueReviewCountsByUsers(@Param("userIds") List<Long> userIds);
+
+    @Select("""
+        <script>
+        SELECT m.user_id AS userId,
+               m.mastery_score AS masteryScore,
+               m.peak_mastery AS peakMastery,
+               m.last_studied_at AS lastStudiedAt
+         FROM knowledge_mastery m
+         JOIN knowledge_point kp ON kp.id = m.knowledge_point_id AND kp.enabled = TRUE
+         JOIN course c ON c.id = kp.course_id AND c.enabled = TRUE
+         WHERE m.user_id IN
+           <foreach item="uid" collection="userIds" open="(" separator="," close=")">#{uid}</foreach>
+         </script>
+         """)
+    List<UserMasteryDecayRow> selectUserMasteryRowsByUsers(@Param("userIds") List<Long> userIds);
 
     @Select("""
         <script>
@@ -174,6 +194,7 @@ public interface AdminUserMapper {
                c.id AS courseId,
                c.name AS courseName,
                COALESCE(m.mastery_score, 0) AS masteryScore,
+               m.peak_mastery AS peakMastery,
                COALESCE(m.attempt_count, 0) AS attemptCount,
                COALESCE(m.correct_count, 0) AS correctCount,
                m.last_studied_at AS lastStudiedAt
@@ -197,11 +218,12 @@ public interface AdminUserMapper {
                sr.due_at AS dueAt,
                w.last_wrong_at AS lastWrongAt
         FROM wrong_question w
-        JOIN quiz_question q ON q.id = w.question_id
-        JOIN course c ON c.id = q.course_id
+        JOIN quiz_question q ON q.id = w.question_id AND q.enabled = TRUE
+        JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
         LEFT JOIN knowledge_point kp ON kp.id = q.knowledge_point_id
         LEFT JOIN spaced_review_schedule sr ON sr.wrong_question_id = w.id AND sr.state = 'ACTIVE'
         WHERE w.user_id = #{userId}
+          AND (kp.id IS NULL OR kp.enabled = TRUE)
           AND w.status <> 'MASTERED'
         ORDER BY w.last_wrong_at DESC
         LIMIT 30
@@ -248,14 +270,22 @@ public interface AdminUserMapper {
 
     record UserMasteryStatRow(Long userId, Double averageMastery, LocalDateTime lastActiveAt) { }
 
+    record UserMasteryDecayRow(Long userId, Double masteryScore, Double peakMastery, LocalDateTime lastStudiedAt) { }
+
     record UserSimpleCountRow(Long userId, Long countValue) { }
 
     record UserCourseProgressRow(Long courseId, String courseName, Long totalSections, Long completedSections,
                                  LocalDateTime lastStudiedAt) { }
 
     record UserKnowledgeMasteryRow(Long pointId, String pointName, Long courseId, String courseName,
-                                   Double masteryScore, Integer attemptCount, Integer correctCount,
-                                   LocalDateTime lastStudiedAt) { }
+                                   Double masteryScore, Double peakMastery, Integer attemptCount, Integer correctCount,
+                                   LocalDateTime lastStudiedAt) {
+        public UserKnowledgeMasteryRow(Long pointId, String pointName, Long courseId, String courseName,
+                                       Double masteryScore, Integer attemptCount, Integer correctCount,
+                                       LocalDateTime lastStudiedAt) {
+            this(pointId, pointName, courseId, courseName, masteryScore, null, attemptCount, correctCount, lastStudiedAt);
+        }
+    }
 
     record UserWrongQuestionRow(Long wrongQuestionId, Long questionId, String courseName, String pointName,
                                 String stem, Integer wrongCount, String status, Integer reviewStreak,

@@ -154,12 +154,12 @@ public class SpacedReviewService {
     @Transactional
     public void setState(long userId, long wrongId, String state) {
         if (!List.of("ACTIVE", "PAUSED", "MASTERED").contains(state)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "无效的复习状态");
-        WrongQuestionEntity wrong = wrongQuestions.selectOne(new QueryWrapper<WrongQuestionEntity>().eq("id", wrongId).eq("user_id", userId).last("LIMIT 1"));
+        WrongQuestionEntity wrong = wrongQuestions.selectOne(new QueryWrapper<WrongQuestionEntity>().eq("id", wrongId).eq("user_id", userId).last("LIMIT 1 FOR UPDATE"));
         if (wrong == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "错题不存在");
         if (!"MASTERED".equals(state)) wrongQuestions.update(null, new UpdateWrapper<WrongQuestionEntity>().eq("id", wrongId).eq("user_id", userId).set("status", "UNMASTERED").set("mastered_at", null));
         synchronize(userId);
-        if (reviews.setState(userId, wrongId, state, LocalDateTime.now(clock)) == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "复习任务不存在");
         if ("MASTERED".equals(state)) wrongQuestions.update(null, new UpdateWrapper<WrongQuestionEntity>().eq("id", wrongId).eq("user_id", userId).set("status", "MASTERED").setSql("mastered_at=CURRENT_TIMESTAMP(6)"));
+        if (reviews.setState(userId, wrongId, state, LocalDateTime.now(clock)) == 0) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "复习任务不存在");
         if (eventPublisher != null) eventPublisher.publishWrongQuestionChanged(userId, wrongId);
         evictUserCachesAfterCommit(userId);
     }

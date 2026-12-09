@@ -189,4 +189,41 @@ class CognitiveDiagnosisAlgorithmTest {
         assertThat(cyclicPlan.cycleDetected()).isTrue();
         assertThat(cyclicPlan.steps()).hasSize(2);
     }
+
+    @Test
+    void usesLatestAttemptTimestampToPreventStaleDecayDuringOutboxLag() {
+        KnowledgePointEntity kp = point(1L, 1L, "需求分析", "[]", 1);
+        LocalDateTime now = LocalDateTime.now(FIXED_CLOCK);
+
+        KnowledgeMasteryEntity staleMastery = new KnowledgeMasteryEntity();
+        staleMastery.setKnowledgePointId(1L);
+        staleMastery.setMasteryScore(BigDecimal.valueOf(80));
+        staleMastery.setPeakMastery(BigDecimal.valueOf(80));
+        staleMastery.setAttemptCount(4);
+        staleMastery.setLastStudiedAt(now.minusDays(20));
+
+        // Outbox 异步消费者尚未更新 last_studied_at，但 quiz_attempt 已落盘刚刚提交的新作答
+        List<DifficultyAttemptRow> attempts = List.of(
+                new DifficultyAttemptRow(1L, 2, 4L, 4L, now)
+        );
+
+        List<NodeState> states = CognitiveStateCalculator.computeStates(
+                List.of(kp),
+                Map.of(1L, attempts),
+                Map.of(1L, staleMastery),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                JSON,
+                FIXED_CLOCK
+        );
+
+        assertThat(states).singleElement().satisfies(s -> {
+            assertThat(s.daysSinceLastPractice()).isZero();
+            assertThat(s.reviewUrgency()).isEqualTo("FRESH");
+            assertThat(s.theta()).isCloseTo(1.0, within(0.001));
+        });
+    }
 }

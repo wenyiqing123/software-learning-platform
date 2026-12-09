@@ -32,7 +32,12 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @PreAuthorize("hasRole('ADMIN')")
@@ -78,7 +83,24 @@ public class QuestionBankService {
         if (courseId != null) course(courseId);
         var query = new QueryWrapper<QuestionBankVersionEntity>().orderByDesc("id");
         if (courseId != null) query.eq("course_id", courseId);
-        return versions.selectList(query).stream().map(this::view).toList();
+        List<QuestionBankVersionEntity> rows = versions.selectList(query);
+        if (rows == null || rows.isEmpty()) return List.of();
+
+        Set<Long> courseIds = rows.stream()
+                .map(QuestionBankVersionEntity::getCourseId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, CourseEntity> courseMap = loadCoursesByIds(courseIds);
+
+        List<Long> versionIds = rows.stream()
+                .map(QuestionBankVersionEntity::getId)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        Map<Long, Long> countMap = loadQuestionCountsByVersions(versionIds);
+
+        return rows.stream()
+                .map(row -> viewWithPreloaded(row, courseMap, countMap))
+                .toList();
     }
 
     public List<QuestionPreviewView> listVersionQuestions(Long versionId) {
@@ -124,12 +146,20 @@ public class QuestionBankService {
         CourseEntity course = course(version.getCourseId());
         if (!Boolean.TRUE.equals(course.getEnabled())) throw bad("请先启用所属课程");
 
+        Set<Long> pointIds = new LinkedHashSet<>();
+        for (ImportRow row : request.questions()) {
+            if (row != null && row.knowledgePointId() != null) {
+                pointIds.add(row.knowledgePointId());
+            }
+        }
+        Map<Long, KnowledgePointEntity> pointCache = loadPointsByIds(pointIds);
+
         List<ImportError> errors = new ArrayList<>();
         int success = 0;
         for (int index = 0; index < request.questions().size(); index++) {
             ImportRow row = request.questions().get(index);
             try {
-                validateRow(version, course, row);
+                validateRow(version, course, row, pointCache);
                 QuizQuestionEntity question = toQuestion(version, row);
                 questions.insert(question);
                 success++;
@@ -167,18 +197,38 @@ public class QuestionBankService {
         current.setStatus("PUBLISHED");
         current.setPublishedAt(publishedAt);
         if (cache != null) {
-            cache.runAfterCommit(() -> cache.bumpVersion(RedisKeys.teachingDashboardVersion()));
+            final Long courseId = current.getCourseId();
+            cache.runAfterCommit(() -> {
+                cache.bumpVersion(RedisKeys.catalogVersion());
+                cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+                if (courseId != null) {
+                    cache.bumpVersion(RedisKeys.teachingDashboardVersion(courseId));
+                }
+            });
         }
         return view(current);
     }
 
-    private void validateRow(QuestionBankVersionEntity version, CourseEntity course, ImportRow row) {
+    private void validateRow(QuestionBankVersionEntity version, CourseEntity course, ImportRow row,
+                             Map<Long, KnowledgePointEntity> pointCache) {
         if (row == null) throw bad("题目行不能为空");
         if (!version.getCourseId().equals(row.courseId())) throw bad("题目课程必须与版本所属课程一致");
         var request = new AdminPayloads.QuestionRequest(row.courseId(), row.knowledgePointId(), row.type(), row.stem(),
             row.options(), row.answer(), row.explanation(), row.difficulty());
         QuestionPayloadValidator.validate(request);
-        KnowledgePointEntity point = points.selectById(row.knowledgePointId());
+        KnowledgePointEntity point = null;
+        if (pointCache != null && row.knowledgePointId() != null) {
+            if (pointCache.containsKey(row.knowledgePointId())) {
+                point = pointCache.get(row.knowledgePointId());
+            } else {
+                point = points.selectById(row.knowledgePointId());
+                if (point != null) {
+                    pointCache.put(row.knowledgePointId(), point);
+                }
+            }
+        } else {
+            point = points.selectById(row.knowledgePointId());
+        }
         if (point == null || !version.getCourseId().equals(point.getCourseId()) || !Boolean.TRUE.equals(point.getEnabled())) {
             throw bad("知识点必须属于同一课程且处于启用状态");
         }
@@ -207,6 +257,59 @@ public class QuestionBankService {
         return new VersionView(row.getId(), row.getCourseId(), course == null ? "" : course.getName(), row.getVersionName(),
             row.getStatus(), row.getSourceFilename(), row.getCreatedBy(), row.getCreatedAt(), row.getPublishedAt(),
             versions.countQuestions(row.getId()));
+    }
+
+    private VersionView viewWithPreloaded(QuestionBankVersionEntity row, Map<Long, CourseEntity> courseMap,
+                                          Map<Long, Long> countMap) {
+        CourseEntity course = courseMap.get(row.getCourseId());
+        if (course == null && row.getCourseId() != null) {
+            course = courses.selectById(row.getCourseId());
+            if (course != null) courseMap.put(row.getCourseId(), course);
+        }
+        long cnt = countMap.containsKey(row.getId()) ? countMap.get(row.getId()) : versions.countQuestions(row.getId());
+        return new VersionView(row.getId(), row.getCourseId(), course == null ? "" : course.getName(), row.getVersionName(),
+            row.getStatus(), row.getSourceFilename(), row.getCreatedBy(), row.getCreatedAt(), row.getPublishedAt(), cnt);
+    }
+
+    private Map<Long, CourseEntity> loadCoursesByIds(Set<Long> ids) {
+        Map<Long, CourseEntity> map = new HashMap<>();
+        if (ids.isEmpty()) return map;
+        List<CourseEntity> list = courses.selectByIds(ids);
+        if (list != null) {
+            for (CourseEntity c : list) {
+                if (c != null && c.getId() != null) map.put(c.getId(), c);
+            }
+        }
+        return map;
+    }
+
+    private Map<Long, KnowledgePointEntity> loadPointsByIds(Set<Long> ids) {
+        Map<Long, KnowledgePointEntity> map = new HashMap<>();
+        if (ids.isEmpty()) return map;
+        List<KnowledgePointEntity> list = points.selectByIds(ids);
+        if (list != null) {
+            for (KnowledgePointEntity p : list) {
+                if (p != null && p.getId() != null) map.put(p.getId(), p);
+            }
+        }
+        return map;
+    }
+
+    private Map<Long, Long> loadQuestionCountsByVersions(List<Long> versionIds) {
+        Map<Long, Long> map = new HashMap<>();
+        if (versionIds.isEmpty()) return map;
+        List<QuestionBankVersionMapper.VersionQuestionCount> counts = versions.countQuestionsByVersions(versionIds);
+        if (counts != null && !counts.isEmpty()) {
+            for (Long id : versionIds) {
+                map.put(id, 0L);
+            }
+            for (var item : counts) {
+                if (item != null && item.versionId() != null) {
+                    map.put(item.versionId(), item.cnt() == null ? 0L : item.cnt());
+                }
+            }
+        }
+        return map;
     }
 
     private CourseEntity course(Long id) {

@@ -5,6 +5,7 @@ import edu.wfust.learning.platform.cache.RedisCacheClient;
 import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.LearnerProfileType;
 import edu.wfust.learning.platform.entity.CourseEntity;
+import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper;
 import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.TeachingDashboardMapper;
@@ -36,6 +37,7 @@ public class TeachingDashboardService {
     private final CognitiveDiagnosisMapper diagnosisMapper;
     private final Clock clock;
     private final RedisCacheClient cache;
+    private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
 
     public TeachingDashboardService(CourseMapper courses, TeachingDashboardMapper mapper, Clock clock) {
         this(courses, mapper, clock, (CognitiveDiagnosisMapper) null);
@@ -74,7 +76,10 @@ public class TeachingDashboardService {
 
         String cacheKey = null;
         if (cache != null) {
-            String version = cache.currentVersion(RedisKeys.teachingDashboardVersion());
+            String globalVersion = cache.currentVersion(RedisKeys.teachingDashboardVersion());
+            String version = courseId == null
+                    ? globalVersion
+                    : globalVersion + "_" + cache.currentVersion(RedisKeys.teachingDashboardVersion(courseId));
             cacheKey = RedisKeys.teachingDashboard(courseId, days, version);
             var cached = cache.get(cacheKey, DashboardView.class);
             if (cached.isPresent()) {
@@ -88,9 +93,40 @@ public class TeachingDashboardService {
         mapper.dailyPractice(courseId,start,end).forEach(row->activity.computeIfAbsent(row.day(),ignored->new ActivityBuilder()).practice(row));
         mapper.dailyReading(courseId,start,end).forEach(row->activity.computeIfAbsent(row.day(),ignored->new ActivityBuilder()).reading(row));
         List<DailyActivity> daily=activity.entrySet().stream().map(entry->entry.getValue().view(entry.getKey())).toList();
+
+        List<TeachingDashboardMapper.StudentMasteryRow> masteryRows = mapper.studentMasteryRows(courseId);
+        double resolvedAverageMastery = round(overview.averageMastery());
+        Map<Long, Double> decayedPointMastery = new LinkedHashMap<>();
+        if (masteryRows != null && !masteryRows.isEmpty()) {
+            double totalSum = 0.0;
+            Map<Long, double[]> byPoint = new LinkedHashMap<>();
+            for (var mr : masteryRows) {
+                double effective = retentionPolicy.evaluate(mr.masteryScore(), mr.peakMastery(), mr.lastStudiedAt(), clock).effectiveMastery();
+                totalSum += effective;
+                if (mr.pointId() != null) {
+                    double[] agg = byPoint.computeIfAbsent(mr.pointId(), ignored -> new double[2]);
+                    agg[0] += effective;
+                    agg[1] += 1.0;
+                }
+            }
+            resolvedAverageMastery = round(totalSum / masteryRows.size());
+            byPoint.forEach((pid, agg) -> decayedPointMastery.put(pid, round(agg[0] / agg[1])));
+        }
+        List<WeakPointView> weakPoints = mapper.weakPoints(courseId).stream()
+                .map(row -> {
+                    double avg = decayedPointMastery.containsKey(row.pointId())
+                            ? decayedPointMastery.get(row.pointId())
+                            : round(row.averageMastery());
+                    return new WeakPointView(row.pointId(), row.pointName(), avg, value(row.attempts()), value(row.learners()));
+                })
+                .sorted(java.util.Comparator.comparingDouble(WeakPointView::averageMastery)
+                        .thenComparingLong(WeakPointView::attempts)
+                        .thenComparingLong(WeakPointView::pointId))
+                .toList();
+
         DashboardView result = new DashboardView(from,to.minusDays(1),days,courseId,course==null?"全部启用课程":course.getName(),
-            new OverviewView(value(overview.activeLearners()),value(overview.totalSections()),value(overview.completedReads()),value(overview.attempts()),value(overview.correct()),value(overview.openWrong()),round(overview.averageMastery())),daily,
-            mapper.weakPoints(courseId).stream().map(row->new WeakPointView(row.pointId(),row.pointName(),round(row.averageMastery()),value(row.attempts()),value(row.learners()))).toList(),
+            new OverviewView(value(overview.activeLearners()),value(overview.totalSections()),value(overview.completedReads()),value(overview.attempts()),value(overview.correct()),value(overview.openWrong()),resolvedAverageMastery),daily,
+            weakPoints,
             buildDiagnosisSummary(courseId),
             buildCommonMistakes(courseId));
         if (cache != null && cacheKey != null) {

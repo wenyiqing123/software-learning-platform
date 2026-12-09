@@ -1,6 +1,7 @@
 package edu.wfust.learning.platform.report;
 
 import edu.wfust.learning.platform.entity.CourseEntity;
+import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper;
 import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.LearningReportMapper;
@@ -26,6 +27,7 @@ public class LearningReportService {
     private final CourseMapper courses;
     private final CognitiveDiagnosisMapper diagnosisMapper;
     private final Clock clock;
+    private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
 
     public LearningReportService(LearningReportMapper mapper, CourseMapper courses, Clock clock) {
         this(mapper, courses, clock, null);
@@ -64,7 +66,10 @@ public class LearningReportService {
             new ReadingView(value(reading.totalSections()), value(reading.completedSections()), value(reading.completedInPeriod())),
             practiceView(practice), reviewView(reviews), planView(plans), daily,
             mapper.chapters(userId, courseId, start, end).stream().map(row -> new ChapterView(row.chapterId(), row.chapterName(), value(row.totalSections()), value(row.completedSections()), value(row.completedInPeriod()))).toList(),
-            mapper.knowledge(userId, courseId).stream().map(row -> new KnowledgeView(row.pointId(), row.pointName(), round(row.mastery()), value(row.attempts()), value(row.correct()), value(row.dueReviewCount()))).toList(),
+            mapper.knowledge(userId, courseId).stream().map(row -> {
+                double effective = retentionPolicy.evaluate(row.mastery(), row.peakMastery(), row.lastStudiedAt(), clock).effectiveMastery();
+                return new KnowledgeView(row.pointId(), row.pointName(), round(effective), value(row.attempts()), value(row.correct()), value(row.dueReviewCount()));
+            }).toList(),
             buildClosure(userId, courseId),
             buildWrongRemediation(userId, courseId, start, end));
     }

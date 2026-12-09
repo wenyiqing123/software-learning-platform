@@ -1,13 +1,19 @@
 package edu.wfust.learning.platform.quiz;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.entity.KnowledgePointEntity;
 import edu.wfust.learning.platform.entity.QuizOptionDiagnosisEntity;
 import edu.wfust.learning.platform.entity.QuizQuestionEntity;
+import edu.wfust.learning.platform.entity.WrongQuestionAnalysisEntity;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
 import edu.wfust.learning.platform.mapper.QuizDiagnosisMapper;
 import edu.wfust.learning.platform.mapper.QuizOptionDiagnosisMapper;
 import edu.wfust.learning.platform.mapper.QuizQuestionMapper;
+import edu.wfust.learning.platform.mapper.WrongQuestionAnalysisMapper;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,14 +35,34 @@ public class QuizDiagnosisService {
     private final QuizOptionDiagnosisMapper diagnoses;
     private final QuizDiagnosisMapper query;
     private final ObjectMapper json;
+    private final WrongQuestionAnalysisMapper analysisMapper;
+    private final RedisCacheClient cache;
 
     public QuizDiagnosisService(QuizQuestionMapper questions, KnowledgePointMapper points,
                                 QuizOptionDiagnosisMapper diagnoses, QuizDiagnosisMapper query, ObjectMapper json) {
+        this(questions, points, diagnoses, query, json, (WrongQuestionAnalysisMapper) null, (RedisCacheClient) null);
+    }
+
+    QuizDiagnosisService(QuizQuestionMapper questions, KnowledgePointMapper points,
+                         QuizOptionDiagnosisMapper diagnoses, QuizDiagnosisMapper query, ObjectMapper json,
+                         WrongQuestionAnalysisMapper analysisMapper, RedisCacheClient cache) {
         this.questions = questions;
         this.points = points;
         this.diagnoses = diagnoses;
         this.query = query;
         this.json = json;
+        this.analysisMapper = analysisMapper;
+        this.cache = cache;
+    }
+
+    @Autowired
+    public QuizDiagnosisService(QuizQuestionMapper questions, KnowledgePointMapper points,
+                                QuizOptionDiagnosisMapper diagnoses, QuizDiagnosisMapper query, ObjectMapper json,
+                                ObjectProvider<WrongQuestionAnalysisMapper> analysisMapperProvider,
+                                ObjectProvider<RedisCacheClient> cacheProvider) {
+        this(questions, points, diagnoses, query, json,
+                analysisMapperProvider == null ? null : analysisMapperProvider.getIfAvailable(),
+                cacheProvider == null ? null : cacheProvider.getIfAvailable());
     }
 
     public List<DiagnosisView> diagnose(Long questionId, List<String> selected) {
@@ -86,6 +112,18 @@ public class QuizDiagnosisService {
         }).toList();
         diagnoses.delete(new QueryWrapper<QuizOptionDiagnosisEntity>().eq("question_id", questionId));
         rows.forEach(diagnoses::insert);
+        if (analysisMapper != null) {
+            analysisMapper.delete(new QueryWrapper<WrongQuestionAnalysisEntity>().eq("question_id", questionId));
+        }
+        if (cache != null) {
+            final Long courseId = question.getCourseId();
+            cache.runAfterCommit(() -> {
+                cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+                if (courseId != null) {
+                    cache.bumpVersion(RedisKeys.teachingDashboardVersion(courseId));
+                }
+            });
+        }
         return configured(questionId);
     }
 

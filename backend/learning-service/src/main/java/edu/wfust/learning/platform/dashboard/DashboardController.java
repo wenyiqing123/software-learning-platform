@@ -61,7 +61,8 @@ public class DashboardController {
     @GetMapping("/overview")
     public Overview overview(Authentication authentication) {
         long userId = Long.parseLong(authentication.getName());
-        String key = RedisKeys.dashboardOverview(userId);
+        String catalogVer = cache == null ? "v0" : cache.currentVersion(RedisKeys.catalogVersion());
+        String key = RedisKeys.dashboardOverview(userId, catalogVer);
         if (cache != null) {
             var cached = cache.get(key, Overview.class);
             if (cached.isPresent()) {
@@ -80,14 +81,19 @@ public class DashboardController {
         String reviewUrgency = MasteryRetentionPolicy.ReviewUrgency.FRESH.name();
 
         List<KnowledgeMasteryEntity> rows = mastery.selectList(
-                new QueryWrapper<KnowledgeMasteryEntity>().eq("user_id", userId));
+                new QueryWrapper<KnowledgeMasteryEntity>()
+                        .eq("user_id", userId)
+                        .inSql("knowledge_point_id",
+                                "SELECT kp.id FROM knowledge_point kp JOIN course c ON c.id = kp.course_id AND c.enabled = TRUE WHERE kp.enabled = TRUE"));
         if (rows != null && !rows.isEmpty()) {
+            double rawSum = 0.0;
             double peakSum = 0.0;
             double effectiveSum = 0.0;
             long minDays = Long.MAX_VALUE;
             int highestRank = 0;
             for (KnowledgeMasteryEntity row : rows) {
                 MasteryRetentionPolicy.RetentionSnapshot snapshot = retentionPolicy.evaluate(row, clock);
+                rawSum += snapshot.currentMastery();
                 peakSum += snapshot.peakMastery();
                 effectiveSum += snapshot.effectiveMastery();
                 if (row.getLastStudiedAt() != null) {
@@ -100,6 +106,7 @@ public class DashboardController {
                 };
                 highestRank = Math.max(highestRank, rank);
             }
+            rawMasteryAvg = Math.round(rawSum / rows.size());
             peakMasteryAvg = MasteryRetentionPolicy.round2(peakSum / rows.size());
             effectiveMasteryAvg = MasteryRetentionPolicy.round2(effectiveSum / rows.size());
             daysSinceLastPractice = minDays == Long.MAX_VALUE ? 0L : minDays;

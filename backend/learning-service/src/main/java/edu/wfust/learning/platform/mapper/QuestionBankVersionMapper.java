@@ -18,6 +18,17 @@ public interface QuestionBankVersionMapper extends BaseMapper<QuestionBankVersio
     @Select("SELECT COUNT(*) FROM quiz_question WHERE version_id=#{versionId}")
     long countQuestions(@Param("versionId") Long versionId);
 
+    @Select({
+        "<script>",
+        "SELECT version_id AS versionId, COUNT(*) AS cnt FROM quiz_question WHERE version_id IN",
+        "<foreach collection='versionIds' item='id' open='(' separator=',' close=')'>#{id}</foreach>",
+        "GROUP BY version_id",
+        "</script>"
+    })
+    List<VersionQuestionCount> countQuestionsByVersions(@Param("versionIds") List<Long> versionIds);
+
+    record VersionQuestionCount(Long versionId, Long cnt) { }
+
     @Update("UPDATE question_bank_version SET status='ARCHIVED' WHERE course_id=#{courseId} AND status='PUBLISHED' AND id<>#{exceptId}")
     int archivePublished(@Param("courseId") Long courseId, @Param("exceptId") Long exceptId);
 

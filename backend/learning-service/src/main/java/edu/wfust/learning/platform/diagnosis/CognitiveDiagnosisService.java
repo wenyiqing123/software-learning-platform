@@ -1,6 +1,7 @@
 package edu.wfust.learning.platform.diagnosis;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import edu.wfust.learning.platform.cache.RedisCacheClient;
 import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.CycleSummaryView;
@@ -195,6 +196,15 @@ public class CognitiveDiagnosisService {
         entity.setCreatedAt(now);
         feynmanRecordMapper.insert(entity);
 
+        if (cycleMapper != null && targetPoint.getCourseId() != null) {
+            cycleMapper.update(null, new UpdateWrapper<CognitiveDiagnosisCycleEntity>()
+                    .eq("user_id", userId)
+                    .eq("course_id", targetPoint.getCourseId())
+                    .eq("status", "ACTIVE")
+                    .set("guidance_json", "")
+                    .set("updated_at", now));
+        }
+
         evictUserRecommendationCache(userId);
 
         return new FeynmanRecordResponse(
@@ -239,7 +249,9 @@ public class CognitiveDiagnosisService {
             });
         } else {
             GuidanceResult cached = readGuidance(active.getGuidanceJson());
-            boolean needRefresh = refreshGuidance || cached == null;
+            boolean pathOrProfileChanged = !Objects.equals(active.getProfileType(), profile.profileType())
+                    || !Objects.equals(active.getRecommendedPathJson(), plannedStepsJson);
+            boolean needRefresh = refreshGuidance || cached == null || pathOrProfileChanged;
             GuidanceResult resolvedGuidance = needRefresh
                     ? guidanceClient.generate(authorization, profile, planned.steps(), planned.rankedWeakNodes(), recentErrorTypes)
                     : cached;
@@ -725,7 +737,8 @@ public class CognitiveDiagnosisService {
     private void evictUserRecommendationCache(long userId) {
         if (cacheClient == null) return;
         cacheClient.runAfterCommit(() -> {
-            cacheClient.delete(RedisKeys.recommendation(userId), RedisKeys.dashboardOverview(userId));
+            String catalogVer = cacheClient.currentVersion(RedisKeys.catalogVersion());
+            cacheClient.delete(RedisKeys.recommendation(userId, catalogVer), RedisKeys.dashboardOverview(userId, catalogVer));
             cacheClient.bumpVersion(RedisKeys.teachingDashboardVersion());
         });
     }

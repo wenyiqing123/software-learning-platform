@@ -2,7 +2,10 @@ package edu.wfust.learning.platform.adminuser;
 
 import edu.wfust.learning.platform.auth.PasswordPolicy;
 import edu.wfust.learning.platform.auth.RefreshTokenMapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.entity.SysUserEntity;
+import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.AdminUserMapper;
 import edu.wfust.learning.platform.mapper.SysUserMapper;
 import edu.wfust.learning.platform.security.TokenRevocationService;
@@ -16,8 +19,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,12 +40,16 @@ public class AdminUserService {
     private final RefreshTokenMapper refreshTokenMapper;
     private final PasswordEncoder passwordEncoder;
     private final TokenRevocationService tokenRevocationService;
+    private final RedisCacheClient cache;
+    private final Clock clock;
+    private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
 
     public AdminUserService(SysUserMapper sysUserMapper,
                             AdminUserMapper adminUserMapper,
                             RefreshTokenMapper refreshTokenMapper,
                             PasswordEncoder passwordEncoder) {
-        this(sysUserMapper, adminUserMapper, refreshTokenMapper, passwordEncoder, (TokenRevocationService) null);
+        this(sysUserMapper, adminUserMapper, refreshTokenMapper, passwordEncoder,
+                (TokenRevocationService) null, (RedisCacheClient) null, MasteryRetentionPolicy.DEFAULT_CLOCK);
     }
 
     AdminUserService(SysUserMapper sysUserMapper,
@@ -47,11 +57,24 @@ public class AdminUserService {
                      RefreshTokenMapper refreshTokenMapper,
                      PasswordEncoder passwordEncoder,
                      TokenRevocationService tokenRevocationService) {
+        this(sysUserMapper, adminUserMapper, refreshTokenMapper, passwordEncoder,
+                tokenRevocationService, (RedisCacheClient) null, MasteryRetentionPolicy.DEFAULT_CLOCK);
+    }
+
+    AdminUserService(SysUserMapper sysUserMapper,
+                     AdminUserMapper adminUserMapper,
+                     RefreshTokenMapper refreshTokenMapper,
+                     PasswordEncoder passwordEncoder,
+                     TokenRevocationService tokenRevocationService,
+                     RedisCacheClient cache,
+                     Clock clock) {
         this.sysUserMapper = sysUserMapper;
         this.adminUserMapper = adminUserMapper;
         this.refreshTokenMapper = refreshTokenMapper;
         this.passwordEncoder = passwordEncoder;
         this.tokenRevocationService = tokenRevocationService;
+        this.cache = cache;
+        this.clock = clock == null ? MasteryRetentionPolicy.DEFAULT_CLOCK : clock;
     }
 
     @Autowired
@@ -59,13 +82,17 @@ public class AdminUserService {
                             AdminUserMapper adminUserMapper,
                             RefreshTokenMapper refreshTokenMapper,
                             PasswordEncoder passwordEncoder,
-                            ObjectProvider<TokenRevocationService> revocationProvider) {
+                            ObjectProvider<TokenRevocationService> revocationProvider,
+                            ObjectProvider<RedisCacheClient> cacheProvider,
+                            ObjectProvider<Clock> clockProvider) {
         this(
                 sysUserMapper,
                 adminUserMapper,
                 refreshTokenMapper,
                 passwordEncoder,
-                revocationProvider == null ? null : revocationProvider.getIfAvailable()
+                revocationProvider == null ? null : revocationProvider.getIfAvailable(),
+                cacheProvider == null ? null : cacheProvider.getIfAvailable(),
+                clockProvider == null ? null : clockProvider.getIfAvailable()
         );
     }
 
@@ -92,8 +119,7 @@ public class AdminUserService {
                 .stream().collect(Collectors.toMap(AdminUserMapper.UserCountStatRow::userId, row -> row));
         Map<Long, AdminUserMapper.UserQuizStatRow> quizMap = adminUserMapper.selectQuizStatsByUsers(userIds)
                 .stream().collect(Collectors.toMap(AdminUserMapper.UserQuizStatRow::userId, row -> row));
-        Map<Long, AdminUserMapper.UserMasteryStatRow> masteryMap = adminUserMapper.selectMasteryStatsByUsers(userIds)
-                .stream().collect(Collectors.toMap(AdminUserMapper.UserMasteryStatRow::userId, row -> row));
+        Map<Long, AdminUserMapper.UserMasteryStatRow> masteryMap = loadDecayedMasteryStatsMap(userIds);
         Map<Long, Long> wrongMap = toCountMap(adminUserMapper.selectOpenWrongCountsByUsers(userIds));
         Map<Long, Long> dueReviewMap = toCountMap(adminUserMapper.selectDueReviewCountsByUsers(userIds));
         Map<Long, Long> tokenMap = toCountMap(adminUserMapper.selectActiveTokenCountsByUsers(userIds));
@@ -175,6 +201,7 @@ public class AdminUserService {
         if (roleChanged) {
             refreshTokenMapper.revokeAllActiveByUserId(targetUserId, LocalDateTime.now());
             revokeAccessTokens(targetUserId);
+            bumpTeachingDashboardAfterCommit();
         }
         return loadSingleSummary(targetUserId);
     }
@@ -193,6 +220,7 @@ public class AdminUserService {
         if (!enabled) {
             refreshTokenMapper.revokeAllActiveByUserId(targetUserId, LocalDateTime.now());
         }
+        bumpTeachingDashboardAfterCommit();
         return loadSingleSummary(targetUserId);
     }
 
@@ -242,7 +270,7 @@ public class AdminUserService {
         List<AdminUserMapper.UserAiSessionRow> aiRows = adminUserMapper.selectUserAiSessions(targetUserId);
 
         var quizStat = adminUserMapper.selectQuizStatsByUsers(List.of(targetUserId)).stream().findFirst().orElse(null);
-        var masteryStat = adminUserMapper.selectMasteryStatsByUsers(List.of(targetUserId)).stream().findFirst().orElse(null);
+        var masteryStat = loadDecayedMasteryStatsMap(List.of(targetUserId)).get(targetUserId);
         long openWrongCount = toCountMap(adminUserMapper.selectOpenWrongCountsByUsers(List.of(targetUserId)))
                 .getOrDefault(targetUserId, 0L);
         long dueReviewCount = toCountMap(adminUserMapper.selectDueReviewCountsByUsers(List.of(targetUserId)))
@@ -274,9 +302,12 @@ public class AdminUserService {
         var courses = courseRows.stream().map(row -> new CourseProgressView(
                 row.courseId(), row.courseName(), row.completedSections(), row.totalSections(), row.lastStudiedAt())).toList();
 
-        var masteries = masteryRows.stream().map(row -> new KnowledgeMasteryView(
-                row.pointId(), row.pointName(), row.courseId(), row.courseName(),
-                roundOneDecimal(row.masteryScore()), row.attemptCount(), row.correctCount(), row.lastStudiedAt())).toList();
+        var masteries = masteryRows.stream().map(row -> {
+            double effective = retentionPolicy.evaluate(row.masteryScore(), row.peakMastery(), row.lastStudiedAt(), clock).effectiveMastery();
+            return new KnowledgeMasteryView(
+                    row.pointId(), row.pointName(), row.courseId(), row.courseName(),
+                    roundOneDecimal(effective), row.attemptCount(), row.correctCount(), row.lastStudiedAt());
+        }).toList();
 
         var wrongs = wrongRows.stream().map(row -> new WrongQuestionView(
                 row.wrongQuestionId(), row.questionId(), row.courseName(), row.pointName(),
@@ -300,7 +331,7 @@ public class AdminUserService {
         }
         var reading = adminUserMapper.selectReadingStatsByUsers(List.of(userId)).stream().findFirst().orElse(null);
         var quiz = adminUserMapper.selectQuizStatsByUsers(List.of(userId)).stream().findFirst().orElse(null);
-        var mastery = adminUserMapper.selectMasteryStatsByUsers(List.of(userId)).stream().findFirst().orElse(null);
+        var mastery = loadDecayedMasteryStatsMap(List.of(userId)).get(userId);
         long openWrong = toCountMap(adminUserMapper.selectOpenWrongCountsByUsers(List.of(userId))).getOrDefault(userId, 0L);
         long dueReview = toCountMap(adminUserMapper.selectDueReviewCountsByUsers(List.of(userId))).getOrDefault(userId, 0L);
         long tokens = toCountMap(adminUserMapper.selectActiveTokenCountsByUsers(List.of(userId))).getOrDefault(userId, 0L);
@@ -368,6 +399,44 @@ public class AdminUserService {
         return rows.stream().collect(Collectors.toMap(
                 AdminUserMapper.UserSimpleCountRow::userId,
                 row -> row.countValue() == null ? 0L : row.countValue()));
+    }
+
+    private Map<Long, AdminUserMapper.UserMasteryStatRow> loadDecayedMasteryStatsMap(List<Long> userIds) {
+        Map<Long, AdminUserMapper.UserMasteryStatRow> result = new HashMap<>();
+        if (userIds == null || userIds.isEmpty()) {
+            return result;
+        }
+        List<AdminUserMapper.UserMasteryDecayRow> rows = adminUserMapper.selectUserMasteryRowsByUsers(userIds);
+        if (rows != null && !rows.isEmpty()) {
+            Map<Long, double[]> aggByUser = new HashMap<>();
+            Map<Long, LocalDateTime> latestByUser = new HashMap<>();
+            for (var r : rows) {
+                if (r.userId() == null) continue;
+                double effective = retentionPolicy.evaluate(r.masteryScore(), r.peakMastery(), r.lastStudiedAt(), clock).effectiveMastery();
+                double[] agg = aggByUser.computeIfAbsent(r.userId(), ignored -> new double[2]);
+                agg[0] += effective;
+                agg[1] += 1.0;
+                if (r.lastStudiedAt() != null) {
+                    latestByUser.merge(r.userId(), r.lastStudiedAt(), (a, b) -> a.isAfter(b) ? a : b);
+                }
+            }
+            aggByUser.forEach((uid, agg) -> result.put(uid,
+                    new AdminUserMapper.UserMasteryStatRow(uid, agg[0] / agg[1], latestByUser.get(uid))));
+        }
+        if (result.size() < userIds.size()) {
+            List<AdminUserMapper.UserMasteryStatRow> fallback = adminUserMapper.selectMasteryStatsByUsers(userIds);
+            if (fallback != null) {
+                for (var row : fallback) {
+                    result.putIfAbsent(row.userId(), row);
+                }
+            }
+        }
+        return result;
+    }
+
+    private void bumpTeachingDashboardAfterCommit() {
+        if (cache == null) return;
+        cache.runAfterCommit(() -> cache.bumpVersion(RedisKeys.teachingDashboardVersion()));
     }
 
     private static LocalDateTime latestTime(LocalDateTime... times) {

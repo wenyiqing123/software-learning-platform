@@ -88,13 +88,15 @@ class CognitiveDiagnosisMapperIntegrationTest {
                     id BIGINT PRIMARY KEY,
                     course_id BIGINT NOT NULL,
                     knowledge_point_id BIGINT,
-                    difficulty TINYINT DEFAULT 2
+                    difficulty TINYINT DEFAULT 2,
+                    enabled BOOLEAN NOT NULL DEFAULT TRUE
                 );
                 CREATE TABLE quiz_attempt (
                     id BIGINT PRIMARY KEY,
                     user_id BIGINT NOT NULL,
                     question_id BIGINT NOT NULL,
-                    is_correct TINYINT(1) NOT NULL
+                    is_correct TINYINT(1) NOT NULL,
+                    submitted_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
                 );
                 CREATE TABLE course_study_section (
                     id BIGINT PRIMARY KEY,
@@ -135,8 +137,8 @@ class CognitiveDiagnosisMapperIntegrationTest {
                 INSERT INTO course VALUES (1, 'SE-2026', '软件工程', TRUE);
                 INSERT INTO course_chapter VALUES (10, 1, '需求工程');
                 INSERT INTO knowledge_point VALUES (100, 1, 10, '需求分析', '需求分析', TRUE);
-                INSERT INTO quiz_question VALUES (200, 1, 100, 4), (201, 1, 100, 2);
-                INSERT INTO quiz_attempt VALUES (300, 1, 200, 0), (301, 1, 201, 1);
+                INSERT INTO quiz_question (id, course_id, knowledge_point_id, difficulty, enabled) VALUES (200, 1, 100, 4, TRUE), (201, 1, 100, 2, TRUE);
+                INSERT INTO quiz_attempt (id, user_id, question_id, is_correct, submitted_at) VALUES (300, 1, 200, 0, CURRENT_TIMESTAMP(6)), (301, 1, 201, 1, CURRENT_TIMESTAMP(6));
                 INSERT INTO course_study_section VALUES (400, 1, 10, 100, '从真实问题到需求');
                 INSERT INTO course_study_progress VALUES (1, 400, TRUE);
                 INSERT INTO micro_lesson_draft VALUES (500, 1, 400, '需求分析证据微课', 'PUBLISHED');

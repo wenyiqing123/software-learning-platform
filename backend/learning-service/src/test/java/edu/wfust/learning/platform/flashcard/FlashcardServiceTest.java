@@ -84,7 +84,11 @@ class FlashcardServiceTest {
                 id BIGINT AUTO_INCREMENT PRIMARY KEY,
                 user_id BIGINT,
                 knowledge_point_id BIGINT,
-                mastery_score DECIMAL(6,2)
+                mastery_score DECIMAL(6,2),
+                peak_mastery DECIMAL(6,2) NOT NULL DEFAULT 0.00,
+                last_studied_at TIMESTAMP(6) NULL,
+                attempt_count INT NOT NULL DEFAULT 0,
+                correct_count INT NOT NULL DEFAULT 0
             );
             CREATE TABLE flashcard_review_state (
                 id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -106,7 +110,8 @@ class FlashcardServiceTest {
                 (1002, 10, 100, '数据流图', '数据流图DFD', '建模业务数据流动', 2, TRUE),
                 (1003, 11, NULL, '停用知识点', 'OLD', '已停用', 1, FALSE);
             INSERT INTO course_study_section VALUES (201, 10, 1001, '1.1 需求边界分析', '["识别参与者","写出可观察验收条件"]');
-            INSERT INTO knowledge_mastery VALUES (1, 1, 1001, 80.00);
+            INSERT INTO knowledge_mastery(id, user_id, knowledge_point_id, mastery_score, peak_mastery)
+            VALUES (1, 1, 1001, 80.00, 80.00);
             """;
         new ResourceDatabasePopulator(new ByteArrayResource(sql.getBytes(StandardCharsets.UTF_8))).execute(dataSource);
         service = new FlashcardService(mapper, JsonMapper.builder().build(), fixedClock);
@@ -148,5 +153,30 @@ class FlashcardServiceTest {
         assertThatThrownBy(() -> service.review(1L, 1001L, 5))
             .isInstanceOf(ResponseStatusException.class)
             .hasMessageContaining("回忆评分必须在 0 到 3 之间");
+    }
+
+    @Test
+    void enqueueForImmediateReviewDoesNotInflateReviewCountAndRatingTwoPlusRefreshesMasteryClock() {
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        jdbc.update("UPDATE knowledge_mastery SET last_studied_at = TIMESTAMP '2026-10-01 00:00:00' WHERE user_id = 1 AND knowledge_point_id = 1001");
+
+        // 长期未复习先套用 V17 半衰期衰减显示有效掌握度
+        var fadedList = service.list(1L, 10L, false);
+        assertThat(fadedList.getFirst().masteryScore()).isLessThan(80);
+
+        // 仅入队不应伪造 reviewCount=1
+        var queued = service.enqueueForImmediateReview(1L, 1002L);
+        assertThat(queued.reviewCount()).isZero();
+        assertThat(queued.lastReviewedAt()).isNull();
+        assertThat(queued.due()).isTrue();
+
+        // 评分 >= 2 主动回忆刷新 V17 last_studied_at 时钟，保持估值回升
+        var recalled = service.review(1L, 1001L, 2);
+        assertThat(recalled.masteryScore()).isEqualTo(80);
+        var touchedAt = jdbc.queryForObject(
+                "SELECT last_studied_at FROM knowledge_mastery WHERE user_id = 1 AND knowledge_point_id = 1001",
+                java.sql.Timestamp.class);
+        assertThat(touchedAt).isNotNull();
+        assertThat(touchedAt.toLocalDateTime()).isEqualTo(java.time.LocalDateTime.ofInstant(fixedClock.instant(), ZoneId.of("Asia/Shanghai")));
     }
 }

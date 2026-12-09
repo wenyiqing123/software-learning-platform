@@ -186,8 +186,8 @@ class CognitiveDiagnosisWorkflowTest {
                 CREATE TABLE course_chapter (id BIGINT PRIMARY KEY, course_id BIGINT, name VARCHAR(120), sort_order INT DEFAULT 0);
                 CREATE TABLE knowledge_point (id BIGINT PRIMARY KEY, course_id BIGINT NOT NULL, chapter_id BIGINT, name VARCHAR(160) NOT NULL, graph_entity VARCHAR(200), description VARCHAR(800), prerequisites_json TEXT, sort_order INT DEFAULT 0, enabled BOOLEAN NOT NULL DEFAULT TRUE);
                 CREATE TABLE knowledge_mastery (id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id BIGINT NOT NULL, knowledge_point_id BIGINT NOT NULL, mastery_score DECIMAL(5,2) NOT NULL DEFAULT 0.00, peak_mastery DECIMAL(5,2) NOT NULL DEFAULT 0.00, attempt_count INT NOT NULL DEFAULT 0, correct_count INT NOT NULL DEFAULT 0, last_studied_at TIMESTAMP(6) NULL);
-                CREATE TABLE quiz_question (id BIGINT PRIMARY KEY, course_id BIGINT NOT NULL, knowledge_point_id BIGINT, difficulty TINYINT DEFAULT 2);
-                CREATE TABLE quiz_attempt (id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id BIGINT NOT NULL, question_id BIGINT NOT NULL, is_correct TINYINT(1) NOT NULL);
+                CREATE TABLE quiz_question (id BIGINT PRIMARY KEY, course_id BIGINT NOT NULL, knowledge_point_id BIGINT, difficulty TINYINT DEFAULT 2, enabled BOOLEAN NOT NULL DEFAULT TRUE);
+                CREATE TABLE quiz_attempt (id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id BIGINT NOT NULL, question_id BIGINT NOT NULL, is_correct TINYINT(1) NOT NULL, submitted_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6));
                 CREATE TABLE wrong_question (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL, question_id BIGINT NOT NULL, wrong_count INT NOT NULL DEFAULT 1, status VARCHAR(20) NOT NULL DEFAULT 'UNMASTERED');
                 CREATE TABLE course_study_section (id BIGINT PRIMARY KEY, course_id BIGINT NOT NULL, chapter_id BIGINT NOT NULL, knowledge_point_id BIGINT NOT NULL, title VARCHAR(160) NOT NULL);
                 CREATE TABLE course_study_progress (user_id BIGINT NOT NULL, section_id BIGINT NOT NULL, completed BOOLEAN NOT NULL DEFAULT FALSE, PRIMARY KEY (user_id, section_id));
@@ -206,7 +206,7 @@ class CognitiveDiagnosisWorkflowTest {
                 "(101, 1, 10, '需求分析', '需求分析', 'd', '[]', 1, TRUE)," +
                 "(102, 1, 10, '数据流图DFD', '数据流图DFD', 'd', '[101]', 2, TRUE)");
         jdbc.update("INSERT INTO course_study_section VALUES (201, 1, 10, 101, '需求分析小节'), (202, 1, 10, 102, '数据流图小节')");
-        jdbc.update("INSERT INTO quiz_question VALUES (301, 1, 101, 2), (302, 1, 102, 2)");
+        jdbc.update("INSERT INTO quiz_question (id, course_id, knowledge_point_id, difficulty, enabled) VALUES (301, 1, 101, 2, TRUE), (302, 1, 102, 2, TRUE)");
         // 学生 11 初始：101 与 102 各做错 1 题 -> theta 均低于 60%
         jdbc.update("INSERT INTO quiz_attempt (user_id, question_id, is_correct) VALUES (11, 301, 0), (11, 302, 0)");
     }

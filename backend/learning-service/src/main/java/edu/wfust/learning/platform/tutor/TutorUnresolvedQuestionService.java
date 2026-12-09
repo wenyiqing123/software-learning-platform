@@ -1,6 +1,8 @@
 package edu.wfust.learning.platform.tutor;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.entity.KnowledgePointEntity;
 import edu.wfust.learning.platform.flashcard.FlashcardService;
 import edu.wfust.learning.platform.mapper.FlashcardMapper;
@@ -17,9 +19,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.ResultSet;
@@ -27,12 +31,16 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -42,6 +50,7 @@ import java.util.regex.Pattern;
 public class TutorUnresolvedQuestionService {
     private static final Pattern PROMPT_MARKER_PATTERN = Pattern.compile("\\[(?:EVIDENCE_SELECTION_V1|GROUNDED_ANSWER_V3|DIRECT|TRIPLES|RANKED|COMPARE)]");
     private static final Set<String> VALID_FILTERS = Set.of("ALL", "PENDING", "RESOLVED");
+    private static final ReentrantLock[] NOTE_SEED_LOCKS = createLocks(64);
 
     private final JdbcTemplate db;
     private final UnresolvedQuestionNotificationBroker broker;
@@ -51,10 +60,13 @@ public class TutorUnresolvedQuestionService {
     private final FlashcardMapper flashcardMapper;
     private final KnowledgePointMapper knowledgePointMapper;
     private final Clock clock;
+    private final RedisCacheClient cache;
+    private final TransactionTemplate txTemplate;
 
     public TutorUnresolvedQuestionService(JdbcTemplate db, UnresolvedQuestionNotificationBroker broker) {
         this(db, broker, (LearningNotesService) null, (LearningNotesMapper) null,
-                (FlashcardService) null, (FlashcardMapper) null, (KnowledgePointMapper) null, (Clock) null);
+                (FlashcardService) null, (FlashcardMapper) null, (KnowledgePointMapper) null, (Clock) null,
+                (RedisCacheClient) null, (PlatformTransactionManager) null);
     }
 
     @Autowired
@@ -66,7 +78,9 @@ public class TutorUnresolvedQuestionService {
             ObjectProvider<FlashcardService> flashcardServiceProvider,
             ObjectProvider<FlashcardMapper> flashcardMapperProvider,
             ObjectProvider<KnowledgePointMapper> knowledgePointMapperProvider,
-            ObjectProvider<Clock> clockProvider
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<RedisCacheClient> cacheProvider,
+            ObjectProvider<PlatformTransactionManager> txManagerProvider
     ) {
         this(
                 db,
@@ -76,7 +90,9 @@ public class TutorUnresolvedQuestionService {
                 flashcardServiceProvider == null ? null : flashcardServiceProvider.getIfAvailable(),
                 flashcardMapperProvider == null ? null : flashcardMapperProvider.getIfAvailable(),
                 knowledgePointMapperProvider == null ? null : knowledgePointMapperProvider.getIfAvailable(),
-                clockProvider == null ? null : clockProvider.getIfAvailable()
+                clockProvider == null ? null : clockProvider.getIfAvailable(),
+                cacheProvider == null ? null : cacheProvider.getIfAvailable(),
+                txManagerProvider == null ? null : txManagerProvider.getIfAvailable()
         );
     }
 
@@ -90,6 +106,21 @@ public class TutorUnresolvedQuestionService {
             KnowledgePointMapper knowledgePointMapper,
             Clock clock
     ) {
+        this(db, broker, notesService, notesMapper, flashcardService, flashcardMapper, knowledgePointMapper, clock, null, null);
+    }
+
+    TutorUnresolvedQuestionService(
+            JdbcTemplate db,
+            UnresolvedQuestionNotificationBroker broker,
+            LearningNotesService notesService,
+            LearningNotesMapper notesMapper,
+            FlashcardService flashcardService,
+            FlashcardMapper flashcardMapper,
+            KnowledgePointMapper knowledgePointMapper,
+            Clock clock,
+            RedisCacheClient cache,
+            PlatformTransactionManager txManager
+    ) {
         this.db = db;
         this.broker = broker;
         this.notesService = notesService;
@@ -98,6 +129,23 @@ public class TutorUnresolvedQuestionService {
         this.flashcardMapper = flashcardMapper;
         this.knowledgePointMapper = knowledgePointMapper;
         this.clock = clock == null ? Clock.systemDefaultZone() : clock;
+        this.cache = cache;
+        this.txTemplate = txManager == null ? null : new TransactionTemplate(txManager);
+    }
+
+    private static ReentrantLock[] createLocks(int count) {
+        ReentrantLock[] locks = new ReentrantLock[count];
+        for (int i = 0; i < count; i++) {
+            locks[i] = new ReentrantLock();
+        }
+        return locks;
+    }
+
+    private <T> T executeInTx(Supplier<T> action) {
+        if (txTemplate != null) {
+            return txTemplate.execute(status -> action.get());
+        }
+        return action.get();
     }
 
     public record CreateRequest(
@@ -179,12 +227,11 @@ public class TutorUnresolvedQuestionService {
 
     /**
      * 方案 2 零证据分级分流：
-     * 1) 校验会话归属与去重已有工单；
+     * 1) 校验会话归属与去重已有工单（只读阶段不开启事务）；
      * 2) 过滤寒暄/无效短输入（不进教师队列）；
      * 3) 优先匹配教师既往已解答库（脱敏复用权威回复）；
-     * 4) 仍未命中则自动提交为待处理工单（不保存多余 AI 保守文本）。
+     * 4) 仍未命中则仅在最终入库阶段通过短事务提交待处理工单。
      */
-    @Transactional
     public TriageResponse triageZeroEvidence(long studentId, CreateRequest request) {
         if (request == null || request.questionText() == null || request.questionText().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "提问正文不能为空");
@@ -263,7 +310,6 @@ public class TutorUnresolvedQuestionService {
                 null);
     }
 
-    @Transactional
     public StudentQuestionView submit(long studentId, CreateRequest request) {
         if (request == null || request.questionText() == null || request.questionText().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "提问正文不能为空");
@@ -291,44 +337,58 @@ public class TutorUnresolvedQuestionService {
             }
         }
 
-        List<Object> dedupArgs = new ArrayList<>();
-        dedupArgs.add(studentId);
-        dedupArgs.add(questionText);
-        String sessionClause = sessionId == null ? "AND q.tutor_session_id IS NULL" : "AND q.tutor_session_id = ?";
-        if (sessionId != null) {
-            dedupArgs.add(sessionId);
+        try {
+            return executeInTx(() -> {
+                List<Object> dedupArgs = new ArrayList<>();
+                dedupArgs.add(studentId);
+                dedupArgs.add(questionText);
+                String sessionClause = sessionId == null ? "AND q.tutor_session_id IS NULL" : "AND q.tutor_session_id = ?";
+                if (sessionId != null) {
+                    dedupArgs.add(sessionId);
+                }
+                var existingPending = findStudentQuestion(
+                        "WHERE q.student_id = ? AND q.status = 'PENDING' AND q.question_text = ? " + sessionClause + " ORDER BY q.id DESC LIMIT 1",
+                        true, dedupArgs.toArray());
+                if (!existingPending.isEmpty()) {
+                    return existingPending.getFirst();
+                }
+
+                String fallbackAnswer = sanitizeFallbackAnswer(request.aiFallbackAnswer());
+                String kpHint = sanitizeKnowledgePointHint(request.knowledgePointHint());
+
+                GeneratedKeyHolder keyHolder = new GeneratedKeyHolder();
+                db.update(connection -> {
+                    var ps = connection.prepareStatement(
+                            "INSERT INTO tutor_unresolved_question (student_id, tutor_session_id, tutor_message_id, question_text, ai_fallback_answer, knowledge_point_hint, status, student_read) " +
+                                    "VALUES (?, ?, ?, ?, ?, ?, 'PENDING', 0)",
+                            new String[]{"id"});
+                    ps.setLong(1, studentId);
+                    if (sessionId != null) ps.setLong(2, sessionId);
+                    else ps.setNull(2, Types.BIGINT);
+                    if (messageId != null) ps.setLong(3, messageId);
+                    else ps.setNull(3, Types.BIGINT);
+                    ps.setString(4, questionText);
+                    if (fallbackAnswer != null) ps.setString(5, fallbackAnswer);
+                    else ps.setNull(5, Types.VARCHAR);
+                    if (kpHint != null) ps.setString(6, kpHint);
+                    else ps.setNull(6, Types.VARCHAR);
+                    return ps;
+                }, keyHolder);
+
+                long createdId = Objects.requireNonNull(keyHolder.getKey()).longValue();
+                return findStudentQuestion("WHERE q.id = ? AND q.student_id = ?", false, createdId, studentId).getFirst();
+            });
+        } catch (DuplicateKeyException ex) {
+            if (messageId != null) {
+                var concurrent = findStudentQuestion(
+                        "WHERE q.student_id = ? AND q.tutor_message_id = ? ORDER BY q.id DESC LIMIT 1",
+                        true, studentId, messageId);
+                if (!concurrent.isEmpty()) {
+                    return concurrent.getFirst();
+                }
+            }
+            throw ex;
         }
-        var existingPending = findStudentQuestion(
-                "WHERE q.student_id = ? AND q.status = 'PENDING' AND q.question_text = ? " + sessionClause + " ORDER BY q.id DESC LIMIT 1",
-                true, dedupArgs.toArray());
-        if (!existingPending.isEmpty()) {
-            return existingPending.getFirst();
-        }
-
-        String fallbackAnswer = sanitizeFallbackAnswer(request.aiFallbackAnswer());
-        String kpHint = sanitizeKnowledgePointHint(request.knowledgePointHint());
-
-        GeneratedKeyHolder keyHolder = new GeneratedKeyHolder();
-        db.update(connection -> {
-            var ps = connection.prepareStatement(
-                    "INSERT INTO tutor_unresolved_question (student_id, tutor_session_id, tutor_message_id, question_text, ai_fallback_answer, knowledge_point_hint, status, student_read) " +
-                            "VALUES (?, ?, ?, ?, ?, ?, 'PENDING', 0)",
-                    new String[]{"id"});
-            ps.setLong(1, studentId);
-            if (sessionId != null) ps.setLong(2, sessionId);
-            else ps.setNull(2, Types.BIGINT);
-            if (messageId != null) ps.setLong(3, messageId);
-            else ps.setNull(3, Types.BIGINT);
-            ps.setString(4, questionText);
-            if (fallbackAnswer != null) ps.setString(5, fallbackAnswer);
-            else ps.setNull(5, Types.VARCHAR);
-            if (kpHint != null) ps.setString(6, kpHint);
-            else ps.setNull(6, Types.VARCHAR);
-            return ps;
-        }, keyHolder);
-
-        long createdId = Objects.requireNonNull(keyHolder.getKey()).longValue();
-        return findStudentQuestion("WHERE q.id = ? AND q.student_id = ?", false, createdId, studentId).getFirst();
     }
 
     public List<StudentQuestionView> listMine(long studentId, String statusFilter, String keyword) {
@@ -563,30 +623,54 @@ public class TutorUnresolvedQuestionService {
 
     public record TeacherQaFlashcardSeedResponse(Long knowledgePointId, String knowledgePointName, boolean alreadyExists, String message) { }
 
-    @Transactional
     public TeacherQaNoteSeedResponse toNote(long studentId, long id) {
         if (notesService == null || notesMapper == null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "笔记服务暂不可用");
         }
         StudentQuestionView ticket = requireResolvedStudentTicket(studentId, id);
         String marker = "[教师答疑#" + id + "]";
-        LearningNotesMapper.NoteRow existing = notesMapper.findByUserAndMarker(studentId, marker);
-        if (existing != null) {
-            return new TeacherQaNoteSeedResponse(existing.getId(), existing.getKnowledgePointId(), true, "该答疑笔记已存在");
+        LearningNotesMapper.NoteRow fastExisting = notesMapper.findByUserAndMarker(studentId, marker);
+        if (fastExisting != null) {
+            return new TeacherQaNoteSeedResponse(fastExisting.getId(), fastExisting.getKnowledgePointId(), true, "该答疑笔记已存在");
         }
-        KnowledgePointEntity kp = resolveKnowledgePoint(ticket.knowledgePointHint(), ticket.questionText());
-        StringBuilder content = new StringBuilder();
-        content.append(marker).append("\n");
-        content.append("**学生提问**：").append(ticket.questionText()).append("\n\n");
-        content.append("**教师解答**：").append(ticket.teacherReply() == null ? "" : ticket.teacherReply()).append("\n");
-        var created = notesService.create(studentId, new LearningNotesService.NoteRequest(
-                null,
-                kp.getId(),
-                "教师答疑沉淀 " + marker,
-                content.toString(),
-                List.of("教师答疑", "记忆沉淀")
-        ));
-        return new TeacherQaNoteSeedResponse(created.id(), kp.getId(), false, "已保存至学习笔记");
+        KnowledgePointEntity kp = resolveKnowledgePoint(ticket.knowledgePointHint(), ticket.questionText(), ticket.teacherReply());
+        ReentrantLock localLock = NOTE_SEED_LOCKS[Math.floorMod(Objects.hash(studentId, id), NOTE_SEED_LOCKS.length)];
+        localLock.lock();
+        String lockKey = RedisKeys.teacherQaNoteSeedLock(studentId, id);
+        String lockToken = UUID.randomUUID().toString();
+        boolean redisLocked = cache == null || cache.tryLock(lockKey, lockToken, Duration.ofSeconds(5));
+        try {
+            if (!redisLocked) {
+                LearningNotesMapper.NoteRow concurrent = notesMapper.findByUserAndMarker(studentId, marker);
+                if (concurrent != null) {
+                    return new TeacherQaNoteSeedResponse(concurrent.getId(), concurrent.getKnowledgePointId(), true, "该答疑笔记已存在");
+                }
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "正在保存答疑笔记，请勿重复点击");
+            }
+            return executeInTx(() -> {
+                LearningNotesMapper.NoteRow existing = notesMapper.findByUserAndMarker(studentId, marker);
+                if (existing != null) {
+                    return new TeacherQaNoteSeedResponse(existing.getId(), existing.getKnowledgePointId(), true, "该答疑笔记已存在");
+                }
+                StringBuilder content = new StringBuilder();
+                content.append(marker).append("\n");
+                content.append("**学生提问**：").append(ticket.questionText()).append("\n\n");
+                content.append("**教师解答**：").append(ticket.teacherReply() == null ? "" : ticket.teacherReply()).append("\n");
+                var created = notesService.create(studentId, new LearningNotesService.NoteRequest(
+                        null,
+                        kp.getId(),
+                        "教师答疑沉淀 " + marker,
+                        content.toString(),
+                        List.of("教师答疑", "记忆沉淀")
+                ));
+                return new TeacherQaNoteSeedResponse(created.id(), kp.getId(), false, "已保存至学习笔记");
+            });
+        } finally {
+            if (cache != null && redisLocked) {
+                cache.unlock(lockKey, lockToken);
+            }
+            localLock.unlock();
+        }
     }
 
     @Transactional
@@ -595,15 +679,15 @@ public class TutorUnresolvedQuestionService {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "闪卡服务暂不可用");
         }
         StudentQuestionView ticket = requireResolvedStudentTicket(studentId, id);
-        KnowledgePointEntity kp = resolveKnowledgePoint(ticket.knowledgePointHint(), ticket.questionText());
+        KnowledgePointEntity kp = resolveKnowledgePoint(ticket.knowledgePointHint(), ticket.questionText(), ticket.teacherReply());
         LocalDateTime now = LocalDateTime.now(clock);
         List<FlashcardMapper.FlashcardRow> existing = flashcardMapper.findCards(studentId, null, kp.getId(), now);
-        boolean alreadyInSchedule = !existing.isEmpty() && existing.getFirst().lastReviewedAt() != null;
+        boolean alreadyInSchedule = !existing.isEmpty() && existing.getFirst().nextDueAt() != null;
         if (alreadyInSchedule) {
             return new TeacherQaFlashcardSeedResponse(kp.getId(), existing.getFirst().name(), true, "该知识点的复习闪卡已在调度队列中");
         }
         try {
-            var card = flashcardService.review(studentId, kp.getId(), 0);
+            var card = flashcardService.enqueueForImmediateReview(studentId, kp.getId());
             return new TeacherQaFlashcardSeedResponse(kp.getId(), card.name(), false, "已生成复习闪卡并纳入间隔复习");
         } catch (DuplicateKeyException ignored) {
             return new TeacherQaFlashcardSeedResponse(kp.getId(), kp.getName(), true, "该知识点的复习闪卡已在调度队列中");
@@ -630,7 +714,7 @@ public class TutorUnresolvedQuestionService {
         return ticket;
     }
 
-    private KnowledgePointEntity resolveKnowledgePoint(String hint, String questionText) {
+    private KnowledgePointEntity resolveKnowledgePoint(String hint, String questionText, String teacherReply) {
         if (knowledgePointMapper == null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "知识点服务暂不可用");
         }
@@ -643,19 +727,43 @@ public class TutorUnresolvedQuestionService {
         if (points == null || points.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "当前没有可用的启用知识点");
         }
-        String keyword = hint != null && !hint.isBlank() ? hint.strip() : (questionText == null ? "" : questionText.strip());
-        if (!keyword.isBlank()) {
-            String lower = keyword.toLowerCase(Locale.ROOT);
+        List<SignalCandidate> signals = new ArrayList<>();
+        if (hint != null && !hint.isBlank()) signals.add(new SignalCandidate(hint.strip(), true));
+        if (questionText != null && !questionText.isBlank()) signals.add(new SignalCandidate(questionText.strip(), false));
+        if (teacherReply != null && !teacherReply.isBlank()) signals.add(new SignalCandidate(teacherReply.strip(), false));
+
+        for (SignalCandidate signal : signals) {
+            String raw = signal.text();
+            String lower = raw.toLowerCase(Locale.ROOT);
             for (KnowledgePointEntity kp : points) {
-                if (kp.getName() != null && kp.getName().equalsIgnoreCase(keyword)) return kp;
-            }
-            for (KnowledgePointEntity kp : points) {
-                if ((kp.getName() != null && (lower.contains(kp.getName().toLowerCase(Locale.ROOT)) || kp.getName().toLowerCase(Locale.ROOT).contains(lower)))
-                        || (kp.getGraphEntity() != null && lower.contains(kp.getGraphEntity().toLowerCase(Locale.ROOT)))) {
+                if ((kp.getName() != null && kp.getName().equalsIgnoreCase(raw))
+                        || (kp.getGraphEntity() != null && kp.getGraphEntity().equalsIgnoreCase(raw))) {
                     return kp;
                 }
             }
+            KnowledgePointEntity best = null;
+            int bestLen = -1;
+            for (KnowledgePointEntity kp : points) {
+                String nameLower = kp.getName() == null ? "" : kp.getName().trim().toLowerCase(Locale.ROOT);
+                String graphLower = kp.getGraphEntity() == null ? "" : kp.getGraphEntity().trim().toLowerCase(Locale.ROOT);
+                boolean matchedName = !nameLower.isEmpty()
+                        && (lower.contains(nameLower) || (signal.shortHint() && lower.length() >= 2 && nameLower.contains(lower)));
+                boolean matchedGraph = !graphLower.isEmpty()
+                        && (lower.contains(graphLower) || (signal.shortHint() && lower.length() >= 2 && graphLower.contains(lower)));
+                if (matchedName || matchedGraph) {
+                    int scoreLen = Math.max(matchedName ? nameLower.length() : 0, matchedGraph ? graphLower.length() : 0);
+                    if (scoreLen > bestLen) {
+                        best = kp;
+                        bestLen = scoreLen;
+                    }
+                }
+            }
+            if (best != null) {
+                return best;
+            }
         }
-        return points.getFirst();
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "当前答疑未能自动匹配到具体课程知识点，请前往对应知识点或章节页面手动添加");
     }
+
+    private record SignalCandidate(String text, boolean shortHint) { }
 }

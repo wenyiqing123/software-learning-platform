@@ -16,6 +16,7 @@ import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
 import edu.wfust.learning.platform.mapper.QuizAttemptMapper;
 import edu.wfust.learning.platform.mapper.QuizOptionDiagnosisMapper;
 import edu.wfust.learning.platform.mapper.QuizQuestionMapper;
+import edu.wfust.learning.platform.mapper.SpacedReviewMapper;
 import edu.wfust.learning.platform.mapper.StudyPlanMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionAnalysisMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionMapper;
@@ -215,7 +216,7 @@ class WrongQuestionClosedLoopServiceTest {
         verify(quizService, never()).submit(anyLong(), anyLong(), any());
         verify(planMapper).completePendingTaskByTypeAndTarget(eq(1L), eq(88L), eq("REVIEW"), eq(55L), any(LocalDateTime.class));
         verify(planMapper).completePendingTaskByTypeAndTarget(eq(1L), eq(88L), eq("PRACTICE"), eq(10L), any(LocalDateTime.class));
-        verify(publisher).publishWrongQuestionChanged(1L, 10L);
+        verify(publisher).publishWrongQuestionChanged(1L, 55L);
     }
 
     @Test
@@ -235,7 +236,7 @@ class WrongQuestionClosedLoopServiceTest {
         FlashcardMapper fcMapper = mock(FlashcardMapper.class);
         FlashcardService fcService = mock(FlashcardService.class);
         when(fcMapper.findCards(eq(1L), eq(null), eq(2L), any())).thenReturn(List.of());
-        when(fcService.review(1L, 2L, 0)).thenThrow(new DuplicateKeyException("dup"));
+        when(fcService.enqueueForImmediateReview(1L, 2L)).thenThrow(new DuplicateKeyException("dup"));
 
         WrongQuestionMapper wMapper = mock(WrongQuestionMapper.class);
         when(wMapper.selectCount(any())).thenReturn(1L);
@@ -370,5 +371,80 @@ class WrongQuestionClosedLoopServiceTest {
         e.setVerificationMode(mode);
         e.setIsCorrect(correct);
         return e;
+    }
+
+    @Test
+    void verifyAttemptLocksQuestionsInAscendingOrderSyncsReviewScheduleAndUnlocksNoteAfterTxCommit() {
+        QuizQuestionMapper qMapper = mock(QuizQuestionMapper.class);
+        WrongQuestionMapper wMapper = mock(WrongQuestionMapper.class);
+        WrongQuestionRemediationLogMapper logMapper = mock(WrongQuestionRemediationLogMapper.class);
+        QuizService quizService = mock(QuizService.class);
+        LearningEventPublisher publisher = mock(LearningEventPublisher.class);
+        SpacedReviewMapper spacedReviewMapper = mock(SpacedReviewMapper.class);
+        LearningNotesMapper notesMapper = mock(LearningNotesMapper.class);
+        LearningNotesService notesService = mock(LearningNotesService.class);
+        RedisCacheClient cache = mock(RedisCacheClient.class);
+
+        QuizQuestionEntity sourceQ = new QuizQuestionEntity();
+        sourceQ.setId(50L);
+        sourceQ.setCourseId(1L);
+        sourceQ.setKnowledgePointId(2L);
+        sourceQ.setStem("源错题");
+        QuizQuestionEntity attemptQ = new QuizQuestionEntity();
+        attemptQ.setId(12L);
+        attemptQ.setCourseId(1L);
+        attemptQ.setKnowledgePointId(2L);
+        attemptQ.setStem("变式题");
+        when(qMapper.selectById(50L)).thenReturn(sourceQ);
+        when(qMapper.selectById(12L)).thenReturn(attemptQ);
+
+        WrongQuestionEntity wrongSource = new WrongQuestionEntity();
+        wrongSource.setId(88L);
+        wrongSource.setUserId(1L);
+        wrongSource.setQuestionId(50L);
+        wrongSource.setStatus("UNMASTERED");
+        when(wMapper.findOwnedForUpdate(1L, 12L)).thenReturn(null);
+        when(wMapper.findOwnedForUpdate(1L, 50L)).thenReturn(wrongSource);
+        when(quizService.submitForSpacedReview(1L, 12L, List.of("A")))
+                .thenReturn(new QuizService.SubmitAnswerResponse(901L, 12L, true, List.of("A"), "解析", 1));
+        when(logMapper.findByUserAndSourceQuestion(1L, 50L))
+                .thenReturn(List.of(log(12L, "SIMILAR_VARIANT", true), log(13L, "SIMILAR_VARIANT", true)));
+        when(wMapper.update(eq(null), any())).thenReturn(1);
+
+        var txManager = mock(org.springframework.transaction.PlatformTransactionManager.class);
+        when(txManager.getTransaction(any())).thenReturn(new org.springframework.transaction.support.SimpleTransactionStatus());
+        TransactionTemplate txTemplate = new TransactionTemplate(txManager);
+
+        WrongQuestionClosedLoopService service = new WrongQuestionClosedLoopService(
+                qMapper, mock(QuizAttemptMapper.class), wMapper, mock(WrongQuestionAnalysisMapper.class),
+                logMapper, mock(QuizOptionDiagnosisMapper.class), mock(KnowledgePointMapper.class),
+                mock(KnowledgeMasteryMapper.class), mock(PythonGraphClient.class), mock(AiWrongQuestionClient.class),
+                quizService, mock(FlashcardService.class), mock(FlashcardMapper.class), notesService,
+                publisher, new ObjectMapper(), fixedClock, (StudyPlanMapper) null, cache, txTemplate,
+                (CognitiveDiagnosisCycleMapper) null, notesMapper, spacedReviewMapper);
+
+        var res = service.verifyAttempt(1L, 50L, 12L, List.of("A"));
+        assertThat(res.autoMastered()).isTrue();
+        // 必须按 12L -> 50L 升序加行锁
+        var lockOrder = org.mockito.Mockito.inOrder(wMapper);
+        lockOrder.verify(wMapper).findOwnedForUpdate(1L, 12L);
+        lockOrder.verify(wMapper).findOwnedForUpdate(1L, 50L);
+        // 消错后同步关闭间隔复习调度并按 wrongId 发送事件
+        verify(spacedReviewMapper).setState(eq(1L), eq(88L), eq("MASTERED"), any(LocalDateTime.class));
+        verify(publisher).publishWrongQuestionChanged(1L, 88L);
+
+        // 验证 toNote 先提交事务后才解锁 Redis 分布式锁
+        when(wMapper.selectCount(any())).thenReturn(1L);
+        when(notesMapper.findByUserAndMarker(1L, "[错题归因#50]")).thenReturn(null);
+        when(cache.tryLock(eq(edu.wfust.learning.platform.cache.RedisKeys.wrongQuestionNoteSeedLock(1L, 50L)), any(), any()))
+                .thenReturn(true);
+        when(notesService.create(eq(1L), any())).thenReturn(new LearningNotesService.NoteView(
+                701L, null, 2L, "t", "c", List.of(), LocalDateTime.now(), LocalDateTime.now()));
+
+        var noteRes = service.toNote(1L, 50L);
+        assertThat(noteRes.noteId()).isEqualTo(701L);
+        var unlockOrder = org.mockito.Mockito.inOrder(txManager, cache);
+        unlockOrder.verify(txManager).commit(any());
+        unlockOrder.verify(cache).unlock(eq(edu.wfust.learning.platform.cache.RedisKeys.wrongQuestionNoteSeedLock(1L, 50L)), any());
     }
 }
