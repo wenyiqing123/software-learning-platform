@@ -9,6 +9,7 @@ public final class ErrorCodes {
     public static final String INVALID_PARAMETER = "INVALID_PARAMETER";
     public static final String METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED";
     public static final String DATA_CONFLICT = "DATA_CONFLICT";
+    public static final String UNAUTHORIZED = "UNAUTHORIZED";
     public static final String FORBIDDEN = "FORBIDDEN";
     public static final String RATE_LIMITED = "RATE_LIMITED";
     public static final String KNOWLEDGE_UNAVAILABLE = "KNOWLEDGE_UNAVAILABLE";

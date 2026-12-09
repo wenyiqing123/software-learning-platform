@@ -13,11 +13,29 @@ import torch
 from .models import SynthesizerTrn
 
 DEFAULT_ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets" / "voice_clone"
+FFMPEG_TIMEOUT_SECONDS = float(os.getenv("TTS_FFMPEG_TIMEOUT_SECONDS", "15"))
+
+
+def _run_ffmpeg(cmd: list[str], input_bytes: bytes, empty_message: str) -> bytes:
+    """带子进程超时保护地执行 ffmpeg 管道转换。"""
+    try:
+        proc = subprocess.run(
+            cmd,
+            input=input_bytes,
+            capture_output=True,
+            check=True,
+            timeout=FFMPEG_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError("ffmpeg 音频处理超时") from exc
+    if not proc.stdout:
+        raise RuntimeError(empty_message)
+    return proc.stdout
 
 
 def decode_audio_to_float32(data: bytes, sample_rate: int = 22050) -> np.ndarray:
     """使用 ffmpeg 将任意输入音频字节解码为单声道 float32 PCM 数组。"""
-    proc = subprocess.run(
+    stdout = _run_ffmpeg(
         [
             "ffmpeg",
             "-v",
@@ -32,13 +50,10 @@ def decode_audio_to_float32(data: bytes, sample_rate: int = 22050) -> np.ndarray
             "f32le",
             "pipe:1",
         ],
-        input=data,
-        capture_output=True,
-        check=True,
+        data,
+        "音频解码结果为空",
     )
-    if not proc.stdout:
-        raise RuntimeError("音频解码结果为空")
-    return np.frombuffer(proc.stdout, dtype=np.float32).copy()
+    return np.frombuffer(stdout, dtype=np.float32).copy()
 
 
 def _trim_edge_silence(audio: np.ndarray, sample_rate: int) -> np.ndarray:
@@ -92,7 +107,7 @@ def encode_float32_to_mp3(audio: np.ndarray, sample_rate: int = 22050, bitrate: 
         arr = arr * min(3.5, 0.72 / peak)
     arr = np.clip(arr, -1.0, 1.0).astype(np.float32, copy=False)
 
-    proc = subprocess.run(
+    return _run_ffmpeg(
         [
             "ffmpeg",
             "-v",
@@ -113,13 +128,9 @@ def encode_float32_to_mp3(audio: np.ndarray, sample_rate: int = 22050, bitrate: 
             "mp3",
             "pipe:1",
         ],
-        input=arr.tobytes(),
-        capture_output=True,
-        check=True,
+        arr.tobytes(),
+        "MP3 编码结果为空",
     )
-    if not proc.stdout:
-        raise RuntimeError("MP3 编码结果为空")
-    return proc.stdout
 
 
 def spectrogram_torch(

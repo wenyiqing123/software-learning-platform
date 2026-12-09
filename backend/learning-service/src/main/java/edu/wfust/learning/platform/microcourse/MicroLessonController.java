@@ -10,6 +10,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/admin/micro-lessons")
+@org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
 public class MicroLessonController {
     private final MicroLessonService service;
     public MicroLessonController(MicroLessonService service) { this.service = service; }

@@ -1,14 +1,25 @@
 package edu.wfust.learning.platform.security;
 
+import edu.wfust.learning.platform.course.CourseController;
+import edu.wfust.learning.platform.dashboard.TeachingDashboardController;
+import edu.wfust.learning.platform.dashboard.TeachingDashboardService;
 import edu.wfust.learning.platform.experiment.*;
 import edu.wfust.learning.platform.mapper.AiExperimentMapper;
 import edu.wfust.learning.platform.experimenttask.ExperimentTaskService;
 import edu.wfust.learning.platform.flashcard.FlashcardController;
 import edu.wfust.learning.platform.flashcard.FlashcardService;
+import edu.wfust.learning.platform.mapper.CourseMapper;
+import edu.wfust.learning.platform.mapper.KnowledgeMasteryMapper;
+import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
+import edu.wfust.learning.platform.microcourse.MicroLessonController;
 import edu.wfust.learning.platform.microcourse.MicroLessonService;
 import edu.wfust.learning.platform.microcourse.PublishedMicroLessonController;
 import edu.wfust.learning.platform.practice.AdaptivePracticeController;
 import edu.wfust.learning.platform.practice.AdaptivePracticeService;
+import edu.wfust.learning.platform.questionbank.QuestionBankController;
+import edu.wfust.learning.platform.questionbank.QuestionBankService;
+import edu.wfust.learning.platform.quiz.QuizDiagnosisController;
+import edu.wfust.learning.platform.quiz.QuizDiagnosisService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -119,6 +130,50 @@ public class RoleBoundaryMvcTest {
         FlashcardController flashcardController(FlashcardService service) {
             return new FlashcardController(service);
         }
+
+        @Bean
+        TeachingDashboardService teachingDashboardService() {
+            return mock(TeachingDashboardService.class);
+        }
+
+        @Bean
+        TeachingDashboardController teachingDashboardController(TeachingDashboardService service) {
+            return new TeachingDashboardController(service);
+        }
+
+        @Bean
+        MicroLessonController microLessonController(MicroLessonService service) {
+            return new MicroLessonController(service);
+        }
+
+        @Bean
+        QuestionBankService questionBankService() {
+            return mock(QuestionBankService.class);
+        }
+
+        @Bean
+        QuestionBankController questionBankController(QuestionBankService service) {
+            return new QuestionBankController(service);
+        }
+
+        @Bean
+        QuizDiagnosisService quizDiagnosisService() {
+            return mock(QuizDiagnosisService.class);
+        }
+
+        @Bean
+        QuizDiagnosisController quizDiagnosisController(QuizDiagnosisService service) {
+            return new QuizDiagnosisController(service);
+        }
+
+        @Bean
+        CourseController courseController() {
+            return new CourseController(
+                    mock(CourseMapper.class),
+                    mock(KnowledgePointMapper.class),
+                    mock(KnowledgeMasteryMapper.class)
+            );
+        }
     }
 
     @Autowired
@@ -207,5 +262,39 @@ public class RoleBoundaryMvcTest {
 
         mockMvc.perform(get("/api/flashcards").with(user("3").roles("ADMIN")))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void adminOnlyControllersRejectStudentRequestsAndStudentOnlyEndpointsRejectAdminRequests() throws Exception {
+        mockMvc.perform(get("/api/admin/teaching-dashboard").with(user("1").roles("STUDENT")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/teaching-dashboard").with(user("3").roles("ADMIN")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/admin/micro-lessons").with(user("1").roles("STUDENT")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/micro-lessons").with(user("3").roles("ADMIN")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/admin/question-bank/versions").with(user("1").roles("STUDENT")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/question-bank/versions").with(user("3").roles("ADMIN")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/knowledge/points").with(user("3").roles("ADMIN")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/knowledge/points").with(user("1").roles("STUDENT")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/quizzes/1/diagnosis")
+                        .with(user("3").roles("ADMIN"))
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"selected\":[\"A\"]}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/quizzes/1/diagnosis")
+                        .with(user("1").roles("STUDENT"))
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"selected\":[\"A\"]}"))
+                .andExpect(status().isOk());
     }
 }

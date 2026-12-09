@@ -113,7 +113,44 @@ class UnresolvedQuestionNotificationBrokerTest {
             assertThat(broker.activeConnectionCount(2L)).isZero();
             assertThat(broker.activeConnectionCount(3L)).isZero();
         } finally {
+            broker.close();
             pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void heartbeatEvictsBrokenEmittersAndDisconnectUserClosesAllConnectionsForUser() throws Exception {
+        SseEmitter healthy = mock(SseEmitter.class);
+        SseEmitter broken = mock(SseEmitter.class);
+        SseEmitter otherUser = mock(SseEmitter.class);
+        List<SseEmitter> queue = new ArrayList<>(List.of(healthy, broken, otherUser));
+        var broker = new UnresolvedQuestionNotificationBroker(60_000L, 5, 20, 0L) {
+            @Override
+            SseEmitter createEmitter(long timeoutMs) {
+                return queue.remove(0);
+            }
+        };
+        try {
+            broker.subscribe(10L, 0L);
+            broker.subscribe(10L, 0L);
+            broker.subscribe(20L, 0L);
+            assertThat(broker.totalConnectionCount()).isEqualTo(3);
+
+            // 发送心跳时断开的句柄会触发清理，健康句柄和另一名用户保持活跃
+            doThrow(new IOException("eof")).when(broken).send(any(SseEmitter.SseEventBuilder.class));
+            broker.sendHeartbeats();
+            verify(broken).completeWithError(any(IOException.class));
+            assertThat(broker.activeConnectionCount(10L)).isEqualTo(1);
+            assertThat(broker.totalConnectionCount()).isEqualTo(2);
+
+            // 主动断连仅清理目标用户连接，不误伤其他在线用户
+            broker.disconnectUser(10L);
+            verify(healthy).complete();
+            assertThat(broker.activeConnectionCount(10L)).isZero();
+            assertThat(broker.activeConnectionCount(20L)).isEqualTo(1);
+            assertThat(broker.totalConnectionCount()).isEqualTo(1);
+        } finally {
+            broker.close();
         }
     }
 }

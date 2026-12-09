@@ -5,7 +5,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -25,10 +24,8 @@ public class AiComparisonClient {
             @Value("${ai.service.base-url:http://127.0.0.1:8082}")String url,
             @Value("${ai.service.internal-token:}")String explicitInternalToken,
             @Value("${security.jwt.secret:}")String jwtSecret){
-        var factory=new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(3));
-        factory.setReadTimeout(Duration.ofSeconds(180));
-        client=RestClient.builder().baseUrl(url).requestFactory(factory)
+        client=RestClient.builder().baseUrl(url)
+                .requestFactory(TraceIdFilter.http11RequestFactory(Duration.ofSeconds(3),Duration.ofSeconds(165)))
                 .requestInterceptor(TraceIdFilter.tracePropagationInterceptor()).build();
         internalToken=AuthRevocationKeys.resolveInternalServiceToken(explicitInternalToken,jwtSecret);
     }

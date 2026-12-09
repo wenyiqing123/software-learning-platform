@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import os
+import time
 from typing import Dict, Optional, Tuple, Union
 from weakref import WeakKeyDictionary
 
@@ -18,7 +19,8 @@ logger = logging.getLogger(__name__)
 CUSTOM_CLONE_VOICE_ID = "custom-audio-clone"
 DEFAULT_TTS_VOICE = CUSTOM_CLONE_VOICE_ID
 MAX_TTS_TEXT_LENGTH = 500
-TTS_TIMEOUT_SECONDS = float(os.getenv("TTS_TIMEOUT_SECONDS", "28"))
+TTS_TIMEOUT_SECONDS = float(os.getenv("TTS_TIMEOUT_SECONDS", "20"))
+TTS_EDGE_STAGE_CAP_SECONDS = 10.0
 TTS_CACHE_MAX_ITEMS = 96
 
 # 仅允许使用用户提供的专属克隆音色，彻底禁用其他音色
@@ -26,9 +28,9 @@ ALLOWED_TTS_VOICES = {
     CUSTOM_CLONE_VOICE_ID,
 }
 
-_TTS_CACHE: "OrderedDict[Tuple[str, str, str], bytes]" = OrderedDict()
+_TTS_CACHE: "OrderedDict[Tuple[str, str, str], Tuple[bytes, bool]]" = OrderedDict()
 _LOOP_SEMAPHORES: "WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = WeakKeyDictionary()
-_LOOP_INFLIGHT: "WeakKeyDictionary[asyncio.AbstractEventLoop, Dict[Tuple[str, str, str], asyncio.Task[Tuple[bytes, str]]]]" = WeakKeyDictionary()
+_LOOP_INFLIGHT: "WeakKeyDictionary[asyncio.AbstractEventLoop, Dict[Tuple[str, str, str], asyncio.Task[Tuple[bytes, str, bool]]]]" = WeakKeyDictionary()
 
 
 def clear_tts_cache() -> None:
@@ -45,7 +47,7 @@ def _get_convert_semaphore() -> asyncio.Semaphore:
     return sem
 
 
-def _get_inflight_map() -> Dict[Tuple[str, str, str], "asyncio.Task[Tuple[bytes, str]]"]:
+def _get_inflight_map() -> Dict[Tuple[str, str, str], "asyncio.Task[Tuple[bytes, str, bool]]"]:
     loop = asyncio.get_running_loop()
     inflight = _LOOP_INFLIGHT.get(loop)
     if inflight is None:
@@ -155,12 +157,16 @@ async def _collect_tts_audio_once(text: str, voice: str, rate: str, pitch: str =
 
 
 async def _collect_tts_audio(text: str, voice: str, rate: str, timeout: float, pitch: str = "+0Hz") -> bytes:
+    deadline = time.monotonic() + max(0.001, float(timeout))
     last_exc: Optional[Exception] = None
     for attempt in range(2):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise asyncio.TimeoutError("底模语音合成超时")
         try:
             audio = await asyncio.wait_for(
                 _collect_tts_audio_once(text, voice, rate, pitch=pitch),
-                timeout=timeout,
+                timeout=remaining,
             )
             if audio:
                 return audio
@@ -170,7 +176,9 @@ async def _collect_tts_audio(text: str, voice: str, rate: str, timeout: float, p
         except Exception as exc:
             last_exc = exc
             if attempt == 0:
-                await asyncio.sleep(0.08)
+                sleep_for = min(0.08, max(0.0, deadline - time.monotonic()))
+                if sleep_for > 0:
+                    await asyncio.sleep(sleep_for)
     if last_exc is not None:
         raise last_exc
     return b""
@@ -180,13 +188,16 @@ async def _synthesize_uncached(
     cleaned: str,
     resolved_rate: str,
     effective_timeout: float,
-) -> Tuple[bytes, str]:
+) -> Tuple[bytes, str, bool]:
+    total_budget = max(0.001, float(effective_timeout))
+    deadline = time.monotonic() + total_budget
     base_voice, base_pitch, profile_tau = _load_clone_profile()
+    edge_budget = min(TTS_EDGE_STAGE_CAP_SECONDS, total_budget)
     raw_audio = await _collect_tts_audio(
         cleaned,
         base_voice,
         resolved_rate,
-        timeout=effective_timeout,
+        timeout=edge_budget,
         pitch=base_pitch,
     )
     if not raw_audio:
@@ -195,24 +206,34 @@ async def _synthesize_uncached(
     converter = get_tone_converter()
     if not converter.has_full_profile():
         logger.warning("未检测到完整声纹资产，仅返回底模音频")
-        return raw_audio, CUSTOM_CLONE_VOICE_ID
+        return raw_audio, CUSTOM_CLONE_VOICE_ID, True
 
-    async with _get_convert_semaphore():
+    sem = _get_convert_semaphore()
+    remaining_for_sem = deadline - time.monotonic()
+    if remaining_for_sem <= 0:
+        raise asyncio.TimeoutError("TTS 合成超过总时间预算")
+    await asyncio.wait_for(sem.acquire(), timeout=remaining_for_sem)
+    try:
+        remaining_for_convert = deadline - time.monotonic()
+        if remaining_for_convert <= 0:
+            raise asyncio.TimeoutError("TTS 合成超过总时间预算")
         converted = await asyncio.wait_for(
             asyncio.to_thread(converter.convert_mp3_bytes, raw_audio, profile_tau),
-            timeout=effective_timeout,
+            timeout=remaining_for_convert,
         )
+    finally:
+        sem.release()
     if not converted:
         raise RuntimeError("声纹转换输出为空")
-    return converted, CUSTOM_CLONE_VOICE_ID
+    return converted, CUSTOM_CLONE_VOICE_ID, False
 
 
-async def synthesize_speech(
+async def synthesize_speech_with_meta(
     text: str,
     voice: Optional[str] = None,
     rate: Union[str, float, int, None] = None,
     timeout: Optional[float] = None,
-) -> Tuple[bytes, str]:
+) -> Tuple[bytes, str, bool]:
     cleaned = " ".join((text or "").split())
     if not cleaned:
         raise ValueError("合成文本不能为空")
@@ -227,7 +248,8 @@ async def synthesize_speech(
     cached = _TTS_CACHE.get(cache_key)
     if cached:
         _TTS_CACHE.move_to_end(cache_key)
-        return cached, resolved_voice
+        cached_audio, cached_degraded = cached
+        return cached_audio, resolved_voice, cached_degraded
 
     inflight = _get_inflight_map()
     existing_task = inflight.get(cache_key)
@@ -238,15 +260,30 @@ async def synthesize_speech(
         inflight[cache_key] = existing_task
 
     try:
-        audio_bytes, voice_used = await asyncio.shield(existing_task)
+        audio_bytes, voice_used, degraded = await asyncio.shield(existing_task)
     finally:
         if inflight.get(cache_key) is existing_task and existing_task.done():
             inflight.pop(cache_key, None)
 
     if audio_bytes:
-        _TTS_CACHE[cache_key] = audio_bytes
+        _TTS_CACHE[cache_key] = (audio_bytes, degraded)
         _TTS_CACHE.move_to_end(cache_key)
         while len(_TTS_CACHE) > TTS_CACHE_MAX_ITEMS:
             _TTS_CACHE.popitem(last=False)
 
+    return audio_bytes, voice_used, degraded
+
+
+async def synthesize_speech(
+    text: str,
+    voice: Optional[str] = None,
+    rate: Union[str, float, int, None] = None,
+    timeout: Optional[float] = None,
+) -> Tuple[bytes, str]:
+    audio_bytes, voice_used, _ = await synthesize_speech_with_meta(
+        text=text,
+        voice=voice,
+        rate=rate,
+        timeout=timeout,
+    )
     return audio_bytes, voice_used

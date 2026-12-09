@@ -1,23 +1,68 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
-from typing import List
+import re
+import uuid
+from typing import List, Optional
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse, Response
 
 from config import Settings
 from file_parser import MAX_FILES_PER_REQUEST, MAX_FILE_BYTES, parse_file_bytes
 from models import ParseFilesResponse, RetrieveRequest, RetrieveResponse, TtsSynthesizeRequest
 from service import KnowledgeService
-from tts_service import synthesize_speech, warmup_voice_clone
+from tts_service import synthesize_speech_with_meta, warmup_voice_clone
+
+REQUEST_ID_CTX: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="-")
+_SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def _sanitize_request_id(raw: Optional[str]) -> str:
+    candidate = (raw or "").strip()
+    if candidate and _SAFE_REQUEST_ID_RE.fullmatch(candidate):
+        return candidate
+    return uuid.uuid4().hex
+
+
+class _TraceIdLogFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.traceId = REQUEST_ID_CTX.get()
+        return True
 
 
 settings = Settings.from_env()
 logger = logging.getLogger("uvicorn.error")
+if not any(isinstance(flt, _TraceIdLogFilter) for flt in logger.filters):
+    logger.addFilter(_TraceIdLogFilter())
 knowledge_service = KnowledgeService(settings)
 app = FastAPI(title="Software Learning Knowledge & TTS Bridge", version="0.2.0")
+
+
+@app.middleware("http")
+async def request_id_middleware(request: Request, call_next) -> Response:
+    trace_id = _sanitize_request_id(request.headers.get("X-Request-Id"))
+    token = REQUEST_ID_CTX.set(trace_id)
+    request.state.trace_id = trace_id
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        logger.exception("[traceId=%s] 未捕获请求异常", trace_id, exc_info=exc)
+        REQUEST_ID_CTX.reset(token)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "服务内部错误，请稍后重试", "traceId": trace_id},
+            headers={"X-Request-Id": trace_id},
+        )
+    finally:
+        try:
+            REQUEST_ID_CTX.reset(token)
+        except ValueError:
+            pass
+    response.headers["X-Request-Id"] = trace_id
+    return response
 
 
 @app.get("/health")
@@ -35,24 +80,26 @@ def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     try:
         return knowledge_service.retrieve(request)
     except Exception as exc:
-        logger.exception("知识图谱检索失败: %s", exc)
-        raise HTTPException(status_code=503, detail=f"知识检索服务不可用: {exc}") from exc
+        logger.exception("[traceId=%s] 知识图谱检索失败", REQUEST_ID_CTX.get(), exc_info=exc)
+        raise HTTPException(status_code=503, detail="知识检索服务暂不可用") from exc
 
 
 @app.post("/api/tts/synthesize")
 async def synthesize_tts(request: TtsSynthesizeRequest) -> Response:
     try:
-        audio_bytes, voice_used = await synthesize_speech(
+        audio_bytes, voice_used, degraded = await synthesize_speech_with_meta(
             text=request.text,
             voice=request.voice,
             rate=request.rate,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except asyncio.TimeoutError as exc:
+    except (asyncio.TimeoutError, TimeoutError) as exc:
+        logger.warning("[traceId=%s] 语音合成超时", REQUEST_ID_CTX.get())
         raise HTTPException(status_code=504, detail="语音合成超时") from exc
     except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"语音合成服务暂不可用: {exc}") from exc
+        logger.exception("[traceId=%s] 语音合成失败", REQUEST_ID_CTX.get(), exc_info=exc)
+        raise HTTPException(status_code=503, detail="语音合成服务暂不可用") from exc
 
     return Response(
         content=audio_bytes,
@@ -60,6 +107,7 @@ async def synthesize_tts(request: TtsSynthesizeRequest) -> Response:
         headers={
             "Cache-Control": "no-store",
             "X-TTS-Voice": voice_used,
+            "X-TTS-Degraded": "true" if degraded else "false",
         },
     )
 
@@ -101,7 +149,8 @@ async def parse_uploaded_files(files: List[UploadFile] = File(...)) -> ParseFile
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"文件解析失败: {exc}") from exc
+        logger.exception("[traceId=%s] 文件解析失败", REQUEST_ID_CTX.get(), exc_info=exc)
+        raise HTTPException(status_code=500, detail="文件解析失败") from exc
     finally:
         for upload in files:
             await upload.close()

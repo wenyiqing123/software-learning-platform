@@ -4,7 +4,6 @@ import edu.wfust.learning.platform.config.TraceIdFilter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -28,12 +27,9 @@ public class AiMicroLessonClient {
             @Value("${ai.service.connect-timeout:3s}") Duration connectTimeout,
             @Value("${ai.service.micro-lesson-read-timeout:180s}") Duration readTimeout
     ) {
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(connectTimeout);
-        factory.setReadTimeout(readTimeout);
         client = RestClient.builder()
             .baseUrl(baseUrl)
-            .requestFactory(factory)
+            .requestFactory(TraceIdFilter.http11RequestFactory(connectTimeout, readTimeout))
             .requestInterceptor(TraceIdFilter.tracePropagationInterceptor())
             .build();
     }

@@ -344,4 +344,44 @@ class GatewayFiltersTest {
         }).block();
         assertThat(loginAllowed.get()).isTrue();
     }
+
+    @Test
+    void gatewayErrorWebExceptionHandlerReturnsSanitizedJsonAndTraceIdFor404_503_504_500() {
+        var handler = new GatewayErrorWebExceptionHandler();
+
+        var notFound = MockServerWebExchange.from(MockServerHttpRequest.get("/api/unknown")
+                .header(TraceHeaders.REQUEST_ID, "trace-gw-404")
+                .build());
+        handler.handle(notFound, new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "No static resource"))
+                .block();
+        assertThat(notFound.getResponse().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(notFound.getResponse().getHeaders().getFirst(TraceHeaders.REQUEST_ID)).isEqualTo("trace-gw-404");
+        String body404 = notFound.getResponse().getBodyAsString().block(java.time.Duration.ofSeconds(1));
+        assertThat(body404).contains(ErrorCodes.REQUEST_REJECTED).contains("trace-gw-404").doesNotContain("No static resource");
+
+        var unavailable = MockServerWebExchange.from(MockServerHttpRequest.get("/api/courses").build());
+        unavailable.getAttributes().put(TraceAndSecurityGlobalFilter.ATTR_TRACE_ID, "trace-gw-503");
+        handler.handle(unavailable, new java.net.ConnectException("Connection refused: 127.0.0.1:8081")).block();
+        assertThat(unavailable.getResponse().getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(unavailable.getResponse().getHeaders().getFirst(TraceHeaders.REQUEST_ID)).isEqualTo("trace-gw-503");
+        String body503 = unavailable.getResponse().getBodyAsString().block(java.time.Duration.ofSeconds(1));
+        assertThat(body503).contains("SERVICE_UNAVAILABLE").contains("trace-gw-503").doesNotContain("127.0.0.1:8081");
+
+        var timedOut = MockServerWebExchange.from(MockServerHttpRequest.post("/api/ai/ask")
+                .header(TraceHeaders.REQUEST_ID, "trace-gw-504")
+                .build());
+        handler.handle(timedOut, new java.util.concurrent.TimeoutException("read timed out")).block();
+        assertThat(timedOut.getResponse().getStatusCode()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
+        assertThat(timedOut.getResponse().getHeaders().getFirst(TraceHeaders.REQUEST_ID)).isEqualTo("trace-gw-504");
+        String body504 = timedOut.getResponse().getBodyAsString().block(java.time.Duration.ofSeconds(1));
+        assertThat(body504).contains("GATEWAY_TIMEOUT").contains("trace-gw-504");
+
+        var unexpected = MockServerWebExchange.from(MockServerHttpRequest.get("/api/dashboard")
+                .header(TraceHeaders.REQUEST_ID, "trace-gw-500")
+                .build());
+        handler.handle(unexpected, new RuntimeException("mysql-secret-host:3306 failed")).block();
+        assertThat(unexpected.getResponse().getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        String body500 = unexpected.getResponse().getBodyAsString().block(java.time.Duration.ofSeconds(1));
+        assertThat(body500).contains(ErrorCodes.INTERNAL_ERROR).contains("trace-gw-500").doesNotContain("mysql-secret-host");
+    }
 }

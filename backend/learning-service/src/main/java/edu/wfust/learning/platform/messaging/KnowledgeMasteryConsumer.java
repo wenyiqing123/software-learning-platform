@@ -70,42 +70,57 @@ public class KnowledgeMasteryConsumer {
             log.error("Failed to deserialize learning event payload before DLQ/retry: {}", ex.getMessage());
             throw ex;
         }
-        LearningEventEntity stored = eventMapper.findByEventId(event.eventId().toString());
-        if (stored == null) {
-            log.warn("Learning event outbox row not found for eventId={}", event.eventId());
-            throw new IllegalStateException("learning event outbox row not found");
+        String previousTraceId = org.slf4j.MDC.get(edu.wfust.learning.common.TraceHeaders.MDC_KEY);
+        if (event.traceId() != null && !event.traceId().isBlank()) {
+            org.slf4j.MDC.put(
+                    edu.wfust.learning.common.TraceHeaders.MDC_KEY,
+                    edu.wfust.learning.common.TraceHeaders.sanitizeOrGenerate(event.traceId())
+            );
         }
-        if (stored.getProcessedAt() != null) {
-            return;
-        }
+        try {
+            LearningEventEntity stored = eventMapper.findByEventId(event.eventId().toString());
+            if (stored == null) {
+                log.warn("Learning event outbox row not found for eventId={}", event.eventId());
+                throw new IllegalStateException("learning event outbox row not found");
+            }
+            if (stored.getProcessedAt() != null) {
+                return;
+            }
 
-        boolean isQuizAttempt = stored.getEventType() == null
-                || LearningEventPublisher.ROUTING_KEY.equals(stored.getEventType());
-        if (isQuizAttempt && event.knowledgePointId() != null) {
-            masteryMapper.recordAttempt(event.userId(), event.knowledgePointId(), Boolean.TRUE.equals(event.correct()));
-            KnowledgeMasteryEntity current = masteryMapper.selectOne(new QueryWrapper<KnowledgeMasteryEntity>()
-                    .eq("user_id", event.userId())
-                    .eq("knowledge_point_id", event.knowledgePointId())
-                    .last("LIMIT 1"));
-            if (current != null && current.getMasteryScore() != null) {
-                BigDecimal nextPeak = MasteryRetentionPolicy.monotonicPeak(current.getPeakMastery(), current.getMasteryScore());
-                if (current.getPeakMastery() == null || nextPeak.compareTo(current.getPeakMastery()) != 0) {
-                    current.setPeakMastery(nextPeak);
-                    masteryMapper.updateById(current);
+            boolean isQuizAttempt = stored.getEventType() == null
+                    || LearningEventPublisher.ROUTING_KEY.equals(stored.getEventType());
+            if (isQuizAttempt && event.knowledgePointId() != null) {
+                masteryMapper.recordAttempt(event.userId(), event.knowledgePointId(), Boolean.TRUE.equals(event.correct()));
+                KnowledgeMasteryEntity current = masteryMapper.selectOne(new QueryWrapper<KnowledgeMasteryEntity>()
+                        .eq("user_id", event.userId())
+                        .eq("knowledge_point_id", event.knowledgePointId())
+                        .last("LIMIT 1"));
+                if (current != null && current.getMasteryScore() != null) {
+                    BigDecimal nextPeak = MasteryRetentionPolicy.monotonicPeak(current.getPeakMastery(), current.getMasteryScore());
+                    if (current.getPeakMastery() == null || nextPeak.compareTo(current.getPeakMastery()) != 0) {
+                        current.setPeakMastery(nextPeak);
+                        masteryMapper.updateById(current);
+                    }
                 }
             }
-        }
 
-        try {
-            snapshots.deleteForUser(event.userId());
-        } catch (RuntimeException ignored) {
-            // 事务内提前清理旧快照，避免 afterCommit 并发反向删错其他线程重建的新快照
+            try {
+                snapshots.deleteForUser(event.userId());
+            } catch (RuntimeException ignored) {
+                // 事务内提前清理旧快照，避免 afterCommit 并发反向删错其他线程重建的新快照
+            }
+            eventMapper.update(null, new UpdateWrapper<LearningEventEntity>().eq("id", stored.getId()).set("processed_at", LocalDateTime.now()));
+            cache.runAfterCommit(() -> {
+                String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
+                cache.delete(RedisKeys.recommendation(event.userId(), catalogVer), RedisKeys.dashboardOverview(event.userId(), catalogVer));
+                cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+            });
+        } finally {
+            if (previousTraceId == null || previousTraceId.isBlank()) {
+                org.slf4j.MDC.remove(edu.wfust.learning.common.TraceHeaders.MDC_KEY);
+            } else {
+                org.slf4j.MDC.put(edu.wfust.learning.common.TraceHeaders.MDC_KEY, previousTraceId);
+            }
         }
-        eventMapper.update(null, new UpdateWrapper<LearningEventEntity>().eq("id", stored.getId()).set("processed_at", LocalDateTime.now()));
-        cache.runAfterCommit(() -> {
-            String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
-            cache.delete(RedisKeys.recommendation(event.userId(), catalogVer), RedisKeys.dashboardOverview(event.userId(), catalogVer));
-            cache.bumpVersion(RedisKeys.teachingDashboardVersion());
-        });
     }
 }

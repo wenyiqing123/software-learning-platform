@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/admin/teaching-dashboard")
 @Validated
+@org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
 public class TeachingDashboardController {
     private final TeachingDashboardService service;
     public TeachingDashboardController(TeachingDashboardService service){this.service=service;}

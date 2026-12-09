@@ -83,6 +83,7 @@ public class CourseController {
         return list;
     }
 
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('STUDENT')")
     @GetMapping("/knowledge/points")
     public List<KnowledgePointView> knowledgePoints(@RequestParam(required = false) Long courseId, Authentication authentication) {
         QueryWrapper<KnowledgePointEntity> query = new QueryWrapper<KnowledgePointEntity>().eq("enabled", true)

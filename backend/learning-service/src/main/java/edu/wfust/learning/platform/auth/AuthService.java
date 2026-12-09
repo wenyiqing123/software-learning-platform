@@ -29,21 +29,29 @@ public class AuthService {
     private final TokenRevocationService tokenRevocationService;
     private final LoginRateLimiter loginRateLimiter;
     private final TransactionTemplate txTemplate;
+    private final edu.wfust.learning.platform.tutor.UnresolvedQuestionNotificationBroker notificationBroker;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     public AuthService(SysUserMapper userMapper, PasswordEncoder passwordEncoder, JwtService jwtService, RefreshTokenMapper refreshTokenMapper) {
-        this(userMapper, passwordEncoder, jwtService, refreshTokenMapper, (TokenRevocationService) null, (LoginRateLimiter) null, (PlatformTransactionManager) null);
+        this(userMapper, passwordEncoder, jwtService, refreshTokenMapper, (TokenRevocationService) null, (LoginRateLimiter) null, (PlatformTransactionManager) null, null);
     }
 
     AuthService(SysUserMapper userMapper, PasswordEncoder passwordEncoder, JwtService jwtService,
                 RefreshTokenMapper refreshTokenMapper, TokenRevocationService tokenRevocationService,
                 LoginRateLimiter loginRateLimiter) {
-        this(userMapper, passwordEncoder, jwtService, refreshTokenMapper, tokenRevocationService, loginRateLimiter, (PlatformTransactionManager) null);
+        this(userMapper, passwordEncoder, jwtService, refreshTokenMapper, tokenRevocationService, loginRateLimiter, (PlatformTransactionManager) null, null);
     }
 
     AuthService(SysUserMapper userMapper, PasswordEncoder passwordEncoder, JwtService jwtService,
                 RefreshTokenMapper refreshTokenMapper, TokenRevocationService tokenRevocationService,
                 LoginRateLimiter loginRateLimiter, PlatformTransactionManager txManager) {
+        this(userMapper, passwordEncoder, jwtService, refreshTokenMapper, tokenRevocationService, loginRateLimiter, txManager, null);
+    }
+
+    AuthService(SysUserMapper userMapper, PasswordEncoder passwordEncoder, JwtService jwtService,
+                RefreshTokenMapper refreshTokenMapper, TokenRevocationService tokenRevocationService,
+                LoginRateLimiter loginRateLimiter, PlatformTransactionManager txManager,
+                edu.wfust.learning.platform.tutor.UnresolvedQuestionNotificationBroker notificationBroker) {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
@@ -51,6 +59,7 @@ public class AuthService {
         this.tokenRevocationService = tokenRevocationService;
         this.loginRateLimiter = loginRateLimiter;
         this.txTemplate = txManager == null ? null : new TransactionTemplate(txManager);
+        this.notificationBroker = notificationBroker;
     }
 
     @Autowired
@@ -58,7 +67,8 @@ public class AuthService {
                        RefreshTokenMapper refreshTokenMapper,
                        ObjectProvider<TokenRevocationService> revocationProvider,
                        ObjectProvider<LoginRateLimiter> rateLimiterProvider,
-                       ObjectProvider<PlatformTransactionManager> txManagerProvider) {
+                       ObjectProvider<PlatformTransactionManager> txManagerProvider,
+                       ObjectProvider<edu.wfust.learning.platform.tutor.UnresolvedQuestionNotificationBroker> notificationBrokerProvider) {
         this(
                 userMapper,
                 passwordEncoder,
@@ -66,7 +76,8 @@ public class AuthService {
                 refreshTokenMapper,
                 revocationProvider == null ? null : revocationProvider.getIfAvailable(),
                 rateLimiterProvider == null ? null : rateLimiterProvider.getIfAvailable(),
-                txManagerProvider == null ? null : txManagerProvider.getIfAvailable()
+                txManagerProvider == null ? null : txManagerProvider.getIfAvailable(),
+                notificationBrokerProvider == null ? null : notificationBrokerProvider.getIfAvailable()
         );
     }
 
@@ -126,24 +137,30 @@ public class AuthService {
 
     @Transactional
     public void logout(String rawToken, String authorizationHeader) {
+        Long userId = null;
         if (rawToken != null && !rawToken.isBlank()) {
             RefreshTokenEntity existing = refreshTokenMapper.findActive(hash(rawToken));
             if (existing != null) {
                 existing.setRevokedAt(LocalDateTime.now());
                 refreshTokenMapper.updateById(existing);
+                userId = existing.getUserId();
             }
         }
-        if (authorizationHeader != null && authorizationHeader.startsWith("Bearer ") && tokenRevocationService != null) {
+        if (authorizationHeader != null && authorizationHeader.startsWith("Bearer ")) {
             String bearer = authorizationHeader.substring(7);
             try {
                 Claims claims = jwtService.parse(bearer);
-                if (claims.getExpiration() != null) {
+                if (userId == null) {
+                    userId = edu.wfust.learning.common.AuthRevocationKeys.parsePositiveUserId(claims.getSubject());
+                }
+                if (tokenRevocationService != null && claims.getExpiration() != null) {
                     tokenRevocationService.blacklistToken(bearer, claims.getExpiration().toInstant());
                 }
             } catch (RuntimeException ignored) {
                 // 无效或已过期令牌忽略即可
             }
         }
+        disconnectSse(userId);
     }
 
     @Transactional
@@ -161,6 +178,13 @@ public class AuthService {
         refreshTokenMapper.revokeAllActiveByUserId(userId, LocalDateTime.now());
         if (tokenRevocationService != null) {
             tokenRevocationService.revokeAllUserTokens(userId, jwtService.maxTokenTtl());
+        }
+        disconnectSse(userId);
+    }
+
+    private void disconnectSse(Long userId) {
+        if (notificationBroker != null && userId != null && userId > 0) {
+            notificationBroker.disconnectUser(userId);
         }
     }
 

@@ -42,6 +42,7 @@ public class AdminUserService {
     private final TokenRevocationService tokenRevocationService;
     private final RedisCacheClient cache;
     private final Clock clock;
+    private final edu.wfust.learning.platform.tutor.UnresolvedQuestionNotificationBroker notificationBroker;
     private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
 
     public AdminUserService(SysUserMapper sysUserMapper,
@@ -49,7 +50,7 @@ public class AdminUserService {
                             RefreshTokenMapper refreshTokenMapper,
                             PasswordEncoder passwordEncoder) {
         this(sysUserMapper, adminUserMapper, refreshTokenMapper, passwordEncoder,
-                (TokenRevocationService) null, (RedisCacheClient) null, MasteryRetentionPolicy.DEFAULT_CLOCK);
+                (TokenRevocationService) null, (RedisCacheClient) null, MasteryRetentionPolicy.DEFAULT_CLOCK, null);
     }
 
     AdminUserService(SysUserMapper sysUserMapper,
@@ -58,7 +59,7 @@ public class AdminUserService {
                      PasswordEncoder passwordEncoder,
                      TokenRevocationService tokenRevocationService) {
         this(sysUserMapper, adminUserMapper, refreshTokenMapper, passwordEncoder,
-                tokenRevocationService, (RedisCacheClient) null, MasteryRetentionPolicy.DEFAULT_CLOCK);
+                tokenRevocationService, (RedisCacheClient) null, MasteryRetentionPolicy.DEFAULT_CLOCK, null);
     }
 
     AdminUserService(SysUserMapper sysUserMapper,
@@ -68,6 +69,18 @@ public class AdminUserService {
                      TokenRevocationService tokenRevocationService,
                      RedisCacheClient cache,
                      Clock clock) {
+        this(sysUserMapper, adminUserMapper, refreshTokenMapper, passwordEncoder,
+                tokenRevocationService, cache, clock, null);
+    }
+
+    AdminUserService(SysUserMapper sysUserMapper,
+                     AdminUserMapper adminUserMapper,
+                     RefreshTokenMapper refreshTokenMapper,
+                     PasswordEncoder passwordEncoder,
+                     TokenRevocationService tokenRevocationService,
+                     RedisCacheClient cache,
+                     Clock clock,
+                     edu.wfust.learning.platform.tutor.UnresolvedQuestionNotificationBroker notificationBroker) {
         this.sysUserMapper = sysUserMapper;
         this.adminUserMapper = adminUserMapper;
         this.refreshTokenMapper = refreshTokenMapper;
@@ -75,6 +88,7 @@ public class AdminUserService {
         this.tokenRevocationService = tokenRevocationService;
         this.cache = cache;
         this.clock = clock == null ? MasteryRetentionPolicy.DEFAULT_CLOCK : clock;
+        this.notificationBroker = notificationBroker;
     }
 
     @Autowired
@@ -84,7 +98,8 @@ public class AdminUserService {
                             PasswordEncoder passwordEncoder,
                             ObjectProvider<TokenRevocationService> revocationProvider,
                             ObjectProvider<RedisCacheClient> cacheProvider,
-                            ObjectProvider<Clock> clockProvider) {
+                            ObjectProvider<Clock> clockProvider,
+                            ObjectProvider<edu.wfust.learning.platform.tutor.UnresolvedQuestionNotificationBroker> notificationBrokerProvider) {
         this(
                 sysUserMapper,
                 adminUserMapper,
@@ -92,7 +107,8 @@ public class AdminUserService {
                 passwordEncoder,
                 revocationProvider == null ? null : revocationProvider.getIfAvailable(),
                 cacheProvider == null ? null : cacheProvider.getIfAvailable(),
-                clockProvider == null ? null : clockProvider.getIfAvailable()
+                clockProvider == null ? null : clockProvider.getIfAvailable(),
+                notificationBrokerProvider == null ? null : notificationBrokerProvider.getIfAvailable()
         );
     }
 
@@ -219,6 +235,7 @@ public class AdminUserService {
         }
         if (!enabled) {
             refreshTokenMapper.revokeAllActiveByUserId(targetUserId, LocalDateTime.now());
+            disconnectSse(targetUserId);
         }
         bumpTeachingDashboardAfterCommit();
         return loadSingleSummary(targetUserId);
@@ -248,6 +265,13 @@ public class AdminUserService {
     private void revokeAccessTokens(Long targetUserId) {
         if (tokenRevocationService != null && targetUserId != null) {
             tokenRevocationService.revokeAllUserTokens(targetUserId);
+        }
+        disconnectSse(targetUserId);
+    }
+
+    private void disconnectSse(Long targetUserId) {
+        if (notificationBroker != null && targetUserId != null && targetUserId > 0) {
+            notificationBroker.disconnectUser(targetUserId);
         }
     }
 

@@ -24,9 +24,7 @@ public class PythonGraphClient {
                 || readTimeout == null || readTimeout.isZero() || readTimeout.isNegative() || spaceId < 1)
             throw new IllegalArgumentException("Python graph client timeout configuration is invalid");
         this.spaceId = spaceId;
-        var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(connectTimeout);
-        factory.setReadTimeout(readTimeout);
+        var factory = TraceIdFilter.http11RequestFactory(connectTimeout, readTimeout);
         this.client = RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(factory)

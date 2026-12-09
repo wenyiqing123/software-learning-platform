@@ -47,4 +47,18 @@ public class TraceIdFilter extends OncePerRequestFilter {
             return execution.execute(request, body);
         };
     }
+
+    /**
+     * 构造强制使用 HTTP/1.1 的 JdkClientHttpRequestFactory，避免对 FastAPI/uvicorn 等下游发起 h2c 升级引发异常。
+     */
+    public static org.springframework.http.client.JdkClientHttpRequestFactory http11RequestFactory(
+            java.time.Duration connectTimeout, java.time.Duration readTimeout) {
+        var httpClient = java.net.http.HttpClient.newBuilder()
+                .version(java.net.http.HttpClient.Version.HTTP_1_1)
+                .connectTimeout(connectTimeout)
+                .build();
+        var factory = new org.springframework.http.client.JdkClientHttpRequestFactory(httpClient);
+        factory.setReadTimeout(readTimeout);
+        return factory;
+    }
 }

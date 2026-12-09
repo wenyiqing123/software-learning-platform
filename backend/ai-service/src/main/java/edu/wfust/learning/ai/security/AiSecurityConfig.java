@@ -25,6 +25,7 @@ public class AiSecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.ASYNC).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/info", "/api/ai/matrix-health").permitAll()
+                        .requestMatchers("/api/ai/ask", "/api/ai/ask/stream", "/api/ai/tutor/**").hasRole("STUDENT")
                         .requestMatchers("/api/ai/feynman/**").hasRole("STUDENT")
                         .requestMatchers("/api/ai/learning-guidance").hasRole("STUDENT")
                         .requestMatchers("/api/ai/wrong-question/**").hasRole("STUDENT")

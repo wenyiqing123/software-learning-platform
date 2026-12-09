@@ -225,4 +225,93 @@ class AiControllerTest {
                         .content("{\"question\":\"   \",\"mode\":\"RANKED\"}"))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test void streamRejectsThirdConcurrentRequestPerUserAndReleasesSlotOnCompletion() throws Exception {
+        ExecutorService twoWorkers = Executors.newFixedThreadPool(3);
+        ScheduledExecutorService twoDeadlines = Executors.newSingleThreadScheduledExecutor();
+        CountDownLatch bothEntered = new CountDownLatch(2);
+        CountDownLatch releaseModel = new CountDownLatch(1);
+        try {
+            modelClient = new AiModelClient(new ModelSettings("https://provider.example/v1", "test-key",
+                    "fixed-model", 0.2, 128, Duration.ofSeconds(3)), model);
+            answerService = new AnswerService(modelClient, python, new PromptStrategy(json), comparisons,
+                    new GroundedRankedAnswer(modelClient, json));
+            AiController controller = new AiController(answerService, python, twoWorkers, twoDeadlines, Duration.ofSeconds(4));
+            MockMvc customMvc = MockMvcBuilders.standaloneSetup(controller)
+                    .setControllerAdvice(new AiExceptionHandler()).build();
+
+            when(model.stream(any(Prompt.class))).thenAnswer(invocation ->
+                    reactor.core.publisher.Flux.create(sink -> {
+                        bothEntered.countDown();
+                        twoWorkers.submit(() -> {
+                            try {
+                                releaseModel.await(3, TimeUnit.SECONDS);
+                                sink.next(new ChatResponse(List.of(new Generation(new AssistantMessage("完成")))));
+                                sink.complete();
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                sink.error(e);
+                            }
+                        });
+                    }));
+
+            var studentAuth = new org.springframework.security.authentication.TestingAuthenticationToken("101", "n/a", "ROLE_STUDENT");
+            String body = "{\"question\":\"解释内聚性\",\"mode\":\"DIRECT\"}";
+
+            var first = customMvc.perform(post("/api/ai/ask/stream")
+                            .principal(studentAuth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .accept(MediaType.TEXT_EVENT_STREAM)
+                            .content(body))
+                    .andExpect(request().asyncStarted())
+                    .andReturn();
+            var second = customMvc.perform(post("/api/ai/ask/stream")
+                            .principal(studentAuth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .accept(MediaType.TEXT_EVENT_STREAM)
+                            .content(body))
+                    .andExpect(request().asyncStarted())
+                    .andReturn();
+            assertThat(bothEntered.await(2, TimeUnit.SECONDS)).isTrue();
+
+            customMvc.perform(post("/api/ai/ask/stream")
+                            .principal(studentAuth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .accept(MediaType.TEXT_EVENT_STREAM)
+                            .content(body))
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value("STREAM_CONCURRENCY_LIMIT"));
+
+            var otherStudent = new org.springframework.security.authentication.TestingAuthenticationToken("102", "n/a", "ROLE_STUDENT");
+            releaseModel.countDown();
+            first.getAsyncResult(3000);
+            second.getAsyncResult(3000);
+            customMvc.perform(asyncDispatch(first)).andExpect(status().isOk());
+            customMvc.perform(asyncDispatch(second)).andExpect(status().isOk());
+
+            var thirdAfterRelease = customMvc.perform(post("/api/ai/ask/stream")
+                            .principal(studentAuth)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .accept(MediaType.TEXT_EVENT_STREAM)
+                            .content(body))
+                    .andExpect(request().asyncStarted())
+                    .andReturn();
+            thirdAfterRelease.getAsyncResult(3000);
+            customMvc.perform(asyncDispatch(thirdAfterRelease)).andExpect(status().isOk());
+
+            var isolatedUser = customMvc.perform(post("/api/ai/ask/stream")
+                            .principal(otherStudent)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .accept(MediaType.TEXT_EVENT_STREAM)
+                            .content(body))
+                    .andExpect(request().asyncStarted())
+                    .andReturn();
+            isolatedUser.getAsyncResult(3000);
+            customMvc.perform(asyncDispatch(isolatedUser)).andExpect(status().isOk());
+        } finally {
+            releaseModel.countDown();
+            twoWorkers.shutdownNow();
+            twoDeadlines.shutdownNow();
+        }
+    }
 }

@@ -23,7 +23,26 @@ public final class ComparisonExecutor implements AutoCloseable {
     long deadline() { return System.nanoTime() + timeout.toNanos(); }
     boolean expired(long deadline) { return deadline - System.nanoTime() <= 0; }
     <T> Future<T> submit(Callable<T> task) {
-        try { return executor.submit(task); }
+        // 捕获调用线程 MDC 并在实验对比工作线程结束后安全还原，防止污染复用线程。
+        java.util.Map<String, String> callerMdc = org.slf4j.MDC.getCopyOfContextMap();
+        Callable<T> tracedTask = () -> {
+            java.util.Map<String, String> previous = org.slf4j.MDC.getCopyOfContextMap();
+            if (callerMdc == null || callerMdc.isEmpty()) {
+                org.slf4j.MDC.clear();
+            } else {
+                org.slf4j.MDC.setContextMap(callerMdc);
+            }
+            try {
+                return task.call();
+            } finally {
+                if (previous == null || previous.isEmpty()) {
+                    org.slf4j.MDC.clear();
+                } else {
+                    org.slf4j.MDC.setContextMap(previous);
+                }
+            }
+        };
+        try { return executor.submit(tracedTask); }
         catch (RejectedExecutionException rejected) {
             throw new AiFailure(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
                     "AI_BUSY", "AI 服务繁忙，请稍后重试。", true);

@@ -33,10 +33,13 @@ public class SystemStatusService {
     public SystemStatusService(DataSource dataSource, StringRedisTemplate redis, RabbitTemplate rabbit,
                                PythonGraphClient knowledge,
                                @Value("${ai.service.base-url:http://127.0.0.1:8082}") String aiBaseUrl) {
-        var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(java.time.Duration.ofSeconds(2));
-        factory.setReadTimeout(java.time.Duration.ofSeconds(3));
-        RestClient aiClient = RestClient.builder().baseUrl(aiBaseUrl).requestFactory(factory).build();
+        var factory = edu.wfust.learning.platform.config.TraceIdFilter.http11RequestFactory(
+                java.time.Duration.ofSeconds(2), java.time.Duration.ofSeconds(3));
+        RestClient aiClient = RestClient.builder()
+                .baseUrl(aiBaseUrl)
+                .requestFactory(factory)
+                .requestInterceptor(edu.wfust.learning.platform.config.TraceIdFilter.tracePropagationInterceptor())
+                .build();
         this.probes = Map.of(
                 "mysql", () -> mysqlUp(dataSource),
                 "redis", () -> redisUp(redis),

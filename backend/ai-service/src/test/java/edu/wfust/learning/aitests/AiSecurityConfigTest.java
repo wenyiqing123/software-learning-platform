@@ -91,6 +91,14 @@ class AiSecurityConfigTest {
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/ai/wrong-question/analyze").header("Authorization", "Bearer student-jwt"))
                 .andExpect(status().isOk());
+
+        for (String endpoint : java.util.List.of("/api/ai/ask", "/api/ai/ask/stream", "/api/ai/tutor/hint")) {
+            mvc.perform(post(endpoint)).andExpect(status().isUnauthorized());
+            mvc.perform(post(endpoint).header("Authorization", "Bearer admin-jwt"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post(endpoint).header("Authorization", "Bearer student-jwt"))
+                    .andExpect(status().isOk());
+        }
     }
     @Test void revokedOrInvalidRoleOrNonNumericSubjectTokenGetsUnauthorized() throws Exception {
         mvc.perform(get("/api/ai/guarded").header("Authorization", "Bearer revoked-jwt"))
@@ -133,5 +141,8 @@ class AiSecurityConfigTest {
         @PostMapping("/api/ai/compare") String compare() { return "ok"; }
         @PostMapping("/api/ai/compare/qwen-matrix") String compareMatrix() { return "ok"; }
         @PostMapping("/api/ai/wrong-question/analyze") String wrongAnalyze() { return "ok"; }
+        @PostMapping("/api/ai/ask") String ask() { return "ok"; }
+        @PostMapping("/api/ai/ask/stream") String askStream() { return "ok"; }
+        @PostMapping("/api/ai/tutor/hint") String tutorHint() { return "ok"; }
     }
 }

@@ -294,6 +294,53 @@ class AnswerStreamSessionTest {
         assertThat(((Map<?, ?>) emitter.events.getLast().payload()).get("code")).isEqualTo("KNOWLEDGE_UNAVAILABLE");
     }
 
+    @Test void streamWorkerAndDeadlineInheritCallerTraceIdAndIncludeItInSseError() throws Exception {
+        CountDownLatch workerSeen = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<String> retrievalTrace = new java.util.concurrent.atomic.AtomicReference<>();
+        when(python.retrieve(anyString(), anyList(), anyList())).thenAnswer(invocation -> {
+            retrievalTrace.set(org.slf4j.MDC.get(edu.wfust.learning.common.TraceHeaders.MDC_KEY));
+            workerSeen.countDown();
+            throw new KnowledgeServiceUnavailableException("503 down");
+        });
+
+        org.slf4j.MDC.put(edu.wfust.learning.common.TraceHeaders.MDC_KEY, "trace-sse-worker-1");
+        try {
+            start(QaMode.RANKED, Duration.ofSeconds(3));
+        } finally {
+            org.slf4j.MDC.clear();
+        }
+        await(workerSeen);
+        await(emitter.finished);
+
+        assertThat(retrievalTrace.get()).isEqualTo("trace-sse-worker-1");
+        var errorPayload = (Map<?, ?>) emitter.events.getLast().payload();
+        assertThat(errorPayload.get("code")).isEqualTo("KNOWLEDGE_UNAVAILABLE");
+        assertThat(errorPayload.get("traceId")).isEqualTo("trace-sse-worker-1");
+    }
+
+    @Test void deadlineTimeoutErrorEmitsCallerTraceId() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1);
+        when(python.retrieve(anyString(), anyList(), anyList())).thenAnswer(invocation -> {
+            entered.countDown();
+            try { new CountDownLatch(1).await(5, TimeUnit.SECONDS); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+            throw new IllegalStateException("stopped");
+        });
+
+        org.slf4j.MDC.put(edu.wfust.learning.common.TraceHeaders.MDC_KEY, "trace-sse-timeout-2");
+        try {
+            start(QaMode.RANKED, Duration.ofMillis(120));
+        } finally {
+            org.slf4j.MDC.clear();
+        }
+        await(entered);
+        await(emitter.finished);
+
+        var errorPayload = (Map<?, ?>) emitter.events.getLast().payload();
+        assertThat(errorPayload.get("code")).isEqualTo("STREAM_TIMEOUT");
+        assertThat(errorPayload.get("traceId")).isEqualTo("trace-sse-timeout-2");
+    }
+
     private static class RecordingEmitter extends SseEmitter {
         record Event(String name, Object payload) { }
         final List<Event> events = new CopyOnWriteArrayList<>();

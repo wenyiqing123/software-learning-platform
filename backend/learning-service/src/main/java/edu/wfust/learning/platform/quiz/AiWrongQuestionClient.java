@@ -6,7 +6,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -26,21 +25,18 @@ public class AiWrongQuestionClient {
     private final RestClient client;
 
     public AiWrongQuestionClient(String baseUrl) {
-        this(baseUrl, Duration.ofSeconds(3), Duration.ofSeconds(60));
+        this(baseUrl, Duration.ofSeconds(3), Duration.ofSeconds(65));
     }
 
     @Autowired
     public AiWrongQuestionClient(
             @Value("${ai.service.base-url:http://127.0.0.1:8082}") String baseUrl,
             @Value("${ai.service.connect-timeout:3s}") Duration connectTimeout,
-            @Value("${ai.service.read-timeout:60s}") Duration readTimeout
+            @Value("${ai.service.read-timeout:65s}") Duration readTimeout
     ) {
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(connectTimeout);
-        factory.setReadTimeout(readTimeout);
         this.client = RestClient.builder()
                 .baseUrl(baseUrl)
-                .requestFactory(factory)
+                .requestFactory(TraceIdFilter.http11RequestFactory(connectTimeout, readTimeout))
                 .requestInterceptor(TraceIdFilter.tracePropagationInterceptor())
                 .build();
     }

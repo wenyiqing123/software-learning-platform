@@ -23,6 +23,8 @@ final class AnswerStreamSession {
     private final Duration timeout;
     private final Disposable.Swap subscription = Disposables.swap();
     private final FutureTask<Void> work;
+    private final String traceId;
+    private final Runnable onRelease;
     private final long startedAt = System.nanoTime();
     private final StringBuilder answer = new StringBuilder();
     private ScheduledFuture<?> deadline;
@@ -34,26 +36,53 @@ final class AnswerStreamSession {
 
     AnswerStreamSession(AnswerService service, AnswerRequest request, SseEmitter emitter,
                         ExecutorService workers, ScheduledExecutorService deadlines, Duration timeout) {
+        this(service, request, emitter, workers, deadlines, timeout, () -> { });
+    }
+
+    AnswerStreamSession(AnswerService service, AnswerRequest request, SseEmitter emitter,
+                        ExecutorService workers, ScheduledExecutorService deadlines, Duration timeout,
+                        Runnable onRelease) {
         this.service = service;
         this.request = request;
         this.emitter = emitter;
         this.workers = workers;
         this.deadlines = deadlines;
         this.timeout = timeout;
-        this.work = new FutureTask<>(() -> { run(); return null; });
+        this.traceId = org.slf4j.MDC.get(edu.wfust.learning.common.TraceHeaders.MDC_KEY);
+        this.onRelease = onRelease == null ? () -> { } : onRelease;
+        this.work = new FutureTask<>(() -> { runWithTraceMdc(this::run); return null; });
     }
 
     synchronized void start() {
         emitter.onCompletion(this::cancel);
         emitter.onError(error -> cancel());
-        emitter.onTimeout(this::timeout);
+        emitter.onTimeout(() -> runWithTraceMdc(this::timeout));
         try {
-            deadline = deadlines.schedule(this::timeout, timeout.toMillis(), TimeUnit.MILLISECONDS);
+            deadline = deadlines.schedule(() -> runWithTraceMdc(this::timeout), timeout.toMillis(), TimeUnit.MILLISECONDS);
             workers.execute(work);
         } catch (RejectedExecutionException rejected) {
             terminal = true;
             cleanup(true);
             throw new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "AI_BUSY", "AI 服务繁忙，请稍后重试。", true);
+        }
+    }
+
+    /** 在异步流工作线程与超时回调线程中透传并还原 MDC 链路追踪标识。 */
+    private void runWithTraceMdc(Runnable action) {
+        String previous = org.slf4j.MDC.get(edu.wfust.learning.common.TraceHeaders.MDC_KEY);
+        if (traceId != null && !traceId.isBlank()) {
+            org.slf4j.MDC.put(edu.wfust.learning.common.TraceHeaders.MDC_KEY, traceId);
+        } else {
+            org.slf4j.MDC.remove(edu.wfust.learning.common.TraceHeaders.MDC_KEY);
+        }
+        try {
+            action.run();
+        } finally {
+            if (previous == null || previous.isBlank()) {
+                org.slf4j.MDC.remove(edu.wfust.learning.common.TraceHeaders.MDC_KEY);
+            } else {
+                org.slf4j.MDC.put(edu.wfust.learning.common.TraceHeaders.MDC_KEY, previous);
+            }
         }
     }
 
@@ -159,7 +188,14 @@ final class AnswerStreamSession {
         if (terminal) return;
         AiFailure failure = exception instanceof AiFailure known ? known
                 : prepared == null && request.mode() != QaMode.DIRECT ? AiFailure.knowledge(exception) : AiFailure.model(exception);
-        if (!send("error", Map.of("code", failure.code(), "message", failure.getMessage(), "configured", failure.configured()))) return;
+        java.util.Map<String, Object> errorPayload = new java.util.LinkedHashMap<>();
+        errorPayload.put("code", failure.code());
+        errorPayload.put("message", failure.getMessage());
+        errorPayload.put("configured", failure.configured());
+        if (traceId != null && !traceId.isBlank()) {
+            errorPayload.put("traceId", traceId);
+        }
+        if (!send("error", errorPayload)) return;
         terminal = true;
         cleanup(true);
         emitter.complete();
@@ -192,5 +228,6 @@ final class AnswerStreamSession {
         subscription.dispose();
         if (deadline != null) deadline.cancel(false);
         if (cancelWork) work.cancel(Thread.currentThread() != workerThread);
+        onRelease.run();
     }
 }

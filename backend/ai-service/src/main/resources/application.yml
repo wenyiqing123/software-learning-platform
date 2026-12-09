@@ -78,3 +78,7 @@ slp:
   security:
     revocation:
       fail-closed-on-redis-error: ${SLP_REVOCATION_FAIL_CLOSED:true}
+
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-}]"

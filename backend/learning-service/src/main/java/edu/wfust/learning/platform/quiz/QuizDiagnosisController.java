@@ -11,6 +11,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/quizzes")
+@org.springframework.security.access.prepost.PreAuthorize("hasRole('STUDENT')")
 public class QuizDiagnosisController {
     private final QuizDiagnosisService service;
     public QuizDiagnosisController(QuizDiagnosisService service) { this.service = service; }

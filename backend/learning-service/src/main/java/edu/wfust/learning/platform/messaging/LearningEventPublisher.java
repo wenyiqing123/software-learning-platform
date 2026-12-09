@@ -40,7 +40,11 @@ public class LearningEventPublisher {
     }
 
     private void insertOutboxEvent(String eventType, Long userId, Long knowledgePointId, boolean flag, Long refId) {
-        LearningEvent event = new LearningEvent(UUID.randomUUID(), userId, knowledgePointId, flag, refId);
+        String rawTraceId = org.slf4j.MDC.get(edu.wfust.learning.common.TraceHeaders.MDC_KEY);
+        String traceId = (rawTraceId == null || rawTraceId.isBlank())
+                ? null
+                : edu.wfust.learning.common.TraceHeaders.sanitizeOrGenerate(rawTraceId);
+        LearningEvent event = new LearningEvent(UUID.randomUUID(), userId, knowledgePointId, flag, refId, traceId);
         LearningEventEntity row = new LearningEventEntity();
         row.setEventId(event.eventId().toString());
         row.setUserId(userId);

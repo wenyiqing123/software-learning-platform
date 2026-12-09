@@ -248,6 +248,59 @@ class TtsEndpointTests(unittest.TestCase):
             err_resp = asyncio.run(self._post("/api/tts/synthesize", {"text": "测试故障"}))
         self.assertEqual(err_resp.status_code, 503)
 
+    def test_synthesize_sets_degraded_header_and_enforces_single_total_budget(self):
+        fake = FakeCommunicate(chunks=[{"type": "audio", "data": b"\xff\xfb\x90\x00test-mp3"}])
+        with patch.object(tts_service.edge_tts, "Communicate", fake), patch.object(
+            tts_service, "get_tone_converter", return_value=FakeConverter(ready=False)
+        ):
+            degraded_resp = asyncio.run(self._post("/api/tts/synthesize", {"text": "无完整声纹降级"}))
+        self.assertEqual(degraded_resp.status_code, 200)
+        self.assertEqual(degraded_resp.headers.get("x-tts-degraded"), "true")
+
+        tts_service.clear_tts_cache()
+        with patch.object(tts_service.edge_tts, "Communicate", fake), patch.object(
+            tts_service, "get_tone_converter", return_value=FakeConverter(ready=True, converted=b"CLONED")
+        ):
+            cloned_resp = asyncio.run(self._post("/api/tts/synthesize", {"text": "完整声纹成功"}))
+        self.assertEqual(cloned_resp.status_code, 200)
+        self.assertEqual(cloned_resp.headers.get("x-tts-degraded"), "false")
+
+        # Edge 阶段消耗预算后，转换阶段受剩余总预算限制超时返回 504
+        tts_service.clear_tts_cache()
+        import time as _time
+
+        class SlowEdge:
+            def __call__(self, *args, **kwargs):
+                class _Runner:
+                    async def stream(self_inner):
+                        await asyncio.sleep(0.03)
+                        yield {"type": "audio", "data": b"base"}
+
+                return _Runner()
+
+        class SlowConverter(FakeConverter):
+            def convert_mp3_bytes(self, raw_audio: bytes, tau=None) -> bytes:
+                _time.sleep(0.15)
+                return b"LATE"
+
+        with patch.object(tts_service.edge_tts, "Communicate", SlowEdge()), patch.object(
+            tts_service, "get_tone_converter", return_value=SlowConverter(ready=True)
+        ), patch.object(tts_service, "TTS_TIMEOUT_SECONDS", 0.06):
+            budget_resp = asyncio.run(self._post("/api/tts/synthesize", {"text": "单一总预算超时"}))
+        self.assertEqual(budget_resp.status_code, 504)
+
+    def test_ffmpeg_subprocess_timeout_raises_timeout_error(self):
+        import subprocess
+        from openvoice_lite import converter
+
+        with patch.object(
+            converter.subprocess,
+            "run",
+            side_effect=subprocess.TimeoutExpired(cmd="ffmpeg", timeout=15),
+        ):
+            with self.assertRaises(TimeoutError):
+                converter.decode_audio_to_float32(b"fake-audio")
+
 
 if __name__ == "__main__":
     unittest.main()
