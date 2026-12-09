@@ -329,7 +329,7 @@ function apiResponse(url, role, scenario, method, body = null) {
       updatedAt: '2026-11-28T00:50:00Z',
     },
   ])
-  if (path === '/api/tutor/unresolved-questions' && method === 'POST') return json({
+  const createdUnresolvedTicket = {
     id: 203,
     studentId: 2,
     tutorSessionId: 7,
@@ -346,7 +346,15 @@ function apiResponse(url, role, scenario, method, body = null) {
     createdAt: '2026-11-28T01:15:00Z',
     updatedAt: '2026-11-28T01:15:00Z',
     duplicate: false,
-  }, 201)
+  }
+  if (path === '/api/tutor/unresolved-questions/triage' && method === 'POST') return json({
+    outcome: 'ESCALATED',
+    reason: '当前课程图谱未命中，已自动转交任课教师队列',
+    matchedQuestion: null,
+    matchScore: null,
+    ticket: createdUnresolvedTicket,
+  })
+  if (path === '/api/tutor/unresolved-questions' && method === 'POST') return json(createdUnresolvedTicket, 201)
   if (/^\/api\/tutor\/unresolved-questions\/\d+\/read$/.test(path)) return json({
     id: 202,
     studentId: 2,
@@ -726,9 +734,21 @@ const visualScenarios = {
     } },
     { route: '/recommendations', name: 'recommendation-empty', check: page => page.getByText('当前暂无学习建议').waitFor() },
     { route: '/recommendations', name: 'recommendation-reason', async check(page) {
-      const reason = page.locator('.rec-copy p').first()
-      await reason.waitFor()
-      if (await reason.evaluate(element => element.scrollWidth > element.clientWidth + 1 || getComputedStyle(element).whiteSpace === 'nowrap')) throw new Error('Full recommendation reason is not readable')
+      const verifyReadable = async (locator, label) => {
+        await locator.waitFor({ state: 'visible' })
+        const readable = await locator.evaluate(
+          element => !(element.scrollWidth > element.clientWidth + 1 || getComputedStyle(element).whiteSpace === 'nowrap'),
+        )
+        if (!readable) throw new Error(`${label} is not readable`)
+      }
+      await verifyReadable(page.locator('.rec-deck-reason').first(), 'Deck recommendation reason')
+      await page.getByTestId('rec-mode-list').click()
+      await page.locator('.recommendation-list.stagger-visible .rec-copy p').first().waitFor({ state: 'visible' })
+      await page.waitForFunction(() => {
+        const row = document.querySelector('.recommendation-list .recommendation-row')
+        return row instanceof HTMLElement && getComputedStyle(row).opacity === '1'
+      })
+      await verifyReadable(page.locator('.rec-copy p').first(), 'List recommendation reason')
     } },
     { route: '/wrong-book', name: 'wrong-search', async check(page) {
       const dist = page.getByTestId('wrong-kp-distribution')
