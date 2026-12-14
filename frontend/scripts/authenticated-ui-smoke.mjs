@@ -58,7 +58,19 @@ const coursePoints = courseSections.map((section, index) => ({
   sortOrder: index + 1,
 }))
 const evidence = [
-  { subject: '需求分析', predicate: '输出', object: '需求规格说明书', score: 0.92 },
+  {
+    subject: '需求分析',
+    predicate: '输出',
+    object: '需求规格说明书',
+    score: 0.92,
+    provenance: {
+      sourceDocument: 'CH3项目可行性研究.pptx',
+      section: '可行性研究任务',
+      slideNumbers: [6],
+      evidenceQuote: '经过初步调研与需求分析后，输出完整的软件需求规格说明书作为设计依据。',
+      qualifiers: [{ kind: 'condition', text: '立项与可行性确认之后' }],
+    },
+  },
   { subject: '需求分析', predicate: '使用', object: '数据流图', score: 0.81 },
 ]
 const graphNodes = coursePoints.map(point => ({ id: point.graphEntity, label: point.name, type: 'knowledge' }))
@@ -222,7 +234,19 @@ function apiResponse(url, role, scenario, method, body = null) {
     const qEntity = new URL(url).searchParams.get('entity') || ''
     if (qEntity === '结构化分析SA') {
       const saEvidence = [
-        { subject: '结构化分析SA', predicate: '属于', object: '需求分析', score: 0.92 },
+        {
+          subject: '结构化分析SA',
+          predicate: '属于',
+          object: '需求分析',
+          score: 0.92,
+          provenance: {
+            sourceDocument: 'CH3项目可行性研究.pptx',
+            section: '数据流图和数据字典',
+            slideNumbers: [22],
+            evidenceQuote: '结构化分析使用数据流图与数据字典共同描述系统逻辑模型。',
+            qualifiers: [{ kind: 'scope', text: '逻辑模型建模阶段' }],
+          },
+        },
         { subject: '结构化分析SA', predicate: '采用', object: '数据流图DFD', score: 0.9 },
       ]
       return json({

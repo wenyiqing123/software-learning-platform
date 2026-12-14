@@ -6,6 +6,7 @@ import {
   findEntityBridgePath,
   getSpacedRatingPreviews,
   mergeGraphResponses,
+  selectSpecificNeighborsForExpansion,
 } from './graphAlgorithms'
 
 describe('graphAlgorithms', () => {
@@ -76,5 +77,62 @@ describe('graphAlgorithms', () => {
     expect(forecast.buckets).toHaveLength(7)
     expect(forecast.buckets[0].dueCount).toBe(1)
     expect(forecast.buckets[2].dueCount).toBe(1)
+  })
+
+  it('selects higher-specificity bridge path over high-degree generic hubs via EF-IDF and keeps provenance on merge', () => {
+    const edges = [
+      // 泛化大枢纽“通用章节”度数很高（连接 6 个周边节点）
+      { source: '问题定义', target: '通用章节', label: '属于', score: 0.85 },
+      { source: '通用章节', target: '可行性研究', label: '包含', score: 0.85 },
+      { source: '通用章节', target: '概念A', label: '包含', score: 0.7 },
+      { source: '通用章节', target: '概念B', label: '包含', score: 0.7 },
+      { source: '通用章节', target: '概念C', label: '包含', score: 0.7 },
+      { source: '通用章节', target: '概念D', label: '包含', score: 0.7 },
+      // 专有桥梁“可行性分析”仅连接起止两端，信息密度更高
+      { source: '问题定义', target: '可行性分析', label: '前置于', score: 0.85 },
+      { source: '可行性分析', target: '可行性研究', label: '对应', score: 0.85 },
+    ]
+
+    const bridge = findEntityBridgePath(edges, '问题定义', '可行性研究')
+    expect(bridge.found).toBe(true)
+    expect(bridge.candidatePathCount).toBe(2)
+    expect(bridge.nodeIds).toEqual(['问题定义', '可行性分析', '可行性研究'])
+    expect(bridge.efIdfScore).toBeGreaterThan(0)
+
+    const neighbors = selectSpecificNeighborsForExpansion(
+      '问题定义',
+      [
+        { id: '问题定义', label: '问题定义' },
+        { id: '通用章节', label: '通用章节' },
+        { id: '可行性分析', label: '可行性分析' },
+      ],
+      edges,
+      1,
+    )
+    expect(neighbors.map(n => n.id)).toEqual(['可行性分析'])
+
+    const merged = mergeGraphResponses(
+      {
+        available: true,
+        nodes: [{ id: '问题定义', label: '问题定义' }],
+        edges: [],
+        evidence: [{ subject: '问题定义', predicate: '输出', object: '问题定义报告' }],
+      },
+      {
+        available: true,
+        nodes: [{ id: '问题定义报告', label: '问题定义报告' }],
+        edges: [],
+        evidence: [
+          {
+            subject: '问题定义',
+            predicate: '输出',
+            object: '问题定义报告',
+            provenance: { section: '可行性研究任务', slideNumbers: [6] },
+          },
+        ],
+      },
+    )
+    expect(merged.evidence).toHaveLength(1)
+    expect((merged.evidence[0] as { provenance?: { slideNumbers?: number[] } }).provenance?.slideNumbers).toEqual([6])
   })
 })

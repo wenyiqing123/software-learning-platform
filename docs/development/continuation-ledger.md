@@ -644,3 +644,13 @@
   - 前端全量 Vitest（`npx vitest run --maxWorkers=2`）：**121 passed (121)** 个测试文件 / **501 passed (501)** 项用例通过；
   - AST 样式与生产构建：`scan-vue-classes.mjs --check` **90** Vue 文件 / **3,999** 处用法 / **0 missing classes**；全仓 `git grep -n "!important" frontend/src/` 严格 **0** 命中；4 份全局 CSS 共 **104,014 B**；`npm run build` 耗时 **3.14s**（**0 error / 0 chunk warning**）；
   - Playwright 双视口 UI 冒烟（`node scripts/authenticated-ui-smoke.mjs`）：**216/216 场景 passed**（`1440×900` & `1280×800`，0 横向溢出，抽检确认后已彻底删除 `frontend/.ui-visual-review`）；`git diff --check` 退出码 **0**。
+
+### `EDC × BEKO` 零侵入协同增强融合记录（2026-12-14）
+
+- **边界与原则**：基于 `fix/p0-backend-closure`（`54d10f4`）继续推进，严格保证 **`d:\develop\PythonProject\pythonallwork\毕设\edc` 100% 只读零改动**、**原 `space_id=1`（`air_ticket`）零改动**、**`prompt_builder.py` 与 `ranked-grounded-v3` 零改动**、**Flyway 维持 V23 零新增迁移**、**暂不推送远程**。
+- **3 笔语义化本地提交**：
+  1. `d784adc`（`feat(bridge): attach read-only EDC courseware provenance sidecar for space 2 EKG grounding`）：新增只读导出工具 `python-knowledge-bridge/nebula/export_provenance_sidecar.py` 与内置旁路数据 `space2_provenance.json`（覆盖 `space_id=2` 全部 917 条三元组、907 条逐字原句，绝不编造文字），新增 `provenance_index.py`（严格仅作用于 `space_id=2` 且跳过 `topK=0` 原始消融），更新 `models.py` / `config.py` / `service.py` / `app.py`（`response_model_exclude_none=True`）并新增 `test_provenance_index.py`（Python Bridge 单测增至 **32/32 passed**）。
+  2. `e0335c3`（`feat(backend): propagate EKG triple provenance and apply EF-IDF specificity to 2-hop bridge selection`）：扩展 `PythonGraphClient.Triple` 与 `PythonTriple` 保留 4 参向后兼容构造器与 `@JsonInclude(NON_NULL)`，在 `KnowledgeRetrievalEnhancer.discoverBridgeEntities` 接入 BEKO 局部 `EF-IDF` 逆频度特异性加权与宽泛目录容器降权，补充 4 处单测（四模块 Maven 增至 **449/449 passed**：`learning-common` 5、`learning-service` 280、`ai-service` 151、`learning-gateway` 13）。
+  3. Commit 3（`feat(frontend,docs): render EKG source provenance, rank bridge paths with EF-IDF, and add BEKO thesis fusion guide`）：扩展 `types.ts` / `tutorChat.ts` / `citationAlignment.ts` / `graphAlgorithms.ts`（`findEntityBridgePath` 升级为等长最短路径有界枚举 + BEKO `EF-IDF` 信息度优选，新增 `selectSpecificNeighborsForExpansion`），在 `GraphEvidenceDrawer.vue`、`CitationInlinePopover.vue`、`TutorAnswerCard.vue`、`TutorView.vue`、`GraphView.vue` 落地 EKG 课件溯源展示与 `EF-IDF` 路径标注；新增毕业论文融合专章 `docs/development/edc-beko-fusion.md` 并同步 V23 全仓文档。
+- **全量门禁实测结果**：
+  - Python Bridge：**32/32 passed**；Java 后端四模块：**449/449 passed**；前端 Vitest：**121 文件 / 505 用例 passed**；`scan-vue-classes.mjs --check`：**90 文件 / 4,019 处类名 / 0 missing classes**；全仓 **0 `!important`**（4 份全局 CSS 共 **104,014 B**）；`npm run build`：**4.48s**（**0 error / 0 chunk warning**）；Playwright 双视口 UI 冒烟：**216/216 场景 passed**（0 横向溢出，已删除 `.ui-visual-review`）；`edc` 仓库执行前后 `git status -sb` / `git diff --stat` 完全一致（0 改动）。

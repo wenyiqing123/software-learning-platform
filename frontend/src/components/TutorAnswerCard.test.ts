@@ -158,4 +158,41 @@ describe('TutorAnswerCard', () => {
     await wrapper.get('[data-testid="citation-popover-graph-1"]').trigger('click')
     expect(wrapper.emitted('open-graph')?.[0]).toEqual(['需求分析'])
   })
+
+  it('renders optional EKG courseware provenance in both inline citation popover and evidence list', async () => {
+    const wrapper = mount(TutorAnswerCard, {
+      props: {
+        item: {
+          mode: 'RANKED',
+          answer: '问题定义阶段最终输出问题定义报告。',
+          triples: [
+            {
+              subject: '问题定义',
+              predicate: '输出',
+              object: '问题定义报告',
+              score: 0.94,
+              provenance: {
+                sourceDocument: 'CH3项目可行性研究.pptx',
+                section: '可行性研究任务',
+                slideNumbers: [6],
+                evidenceQuote: '最后输出（完成结果）是“问题定义报告”',
+                qualifiers: [{ kind: 'scope', text: '拟研发的新软件' }],
+              },
+            },
+          ],
+        },
+      },
+    })
+
+    const citeBtn = wrapper.get('[data-testid="inline-citation-1"]')
+    await citeBtn.trigger('mouseenter')
+    const popoverProv = wrapper.get('[data-testid="citation-popover-provenance"]')
+    expect(popoverProv.text()).toContain('课件溯源 · 可行性研究任务 · 第 6 页')
+    expect(popoverProv.text()).toContain('[范围] 拟研发的新软件')
+    expect(popoverProv.text()).toContain('问题定义报告')
+
+    const listProv = wrapper.get('[data-testid="evidence-triple-provenance"]')
+    expect(listProv.text()).toContain('课件溯源 · 可行性研究任务 · 第 6 页')
+    expect(listProv.text()).toContain('[范围] 拟研发的新软件')
+  })
 })

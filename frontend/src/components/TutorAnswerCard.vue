@@ -3,7 +3,12 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Info, Lightbulb, Network, RotateCcw, Send, Square, Volume2, VolumeX } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import type { StudentUnresolvedQuestion, UnresolvedTriageResult } from '../api/types'
-import { buildCitationAlignment, type NormalizedCitationTriple } from '../domain/citationAlignment'
+import {
+  buildCitationAlignment,
+  formatQualifierKindLabel,
+  formatTripleProvenanceSource,
+  type NormalizedCitationTriple,
+} from '../domain/citationAlignment'
 import { stripLegacyModePrefix, type TutorAnswerResult } from '../domain/tutorChat'
 
 const props = withDefaults(defineProps<{
@@ -199,6 +204,25 @@ onBeforeUnmount(() => {
             </button>
             <i class="triple-predicate">— {{ triple.predicate }} —</i>
             <span class="triple-object">{{ triple.object }}</span>
+            <div
+              v-if="formatTripleProvenanceSource(triple.provenance) || triple.provenance?.evidenceQuote || triple.provenance?.qualifiers?.length"
+              class="evidence-triple-provenance"
+              data-testid="evidence-triple-provenance"
+            >
+              <span v-if="formatTripleProvenanceSource(triple.provenance)" class="evidence-triple-source">
+                课件溯源 · {{ formatTripleProvenanceSource(triple.provenance) }}
+              </span>
+              <span
+                v-for="(q, qIdx) in triple.provenance?.qualifiers || []"
+                :key="`${q.kind}-${qIdx}`"
+                class="evidence-triple-qualifier"
+              >
+                [{{ formatQualifierKindLabel(q.kind) }}] {{ q.text }}
+              </span>
+              <span v-if="triple.provenance?.evidenceQuote" class="evidence-triple-quote">
+                “{{ triple.provenance.evidenceQuote }}”
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -605,6 +629,38 @@ onBeforeUnmount(() => {
 
 .triple-object {
   color: var(--text-muted);
+}
+
+.evidence-triple-provenance {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 8px;
+  background: var(--surface-soft);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.evidence-triple-source {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.evidence-triple-qualifier {
+  padding: 1px 6px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+}
+
+.evidence-triple-quote {
+  color: var(--text-muted);
+  flex-basis: 100%;
 }
 
 .tutor-answer-error {

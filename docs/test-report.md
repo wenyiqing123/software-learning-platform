@@ -469,3 +469,21 @@ git diff --check:  pass
 
 1. **`R3-NF-1` 教研反哺联动核验**：`AdminUnresolvedQuestionsView`、`TeachingDashboardView`、`AdminCoverageAuditView` 跳转传参经纯函数 `buildTeachingFeedbackRoute` 统一组装，跳转微课、课程题库、批量题库与错因诊断后只展示来源上下文并供显式按需预填，不未经教师确认自动写库或自动发起高成本 LLM 生成；存在未提交回复草稿时由 `ConfirmDialog` 确认丢弃后再重置基线跳转，杜绝二次确认弹窗与跨人草稿串扰。
 2. **`R3-NF-3` 个人复习讲义汇编核验**：后端 `GET /api/reports/portfolio` 严格锁定 `ROLE_STUDENT` 本人数据，实测 `ADMIN` 越权返回 `403`；H2 集成测试实测隔离其他学生记录、过滤停用课程题目并严格不查询 `answer_json`；前端支持 5 板块实时勾选隐藏、无数据时诚实显示“暂无记录”、Markdown 转义（防止 `#`/`|`/`<script>` 破坏结构）及 `@media print` 清晰排版（0 `!important`）。
+
+## `EDC × BEKO` 零侵入协同增强增量验收报告（2026-12-14）
+
+在严格保证外部 **`edc` 代码与产物 0 改动**、**原默认图空间 `space_id=1`（`air_ticket`）只读零改动**、**`prompt_builder.py` 与 `ranked-grounded-v3` 实验基线零改动** 及 **Flyway 维持 V23 零新增迁移** 的前提下，于 `fix/p0-backend-closure` 分支完成 EKG 课件原文溯源旁路索引（`space_id=2` 917 条三元组中 907 条自动关联逐字原句）与 BEKO `EF-IDF` 确定性桥接路径/二跳扩搜优选落地，全仓门禁实测结果如下：
+
+| 验收维度 | 运行环境与执行命令 | 实测通过结果 | 结论 |
+| --- | --- | ---: | --- |
+| **Java 后端四模块全量回归** | Temurin JDK `21.0.13+9`；`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"` | **449/449 passed** | **100% 通过** |
+| ├─ `learning-common` | `AuthRevocationKeysTest`（3/3）、`TraceHeadersTest`（2/2） | **5/5 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `learning-service` | 新增 `PythonGraphClientTest` 与 `KnowledgeControllerTest` 溯源反序列化及 Redis 缓存往返验证 | **280/280 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `ai-service` | 新增 `PythonKnowledgeClientTest` 溯源透传与 `KnowledgeRetrievalEnhancerTest` `EF-IDF` 二跳泛化枢纽降噪验证 | **151/151 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| └─ `learning-gateway` | `GatewayFiltersTest`（7/7）+ `GatewayRouteConfigurationTest`（6/6） | **13/13 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| **Python Knowledge Bridge** | `python-knowledge-bridge/.venv`；`.\.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v`（新增 `test_provenance_index.py` 5 项测试覆盖 `space_id=2` 溯源、`space_id=1` 隔离、`topK=0` 消融隔离与降级） | **32/32 passed**（`OK`） | **100% 通过** |
+| **前端单元与集成测试** | `cd frontend; npx vitest run --maxWorkers=2`（新增 `GraphEvidenceDrawer`、`graphAlgorithms` `EF-IDF`、`citationAlignment`、`TutorAnswerCard` 溯源测试，含 `compliance-guard.test.ts` 与 `design-system-contract.test.ts`） | **121 文件 / 505 项 passed** | **100% 通过** |
+| **AST 类名与 CSS 合规扫描** | `node scripts/scan-vue-classes.mjs --check` & `git grep -n "!important" frontend/src/` | **90** Vue 文件 / **4,019** 类用法 / **0 missing classes**；4 份全局 CSS **104,014 B**；**0 `!important`** | **100% 合规** |
+| **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | 构建 **4.48s**（**0 error / 0 chunk warning**） | **100% 通过** |
+| **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（含 `provenance` 溯源夹具；`1440×900` & `1280×800`） | **216/216 场景 passed**（0 横向溢出，`.ui-visual-review` 已清理） | **100% 通过** |
+| **外部 `edc` 与迁移卫生** | `git -C ../edc status -sb` / `diff --stat` & `git diff --check` | `edc` 零改动；`git diff --check` 退出码 **0**；Flyway 维持 **V23** | **通过** |

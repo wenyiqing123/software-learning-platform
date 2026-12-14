@@ -1,10 +1,24 @@
 <script setup lang="ts">
 import { ChevronDown, Database, Sparkles, X } from '@lucide/vue'
+import type { TripleProvenance } from '../api/types'
+import { formatQualifierKindLabel, formatTripleProvenanceSource } from '../domain/citationAlignment'
 
-export interface EvidenceTriple { subject: string; predicate: string; object: string; score?: number }
+export interface EvidenceTriple {
+  subject: string
+  predicate: string
+  object: string
+  score?: number
+  provenance?: TripleProvenance | null
+}
 const props = withDefaults(defineProps<{ node?: string; triples?: EvidenceTriple[]; title?: string; emptyText?: string }>(), { node: '', triples: () => [], title: '证据三元组', emptyText: '当前真实图谱响应没有可展示的证据三元组。' })
 const open = defineModel<boolean>({ default: false })
 const emit = defineEmits<{ ask: [entity: string] }>()
+
+function hasProvenance(triple: EvidenceTriple): boolean {
+  const p = triple.provenance
+  if (!p) return false
+  return Boolean(formatTripleProvenanceSource(p) || p.evidenceQuote?.trim() || p.qualifiers?.length)
+}
 </script>
 
 <template>
@@ -22,6 +36,23 @@ const emit = defineEmits<{ ask: [entity: string] }>()
           >
             <strong>{{ triple.subject }}</strong><span>{{ triple.predicate }}</span><strong>{{ triple.object }}</strong>
             <small v-if="triple.score !== undefined">证据分 {{ Number(triple.score).toFixed(3) }}</small>
+            <div v-if="hasProvenance(triple)" class="evidence-provenance-box" data-testid="evidence-provenance-box">
+              <div v-if="formatTripleProvenanceSource(triple.provenance)" class="evidence-provenance-source">
+                课件溯源 · {{ formatTripleProvenanceSource(triple.provenance) }}
+              </div>
+              <div v-if="triple.provenance?.qualifiers?.length" class="evidence-qualifier-list">
+                <span
+                  v-for="(q, qIdx) in triple.provenance.qualifiers"
+                  :key="`${q.kind}-${qIdx}`"
+                  class="evidence-qualifier-pill"
+                >
+                  [{{ formatQualifierKindLabel(q.kind) }}] {{ q.text }}
+                </span>
+              </div>
+              <p v-if="triple.provenance?.evidenceQuote" class="evidence-provenance-quote">
+                “{{ triple.provenance.evidenceQuote }}”
+              </p>
+            </div>
           </article>
         </div>
         <p v-else class="evidence-empty">{{ props.emptyText }}</p>
@@ -58,6 +89,50 @@ const emit = defineEmits<{ ask: [entity: string] }>()
 
 .evidence-triple-card {
   animation: triple-row-enter 260ms var(--ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)) var(--triple-stagger, 0ms) backwards;
+}
+
+.evidence-provenance-box {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin-top: 6px;
+  padding: 6px 8px;
+  background: var(--surface-soft);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.evidence-provenance-source {
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.evidence-qualifier-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.evidence-qualifier-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.evidence-provenance-quote {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 @keyframes triple-row-enter {

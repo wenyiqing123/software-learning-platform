@@ -1,3 +1,14 @@
+export interface TripleQualifier {
+  kind: 'condition' | 'scope' | 'negation' | 'time' | string
+  text: string
+}
+export interface TripleProvenance {
+  sourceDocument?: string | null
+  section?: string | null
+  slideNumbers?: number[]
+  evidenceQuote?: string | null
+  qualifiers?: TripleQualifier[]
+}
 export interface GraphNode { id: string; label: string; category?: string }
 export interface GraphEdge { source: string; target: string; label: string; score?: number }
 export interface GraphResponse { nodes: GraphNode[]; edges: GraphEdge[]; evidence: unknown[]; available: boolean }

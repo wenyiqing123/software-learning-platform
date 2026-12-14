@@ -21,7 +21,10 @@ export function mergeGraphResponses(base: GraphResponse, incoming: GraphResponse
     if (!ev || typeof ev !== 'object') continue
     const obj = ev as Record<string, unknown>
     const key = `${String(obj.subject || '')}::${String(obj.predicate || '')}::${String(obj.object || '')}`
-    if (!evidenceMap.has(key)) evidenceMap.set(key, ev)
+    const existing = evidenceMap.get(key) as Record<string, unknown> | undefined
+    if (!existing || (!existing.provenance && obj.provenance)) {
+      evidenceMap.set(key, ev)
+    }
   }
 
   return {
@@ -52,8 +55,18 @@ export interface BridgePathResult {
   found: boolean
   nodeIds: string[]
   steps: BridgePathStep[]
+  efIdfScore?: number
+  candidatePathCount?: number
 }
 
+const MAX_SHORTEST_BRIDGE_PATHS = 32
+
+/**
+ * 基于 BEKO 4.2.1 节 EF-IDF 思想的确定性最短桥梁路径优选：
+ * 先通过 BFS 定位起止概念的最短跳数，再枚举最多 32 条等长无环最短路径，
+ * 以节点逆度数信息量 IDF(e) = ln((|V| + 1) / (deg(e) + 1)) + 1 抑制高度数泛化枢纽噪声，
+ * 结合边证据分择优返回信息密度最高的桥梁路径。
+ */
 export function findEntityBridgePath(
   edges: ReadonlyArray<GraphEdge>,
   sourceEntity: string,
@@ -62,49 +75,164 @@ export function findEntityBridgePath(
   const start = sourceEntity.trim()
   const goal = targetEntity.trim()
   if (!start || !goal) return { found: false, nodeIds: [], steps: [] }
-  if (start === goal) return { found: true, nodeIds: [start], steps: [] }
+  if (start === goal) return { found: true, nodeIds: [start], steps: [], candidatePathCount: 1 }
 
-  const adj = new Map<string, Array<{ neighbor: string; relation: string }>>()
-  const pushAdj = (u: string, v: string, relation: string) => {
+  const adj = new Map<string, Array<{ neighbor: string; relation: string; score: number }>>()
+  const degreeMap = new Map<string, number>()
+  const pushAdj = (u: string, v: string, relation: string, score: number) => {
     const list = adj.get(u) || []
-    list.push({ neighbor: v, relation })
+    list.push({ neighbor: v, relation, score })
     adj.set(u, list)
   }
   for (const e of edges) {
     if (!e.source || !e.target) continue
-    pushAdj(e.source, e.target, `${e.label} →`)
-    pushAdj(e.target, e.source, `← ${e.label}`)
+    const numericScore = typeof e.score === 'number' && Number.isFinite(e.score) ? e.score : 0
+    pushAdj(e.source, e.target, `${e.label} →`, numericScore)
+    pushAdj(e.target, e.source, `← ${e.label}`, numericScore)
+    degreeMap.set(e.source, (degreeMap.get(e.source) || 0) + 1)
+    degreeMap.set(e.target, (degreeMap.get(e.target) || 0) + 1)
   }
 
-  const visited = new Set<string>([start])
-  const parent = new Map<string, { prev: string; relation: string }>()
+  if (!adj.has(start) || !adj.has(goal)) {
+    return { found: false, nodeIds: [], steps: [] }
+  }
+
+  // 第一步：BFS 求最短距离与前驱边集合
+  const dist = new Map<string, number>([[start, 0]])
+  const parents = new Map<string, Array<{ prev: string; relation: string; score: number }>>()
   const queue: string[] = [start]
 
   while (queue.length > 0) {
     const cur = queue.shift()!
-    if (cur === goal) {
-      const nodeIds: string[] = [goal]
-      const steps: BridgePathStep[] = []
-      let walker = goal
-      while (walker !== start) {
-        const info = parent.get(walker)
-        if (!info) break
-        steps.unshift({ from: info.prev, relation: info.relation, to: walker })
-        nodeIds.unshift(info.prev)
-        walker = info.prev
-      }
-      return { found: true, nodeIds, steps }
-    }
+    const curDist = dist.get(cur)!
+    const goalDist = dist.get(goal)
+    if (goalDist !== undefined && curDist >= goalDist) continue
+
     for (const edge of adj.get(cur) || []) {
-      if (!visited.has(edge.neighbor)) {
-        visited.add(edge.neighbor)
-        parent.set(edge.neighbor, { prev: cur, relation: edge.relation })
+      const nextDist = curDist + 1
+      const known = dist.get(edge.neighbor)
+      if (known === undefined) {
+        dist.set(edge.neighbor, nextDist)
+        parents.set(edge.neighbor, [{ prev: cur, relation: edge.relation, score: edge.score }])
         queue.push(edge.neighbor)
+      } else if (known === nextDist) {
+        const list = parents.get(edge.neighbor) || []
+        const exists = list.some(p => p.prev === cur && p.relation === edge.relation)
+        if (!exists) {
+          list.push({ prev: cur, relation: edge.relation, score: edge.score })
+          parents.set(edge.neighbor, list)
+        }
       }
     }
   }
 
-  return { found: false, nodeIds: [], steps: [] }
+  if (!dist.has(goal)) {
+    return { found: false, nodeIds: [], steps: [] }
+  }
+
+  // 第二步：有界回溯收集所有等长最短无环路径（上限 MAX_SHORTEST_BRIDGE_PATHS）
+  interface CandidatePath {
+    nodeIds: string[]
+    steps: BridgePathStep[]
+    edgeScoreSum: number
+  }
+  const candidates: CandidatePath[] = []
+
+  const backtrack = (node: string, revNodes: string[], revSteps: BridgePathStep[], scoreSum: number) => {
+    if (candidates.length >= MAX_SHORTEST_BRIDGE_PATHS) return
+    if (node === start) {
+      candidates.push({
+        nodeIds: [...revNodes].reverse(),
+        steps: [...revSteps].reverse(),
+        edgeScoreSum: scoreSum,
+      })
+      return
+    }
+    for (const edge of parents.get(node) || []) {
+      if (revNodes.includes(edge.prev)) continue
+      revNodes.push(edge.prev)
+      revSteps.push({ from: edge.prev, relation: edge.relation, to: node })
+      backtrack(edge.prev, revNodes, revSteps, scoreSum + edge.score)
+      revNodes.pop()
+      revSteps.pop()
+      if (candidates.length >= MAX_SHORTEST_BRIDGE_PATHS) return
+    }
+  }
+  backtrack(goal, [goal], [], 0)
+
+  if (!candidates.length) {
+    return { found: false, nodeIds: [], steps: [] }
+  }
+
+  // 第三步：按 BEKO EF-IDF 实体信息量公式对等长候选路径确定性排序
+  const totalNodes = Math.max(1, degreeMap.size)
+  const scorePath = (cand: CandidatePath): number => {
+    const idfSum = cand.nodeIds.reduce((sum, id) => {
+      const deg = degreeMap.get(id) || 1
+      return sum + Math.log((totalNodes + 1) / (deg + 1)) + 1
+    }, 0)
+    const meanEfIdf = idfSum / Math.max(1, cand.nodeIds.length)
+    const meanEdgeScore = cand.steps.length ? cand.edgeScoreSum / cand.steps.length : 0
+    return meanEfIdf + 0.1 * meanEdgeScore
+  }
+
+  let best = candidates[0]
+  let bestScore = scorePath(best)
+  for (let i = 1; i < candidates.length; i++) {
+    const s = scorePath(candidates[i])
+    if (s > bestScore + 1e-9) {
+      best = candidates[i]
+      bestScore = s
+    }
+  }
+
+  return {
+    found: true,
+    nodeIds: best.nodeIds,
+    steps: best.steps,
+    efIdfScore: Number(bestScore.toFixed(3)),
+    candidatePathCount: candidates.length,
+  }
+}
+
+/**
+ * 为 2 跳子图扩展挑选高信息度邻居节点：
+ * 结合与中心节点邻边的最高证据分及邻居在当前子图中的逆度数特异性排序，
+ * 避免盲目截断前 3 个顺序节点或优先展开泛化目录大节点。
+ */
+export function selectSpecificNeighborsForExpansion(
+  centerId: string,
+  nodes: ReadonlyArray<GraphNode>,
+  edges: ReadonlyArray<GraphEdge>,
+  limit = 3,
+): GraphNode[] {
+  const normalizedCenter = centerId.trim()
+  const candidates = nodes.filter(n => n?.id && n.id !== normalizedCenter)
+  if (candidates.length <= limit) return candidates
+
+  const degrees = computeNodeDegrees(nodes, edges)
+  const totalNodes = Math.max(1, nodes.length)
+  const maxIncidentScore = new Map<string, number>()
+
+  for (const e of edges) {
+    const s = typeof e.score === 'number' && Number.isFinite(e.score) ? e.score : 0
+    if (e.source === normalizedCenter && e.target !== normalizedCenter) {
+      maxIncidentScore.set(e.target, Math.max(maxIncidentScore.get(e.target) || 0, s))
+    } else if (e.target === normalizedCenter && e.source !== normalizedCenter) {
+      maxIncidentScore.set(e.source, Math.max(maxIncidentScore.get(e.source) || 0, s))
+    }
+  }
+
+  return candidates
+    .map((node, index) => {
+      const deg = degrees.get(node.id) || 1
+      const idf = Math.log((totalNodes + 1) / (deg + 1)) + 1
+      const edgeScore = maxIncidentScore.get(node.id) || 0
+      return { node, index, rank: edgeScore + 0.2 * idf }
+    })
+    .sort((a, b) => (b.rank - a.rank) || (a.index - b.index))
+    .slice(0, limit)
+    .map(item => item.node)
 }
 
 export interface RoadmapStage {

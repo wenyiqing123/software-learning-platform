@@ -37,10 +37,10 @@
    - **课程阅读（`/courses`）**：8 个软件工程章节正文与目标，右侧目录 ScrollSpy、阅读进度条、讲义导出，以及**划词浮窗**（直接划词向 AI 提问 / 写入个人笔记 / 创建概念闪卡）。
    - **笔记与收藏（`/notes`）**：支持自定义标签筛选、居中记笔记弹窗与课程小节联动回跳。
 2. **图谱与助教**：
-   - **知识图谱（`/knowledge`）**：2D（AntV G6）与 3D（Three.js）双视图全屏画布切换、1–2 跳邻域累加展开、双概念最短桥接路径、三元组证据抽屉；**先修学习路径**展示可解释 14 天半衰期衰减保持度（解锁门槛严格以历史单调峰值 `peakMastery` 为准）；**概念对比**基于两次只读图谱查询输出直接关联、共同节点与独有邻接三栏对比矩阵。
+   - **知识图谱（`/knowledge`）**：2D（AntV G6）与 3D（Three.js）双视图全屏画布切换、1–2 跳邻域累加展开（基于实体信息度筛选高特异性扩展邻居）、基于 BEKO `EF-IDF` 实体重要度的双概念最短桥接路径优选、三元组证据抽屉（在 `spaceId=2` 课件扩展图空间下支持只读 EKG 课件页码/小节、限定条件与逐字原文证据句溯源）；**先修学习路径**展示可解释 14 天半衰期衰减保持度（解锁门槛严格以历史单调峰值 `peakMastery` 为准）；**概念对比**基于两次只读图谱查询输出直接关联、共同节点与独有邻接三栏对比矩阵。
    - **掌握图谱（`/mastery-map`）**：拓扑展示个人对各知识点的客观答题掌握状态与先修依赖关系。
    - **AI 学习助教（`/tutor`）**：全视口双栏对话工作台，顶栏支持 **「自由答疑 / 费曼自检 / 教师答疑」** 三分段活动：
-     - *自由答疑*：结合图谱三元组输出可溯源回答（正文 `[k]` 支持悬停/聚焦证据气泡与点击抽屉联动，支持按需 Mermaid 流程图渲染与 1–3 级**分步引导提示**）；
+     - *自由答疑*：结合图谱三元组输出可溯源回答（正文 `[k]` 支持悬停/聚焦证据气泡与右侧引文抽屉联动展示结构化三元组及 `spaceId=2` 课件原文溯源/限定词，后端二跳桥接扩搜采用 BEKO `EF-IDF` 逆频度抑制泛化枢纽噪声；支持按需 Mermaid 流程图渲染与 1–3 级**分步引导提示**）；
      - *费曼自检*：学生用自己的话讲解概念，对照真实图谱三元组输出“已覆盖 / 遗漏关联 / 易混纠偏 / 启发追问”，并同步沉淀主观理解分至 V20 认知诊断画像；
      - *未解疑问转交教师 & 实时推送*：当图谱在线返回 **0 条三元组**（`knowledgeMatched=false`）时，AI 给出保守提示并自动生成教师答疑工单（`503` 服务异常时保持诚实报错、绝不误转）；任课教师解答后通过 **SSE（`/api/tutor/unresolved-questions/stream`）** 实时向学生端窗口右下角弹出提醒通知并在「教师答疑」中以 Markdown 展示与标记已读。
    - **证据微课（`/micro-lessons`）**：仅展示管理员已发布的知识点微课内容、先修与易错自测。
@@ -98,9 +98,9 @@
 - 如需手动分步启动或跳过本地 Qwen 服务，可运行 `../本地启动脚本/一键启动学习平台.bat -SkipQwen` 或 `./scripts/start.ps1`。
 
 ### 2. 全量回归与工程验收基线（V23 · `fix/p0-backend-closure`）
-- **后端 Maven 四模块全量测试**（Temurin JDK `21.0.13+9`：`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"`）：**445/445 passed**（`learning-common` **5**、`learning-service` **278**、`ai-service` **149**、`learning-gateway` **13**，0 失败 / 0 错误 / 0 跳过）。
-- **Python Knowledge Bridge 单元测试**（`.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v`）：**27/27 passed**。
-- **前端单元测试**（`cd frontend; npx vitest run --maxWorkers=2`）：**121 文件 / 501 用例 passed**。
-- **静态规范与生产构建**：`node scripts/scan-vue-classes.mjs --check` **90 文件 / 3,999 处类名 / 0 missing classes**；全仓 **0 `!important`**（4 份全局 CSS 共 **104,014 B**）；`npm run build` **0 error / 0 chunk warning**。
+- **后端 Maven 四模块全量测试**（Temurin JDK `21.0.13+9`：`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"`）：**449/449 passed**（`learning-common` **5**、`learning-service` **280**、`ai-service` **151**、`learning-gateway` **13**，0 失败 / 0 错误 / 0 跳过）。
+- **Python Knowledge Bridge 单元测试**（`.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v`）：**32/32 passed**（含 `space_id=2` 课件原文溯源旁路索引与 `space_id=1` / `topK=0` 严格隔离测试）。
+- **前端单元测试**（`cd frontend; npx vitest run --maxWorkers=2`）：**121 文件 / 505 用例 passed**。
+- **静态规范与生产构建**：`node scripts/scan-vue-classes.mjs --check` **90 文件 / 4,019 处类名 / 0 missing classes**；全仓 **0 `!important`**（4 份全局 CSS 共 **104,014 B**）；`npm run build` **0 error / 0 chunk warning**（`4.48s`）。
 - **双视口 UI 巡检**（`node scripts/authenticated-ui-smoke.mjs`）：`1440×900` 与 `1280×800` 共 **216/216 场景 passed**（0 横向溢出，0 按钮挤压）。
-- **服务器部署指引**：详见 [`../服务器部署相关/服务器部署README.md`](../服务器部署相关/服务器部署README.md) 及仓库内 [`docs/api.md`](docs/api.md)、[`docs/test-report.md`](docs/test-report.md)、[`docs/毕业设计工程验收报告.md`](docs/毕业设计工程验收报告.md)。
+- **服务器部署与技术文档指引**：详见 [`../服务器部署相关/服务器部署README.md`](../服务器部署相关/服务器部署README.md)、[`docs/development/edc-beko-fusion.md`](docs/development/edc-beko-fusion.md) 及仓库内 [`docs/api.md`](docs/api.md)、[`docs/test-report.md`](docs/test-report.md)、[`docs/毕业设计工程验收报告.md`](docs/毕业设计工程验收报告.md)。

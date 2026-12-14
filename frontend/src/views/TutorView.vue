@@ -9,7 +9,11 @@ import type { StudentUnresolvedQuestion, TutorHintResult, UnresolvedTriageResult
 import { useTeacherReplyNotifications } from '../composables/useTeacherReplyNotifications'
 import { useTutorAvatarPrefs } from '../composables/useTutorAvatarPrefs'
 import { useTutorSpeechQueue } from '../composables/useTutorSpeechQueue'
-import type { NormalizedCitationTriple } from '../domain/citationAlignment'
+import {
+  formatQualifierKindLabel,
+  formatTripleProvenanceSource,
+  type NormalizedCitationTriple,
+} from '../domain/citationAlignment'
 import {
   LOCKED_TUTOR_MODE,
   expandedHintLevelsInTurn,
@@ -1471,6 +1475,27 @@ function toggleSidebarDesktop() {
               <em>— {{ inspectedCitation.triple.predicate }} —</em>
               <span>{{ inspectedCitation.triple.object }}</span>
             </div>
+            <div
+              v-if="formatTripleProvenanceSource(inspectedCitation.triple.provenance) || inspectedCitation.triple.provenance?.evidenceQuote || inspectedCitation.triple.provenance?.qualifiers?.length"
+              class="tutor-citation-provenance"
+              data-testid="tutor-citation-provenance"
+            >
+              <span v-if="formatTripleProvenanceSource(inspectedCitation.triple.provenance)" class="tutor-citation-provenance-source">
+                课件溯源 · {{ formatTripleProvenanceSource(inspectedCitation.triple.provenance) }}
+              </span>
+              <div v-if="inspectedCitation.triple.provenance?.qualifiers?.length" class="tutor-citation-qualifiers">
+                <span
+                  v-for="(q, qIdx) in inspectedCitation.triple.provenance.qualifiers"
+                  :key="`${q.kind}-${qIdx}`"
+                  class="tutor-citation-qualifier-pill"
+                >
+                  [{{ formatQualifierKindLabel(q.kind) }}] {{ q.text }}
+                </span>
+              </div>
+              <p v-if="inspectedCitation.triple.provenance?.evidenceQuote" class="tutor-citation-provenance-quote">
+                “{{ inspectedCitation.triple.provenance.evidenceQuote }}”
+              </p>
+            </div>
             <div class="tutor-citation-focus-actions">
               <button
                 type="button"
@@ -1998,6 +2023,43 @@ function toggleSidebarDesktop() {
   color: var(--accent-strong);
   font-style: normal;
   font-weight: 600;
+}
+
+.tutor-citation-provenance {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--surface-soft);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.tutor-citation-provenance-source {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.tutor-citation-qualifiers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tutor-citation-qualifier-pill {
+  padding: 1px 6px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+}
+
+.tutor-citation-provenance-quote {
+  margin: 0;
+  color: var(--text-muted);
 }
 
 .tutor-citation-focus-actions {

@@ -66,4 +66,35 @@ describe('GraphEvidenceDrawer', () => {
     await closeButton.trigger('click')
     expect(wrapper.emitted('update:modelValue')?.[1]).toEqual([false])
   })
+
+  it('renders optional EKG courseware provenance, qualifiers, and verbatim quote when present', () => {
+    const wrapper = mount(GraphEvidenceDrawer, {
+      props: {
+        modelValue: true,
+        node: '问题定义',
+        triples: [
+          {
+            subject: '问题定义',
+            predicate: '输出',
+            object: '问题定义报告',
+            score: 0.94,
+            provenance: {
+              sourceDocument: 'CH3项目可行性研究.pptx',
+              section: '可行性研究任务',
+              slideNumbers: [6],
+              evidenceQuote: '最后输出（完成结果）是“问题定义报告”',
+              qualifiers: [{ kind: 'scope', text: '拟研发的新软件' }],
+            },
+          },
+          { subject: '问题定义', predicate: '前置于', object: '立项' },
+        ],
+      },
+    })
+
+    const boxes = wrapper.findAll('[data-testid="evidence-provenance-box"]')
+    expect(boxes).toHaveLength(1)
+    expect(boxes[0].text()).toContain('课件溯源 · 可行性研究任务 · 第 6 页')
+    expect(boxes[0].text()).toContain('[范围] 拟研发的新软件')
+    expect(boxes[0].text()).toContain('问题定义报告')
+  })
 })

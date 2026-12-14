@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   alignSentenceCitations,
   buildCitationAlignment,
+  formatQualifierKindLabel,
+  formatTripleProvenanceSource,
   normalizeCitationTriples,
   splitMarkdownLineIntoSentences,
 } from './citationAlignment'
@@ -72,5 +74,29 @@ describe('citationAlignment', () => {
     expect(report.referencedIndices).toEqual([])
     expect(report.totalTripleCount).toBe(0)
     expect(report.coverageText).toBe('')
+  })
+
+  it('preserves optional EKG provenance metadata and formats slide ranges and qualifier labels', () => {
+    const triples = normalizeCitationTriples([
+      {
+        subject: '问题定义',
+        predicate: '输出',
+        object: '问题定义报告',
+        provenance: {
+          sourceDocument: 'CH3项目可行性研究.pptx',
+          section: '可行性研究任务',
+          slideNumbers: [6, 7],
+          evidenceQuote: '最后输出是“问题定义报告”。',
+          qualifiers: [{ kind: 'condition', text: '立项之前' }],
+        },
+      },
+    ])
+    expect(triples).toHaveLength(1)
+    expect(triples[0].provenance?.slideNumbers).toEqual([6, 7])
+    expect(formatTripleProvenanceSource(triples[0].provenance)).toBe('可行性研究任务 · 第 6–7 页')
+    expect(formatQualifierKindLabel('condition')).toBe('条件')
+    expect(formatQualifierKindLabel('scope')).toBe('范围')
+    expect(formatQualifierKindLabel('negation')).toBe('否定')
+    expect(formatQualifierKindLabel('time')).toBe('时间')
   })
 })

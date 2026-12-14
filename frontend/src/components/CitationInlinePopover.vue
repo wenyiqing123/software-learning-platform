@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, useId } from 'vue'
+import { computed, onBeforeUnmount, ref, useId } from 'vue'
 import { Network } from '@lucide/vue'
-import type { NormalizedCitationTriple } from '../domain/citationAlignment'
+import {
+  formatQualifierKindLabel,
+  formatTripleProvenanceSource,
+  type NormalizedCitationTriple,
+} from '../domain/citationAlignment'
 
 const props = defineProps<{
   index: number
@@ -20,6 +24,12 @@ const triggerRef = ref<HTMLButtonElement | null>(null)
 const popoverOpen = ref(false)
 const align = ref<'center' | 'start' | 'end'>('center')
 const vertical = ref<'top' | 'bottom'>('top')
+const provenanceSource = computed(() => formatTripleProvenanceSource(props.triple?.provenance))
+const hasProvenancePreview = computed(() => Boolean(
+  provenanceSource.value
+  || props.triple?.provenance?.evidenceQuote?.trim()
+  || props.triple?.provenance?.qualifiers?.length,
+))
 
 let closeTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -137,6 +147,17 @@ onBeforeUnmount(() => {
         <span class="citation-popover-object">{{ triple.object }}</span>
       </span>
       <span v-else class="citation-popover-triple">{{ preview }}</span>
+      <span v-if="hasProvenancePreview" class="citation-popover-provenance" data-testid="citation-popover-provenance">
+        <span v-if="provenanceSource" class="citation-popover-source">课件溯源 · {{ provenanceSource }}</span>
+        <span v-if="triple?.provenance?.qualifiers?.length" class="citation-popover-qualifiers">
+          <span
+            v-for="(q, qIdx) in triple.provenance.qualifiers"
+            :key="`${q.kind}-${qIdx}`"
+            class="citation-popover-qualifier"
+          >[{{ formatQualifierKindLabel(q.kind) }}] {{ q.text }}</span>
+        </span>
+        <span v-if="triple?.provenance?.evidenceQuote" class="citation-popover-quote">“{{ triple.provenance.evidenceQuote }}”</span>
+      </span>
       <span class="citation-popover-footer">
         <span class="citation-popover-hint">点击 [{{ index }}] 高亮证据抽屉</span>
         <button
@@ -292,6 +313,45 @@ onBeforeUnmount(() => {
 
 .citation-popover-object {
   color: var(--text-muted);
+}
+
+.citation-popover-provenance {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--surface-tint);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.citation-popover-source {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.citation-popover-qualifiers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.citation-popover-qualifier {
+  padding: 1px 6px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+}
+
+.citation-popover-quote {
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .citation-popover-footer {

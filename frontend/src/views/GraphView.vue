@@ -5,7 +5,7 @@ import { Graph } from '@antv/g6'
 import { ArrowUpRight, BookOpen, CheckSquare, CircleHelp, Clock3, GitCommitHorizontal, GraduationCap, Network, Plus, Sparkles } from '@lucide/vue'
 import { learningApi, type GraphResponse, type KnowledgePoint } from '../api/client'
 import { useTheme } from '../composables/useTheme'
-import { computeNodeDegrees, findEntityBridgePath, mergeGraphResponses } from '../domain/graphAlgorithms'
+import { computeNodeDegrees, findEntityBridgePath, mergeGraphResponses, selectSpecificNeighborsForExpansion } from '../domain/graphAlgorithms'
 import { bindGraphViewportSync, graphViewportPadding, type GraphViewportInstance } from '../domain/graphViewport'
 import { graph2d } from '../domain/vizPalette'
 import { effectiveMasteryPercent, peakMasteryPercent, retentionAlertLabel } from '../domain/masteryRetention'
@@ -178,7 +178,7 @@ async function searchEntity(value = entity.value) {
     const base = await learningApi.graph(normalized)
     let merged = base
     if (isTwoHop && base.available && base.nodes.length) {
-      const neighbors = base.nodes.filter((n) => n.id !== normalized).slice(0, 3)
+      const neighbors = selectSpecificNeighborsForExpansion(normalized, base.nodes, base.edges, 3)
       if (neighbors.length) {
         const total = 1 + neighbors.length
         let done = 1
@@ -501,6 +501,13 @@ onBeforeUnmount(() => {
                         <strong>{{ step.to }}</strong>
                       </li>
                     </ol>
+                    <p
+                      v-if="(bridgeResult.candidatePathCount || 0) > 1"
+                      class="graph-bridge-efidf-meta"
+                      data-testid="graph-bridge-efidf-meta"
+                    >
+                      已从 {{ bridgeResult.candidatePathCount }} 条等长路径中按实体信息度（EF-IDF）优选桥梁路径
+                    </p>
                   </template>
                   <p v-else class="graph-bridge-empty">当前已加载子图中暂未发现「{{ selectedNode }}」到「{{ bridgeTarget }}」的连通路径，可点击上方扩展邻域或切换 2 跳后再试。</p>
                 </div>
@@ -665,6 +672,12 @@ onBeforeUnmount(() => {
 .graph-bridge-empty {
   margin: 0;
   line-height: 1.5;
+}
+.graph-bridge-efidf-meta {
+  margin: 6px 0 0;
+  color: var(--accent-strong);
+  font-size: 12px;
+  line-height: 1.45;
 }
 @media (max-width: 620px) {
   .graph-hop-controls {

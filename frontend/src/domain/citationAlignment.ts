@@ -1,3 +1,4 @@
+import type { TripleProvenance } from '../api/types'
 import type { TutorTriple } from './tutorChat'
 
 export type RawCitationTriple =
@@ -7,6 +8,7 @@ export type RawCitationTriple =
       relation: string
       target: string
       score?: number
+      provenance?: TripleProvenance | null
     }
 
 export interface NormalizedCitationTriple {
@@ -15,6 +17,7 @@ export interface NormalizedCitationTriple {
   predicate: string
   object: string
   score?: number
+  provenance?: TripleProvenance
 }
 
 export interface CitationAlignmentReport {
@@ -33,6 +36,71 @@ function cleanTerm(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+function normalizeProvenance(raw: unknown): TripleProvenance | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const obj = raw as TripleProvenance
+  const sourceDocument = cleanTerm(obj.sourceDocument) || undefined
+  const section = cleanTerm(obj.section) || undefined
+  const slideNumbers = Array.isArray(obj.slideNumbers)
+    ? obj.slideNumbers.filter((n): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0)
+    : []
+  const evidenceQuote = cleanTerm(obj.evidenceQuote) || undefined
+  const qualifiers = Array.isArray(obj.qualifiers)
+    ? obj.qualifiers
+        .filter((q): q is { kind: string; text: string } => Boolean(q && typeof q.kind === 'string' && typeof q.text === 'string' && q.kind.trim() && q.text.trim()))
+        .map(q => ({ kind: q.kind.trim(), text: q.text.trim() }))
+    : []
+  if (!sourceDocument && !section && !slideNumbers.length && !evidenceQuote && !qualifiers.length) {
+    return undefined
+  }
+  return {
+    ...(sourceDocument ? { sourceDocument } : {}),
+    ...(section ? { section } : {}),
+    ...(slideNumbers.length ? { slideNumbers } : {}),
+    ...(evidenceQuote ? { evidenceQuote } : {}),
+    ...(qualifiers.length ? { qualifiers } : {}),
+  }
+}
+
+/** 格式化课件溯源出处摘要（例如“可行性研究任务 · 第 6 页”或“CH3项目可行性研究.pptx · 第 4–5 页”）。 */
+export function formatTripleProvenanceSource(provenance?: TripleProvenance | null): string {
+  if (!provenance) return ''
+  const parts: string[] = []
+  const section = cleanTerm(provenance.section)
+  const doc = cleanTerm(provenance.sourceDocument)
+  if (section) {
+    parts.push(section)
+  } else if (doc) {
+    parts.push(doc)
+  }
+  const slides = Array.isArray(provenance.slideNumbers)
+    ? Array.from(new Set(provenance.slideNumbers.filter((n): n is number => typeof n === 'number' && n > 0))).sort((a, b) => a - b)
+    : []
+  if (slides.length === 1) {
+    parts.push(`第 ${slides[0]} 页`)
+  } else if (slides.length > 1) {
+    const contiguous = slides[slides.length - 1] - slides[0] === slides.length - 1
+    parts.push(contiguous ? `第 ${slides[0]}–${slides[slides.length - 1]} 页` : `第 ${slides.join('、')} 页`)
+  }
+  return parts.join(' · ')
+}
+
+/** 将结构化限定词类别映射为中文展示标签。 */
+export function formatQualifierKindLabel(kind?: string): string {
+  switch ((kind || '').trim().toLowerCase()) {
+    case 'condition':
+      return '条件'
+    case 'scope':
+      return '范围'
+    case 'negation':
+      return '否定'
+    case 'time':
+      return '时间'
+    default:
+      return '限定'
+  }
+}
+
 /** 将不同字段形态的三元组统一规整为 1..N 编号结构，丢弃缺失主/客体的无效项 */
 export function normalizeCitationTriples(rawTriples?: ReadonlyArray<RawCitationTriple> | null): NormalizedCitationTriple[] {
   if (!Array.isArray(rawTriples) || !rawTriples.length) return []
@@ -43,12 +111,14 @@ export function normalizeCitationTriples(rawTriples?: ReadonlyArray<RawCitationT
     const predicate = cleanTerm('predicate' in item ? item.predicate : item.relation)
     const object = cleanTerm('object' in item ? item.object : item.target)
     if (!subject || !object) continue
+    const provenance = 'provenance' in item ? normalizeProvenance(item.provenance) : undefined
     output.push({
       index: output.length + 1,
       subject,
       predicate: predicate || '关联',
       object,
       ...(typeof item.score === 'number' ? { score: item.score } : {}),
+      ...(provenance ? { provenance } : {}),
     })
   }
   return output

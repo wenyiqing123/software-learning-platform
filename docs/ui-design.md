@@ -249,3 +249,12 @@
   - `StudyPortfolioHandoutPanel.vue` 顶部工具栏（`.handout-controls.no-print`）提供 5 大真实数据板块复选框（概况与诊断摘要、遗忘预警与薄弱点、错题归因要点、费曼自检遗漏点、个人笔记与收藏）、一键下载 UTF-8 Markdown（`.md`，由纯函数 `buildReviewHandoutMarkdown` 对特殊标题 `#`/`|`/`` ` ``/HTML 进行安全转义）以及 `window.print()` 打印 / 另存 PDF 按钮；
   - 样式与排版严格遵循单层 `.handout-sheet` + `.handout-subcard` 层次（`var(--surface)` / `var(--surface-soft)` / `var(--surface-tint)` 避免嵌套白卡）、零 `#hex`、字号均落于设计系统离散阶梯（最小 `12px`）、`@media print`（定义于 `styles-design-system.css`）自动隐藏导航栏、顶部栏与操作按钮且全仓严格维持 **`0 !important`**；
   - **V23 终版静态与双视口基线**：四份全局 CSS 精确共 **104,014 B**（`styles-design-system.css` 58,044 B、`styles.css` 29,094 B、`styles-learning.css` 12,246 B、`styles-graph.css` 4,630 B）；`scan-vue-classes.mjs --check` 扫描 **90 个 Vue 文件 / 3,999 处模板类名用法 / 0 missing classes**；Playwright 双视口（`1440×900` & `1280×800`）覆盖 `student-review-handout` 与 `admin-teaching-feedback-flow` 共 **216/216 场景 passed**（0 横向溢出、0 按钮挤压）。
+
+### `EDC × BEKO` 课件原文溯源卡片与 `EF-IDF` 桥梁路径优选精修（2026-12-14）
+
+- **EKG 课件原文双层溯源视觉层次（零侵入 `spaceId=1`）**：
+  - 在 `GraphEvidenceDrawer.vue`（图谱证据抽屉）、`CitationInlinePopover.vue`（正文 `[k]` 悬停证据气泡，引文采用 2 行 `line-clamp` 防撑破浮层）、`TutorAnswerCard.vue`（底部折叠证据清单跨列溯源条）及 `TutorView.vue`（右侧引文详情抽屉）统一新增按需渲染的课件溯源块：仅当三元组携带真实 `provenance`（`spaceId=2` 课件旁路索引命中）时展示 **课件小节与页码出处 + `[条件/范围/否定/时间]` 限定词胶囊 + 逐字原文证据句**，缺省时保持原样零占位噪声；
+  - 所有新增样式均收敛在组件 `<style scoped>` 中，严格使用 `var(--surface-soft)`、`var(--surface-tint)`、`var(--accent)`、`var(--accent-soft)`、`var(--accent-strong)`、`var(--text-muted)` 与 `12px` 离散字号，全仓维持 **`0 #hex`（`.vue <style>`）、`0 !important`、`0 missing classes`**。
+- **BEKO `EF-IDF` 桥梁路径优选反馈（`GraphView.vue` / `domain/graphAlgorithms.ts`）**：
+  - `findEntityBridgePath` 升级为等长最短路径有界枚举（上限 32 条）+ 逆度数信息量（`EF-IDF`）确定性优选；当存在多条等长候选路径时，在桥梁步骤下方以克制小字标注 `已从 K 条等长路径中按实体信息度（EF-IDF）优选桥梁路径`，同时 `searchEntity` 2 跳扩展改用 `selectSpecificNeighborsForExpansion` 过滤泛化大节点。
+- **增量验收静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **90 个 Vue 文件 / 4,019 处模板类名用法 / 0 missing classes**；4 份全局 CSS 保持 **104,014 B**；Playwright 双视口（含带 `provenance` 夹具的图谱/对比场景）**216/216 场景 passed**（0 横向溢出）。

@@ -15,7 +15,7 @@
 | GET | /courses/{courseId}/study | 章节、小节正文、目标、资源和本人完成状态 |
 | PUT | /courses/{courseId}/study/sections/{sectionId}/progress | completed；身份来自令牌 |
 | GET | /knowledge/points | 可选 courseId；个人掌握度与可选双值保持字段（peakMastery、effectiveMastery、daysSinceLastPractice、reviewUrgency） |
-| GET | /knowledge/graph?entity=... | nodes、edges、evidence、available；2D G6 与 3D Three.js 共用该只读响应，离线503 |
+| GET | /knowledge/graph?entity=... | nodes、edges、evidence、available；2D G6 与 3D Three.js 共用该只读响应，离线503；当 `spaceId=2`（课件扩展图空间）命中时，`evidence` 三元组可附带只读 EKG 课件溯源 `provenance`（`sourceDocument`、`section`、`slideNumbers`、`evidenceQuote`、`qualifiers`），`spaceId=1` 不附带 |
 | GET | /knowledge/learning-path?targetId=... | 当前用户的传递先修路径；先修解锁严格以历史峰值 `max(peakMastery, mastery)` 为准；节点含 mastery/status/prerequisiteIds 及可选 peakMastery/effectiveMastery/daysSinceLastPractice/reviewUrgency，循环关系有界返回并标记 cycleDetected |
 | GET | /knowledge/mastery-map?courseId=... | 当前用户的知识点掌握图谱；返回节点掌握度、答题统计、到期复习数量、先修状态、边与可选双值保持字段（peakMastery/effectiveMastery/daysSinceLastPractice/reviewUrgency）及可选费曼主观评估分 `feynmanScore`；不写入图空间 |
 | GET | /quizzes | 可选 knowledgePointId；不返回答案 |
@@ -90,7 +90,7 @@
 
 `/tutor` 仅允许 `STUDENT` 角色访问，并在顶栏支持“自由答疑”、“费曼自检”（`/tutor?activity=feynman&entity=...`）与“教师答疑”（`/tutor?activity=teacher&questionId=...`）三分段活动切换。自由答疑继续复用 `/tutor/sessions` 会话列表和 `/tutor/sessions/{id}/messages` 历史消息，通过 `PATCH /tutor/sessions/{id}` 重命名；当图谱服务在线正常返回但命中 **0 条三元组证据**（`triples: []`, `knowledgeMatched: false`）时，交互式问答（含 `RANKED_MODEL_ENABLED=true` 专有模型模式）短路返回统一提示“当前内容在课程知识图谱中暂未查询到相关资料...”而不生成无依据文本或抛出 `KNOWLEDGE_INSUFFICIENT`，并由前端调用 `POST /tutor/unresolved-questions/triage` 先过滤无效寒暄再匹配教师既往答疑库，未命中则自动转交教师工单；实验对比接口 `/api/ai/compare*` 仍保持严格证据筛选基线不变。当知识图谱/模型服务离线返回 `503` 时保持诚实报错且**绝不**自动转交。费曼自检调用 `POST /ai/feynman/evaluate` 仅展示真实图谱对照辅助建议与合规免责小字，绝不将对照诊断结果写入正式考核分数。所有读写、重命名、删除及转交查询操作都按 JWT 当前用户校验归属。
 
-`POST /ai/ask/stream`、`POST /ai/ask` 与 `POST /ai/tutor/hint` 保持向后兼容，新增可选 `entities` 字符串列表（最多 10 个，供学习助教带入当前焦点实体，配合别名补全、有界 2 跳桥接扩展与相关性重排提升召回准确性；实验对照与消融路径保持原基线不变）。SSE 事件保持兼容：`status` 表示生成阶段，`knowledge` 返回真实实体/三元组证据，`delta` 返回增量回答，`done` 返回完成结果，`error` 返回结构化失败。学习助手支持停止生成和失败重试；中断或失败的回答不会被当作有效成功答案。课程/图谱页面可通过 `courseId`、`sectionId`、`knowledgePointId`、`entity` 查询参数进入助教，参数只用于显示学习上下文、注入可选 `entities` 和构造有限历史，不会把隐藏系统提示词发送到浏览器或保存到消息 metadata。
+`POST /ai/ask/stream`、`POST /ai/ask` 与 `POST /ai/tutor/hint` 保持向后兼容，新增可选 `entities` 字符串列表（最多 10 个，供学习助教带入当前焦点实体，配合别名补全、基于 BEKO `EF-IDF` 逆频度特异性的有界 2 跳桥接扩展与相关性重排提升召回准确性；实验对照与消融路径保持原基线不变）。在 `spaceId=2` 且 `topK>0` 时，返回的 `triples` 项可携带只读课件溯源 `provenance`（`sourceDocument`、`section`、`slideNumbers`、`evidenceQuote`、`qualifiers`），`spaceId=1` 与 `topK=0` 原始消融模式保持省略该字段。SSE 事件保持兼容：`status` 表示生成阶段，`knowledge` 返回真实实体/三元组证据，`delta` 返回增量回答，`done` 返回完成结果，`error` 返回结构化失败。学习助手支持停止生成和失败重试；中断或失败的回答不会被当作有效成功答案。课程/图谱页面可通过 `courseId`、`sectionId`、`knowledgePointId`、`entity` 查询参数进入助教，参数只用于显示学习上下文、注入可选 `entities` 和构造有限历史，不会把隐藏系统提示词发送到浏览器或保存到消息 metadata。
 | GET / POST | /admin/courses | 查询全部课程 / 创建课程 |
 | PUT | /admin/courses/{id} | code、name、term、description；图空间固定1 |
 | PUT | /admin/courses/{id}/enabled | enabled |
