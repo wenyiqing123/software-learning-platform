@@ -95,4 +95,44 @@ class KnowledgeControllerTest {
         assertThat(cached.evidence()).hasSize(1);
         assertThat(store.values().iterator().next()).contains("CH3项目可行性研究.pptx").contains("拟研发的新软件");
     }
+
+    @SuppressWarnings("unchecked")
+    @Test void isolatesGraphCacheKeysAcrossGraphSpacesAndPreservesSubjectName() {
+        var pythonSpace2 = mock(PythonGraphClient.class);
+        var pythonSpace3 = mock(PythonGraphClient.class);
+        when(pythonSpace2.spaceId()).thenReturn(2);
+        when(pythonSpace3.spaceId()).thenReturn(3);
+        when(pythonSpace2.retrieve("MySQL", 200)).thenReturn(new PythonGraphClient.PythonGraphResponse(
+                "MySQL", List.of(),
+                List.of(new PythonGraphClient.Triple("MySQL", "类型", "Space2关系", 0.8)),
+                "p", true, "original"));
+        var prov3 = new PythonGraphClient.TripleProvenance(
+                "02_MySQL数据库.pptx", "Dao", List.of(2), "MySQL 开源免费的中小型数据库。",
+                List.of(), "02_mysql_database", "MySQL与数据库");
+        when(pythonSpace3.retrieve("MySQL", 200)).thenReturn(new PythonGraphClient.PythonGraphResponse(
+                "MySQL", List.of(),
+                List.of(new PythonGraphClient.Triple("MySQL", "产品", "开源免费的中小型数据库", 0.95, prov3)),
+                "p", true, "original"));
+
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        Map<String, String> store = new HashMap<>();
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.get(anyString())).thenAnswer(inv -> store.get(inv.<String>getArgument(0)));
+        doAnswer(inv -> {
+            store.put(inv.getArgument(0), inv.getArgument(1));
+            return null;
+        }).when(ops).set(anyString(), anyString(), any(Duration.class));
+
+        var cache = new RedisCacheClient(redis, JsonMapper.builder().build(), true);
+        var ctrl2 = new KnowledgeController(pythonSpace2, cache);
+        var ctrl3 = new KnowledgeController(pythonSpace3, cache);
+
+        var res2 = ctrl2.graph("MySQL");
+        var res3 = ctrl3.graph("MySQL");
+        assertThat(res2.edges()).singleElement().satisfies(e -> assertThat(e.target()).isEqualTo("Space2关系"));
+        assertThat(res3.edges()).singleElement().satisfies(e -> assertThat(e.target()).isEqualTo("开源免费的中小型数据库"));
+        assertThat(store).hasSize(2);
+        assertThat(store.values()).anyMatch(json -> json.contains("MySQL与数据库"));
+    }
 }

@@ -41,6 +41,10 @@ public class PythonGraphClient {
         this(baseUrl, Duration.ofSeconds(3), Duration.ofSeconds(20), 1);
     }
 
+    public int spaceId() {
+        return spaceId;
+    }
+
     public PythonGraphResponse retrieve(String entity, int topK) {
         if (entity == null || entity.isBlank()) throw new IllegalArgumentException("entity must not be blank");
         PythonGraphRequest request = new PythonGraphRequest(entity, List.of(entity), List.of(), List.of(), null, spaceId, Math.min(200, Math.max(1, topK)));
@@ -77,8 +81,20 @@ public class PythonGraphClient {
             String section,
             List<Integer> slideNumbers,
             String evidenceQuote,
-            List<TripleQualifier> qualifiers
-    ) { }
+            List<TripleQualifier> qualifiers,
+            String subjectId,
+            String subjectName
+    ) {
+        public TripleProvenance(
+                String sourceDocument,
+                String section,
+                List<Integer> slideNumbers,
+                String evidenceQuote,
+                List<TripleQualifier> qualifiers
+        ) {
+            this(sourceDocument, section, slideNumbers, evidenceQuote, qualifiers, null, null);
+        }
+    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Triple(String subject, String predicate, String object, double score, TripleProvenance provenance) {

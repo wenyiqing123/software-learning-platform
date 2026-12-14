@@ -46,6 +46,13 @@ public final class RedisKeys {
         return PREFIX + "graph:entity:" + sha256Hex(normalizedEntity == null ? "" : normalizedEntity);
     }
 
+    public static String graphEntity(int spaceId, String normalizedEntity) {
+        if (spaceId <= 1) {
+            return graphEntity(normalizedEntity);
+        }
+        return PREFIX + "graph:entity:s" + spaceId + ":" + sha256Hex(normalizedEntity == null ? "" : normalizedEntity);
+    }
+
     public static String teachingDashboardVersion() {
         return PREFIX + "teaching:dashboard:ver";
     }

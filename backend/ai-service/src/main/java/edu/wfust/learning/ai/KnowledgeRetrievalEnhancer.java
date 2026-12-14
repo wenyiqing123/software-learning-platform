@@ -34,7 +34,22 @@ public class KnowledgeRetrievalEnhancer {
             Map.entry("er图", new AliasRule("实体关系图E-R图", "实体关系图")),
             Map.entry("需求规格说明书", new AliasRule("软件需求规格说明书", "软件需求规格说明书")),
             Map.entry("预订", new AliasRule("订票", "订票")),
-            Map.entry("预定", new AliasRule("订票", "订票"))
+            Map.entry("预定", new AliasRule("订票", "订票")),
+            Map.entry("mysql", new AliasRule("MySQL", "MySQL")),
+            Map.entry("springboot", new AliasRule("SpringBoot", "SpringBoot")),
+            Map.entry("spring boot", new AliasRule("SpringBoot", "SpringBoot")),
+            Map.entry("vue", new AliasRule("Vue", "Vue")),
+            Map.entry("js", new AliasRule("JavaScript", "JavaScript")),
+            Map.entry("javascript", new AliasRule("JavaScript", "JavaScript")),
+            Map.entry("dom", new AliasRule("DOM", "DOM")),
+            Map.entry("bom", new AliasRule("BOM", "BOM")),
+            Map.entry("rag", new AliasRule("RAG", "RAG")),
+            Map.entry("langchain", new AliasRule("LangChain", "LangChain")),
+            Map.entry("tcp/ip", new AliasRule("TCP/IP 体系结构", "TCP/IP 体系结构")),
+            Map.entry("大o表示法", new AliasRule("复杂度的大O表示法", "复杂度的大O表示法")),
+            Map.entry("黑盒", new AliasRule("黑盒测试", "黑盒测试")),
+            Map.entry("白盒", new AliasRule("白盒测试", "白盒测试")),
+            Map.entry("ddl", new AliasRule("DDL（表操作）", "DDL（表操作）"))
     );
 
     private static final List<String> BRIDGE_PREDICATE_KEYWORDS = List.of(
@@ -48,10 +63,25 @@ public class KnowledgeRetrievalEnhancer {
             "含义", "区别", "作用", "中的", "之间", "相关", "主要", "具体"
     );
 
-    /** 宽泛目录容器型实体：无新增关键词重合时降权，避免挤占专有概念的二跳扩搜名额 */
-    private static final Set<String> GENERIC_OUTLINE_ENTITIES = Set.of(
-            "软件工程课程", "第一篇", "第二篇", "第三篇", "第四篇"
-    );
+    /** 宽泛目录与学科通用枢纽实体：无新增关键词重合时降权，避免挤占专有概念的二跳扩搜名额 */
+    private static final Set<String> GENERIC_OUTLINE_ENTITIES = java.util.stream.Stream.of(
+            // Space 2 既有目录容器
+            "软件工程课程", "第一篇", "第二篇", "第三篇", "第四篇",
+            // Space 3 九大学科 EF-IDF 实测 44 个通用枢纽实体（mean + 2*std）
+            "软件测试", "自动化测试", "软件需求说明书",
+            "DDL（表操作）", "MySQL",
+            "Tomcat", "HTTP协议", "HTTP响应格式",
+            "JavaScript", "Vue",
+            "R语言", "Anaconda",
+            "find命令", "Command模式", "Linux操作系统", "Shell", "Vi", "grep命令",
+            "cp命令", "ls命令", "sed", "touch命令", "iconv命令", "tar命令",
+            "命令行执行过程", "根目录", "正则表达式",
+            "分组交换", "计算机网络", "TCP/IP 体系结构",
+            "chain", "LangChain", "model", "RunnableWithMessageHistory", "FewShotPromptTemplate",
+            "RAG", "LangChain组件", "StrOutputParser", "conversation_chain", "ChatTongyi",
+            "JSONLoader", "messages列表", "AIMessage",
+            "O(1)"
+    ).map(KnowledgeRetrievalEnhancer::normalize).filter(s -> !s.isEmpty()).collect(java.util.stream.Collectors.toUnmodifiableSet());
 
     private final PythonKnowledgeClient knowledgeClient;
 

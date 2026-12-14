@@ -18,6 +18,18 @@ public record PythonTriple(String subject, String predicate, String object, doub
             String section,
             List<Integer> slideNumbers,
             String evidenceQuote,
-            List<TripleQualifier> qualifiers
-    ) { }
+            List<TripleQualifier> qualifiers,
+            String subjectId,
+            String subjectName
+    ) {
+        public TripleProvenance(
+                String sourceDocument,
+                String section,
+                List<Integer> slideNumbers,
+                String evidenceQuote,
+                List<TripleQualifier> qualifiers
+        ) {
+            this(sourceDocument, section, slideNumbers, evidenceQuote, qualifiers, null, null);
+        }
+    }
 }

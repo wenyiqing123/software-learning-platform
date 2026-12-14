@@ -93,4 +93,32 @@ class PythonGraphClientTest {
             });
         } finally { server.stop(0); }
     }
+
+    @Test void deserializesChineseSubjectMetadataInProvenanceForSpace3() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/knowledge/retrieve", exchange -> {
+            byte[] body = ("{\"question\":\"黑盒测试\",\"entities\":[],\"triples\":["
+                    + "{\"subject\":\"黑盒测试\",\"predicate\":\"别名\",\"object\":\"功能测试\",\"score\":0.95,"
+                    + "\"provenance\":{\"sourceDocument\":\"01_软件测试.pptx\",\"section\":\"测试方法\","
+                    + "\"slideNumbers\":[12],\"evidenceQuote\":\"黑盒测试又称为功能测试。\","
+                    + "\"subjectId\":\"01_software_testing\",\"subjectName\":\"软件测试\"}}"
+                    + "],\"prompt\":\"原始提示\",\"hasEvidence\":true}").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var client = new PythonGraphClient("http://127.0.0.1:" + server.getAddress().getPort(),
+                    Duration.ofSeconds(1), Duration.ofSeconds(2), 3);
+            assertThat(client.spaceId()).isEqualTo(3);
+            var response = client.retrieve("黑盒测试", 20);
+            assertThat(response.triples()).singleElement().satisfies(triple -> {
+                assertThat(triple.provenance()).isNotNull();
+                assertThat(triple.provenance().subjectId()).isEqualTo("01_software_testing");
+                assertThat(triple.provenance().subjectName()).isEqualTo("软件测试");
+            });
+        } finally { server.stop(0); }
+    }
 }

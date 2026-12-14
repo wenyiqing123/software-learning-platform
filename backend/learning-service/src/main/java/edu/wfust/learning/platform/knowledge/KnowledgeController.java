@@ -44,7 +44,7 @@ public class KnowledgeController {
     @GetMapping("/graph")
     public GraphResponse graph(@RequestParam @NotBlank @Size(max = 160) String entity) {
         String trimmed = entity.trim();
-        String cacheKey = RedisKeys.graphEntity(trimmed);
+        String cacheKey = RedisKeys.graphEntity(graphClient.spaceId(), trimmed);
         if (cache != null) {
             var cached = cache.get(cacheKey, GraphResponse.class);
             if (cached.isPresent() && cached.get().available() && cached.get().nodes() != null && !cached.get().nodes().isEmpty()) {

@@ -144,4 +144,35 @@ class KnowledgeRetrievalEnhancerTest {
         assertThat(bridges).containsExactlyInAnyOrder("技术可行性", "经济可行性", "操作可行性");
         assertThat(bridges).doesNotContain("通用枢纽", "软件工程课程");
     }
+
+    @Test
+    void suppressesNineSubjectGenericHubsDuringBridgeDiscoveryAndMapsSubjectAliases() {
+        PythonKnowledgeClient client = mock(PythonKnowledgeClient.class);
+        KnowledgeRetrievalEnhancer enhancer = new KnowledgeRetrievalEnhancer(client);
+
+        var aliasPlan = enhancer.buildResolutionPlan("黑盒与mysql的常见场景是什么？", List.of());
+        assertThat(aliasPlan.initialEntities()).contains("黑盒测试", "MySQL");
+
+        String question = "索引阶段有哪些典型优化策略？";
+        List<PythonTriple> firstTriples = List.of(
+                new PythonTriple("索引阶段", "属于", "RAG", 0.90),
+                new PythonTriple("索引阶段", "依赖", "LangChain", 0.88),
+                new PythonTriple("索引阶段", "包含", "余弦相似度", 0.80),
+                new PythonTriple("索引阶段", "规则", "文本分块大小", 0.79),
+                new PythonTriple("索引阶段", "步骤", "向量化存储", 0.78)
+        );
+        PythonKnowledgeResponse first = new PythonKnowledgeResponse(
+                question,
+                List.of(new PythonEntity("索引阶段", "索引阶段", "dictionary", 1.0)),
+                firstTriples,
+                "prompt",
+                true,
+                "template"
+        );
+        var plan = enhancer.buildResolutionPlan(question, List.of());
+        List<String> bridges = enhancer.discoverBridgeEntities(question, first, plan);
+
+        assertThat(bridges).containsExactlyInAnyOrder("余弦相似度", "文本分块大小", "向量化存储");
+        assertThat(bridges).doesNotContain("RAG", "LangChain");
+    }
 }

@@ -845,7 +845,8 @@ public class WrongQuestionClosedLoopService {
     private List<AiWrongQuestionClient.TripleEvidence> fetchTriplesCached(String kpEntity, int topK) {
         if (kpEntity == null || kpEntity.isBlank()) return List.of();
         String trimmed = kpEntity.trim();
-        String cacheKey = RedisKeys.graphEntity(trimmed);
+        int spaceId = graphClient == null ? 1 : graphClient.spaceId();
+        String cacheKey = RedisKeys.graphEntity(spaceId, trimmed);
         if (cache != null) {
             try {
                 var cachedGraph = cache.get(cacheKey, GraphResponse.class);

@@ -126,4 +126,26 @@ class PythonKnowledgeClientTest {
             assertThat(legacyJson).doesNotContain("provenance");
         }
     }
+
+    @Test void deserializesChineseSubjectMetadataInSpace3Provenance() throws Exception {
+        try (HttpStub http = new HttpStub()) {
+            String body = """
+                    {"question":"MySQL是什么","entities":[],"triples":[
+                      {"subject":"MySQL","predicate":"产品","object":"开源免费的中小型数据库","score":0.95,
+                       "provenance":{"sourceDocument":"02_MySQL数据库.pptx","section":"Dao",
+                         "slideNumbers":[2],"evidenceQuote":"MySQL 开源免费的中小型数据库。",
+                         "subjectId":"02_mysql_database","subjectName":"MySQL与数据库"}}
+                    ],"prompt":"ORIGINAL","hasEvidence":true,"promptTemplate":"make_qa4ft.prompt_template"}
+                    """;
+            http.responder = request -> new HttpStub.Reply(200, body, 0);
+            var client = new PythonKnowledgeClient(http.baseUrl(), Duration.ofSeconds(1), Duration.ofSeconds(3),
+                    4096, 200, 3, json);
+            var res = client.retrieve("MySQL是什么", List.of("MySQL"), List.of());
+            assertThat(res.triples()).singleElement().satisfies(triple -> {
+                assertThat(triple.provenance()).isNotNull();
+                assertThat(triple.provenance().subjectId()).isEqualTo("02_mysql_database");
+                assertThat(triple.provenance().subjectName()).isEqualTo("MySQL与数据库");
+            });
+        }
+    }
 }
