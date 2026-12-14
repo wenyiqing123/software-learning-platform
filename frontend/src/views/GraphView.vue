@@ -41,8 +41,9 @@ const mode = ref<'graph' | 'path' | 'compare' | 'quiz'>(
 )
 const courseId = computed(() => Number(route.query.courseId) || undefined)
 const pathTargetId = computed(() => Number(route.query.knowledgePointId) || undefined)
-const entity = ref('需求分析')
-const selectedNode = ref('需求分析')
+const routeEntity = typeof route.query.entity === 'string' ? route.query.entity.trim() : ''
+const entity = ref(routeEntity || '黑盒测试')
+const selectedNode = ref(routeEntity || '黑盒测试')
 const graphData = ref<GraphResponse>({ nodes: [], edges: [], evidence: [], available: false })
 const coursePoints = ref<KnowledgePoint[]>([])
 const loading = ref(false)
@@ -240,7 +241,7 @@ function onFullscreenChange(fullscreen: boolean) {
   if (renderMode.value === '2d') viewportSync?.syncFit(true)
 }
 
-const exampleEntities = ['需求分析', '数据流图DFD', '用例图', '机票预定系统']
+const exampleEntities = ['黑盒测试', 'MySQL', 'SpringBoot', 'Vue', 'PyCharm', 'Shell', 'TCP/IP 体系结构', 'RAG', '动态规划']
 const selectedRelations = computed(() => visibleEdges.value.filter((edge) => edge.source === selectedNode.value || edge.target === selectedNode.value))
 const selectedMasteryPoint = computed(() =>
   coursePoints.value.find((point) => point.graphEntity === selectedNode.value || point.name === selectedNode.value) ?? null,
@@ -349,7 +350,7 @@ watch(isDark, () => { if (mode.value === 'graph' && renderMode.value === '2d' &&
 
 onMounted(() => {
   void loadKnowledgePoints()
-  if (mode.value === 'graph') searchEntity(new URLSearchParams(window.location.search).get('entity') || entity.value)
+  if (mode.value === 'graph') searchEntity(routeEntity || new URLSearchParams(window.location.search).get('entity') || entity.value)
   window.addEventListener('knowledge:select', onSelectEntity)
 })
 function onSelectEntity(event: Event) {
@@ -371,7 +372,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-stack graph-page">
-    <SectionHeading eyebrow="软件工程知识网络" title="知识图谱" description="从一个概念出发，沿着关系探索课程知识。">
+    <SectionHeading eyebrow="多学科知识网络" title="知识图谱" description="从一个概念出发，沿着关系探索各门课程的知识脉络。">
       <button class="button button-outline" @click="emit('navigate', 'tutor', selectedNode)"><Sparkles :size="16" />围绕此知识提问</button>
     </SectionHeading>
     <div v-squash-track="{ variant: 'surface' }" class="graph-mode-switch" role="tablist" aria-label="知识关系视图"><button :class="{ active: mode === 'graph' }" role="tab" aria-label="图谱浏览" :aria-selected="mode === 'graph'" aria-controls="knowledge-graph-panel" @click="switchMode('graph')">图谱浏览</button><button :class="{ active: mode === 'path' }" role="tab" aria-label="先修学习路径" :aria-selected="mode === 'path'" aria-controls="prerequisite-path-panel" @click="switchMode('path')">先修学习路径</button><button :class="{ active: mode === 'compare' }" role="tab" aria-label="概念对比" :aria-selected="mode === 'compare'" aria-controls="concept-comparison-panel" data-testid="graph-mode-compare" @click="switchMode('compare')">概念对比</button><button :class="{ active: mode === 'quiz' }" role="tab" aria-label="关系辨析" :aria-selected="mode === 'quiz'" aria-controls="kg-triple-quiz-panel" data-testid="graph-mode-quiz" @click="switchMode('quiz')">关系辨析</button></div>
@@ -424,7 +425,7 @@ onBeforeUnmount(() => {
           @search="scheduleSearch"
           @focus="focusGraph"
           @retry="searchEntity()"
-          @reset="searchEntity('需求分析')"
+          @reset="searchEntity('黑盒测试')"
           @mode-change="switchRenderMode"
           @fullscreen-change="onFullscreenChange"
         >
@@ -455,7 +456,7 @@ onBeforeUnmount(() => {
           </template>
           <div v-if="!loading" ref="entityPanelRef" class="entity-panel-body" :class="{ 'is-chart-in-view': entityPanelInView }">
             <BlurReveal :active="!loading" :reveal-key="graphRenderSeq" :blur-px="10" :duration-ms="540" :delay-ms="80">
-              <p class="eyebrow">{{ graphData.available ? '当前选中实体' : '查询实体' }}</p><h2>{{ selectedNode }}</h2><span v-if="graphData.available" class="entity-type">软件工程知识点</span>
+              <p class="eyebrow">{{ graphData.available ? '当前选中实体' : '查询实体' }}</p><h2>{{ selectedNode }}</h2><span v-if="graphData.available" class="entity-type">课程知识点</span>
               <div class="entity-stats"><div><strong><AnimatedNumber :value="selectedRelations.length" :ready="!loading" :in-view="entityPanelInView" /></strong><span>关联关系</span></div><div><strong><AnimatedNumber :value="graphData.evidence.length" :ready="!loading" :in-view="entityPanelInView" /></strong><span>证据三元组</span></div></div>
               <div v-if="selectedMasteryPoint" class="entity-mastery-card" data-testid="entity-mastery-card">
                 <div class="entity-mastery-head">

@@ -28,7 +28,7 @@
       </header>
       <div class="wq-workbench-head">
         <div class="wq-workbench-kp">
-          <span class="wq-badge wq-badge--neutral">{{ context?.knowledgePointName || knowledgePoint || '软件工程核心概念' }}</span>
+          <span class="wq-badge wq-badge--neutral">{{ context?.knowledgePointName || knowledgePoint || '核心知识点' }}</span>
           <span class="wq-badge" :class="statusBadgeClass">{{ statusLabel }}</span>
         </div>
         <div class="wq-workbench-progress">

@@ -164,12 +164,16 @@ export function findEntityBridgePath(
     return { found: false, nodeIds: [], steps: [] }
   }
 
-  // 第三步：按 BEKO EF-IDF 实体信息量公式对等长候选路径确定性排序
+  // 第三步：按 BEKO EF-IDF 实体信息量公式对等长候选路径确定性排序，并对泛化中间枢纽降权
   const totalNodes = Math.max(1, degreeMap.size)
   const scorePath = (cand: CandidatePath): number => {
-    const idfSum = cand.nodeIds.reduce((sum, id) => {
+    const idfSum = cand.nodeIds.reduce((sum, id, index) => {
       const deg = degreeMap.get(id) || 1
-      return sum + Math.log((totalNodes + 1) / (deg + 1)) + 1
+      const baseIdf = Math.log((totalNodes + 1) / (deg + 1)) + 1
+      const isIntermediateHub = index > 0
+        && index < cand.nodeIds.length - 1
+        && GENERIC_HUB_ENTITIES.has(normalizeGenericHubKey(id))
+      return sum + (isIntermediateHub ? baseIdf * 0.45 : baseIdf)
     }, 0)
     const meanEfIdf = idfSum / Math.max(1, cand.nodeIds.length)
     const meanEdgeScore = cand.steps.length ? cand.edgeScoreSum / cand.steps.length : 0
@@ -194,6 +198,31 @@ export function findEntityBridgePath(
     candidatePathCount: candidates.length,
   }
 }
+
+function normalizeGenericHubKey(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, '')
+}
+
+const GENERIC_HUB_ENTITIES = new Set(
+  [
+    // Space 2 既有目录容器
+    '软件工程课程', '第一篇', '第二篇', '第三篇', '第四篇',
+    // Space 3 九大学科 BEKO EF-IDF 44 个通用枢纽实体
+    '软件测试', '自动化测试', '软件需求说明书',
+    'ddl（表操作）', 'mysql',
+    'tomcat', 'http协议', 'http响应格式',
+    'javascript', 'vue',
+    'r语言', 'anaconda',
+    'find命令', 'command模式', 'linux操作系统', 'shell', 'vi', 'grep命令',
+    'cp命令', 'ls命令', 'sed', 'touch命令', 'iconv命令', 'tar命令',
+    '命令行执行过程', '根目录', '正则表达式',
+    '分组交换', '计算机网络', 'tcp/ip体系结构',
+    'chain', 'langchain', 'model', 'runnablewithmessagehistory', 'fewshotprompttemplate',
+    'rag', 'langchain组件', 'stroutputparser', 'conversation_chain', 'chattongyi',
+    'jsonloader', 'messages列表', 'aimessage',
+    'o(1)',
+  ].map(normalizeGenericHubKey),
+)
 
 /**
  * 为 2 跳子图扩展挑选高信息度邻居节点：
@@ -226,7 +255,8 @@ export function selectSpecificNeighborsForExpansion(
   return candidates
     .map((node, index) => {
       const deg = degrees.get(node.id) || 1
-      const idf = Math.log((totalNodes + 1) / (deg + 1)) + 1
+      const rawIdf = Math.log((totalNodes + 1) / (deg + 1)) + 1
+      const idf = GENERIC_HUB_ENTITIES.has(normalizeGenericHubKey(node.id)) ? rawIdf * 0.45 : rawIdf
       const edgeScore = maxIncidentScore.get(node.id) || 0
       return { node, index, rank: edgeScore + 0.2 * idf }
     })

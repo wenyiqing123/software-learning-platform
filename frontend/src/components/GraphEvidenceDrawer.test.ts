@@ -97,4 +97,37 @@ describe('GraphEvidenceDrawer', () => {
     expect(boxes[0].text()).toContain('[范围] 拟研发的新软件')
     expect(boxes[0].text()).toContain('问题定义报告')
   })
+
+  it('renders Chinese subjectName badge when space-3 provenance includes subjectName and omits it when absent', () => {
+    const wrapper = mount(GraphEvidenceDrawer, {
+      props: {
+        modelValue: true,
+        node: '黑盒测试',
+        triples: [
+          {
+            subject: '黑盒测试',
+            predicate: '作用',
+            object: '检测外部功能',
+            provenance: {
+              subjectId: '01_software_testing',
+              subjectName: '软件测试',
+              sourceDocument: '01_软件测试_软件测试基础概述.pptx',
+              section: '测试体验',
+              slideNumbers: [40, 41],
+            },
+          },
+          {
+            subject: '问题定义',
+            predicate: '输出',
+            object: '问题定义报告',
+            provenance: { section: '可行性研究任务', slideNumbers: [6] },
+          },
+        ],
+      },
+    })
+
+    const badges = wrapper.findAll('[data-testid="evidence-subject-badge"]')
+    expect(badges).toHaveLength(1)
+    expect(badges[0].text()).toBe('软件测试')
+  })
 })

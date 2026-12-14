@@ -71,7 +71,19 @@ const evidence = [
       qualifiers: [{ kind: 'condition', text: '立项与可行性确认之后' }],
     },
   },
-  { subject: '需求分析', predicate: '使用', object: '数据流图', score: 0.81 },
+  {
+    subject: '需求分析',
+    predicate: '使用',
+    object: '数据流图',
+    score: 0.81,
+    provenance: {
+      subjectId: '01_software_testing',
+      subjectName: '软件测试',
+      sourceDocument: '01_软件测试_软件测试基础概述.pptx',
+      section: '测试体验',
+      slideNumbers: [40, 41],
+    },
+  },
 ]
 const graphNodes = coursePoints.map(point => ({ id: point.graphEntity, label: point.name, type: 'knowledge' }))
 const pathNodes = coursePoints.map((point, index) => ({ ...point, status: ['MASTERED', 'IN_PROGRESS', 'BLOCKED'][index], prerequisiteIds: index ? [point.id - 1] : [] }))
@@ -232,6 +244,31 @@ function apiResponse(url, role, scenario, method, body = null) {
   if (path === '/api/knowledge/graph') {
     if (scenario === 'graph-offline') return json({ available: false, nodes: [], edges: [], evidence: [] })
     const qEntity = new URL(url).searchParams.get('entity') || ''
+    if (qEntity === '黑盒测试') {
+      const testingEvidence = [
+        {
+          subject: '黑盒测试',
+          predicate: '常用方法',
+          object: '等价类划分',
+          score: 0.94,
+          provenance: {
+            subjectId: '01_software_testing',
+            subjectName: '软件测试',
+            sourceDocument: '01_软件测试_软件测试基础概述.pptx',
+            section: '测试体验',
+            slideNumbers: [40, 41],
+            evidenceQuote: '黑盒测试着眼于程序外部结构，不考虑内部逻辑结构，主要针对软件界面和软件功能进行测试。',
+          },
+        },
+        { subject: '黑盒测试', predicate: '核心方法', object: '边界值分析', score: 0.89 },
+      ]
+      return json({
+        available: true,
+        nodes: [{ id: '黑盒测试', label: '黑盒测试' }, { id: '等价类划分', label: '等价类划分' }, { id: '边界值分析', label: '边界值分析' }],
+        edges: testingEvidence.map(({ subject, object, predicate, score }) => ({ source: subject, target: object, label: predicate, score })),
+        evidence: testingEvidence,
+      })
+    }
     if (qEntity === '结构化分析SA') {
       const saEvidence = [
         {
@@ -568,6 +605,7 @@ const visualScenarios = {
       await page.locator('.graph-panel canvas').first().waitFor()
       await page.getByRole('button', { name: '查看详情' }).click()
       await page.locator('.evidence-triple-card').first().waitFor()
+      await page.getByTestId('evidence-subject-badge').filter({ hasText: '软件测试' }).first().waitFor()
     } },
     { route: '/knowledge', name: 'graph-3d', async check(page) {
       await page.locator('.graph-panel canvas').first().waitFor()
@@ -707,6 +745,7 @@ const visualScenarios = {
         const highlighted = document.querySelector('[data-testid="evidence-triple-1"]')
         return Boolean(d?.hasAttribute('open') && highlighted?.classList.contains('is-highlighted'))
       })
+      await page.getByTestId('evidence-triple-subject').filter({ hasText: '软件测试' }).first().waitFor()
       await page.getByTestId('tutor-citation-drawer').waitFor({ state: 'visible' })
       await page.getByTestId('tutor-citation-close').click()
       await page.getByTestId('tutor-citation-drawer').waitFor({ state: 'detached' })

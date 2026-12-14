@@ -364,7 +364,7 @@ function jumpToGraph(entity: string) {
             class="feynman-topic-input"
             maxlength="100"
             list="feynman-topic-suggestions"
-            placeholder="输入或点击选择知识点，如：需求分析、数据流图DFD"
+            placeholder="输入或点击选择知识点，如：黑盒测试、SpringBoot、动态规划"
             data-testid="feynman-topic-input"
           />
           <datalist id="feynman-topic-suggestions">
@@ -399,7 +399,7 @@ function jumpToGraph(entity: string) {
             class="feynman-textarea"
             rows="5"
             maxlength="2000"
-            placeholder="例如：需求分析的核心是弄清楚用户想让系统完成哪些业务目标，并区分系统边界与外部参与者，最终把约定好的功能与约束写进软件需求规格说明书..."
+            placeholder="例如：黑盒测试的核心在于不依赖内部源码实现，直接依据需求规格与外部接口设计等价类和边界值用例，重点验证正常路径与异常边界行为..."
             data-testid="feynman-explanation-input"
             @compositionstart="isComposing = true"
             @compositionend="isComposing = false"

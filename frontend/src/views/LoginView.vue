@@ -46,13 +46,13 @@ async function submit() {
 <template>
   <main class="login-page">
     <section class="login-intro" aria-label="平台介绍">
-      <a class="brand login-brand" href="/"><span class="brand-mark" aria-hidden="true"><GraduationCap :size="21" /></span><span><strong>知序</strong><small>软件工程学习平台</small></span></a>
-      <div class="login-intro-copy"><p class="eyebrow">KNOWLEDGE-GUIDED LEARNING</p><h1>把知识关系，变成下一步学习。</h1><p>围绕软件工程课程，将课程阅读、知识图谱、题库练习与 AI 助教组织成一条可追踪的学习路径。</p></div>
+      <a class="brand login-brand" href="/"><span class="brand-mark" aria-hidden="true"><GraduationCap :size="21" /></span><span><strong>知序</strong><small>多学科智能学习平台</small></span></a>
+      <div class="login-intro-copy"><p class="eyebrow">KNOWLEDGE-GUIDED LEARNING</p><h1>把知识关系，变成下一步学习。</h1><p>围绕多学科课程体系，将课程阅读、知识图谱、题库练习与 AI 助教组织成一条可追踪的学习路径。</p></div>
       <div class="login-route" aria-label="学习闭环"><span><b>01</b>理解课程</span><i aria-hidden="true"></i><span><b>02</b>连接知识</span><i aria-hidden="true"></i><span><b>03</b>验证掌握</span></div>
       <small class="login-boundary">基于真实课程材料与图谱证据，服务不可用时会明确提示，不以示例数据代替。</small>
     </section>
     <section class="login-panel" aria-labelledby="login-title">
-      <p class="eyebrow">软件工程 · 课程学习空间</p><h2 id="login-title">{{ mode === 'login' ? '欢迎回来' : '创建学习账户' }}</h2><p class="login-subtitle">{{ mode === 'login' ? '继续你的课程、图谱与练习记录。' : '注册后即可保存个人学习进度与答题记录。' }}</p>
+      <p class="eyebrow">多学科 · 课程学习空间</p><h2 id="login-title">{{ mode === 'login' ? '欢迎回来' : '创建学习账户' }}</h2><p class="login-subtitle">{{ mode === 'login' ? '继续你的课程、图谱与练习记录。' : '注册后即可保存个人学习进度与答题记录。' }}</p>
       <form class="login-form" @submit.prevent="submit">
         <label v-if="mode === 'register'" class="login-field form-field"><span class="form-label">显示名称<span class="form-required" aria-hidden="true">*</span></span><div><UserRound :size="17" aria-hidden="true" /><input v-model="displayName" required maxlength="80" autocomplete="nickname" :aria-invalid="Boolean(error)" :aria-describedby="error ? 'login-error-alert' : undefined" placeholder="你的称呼" /></div></label>
         <label class="login-field form-field"><span class="form-label">用户名<span class="form-required" aria-hidden="true">*</span></span><div><UserRound :size="17" aria-hidden="true" /><input v-model="username" required minlength="3" maxlength="60" autocomplete="username" autocapitalize="off" spellcheck="false" :aria-invalid="Boolean(error)" :aria-describedby="error ? 'login-error-alert' : undefined" placeholder="3–60 位用户名" /></div></label>

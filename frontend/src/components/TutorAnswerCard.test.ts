@@ -194,5 +194,38 @@ describe('TutorAnswerCard', () => {
     const listProv = wrapper.get('[data-testid="evidence-triple-provenance"]')
     expect(listProv.text()).toContain('课件溯源 · 可行性研究任务 · 第 6 页')
     expect(listProv.text()).toContain('[范围] 拟研发的新软件')
+    expect(wrapper.find('[data-testid="citation-popover-subject"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="evidence-triple-subject"]').exists()).toBe(false)
+  })
+
+  it('renders Chinese subjectName badge in popover and evidence list for space-3 provenance', async () => {
+    const wrapper = mount(TutorAnswerCard, {
+      props: {
+        item: {
+          mode: 'RANKED',
+          answer: '黑盒测试关注系统外部行为。',
+          triples: [
+            {
+              subject: '黑盒测试',
+              predicate: '作用',
+              object: '检查外部功能与界面',
+              score: 0.91,
+              provenance: {
+                subjectId: '01_software_testing',
+                subjectName: '软件测试',
+                sourceDocument: '01_软件测试.pptx',
+                section: '测试体验',
+                slideNumbers: [40],
+                evidenceQuote: '黑盒测试着眼于程序外部结构。',
+              },
+            },
+          ],
+        },
+      },
+    })
+
+    await wrapper.get('[data-testid="inline-citation-1"]').trigger('mouseenter')
+    expect(wrapper.get('[data-testid="citation-popover-subject"]').text()).toBe('软件测试')
+    expect(wrapper.get('[data-testid="evidence-triple-subject"]').text()).toBe('软件测试')
   })
 })

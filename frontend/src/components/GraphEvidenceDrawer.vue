@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronDown, Database, Sparkles, X } from '@lucide/vue'
 import type { TripleProvenance } from '../api/types'
-import { formatQualifierKindLabel, formatTripleProvenanceSource } from '../domain/citationAlignment'
+import { formatQualifierKindLabel, formatTripleProvenanceSource, formatTripleProvenanceSubject } from '../domain/citationAlignment'
 
 export interface EvidenceTriple {
   subject: string
@@ -17,7 +17,7 @@ const emit = defineEmits<{ ask: [entity: string] }>()
 function hasProvenance(triple: EvidenceTriple): boolean {
   const p = triple.provenance
   if (!p) return false
-  return Boolean(formatTripleProvenanceSource(p) || p.evidenceQuote?.trim() || p.qualifiers?.length)
+  return Boolean(formatTripleProvenanceSubject(p) || formatTripleProvenanceSource(p) || p.evidenceQuote?.trim() || p.qualifiers?.length)
 }
 </script>
 
@@ -37,8 +37,13 @@ function hasProvenance(triple: EvidenceTriple): boolean {
             <strong>{{ triple.subject }}</strong><span>{{ triple.predicate }}</span><strong>{{ triple.object }}</strong>
             <small v-if="triple.score !== undefined">证据分 {{ Number(triple.score).toFixed(3) }}</small>
             <div v-if="hasProvenance(triple)" class="evidence-provenance-box" data-testid="evidence-provenance-box">
-              <div v-if="formatTripleProvenanceSource(triple.provenance)" class="evidence-provenance-source">
-                课件溯源 · {{ formatTripleProvenanceSource(triple.provenance) }}
+              <div class="evidence-provenance-head">
+                <span v-if="formatTripleProvenanceSubject(triple.provenance)" class="evidence-subject-badge" data-testid="evidence-subject-badge">
+                  {{ formatTripleProvenanceSubject(triple.provenance) }}
+                </span>
+                <div v-if="formatTripleProvenanceSource(triple.provenance)" class="evidence-provenance-source">
+                  课件溯源 · {{ formatTripleProvenanceSource(triple.provenance) }}
+                </div>
               </div>
               <div v-if="triple.provenance?.qualifiers?.length" class="evidence-qualifier-list">
                 <span
@@ -92,6 +97,7 @@ function hasProvenance(triple: EvidenceTriple): boolean {
 }
 
 .evidence-provenance-box {
+  grid-column: 1 / -1;
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -103,6 +109,26 @@ function hasProvenance(triple: EvidenceTriple): boolean {
   font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+.evidence-provenance-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.evidence-subject-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .evidence-provenance-source {

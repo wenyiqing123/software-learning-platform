@@ -47,7 +47,7 @@ const editCourseId = ref<number | null>(null)
 const editPointId = ref<number | null>(null)
 const editQuestionId = ref<number | null>(null)
 const search = ref('')
-const courseDraft = reactive({ code: '', name: '', term: '', description: '', graphSpaceId: 1 })
+const courseDraft = reactive({ code: '', name: '', term: '', description: '', graphSpaceId: 3 })
 const pointDraft = reactive({ name: '', graphEntity: '', description: '', sortOrder: 0, prerequisiteIds: [] as number[] })
 const questionDraft = reactive({ knowledgePointId: prefillKpId as number | null, type: 'SINGLE' as QuestionType, stem: '', options: [{ key: 'A', text: '' }, { key: 'B', text: '' }, { key: 'C', text: '' }, { key: 'D', text: '' }] as Option[], answer: [] as string[], explanation: prefillHint ? `【教研干预参考】${prefillHint}` : '', difficulty: 2 })
 
@@ -85,8 +85,8 @@ const filteredQuestions = computed(() => questions.value.filter(q => q.stem.toLo
 const pointNames = computed(() => new Map(points.value.map(p => [p.id, p.name])))
 const types: Record<QuestionType, string> = { SINGLE: '单选题', MULTIPLE: '多选题', TRUE_FALSE: '判断题' }
 function failure(cause: unknown) { const e = cause as { response?: { status?: number; data?: { message?: string; detail?: string } } }; return e.response?.data?.message || e.response?.data?.detail || (e.response?.status === 403 ? '当前账号没有管理权限。' : '操作未完成，请检查输入并重试。') }
-function newCourse() { editCourseId.value = null; Object.assign(courseDraft, { code: '', name: '', term: '', description: '', graphSpaceId: 1 }); resetCourseBaseline() }
-function editCourse(course: Course) { editCourseId.value = course.id; Object.assign(courseDraft, { code: course.code, name: course.name, term: course.term, description: course.description, graphSpaceId: 1 }); resetCourseBaseline(); notice.value = '' }
+function newCourse() { editCourseId.value = null; Object.assign(courseDraft, { code: '', name: '', term: '', description: '', graphSpaceId: 3 }); resetCourseBaseline() }
+function editCourse(course: Course) { editCourseId.value = course.id; Object.assign(courseDraft, { code: course.code, name: course.name, term: course.term, description: course.description, graphSpaceId: course.graphSpaceId || 3 }); resetCourseBaseline(); notice.value = '' }
 function newPoint() { editPointId.value = null; Object.assign(pointDraft, { name: '', graphEntity: '', description: '', sortOrder: 0, prerequisiteIds: [] }); resetPointBaseline() }
 function editPoint(point: Point) {
   editPointId.value = point.id
@@ -257,7 +257,7 @@ async function saveCourse() {
   }
   saving.value = true; error.value = ''; notice.value = ''
   try {
-    const payload = { ...courseDraft, graphSpaceId: 1 }
+    const payload = { ...courseDraft, graphSpaceId: courseDraft.graphSpaceId || 3 }
     const response = editCourseId.value ? await api.put<Course>('/admin/courses/' + editCourseId.value, payload) : await api.post<Course>('/admin/courses', payload)
     courses.value = (await api.get<Course[]>('/admin/courses')).data
     courseId.value = response.data.id; editCourse(response.data); await loadCourse(); notice.value = '课程已保存。'

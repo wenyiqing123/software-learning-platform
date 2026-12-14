@@ -463,7 +463,7 @@ onMounted(load)
           <p class="form-section-desc">配置任务题干、实验类型（方法对照或模型矩阵）及关键考察实体后保存草稿。</p>
         </div>
         <div class="task-create-row">
-          <label class="form-field"><span class="form-label">任务名称<span class="form-required" aria-hidden="true">*</span></span><input data-testid="task-title" v-model="title" maxlength="160" placeholder="例如：需求分析与数据流图辨析" /></label>
+          <label class="form-field"><span class="form-label">任务名称<span class="form-required" aria-hidden="true">*</span></span><input data-testid="task-title" v-model="title" maxlength="160" placeholder="例如：黑盒测试与白盒测试方法对比" /></label>
           <label class="form-field"><span class="form-label">实验类型</span>
             <select data-testid="task-experiment-type" v-model="experimentType" class="form-select">
               <option value="METHODS">方法对照（METHODS）</option>
@@ -477,7 +477,7 @@ onMounted(load)
           <label class="form-field"><span class="form-label">参考答案</span><textarea v-model="referenceAnswer" rows="2" maxlength="4000"></textarea></label>
         </div>
         <div class="task-create-row">
-          <label class="form-field"><span class="form-label">期望关键实体（逗号分隔，可选）</span><input data-testid="task-expected-entities" v-model="expectedEntitiesText" placeholder="例如：需求分析, 数据流图DFD" /></label>
+          <label class="form-field"><span class="form-label">期望关键实体（逗号分隔，可选）</span><input data-testid="task-expected-entities" v-model="expectedEntitiesText" placeholder="例如：黑盒测试, 等价类划分" /></label>
           <label class="ablation-checkbox">
             <input v-model="includeAblations" type="checkbox" :disabled="experimentType === 'QWEN_MATRIX'" data-testid="task-include-ablations" />
             <span>包含消融对照条件{{ experimentType === 'QWEN_MATRIX' ? '（Qwen 矩阵不含消融）' : '' }}</span>

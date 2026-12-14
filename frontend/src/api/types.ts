@@ -8,6 +8,8 @@ export interface TripleProvenance {
   slideNumbers?: number[]
   evidenceQuote?: string | null
   qualifiers?: TripleQualifier[]
+  subjectId?: string | null
+  subjectName?: string | null
 }
 export interface GraphNode { id: string; label: string; category?: string }
 export interface GraphEdge { source: string; target: string; label: string; score?: number }

@@ -79,7 +79,7 @@ describe('knowledge graph view modes', () => {
     await wrapper.get('[role="tablist"] button:first-child').trigger('click')
     await flushPromises()
 
-    expect(graphApi.graph).toHaveBeenCalledWith('需求分析')
+    expect(graphApi.graph).toHaveBeenCalledWith('黑盒测试')
     expect(graphApi.instances).toHaveLength(1)
     expect(graphApi.instances[0].render).toHaveBeenCalledOnce()
     wrapper.unmount()

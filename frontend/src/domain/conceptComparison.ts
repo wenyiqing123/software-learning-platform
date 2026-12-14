@@ -10,8 +10,10 @@ export interface ComparisonPreset {
 
 export const CONCEPT_COMPARISON_PRESETS: ComparisonPreset[] = [
   { id: 'sa-ooa', label: '结构化分析SA vs 面向对象分析OOA', left: '结构化分析SA', right: '面向对象分析OOA' },
-  { id: 'req-design', label: '需求分析 vs 系统设计', left: '需求分析', right: '系统设计' },
-  { id: 'dfd-usecase', label: '数据流图DFD vs 用例图', left: '数据流图DFD', right: '用例图' },
+  { id: 'black-white', label: '黑盒测试 vs 白盒测试', left: '黑盒测试', right: '白盒测试' },
+  { id: 'tcp-udp', label: 'TCP协议 vs UDP协议', left: 'TCP协议', right: 'UDP协议' },
+  { id: 'springboot-ssm', label: 'Spring Boot vs SSM', left: 'Spring Boot', right: 'SSM' },
+  { id: 'stack-queue', label: '栈 vs 队列', left: '栈', right: '队列' },
 ]
 
 export interface ComparisonDirectEdge {
@@ -233,5 +235,5 @@ export function buildConceptCompareTutorPrompt(comparison: ConceptComparisonResu
     `共同关联概念 ${comparison.sharedNeighbors.length} 个`,
     `各自独有邻接关系 ${comparison.leftExclusive.length} / ${comparison.rightExclusive.length} 条`,
   ]
-  return `请结合软件工程课程知识图谱，对比辨析「${comparison.leftEntity}」与「${comparison.rightEntity}」的核心定义、适用场景与主要区别（图谱检索概况：${summaryParts.join('，')}）。`
+  return `请结合课程知识图谱，对比辨析「${comparison.leftEntity}」与「${comparison.rightEntity}」的核心定义、适用场景与主要区别（图谱检索概况：${summaryParts.join('，')}）。`
 }

@@ -131,7 +131,7 @@ onBeforeUnmount(() => window.removeEventListener('learning:changed', refreshCont
     </StaggerGroup>
     <div v-if="error" class="inline-notice" role="alert"><span class="notice-dot"></span>{{ error }}<button class="text-button" :disabled="loading || refreshing" @click="reload()">重试</button></div>
     <RevealSection tag="section" class="dashboard-hero" :delay="45" aria-label="课程学习概览">
-      <div class="section-title-row"><div><p class="eyebrow">课程学习路径</p><h2>循序渐进，把软件工程学扎实。</h2></div><button class="text-button" @click="emit('navigate', 'knowledge')">探索知识 <ArrowUpRight :size="16" /></button></div>
+      <div class="section-title-row"><div><p class="eyebrow">课程学习路径</p><h2>循序渐进，把核心课程学扎实。</h2></div><button class="text-button" @click="emit('navigate', 'knowledge')">探索知识 <ArrowUpRight :size="16" /></button></div>
       <section class="learning-next-strip" aria-label="继续学习入口">
         <RouterLink class="learning-next-card next-primary" :to="lastLearningHref"><span class="next-icon"><BookOpen :size="17" /></span><span><small>继续上次学习</small><strong>{{ lastContext ? '回到上次阅读的小节' : '选择课程开始阅读' }}</strong></span><ArrowUpRight :size="16" /></RouterLink>
         <RouterLink class="learning-next-card" to="/review"><span class="next-icon next-warm"><RotateCcw :size="17" /></span><span><small>今日待复习</small><strong>{{ overview?.wrongCount ? '有 ' + overview.wrongCount + ' 道错题待处理' : '查看到期复习队列' }}</strong></span><ArrowUpRight :size="16" /></RouterLink>

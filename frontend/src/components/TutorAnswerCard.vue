@@ -7,6 +7,7 @@ import {
   buildCitationAlignment,
   formatQualifierKindLabel,
   formatTripleProvenanceSource,
+  formatTripleProvenanceSubject,
   type NormalizedCitationTriple,
 } from '../domain/citationAlignment'
 import { stripLegacyModePrefix, type TutorAnswerResult } from '../domain/tutorChat'
@@ -205,10 +206,13 @@ onBeforeUnmount(() => {
             <i class="triple-predicate">— {{ triple.predicate }} —</i>
             <span class="triple-object">{{ triple.object }}</span>
             <div
-              v-if="formatTripleProvenanceSource(triple.provenance) || triple.provenance?.evidenceQuote || triple.provenance?.qualifiers?.length"
+              v-if="formatTripleProvenanceSubject(triple.provenance) || formatTripleProvenanceSource(triple.provenance) || triple.provenance?.evidenceQuote || triple.provenance?.qualifiers?.length"
               class="evidence-triple-provenance"
               data-testid="evidence-triple-provenance"
             >
+              <span v-if="formatTripleProvenanceSubject(triple.provenance)" class="evidence-triple-subject-badge" data-testid="evidence-triple-subject">
+                {{ formatTripleProvenanceSubject(triple.provenance) }}
+              </span>
               <span v-if="formatTripleProvenanceSource(triple.provenance)" class="evidence-triple-source">
                 课件溯源 · {{ formatTripleProvenanceSource(triple.provenance) }}
               </span>
@@ -643,6 +647,16 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   font-size: 12px;
   line-height: 1.45;
+}
+
+.evidence-triple-subject-badge {
+  padding: 1px 7px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .evidence-triple-source {

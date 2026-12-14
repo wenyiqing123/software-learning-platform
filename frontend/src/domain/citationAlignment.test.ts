@@ -4,6 +4,7 @@ import {
   buildCitationAlignment,
   formatQualifierKindLabel,
   formatTripleProvenanceSource,
+  formatTripleProvenanceSubject,
   normalizeCitationTriples,
   splitMarkdownLineIntoSentences,
 } from './citationAlignment'
@@ -94,9 +95,30 @@ describe('citationAlignment', () => {
     expect(triples).toHaveLength(1)
     expect(triples[0].provenance?.slideNumbers).toEqual([6, 7])
     expect(formatTripleProvenanceSource(triples[0].provenance)).toBe('可行性研究任务 · 第 6–7 页')
+    expect(formatTripleProvenanceSubject(triples[0].provenance)).toBe('')
     expect(formatQualifierKindLabel('condition')).toBe('条件')
     expect(formatQualifierKindLabel('scope')).toBe('范围')
     expect(formatQualifierKindLabel('negation')).toBe('否定')
     expect(formatQualifierKindLabel('time')).toBe('时间')
+  })
+
+  it('normalizes and formats space-3 Chinese subject provenance cleanly', () => {
+    const triples = normalizeCitationTriples([
+      {
+        subject: '黑盒测试',
+        predicate: '作用',
+        object: '检查外部功能',
+        provenance: {
+          subjectId: '01_software_testing',
+          subjectName: '软件测试',
+          sourceDocument: '01_软件测试.pptx',
+          section: '测试体验',
+          slideNumbers: [40],
+        },
+      },
+    ])
+    expect(triples).toHaveLength(1)
+    expect(triples[0].provenance?.subjectId).toBe('01_software_testing')
+    expect(formatTripleProvenanceSubject(triples[0].provenance)).toBe('软件测试')
   })
 })

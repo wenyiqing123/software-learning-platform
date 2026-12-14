@@ -391,7 +391,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
             <h2>3. 知识图谱探索与掌握状态诊断</h2>
           </div>
           <ul class="guide-bullet-list">
-            <li><strong>2D / 3D 双视图自由切换：</strong>在 <RouterLink to="/knowledge">知识图谱</RouterLink> 检索核心术语（如「需求分析」「数据流图」），可在清晰可读的 2D 力导图与立体 3D 空间视图间一键切换，并支持 1–2 跳邻域累加展开。</li>
+            <li><strong>2D / 3D 双视图自由切换：</strong>在 <RouterLink to="/knowledge">知识图谱</RouterLink> 检索核心术语（如「黑盒测试」「MySQL」「动态规划」），可在清晰可读的 2D 力导图与立体 3D 空间视图间一键切换，并支持 1–2 跳邻域累加展开。</li>
             <li><strong>双概念桥接与对比分析：</strong>输入两个目标概念可检索它们之间的<strong>最短图谱关联路径</strong>，并通过对比分析面板核对共用关系与差异属性。</li>
             <li><strong>拓扑掌握图谱与先修路径：</strong>在 <RouterLink to="/mastery-map">掌握图谱</RouterLink> 中，系统依据客观答题表现与先修关系规则标示各节点掌握状态，为你梳理先学后练的合理前置路径。</li>
             <li><strong>依赖离线诚实降级：</strong>若知识图谱数据库临时维护或不可用，界面会如实提示当前图谱不可用状态，不伪造任何节点或评分，你仍可继续阅读本地已发布课程与微课内容。</li>

@@ -354,7 +354,7 @@ function handleManifestLoaded(payload: { skins: AvatarSkinEntry[] }) {
 
 function previewAvatarVoice() {
   speech.unlockAudio()
-  speech.speakMessage('__preview__', `你好，我是${avatarPrefs.nickname.value}，接下来将为你清晰讲解软件工程课程知识。`)
+  speech.speakMessage('__preview__', `你好，我是${avatarPrefs.nickname.value}，接下来将为你清晰讲解各门课程核心知识。`)
 }
 
 watch(
@@ -393,7 +393,7 @@ const quickPrompts = computed<TutorQuickPrompt[]>(() => {
 
   return [
     { tag: '核心概念', title: `解析「${target}」`, prompt: `请解释「${target}」的核心概念、适用场景与关键要点。` },
-    { tag: '工程实例', title: `「${target}」应用实例`, prompt: `结合软件工程课程案例，举一个「${target}」的具体例子。` },
+    { tag: '工程实例', title: `「${target}」应用实例`, prompt: `结合课程与工程实践案例，举一个「${target}」的具体例子。` },
     { tag: '易错辨析', title: `常见易混淆点`, prompt: `在学习「${target}」时，有哪些常见的易混淆概念？` },
     { tag: '自测巩固', title: `随堂自测练习`, prompt: `围绕「${target}」给我出一道自测练习题并附思考线索。` },
   ]

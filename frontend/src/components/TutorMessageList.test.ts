@@ -19,7 +19,7 @@ describe('TutorMessageList', () => {
     expect(cards).toHaveLength(4)
 
     await cards[0].trigger('click')
-    expect(wrapper.emitted('quick-prompt')?.[0]?.[0]).toContain('数据流图')
+    expect(wrapper.emitted('quick-prompt')?.[0]?.[0]).toContain('黑盒测试')
 
     await cards[2].trigger('click')
     expect(wrapper.emitted('quick-prompt')?.[1]?.[0]).toContain('Mermaid')

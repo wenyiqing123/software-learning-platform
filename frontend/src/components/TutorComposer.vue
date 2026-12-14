@@ -123,7 +123,7 @@ const placeholderText = computed(() => {
   }
   return props.stepHintEnabled
     ? '已开启分步提示，输入问题后将优先引导思考方向（Enter 发送，Shift + Enter 换行）'
-    : '向助教提问，如：软件需求规格说明书包含哪些内容？（Enter 发送，Shift + Enter 换行）'
+    : '向助教提问，如：黑盒测试与白盒测试的核心区别是什么？（Enter 发送，Shift + Enter 换行）'
 })
 
 function adjustHeight() {
@@ -328,7 +328,7 @@ defineExpose({
       </div>
     </div>
 
-    <p class="tutor-composer-disclaimer">内容结合软件工程课程知识图谱生成，重要结论请对照教材核对。</p>
+    <p class="tutor-composer-disclaimer">内容结合课程知识图谱与教材资料生成，重要结论请对照课件核对。</p>
   </section>
 </template>
 

@@ -135,4 +135,28 @@ describe('graphAlgorithms', () => {
     expect(merged.evidence).toHaveLength(1)
     expect((merged.evidence[0] as { provenance?: { slideNumbers?: number[] } }).provenance?.slideNumbers).toEqual([6])
   })
+
+  it('penalizes space-3 BEKO generic hub entities in intermediate bridge paths and expansion picks', () => {
+    const edges = [
+      { source: '等价类划分', target: '软件测试', label: '属于', score: 0.9 },
+      { source: '软件测试', target: '边界值分析', label: '包含', score: 0.9 },
+      { source: '等价类划分', target: '输入域分割', label: '核心思路', score: 0.9 },
+      { source: '输入域分割', target: '边界值分析', label: '配套方法', score: 0.9 },
+    ]
+    const bridge = findEntityBridgePath(edges, '等价类划分', '边界值分析')
+    expect(bridge.found).toBe(true)
+    expect(bridge.nodeIds).toEqual(['等价类划分', '输入域分割', '边界值分析'])
+
+    const picked = selectSpecificNeighborsForExpansion(
+      '等价类划分',
+      [
+        { id: '等价类划分', label: '等价类划分' },
+        { id: '软件测试', label: '软件测试' },
+        { id: '输入域分割', label: '输入域分割' },
+      ],
+      edges,
+      1,
+    )
+    expect(picked.map(n => n.id)).toEqual(['输入域分割'])
+  })
 })

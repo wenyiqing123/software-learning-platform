@@ -4,6 +4,7 @@ import { Network } from '@lucide/vue'
 import {
   formatQualifierKindLabel,
   formatTripleProvenanceSource,
+  formatTripleProvenanceSubject,
   type NormalizedCitationTriple,
 } from '../domain/citationAlignment'
 
@@ -24,9 +25,11 @@ const triggerRef = ref<HTMLButtonElement | null>(null)
 const popoverOpen = ref(false)
 const align = ref<'center' | 'start' | 'end'>('center')
 const vertical = ref<'top' | 'bottom'>('top')
+const provenanceSubject = computed(() => formatTripleProvenanceSubject(props.triple?.provenance))
 const provenanceSource = computed(() => formatTripleProvenanceSource(props.triple?.provenance))
 const hasProvenancePreview = computed(() => Boolean(
-  provenanceSource.value
+  provenanceSubject.value
+  || provenanceSource.value
   || props.triple?.provenance?.evidenceQuote?.trim()
   || props.triple?.provenance?.qualifiers?.length,
 ))
@@ -148,6 +151,7 @@ onBeforeUnmount(() => {
       </span>
       <span v-else class="citation-popover-triple">{{ preview }}</span>
       <span v-if="hasProvenancePreview" class="citation-popover-provenance" data-testid="citation-popover-provenance">
+        <span v-if="provenanceSubject" class="citation-popover-subject-badge" data-testid="citation-popover-subject">{{ provenanceSubject }}</span>
         <span v-if="provenanceSource" class="citation-popover-source">课件溯源 · {{ provenanceSource }}</span>
         <span v-if="triple?.provenance?.qualifiers?.length" class="citation-popover-qualifiers">
           <span
@@ -324,6 +328,17 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   font-size: 12px;
   line-height: 1.45;
+}
+
+.citation-popover-subject-badge {
+  justify-self: start;
+  padding: 1px 7px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .citation-popover-source {

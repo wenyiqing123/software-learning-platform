@@ -50,7 +50,9 @@ function normalizeProvenance(raw: unknown): TripleProvenance | undefined {
         .filter((q): q is { kind: string; text: string } => Boolean(q && typeof q.kind === 'string' && typeof q.text === 'string' && q.kind.trim() && q.text.trim()))
         .map(q => ({ kind: q.kind.trim(), text: q.text.trim() }))
     : []
-  if (!sourceDocument && !section && !slideNumbers.length && !evidenceQuote && !qualifiers.length) {
+  const subjectId = cleanTerm(obj.subjectId) || undefined
+  const subjectName = cleanTerm(obj.subjectName) || undefined
+  if (!sourceDocument && !section && !slideNumbers.length && !evidenceQuote && !qualifiers.length && !subjectId && !subjectName) {
     return undefined
   }
   return {
@@ -59,7 +61,15 @@ function normalizeProvenance(raw: unknown): TripleProvenance | undefined {
     ...(slideNumbers.length ? { slideNumbers } : {}),
     ...(evidenceQuote ? { evidenceQuote } : {}),
     ...(qualifiers.length ? { qualifiers } : {}),
+    ...(subjectId ? { subjectId } : {}),
+    ...(subjectName ? { subjectName } : {}),
   }
+}
+
+/** 格式化图谱三元组所属中文学科标签（图空间 3 多学科展示；图空间 1/2 为空时自然隐藏）。 */
+export function formatTripleProvenanceSubject(provenance?: TripleProvenance | null): string {
+  if (!provenance) return ''
+  return cleanTerm(provenance.subjectName) || ''
 }
 
 /** 格式化课件溯源出处摘要（例如“可行性研究任务 · 第 6 页”或“CH3项目可行性研究.pptx · 第 4–5 页”）。 */

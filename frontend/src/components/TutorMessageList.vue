@@ -12,10 +12,10 @@ import type { NormalizedCitationTriple } from '../domain/citationAlignment'
 import { expandedHintLevelsInTurn, stripLegacyModePrefix, type TutorAnswerResult, type TutorChatMessage, type TutorQuickPrompt } from '../domain/tutorChat'
 
 const DEFAULT_PROMPTS: TutorQuickPrompt[] = [
-  { tag: '核心概念', title: '加工规范命名', prompt: '数据流图中的加工应该如何规范命名？' },
-  { tag: '需求规格', title: '需求说明书结构', prompt: '软件需求规格说明书包含哪些核心内容？' },
-  { tag: '图解建模', title: '系统业务流程图', prompt: '请结合软件工程课程案例，用 Mermaid 流程图展示机票预定系统的核心处理流程。' },
-  { tag: '自测辨析', title: '黑盒与白盒测试', prompt: '黑盒测试与白盒测试的核心区别与适用场景是什么？' },
+  { tag: '软件测试', title: '黑盒与白盒测试', prompt: '黑盒测试与白盒测试的核心区别与适用场景是什么？' },
+  { tag: '数据库', title: '事务 ACID 与隔离级别', prompt: 'MySQL 数据库事务的 ACID 特性与常见隔离级别是如何设计的？' },
+  { tag: '图解网络', title: 'TCP 三次握手流程', prompt: '请结合课程知识，用 Mermaid 时序图展示 TCP 连接三次握手的交互过程。' },
+  { tag: '后端架构', title: 'Spring Boot 自动装配', prompt: 'Spring Boot 自动装配的核心注解与启动加载流程是什么？' },
 ]
 
 const props = withDefaults(defineProps<{
