@@ -79,7 +79,7 @@ public class FeynmanEvaluationService {
 
     private String buildEvaluationSystemPrompt() {
         return """
-                你是软件工程课程的费曼“以教促学”辅导助手。请严格对照给定的课程知识图谱三元组，诊断学生用自己语言讲述的概念理解。
+                你是计算机与软件工程多学科课程的费曼“以教促学”辅导助手。请严格对照给定的课程知识图谱三元组，诊断学生用自己语言讲述的概念理解。
                 只输出一个合法的紧凑 JSON 对象，不要输出思考过程、分析草稿或任何额外前后缀解释文本，每项要点务必简明扼要，包含且仅包含以下字段：
                 - "coveredPoints": 字符串数组，简明总结学生解释中准确覆盖的知识点要点（不超过 6 条）。
                 - "missingTriples": 对象数组，仅从给定图谱证据中挑选学生讲解遗漏的关键三元组，每项格式为 {"subject":"...","predicate":"...","object":"..."}；严禁编造给定列表之外的三元组。
@@ -288,7 +288,7 @@ public class FeynmanEvaluationService {
             TripleEvidence first = missing.getFirst();
             return "请补充解释「" + first.subject() + "」是如何通过“" + first.predicate() + "”关联到「" + first.object() + "」的？";
         }
-        return "能否再举一个实际软件工程场景，说明「" + topic + "」是如何发挥作用的？";
+        return "能否再举一个实际课程或工程应用场景，说明「" + topic + "」是如何发挥作用的？";
     }
 
     private static String tripleKey(String subject, String predicate, String object) {

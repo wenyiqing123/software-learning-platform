@@ -59,7 +59,7 @@ public class AiMicroLessonClient {
         String prerequisites = source.prerequisites().stream().map(MicroLessonService.PrerequisiteView::name).collect(Collectors.joining("、"));
         String content = source.contentJson() == null ? "" : source.contentJson();
         if (content.length() > 500) content = content.substring(0, 500);
-        String prompt = "请为软件工程课程小节生成一份简洁的学习微课。只能使用下方真实课程来源和图谱三元组，不得补造来源；如果来源没有覆盖某个内容，明确写‘课程来源未提供’。输出包括：摘要、学习目标解释、关键三元组含义、常见错误提醒、自测建议和先修知识。不要修改课程正文。\n"
+        String prompt = "请为课程学习小节生成一份简洁的学习微课。只能使用下方真实课程来源和图谱三元组，不得补造来源；如果来源没有覆盖某个内容，明确写‘课程来源未提供’。输出包括：摘要、学习目标解释、关键三元组含义、常见错误提醒、自测建议和先修知识。不要修改课程正文。\n"
             + "小节：" + source.title() + "\n学习目标：" + String.join("；", source.objectives())
             + "\n图谱三元组：\n" + triples + "\n聚合错题：\n" + errors + "\n自测题：\n" + tests
             + "\n先修知识：" + prerequisites + "\n课程正文摘要：" + content;

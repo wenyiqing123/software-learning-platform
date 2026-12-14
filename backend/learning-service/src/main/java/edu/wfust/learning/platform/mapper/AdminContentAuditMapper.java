@@ -63,6 +63,7 @@ public interface AdminContentAuditMapper {
         ) fc ON fc.knowledge_point_id = kp.id
         <where>
           <if test="courseId != null">kp.course_id = #{courseId}</if>
+          <if test="courseId == null">c.enabled = TRUE</if>
         </where>
         ORDER BY kp.course_id ASC, COALESCE(ch.sort_order, 9999) ASC, kp.sort_order ASC, kp.id ASC
         </script>

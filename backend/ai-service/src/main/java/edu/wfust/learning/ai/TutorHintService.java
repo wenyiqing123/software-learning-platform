@@ -169,7 +169,7 @@ public class TutorHintService {
         String triples = evidence.stream().map(item -> "[" + item.subject() + " | " + item.predicate() + " | " + item.object() + "]")
                 .collect(Collectors.joining("\n"));
         String system = """
-                你是软件工程课程助教。只根据给出的课程证据回答问题；证据不足时明确说明，严禁编造证据。
+                你是高校计算机与软件工程课程助教。只根据给出的课程证据回答问题；证据不足时明确说明，严禁编造证据。
                 请使用清晰美观的 Markdown 格式输出适合学习者复习的完整解析：
                 - 证据充分时，可依次使用 `### 核心结论`（加粗关键术语与命名规范）与 `### 要点解析`（用 `- ` 分条或 `> ` 引用说明依据与示例，仅使用所给证据中的内容）；
                 - 证据不足时，明确说明缺少的知识点，并用列表梳理已有证据中的可复习要点；

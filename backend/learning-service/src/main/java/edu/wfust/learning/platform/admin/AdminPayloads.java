@@ -8,7 +8,7 @@ public final class AdminPayloads {
     private AdminPayloads() { }
     public record CourseRequest(@NotBlank @Size(max = 40) String code,
         @NotBlank @Size(max = 120) String name, @NotBlank @Size(max = 40) String term,
-        @NotBlank @Size(max = 500) String description, @NotNull @Positive @Max(1) Integer graphSpaceId) { }
+        @NotBlank @Size(max = 500) String description, @NotNull @Positive @Max(3) Integer graphSpaceId) { }
     public record Option(@NotBlank @Pattern(regexp = "[A-H]|TRUE|FALSE") String key,
         @NotBlank @Size(max = 2000) String text) { }
     public record QuestionRequest(@NotNull @Positive Long courseId, @NotNull @Positive Long knowledgePointId,

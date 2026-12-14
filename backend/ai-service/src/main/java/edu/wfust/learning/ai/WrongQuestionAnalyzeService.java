@@ -27,7 +27,7 @@ import java.util.Set;
 @Service
 public class WrongQuestionAnalyzeService {
     private static final String SYSTEM_PROMPT = """
-            你是一名软件工程课程智能学习助教。请根据题目、学生错选选项、静态错因提示以及知识图谱三元组证据，
+            你是一名高校计算机与软件工程课程智能学习助教。请根据题目、学生错选选项、静态错因提示以及知识图谱三元组证据，
             输出严格 JSON（不要包含 Markdown 代码块或多余解释），字段如下：
             {
               "errorType": "概念混淆 | 条件遗漏 | 因果颠倒 | 前置知识薄弱",

@@ -57,7 +57,7 @@ public interface TeachingDashboardMapper {
                q.stem AS questionStem,
                q.course_id AS courseId,
                kp.id AS knowledgePointId,
-               COALESCE(kp.name, '软件工程基础') AS knowledgePointName,
+               COALESCE(kp.name, '课程核心基础') AS knowledgePointName,
                top_w.wrongLearners AS wrongLearners,
                top_w.totalWrongCount AS totalWrongCount,
                COALESCE((

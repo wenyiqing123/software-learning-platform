@@ -106,7 +106,7 @@ public class RecommendationService {
         mastery.forEach((pointId,row)->retentionByPoint.put(pointId,retentionPolicy.evaluate(row,clock)));
         Map<Long,Integer> errors=new HashMap<>();
         wrongMapper.countByKnowledgePoint(userId).forEach(row->{Number id=(Number)row.get("knowledgePointId");if(id!=null)errors.put(id.longValue(),((Number)row.get("wrongCount")).intValue());});
-        var all=points.selectList(new QueryWrapper<KnowledgePointEntity>().eq("enabled",true).orderByAsc("sort_order").orderByAsc("id"));
+        var all=points.selectList(new QueryWrapper<KnowledgePointEntity>().eq("enabled",true).inSql("course_id", "SELECT id FROM course WHERE enabled = 1").orderByAsc("sort_order").orderByAsc("id"));
         Map<Long,KnowledgePointEntity> byId=all.stream().collect(Collectors.toMap(KnowledgePointEntity::getId,p->p));
         Map<Long,List<Long>> blockers=new HashMap<>();var prerequisiteFor=new HashMap<Long,List<String>>();
         for(var p:all){var missing=prerequisites(p).stream().filter(byId::containsKey).filter(id->unlockMastery(retentionByPoint.get(id))<60).toList();blockers.put(p.getId(),missing);for(Long id:missing)prerequisiteFor.computeIfAbsent(id,k->new ArrayList<>()).add(p.getName());}

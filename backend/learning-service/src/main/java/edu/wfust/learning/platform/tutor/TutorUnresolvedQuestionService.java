@@ -263,7 +263,7 @@ public class TutorUnresolvedQuestionService {
         if (ResolvedQuestionMatcher.isNonQuestionOrChitchat(questionText)) {
             return new TriageResponse(
                     "SKIPPED_CHITCHAT",
-                    "检测到当前输入暂未包含具体的课程问题，未自动提交至教师队列；请补充软件工程概念或章节关键词后再试。",
+                    "检测到当前输入暂未包含具体的课程问题，未自动提交至教师队列；请补充课程概念或章节关键词后再试。",
                     null,
                     null);
         }

@@ -20,7 +20,7 @@ public class PromptStrategy {
         if (mode == QaMode.RANKED) {
             if (knowledge.prompt() == null || knowledge.prompt().isBlank()) {
                 if (knowledge.triples() == null || knowledge.triples().isEmpty()) {
-                    return "当前课程知识图谱暂未检索到与该问题直接相关的三元组。请基于软件工程基础常识做简明、审慎的初步解答，不要编造课程图谱出处。\n问题："
+                    return "当前课程知识图谱暂未检索到与该问题直接相关的三元组。请基于计算机与软件工程课程基础常识做简明、审慎的初步解答，不要编造课程图谱出处。\n问题："
                             + question;
                 }
                 throw new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "PYTHON_PROMPT_MISSING",

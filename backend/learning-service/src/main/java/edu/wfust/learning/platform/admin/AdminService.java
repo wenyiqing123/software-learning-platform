@@ -158,8 +158,11 @@ public class AdminService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "知识点必须属于同一课程且处于启用状态");
     }
     private void copyCourse(AdminPayloads.CourseRequest r, CourseEntity row) {
+        if (r.graphSpaceId() == null || !java.util.Set.of(1, 3).contains(r.graphSpaceId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "仅支持绑定已开放课程图空间 1 或 3");
+        }
         row.setCode(r.code().trim()); row.setName(r.name().trim()); row.setTerm(r.term().trim());
-        row.setDescription(r.description().trim()); row.setGraphSpaceId(1);
+        row.setDescription(r.description().trim()); row.setGraphSpaceId(r.graphSpaceId());
     }
     private void ensureUniqueCourse(AdminPayloads.CourseRequest r, Long id) {
         var query = new QueryWrapper<CourseEntity>().eq("code", r.code().trim()).eq("term", r.term().trim());

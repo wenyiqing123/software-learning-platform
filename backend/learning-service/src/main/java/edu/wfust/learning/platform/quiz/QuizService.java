@@ -222,7 +222,7 @@ public class QuizService {
                     item.getId(),
                     item.getQuestionId(),
                     question.getStem(),
-                    point == null ? "软件工程基础" : point.getName(),
+                    point == null ? "课程核心基础" : point.getName(),
                     item.getWrongCount(),
                     item.getStatus(),
                     question.getKnowledgePointId(),
