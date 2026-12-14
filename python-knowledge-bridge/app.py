@@ -75,7 +75,7 @@ def health() -> dict:
     }
 
 
-@app.post("/api/knowledge/retrieve", response_model=RetrieveResponse)
+@app.post("/api/knowledge/retrieve", response_model=RetrieveResponse, response_model_exclude_none=True)
 def retrieve(request: RetrieveRequest) -> RetrieveResponse:
     try:
         return knowledge_service.retrieve(request)

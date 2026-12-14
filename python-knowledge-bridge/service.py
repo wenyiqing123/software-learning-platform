@@ -13,6 +13,7 @@ from entity_resolver import EntityResolver
 from models import EntityHit, RetrieveRequest, RetrieveResponse, TripleHit
 from nebula_retriever import NebulaRetriever
 from prompt_builder import build_original_prompt
+from provenance_index import ProvenanceIndex
 from scoring import SemanticScorer
 
 _STOP_BIGRAMS = {
@@ -30,6 +31,7 @@ class KnowledgeService:
         self.retriever = NebulaRetriever(settings)
         self.resolver = EntityResolver(settings, self.retriever)
         self.scorer = SemanticScorer(settings)
+        self.provenance_index = ProvenanceIndex(settings.provenance_sidecar_path)
         self._triple_cache: Dict[int, Tuple[float, List[List[str]]]] = {}
         self._cache_lock = threading.RLock()
 
@@ -104,6 +106,11 @@ class KnowledgeService:
                 predicate=triple[1],
                 object=triple[2],
                 score=score,
+                provenance=(
+                    self.provenance_index.lookup(space_id, triple[0], triple[1], triple[2])
+                    if request.top_k
+                    else None
+                ),
             )
             for triple, score in zip(triples, scores)
         ]

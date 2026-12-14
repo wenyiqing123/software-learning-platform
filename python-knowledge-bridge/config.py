@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,7 @@ class Settings:
     host: str
     port: int
     entity_cache_seconds: int
+    provenance_sidecar_path: Optional[Path] = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -30,6 +32,9 @@ class Settings:
         project_root_env = os.getenv("BRIDGE_GRAPH_ROOT") or os.getenv("MECHA_QA_PROJECT_ROOT")
         project_root = Path(project_root_env).resolve() if project_root_env else default_project_root.resolve()
         default_model = bridge_root / "models" / "scoring-model"
+        default_provenance = bridge_root / "nebula" / "space2_provenance.json"
+        provenance_env = os.getenv("PROVENANCE_SIDECAR_PATH")
+        provenance_path = Path(provenance_env).resolve() if provenance_env else default_provenance.resolve()
 
         return cls(
             bridge_root=bridge_root,
@@ -44,4 +49,5 @@ class Settings:
             host=os.getenv("BRIDGE_HOST", "127.0.0.1"),
             port=int(os.getenv("BRIDGE_PORT", "8999")),
             entity_cache_seconds=int(os.getenv("ENTITY_CACHE_SECONDS", "300")),
+            provenance_sidecar_path=provenance_path,
         )

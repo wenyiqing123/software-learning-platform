@@ -33,11 +33,25 @@ class EntityHit(CamelModel):
     confidence: float = Field(ge=0.0, le=1.0)
 
 
+class TripleQualifier(CamelModel):
+    kind: str
+    text: str
+
+
+class TripleProvenance(CamelModel):
+    source_document: Optional[str] = None
+    section: Optional[str] = None
+    slide_numbers: List[int] = Field(default_factory=list)
+    evidence_quote: Optional[str] = None
+    qualifiers: List[TripleQualifier] = Field(default_factory=list)
+
+
 class TripleHit(CamelModel):
     subject: str
     predicate: str
     object: str
     score: float
+    provenance: Optional[TripleProvenance] = None
 
 
 class RetrieveResponse(CamelModel):
