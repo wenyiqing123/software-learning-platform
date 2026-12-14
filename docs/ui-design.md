@@ -258,3 +258,14 @@
 - **BEKO `EF-IDF` 桥梁路径优选反馈（`GraphView.vue` / `domain/graphAlgorithms.ts`）**：
   - `findEntityBridgePath` 升级为等长最短路径有界枚举（上限 32 条）+ 逆度数信息量（`EF-IDF`）确定性优选；当存在多条等长候选路径时，在桥梁步骤下方以克制小字标注 `已从 K 条等长路径中按实体信息度（EF-IDF）优选桥梁路径`，同时 `searchEntity` 2 跳扩展改用 `selectSpecificNeighborsForExpansion` 过滤泛化大节点。
 - **增量验收静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **90 个 Vue 文件 / 4,019 处模板类名用法 / 0 missing classes**；4 份全局 CSS 保持 **104,014 B**；Playwright 双视口（含带 `provenance` 夹具的图谱/对比场景）**216/216 场景 passed**（0 横向溢出）。
+
+### V24 图空间 3 九门中文学科切换与多学科溯源界面精修（2026-12-15）
+
+- **中文学科标签徽章（`GraphEvidenceDrawer.vue` / `CitationInlinePopover.vue` / `TutorAnswerCard.vue`）**：
+  - 扩展 `TripleProvenance` 类型与 `citationAlignment.ts`（新增 `formatTripleProvenanceSubject`），当 `spaceId=3` 命中返回 `subjectName` 时，在图谱证据抽屉、正文 `[k]` 悬停证据气泡及助教折叠证据列表按需展示精简圆角中文学科胶囊（采用 `var(--accent-soft)` / `var(--accent-strong)` 与 `12px` 离散字号，缺省时完全不渲染）；
+  - 修复 `.evidence-provenance-box` 在三栏网格卡片 `.evidence-triple-card` 中的跨列约束（补齐 `grid-column: 1 / -1` 与 `white-space: nowrap`），经 `1440×900` 实图目视核验横向排布完整无折行挤压。
+- **九大学科图谱浏览与通用枢纽降权（`GraphView.vue` / `conceptComparison.ts` / `graphAlgorithms.ts`）**：
+  - `GraphView.vue` 默认入口切换至真实图空间 3 核心实体 `黑盒测试`（严格同步 `route.query.entity` 以支持 SPA 路由切换），并提供覆盖 9 门新课程的快捷实体芯片栏（`黑盒测试`、`MySQL`、`SpringBoot`、`Vue`、`PyCharm`、`Shell`、`TCP/IP 体系结构`、`RAG`、`动态规划`）；
+  - `graphAlgorithms.ts` 同步纳入 9 门学科 44 个 BEKO `EF-IDF` 实测通用枢纽实体的中间节点与扩搜降权规则；`conceptComparison.ts` 保留 `sa-ooa` 预设兼容同时增设 `黑盒测试 vs 白盒测试`、`TCP协议 vs UDP协议`、`Spring Boot vs SSM`、`栈 vs 队列` 等多学科对比预设；
+  - 同步通配 `DashboardView.vue`、`LoginView.vue`、`TutorView.vue`、`TutorMessageList.vue`、`TutorComposer.vue`、`TutorAvatarStage.vue`、`WrongQuestionWorkbenchModal.vue`、`FeynmanTeachBackPanel.vue`、`StudentGuideView.vue`、`AdminView.vue`（默认绑定图空间 `3`）、`AdminCoursePanel.vue` 与 `ExperimentTaskAdminView.vue` 的多学科文案。
+- **V24 终版静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **90 个 Vue 文件 / 4,023 处模板类名用法 / 0 missing classes**；4 份全局 CSS 合计 **104,014 B**（`0 !important`、`0 #hex`、最小 `12px` 离散字号）；`npm run build` **3.38s**（**0 error / 0 chunk warning**）；Playwright 双视口（新增 `graph-evidence` 与 `tutor-history` 中文学科胶囊渲染断言）**216/216 场景 passed**（0 横向溢出）。

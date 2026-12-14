@@ -15,7 +15,7 @@
 | GET | /courses/{courseId}/study | 章节、小节正文、目标、资源和本人完成状态 |
 | PUT | /courses/{courseId}/study/sections/{sectionId}/progress | completed；身份来自令牌 |
 | GET | /knowledge/points | 可选 courseId；个人掌握度与可选双值保持字段（peakMastery、effectiveMastery、daysSinceLastPractice、reviewUrgency） |
-| GET | /knowledge/graph?entity=... | nodes、edges、evidence、available；2D G6 与 3D Three.js 共用该只读响应，离线503；当 `spaceId=2`（课件扩展图空间）命中时，`evidence` 三元组可附带只读 EKG 课件溯源 `provenance`（`sourceDocument`、`section`、`slideNumbers`、`evidenceQuote`、`qualifiers`），`spaceId=1` 不附带 |
+| GET | /knowledge/graph?entity=... | nodes、edges、evidence、available；2D G6 与 3D Three.js 共用该只读响应，离线503；当 `spaceId=2`（课件扩展图空间）或 `spaceId=3`（九门中文学科图空间）命中时，`evidence` 三元组可附带只读 EKG 课件溯源 `provenance`（`sourceDocument`、`section`、`slideNumbers`、`evidenceQuote`、`qualifiers`；`spaceId=3` 额外返回 `subjectId`、`subjectName`），`spaceId=1` 不附带 |
 | GET | /knowledge/learning-path?targetId=... | 当前用户的传递先修路径；先修解锁严格以历史峰值 `max(peakMastery, mastery)` 为准；节点含 mastery/status/prerequisiteIds 及可选 peakMastery/effectiveMastery/daysSinceLastPractice/reviewUrgency，循环关系有界返回并标记 cycleDetected |
 | GET | /knowledge/mastery-map?courseId=... | 当前用户的知识点掌握图谱；返回节点掌握度、答题统计、到期复习数量、先修状态、边与可选双值保持字段（peakMastery/effectiveMastery/daysSinceLastPractice/reviewUrgency）及可选费曼主观评估分 `feynmanScore`；不写入图空间 |
 | GET | /quizzes | 可选 knowledgePointId；不返回答案 |
@@ -90,9 +90,9 @@
 
 `/tutor` 仅允许 `STUDENT` 角色访问，并在顶栏支持“自由答疑”、“费曼自检”（`/tutor?activity=feynman&entity=...`）与“教师答疑”（`/tutor?activity=teacher&questionId=...`）三分段活动切换。自由答疑继续复用 `/tutor/sessions` 会话列表和 `/tutor/sessions/{id}/messages` 历史消息，通过 `PATCH /tutor/sessions/{id}` 重命名；当图谱服务在线正常返回但命中 **0 条三元组证据**（`triples: []`, `knowledgeMatched: false`）时，交互式问答（含 `RANKED_MODEL_ENABLED=true` 专有模型模式）短路返回统一提示“当前内容在课程知识图谱中暂未查询到相关资料...”而不生成无依据文本或抛出 `KNOWLEDGE_INSUFFICIENT`，并由前端调用 `POST /tutor/unresolved-questions/triage` 先过滤无效寒暄再匹配教师既往答疑库，未命中则自动转交教师工单；实验对比接口 `/api/ai/compare*` 仍保持严格证据筛选基线不变。当知识图谱/模型服务离线返回 `503` 时保持诚实报错且**绝不**自动转交。费曼自检调用 `POST /ai/feynman/evaluate` 仅展示真实图谱对照辅助建议与合规免责小字，绝不将对照诊断结果写入正式考核分数。所有读写、重命名、删除及转交查询操作都按 JWT 当前用户校验归属。
 
-`POST /ai/ask/stream`、`POST /ai/ask` 与 `POST /ai/tutor/hint` 保持向后兼容，新增可选 `entities` 字符串列表（最多 10 个，供学习助教带入当前焦点实体，配合别名补全、基于 BEKO `EF-IDF` 逆频度特异性的有界 2 跳桥接扩展与相关性重排提升召回准确性；实验对照与消融路径保持原基线不变）。在 `spaceId=2` 且 `topK>0` 时，返回的 `triples` 项可携带只读课件溯源 `provenance`（`sourceDocument`、`section`、`slideNumbers`、`evidenceQuote`、`qualifiers`），`spaceId=1` 与 `topK=0` 原始消融模式保持省略该字段。SSE 事件保持兼容：`status` 表示生成阶段，`knowledge` 返回真实实体/三元组证据，`delta` 返回增量回答，`done` 返回完成结果，`error` 返回结构化失败。学习助手支持停止生成和失败重试；中断或失败的回答不会被当作有效成功答案。课程/图谱页面可通过 `courseId`、`sectionId`、`knowledgePointId`、`entity` 查询参数进入助教，参数只用于显示学习上下文、注入可选 `entities` 和构造有限历史，不会把隐藏系统提示词发送到浏览器或保存到消息 metadata。
+`POST /ai/ask/stream`、`POST /ai/ask` 与 `POST /ai/tutor/hint` 保持向后兼容，新增可选 `entities` 字符串列表（最多 10 个，供学习助教带入当前焦点实体，配合别名补全、基于 BEKO `EF-IDF` 逆频度特异性的有界 2 跳桥接扩展与相关性重排提升召回准确性；实验对照与消融路径保持原基线不变）。| 在 `spaceId=2` 与 `spaceId=3` 且 `topK>0` 时，返回的 `triples` 项可携带只读课件溯源 `provenance`（`sourceDocument`、`section`、`slideNumbers`、`evidenceQuote`、`qualifiers`；`spaceId=3` 额外返回 `subjectId` 与中文 `subjectName`），`spaceId=1` 与 `topK=0` 原始消融模式保持省略该字段。SSE 事件保持兼容：`status` 表示生成阶段，`knowledge` 返回真实实体/三元组证据，`delta` 返回增量回答，`done` 返回完成结果，`error` 返回结构化失败。学习助手支持停止生成和失败重试；中断或失败的回答不会被当作有效成功答案。课程/图谱页面可通过 `courseId`、`sectionId`、`knowledgePointId`、`entity` 查询参数进入助教，参数只用于显示学习上下文、注入可选 `entities` 和构造有限历史，不会把隐藏系统提示词发送到浏览器或保存到消息 metadata。
 | GET / POST | /admin/courses | 查询全部课程 / 创建课程 |
-| PUT | /admin/courses/{id} | code、name、term、description；图空间固定1 |
+| PUT | /admin/courses/{id} | code、name、term、description、graphSpaceId；允许 `1` 或 `3`（默认 3），禁止绑定至课件只读扩展空间 `2`（返回 400） |
 | PUT | /admin/courses/{id}/enabled | enabled |
 | GET | /admin/knowledge-points?courseId=... | 同课程知识点映射 |
 | GET | /admin/courses/{courseId}/prerequisite-quality | 只读先修关系质量报告；检查无效 JSON、坏 ID、重复/缺失/跨课程/自引用与循环；仅管理员 |
@@ -141,7 +141,7 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 
 - `GET /admin/experiments/fixed-suite` 为管理员提供只读的固定实验套件 manifest，包含 8 个由系统预置的典型案例（仅含 `caseId`、`question`、`sourceSection` 与 `knowledgePoint`），不含答案 key，也不构成教师审核过的参考答案 corpus。
 - 批次实验队列仅驻留浏览器内存（browser-only batch queue），逐项调用真实 `POST /experiments/run` 并独立保存，失败继续推进；队列与进度不声称服务端持久队列或刷新恢复；现有 compare endpoint 超时时间最长支持 600s。
-- 数据库 Flyway 迁移已应用至 **V23**（在 V20 `V20__cognitive_diagnosis_closed_loop.sql` 基础上包含 `V21__wrong_question_closed_loop.sql`、`V22__wrong_question_indexes.sql` 与 `V23__batch2_reliability_indexes.sql` 共 23 个不可变迁移脚本）。
+- 数据库 Flyway 迁移已应用至 **V24**（在 V20 `V20__cognitive_diagnosis_closed_loop.sql` 基础上包含 `V21__wrong_question_closed_loop.sql`、`V22__wrong_question_indexes.sql`、`V23__batch2_reliability_indexes.sql` 与 `V24__multi_subject_space3_switch.sql` 共 24 个不可变迁移脚本）。
 
 ## 最终合规守卫
 
@@ -186,3 +186,10 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 - **跨服务鉴权与撤销闭环**：`learning-service`、`ai-service`（`AiJwtFilter`）与 `learning-gateway`（`TraceAndSecurityGlobalFilter` / `TtsJwtAuthGlobalFilter`）统一通过 Redis 校验证书撤销（密码修改/强退/登出）及用户启用状态（`enabled=false`）；`/api/ai/micro-lesson` 与 `/api/ai/compare*` 严格收紧为 `ADMIN` 角色；`TokenRevocationService` 与网关限流均采用有界 LRU/过期清理并消除 X-Forwarded-For 首值伪造漏洞。
 - **防泄漏、长事务与链路追踪闭环**：`/api/quiz/wrong-questions/{questionId}/analyze` 与 `to-note` 严格校验 `(userId, questionId)` 必须已属于当前学生错题本或历史作答记录；`WrongQuestionAnalyzeService` 对模型返回的 `relatedTriples` 执行检索结果白名单过滤；`python-knowledge-bridge` 对 NebulaGraph 异常透出 503 而不返回空 200；`MicroLessonService`、`CognitiveDiagnosisService` 将远程 HTTP/LLM IO 移出数据库事务；`UnresolvedQuestionNotificationBroker` 增设 25s SSE 心跳与下线断流；全链路透传 `X-Trace-Id` 与 MDC 日志跟踪。
 - **学生个人考前复习讲义聚合接口（`GET /api/reports/portfolio`）**：继承 `LearningReportController` 类级 `@PreAuthorize("hasRole('STUDENT')")`；仅以 `auth.getName()` 为 `userId` 查询个人启用课程数据；`wrongQuestions` 返回已入错题本的题干、归因、概念辨析与至多 3 条真实关联三元组，严禁查询或透出 `answer_json`/`explanation` 与任何后台约束文本。
+
+## V24 图空间 3 九门中文学科切换与多学科溯源接口对齐（2026-12-15）
+
+- **图空间 3 与多空间缓存隔离**：`PythonKnowledgeClient`、`PythonGraphClient` 与 `application.yml` 默认绑定 `spaceId=3`（`multi_subject_kg`）；`RedisKeys.graphEntity(spaceId, normalizedEntity)` 为 `spaceId>=2` 生成独立缓存键 `slp:graph:entity:s{spaceId}:{hash}`（`spaceId<=1` 保持既有键格式向后兼容）。
+- **课程图空间校验**：`AdminPayloads.CourseRequest` 允许 `graphSpaceId` 为 `1` 或 `3`（默认 3），`AdminService.copyCourse` 明确拒绝绑入专用只读空间 `2`（返回 400）。
+- **多学科课程与题库激活状态**：`V24__multi_subject_space3_switch.sql` 零删除保留并下线 `SE-2026-FALL`（`enabled=FALSE`），激活 9 门图空间 3 中文课程（`SUBJ-01-TESTING`..`SUBJ-09-DSA`，`graph_space_id=3`），配套 18 个章节、36 个知识点与正文、43 道 `MULTI_SUBJECT_SEED` 题目与干扰项诊断；`courseId` 缺省查询统一过滤 `c.enabled = TRUE`。
+- **只读 `provenance` 学科字段**：`TripleProvenance`（Python/Java/TypeScript）向后兼容扩展可选字段 `subjectId` 与中文 `subjectName`，在 `spaceId=3` 且 `topK>0` 时按三元组自动附带，`spaceId=1/2` 缺省或为 `null` 时通过 Jackson `@JsonInclude(NON_NULL)` 与 FastAPI `response_model_exclude_none=True` 完全省略。

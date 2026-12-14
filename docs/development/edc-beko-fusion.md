@@ -71,3 +71,13 @@
    - **应答**：BEKO 论文第 5.2.3 节明确实验表明，纯依赖大模型推理与自动 `Verify` 写回图谱会随轮次引入错误噪声。教育场景容错率极低，一次幻觉入图会污染后续全班学生的循证答疑。因此本系统将“自动回写”改造为**教师在环门控闭环**：学生遇到图谱 0 命中问题时通过 V19 自动转交任课教师解答，教师可经教研反哺沉淀微课/题库，并经 `EDC_Verification_v1_1` 规则守卫与教师审核表（`apply_teacher_review.py`）确认后增量更新扩展课件图空间（`space_id=2`），同时严守原基准图空间（`space_id=1`）只读不改。
 2. **追问：引入 `EF-IDF` 与旁路原文溯源后，是否改变了你开题报告中 `DIRECT / TRIPLES / RANKED` 对照实验的公平性？**
    - **应答**：完全没有。首先，旁路原文溯源严格仅针对扩展课件图空间 `space_id=2` 且在 `topK=0` 原始消融模式下自动关闭；其次，Python Bridge 的 `build_original_prompt` 与 `ai-service` 的 `ranked-grounded-v3` 提示词模板均保持原样未改，实验对照链路输入与哈希指纹完全可复现；再次，`EF-IDF` 桥接排序属于纯确定性可解释图规则，不依赖额外模型训练，不构成黑盒机器学习预测。
+
+---
+
+## 五、图空间 3 九门中文学科扩展融合（V24，2026-12-15）
+
+在维持外部 `edc` 与 `Mecha-QA` 源码及原有 `space_id=1` / `space_id=2` 完整只读保留的基础上，平台通过新建 NebulaGraph 图空间 `space_id=3`（`multi_subject_kg`）与 Flyway `V24__multi_subject_space3_switch.sql` 完成全平台九门中文学科切换：
+
+- **只读数据装配与学科归属注入**：`python-knowledge-bridge/nebula/build_space3_triples.py` 只读汇聚 `edc/output/edc+beko/subjects/*` 中全部 9 门学科通过核验的 `guard_status="pass"` 三元组，生成 `2,462` 条去重三元组与 `space3_provenance.json`（含 `subjectId` 与前端直接展示的中文 `subjectName`，`2,376` 条自带逐字证据句），经 `ProvenanceIndex` 按 `space_id` 独立路由并在 `topK=0` 或 `space_id=1` 时自动省略。
+- **跨学科 44 个泛化大节点 `EF-IDF` 协同抑制**：依托 `edc+beko` 离线统计的 9 大学科 `EF-IDF` 通用枢纽节点表（如 `软件测试`、`MySQL`、`JavaScript`、`Vue`、`Shell`、`分组交换`、`LangChain`、`RAG`、`O(1)` 等 44 个高于均值加两倍标准差的高连接中心词），后端 `KnowledgeRetrievalEnhancer` 与前端 `graphAlgorithms.ts` 协同对其执行特异性降权（仅对中间路径和扩搜邻居生效，保留用户直接检索起点完整度），避免跨学科浏览与 2 跳问答陷入目录级泛化噪音。
+- **多空间缓存与课程架构隔离**：后端对 `spaceId>=2` 采用 `slp:graph:entity:s{spaceId}:{hash}` 缓存隔离，课程主数据通过 `V24` 保留原 `SE-2026-FALL`（`enabled=FALSE`）并将默认活跃课程切至图空间 3 九门中文学科（`archive/software-engineering-v23` 分支与 `v23-software-engineering` 标签留存完整软件工程版本代码与 SQL 导出）。

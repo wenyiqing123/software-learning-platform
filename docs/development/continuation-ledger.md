@@ -654,3 +654,21 @@
   3. Commit 3（`feat(frontend,docs): render EKG source provenance, rank bridge paths with EF-IDF, and add BEKO thesis fusion guide`）：扩展 `types.ts` / `tutorChat.ts` / `citationAlignment.ts` / `graphAlgorithms.ts`（`findEntityBridgePath` 升级为等长最短路径有界枚举 + BEKO `EF-IDF` 信息度优选，新增 `selectSpecificNeighborsForExpansion`），在 `GraphEvidenceDrawer.vue`、`CitationInlinePopover.vue`、`TutorAnswerCard.vue`、`TutorView.vue`、`GraphView.vue` 落地 EKG 课件溯源展示与 `EF-IDF` 路径标注；新增毕业论文融合专章 `docs/development/edc-beko-fusion.md` 并同步 V23 全仓文档。
 - **全量门禁实测结果**：
   - Python Bridge：**32/32 passed**；Java 后端四模块：**449/449 passed**；前端 Vitest：**121 文件 / 505 用例 passed**；`scan-vue-classes.mjs --check`：**90 文件 / 4,019 处类名 / 0 missing classes**；全仓 **0 `!important`**（4 份全局 CSS 共 **104,014 B**）；`npm run build`：**4.48s**（**0 error / 0 chunk warning**）；Playwright 双视口 UI 冒烟：**216/216 场景 passed**（0 横向溢出，已删除 `.ui-visual-review`）；`edc` 仓库执行前后 `git status -sb` / `git diff --stat` 完全一致（0 改动）。
+
+### NebulaGraph 图空间 3 九门中文学科全面切换（Flyway V24，2026-12-15）
+
+- **远程软件工程基线备份与边界**：放弃本地回退脚本方案，将原 V23 软件工程版代码与完整 MySQL 数据导出（`deploy/backups/software_learning_se_v23.sql`，`989,268 B`）独立提交至归档分支 `archive/software-engineering-v23`（`f6d1b21`）并打注释标签 `v23-software-engineering` 推送远程保存；随后基于 `fix/p0-backend-closure` 完成图空间 3 多学科切换，全程严守外部 `edc` 与 `Mecha-QA` 源码、模型权重及 NebulaGraph 图空间 1/2 零改动红线。
+- **分段语义化提交链**：
+  1. `ac9a288`（`feat(bridge)`）：新增 `nebula/build_space3_triples.py` 与内置产物 `space3_triples.csv`（`2,462` 条去重 `pass` 三元组）/ `space3_provenance.json`（`2,462` 条含 `subjectId` 与中文 `subjectName`，其中 `2,376` 条含逐字引文）；创建并导入 NebulaGraph Space `3`（`multi_subject_kg`，Space `id=2201`，`3,389` 顶点、`2,462` 边），扩展 `NebulaDatabase.py` / `config.py` / `models.py` / `provenance_index.py` / `service.py` 与 `test_provenance_index.py`（**34/34 passed**）。
+  2. `ae1bfa3`（`feat(backend)`）：为 `PythonTriple` / `PythonGraphClient` 传递可选 `subjectId`/`subjectName`；`RedisKeys.graphEntity` 对 `spaceId>=2` 按 `slp:graph:entity:s{spaceId}:{hash}` 隔离缓存；`KnowledgeRetrievalEnhancer` 纳入 9 大学科 44 个 BEKO `EF-IDF` 实测通用枢纽节点降权与跨学科同义词对齐。
+  3. `ed07e63`（`feat(db)`）：生成并验证 `V24__multi_subject_space3_switch.sql`（保留并停用 `SE-2026-FALL`，激活 `SUBJ-01-TESTING`..`SUBJ-09-DSA` 9 门中文课程、18 章、36 知识点、36 节正文、43 题、43 选项诊断与 9 看板配置），所有 `courseId` 缺省查询统一过滤 `c.enabled=TRUE`；`AdminService` 允许 `graphSpaceId` `1`/`3` 且禁止绑定 `2`；新增 `MultiSubjectSpace3MigrationTest` 验证 H2 全流程。
+  4. `cda93e7`（`feat(ui)`）：前端 `GraphEvidenceDrawer`、`CitationInlinePopover`、`TutorAnswerCard` 支持按需渲染中文学科徽章，并修正三栏证据卡片内 `.evidence-provenance-box` 的 `grid-column: 1 / -1` 与 `white-space: nowrap` 排布；`GraphView.vue` 默认入口切至 `黑盒测试`（同步支持 `route.query.entity`）并提供 9 门学科快捷芯片栏；`graphAlgorithms.ts` 同步 44 个通用枢纽降权；`conceptComparison.ts`、`AdminView.vue`、`LoginView.vue` 等全线通配多学科，扩充 `authenticated-ui-smoke.mjs` 中文学科标签实测断言。
+  5. `3cff187`（`chore(config)`）：统一将 `application.yml`、`.env.example`、`.env.local`、`deploy/.env.intranet.example`、`deploy/compose.intranet.yml`、`scripts/check-knowledge-ready.ps1` 与 `scripts/smoke-test.ps1` 对齐至 `spaceId=3` 与新题库规模。
+  6. 文档同步提交（`docs`）：全仓同步 `README.md` 与全部工程技术文档至 V24 终版实测基线。
+- **V24 终版全仓实测门禁与真实联调结果**：
+  - 后端 Maven 四模块（Temurin JDK `21.0.13+9`）：`learning-common` **5/5**、`learning-service` **284/284**、`ai-service` **153/153**、`learning-gateway` **13/13**，合计 **455/455 passed**（0 失败 / 0 错误 / 0 跳过）；
+  - Python Knowledge Bridge（`.venv` `unittest discover`）：**34/34 passed**（4.622s）；
+  - 前端全量 Vitest（`npx vitest run --maxWorkers=2`）：**121 passed (121)** 个测试文件 / **509 passed (509)** 项用例；
+  - 静态样式与构建：`scan-vue-classes.mjs --check` **90** Vue 文件 / **4,023** 类用法 / **429** 全局类 / **0 missing classes**；4 份全局 CSS 共 **104,014 B**；**0 `!important`**；`npm run build` **3.38s**（**0 error / 0 chunk warning**）；
+  - Playwright 双视口 UI 冒烟：**216/216 场景 passed**（0 横向溢出，抽检截图确认后已删除 `.ui-visual-review`）；
+  - 真实 MySQL 8 + Space 3 全栈联调：`flyway_schema_history` `version=24, success=1`、`GET /api/courses` 9 门课、`GET /api/quizzes` 43 题无答案泄露、`GET /api/knowledge/graph` 实时返回图空间 3 与 `subjectName`、Bridge Space 1/2 检索正常、停服后 `8080/8081/8082/8999/5173` 端口清空且临时测试用户精准删除恢复 `sys_user=85`。

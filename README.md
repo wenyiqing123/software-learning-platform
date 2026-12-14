@@ -1,6 +1,6 @@
 # 知序 · 基于知识图谱与大语言模型的智能化学习平台
 
-> 面向软件工程等学科的智能化学习平台（当前数据库架构 **Flyway V23**），融合 **Vue 3 / TypeScript**、**Spring Boot 4.1 / JDK 21**、**NebulaGraph 知识图谱检索（只读 Bridge）** 与 **大语言模型（DeepSeek + 可选本地 Qwen3.5 LoRA 对照）**，实现“课程研读 → 图谱探索 → 助教循证答疑与教师实时闭环 → 多源认知诊断与最简导学路径 → 智能练习与错题验证消错 → 透明间隔复习与半衰期记忆调度 → 对照实验与考前复习讲义”的完整数字化教学闭环。
+> 面向计算机科学与软件工程多学科（当前已启用 **9 门中文核心课程**，数据库架构 **Flyway V24**，默认对接 NebulaGraph 图空间 `spaceId=3`）的智能化学习平台，融合 **Vue 3 / TypeScript**、**Spring Boot 4.1 / JDK 21**、**NebulaGraph 知识图谱检索（只读 Bridge）** 与 **大语言模型（DeepSeek + 可选本地 Qwen3.5 LoRA 对照）**，实现“多学科课程研读 → 图谱探索与课件溯源 → 助教循证答疑与教师实时闭环 → 多源认知诊断与最简导学路径 → 智能练习与错题验证消错 → 透明间隔复习与半衰期记忆调度 → 对照实验与考前复习讲义”的完整数字化教学闭环。
 
 ---
 
@@ -10,9 +10,9 @@
 | --- | ---: | --- | --- |
 | **前端工作台（`frontend`）** | `5173`（开发）/ `80`（容器） | Vue 3.5 + TypeScript 5.9 + Vite 8 + Element Plus + G6 / Three.js / ECharts / Mermaid | 双角色界面（学生学习空间 & 管理员工作台）、知识图谱 2D/3D 渲染、Markdown 与实时 SSE 流式交互 |
 | **API 网关（`learning-gateway`）** | `8080` | Spring Cloud Gateway（WebFlux） | 统一路由 `/api/ai/**` 与 `/api/**`、SSE 流式转发与 210s 响应超时控制 |
-| **核心业务服务（`learning-service`）** | `8081` | Spring Boot 4.1.2 + JDK 21 + MyBatis-Plus 3.5.18 + Flyway V23 + MySQL 8 + Redis + RabbitMQ | JWT 认证与 Refresh Token 轮换、跨服务 Redis 撤销校验、课程/题库/错题验证消错/闪卡调度、多源认知诊断、未解疑问转交与 SSE 心跳推送、学情档案聚合与管理台 |
+| **核心业务服务（`learning-service`）** | `8081` | Spring Boot 4.1.2 + JDK 21 + MyBatis-Plus 3.5.18 + Flyway V24 + MySQL 8 + Redis + RabbitMQ | JWT 认证与 Refresh Token 轮换、跨服务 Redis 撤销校验、多学科课程/题库/错题验证消错/闪卡调度、多源认知诊断、未解疑问转交与 SSE 心跳推送、学情档案聚合与管理台 |
 | **智能问答服务（`ai-service`）** | `8082` | Spring Boot 4.1.2 + Spring AI 2.0.2 + OpenAI 兼容协议 | 知识图谱增强问答（SSE 流式 `RANKED`）、1–3 级分步提示、费曼自检、多模式对照实验与 Qwen 2×3 矩阵 |
-| **既有知识检索桥接（外部只读 `Python Bridge`）** | `8999` | FastAPI + NebulaGraph + PyTorch 语义评分模型 | 只读提供 `/health` 与 `/api/knowledge/retrieve`（固定 `spaceId=1` / `air_ticket` 只读图空间） |
+| **既有知识检索桥接（`Python Bridge`）** | `8999` | FastAPI + NebulaGraph + PyTorch 语义评分模型 | 只读提供 `/health` 与 `/api/knowledge/retrieve`（支持 `spaceId=1/2/3` 隔离检索；默认 `spaceId=3` / `multi_subject_kg` 九门学科，同时保留 `spaceId=1/2`） |
 | **可选本地模型服务（`model-training`）** | `8998` | Qwen3.5-0.8B 基座与 LoRA 适配器（本地推理） | 用于对照实验矩阵与交互式 `RANKED` 可选推理，默认关闭，不覆盖主配置 |
 
 ### 工程与数据边界
@@ -37,7 +37,7 @@
    - **课程阅读（`/courses`）**：8 个软件工程章节正文与目标，右侧目录 ScrollSpy、阅读进度条、讲义导出，以及**划词浮窗**（直接划词向 AI 提问 / 写入个人笔记 / 创建概念闪卡）。
    - **笔记与收藏（`/notes`）**：支持自定义标签筛选、居中记笔记弹窗与课程小节联动回跳。
 2. **图谱与助教**：
-   - **知识图谱（`/knowledge`）**：2D（AntV G6）与 3D（Three.js）双视图全屏画布切换、1–2 跳邻域累加展开（基于实体信息度筛选高特异性扩展邻居）、基于 BEKO `EF-IDF` 实体重要度的双概念最短桥接路径优选、三元组证据抽屉（在 `spaceId=2` 课件扩展图空间下支持只读 EKG 课件页码/小节、限定条件与逐字原文证据句溯源）；**先修学习路径**展示可解释 14 天半衰期衰减保持度（解锁门槛严格以历史单调峰值 `peakMastery` 为准）；**概念对比**基于两次只读图谱查询输出直接关联、共同节点与独有邻接三栏对比矩阵。
+   - **知识图谱（`/knowledge`）**：2D（AntV G6）与 3D（Three.js）双视图全屏画布切换、1–2 跳邻域累加展开（基于实体信息度筛选高特异性扩展邻居）、基于 BEKO `EF-IDF` 实体重要度的双概念最短桥接路径优选（含 9 大学科 44 个通用枢纽降权）、三元组证据抽屉（在 `spaceId=2` 与 `spaceId=3` 图空间下支持只读 EKG 课件页码/小节、限定条件、逐字原文证据句与中文学科名 `subjectName` 标签溯源）；**先修学习路径**展示可解释 14 天半衰期衰减保持度（解锁门槛严格以历史单调峰值 `peakMastery` 为准）；**概念对比**基于两次只读图谱查询输出直接关联、共同节点与独有邻接三栏对比矩阵。
    - **掌握图谱（`/mastery-map`）**：拓扑展示个人对各知识点的客观答题掌握状态与先修依赖关系。
    - **AI 学习助教（`/tutor`）**：全视口双栏对话工作台，顶栏支持 **「自由答疑 / 费曼自检 / 教师答疑」** 三分段活动：
      - *自由答疑*：结合图谱三元组输出可溯源回答（正文 `[k]` 支持悬停/聚焦证据气泡与右侧引文抽屉联动展示结构化三元组及 `spaceId=2` 课件原文溯源/限定词，后端二跳桥接扩搜采用 BEKO `EF-IDF` 逆频度抑制泛化枢纽噪声；支持按需 Mermaid 流程图渲染与 1–3 级**分步引导提示**）；
@@ -97,10 +97,11 @@
 - 默认访问地址：`http://127.0.0.1:5173/login`；运行日志输出至 `logs/`；停止前后端、模型服务与 NebulaGraph 可双击 **[一键停止学习平台.bat](../本地启动脚本/一键停止学习平台.bat)**（或仅停应用执行 `./scripts/stop.ps1`）。
 - 如需手动分步启动或跳过本地 Qwen 服务，可运行 `../本地启动脚本/一键启动学习平台.bat -SkipQwen` 或 `./scripts/start.ps1`。
 
-### 2. 全量回归与工程验收基线（V23 · `fix/p0-backend-closure`）
-- **后端 Maven 四模块全量测试**（Temurin JDK `21.0.13+9`：`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"`）：**449/449 passed**（`learning-common` **5**、`learning-service` **280**、`ai-service` **151**、`learning-gateway` **13**，0 失败 / 0 错误 / 0 跳过）。
-- **Python Knowledge Bridge 单元测试**（`.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v`）：**32/32 passed**（含 `space_id=2` 课件原文溯源旁路索引与 `space_id=1` / `topK=0` 严格隔离测试）。
-- **前端单元测试**（`cd frontend; npx vitest run --maxWorkers=2`）：**121 文件 / 505 用例 passed**。
-- **静态规范与生产构建**：`node scripts/scan-vue-classes.mjs --check` **90 文件 / 4,019 处类名 / 0 missing classes**；全仓 **0 `!important`**（4 份全局 CSS 共 **104,014 B**）；`npm run build` **0 error / 0 chunk warning**（`4.48s`）。
-- **双视口 UI 巡检**（`node scripts/authenticated-ui-smoke.mjs`）：`1440×900` 与 `1280×800` 共 **216/216 场景 passed**（0 横向溢出，0 按钮挤压）。
+### 2. 全量回归与工程验收基线（V24 · `fix/p0-backend-closure`）
+- **后端 Maven 四模块全量测试**（Temurin JDK `21.0.13+9`：`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"`）：**455/455 passed**（`learning-common` **5**、`learning-service` **284**、`ai-service` **153**、`learning-gateway` **13**，0 失败 / 0 错误 / 0 跳过）。
+- **Python Knowledge Bridge 单元测试**（`.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v`）：**34/34 passed**（含 `space_id=2` 与 `space_id=3` 课件原文及中文学科溯源旁路索引、`space_id=1` / `topK=0` 严格隔离测试）。
+- **前端单元测试**（`cd frontend; npx vitest run --maxWorkers=2`）：**121 文件 / 509 用例 passed**。
+- **静态规范与生产构建**：`node scripts/scan-vue-classes.mjs --check` **90 文件 / 4,023 处类名 / 0 missing classes**；全仓 **0 `!important`**（4 份全局 CSS 共 **104,014 B**）；`npm run build` **0 error / 0 chunk warning**（`3.38s`）。
+- **双视口 UI 巡检**（`node scripts/authenticated-ui-smoke.mjs`）：`1440×900` 与 `1280×800` 共 **216/216 场景 passed**（0 横向溢出，0 按钮挤压，覆盖图谱与助教中文学科标签验证）。
+- **真实 MySQL 8 + Space 3 全栈增量联调**：已实机完成 Flyway V24 迁移（`success=1`，保留并停用原 `SE-2026-FALL`；V23 软件工程版代码与完整 SQL 备份已推送远程归档分支 `archive/software-engineering-v23` 及标签 `v23-software-engineering`）、9 门中文课程 / 36 节 / 43 题生效、`GET /api/knowledge/graph` 实时返回图空间 3 与中文 `subjectName`，且图空间 1/2 保持完好。
 - **服务器部署与技术文档指引**：详见 [`../服务器部署相关/服务器部署README.md`](../服务器部署相关/服务器部署README.md)、[`docs/development/edc-beko-fusion.md`](docs/development/edc-beko-fusion.md) 及仓库内 [`docs/api.md`](docs/api.md)、[`docs/test-report.md`](docs/test-report.md)、[`docs/毕业设计工程验收报告.md`](docs/毕业设计工程验收报告.md)。

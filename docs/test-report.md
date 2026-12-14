@@ -487,3 +487,28 @@ git diff --check:  pass
 | **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | 构建 **4.48s**（**0 error / 0 chunk warning**） | **100% 通过** |
 | **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（含 `provenance` 溯源夹具；`1440×900` & `1280×800`） | **216/216 场景 passed**（0 横向溢出，`.ui-visual-review` 已清理） | **100% 通过** |
 | **外部 `edc` 与迁移卫生** | `git -C ../edc status -sb` / `diff --stat` & `git diff --check` | `edc` 零改动；`git diff --check` 退出码 **0**；Flyway 维持 **V23** | **通过** |
+
+## Flyway V24 图空间 3 九门中文学科切换全量验收报告（2026-12-15）
+
+在将原 **V23 软件工程版** 代码与完整 MySQL 导出备份归档至远程分支 `archive/software-engineering-v23`（`f6d1b21`）与标签 `v23-software-engineering` 后，于分支 `fix/p0-backend-closure` 完成 **NebulaGraph 图空间 3（`multi_subject_kg`）创建与导入**、**Flyway `V24__multi_subject_space3_switch.sql` 零删除课程切换** 及 **Bridge / Java / 前端多学科中文溯源联调**，全仓实测门禁与真机验收如下：
+
+### 1. V24 终版全仓测试与门禁矩阵（最终编辑后全量实测）
+
+| 验收维度 | 运行环境与执行命令 | 实测通过结果 | 结论 |
+| --- | --- | ---: | --- |
+| **Java 后端四模块全量回归** | Temurin JDK `21.0.13+9`；`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"` | **455/455 passed** | **100% 通过** |
+| ├─ `learning-common` | `AuthRevocationKeysTest`（3/3）、`TraceHeadersTest`（2/2） | **5/5 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `learning-service` | 新增 `MultiSubjectSpace3MigrationTest`（2/2，H2 MySQL 模式实跑 V23→V24、DAG 无环校验、43 题 `QuestionPayloadValidator` 与 `graphSpaceId=3` Bean 校验）等 | **284/284 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `ai-service` | 含 `PythonKnowledgeClientTest` 与 `KnowledgeRetrievalEnhancerTest` 9 大学科 44 通用枢纽 `EF-IDF` 降权测试 | **153/153 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| └─ `learning-gateway` | `GatewayFiltersTest`（7/7）+ `GatewayRouteConfigurationTest`（6/6） | **13/13 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| **Python Knowledge Bridge** | `python-knowledge-bridge/.venv`；`.\.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v`（含 `space3_provenance.json`、`subjectId/subjectName`、Space 1 隔离与 `topK=0` 隔离测试） | **34/34 passed**（`OK`，4.622s） | **100% 通过** |
+| **前端单元与集成测试** | `cd frontend; npx vitest run --maxWorkers=2`（含 `citationAlignment.test.ts`、`graphAlgorithms.test.ts`、`GraphEvidenceDrawer.test.ts`、`TutorAnswerCard.test.ts`、`GraphView.test.ts`、`design-system-contract.test.ts`、`compliance-guard.test.ts`） | **121 文件 / 509 项 passed** | **100% 通过** |
+| **AST 类名与 CSS 合规扫描** | `node scripts/scan-vue-classes.mjs --check` & `git grep -n "!important" frontend/src/` | **90** Vue 文件 / **4,023** 类用法 / **429** 全局类 / **0 missing**；4 份 CSS **104,014 B**；**0 `!important`** | **100% 合规** |
+| **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | 构建 **3.38s**（**0 error / 0 chunk warning**） | **100% 通过** |
+| **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`，含图谱抽屉与助教 `[软件测试]` 学科徽章目视抽检并清扫） | **216/216 场景 passed**（0 横向溢出、0 按钮挤压） | **100% 通过** |
+
+### 2. 真实 NebulaGraph + MySQL 8 + 三端微服务增量实机核验
+
+1. **NebulaGraph 多空间并发隔离核验**：成功导入 `multi_subject_kg`（Space `id=2201` / 逻辑 `space_id=3`，**3,389** 实体节点、**2,462** 条去重三元组边），原 `air_ticket`（Space 1，495 节点）与 `textbook_ch3_pptx`（Space 2，622 节点）完整保留且各自返回原有响应与隔离 `provenance`（`space_id=1` 仍为 `None`）。
+2. **真实 MySQL 8 Flyway V24 迁移实测**：启动 `learning-service` 在真实 `software_learning` 库顺利执行 `V24__multi_subject_space3_switch.sql`（`flyway_schema_history` 记录 `version=24, success=1`）；原 `SE-2026-FALL` 置为 `enabled=0, graph_space_id=1` 且保留历史记录；9 门中文启用课程（`graph_space_id=3`）、18 章、36 知识点、36 学习小节、43 道 `MULTI_SUBJECT_SEED` 题、43 条选项诊断与 9 份看板配置全部落库。
+3. **网关全链路接口与清库收尾**：`./scripts/check-knowledge-ready.ps1`（`spaceId=3`, `黑盒测试`）返回 6 条三元组；经 `127.0.0.1:8080` 网关验证 `GET /api/courses` 返回全部 9 门中文课程、`GET /api/quizzes` 返回 43 题且无 `answer`/`explanation` 泄露、`GET /api/knowledge/graph?entity=黑盒测试` 返回 `subjectName=软件测试`、`GET /api/knowledge/graph?entity=MySQL` 返回 `subjectName=MySQL与数据库`、管理员 `GET /api/admin/teaching-dashboard` 在 `ONLY_FULL_GROUP_BY` 下返回 `totalSections=36`；停服后确认 `8080/8081/8082/8999/5173` 监听数全部为 `0`，临时测试用户精准删除并恢复 `sys_user` 基线 `85` 条记录。
