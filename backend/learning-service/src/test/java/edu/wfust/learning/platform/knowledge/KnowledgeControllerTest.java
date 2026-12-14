@@ -59,4 +59,40 @@ class KnowledgeControllerTest {
         when(python.retrieve("故障节点", 200)).thenThrow(new RestClientException("down"));
         assertThatThrownBy(() -> controller.graph("故障节点")).isInstanceOf(RestClientException.class);
     }
+
+    @SuppressWarnings("unchecked")
+    @Test void preservesTripleProvenanceAcrossControllerAndRedisCacheRoundTrip() {
+        var python = mock(PythonGraphClient.class);
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        Map<String, String> store = new HashMap<>();
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.get(anyString())).thenAnswer(inv -> store.get(inv.<String>getArgument(0)));
+        doAnswer(inv -> {
+            store.put(inv.getArgument(0), inv.getArgument(1));
+            return null;
+        }).when(ops).set(anyString(), anyString(), any(Duration.class));
+
+        var provenance = new PythonGraphClient.TripleProvenance(
+                "CH3项目可行性研究.pptx",
+                "可行性研究任务",
+                List.of(6),
+                "最后输出（完成结果）是“问题定义报告”",
+                List.of(new PythonGraphClient.TripleQualifier("scope", "拟研发的新软件"))
+        );
+        when(python.retrieve("问题定义", 200)).thenReturn(new PythonGraphClient.PythonGraphResponse(
+                "问题定义", List.of(),
+                List.of(new PythonGraphClient.Triple("问题定义", "输出", "问题定义报告", 0.94, provenance)),
+                "p", true, "original"));
+
+        var cache = new RedisCacheClient(redis, JsonMapper.builder().build(), true);
+        var controller = new KnowledgeController(python, cache);
+
+        var first = controller.graph("问题定义");
+        var cached = controller.graph("问题定义");
+        verify(python, times(1)).retrieve("问题定义", 200);
+        assertThat(first.evidence()).hasSize(1);
+        assertThat(cached.evidence()).hasSize(1);
+        assertThat(store.values().iterator().next()).contains("CH3项目可行性研究.pptx").contains("拟研发的新软件");
+    }
 }

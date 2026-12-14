@@ -111,4 +111,37 @@ class KnowledgeRetrievalEnhancerTest {
         var directPlan = enhancer.buildResolutionPlan("哪些旅客可以进行订票操作？", List.of());
         assertThat(directPlan.initialEntities()).isEmpty();
     }
+
+    @Test
+    void prefersHighSpecificityDomainBridgesOverFrequentGenericHubsViaEfIdf() {
+        PythonKnowledgeClient client = mock(PythonKnowledgeClient.class);
+        KnowledgeRetrievalEnhancer enhancer = new KnowledgeRetrievalEnhancer(client);
+        String question = "可行性研究有哪些重要维度？";
+
+        List<PythonTriple> firstTriples = List.of(
+                // 高频泛化枢纽（在检索结果中反复出现 4 次）与宽泛目录容器，均无新增关键词重合且语义分略高，但信息特异性低
+                new PythonTriple("可行性研究", "包含", "软件工程课程", 0.80),
+                new PythonTriple("可行性研究", "包含", "通用枢纽", 0.80),
+                new PythonTriple("通用枢纽", "包含", "需求文档", 0.50),
+                new PythonTriple("通用枢纽", "包含", "设计文档", 0.50),
+                new PythonTriple("通用枢纽", "包含", "测试文档", 0.50),
+                // 3 个低频专有子概念（仅出现 1 次，IDF 特异性更高）
+                new PythonTriple("可行性研究", "包含", "技术可行性", 0.78),
+                new PythonTriple("可行性研究", "包含", "经济可行性", 0.78),
+                new PythonTriple("可行性研究", "包含", "操作可行性", 0.78)
+        );
+        PythonKnowledgeResponse first = new PythonKnowledgeResponse(
+                question,
+                List.of(new PythonEntity("可行性研究", "可行性研究", "dictionary", 1.0)),
+                firstTriples,
+                "prompt",
+                true,
+                "template"
+        );
+        var plan = enhancer.buildResolutionPlan(question, List.of());
+        List<String> bridges = enhancer.discoverBridgeEntities(question, first, plan);
+
+        assertThat(bridges).containsExactlyInAnyOrder("技术可行性", "经济可行性", "操作可行性");
+        assertThat(bridges).doesNotContain("通用枢纽", "软件工程课程");
+    }
 }

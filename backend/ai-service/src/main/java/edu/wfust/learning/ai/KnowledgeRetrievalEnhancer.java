@@ -48,6 +48,11 @@ public class KnowledgeRetrievalEnhancer {
             "含义", "区别", "作用", "中的", "之间", "相关", "主要", "具体"
     );
 
+    /** 宽泛目录容器型实体：无新增关键词重合时降权，避免挤占专有概念的二跳扩搜名额 */
+    private static final Set<String> GENERIC_OUTLINE_ENTITIES = Set.of(
+            "软件工程课程", "第一篇", "第二篇", "第三篇", "第四篇"
+    );
+
     private final PythonKnowledgeClient knowledgeClient;
 
     public KnowledgeRetrievalEnhancer(PythonKnowledgeClient knowledgeClient) {
@@ -164,6 +169,8 @@ public class KnowledgeRetrievalEnhancer {
         }
 
         Set<String> questionTokens = extractMeaningfulBigrams(question);
+        Map<String, Integer> localEntityFreq = computeLocalEntityFrequencies(first.triples());
+        int totalTriples = first.triples().size();
         List<BridgeCandidate> candidates = new ArrayList<>();
         Set<String> seenObjects = new HashSet<>();
 
@@ -189,16 +196,42 @@ public class KnowledgeRetrievalEnhancer {
                     .filter(token -> questionTokens.contains(token) && !subjectTokens.contains(token))
                     .count();
             if (newOverlap > 0 || triple.score() >= 0.75) {
-                candidates.add(new BridgeCandidate(objectText, newOverlap, triple.score()));
+                int freq = localEntityFreq.getOrDefault(normalizedObject, 1);
+                double idf = Math.log((totalTriples + 1.0) / (freq + 1.0));
+                double genericPenalty = (newOverlap == 0 && GENERIC_OUTLINE_ENTITIES.contains(normalizedObject)) ? 0.15 : 0.0;
+                double effectiveScore = triple.score() * (1.0 + 0.15 * idf) - genericPenalty;
+                candidates.add(new BridgeCandidate(objectText, newOverlap, effectiveScore));
             }
         }
 
         return candidates.stream()
                 .sorted(Comparator.<BridgeCandidate>comparingLong(BridgeCandidate::newOverlap).reversed()
-                        .thenComparing(Comparator.comparingDouble(BridgeCandidate::score).reversed()))
+                        .thenComparing(Comparator.comparingDouble(BridgeCandidate::effectiveScore).reversed()))
                 .limit(MAX_BRIDGE_ENTITIES)
                 .map(BridgeCandidate::entityName)
                 .toList();
+    }
+
+    /** 统计一跳检索结果内各归一化实体的局部出现频次，用于 BEKO 风格的逆频度（IDF）特异性加权。 */
+    private static Map<String, Integer> computeLocalEntityFrequencies(List<PythonTriple> triples) {
+        Map<String, Integer> freq = new HashMap<>();
+        if (triples == null) {
+            return freq;
+        }
+        for (PythonTriple triple : triples) {
+            if (triple == null) {
+                continue;
+            }
+            String s = normalize(triple.subject());
+            String o = normalize(triple.object());
+            if (!s.isEmpty()) {
+                freq.merge(s, 1, Integer::sum);
+            }
+            if (!o.isEmpty() && !o.equals(s)) {
+                freq.merge(o, 1, Integer::sum);
+            }
+        }
+        return freq;
     }
 
     private List<String> mergeEntitiesForRequery(
@@ -390,6 +423,6 @@ public class KnowledgeRetrievalEnhancer {
     }
 
     private record AliasRule(String canonical, String skipIfContains) {}
-    private record BridgeCandidate(String entityName, long newOverlap, double score) {}
+    private record BridgeCandidate(String entityName, long newOverlap, double effectiveScore) {}
     record ResolutionPlan(List<String> initialEntities, Set<String> explicitNormalized, List<String> matchedCompoundSources) {}
 }

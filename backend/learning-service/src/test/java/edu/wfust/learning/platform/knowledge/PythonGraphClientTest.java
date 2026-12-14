@@ -63,4 +63,34 @@ class PythonGraphClientTest {
             assertThat(payload.path("spaceId").asInt()).isEqualTo(2);
         } finally { server.stop(0); }
     }
+
+    @Test void deserializesOptionalTripleProvenanceWithoutBreakingLegacyPayloads() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/knowledge/retrieve", exchange -> {
+            byte[] body = ("{\"question\":\"问题定义\",\"entities\":[],\"triples\":["
+                    + "{\"subject\":\"问题定义\",\"predicate\":\"输出\",\"object\":\"问题定义报告\",\"score\":0.94,"
+                    + "\"provenance\":{\"sourceDocument\":\"CH3项目可行性研究.pptx\",\"section\":\"可行性研究任务\","
+                    + "\"slideNumbers\":[6],\"evidenceQuote\":\"最后输出是“问题定义报告”。\","
+                    + "\"qualifiers\":[{\"kind\":\"scope\",\"text\":\"拟研发的新软件\"}]}}"
+                    + "],\"prompt\":\"原始提示\",\"hasEvidence\":true}").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var response = new PythonGraphClient("http://127.0.0.1:" + server.getAddress().getPort(),
+                    Duration.ofSeconds(1), Duration.ofSeconds(2), 2).retrieve("问题定义", 20);
+            assertThat(response.triples()).singleElement().satisfies(triple -> {
+                assertThat(triple.provenance()).isNotNull();
+                assertThat(triple.provenance().sourceDocument()).isEqualTo("CH3项目可行性研究.pptx");
+                assertThat(triple.provenance().section()).isEqualTo("可行性研究任务");
+                assertThat(triple.provenance().slideNumbers()).containsExactly(6);
+                assertThat(triple.provenance().evidenceQuote()).contains("问题定义报告");
+                assertThat(triple.provenance().qualifiers()).singleElement()
+                        .satisfies(q -> assertThat(q.kind()).isEqualTo("scope"));
+            });
+        } finally { server.stop(0); }
+    }
 }

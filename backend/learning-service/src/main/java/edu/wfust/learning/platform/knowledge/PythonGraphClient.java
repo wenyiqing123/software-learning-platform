@@ -1,5 +1,6 @@
 package edu.wfust.learning.platform.knowledge;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import edu.wfust.learning.platform.config.TraceIdFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -67,7 +68,25 @@ public class PythonGraphClient {
 
     public record PythonGraphRequest(String question, List<String> entities, List<String> historyEntities,
                                      List<String> historyMessages, String relation, Integer spaceId, Integer topK) { }
-    public record Triple(String subject, String predicate, String object, double score) { }
+
+    public record TripleQualifier(String kind, String text) { }
+
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public record TripleProvenance(
+            String sourceDocument,
+            String section,
+            List<Integer> slideNumbers,
+            String evidenceQuote,
+            List<TripleQualifier> qualifiers
+    ) { }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Triple(String subject, String predicate, String object, double score, TripleProvenance provenance) {
+        public Triple(String subject, String predicate, String object, double score) {
+            this(subject, predicate, object, score, null);
+        }
+    }
+
     public record PythonGraphResponse(String question, List<?> entities, List<Triple> triples, String prompt,
                                       boolean hasEvidence, String promptTemplate) { }
 

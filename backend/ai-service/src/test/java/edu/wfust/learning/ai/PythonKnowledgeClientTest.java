@@ -101,4 +101,29 @@ class PythonKnowledgeClientTest {
             assertThat(payload.path("spaceId").asInt()).isEqualTo(2);
         }
     }
+
+    @Test void deserializesOptionalTripleProvenanceAndOmitsNullProvenanceInJson() throws Exception {
+        try (HttpStub http = new HttpStub()) {
+            String body = """
+                    {"question":"问题定义","entities":[],"triples":[
+                      {"subject":"问题定义","predicate":"输出","object":"问题定义报告","score":0.95,
+                       "provenance":{"sourceDocument":"CH3项目可行性研究.pptx","section":"可行性研究任务",
+                         "slideNumbers":[6],"evidenceQuote":"最后输出是“问题定义报告”。",
+                         "qualifiers":[{"kind":"condition","text":"立项之前"}]}}
+                    ],"prompt":"ORIGINAL","hasEvidence":true,"promptTemplate":"make_qa4ft.prompt_template"}
+                    """;
+            http.responder = request -> new HttpStub.Reply(200, body, 0);
+            var customClient = new PythonKnowledgeClient(http.baseUrl(), Duration.ofSeconds(1), Duration.ofSeconds(3),
+                    4096, 200, 2, json);
+            var res = customClient.retrieve("问题定义", List.of("问题定义"), List.of());
+            assertThat(res.triples()).singleElement().satisfies(triple -> {
+                assertThat(triple.provenance()).isNotNull();
+                assertThat(triple.provenance().slideNumbers()).containsExactly(6);
+                assertThat(triple.provenance().qualifiers()).singleElement()
+                        .satisfies(q -> assertThat(q.text()).isEqualTo("立项之前"));
+            });
+            String legacyJson = json.writeValueAsString(new PythonTriple("s", "p", "o", 0.5));
+            assertThat(legacyJson).doesNotContain("provenance");
+        }
+    }
 }
