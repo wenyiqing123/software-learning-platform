@@ -24,7 +24,11 @@ if (Test-Path -LiteralPath $envFile) {
         }
     }
 }
-$probeQuestion = if ($configuredSpaceId -eq 2) { '订票' } else { '需求分析' }
+$probeQuestion = switch ($configuredSpaceId) {
+    3 { '黑盒测试' }
+    2 { '问题定义' }
+    default { '订票' }
+}
 Write-Host "[检查] 实际检索 ${probeQuestion}（spaceId=$configuredSpaceId），等待评分模型首次加载 ..."
 $body = @{ question=$probeQuestion; entities=@($probeQuestion); historyEntities=@(); historyMessages=@(); relation=$null; spaceId=$configuredSpaceId; topK=200 } | ConvertTo-Json -Compress
 try {

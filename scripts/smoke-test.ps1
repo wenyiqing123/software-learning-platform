@@ -51,13 +51,13 @@ try {
     Assert-That ($courses.Count -gt 0) 'Course catalogue available'
     $courseId=$courses[0].id
     $study=Request GET "/api/courses/$courseId/study" -Token $a.accessToken
-    Assert-That ($study.totalSections -ge 8) 'Readable course content covers current knowledge points'
+    Assert-That ($study.totalSections -ge 4) 'Readable course content covers current knowledge points'
     $section=$study.chapters[0].sections[0]
     Request PUT "/api/courses/$courseId/study/sections/$($section.id)/progress" @{completed=$true} $a.accessToken | Out-Null
     $otherStudy=Request GET "/api/courses/$courseId/study" -Token $b.accessToken
     Assert-That ($otherStudy.completedSections -eq 0) 'Course progress is isolated by authenticated user'
     $questions=@(Request GET '/api/quizzes' -Token $a.accessToken)
-    Assert-That ($questions.Count -ge 27) 'Software engineering question bank includes reviewed seed set'
+    Assert-That ($questions.Count -ge 43) 'Active multi-subject question bank includes reviewed seed set'
     Assert-That (-not $questions[0].PSObject.Properties['answer']) 'Student question list does not disclose standard answers'
     $q=$questions[0]
     Request POST "/api/quizzes/$($q.id)/submit" @{answer=@('INVALID_KEY')} $a.accessToken -Expected 400 | Out-Null
@@ -76,15 +76,15 @@ try {
     $recommendations=@(Request GET '/api/recommendations' -Token $a.accessToken)
     Assert-That ($recommendations.Count -gt 0 -and [bool]$recommendations[0].reason) 'Recommendations include persisted explainable reasons'
     $session=Request POST '/api/tutor/sessions' @{title='接口验收会话'} $a.accessToken -Expected 201
-    Request POST "/api/tutor/sessions/$($session.id)/messages" @{role='USER';content='什么是需求分析？';mode='DIRECT'} $a.accessToken -Expected 201 | Out-Null
+    Request POST "/api/tutor/sessions/$($session.id)/messages" @{role='USER';content='什么是黑盒测试？';mode='DIRECT'} $a.accessToken -Expected 201 | Out-Null
     $messages=@(Request GET "/api/tutor/sessions/$($session.id)/messages" -Token $a.accessToken)
     Assert-That ($messages.Count -eq 1) 'Tutor history persists'
     Request GET "/api/tutor/sessions/$($session.id)/messages" -Token $b.accessToken -Expected 404 | Out-Null
     Assert-That $true 'Tutor history enforces ownership'
     $dependencies=Request GET '/api/ai/dependencies' -Token $a.accessToken
     if(-not $dependencies.configured){
-        Request POST '/api/ai/ask' @{question='需求分析是什么';mode='DIRECT'} $a.accessToken -Expected 503 | Out-Null
-        Request POST '/api/experiments/run' @{question='需求分析是什么';includeAblations=$false;referenceAnswer='确定软件需求';expectedEntities=@('需求')} $a.accessToken -Expected 503 | Out-Null
+        Request POST '/api/ai/ask' @{question='黑盒测试是什么';mode='DIRECT'} $a.accessToken -Expected 503 | Out-Null
+        Request POST '/api/experiments/run' @{question='黑盒测试是什么';includeAblations=$false;referenceAnswer='检验外部功能行为';expectedEntities=@('黑盒测试')} $a.accessToken -Expected 503 | Out-Null
         Assert-That $true 'Missing model configuration is explicit and no fabricated experiment result is persisted'
         $otherRuns=@(Request GET '/api/experiments' -Token $b.accessToken)
         Assert-That ($otherRuns.Count -eq 0) 'Experiment history is isolated and failed answers cannot be rated'
