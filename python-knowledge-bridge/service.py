@@ -31,7 +31,15 @@ class KnowledgeService:
         self.retriever = NebulaRetriever(settings)
         self.resolver = EntityResolver(settings, self.retriever)
         self.scorer = SemanticScorer(settings)
-        self.provenance_index = ProvenanceIndex(settings.provenance_sidecar_path)
+        if settings.provenance_sidecars:
+            enabled = tuple(sid for sid in settings.provenance_sidecars if int(sid) != 1)
+            self.provenance_index = ProvenanceIndex(
+                sidecar_path=settings.provenance_sidecar_path,
+                enabled_space_ids=enabled or (2, 3),
+                space_sidecars=settings.provenance_sidecars,
+            )
+        else:
+            self.provenance_index = ProvenanceIndex(settings.provenance_sidecar_path)
         self._triple_cache: Dict[int, Tuple[float, List[List[str]]]] = {}
         self._cache_lock = threading.RLock()
 

@@ -5,7 +5,7 @@ import ctypes
 import time
 import sys
 
-space_dict = {1: "air_ticket", 2: "textbook_ch3_pptx"}
+space_dict = {1: "air_ticket", 2: "textbook_ch3_pptx", 3: "multi_subject_kg"}
 
 
 def bytes_to_long(bytes_data):

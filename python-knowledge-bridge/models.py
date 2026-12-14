@@ -44,6 +44,8 @@ class TripleProvenance(CamelModel):
     slide_numbers: List[int] = Field(default_factory=list)
     evidence_quote: Optional[str] = None
     qualifiers: List[TripleQualifier] = Field(default_factory=list)
+    subject_id: Optional[str] = None
+    subject_name: Optional[str] = None
 
 
 class TripleHit(CamelModel):

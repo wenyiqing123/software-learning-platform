@@ -231,6 +231,100 @@ class ProvenanceIndexTests(unittest.TestCase):
         assert hit is not None
         self.assertEqual(hit.slide_numbers, [6])
         self.assertIn("问题定义报告", hit.evidence_quote or "")
+        self.assertIsNone(hit.subject_name)
+
+    def test_bundled_space3_sidecar_routes_by_space_and_includes_chinese_subject_name(self) -> None:
+        nebula_dir = Path(__file__).resolve().parent / "nebula"
+        space2 = nebula_dir / "space2_provenance.json"
+        space3 = nebula_dir / "space3_provenance.json"
+        self.assertTrue(space3.is_file(), "space3_provenance.json 必须随仓库一起内置")
+
+        index = ProvenanceIndex(
+            sidecar_path=space2,
+            enabled_space_ids=(1, 2, 3),
+            space_sidecars={1: space2, 2: space2, 3: space3},
+        )
+        # 即使误传 enabled_space_ids 包含 1，space 1 也绝不允许激活旁路溯源
+        self.assertIsNone(index.lookup(1, "问题定义", "输出", "问题定义报告"))
+
+        # space 2 与 space 3 相互隔离且分别返回所属空间条目
+        self.assertGreaterEqual(index.size_for_space(2), 900)
+        self.assertEqual(index.size_for_space(3), 2462)
+        hit_s2 = index.lookup(2, "问题定义", "输出", "问题定义报告")
+        self.assertIsNotNone(hit_s2)
+        assert hit_s2 is not None
+        self.assertIsNone(hit_s2.subject_name)
+
+        hit_s3 = index.lookup(3, "12306铁路订票系统", "可能导致", "计算错误")
+        self.assertIsNotNone(hit_s3)
+        assert hit_s3 is not None
+        self.assertEqual(hit_s3.subject_id, "01_software_testing")
+        self.assertEqual(hit_s3.subject_name, "软件测试")
+        self.assertEqual(hit_s3.slide_numbers, [17])
+        self.assertIsNone(index.lookup(3, "问题定义", "输出", "问题定义报告"))
+
+    def test_service_routes_space3_provenance_while_preserving_space1_and_topk_zero(self) -> None:
+        nebula_dir = Path(__file__).resolve().parent / "nebula"
+        base = Settings.from_env()
+        settings = Settings(
+            bridge_root=base.bridge_root,
+            project_root=base.project_root,
+            nebula_host=base.nebula_host,
+            nebula_port=base.nebula_port,
+            nebula_account=base.nebula_account,
+            nebula_password=base.nebula_password,
+            scoring_model_path=base.scoring_model_path,
+            scoring_device=base.scoring_device,
+            default_space_id=3,
+            host=base.host,
+            port=base.port,
+            entity_cache_seconds=base.entity_cache_seconds,
+            provenance_sidecar_path=nebula_dir / "space2_provenance.json",
+            provenance_sidecars={
+                2: nebula_dir / "space2_provenance.json",
+                3: nebula_dir / "space3_provenance.json",
+            },
+        )
+        service = KnowledgeService(settings)
+
+        class _MultiSpaceRetriever:
+            def list_entities(self, space_id: int):
+                return ["MySQL"] if space_id == 3 else ["问题定义"]
+
+            def list_triples(self, space_id: int, limit: int = 5000):
+                if space_id == 3:
+                    return [["MySQL", "产品", "开源免费的中小型数据库"]]
+                return [["问题定义", "输出", "问题定义报告"]]
+
+            def search(self, entity_name: str, relation: str | None, space_id: int):
+                return self.list_triples(space_id)
+
+            def close(self) -> None:
+                pass
+
+        service.retriever = _MultiSpaceRetriever()
+        service.resolver.retriever = service.retriever
+        service.scorer = _FakeScorer()
+
+        res_s3 = service.retrieve(
+            RetrieveRequest(question="MySQL是什么数据库？", entities=["MySQL"], spaceId=3, topK=10)
+        )
+        self.assertEqual(len(res_s3.triples), 1)
+        prov3 = res_s3.triples[0].provenance
+        self.assertIsNotNone(prov3)
+        assert prov3 is not None
+        self.assertEqual(prov3.subject_name, "MySQL与数据库")
+        self.assertEqual(prov3.subject_id, "02_mysql_database")
+
+        res_s1 = service.retrieve(
+            RetrieveRequest(question="问题定义", entities=["问题定义"], spaceId=1, topK=10)
+        )
+        self.assertIsNone(res_s1.triples[0].provenance)
+
+        res_raw = service.retrieve(
+            RetrieveRequest(question="MySQL是什么数据库？", entities=["MySQL"], spaceId=3, topK=0)
+        )
+        self.assertIsNone(res_raw.triples[0].provenance)
 
 
 if __name__ == "__main__":

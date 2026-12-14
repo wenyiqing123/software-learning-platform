@@ -1,0 +1,2463 @@
+subject,predicate,object
+考核方式,期末成绩占比,30%
+考核方式,平时出勤占比,15%
+考核方式,期末成绩占比,55%
+什么是软件,定义,程序 + 数据库 + 文档 + 服务
+处理方案,步骤,追踪开发是否在你测试完成后动过代码
+处理方案,原则,该是自己的责任绝不逃脱，不是自己的责任绝不背锅
+软件测试,定义,使用人工或自动手段来运行或测试某个系统的过程，目的在于检验其是否满足规定的需要，或是弄清楚预期结果与实际结果之间的差别
+SRS,定义,软件需求说明书的编制是为了使用户和软件开发者双方对该软件的初始规定有一个共同的理解，使之成为整个开发工作的基础
+软件需求说明书,包含,硬件要求
+软件需求说明书,包含,功能需求
+软件需求说明书,包含,性能需求
+软件需求说明书,包含,输入输出需求
+软件需求说明书,包含,接口需求
+软件需求说明书,包含,警示信息要求
+软件需求说明书,包含,保密安全要求
+软件需求说明书,包含,数据与数据库需求
+软件需求说明书,包含,文档和法规要求
+软件测试,技术要求不高,至少比编程容易多了
+发布的软件有质量问题,责任,软件测试人员
+良好的设计和高水平的程序员,不需要,测试
+软件需求规格说明,包含,所有用户需求
+软件测试,贯穿,软件生命周期
+不同阶段引入的缺陷,相对修复费用,1-200
+软件测试,特点,非建设性的工作，甚至是破坏性的
+软件测试的原则,包含,测试前应当准备好测试数据和与之对应的预期结果
+测试前应当准备好测试数据和与之对应的预期结果,要求,合理的输入条件
+测试前应当准备好测试数据和与之对应的预期结果,原则,不合理的输入条件
+程序提交测试后,责任,专门的测试人员进行测试
+严格执行测试计划,排除,随意性
+随意性,可能导致,丢失功能点
+严格的测试计划,帮助软件测试工程师,回归测试
+测试用例,要求,所有相关预期结果做全面的检查
+不充分的测试,缺点,是对用户的不负责任
+太充分的测试,缺点,是对公司不负责
+鱼塘法,帮助软件测试工程师,更好的估算bug总数或剩余bug数
+成对测试,要求,被测对象完全相同
+成对测试,要求,采样要足够多
+成对测试,要求,测试人员的水平要比较接近
+收集历史数据获得经验参数的方式,帮助软件测试工程师,分析和估算bug数量
+软件测试的原则,包含,充分注意测试当中的群集现象
+二八定理,关联,模块缺陷分布
+充分注意测试当中的群集现象,可能导致,总用同样的用例进行缺陷的查找和验证
+回归测试,可能导致,重复使用相同测试用例的问题
+软件测试的原则,包含,保存测试计划、测试用例、出错统计和最终分析报告
+保存测试计划、测试用例、出错统计和最终分析报告,目的,为维护工作提供充分的资料
+自动化测试,方法,手工测试中的低效问题
+迪斯尼公司,开发产品,狮子王游戏
+狮子王游戏,应用时间,1994年圣诞节
+美国爱国者导弹系统,应用时间,海湾战争
+美国爱国者导弹系统,可能导致,击毙28名美国士兵
+迪斯尼公司开发人员使用的电脑,要求,兼容性测试
+迪斯尼公司开发人员使用的电脑,要求,市场调查
+千年虫问题,可能导致,20世纪70年代早期程序员压缩存储空间
+千年虫问题,损失,数亿美元
+英特尔奔腾处理器计算错误,发现者,测试人员
+英特尔奔腾处理器计算错误,损失,4亿美元的经济损失和巨大名誉损失
+系统自带记事本错误,表明,打开后显示异常
+12306铁路订票系统,可能导致,计算错误
+奥运会订票系统,可能导致,计算错误
+ATM机,类型,多吐钱问题
+软件测试,目的,确保软件产品质量
+学习软件测试基础课程的意义,帮助开发工程师,分析需求，提高代码质量
+学习软件测试基础课程的意义,帮助产品分析师,养成站在用户角度思考问题的习惯
+软件测试的原则,包含,缺陷具有免疫性
+缺陷具有免疫性,表明,每修复3-4个缺陷，一般就会产生一个新的缺陷
+F22,表明,美国人高科技和优越性能中的隐患
+技术上的创新和经验上的守旧同样重要,表明,启示
+千年虫问题,表明,软件测试原则
+英特尔奔腾浮点除法缺陷,表明,软件测试原则
+美国爱国者导弹系统,表明,软件测试原则
+水手1号,表明,软件测试原则
+美国空军F22型猛禽战斗机,发生事件,飞越国际日期变更线后系统失灵
+软件测试,目的,提高软件质量
+软件测试,目的,确保软件满足需求
+西伯利亚天然气管道控制软件缺陷,可能导致,事故
+AT&T大型交换机软件的缺陷,可能导致,问题
+谷歌公司的gmail缺陷,可能导致,事件
+亚马逊云计算中心宕机,可能导致,故障
+初始阶段,开始时间,20世纪70年代以前
+测试与调试,区别开,1957年
+定义阶段,贡献者,Bill Hetzel
+定义阶段,方法,The Complete Guide to Software Testing
+定义阶段,贡献者,Glenford Myers
+定义阶段,方法,The Art of Software Testing
+集成阶段,开始时间,1980年代初
+集成阶段,标准出现,软件测试行业标准（IEEE/ANSI）和ISO国际标准
+Structured Software Testing,贡献者,Bill Hetzel
+定义阶段,特点,软件工程受到广泛关注，探索测试方法和过程
+David Gelperin,发表论文,The Growth of Software Testing
+The Growth of Software Testing,介绍,系统化软件测试和评估流程
+集成阶段,开始时间,1988年
+集成阶段,出现,QA和SQA部门
+管理、测试和最佳化阶段,开始时间,20世纪90年代
+Burnstein博士,介绍,测试成熟度模型(TMM)
+TMM成熟度等级,Level1,初始
+TMM成熟度等级,Level2,阶段定义
+TMM成熟度等级,Level3,集成
+TMM成熟度等级,Level4,管理和度量
+TMM成熟度等级,Level5,优化
+国外软件测试现状,理论研究,蓬勃发展
+国外软件测试现状,市场状况,繁荣
+国内软件测试现状,认识程度,不断提高
+国内软件测试现状,技术转变,从手动向自动化方式转变
+国内软件测试现状,人员需求,大，人员素质不断提高
+外包测试现状,组织,设立联合研发中心模式
+内部测试模式(In-House),定义,内部进行的测试活动
+现场测试模式(On-Site),定义,在客户现场进行的测试活动
+完全离岸外包模式(Off Shore),定义,在国外进行的测试活动
+现场增援与离岸结合模式(On Site+Off Shore),定义,结合了现场和离岸两种方式的测试活动
+黑盒测试,定义,通过测试来检测每个功能是否都能正常使用
+黑盒测试,特点,不考虑程序内部结构和特性，只检查外部接口和功能
+黑盒测试,目的,验证软件是否能适当地接收输入数据而产生正确的输出信息
+黑盒测试,作用,着眼于程序外部结构，主要针对软件界面和软件功能进行测试
+测试用例,原则,数量越少越好
+测试用例,原则,典型性越高越好
+测试用例,原则,对缺陷的定位性越强越好
+软件缺陷,定义,软件难以理解、不易使用、运行速度缓慢，或者最终用户认为不好
+软件缺陷,定义,未达到需求规格说明书中指明的功能
+软件缺陷,定义,出现了需求规格说明书中指明不应出现的错误
+软件缺陷,定义,功能超出需求规格说明书中指明的范围
+软件缺陷,定义,未达到需求规格说明书中虽未指出但应达到的目标
+软件缺陷,定义,软件功能超出需求规格说明书中指明的范围
+软件缺陷,定义,软件未达到需求规格说明书中虽未指出但应达到的目标
+黑盒测试,定义,把程序看作一个不能打开的黑盒子，在完全不考虑程序内部结构和内部特性的情况下检测每个功能是否正常使用
+白盒测试,定义,透明盒测试
+白盒测试,定义,逻辑驱动测试
+白盒测试,定义,基于代码的测试
+黑盒测试,定义,结构测试
+静态测试,定义,不运行代码进行的测试
+动态测试,定义,运行代码进行的测试
+自动化测试,适用场景,回归测试
+自动化测试,适用场景,更多更频繁的测试
+自动化测试,适用场景,跨平台的测试
+自动化测试,适用场景,手工测试无法实现的工作
+自动化测试,适用场景,测试过程和验证点比较稳定
+自动化测试,适用场景,时间短/一次性的项目
+自动化测试,缺点,需求变化多的项目，软件版本不稳定
+自动化测试,适用场景,涉及与物理设备交互的测试
+手工测试,定义,使用人工的方式进行测试
+自动化测试,定义,通过测试工具、测试脚本等手段，按照测试工程师的预订计划对软件产品进行自动的测试
+软件测试,帮助开发工程师,分析需求，提高代码质量
+软件测试,帮助产品分析师,养成站在用户角度思考问题的习惯
+软件测试,帮助软件测试工程师,扎实基本功
+软件测试,分为,黑盒
+软件测试,分为,白盒
+软件测试,分为,静态
+软件测试,分为,动态
+软件测试,类型,用例
+软件测试,类型,缺陷
+数据库,定义,存储和管理数据的仓库
+数据库管理系统,定义,操纵和管理数据库的大型软件
+SQL,定义,操作关系型数据库的编程语言，定义了一套操作关系型数据库统一标准
+MySQL,产品,开源免费的中小型数据库
+Oracle公司,产品,收费的大型数据库
+MicroSoft公司,产品,收费的中型的数据库
+PostgreSQL,产品,开源免费的中小型的数据库
+DB2,产品,大型收费数据库产品
+SQLite,定义,嵌入式的微型数据库
+MariaDB,产品,开源免费的中小型的数据库
+MySQL,版本类型,两种不同的版本
+MySQL Community Server 8.0.31,定义,本课程采用的最新社区版
+社区版本（MySQL Community Server）,版本类型,免费
+商业版本（MySQL Enterprise Edition）,版本类型,收费
+商业版本（MySQL Enterprise Edition）,试用期,30天
+商业版本（MySQL Enterprise Edition）,技术支持,官方提供
+社区版本（MySQL Community Server）,技术支持,不提供
+关系型数据库（RDBMS）,定义,建立在关系模型基础上，由多张相互连接的二维表组成的数据库
+SQL,特点,可以使用空格/缩进来增强语句的可读性
+SQL语句,规则,以分号结尾
+MySQL数据模型,特点,使用表存储数据，格式统一，便于维护
+SQL,定义,一门操作关系型数据库的编程语言，定义操作所有关系型数据库的统一标准
+MySQL,工具,mysql -u用户名 -p密码 [ -h数据库服务器IP地址 -P端口号 ]
+SQL分类,分为,四大类
+DDL,定义,Data Definition Language，数据定义语言，用来定义数据库对象(数据库、表)
+DML,定义,Data Manipulation Language，数据操作语言，用来对数据库表中的数据进行增删改
+DQL,定义,数据查询语言，用来查询数据库中表的记录
+SQL语句,规则,单行/多行书写，以分号结束
+SQL语句,规则,可以增加缩进/空格来增强可读性
+SQL语句,规则,关键字不区分大小写
+SQL语句,规则,注释：单行注释（-- 注释），多行注释（/* 注释 */）
+database,别名,schema
+DataGrip,定义,JetBrains旗下的一款数据库管理工具，是管理和开发MySQL、Oracle、PostgreSQL的理想解决方案
+DataGrip,产品,https://www.jetbrains.com/zh-cn/datagrip/
+create database [ if not exists ] 数据库名 ;,操作结果,创建一个新的数据库
+drop database [ if exists ] 数据库名 ;,操作结果,删除指定的数据库及其所有数据
+show databases;,操作结果,列出当前MySQL服务器上的所有数据库
+select database();,操作结果,返回当前使用的数据库名称
+use 数据库名,目标,切换到指定的数据库
+DDL,定义,表操作
+"create table 表名( 字段1 字段类型 [ 约束 ] [ comment 字段1注释 ] , ...... 字段n 字段类型 [ 约束 ] [ comment 字段n注释 ] ) [ comment 表注释 ];",规则,创建表的语法
+约束,定义,作用于表中字段上的规则，用于限制存储在表中的数据
+约束,原则,保证数据库中数据的正确性、有效性和完整性
+非空约束,规则,限制该字段值不能为null
+非空约束,规则,not null
+唯一约束,特点,保证字段的所有数据都是唯一、不重复的
+唯一约束,规则,unique
+主键约束,作用,主键是一行数据的唯一标识，要求非空且唯一
+主键约束,规则,primary key
+默认约束,作用,保存数据时，如果未指定该字段值，则采用默认值
+默认约束,规则,default
+外键约束,作用,让两张表的数据建立连接，保证数据的一致性和完整性
+外键约束,规则,foreign key
+DDL（表操作）,输入,《MySQL数据类型》
+create_time,定义,记录的是当前这条数据插入的时间
+update_time,定义,记录当前这条数据最后更新的时间
+DDL（表操作）,包含,show tables;
+DDL（表操作）,包含,desc 表名;
+DDL（表操作）,包含,show create table 表名;
+DDL（表操作）,规则,添加字段：alter table 表名 add 字段名 类型(长度) [comment 注释] [约束];
+DDL（表操作）,规则,修改字段类型：alter table 表名 modify 字段名 新数据类型(长度);
+DDL（表操作）,规则,修改字段名和字段类型：alter table 表名 change 旧字段名 新字段名 类型 (长度) [comment 注释] [约束];
+DDL（表操作）,规则,删除字段：alter table 表名 drop column 字段名;
+DDL（表操作）,规则,修改表名：rename table 表名 to 新表名;
+DDL（表操作）,限制,在删除表时，表中的全部数据也会被删除
+DDL（表操作）,规则,删除表：drop table [ if exists ] 表名;
+DML,定义,Data Manipulation Language(数据操作语言)
+DML,功能,对数据库中表的数据记录进行增、删、改操作
+INSERT,规则,指定的字段顺序需要与值的顺序是一一对应的
+INSERT,规则,字符串和日期型数据应该包含在引号中
+INSERT,限制,插入的数据大小，应该在字段的规定范围内
+DML（INSERT）,输入,"指定字段添加数据：insert into 表名 (字段名1, 字段名2) values (值1, 值2);"
+DML（INSERT）,输入,"全部字段添加数据：insert into 表名 values (值1, 值2, ...);"
+DML（INSERT）,输入,"批量添加数据（指定字段）：insert into 表名 (字段名1, 字段名2) values (值1, 值2), (值1, 值2);"
+DML（INSERT）,输入,"批量添加数据（全部字段）：insert into 表名 values (值1, 值2, ...), (值1, 值2, ...)"
+DML（UPDATE）,方法,"update 表名 set 字段名1 = 值1 , 字段名2 = 值2 , .... [ where 条件 ] ;"
+DELETE 语句,操作结果,删除整张表的所有数据
+DELETE 语句,限制,不能删除某一个字段的值(如果要操作，可以使用UPDATE，将该字段的值置为NULL)
+DELETE 语句,方法,delete from 表名 [ where 条件 ];
+DML（UPDATE）,原则,"修改数据：update 表名 set 字段名1 = 值1 , 字段名2 = 值2 , .... [ where 条件 ] ;"
+DELETE 语句,原则,删除数据：delete from 表名 [ where 条件 ];
+Spring,定义,一种开发生态圈
+Spring,提供,若干个子项目
+Spring 子项目,完成,特定的功能
+SpringBoot,作用,帮助快速构建应用程序
+SpringBoot,优点,简化配置，提高开发效率
+SpringBootWeb入门,步骤,创建springboot工程，并勾选web开发相关依赖
+SpringBootWeb入门,步骤,定义HelloController类，添加方法 hello，并添加注解
+SpringBootWeb入门,步骤,运行测试
+HTTP协议,作用,"用于浏览器发起请求 /hello后，给浏览器返回字符串 ""Hello World ~"""
+SpringBootWeb快速入门,步骤,创建springboot工程
+创建springboot工程,输入,填写模块信息
+创建springboot工程,添加,勾选web开发相关依赖
+SpringBootWeb快速入门,步骤,创建请求处理类HelloController
+创建请求处理类HelloController,添加,请求处理方法hello
+请求处理方法hello,添加,注解
+SpringBootWeb快速入门,步骤,运行启动类
+运行启动类,输入,打开浏览器测试
+HTTP协议,特点,基于TCP协议：面向连接，安全
+HTTP协议,特点,基于请求-响应模型的：一次请求对应一次响应
+HTTP协议,定义,规定了浏览器和服务器之间数据传输的规则
+HTTP协议,优点,速度快
+HTTP协议,缺点,多次请求间不能共享数据
+HTTP协议,特点,无状态的协议：对于事务处理没有记忆能力。每次请求-响应都是独立的
+HTTP协议,定义,Hyper Text Transfer Protocol，超文本传输协议
+HTTP协议,规则,规定了浏览器和服务器之间数据传输的规则
+请求头,组成,key：value
+Host,定义,请求的主机名
+User-Agent,定义,浏览器版本，例如Chrome浏览器的标识类似Mozilla/5.0 ... Chrome/79，IE浏览器的标识类似Mozilla/5.0 (Windows NT ...) like Gecko
+Accept,定义,表示浏览器能接收的资源类型，如text/*，image/*或者*/*表示所有
+Accept-Language,作用,表示浏览器偏好的语言，服务器可以据此返回不同语言的网页
+Accept-Encoding,定义,"表示浏览器可以支持的压缩类型，例如gzip, deflate等"
+Content-Type,定义,请求主体的数据类型
+Content-Length,定义,请求主体的大小（单位：字节）
+HTTP协议,定义,超文本传输协议，规定了浏览器和服务器之间数据传输的规则
+请求方式-GET,参数位置,请求行中
+请求方式-POST,参数位置,请求体中
+HTTP响应格式,组成,响应行+响应头+响应体
+请求方式-GET,特点,请求大小是有限制的
+请求方式-POST,特点,请求大小是没有限制的
+HTTP响应格式,定义,A B 3xx (B) 重定向
+1xx,定义,临时状态码，表示请求已经接收，告诉客户端应该继续请求或者如果它已经完成则忽略它。
+2xx,定义,成功-表示请求已经被成功接收，处理已完成。
+3xx,定义,重定向-重定向到其他地方；让客户端再发起一次请求以完成整个处理。
+4xx,定义,客户端错误-处理发生错误，责任在客户端。如: 请求了不存在的资源、客户端未被授权、禁止访问等。
+5xx,定义,服务器错误-处理发生错误，责任在服务端。如：程序抛出异常等。
+Content-Type,定义,表示该响应内容的类型，例如text/html，application/json。
+Content-Length,定义,表示该响应内容的长度（字节数）。
+Content-Encoding,定义,表示该响应压缩算法，例如gzip。
+Cache-Control,定义,指示客户端应如何缓存，例如max-age=300表示可以最多缓存300秒。
+Set-Cookie,定义,告诉浏览器为当前页面所在的域设置cookie。
+HTTP响应格式,包含,响应行
+HTTP响应格式,包含,响应头
+HTTP响应格式,包含,响应体
+HTTP协议,定义,Hyper Text Transfer Protocol，超文本传输协议，规定了浏览器和服务器之间数据传输的规则
+Web服务器,封装,HTTP协议的操作
+Web服务器,封装,提供网上信息浏览服务
+Tomcat,被称为,Web容器
+Tomcat,被称为,Servlet容器
+Tomcat,实现,Servlet/JSP少量JavaEE规范
+Tomcat,封装,HTTP协议操作
+Tomcat,提供,网上信息浏览服务
+Tomcat,依赖于,Apache 软件基金会一个核心项目
+Servlet程序,依赖于,Tomcat
+Tomcat,卸载方式,直接删除目录即可
+Tomcat,启动方式,双击：bin/startup.bat
+Tomcat,正常关闭命令,Ctrl+C
+Tomcat,日志文件,日志文件
+Tomcat,临时文件,临时文件
+Tomcat,应用发布目录,将项目放置到webapps目录下
+Tomcat,工作目录,工作目录
+启动窗口一闪而过,原因,检查JAVA_HOME环境变量是否正确配置
+端口号冲突,方法,找到对应程序，将其关闭掉
+Tomcat,默认HTTP协议端口号,80
+Tomcat,修改端口号,配置Tomcat端口号（conf/server.xml）
+SpringBootWeb-入门程序解析,起步依赖,spring-boot-starter-web
+SpringBootWeb-入门程序解析,起步依赖,spring-boot-starter-test
+spring-boot-starter-web,包含,web应用开发所需要的常见依赖
+spring-boot-starter-test,包含,单元测试所需要的常见依赖
+基于Springboot开发的web应用程序,启动方式,tomcat服务器
+启动类运行时,启动方式,内嵌Tomcat服务器
+JavaScript,定义,一门跨平台、面向对象的脚本语言
+Web标准,制定组织,W3C
+HTML,作用,负责网页的基本结构（页面元素和内容）
+CSS,作用,负责网页的表现效果（页面元素的外观、位置等页面样式，如：颜色、大小等）
+JavaScript,用途,控制网页行为
+JavaScript,特点,使网页可交互
+JavaScript,对比,完全不同，不论是概念还是设计
+ECMAScript6,定义,最主流的 JavaScript 版本（发布于 2015 年)
+JavaScript,发明者,Brendan Eich
+JavaScript,成为ECMA标准年份,1997年
+ECMAScript,制定组织,ECMA国际
+外部脚本,包含,只包含JS代码，不包含<script>标签
+JavaScript引入方式,包含,内部脚本
+JavaScript引入方式,包含,外部脚本
+"<script src=""js/demo.js""></script>",规则,"<script src=""js/file.js"">...</script> 格式"
+内部脚本,定义,将JS代码定义在html页面的<script></script>中
+外部脚本,定义,将JS代码定义在js文件中，通过<script></script>标签引入
+<script>标签,规则,<script>...</script> 格式
+内部脚本,建议,将<script></script>放在<body>的底部
+JavaScript,区分大小写,变量名、函数名以及其他一切东西都是区分大小写的
+单行注释,定义,// 注释内容
+多行注释,定义,/* 注释内容 */
+代码块,规则,使用大括号表示
+window.alert(),输出,浏览器弹出警告框
+document.write(),输出,"写入HTML,在浏览器展示"
+console.log(),输出,写入浏览器控制台
+JavaScript,定义,一门弱类型语言
+var 关键字,用途,声明变量
+变量名,规则,可以包含字母、数字、下划线或美元符号
+变量名,规则,不能以数字开头
+let 关键字,新增关键字,ECMAScript 6
+let 关键字,特点,块级作用域
+let 关键字,特点,不允许重复声明
+const 关键字,新增关键字,ECMAScript 6
+const 关键字,用途,声明只读常量
+const 关键字,特点,一旦声明，值不能改变
+JavaScript,分为,原始类型 和 引用类型
+typeof 运算符,定义,用于获取数据类型的运算符
+number 数据类型,定义,数字（整数、小数、NaN(Not a Number)）
+string 数据类型,定义,字符串，单双引皆可
+boolean 数据类型,定义,布尔。true，false
+null 值,定义,对象为空
+undefined 值,定义,当声明的变量未初始化时，默认值是 undefined
+原始类型,包含,number 数据类型
+原始类型,包含,string 数据类型
+原始类型,包含,boolean 数据类型
+原始类型,包含,null 值
+原始类型,包含,undefined 值
+算术运算符,包括,+
+算术运算符,包括,-
+算术运算符,包括,*
+算术运算符,包括,/
+算术运算符,包括,%
+算术运算符,包括,++
+算术运算符,包括,--
+赋值运算符,包括,=
+赋值运算符,包括,+=
+赋值运算符,包括,-=
+赋值运算符,包括,*=
+赋值运算符,包括,/=
+赋值运算符,包括,%=
+比较运算符,包括,>
+比较运算符,包括,<
+比较运算符,包括,>=
+比较运算符,包括,<=
+比较运算符,包括,!=
+比较运算符,包括,==
+比较运算符,包括,===
+逻辑运算符,包括,&&
+逻辑运算符,包括,||
+逻辑运算符,包括,!
+三元运算符,定义,条件表达式 ? true_value : false_value
+==,特点,会进行类型转换
+===,特点,不会进行类型转换
+Number类型转为boolean,特点,0 和 NaN 为 false，其他均转为 true
+String类型转为boolean,特点,空字符串为 false，其他均转为 true
+Null和undefined类型转为boolean,特点,均为 false
+JavaScript 函数,定义,通过 function 关键字进行定义
+函数,描述,执行特定任务的代码块
+函数调用,输入,实际参数列表
+函数,实现,执行特定任务的代码块
+function 关键字进行定义,形式参数,不需要类型
+function 关键字进行定义,输出,不需要定义类型，可以在函数内部直接使用return返回即可
+JavaScript 数组,定义,用于定义数组
+Array 对象,方式一,var 变量名 = new Array(元素列表);
+Array 对象,方式二,var 变量名 = [ 元素列表 ];
+JavaScript 数组,特点,存储任意类型的元素
+JavaScript 数组,特点,长度可变
+JavaScript,特点,弱类型
+Array 对象,用途,类似于 Java 中的集合
+箭头函数(ES6),定义,用来简化函数定义语法
+箭头函数(ES6),描述,(…) => { … }
+length属性,描述,设置或返回数组中元素的数量
+forEach方法,作用,遍历数组中的每个有值的元素，并调用一次传入的函数
+push方法,用途,将新元素添加到数组的末尾，并返回新的长度
+splice方法,作用,从数组中删除元素
+String,定义,"字符串对象创建方式有两种： var 变量名 = new String(""…"") ; //方式一 var 变量名 = ""…"" ; //方式二"
+String,特点,length | 字符串的长度
+String,方法,charAt() | 返回在指定位置的字符
+String,方法,indexOf() | 检索字符串
+String,方法,trim() | 去除字符串两边的空格
+String,方法,substring() | 提取字符串中两个指定的索引号之间的字符
+JavaScript自定义对象,规则,"var 对象名 = { 属性名1: 属性值1, 属性名2: 属性值2, 属性名3: 属性值3, 函数名称: function(形参列表){} };"
+user.eat(),方法,对象名.函数名()
+JSON-介绍,定义,JavaScript Object Notation，JavaScript对象标记法
+JSON,特点,语法简单，层次结构鲜明
+JSON,用途,作为数据载体，在网络中进行数据传输
+JSON-基础语法,定义,JavaScript 对象表示法
+value,分为,数字（整数或浮点数）
+value,分为,字符串（在双引号中）
+value,分为,逻辑值（true 或 false）
+value,分为,数组（在方括号中）
+value,分为,对象（在花括号中）
+value,分为,null
+JSON.parse,用途,将 JSON 字符串转为 JS 对象
+JSON.stringify,用途,将 JS 对象转为 JSON 字符串
+BOM 概念,定义,Browser Object Model 浏览器对象模型，允许 JavaScript 与浏览器对话
+BOM,组成,Window：浏览器窗口对象
+BOM,组成,Navigator：浏览器对象
+BOM,组成,Screen：屏幕对象
+BOM,组成,History：历史记录对象
+BOM,组成,Location：地址栏对象
+Window,定义,浏览器窗口对象
+window,获取,直接使用window
+window.history,关联,History 对象
+window.location,关联,Location 对象
+window.navigator,关联,Navigator 对象
+alert(),作用,显示带有一段消息和一个确认按钮的警告框
+confirm(),作用,显示带有一段消息以及确认按钮和取消按钮的对话框
+setInterval(),用途,按照指定的周期（以毫秒计）来调用函数或计算表达式
+setTimeout(),用途,在指定的毫秒数后调用函数或计算表达式
+Location,定义,地址栏对象
+window.location,获取,使用 window.location 获取
+location.href,定义,设置或返回完整的URL
+DOM,定义,Document Object Model
+DOM,作用,将标记语言的各个组成部分封装为对应的对象
+Document,定义,整个文档对象
+Element,定义,元素对象
+Attribute,定义,属性对象
+Text,定义,文本对象
+Comment,定义,注释对象
+JavaScript,依赖于,DOM
+JavaScript,用途,对HTML进行操作
+JavaScript,方式一,改变 HTML 元素的内容
+JavaScript,方式二,改变 HTML 元素的样式（CSS）
+JavaScript,作用,对 HTML DOM 事件作出反应
+JavaScript,方法,添加和删除 HTML 元素
+DOM,定义,W3C（万维网联盟）的标准，定义了访问HTML和XML文档的标准
+DOM,包含,Core DOM
+DOM,包含,XML DOM
+DOM,包含,HTML 文档的标准模型
+Core DOM,定义,所有文档类型的标准模型
+Core DOM,组成,Document对象+Element对象+Attribute对象+Text对象+Comment对象
+XML DOM,定义,XML 文档的标准模型
+Document对象,获取,Element对象
+window对象,获取,Document对象
+document.getElementById('h1'),方式一,根据id属性值获取单个Element对象
+document.getElementsByTagName('div'),方式二,根据标签名称获取Element对象数组
+document.getElementsByName('hobby'),方式三,根据name属性值获取Element对象数组
+document.getElementsByClassName('cls'),方式四,根据class属性值获取Element对象数组
+JavaScript,用途,通过DOM操作完成效果实现
+HTML事件,定义,发生在HTML元素上的事情
+按钮被点击,关联,HTML事件
+鼠标移动到元素上,关联,HTML事件
+按下键盘按键,关联,HTML事件
+方式一,定义,通过 HTML标签中的事件属性进行绑定
+方式二,定义,通过 DOM 元素属性绑定
+onclick属性,状态,鼠标单击事件
+onload,状态,某个页面或图像被完成加载时触发的事件
+onsubmit,状态,当表单提交时触发该事件
+id为'btn'的DOM元素,组成,onclick属性绑定函数调用示例
+JS事件监听,包含,常见事件
+HTML标签,方式一,通过 HTML 标签中的事件属性进行绑定
+DOM元素属性,方式二,通过 DOM 元素属性绑定
+Vue,定义,一套前端框架
+Vue,特点,免除原生JavaScript中的DOM操作
+Vue,优点,更加快捷、更加高效
+Vue,描述,简化书写
+MVVM(Model-View-ViewModel),描述,基于此思想，实现数据的双向绑定
+Vue框架,定义,是一套可重用的、通用的、软件基础代码模型
+新建HTML页面,步骤,引入Vue.js文件
+JS代码区域,创建位置,"<script src=""js/vue.js""></script> <script> new Vue({ el: ""#app"", data: { message: ""Hello Vue!"" } }) </script>"
+Vue核心对象,定义,"{ el: '#app', data: { message: 'Hello Vue!' } }"
+v-model,作用,在表单元素上创建双向数据绑定
+v-on,作用,为HTML标签绑定事件
+v-if,作用,"条件性的渲染某元素，判定为true时渲染,否则不渲染"
+v-for,作用,列表渲染，遍历容器的元素或者对象的属性
+v-bind,作用,"为HTML标签绑定属性值，如设置 href, css样式等"
+通过v-bind或者v-model绑定的变量,要求,必须在数据模型中声明
+v-bind,定义,"为HTML标签绑定属性值，如设置 href , css样式等"
+v-model,定义,在表单元素上创建双向数据绑定
+@click,方式二,<input type='button' value='按钮' @click='handle()'>
+v-on:click,方式一,<input type='button' value='按钮' v-on:click='handle()'>
+v-if,定义,"条件性的渲染某元素，判定为true时渲染,否则不渲染"
+v-show,定义,根据条件展示某元素，区别在于切换的是display属性的值
+v-for,定义,列表渲染，遍历容器的元素或者对象的属性
+v-show,作用,根据条件展示某元素，区别在于切换的是display属性的值
+Vue常用指令,包含,Vue生命周期
+Vue生命周期,定义,一个对象从创建到销毁的整个过程
+Vue生命周期,分为,八个阶段
+Vue生命周期,状态,beforeCreate | 创建前；created | 创建后；beforeMount | 挂载前；mounted | 挂载完成；beforeUpdate | 更新前；updated | 更新后；beforeDestroy | 销毁前；destroyed | 销毁后
+Vue,定义,一个基于MVVM模型的前端js框架
+Vue,包含,v-if
+Vue,包含,v-show
+Vue,包含,v-model
+Vue,包含,v-bind
+Vue,包含,v-on
+Vue,包含,v-for
+Vue,包含,mounted
+广义的数据挖掘,定义,针对收集的大规模数据，应用整套科学工具和挖掘技术（如数据、计算、可视化、分析、统计、实验、问题定义、建模与验证等），从数据之中发现隐含的、对决策有参考意义的信息、价值和趋势
+数据积累,是,企业的经验和业务的沉淀
+未来世界的石油,强调,数据的价值
+广义的数据挖掘,延伸出,数据分析
+广义的数据挖掘,延伸出,机器学习
+数据挖掘,包含,数据预处理
+数据挖掘,包含,算法应用
+数据挖掘,包含,模型评价
+数据挖掘,包含,结果检验
+数据挖掘软件,历史时期,19世纪90年代中期
+商用数据挖掘软件和开源工具,特点,成熟且提供易用的可视化界面
+商用数据挖掘软件和开源工具,包含,集成数据处理、建模、评估等功能
+脚本型语言,优点,兼具运行效率和开发效率
+脚本型语言,适用场景,用户有特定分析需求或实现改进的机器学习算法时
+WEKA,定义,用Java编写的知名的数据挖掘工作平台
+WEKA,作用,解决数据挖掘任务的实际需求
+WEKA,包含,大量机器学习算法
+WEKA,支持,多种标准数据挖掘任务
+开源工具,特点,灵活和易用
+RapidMiner,定义,支持数据挖掘、文本挖掘、机器学习、商业分析等任务的集成环境
+RapidMiner,目标,将数据变成宝贵的战略资产
+RapidMiner,适用场景,商业应用、学术研究、教育、敏捷开发等领域
+Python,定义,一门编程语言
+Python,特点,在科学计算和数据分析领域占据着越来越重要的地位
+Python,特点,运行效率已经可以媲美C/C++语言
+RapidMiner,依赖于,WEKA中的各种分析组件
+R语言,定义,为统计计算和图形显示而设计的语言环境
+R语言,开发者,"Rick Becker, John Chambers和Allan Wilks"
+R语言,实现,S语言
+R语言,包含,一系列统计与图形显示工具
+R语言,优点,方便地从各种类型的数据源中获取数据
+R语言,优点,高可拓展性
+R语言,优点,出色的统计计算功能
+R语言,优点,顶尖水准的制图功能
+R语言,优点,不断贡献强大功能的开源社区
+Python,缺点,作为脚本语言与C/C++这类编译语言相比，运行效率还不够快
+Python,原理,将源代码的语句编译为字节码的形式再解释出来
+R语言,对比,MATLAB
+Python安装,目标,顺利进行后续内容的学习以及避免不必要的麻烦
+学习编程语言的第一关,定义,安装和环境配置
+编程语言,定义,与计算机交流时使用的语言
+编程语言,特点,是一种被标准化的交流技巧，用于连接程序员的思维和计算机的操作
+Anaconda,定义,Python的科学计算发行版
+Anaconda,包含,Python本身
+Anaconda,包含,科学计算所需的主流模块
+Anaconda,包含,独立的包管理工具Conda
+Anaconda,包含,编辑器Jupyter
+Anaconda,包含,编辑器Spyder
+Anaconda,特点,开源精神和学术用途的免费额外性能提升
+Anaconda,作用,简化在Windows系统中安装Python
+自行安装原始的Python版本,容易忽略,自动改写环境变量配置参数功能
+使用Anaconda,原因,避免手动设置环境变量的复杂性
+Anaconda,自动配置环境变量PATH,是
+额外安装,避免,版本冲突
+Linux发行版,包含,Python 2.x的主程序
+Ubuntu 16.06,类型,Linux发行版
+a) 前往官方网站下载对应版本的Anaconda,步骤,安装Anaconda的第一步
+批处理指令,执行,$ bash ~/下载/Anaconda2-4.0.0-Linux-x86_64.sh
+用户协议许可,打印,屏幕上
+阅读用户协议许可并同意,前置于,输入yes来确认允许Anaconda为你自动配置环境变PATH
+输入yes来确认允许Anaconda为你自动配置环境变PATH,步骤,安装过程中的一个环节
+环境变量PATH,配置,由Anaconda自动设置
+环境变量PATH,配置,允许Anaconda自动设置环境变量
+直接输入python,表示,正确使用Anaconda版的Python
+后续步骤中需要的是,二进制文件,Command-Line Installer
+非图形化的安装界面,不是,Graphical Installer
+利用终端安装Anaconda,方法,源码编译
+Mac OS X系统用户,下载,对应版本的Anaconda
+Alt + Space,打开,Search界面
+terminal,输入,Terminal图标
+bash~/Downloads/Anaconda2-4.0.0-MacOSX-x86_64.sh,打印,用户协议许可
+文件末尾,输入,yes并敲击Enter键来表示同意内容并使用默认路径开始安装
+Mac下安装Python,要求,将Anaconda的位置加载至环境变量PATH的开头
+"export PATH=""$HOME/anaconda2/bin:$PATH""",配置,优先使用Anaconda版Python
+命令行版本的Python Shell,运行环境,Windows系统
+命令行版本的Python Shell,执行,在命令窗口中输入python
+同时按下Win + R键，输入cmd并按回车,打开,命令窗口
+命令窗口,表示,对应的Python版本信息和系统信息
+标识符>>>后面输入代码，程序返回结果,定义,交互式Shell
+带图形界面的Python GUI,执行,Windows下在所有程序上搜索IDLE
+Python Shell – IDLE,打开,带图形界面的Python GUI
+Python GUI,交互方式,通过菜单栏的File –> New File 创建Python脚本
+创建Python脚本,保存格式,.py文件
+Command Line,特点,一行接着一行输入并按回车输出
+运行Python脚本,执行,按顺序运行每行的代码
+PyCharm,类型,集成开发环境（Integrated Development Environment）
+第三方IDE,类型,集成开发环境（Integrated Development Environment）
+PyCharm,版本,免费社区版和付费商业版
+Python GUI,特点,能够在Python脚本上写多行代码
+运行Python脚本,打开,Python GUI界面
+第三方IDE,组成,代码版本管理、项目代码管理、代码自动补全
+第三方Python IDE,位置,清晰简洁的界面
+左侧栏,作用,组织代码和数据文件
+编辑区,位置,右边
+新建Python File,步骤,配合内置的自动补全，代码提示，调试运行功能进行代码的编辑、改正和优化
+第三方Python IDE,包含,Git
+大型项目,适用场景,代码量较多时
+PyCharm,特点,项目管理功能
+第三方Python IDE,工具,PyCharm
+第2章Linux操作基础,主讲人,梁如军
+第2章Linux操作基础,备注,考试重点
+Shell及其功能,包含,理解Shell功能和地位
+命令操作基础,包含,掌握命令格式、文件和通配符
+文件和目录,包含,学会使用命令帮助
+信息显示命令,包含,掌握各种常用命令的使用
+正则表达式和文本文件操作命令,包含,学会使用VIM文本编辑器
+Vim文本编辑器,包含,学会使用VIM文本编辑器
+命令补全、命令别名、命令历史,包含,学会使用命令补全、命令别名、命令历史
+重定向、管道、命令替换、命令组合,包含,掌握重定向、管道、命令替换、命令组合
+Shell变量 和 Shell环境,包含,掌握Shell变量的定义、作用域和使用
+Shell,定义,系统的用户界面，提供了用户与内核进行交互操作的一种接口(命令解释器)
+Shell,作用,接收用户输入的命令并把它送入内核去执行
+Shell,作用,协调用户与系统的一致性和在用户与系统之间进行交互
+Shell,重要性,在Linux系统上具有极其重要的地位
+Shell,包含,通配符（wild-card characters）
+Shell,包含,命令补全、别名机制、命令历史
+Shell,包含,I/O重定向（Input/output redirection）
+Shell,包含,管道（pipes）
+Shell,包含,命令替换（` ` 或$( )）
+Shell,包含,Shell编程语言（Shell Script）
+Shell,执行,内部命令
+Shell,执行,应用程序
+Shell,执行,shell脚本
+Bash,定义,Bourne Again Shell
+bash,特点,大多数Linux系统的默认Shell
+bash,兼容性,bsh
+bash,包含,C Shell和Korn Shell的优点
+bash,特点,灵活和强大的编程接口
+bash,特点,友好的用户界面
+Korn Shell,定义,Dave Korn所写的Shell
+Korn Shell,作用,UNIX系统上的标准Shell
+Public Domain Korn Shell,定义,Linux环境下专门为Linux编写的Korn Shell扩展版本
+tcsh,定义,C Shell的扩展
+tcsh,兼容性,csh
+tcsh,特点,命令行编辑和历史浏览特性
+Linux的元字符,定义,在 Shell 中有一些具有特殊的意义字符，称为 Shell 元字符（shell metacharacters）
+强引用,含义,'
+通配符,含义,*、?、!
+弱引用,含义,""""
+重定向,含义,<、>、>>
+转义字符,含义,\
+变量引用,含义,$
+注释符,含义,#
+命令分离符,含义,;
+命令分隔符,含义,空格、换行符
+Linux系统中可执行文件的分类,包含,内置命令
+Linux系统中可执行文件的分类,包含,外置命令
+Linux系统中可执行文件的分类,包含,实用程序
+Linux系统中可执行文件的分类,包含,用户程序
+Linux系统中可执行文件的分类,包含,Shell脚本
+内置命令,定义,出于效率的考虑，将一些常用命令的解释程序构造在Shell内部
+外置命令,存放目录,/bin、/sbin
+实用程序,存放目录,/usr/bin、/usr/sbin、/usr/share、/usr/local/bin等
+单字符参数,关系,-
+单词参数,关系,--
+cp命令,输入,源操作对象和目标操作对象
+命令执行结果,错误返回值,非零值
+$ ls,功能,显示目录内容
+$ ls -lRa /home,功能,递归列出/home下所有文件的详细信息
+$ cat abc xyz,功能,查看abc和xyz文件内容
+$ passwd,功能,更改用户密码
+$ su -,功能,切换到超级用户模式
+$ date,功能,显示或设置系统日期和时间
+$ cal 2011,功能,显示指定年份的日历
+ls --help,功能,显示ls命令的帮助信息
+chown,功能,改变文件属权
+find,功能,查找文件
+mv,功能,改名或移动文件
+chmod,功能,改变文件权限
+pwd,功能,显示当前所在的目录
+rm,功能,删除文件或目录
+cp,功能,拷贝文件
+tar,功能,文件打包
+mkdir,功能,创建目录
+rmdir,功能,删除目录
+which,功能,寻找命令
+ln,功能,创建文件链接
+touch,功能,改变文件的时间属性
+clear,功能,清除屏幕
+目录和文件名的命名规则,允许长度,长达255个字符
+目录和文件名的命名规则,特点,除了/之外，所有的字符都合法
+目录和文件名的命名规则,不推荐使用,空格符、制表符、退格符和特殊字符：？，@ # $ & () \ | ；‘ ’“ ”< >等
+目录和文件名的命名规则,特点,大小写敏感
+普通文件名,不推荐使用,+、-或.作为第一个字符
+以点开头的文件或目录,被解释为,隐含
+通配符*,不能匹配,首字符是点的文件或目录名
+ls *.c,作用,列出当前目录下的所有C语言源文件
+ls /home/*/*.c,作用,列出/home目录下所有子目录中的所有C语言源文件
+n*.conf,作用,列出当前目录下的所有以字母n开始的conf文件
+test?.dat,作用,列出当前目录下的以test开始的，随后一个字符是任意的.dat文件
+[abc]*,作用,列出当前目录下的首字符是a或b或c的所有文件
+[!abc]*,作用,列出当前目录下的首字符不是a或b或c的所有文件
+[a-zA-Z]*,作用,列出当前目录下的首字符是字母的所有文件
+p,被解释为,命名管道
+普通文件,定义,字节序列
+普通文件,可以是,程序源代码（c、c++、python、perl等）
+普通文件,可以是,可执行文件（文件编辑器、数据库系统、出版工具、绘图工具等）
+普通文件,可以是,图片
+普通文件,可以是,声音
+普通文件,可以是,图像
+目录文件,组成,一组目录项
+目录项,关联,其他文件或子目录
+文件名称,记录位置,父目录中
+硬连接文件,定义,在某目录中创建目录项，从而使不止一个目录可以引用到同一个文件
+硬链接关系,创建方式,ln命令行
+用户登录后,进入的目录,主目录
+用户的主目录,存放目录,/home/目录下
+每个用户,分配到,一个指定的组
+符号链接,又称,软链接
+符号链接的关系,创建方式,ln -s 命令行
+硬链接,不能建立指向目录的硬链接,指向目录
+软链接,可以建立指向目录的软链接,指向目录
+设备文件,至少与一个设备文件相关联,每个硬件设备
+外围硬件装置,定义,计算机中的外围硬件装置，即除了CPU和内存以外的所有设备
+字符设备,定义,如：键盘
+块设备,定义,如：磁盘
+用户,可以使用,设备名
+设备名,记录位置,文件系统中的设备文件的形式
+所有的设备文件,存放目录,/dev目录下
+/dev/null,定义,空设备
+/dev/zero,定义,零设备
+进程间通信（IPC）的机制,包括,套接字和命名管道
+命名管道（FIFO）文件,允许,运行在同一台计算机上的两个进程之间进行通信
+套接字（socket）,允许,运行在不同计算机上的进程之间的相互通信
+Linux 文件系统,定义,一个目录树的结构，从一个根目录开始
+根目录,别名,/（根目录）
+/bin,特点,存放基本命令程序(任何用户都可以调用)
+/sbin,作用,存放用于系统引导和管理命令，通常供root使用
+/usr,特点,此目录包含许多子目录，用来存放系统命令和程序等信息
+/etc,特点,存放与系统设置和管理相关的文件，如用户帐号、密码等
+/lib,作用,存放共享的函数库
+/root,特点,系统管理员（超级用户）专用目录
+/home,含义,存放用户专属目录（用户主目录）
+根目录,子目录,/bin
+根目录,子目录,/sbin
+根目录,子目录,/usr
+根目录,子目录,/etc
+根目录,子目录,/lib
+根目录,子目录,/root
+根目录,子目录,/home
+cd,功能,切换目录
+pwd,功能,显示当前工作目录
+rmdir,功能,删除空目录
+tree,功能,显示目录树
+用户登录后,进入的目录,用户的主目录
+-,表示,用 cd 命令切换目录前所在的目录
+.,表示,当前目录
+..,表示,父目录
+~,表示,用户主目录的绝对路径名
+路径,定义,文件或目录在文件系统中所处的位置
+绝对路径,特点,以斜线（/）开头，描述到文件位置的完整说明
+相对路径,特点,不以斜线（/）开头，指定相对于当前工作目录的位置
+ls命令,功能,显示文件或目录信息
+ls命令,规则,ls [选项] [目录或是文件]
+ls命令,默认排序方式,按字母顺序排序
+ls命令,参数,-a
+-a,作用,列出目录下的所有文件，包括以 . 开头的隐含文件
+ls命令,参数,-l
+-l,作用,列出文件的详细信息，通常称为“长格式”
+ls命令,参数,-d
+-d,作用,输入参数是目录时，只显示该目录本身
+ls命令,参数,-A
+-A,作用,显示除 “.” 和 “..” 外的所有文件
+ls命令,参数,-R
+-R,作用,递归地列出所有子目录下的文件
+ls命令,参数,-h
+-h,作用,以人类易读的单位显示文件大小
+ls命令,参数,-S
+-S,作用,以文件大小排序输出
+ls命令,参数,-t
+-t,作用,以时间排序输出
+mkdir,功能,创建空目录
+mkdir /home/lrj/mybin,被解释为,创建/home/lrj/mybin目录
+mkdir -p mydoc/FAQ,被解释为,创建mydoc/FAQ目录树
+"mkdir -p /srv/www/{abc,bcd}/htdocs",被解释为,创建/srv/www/abc/htdocs和/srv/www/bcd/htdocs目录
+tree,功能,显示目录结构
+tree /srv/www,被解释为,显示/srv/www目录树
+tree -L 3 /srv,被解释为,显示/srv的3级目录树
+touch命令,功能,生成新的空文件或更改现有文件的时间
+touch命令,参数,-a : 只更改访问时间
+touch命令,参数,-m : 只更改修改时间
+touch命令,参数,-t <STAMP> : 使用[[CC]YY]MMDDhhmm[.ss]格式的时间而非当前时间
+touch命令,参数,-r <参考文件或目录> : 使用指定文件的时间属性而非当前时间
+touch命令,功能,更新或创建文件的时间戳
+touch命令,包含,-a 参数
+touch命令,包含,-m 参数
+touch命令,包含,-t 参数
+touch命令,包含,-r 参数
+mtime,定义,最后修改时间 (ls -lt)
+ctime,定义,状态改变时间 (ls -lc)
+atime,定义,最后访问时间 (ls -lu)
+判断文件类型,目的,决定要使用的恰当命令或程序
+file [选项] <文件名>...,功能,获取文件的类型信息
+stat [选项] <文件名>...,功能,获取文件状态信息
+cp命令,功能,复制文件或目录
+cp命令,参数,[参数] <源> <目标>
+cp命令,参数,-a
+-a,含义,--dpR
+cp命令,参数,-r
+-r,含义,-R
+cp命令,参数,-p
+-p,含义,在复制文件过程中保留文件属性，包括属主、组、权限与时间戳
+cp命令,参数,-d
+-d,含义,当复制符号链接的源文件时，目标文件也将创建符号链接且指向源文件所链接的原始文件
+cp命令,参数,-f
+-f,含义,强制复制，不管目标是否存在
+cp命令,参数,-i
+-i,含义,交互式复制，覆盖文件前需要确认
+cp命令,参数,-u
+-u,含义,只有当源文件的状态改变时间（ctime）比目标文件更新时或目标尚不存在时才进行复制
+cp命令,功能,复制文件
+cp file1 file2,作用于文件时,将当前目录下的file1复制为file2
+cp some/dir/file1 someother/dir/,作用于文件时,将某目录下的文件复制到另一个目录
+cp /bin/cpio ~/bin,作用于文件时,复制文件 /bin/cpio 到 ~/bin 目录
+cp abc bcd mydoc,作用于文件时,将两个指定的文件复制到mydoc目录下
+cp some/dir/f* someother/dir/,作用于文件时,将某目录下的以f开头的文件复制到另一个目录
+cp /bin/?sh .,作用于文件时,使用“?”通配符复制多个文件到当前目录下
+"cp file{1,2,3} someother/dir/",作用于文件时,将当前目录下的file1、file2、file3复制到另外一个目录
+"cp /etc/httpd/conf/httpd.conf{,.orig}",作用于文件时,将/etc/httpd/conf/目录下的httpd.conf拷贝成httpd.conf.orig
+cp -r some/dir/ someother/dir/,作用于文件时,将某目录下的所有文件（包括子目录）复制到另一个目录
+ln命令,功能,创建链接文件
+ln命令,参数,-s
+-s,关系,创建符号链接，而非硬链接。
+ln命令,参数,-f
+-f,关系,强行创建链接，不论其是否存在。
+ln命令,参数,-i
+-i,关系,覆盖原有文件之前先询问用户。
+find命令,功能,在文件系统中查找匹配的文件
+<起始目录>,表示,指定的起始目录
+省略<起始目录>时表示当前目录,关系,默认情况下代表当前目录
+<选项表达式>,作用,控制 find 命令的行为
+<条件匹配表达式>,查找,根据匹配条件查找文件
+<动作表达式>,指定,对查找结果的操作
+不带任何参数的 find 命令,输出,递归显示当前目录下的文件列表
+find命令,参数,-L
+-L,查找,如果遇到符号链接文件，就跟踪链接所指的文件
+find命令,参数,-regextype TYPE
+-regextype TYPE,规则,指定 -regex 和 -iregex 使用的正则表达式类型，默认为 emacs
+find命令,参数,-depth/-d
+-depth/-d,查找,先处理目录中的文件再处理目录自身（即深度优先）
+find命令,参数,-mount/-xdev
+-mount/-xdev,限制,查找文件时不跨越文件系统
+find命令,参数,-maxdepth LEVELS
+-maxdepth LEVELS,限制,设置最大的查找深度
+find命令,参数,--help
+--help,输出,显示 find 命令帮助信息
+find命令,参数,--version
+--version,输出,显示 find 的版本
+find命令,条件表达式,-name PATTERN
+-name PATTERN,关系,匹配文件名
+find命令,条件表达式,-iname PATTERN
+-iname PATTERN,关系,匹配文件名（忽略大小写）
+find命令,条件表达式,-lname PATTERN
+-lname PATTERN,关系,匹配符号链接文件名
+find命令,条件表达式,-ilname PATTERN
+-ilname PATTERN,关系,匹配符号链接文件名（忽略大小写）
+find命令,条件表达式,-wholename PATTERN
+-wholename PATTERN,关系,匹配文件的完整路径（不把 ‘/’ 和 ‘.’ 作为特殊字符）
+find命令,条件表达式,-iwholename PATTERN
+-iwholename PATTERN,关系,匹配文件的完整路径（忽略大小写）
+find命令,查找,-name 'myfile'
+find命令,查找,-maxdepth 2 -name symfony
+find命令,查找,-name '???'
+find命令,查找,-iname '[a-z]*'
+find命令,查找,-name 'd*'
+find命令,查找,-name 'ch[0-2][0-9].txt*'
+find命令,查找,~ -name '*.txt'
+find命令,查找,. -name '[A-Z]*'
+find命令,查找,~目录下所有文件
+find命令,查找,~/book目录下包含ch0的文件
+find命令,查找,~/book目录下包含ch数字的文件
+find命令,查找,~/book目录下不区分大小写且包含ch数字.txt的文件
+find命令,包含,-amin N
+-amin N,查找,N分钟以前被访问过的所有文件
+find命令,包含,-atime N
+-atime N,查找,N天以前被访问过的所有文件
+find命令,包含,-cmin N
+-cmin N,查找,N分钟以前文件状态被修改过的所有文件（比如权限修改）
+find命令,包含,-ctime N
+-ctime N,查找,N天以前文件状态被修改过的所有文件 （比如权限修改）
+find命令,包含,-mmin N
+-mmin N,查找,N分钟以前文件内容被修改过的所有文件
+find命令,包含,-mtime N
+-mtime N,查找,N天以前文件内容被修改过的所有文件
+find命令,包含,-used N
+-used N,查找,被改动过之后，在N天内被存取过的所有文件
+find命令,查找,最近2天之内改动过的文件
+find命令,查找,最近2天之内被访问过的文件
+find命令,查找,60分钟之前改动过的文件
+find命令,查找,最近5分钟之内修改过的文件
+find命令,查找,30分钟之前被访问过的文件
+find命令,查找,2日内被改动之后被访问过的文件
+-mtime -2,条件表达式,-mtime -2
+-atime -2,条件表达式,-atime -2
+-mmin +60,条件表达式,-mmin +60
+-mmin -5,条件表达式,-mmin -5
+-amin +30,条件表达式,-amin +30
+-used -2,条件表达式,-used -2
+find命令,条件表达式,-newer FILE
+find命令,条件表达式,-cnewer FILE
+find命令,条件表达式,-anewer FILE
+-newer FILE,查找,所有比 FILE 的内容修改时间新的文件
+-cnewer FILE,查找,所有比 FILE 的状态修改时间新的文件（比如权限修改）
+-anewer FILE,查找,所有比 FILE 的访问时间新的文件
+find命令,条件表达式,-uid N
+-uid N,含义,用户ID为N的所有文件
+find命令,条件表达式,-gid N
+-gid N,含义,组ID为N的所有文件
+find命令,条件表达式,-user USERNAME
+-user USERNAME,含义,用户名为USERNAME的所有文件
+find命令,条件表达式,-group GROUPNAME
+-group GROUPNAME,含义,组名为GROUPNAME的所有文件
+find命令,条件表达式,-nouser
+-nouser,含义,文件属于不在/etc/passwd文件中的用户
+find命令,条件表达式,-nogroup
+-nogroup,含义,文件属于不在/etc/group文件中的组
+find命令,查找,在系统中已作废用户的文件
+find命令,查找,在系统中已作废组的文件
+find命令,查找,属于 osmond 用户的文件
+find命令,查找,属于 students 组的文件
+find命令,查找,UID为502的所有文件
+find命令,查找,UID大于600的所有文件
+find命令,查找,GID小于60的所有文件
+find命令,条件表达式,-perm MODE
+-perm MODE,定义,精确匹配权限模式为 MODE 的文件
+find命令,条件表达式,-perm -MODE
+-perm -MODE,定义,匹配权限模式至少为 MODE 的文件，用户、组和其他人这三种权限必须都匹配
+find命令,条件表达式,-perm /MODE
+-perm /MODE,定义,匹配权限模式至少为 MODE 的文件，用户、组和其他人这三种权限中有一种匹配即可
+MODE,定义,既可以使用字符模式也可以使用八进制的数值模式，通常使用八进制的数值模式
+find命令,条件表达式,-type TYPE
+TYPE,被解释为,b-块设备文件;c-字符设备文件;d-目录文件;p-命名管道;f-普通文件;l-符号链接;s-socket 文件
+find命令,条件表达式,-links N
+N,表示,有N个链接的文件
+find命令,条件表达式,-inum N
+N,表示,inode为N的文件
+find命令,条件表达式,-samefile NAME
+NAME,表示,与NAME文件具有相同inode的文件
+find命令,条件表达式,-size N[bcwkMG]
+N[bcwkMG],被解释为,大小为N的文件，单位可以为：b-512 字节的块（省略单位的默认值）; c-字节; w-双字节; k-Kilobytes; M-Megabytes; G-Gigabytes
+find命令,条件表达式,-empty
+-empty,表示,空文件
+find命令,条件表达式,-type d
+find命令,查找,在当前目录下查找目录
+find命令,条件表达式,-links +2
+find命令,查找,硬连接数大于2的文件
+find命令,条件表达式,-size +10k
+find命令,查找,长度大于10kB的文件
+find命令,条件表达式,-size 1G
+find命令,查找,长度等于1GB的文件
+find命令,条件表达式,-size -10M
+find命令,查找,长度小于10MB的文件
+find命令,查找,所有的空文件或目录
+组合条件表达式,方法,逻辑运算符与、或、非组成的复合条件
+(EXPR),作用,改变操作符优先次序
+! EXPR,表示,对表达式取反
+EXPR1 -a EXPR2,功能,与逻辑
+EXPR1 -o EXPR2,功能,逻辑或
+"EXPR1 , EXPR2",影响,继续评估 EXPR2
+find命令,查找,/tmp 目录下21天之前访问过的大于 10G 的文件
+find命令,条件表达式,-size +10M -a -atime +21
+find命令,查找,/home 目录下属主为 jjheng 或 osmond 的大于 10M 的文件
+find命令,条件表达式,-user jjheng -o -user osmond -size +10M
+find命令,查找,/tmp 目录下的属主不是 osmond 的文件
+find命令,条件表达式,! -user osmond
+find命令,查找,/mnt 下查找 *.txt 且文件系统类型不为 vfat 的文件
+find命令,条件表达式,-name '*.txt' ! -fstype vfat
+find命令,查找,/tmp 下查找名为 l 开头且类型为符号链接的文件
+find命令,条件表达式,-name 'l*' -type l
+find命令,查找,/var/log 目录下所有的5天前修改过的.log 文件
+find命令,条件表达式,-name '*.log' -mtime +5
+find命令,查找,所有比 FILE1 的内容修改时间新的且比 FILE2 旧的文件
+find命令,条件表达式,-newer FILE1 ! -newer FILE2
+-print,含义,在标准输出上列出查找结果（每行一个文件）
+find命令,包含,-print
+-ls,含义,使用 ‘ls -dils’ 在标准输出上列出查找结果
+find命令,包含,-ls
+-prune,含义,忽略对某个目录的查找
+find命令,包含,-prune
+-exec COMMAND {} \;,作用于文件时,对符合查找条件的文件执行 Linux 命令
+find命令,包含,-exec COMMAND {} \;
+-ok COMMAND {} \;,作用于文件时,对符合查找条件的文件执行 Linux 命令；与 -exec 不同的是，它会询问用户是否需要执行
+find命令,查找,当前目录下不安全的文件
+find . -perm -007 -ls,输出,列出当前目录下不安全的文件
+find命令,查找,logs 目录下的所有的 .log 文件
+find logs -name '*.log' -type f -exec ls -l {} \;,输出,查看它的详细信息
+find命令,查找,当天修改过的普通文件
+find . -type f -mtime -1 -exec ls -l {} \;,输出,列出当天修改过的普通文件
+find命令,查找,当前目录下的.php文件并用grep过滤出包含include的行
+find . -name '*.php' -exec grep 'include' {} \; -print,输出,过滤出包含include的行
+find . -name '*.tmp' -exec rm {} \;,执行,查找并删除当前目录及其子目录下所有扩展名为.tmp的文件
+find logs -type f -mtime +7 -exec -ok rm {} \;,执行,在logs目录中查找7天之内未修改过的文件并在删除前询问
+find . -name '*.repo' -type f -exec mv {} {}.bak \;,执行,从当前目录下查找所有以.repo为后缀的文件，并为其改名（添加.bak后缀）
+find / ( -name a.out -o -name '*.o' ) -atime +7 ! -fstype vfat -exec rm {} \;,执行,查询并删除一周以来从未访问过的以 .o 结尾，或名为 a.out 且不存在于 vfat 文件系统中的所有文件
+find命令,查找,-name '*.tmp'
+find命令,查找,-type f -mtime +7
+find命令,查找,-name '*.repo' -type f
+find命令,查找,( -name a.out -o -name '*.o' ) -atime +7 ! -fstype vfat
+rm {} \;,删除原文件,{}
+mv {} {}.bak \;,影响,{}
+find命令,查找,当前目录下除 book 目录之外的所有文件
+find . -name book -prune -o -print,命令格式,显示当前目录下除 book 目录之外的所有文件
+find命令,查找,当前目录下（除了 book/server 目录）之外的所有文件
+find . -path ./book/server -prune -o -print,命令格式,显示当前目录下（除了 book/server 目录）之外的所有文件
+find命令,查找,当前目录下除 book/server 和 book/server-utf8 目录的所有文件
+find . -path './book/server*' -prune -o -print,命令格式,显示当前目录下除 book/server 和 book/server-utf8 目录的所有文件
+find命令,查找,当前目录下（除了 book/server 和 book/basic 目录）之外的所有 .sh 文件
+find . \( -path ./book/server -o -path ./book/basic \) -prune -o -name '*.sh' -print,命令格式,查找当前目录下（除了 book/server 和 book/basic 目录）之外的所有 .sh 文件
+find命令,查找,*.sh文件
+find命令,条件表达式,-name '*.sh'
+find命令,查找,cp {} /tmp
+xz,使用算法,LZMA
+gzip,定义,流行的 GNU gzip 数据压缩/解压程序
+bzip2,特点,免费的，无专利的高性能数据压缩工具
+zip/unzip,兼容性,与WinZIP兼容的压缩/解压工具
+rar,兼容性,与WinRAR兼容的压缩/解压工具
+7za,使用算法,LZMA
+tar,功能,文件打包、归档工具
+.bz2,生成文件类型,用 bzip2 压缩的文件
+.gz,生成文件类型,用 gzip 压缩的文件
+.xz,生成文件类型,用 xz 压缩的文件
+tar,组成,用 tar 打包的文件，也称 tar 文件
+.tbz,组成,tar 打包时用 bzip2 压缩的文件
+.tgz,组成,tar 打包时用 gzip 压缩的文件
+rar,生成文件类型,用 rar 压缩的文件
+.7z,生成文件类型,用 7za 压缩的文件
+gzip,提供者,官方仓库的gzip软件包
+gzip,作用于文件时,压缩后原文件会被自动删除
+gzip,使用算法,未指定具体算法但常见为DEFLATE或LZ77变种
+-f 参数,作用,强行压缩文件，不理会文件名称或硬链接是否存在以及该文件是否为符号链接
+-t 参数,作用,测试压缩文件是否正确无误
+-v 参数,作用,显示指令执行过程
+-n 参数,作用,不保存原来的文件名称及时间戳
+-r 参数,作用,递归处理，将指定目录下的所有文件及子目录一同处理
+<压缩率>,指定,介于1～9的数值，默认值为“6”
+--best 参数,等价于,-9
+--fast 参数,等价于,-1
+gizp,执行,压缩文件filename
+gzip -v file1 file2,输出,file1和file2
+gzip -9r mydir,递归压缩,mydir目录下的所有文件
+gzip -l *.gz,显示,当前目录下所有压缩过的gz文件
+gzip -d filename.gz,解压命令,filename.gz
+gunzip filename.gz,解压命令,filename.gz
+bzip2,优点,比gzip更高的压缩比
+bzip2,删除原文件,自动删除
+bzip2,生成文件类型,.bz2
+bzip2,执行,高度压缩文件 file1和file2并显示执行过程
+bzip2 -9v,解压命令,filename.bz2
+bunzip2,解压命令,filename.bz2
+bzip2 -d,解压命令,filename.bz2
+zip,参数,-r
+zip -r data1.zip data1,执行,将子目录下的所有文件压缩到一个文件中
+unzip,执行,解压释放压缩文件 data1.zip 中的所有文件
+rar,由仓库提供,RPMForge仓库
+7za,由仓库提供,EPEL仓库
+p7zip软件包,由仓库提供,EPEL仓库
+tar,功能,打包和解包
+-c,参数,创建新的打包文件
+-t,参数,列出打包文件的内容，查看已经打包了哪些文件
+-x,参数,从打包文件中释放文件
+-f,参数,指定打包文件名
+-v,参数,详细列出 tar 处理的文件信息
+-z,参数,用 gzip 来压缩/解压缩打包文件
+-j,参数,用 bzip2 来压缩/解压缩打包文件
+-J,参数,用 xz 来压缩/解压缩打包文件
+tar命令,参数,-cvf myball.tar
+tar命令,参数,-zcvf myball.tar.gz
+tar命令,参数,-jcvf myball.tar.bz2
+tar命令,参数,-tf myball.tar
+tar命令,参数,-ztvf myball.tar.gz
+tar命令,参数,-jtf myball.tar.bz2
+tar命令,参数,-xvf myball.tar
+tar命令,参数,-zxvf myball.tar.gz
+tar命令,参数,-jxvf myball.tar.bz2
+命令补全,原理,bash 根据用户已输入的信息来查找以这些信息开头的命令，从而试图完成当前命令的输入工作
+Tab键,功能,执行命令补全功能
+按下一次 Tab 键后,输出,bash 尝试完成整个命令的输入
+再按一次 Tab 键,输出,列出所有能够与当前输入字符相匹配的命令列表
+命令历史,记录位置,.bash_history
+.bash_history,存放目录,用户自己的目录中
+HISTFILE,表示,.bash_history 文件的路径
+环境变量 HISTSIZE,限制,1000
+history 命令,用途,查看命令历史
+fc -l 30 50,作用,列出第30到第50之间的历史命令
+!!,表示,执行最近的命令
+! <已经使用过的命令前面的部分>,表示,执行以该字符串开头的最近的命令
+! <命令事件号>,表示,执行已经运行过的命令
+命令别名,规则,格式 alias [alias_name='original_command']
+命令别名,限制,等号两边不允许有空格
+命令别名,功能,允许用户按照自己喜欢的方式对命令进行自定义
+命令别名,方法,使用引号包裹命令中包含特殊字符串的部分
+alias,执行环境,当前Shell
+unalias alias_name,功能,取消某个别名的定义
+写入.bashrc文件,关系,使别名定义在每次登录时均有效
+不带任何参数的alias命令,功能,显示当前已定义的所有别名
+alias lh='ls -lh',定义,别名
+alias grep='grep --color=auto',定义,别名
+alias gitcam='git commit -a -m ',定义,别名
+系统中同名的别名,优先级,高于系统中原有的命令执行
+在命令前添加“\”字符,方法,临时使用系统中的命令而非别名
+正则表达式,定义,使用某种模式去匹配一类字符串的一个公式
+正则表达式,作用,在适当的情况下可以极大地提高工作效率
+正则表达式,包括,查找、替换等操作
+正则表达式,兼容性,POSIX 风格的正则表达式
+正则表达式,兼容性,Perl 风格的正则表达式（Perl-compatible regular expression）
+Basic regular expression (BRE),又称,基本的正则表达式
+Extended regular expression (ERE),又称,扩展的正则表达式
+支持 RE 的文本处理工具,包括,"grep, ed, sed, vim, emacs"
+支持 RE 的文本处理工具,包括,"egrep, awk"
+正则表达式,组成,普通字符和元字符
+普通字符,定义,大小写的字母、数字（即所有非元字符）
+元字符,特点,具有特殊的含义
+^,匹配,首字符
+$,匹配,尾字符
+.,匹配,任意一个字符
+?,匹配,任意一个可选字符
+*,匹配,零次或多次重复
++,匹配,一次或多次重复
+[…]（方括号）,匹配,任意一个字符
+\{n\},定义,匹配n次
+"\{n,\}",定义,匹配最少n次
+"\{n,m\}",定义,匹配n到m次
+{n},定义,匹配n次
+"{n,}",定义,匹配最少n次
+"{n,m}",定义,匹配n到m次
+|,定义,以或逻辑连接多个匹配
+\,定义,转义字符
+\{n\},类型,BRE
+"\{n,\}",类型,BRE
+"\{n,m\}",类型,BRE
+{n},类型,ERE
+"{n,}",类型,ERE
+"{n,m}",类型,ERE
+|,类型,ERE
+-,含义,用于指明字符范围、（不能是首字符和尾字符）
+\,类型,转义字符
+^,含义,非（仅用于启始字符）
+[a-zA-Z],匹配,任意一个字母
+[^xyz],匹配,xyz之外的任意一个字符
+[0-9],匹配,数字范围从0到9
+[abc],匹配,匹配a或b或c中的任意一个字符
+[^abc],不匹配,不匹配a或b或c中的任意一个字符
+[Gg]reen,匹配,匹配Green或green
+^d,匹配,以d开头的字符串
+^the,匹配,以the开头的字符串
+sh$,匹配,以sh结尾的字符串
+.a.*,匹配,以.a开始，后面跟随任意数量字符的字符串
+^.2,匹配,以.2开头的字符串
+t*\.sh$,匹配,以t开头，后面跟着任意多个字符和.sh结尾的字符串
+t.*\.sh$,匹配,以t开头，后面跟随任意数量字符和.sh结尾的字符串
+^[^1],匹配,以除1以外的任何字符开头的字符串
+gr(a|e)y,举例,(yellow|red) flowers?
+(yellow|red) flower(s)?,可以是,颜色选项
+/usr/sbin/httpd\.worker?,举例,/usr/sbin/httpd
+/var/www/[^/]*/cgi-bin(/.*)?,存放目录,/var/www/example/cgi-bin/subdir
+grey,举例,gr(a|e)y
+/etc/rc.d/init.d/httpd,举例,/etc/rc.d/init.d/httpd
+/srv/([^/]*)?www(/.*)?,存放目录,/srv/example/www/subdir
+(Seaman|Ramsay ) [0-9]{2}-[0-9]{2}-[0-9]{4},举例,(Seaman|Ramsay) 12-31-2023
+cat,功能,滚屏显示文本文件内容
+tac,功能,倒序滚屏显示文本文件内容
+more,功能,分屏显示文本文件内容
+less,功能,分屏显示文本文件内容
+head,功能,显示文本文件的前若干行
+tail,功能,显示文本文件的后若干行
+cut,功能,纵向切割出文本指定的部分
+grep,功能,在文本文件中查找指定的字符串
+cat命令,作用于文件时,滚屏显示文件内容
+cat -n命令,作用于文件时,滚屏显示文件内容并显示行号
+more命令,作用于文件时,分屏显示文件内容
+more +10命令,作用于文件时,从第10行开始分屏显示文件内容
+less命令,作用于文件时,分屏显示文件内容
+head -4命令,作用于文件时,显示前4行的内容
+tail -4命令,作用于文件时,显示后4行的内容
+tail +10命令,作用于文件时,从第10行开始到文件尾显示内容
+tail -f命令,作用于文件时,跟踪显示不断增长的文件结尾内容
+grep,定义,一个强大的文本搜索工具
+grep,方法,正则表达式
+grep,输出,匹配的行
+grep 家族,包括,grep
+grep 家族,包括,egrep
+grep 家族,包括,fgrep
+grep -G,等价于,使用 Basic regular expression (BRE) 书写匹配模式
+grep -E,等价于,使用 Extended regular expression (ERE) 书写匹配模式
+grep -F,等价于,以固定字符串对待
+grep命令,规则,grep [options] PATTERN [FILE...]
+PATTERN,可以是,普通字符串
+PATTERN,可以是,正则表达式
+FILE,表示,要查找的文件
+grep命令,参数,-c
+-c,表示,只显示匹配行的次数
+grep命令,参数,-i
+-i,表示,搜索时不区分大小写
+grep命令,参数,-n
+-n,表示,输出匹配行的行号
+grep命令,参数,-v
+-v,表示,输出不匹配的行（反向选择）
+grep命令,参数,-r
+-r,表示,对目录（子目录）的所有文件递归地进行
+grep命令,参数,-l
+-l,表示,列出匹配PATTERN的文件名
+grep命令,参数,--color=auto
+--color=auto,表示,对匹配内容高亮显示
+grep命令,参数,-A NUM
+-A NUM,表示,同时输出匹配行的后NUM行
+grep命令,参数,-B NUM
+-B NUM,表示,同时输出匹配行的前NUM行
+grep命令,参数,-C NUM
+-C NUM,表示,同时输出匹配行的前、后各NUM行
+grep命令,查找,包含字符串 mystr的行
+grep命令,查找,第一个字符为字母的所有行
+grep命令,过滤掉,注释行和空行
+grep -v '^#' myfile,过滤掉,注释行
+egrep -v '^\|^\$|^;' /etc/samba/smb.conf,过滤掉,空行
+grep \$,查找,包含字符 $ 的行
+grep '\$',查找,包含字符 $ 的行
+fgrep '$',查找,包含特殊字符 $ 的行
+常用的文本文件分析命令,包含,wc
+常用的文本文件分析命令,包含,sort
+常用的文本文件分析命令,包含,uniq
+常用的文本文件分析命令,包含,diff
+常用的文本文件分析命令,包含,diff3
+常用的文本文件分析命令,包含,patch
+常用的文本文件分析命令,包含,aspell
+wc,功能,统计文本文件的行数、字数、字符数
+sort,功能,以行为单位对文本文件排序
+uniq,功能,删除文本文件中连续的重复的行
+diff,功能,比较两个文本文件的差异
+diff3,功能,比较三个文本文件的差异
+patch,功能,为文本文件打补丁
+aspell,功能,为文本文件做拼写检查（西文）
+sort命令,功能,以行为单位对文件进行排序
+sort [选项] [<文件> …],被解释为,sort命令的具体使用格式
+-r选项,作用,逆向排序
+-f选项,作用,忽略字母的大小写
+-n选项,作用,根据字符串的数值进行排序
+-u选项,作用,对相同的行只输出一行
+-t c选项,作用,使用c做为列的间隔符
+-b选项,作用,忽略前导的空格
+-i选项,作用,只考虑可打印字符
+-k N选项,作用,以第N列进行排序（默认以空格或制表符作为列的间隔符
+tr,功能,字符替换
+sed,类型,流编辑器
+sed,特点,常用于字符串替换
+paste,功能,纵向合并多个文本
+expand,功能,将文件中的制表符转换为空格
+unexpand,功能,将文件中的空格转换为制表符
+dos2unix,功能,将DOS格式的文本转换成UNIX格式
+unix2dos,功能,将UNIX格式的文本转换成DOS格式
+iconv,功能,将文本从一种编码转换成另一种编码
+sed,特点,非交互式的行编辑器
+sed,输入,命令行中输入编辑命令、指定被处理的输入文件
+sed,输出,在屏幕上查看输出
+sed,功能,能够过滤来自管道的输入
+sed,特点,不必人工干涉，常被称为批编辑器
+sed,默认行为,不改变输入文件的内容
+sed,输出,总是将处理结果输出到标准输出
+sed,运行模式,按顺序逐行处理
+sed,定义,格式为 sed [选项] [-e] cmd1 [[-e cmd2] ... [-e cmdn]] [input-file]...
+pattern space,被解释为,模式空间
+使用指定的编辑命令处理模式空间中的内容,步骤,按指定的 sed 编辑命令处理缓冲区中的内容
+将模式空间的内容送往屏幕并将这行内容删除,步骤,把模式空间的内容送往屏幕并将这行内容从模式空间中删除
+读取下一行并重复上述步骤直到结束,步骤,读取下面一行。重复上面的过程直到全部处理结束
+-e 参数,功能,指定编辑命令
+input-file 列表或标准输入,定义,sed 处理的文件列表，若省略，sed 将从标准输入中读取输入，也可以从输入重定向或管道获得输入
+-r 选项,定义,使用扩展正则表达式进行模式匹配
+-i 选项,定义,直接对输入文件进行 sed 的命令操作
+sed命令,功能,将myfile中的所有Windows替换成Linux，但不修改原文件
+sed -i 's/Windows/Linux/g' myfile,直接修改输入文件,myfile
+sed 's/cc*/c/g' myfile,命令格式,仅在屏幕输出结果
+sed 's/^\t*//' myfile,删除行前导空白字符,仅在屏幕输出
+sed 's/ *$//' myfile,删除行尾空格,仅在屏幕输出
+sed 's/^$//' myfile,删除所有空白行,仅在屏幕输出
+sed 's/^/> /' myfile,在每一行开头添加尖括号和空格,仅在屏幕输出
+sed 's/.*\///' myfile,删除路径前缀,仅在屏幕输出
+iconv命令,功能,将文件从一种编码转换成另一种编码
+iconv命令,参数,-f <encoding>
+-f <encoding>,指定,原始文本编码
+iconv命令,参数,-t <encoding>
+-t <encoding>,指定,要转换的编码
+iconv命令,参数,-o <output file>
+-o <output file>,指定,输出文件，而不是在标准输出上显示
+iconv命令,参数,-l
+iconv命令,功能,将文件从一种编码转换为另一种编码
+iconv命令,参数,-f
+iconv命令,参数,-t
+iconv命令,参数,-o
+iconv -l,功能,列出所有支持的编码类型
+-f GB2312,被解释为,指定输入文件的字符集为GB2312
+-t UTF-8,被解释为,指定输出文件的字符集为UTF-8
+-o outputfile,被解释为,指定输出文件名为outputfile
+ISO-8859-1,类型,一种编码类型
+GBK,类型,一种编码类型
+BIG5,类型,一种编码类型
+GB2312,类型,一种编码类型
+vi,定义,Visual interface 的简称
+vi,功能,执行输出、删除、查找、替换、块操作等众多文本操作
+vi,类型,全屏幕文本编辑器
+vim,定义,Vi IMproved
+vim,关系,vi 克隆版本之一
+vi,含义,直接进入
+vi filename,打开或新建,文件filename
+vi +n filename,打开并定位到,第n行首
+vi + filename,打开并定位到,最后一行首
+vi +/pattern filename,打开并定位到,第一个与pattern匹配的串处
+vi -r filename,恢复编辑时发生崩溃的文件,filename
+Vi 的3种运行模式,包含,普通(normal)模式
+Vi 的3种运行模式,包含,插入(insert)模式
+Vi 的3种运行模式,包含,命令行(cmdline)模式
+vim,启动时进入模式,Normal 模式
+Esc Esc 键,影响,使 vim 进入 Normal 模式
+从键盘上输入的任何字符,被解释为,编辑命令
+在 Normal 模式下,用户输入的任何字符,被当做编辑命令来解释
+合法的 vim 命令,影响,vim 在接受用户命令之后完成相应的动作
+非法的 vim 命令,影响,vim 会响铃报警
+Insert 模式,进入,输入插入命令 i、附加命令 a 、打开命令 o、修改命令 c、取代命令 r 或替换命令 s 等
+在 Insert 模式下,用户输入的任何字符,被保存为文件内容
+Esc 键,影响,回到 Normal 模式
+Normal 模式,进入,Command 模式
+Command 模式,显示,:作为提示符
+Command 模式,执行,多数文件管理操作
+Command 模式,进入,Normal 模式
+Esc键,进入,Normal 模式
+退格键,进入,Normal 模式
+G 用于直接跳转到,打开并定位到,文件尾
+x 删除光标所在的字符,功能,删除
+r 替换光标所在的字符,功能,替换
+~ 切换光标所在字母的大小写,功能,切换大小写
+/和？用于查找字符串,功能,查找
+dd、YY、p分别用于剪切、复制和粘贴一行文本,功能,"剪切, 复制, 粘贴"
+u 取消上一次编辑操作（undo）,功能,取消
+. 重复上一次编辑操作（redo）,功能,重复
+ZZ 用于存盘退出Vi,功能,保存并退出
+ZQ用于不存盘退出Vi,功能,直接退出
+Command模式,包含,":n1,n2 co n3"
+Command模式,包含,":n1,n2 m n3"
+Command模式,包含,":n1,n2 d"
+Command模式,包含,:w
+Command模式,包含,:w newfile
+Command模式,包含,:wq
+Command模式,包含,:q!
+Command模式,包含,:q
+Command模式,包含,:set autoindent
+Command模式,包含,:set noautoindent
+Command模式,包含,:set number
+Command模式,包含,:set nonumber
+Command模式,包含,:set tabstop=value
+Command模式,包含,:set 显示设置的所有选项
+Command模式,包含,:set all
+Vi,功能,块复制
+Vi,功能,块移动
+Vi,功能,块删除
+Vi,功能,保存当前编辑文件但不退出
+Vi,功能,存为名为newfile的文件
+Vi,功能,存盘退出Vi
+Vi,功能,不存盘退出Vi
+Vi,功能,直接退出Vi（未做修改）
+Vi,功能,设置缩进
+Vi,功能,取消缩进
+Vi,功能,显示行号
+Vi,功能,不显示行号
+Vi,功能,设置制表符的空格字符个数
+Vi,功能,显示所有可以项
+hostname,功能,显示主机名称
+uname,功能,显示操作系统信息
+dmesg,功能,显示系统启动信息
+lsmod,功能,显示系统加载的内核模块
+date,功能,显示系统时间
+cal,功能,显示系统时间的日历
+env,功能,显示系统环境变量
+locale,功能,显示当前语言环境
+cat /etc/redhat-release,功能,显示操作系统版本
+cat /proc/cpuinfo,功能,显示CPU信息
+lspci,功能,显示PCI接口信息
+lsusb,功能,显示USB接口信息
+rpm -qa,功能,显示系统已安装的所有软件包
+top,功能,显示当前系统中耗费资源最多的进程
+free,功能,显示当前内存的使用情况
+du -h,功能,显示指定的文件（目录）已使用的磁盘空间的总量
+df -h,功能,显示文件系统磁盘空间的使用情况
+uptime,功能,显示系统运行时间、用户数、负载
+fdisk -l,功能,查看所有分区
+mount,功能,查看已经挂装的分区
+swapon -s,功能,查看所有交换分区
+ps -ef,功能,查看所有进程
+pstree,功能,显示进程树
+chkconfig --list,功能,列出所有系统服务
+who,功能,显示在线登录用户
+w,功能,显示在线登录用户
+whoami,功能,显示用户自己的身份
+tty,功能,显示用户当前使用的终端
+id,功能,显示当前用户的id信息
+groups,功能,显示当前用户属于哪些组
+last,功能,查看用户登录日志
+crontab -l,功能,查看当前用户的计划任务
+ifconfig,功能,显示网络接口信息
+route,功能,显示系统路由表
+iptables -nL,功能,显示包过滤防火墙的规则设置
+netstat,功能,显示网络状态信息
+cat /etc/resolv.conf,功能,显示DNS配置
+cat /etc/hosts,功能,显示静态主机解析表
+Linux命令,期望接收,输入数据
+Linux命令,标准输出和错误输出,产生的数据结果
+STDIN,文件描述符,0
+STDOUT,文件描述符,1
+STDERR,文件描述符,2
+STDIN,含义,标准输入
+STDOUT,含义,标准输出
+STDERR,含义,标准错误
+STDIN,设备,键盘
+STDOUT,设备,显示器
+STDERR,设备,显示器
+STDIN,含义,命令在执行时所要的输入通过它来取得
+STDOUT,含义,命令执行后的输出结果从该端口送出
+STDERR,含义,命令执行时的错误信息通过该端口送出
+重定向,定义,不使用系统的标准输入端口、标准输出端口或标准错误端口，而进行重新的指定
+Shell,检查,命令行中有无重定向符来决定是否需要实施重定向
+<,含义,输入重定向
+>,含义,覆盖式的输出重定向
+<<!,含义,输入重定向的特例，即HERE文件
+2>,含义,覆盖式的错误输出重定向
+&>,含义,同时实现输出重定向和错误重定向（覆盖式）
+>>,含义,追加式的输出重定向
+2>>,含义,追加式的错误输出重定向
+$ ls -l /tmp,标准输出和错误输出,mydir
+$ ls -l /etc,追加到文件,mydir
+$ myprogram 2> err_file,错误输出,err_file
+$ myprogram &> output_and_err_file,标准输出和错误输出,output_and_err_file
+$ find ~ -name *.mp3 > ~/cd.play.list,标准输出和错误输出,~/cd.play.list
+"$ echo ""Please call me : 68800000"" > message",标准输出和错误输出,message
+$ cat << ! > mytext,显示,"This text forms the content of the heredocument, which continues until the end of text delimiter!"
+空设备,定义,黑洞
+空设备,适用场景,屏蔽命令的输出或错误输出，尤其用于Shell脚本中
+myprogram &>,标准输出和错误输出,/dev/null
+cp /dev/null myfile,目的,清空文件内容
+管道,原则,一连串的小命令能够解决大问题
+许多Linux命令的过滤特性,特点,通过标准输入端口接受数据并输出结果给下一个命令的标准输入端口
+管道,定义,使用符号“|”表示
+管道,作用,用来连接命令
+命令1 | 命令2,输入,命令1的STDOUT
+命令1 | 命令2,输出,命令2的STDIN
+管道,限制,STDERR不能通过管道转发
+管道,作用,组合多种工具的功能
+管道线,执行顺序,从左到右顺序执行
+管道线中的每一条命令,关系,作为单独的进程运行
+管道线中的每一条命令,输入,前一个命令的输出
+管道线中的每一条命令,输出,后一个命令的输入
+管道,作用于文件时,将一个命令的输出作为另一个命令的输入
+ls -lR /etc,执行环境,在当前Shell中执行命令序列
+less,工具,浏览长列表或大文本文件
+tail +15 myfile,关系,从第16行开始显示myfile的内容
+head -3,关系,显示前三个行的输出
+man bash | col -b > bash.txt,作用于文件时,将bash手册中的控制字符移除并保存到bash.txt中
+passwd --stdin user1,工具,更改用户密码
+grep username,关系,搜索包含特定用户名的行
+dmesg | grep eth0,作用于文件时,过滤内核环缓冲区以显示与eth0相关的消息
+rpm –qa | grep httpd,作用于文件时,列出所有已安装的软件包并筛选出httpd相关的信息
+"echo ""test email"" | mail -s ""test"" user@example.com",工具,发送包含测试内容的邮件
+"echo ""test print"" | lpr",工具,打印包含测试文本的文档
+du . --max-depth=1 | sort -rn | head -11,目的,统计当前目录下磁盘占用最多的10个一级子目录
+sort -rn,关系,以降序方式显示使用磁盘空间
+head -11,允许长度,前十名
+du * -cks | sort -rn | head -11,目的,查看当前目录（不包含子目录）的磁盘占据情况
+du -S | sort -rn | head -11,目的,统计进程按内存使用从大到小排列输出进程
+"ps -e -o ""%C : %p : %z : %a""|sort -k5 -nr",关系,以CPU使用从大到小排列输出进程
+yum list,命令格式,yum list | grep ^mod_ | cut -d'.' -f 1 | sort
+repoquery --whatprovides /etc/httpd/conf.d/*,命令格式,"repoquery --queryformat=""%{NAME}\n"" --whatprovides ""/etc/httpd/conf.d/*"" | egrep -v ""(^$|^mod)"" | sort | uniq"
+列出YUM仓库中所有可用的 Apache 模块并按升序输出,工具,"grep, cut, sort"
+以排序方式列出YUM仓库中在 /etc/httpd/conf.d/ 目录下生成配置文件的所有 Web 应用软件包（不包含 Apache 模块）,工具,"repoquery, egrep, sort, uniq"
+ifconfig eth0,用途,从eth0网络接口获取IPv4地址
+awk -F:\/inet / {print $2},功能,过滤出包含inet的行并打印第二字段
+awk '{print $1}',功能,打印第一列
+grep 'inet ',功能,搜索包含inet的行
+sed 's/[a-zA-Z:]//g',功能,移除字母和冒号字符
+ip a s eno16777736,用途,从eno16777736网络接口获取IPv4地址
+grep 'inet ',关系,在ip命令输出中搜索包含inet的行
+awk -F '[ /]+' '{print $3}',功能,打印第三列
+T型管道,执行环境,在当前Shell中执行命令序列
+tee 文件名,用途,将STDOUT保存到文件并继续传递给下一个命令
+复杂管道的故障排除,用途,通过记录中间输出来定位问题
+命令替换,定义,使用命令的输出
+命令替换,用途,在文本中嵌入命令的执行结果
+$(command) 或 `command`,方法,表示命令替换
+cmd1 $(cmd2),关系,cmd1 使用 cmd2 的输出作为参数
+cmd1 `cmd2`,关系,cmd1 使用 cmd2 的输出作为参数
+CMD1 ; CMD2,关系,顺序执行若干命令
+CMD1 && CMD2,关系,当CMD1运行成功时才运行CMD2
+CMD1 || CMD2,关系,当CMD1运行失败时才运行CMD2
+(CMDLIST),执行环境,在子Shell中执行命令序列
+{CMDLIST},执行环境,在当前Shell中执行命令序列
+Shell 变量,分为,内部变量
+Shell 变量,分为,用户变量
+Shell 变量,分为,环境变量
+内部变量,定义,由系统提供，用户只能使用不能修改
+用户变量,定义,由用户建立和修改，在 shell 脚本编写中会经常用到
+环境变量,定义,这些变量决定了用户工作的环境，它们不需要用户去定义，可以直接在 shell 中使用，其中某些变量用户可以修改
+用户自定义变量,指定,varName=Value
+用户自定义变量,指定,export varName=Value
+引用变量,格式,$varName
+Shell 变量,类型,字符串
+数值计算,要求,变量的值仅仅包含数字时才允许进行
+引用,含义,在 bash 中，有些字符具有特殊含义，如果需要忽略这些字符的特殊含义，就必须使用引用技术
+转义字符,方法,直接在字符前加反斜杠
+单引号对,被解释为,强引用
+双引号对,被解释为,弱引用
+单引号对中的字符,作用,作为普通字符
+单引号对中的字符,限制,不允许出现另外的单引号
+美元符号,作用,变量扩展
+反引号,作用,命令替换
+反斜线,作用,禁止单个字符扩展
+叹号,作用,历史命令替换
+命令行执行过程,步骤,将命令行分成单个命令词
+命令行执行过程,步骤,展开别名
+命令行执行过程,步骤,展开大括号中的声明（{}）
+命令行执行过程,步骤,展开颚化声明（~）
+命令行执行过程,步骤,命令替换 （$() 或 ``）
+命令行执行过程,步骤,再次把命令行分成命令词
+命令行执行过程,步骤,展开文件通配（*、?、[abc]等等）
+命令行执行过程,步骤,准备I/0重定向（<、>）
+命令行执行过程,步骤,运行命令！
+局部变量,限制,限制在其命令行所在的Shell或Shell脚本文件中
+全局变量,作用,包括本Shell进程及其所有子进程
+export内置命令,功能,将局部变量设置为全局变量
+export内置命令,功能,将全局变量设置为局部变量
+export命令,功能,显示当前Shell可见的全局变量
+export命令,参数,-p
+export命令,参数,<变量名1=值1> [<变量名2=值2> ...]
+export命令,参数,<变量名1> [<变量名2> ...]
+export命令,参数,-n <变量名1> [<变量名2> ...]
+环境变量,定义,Shell 的运行环境，保证 Shell 命令的正确执行
+环境变量,特点,可以传递给 Shell 的子进程
+环境变量,拥有者,用户
+HOME,含义,用户主目录
+LOGNAME,含义,登录名
+USER,含义,用户名，与登录名相同
+PWD,含义,当前目录/工作目录名
+MAIL,含义,用户的邮箱路径名
+HOSTNAME,含义,计算机的主机名
+INPUTRC,含义,默认的键盘映像
+SHELL,含义,用户所使用的 shell 的路径名
+LANG,含义,默认语言
+HISTSIZE,含义,history 所能记住的命令的最多个数
+PATH,含义,shell 查找用户输入命令的路径 (目录列表)
+PS1,含义,shell 一级命令提示符
+PS2,含义,shell 二级命令提示符
+echo $NAME1 [$NAME2 ……],执行,显示特定变量值
+set,执行,显示所有变量和函数（包括环境变量）
+unset <NAME>,执行,取消变量声明或赋值
+env,执行,显示所有环境变量
+用户工作环境,定义,用户登录系统时，Shell为用户自动定义唯一的工作环境并对该环境进行维护直至用户注销
+用户工作环境,包含,身份
+用户工作环境,包含,工作场所
+用户工作环境,包含,正在运行的进程
+登录环境,定义,用户登录系统时的工作环境，此时的Shell对登录用户而言是主Shell
+非登录环境,定义,用户再调用子Shell时所使用的用户环境
+/etc/profile,作用于文件时,所有用户进行设置
+/etc/bashrc,作用于文件时,所有用户进行设置
+~/.bash_profile,作用于文件时,只对当前用户进行设置
+~/.bashrc,作用于文件时,通常，个人bash 环境设置都定义在 ~/.bashrc 文件里
+登录 shell 和非登录 shell 的启动过程,步骤,/etc/profile
+登录 shell 和非登录 shell 的启动过程,步骤,/etc/profile.d/*.sh
+登录 shell 和非登录 shell 的启动过程,步骤,$HOME/.bash_profile
+登录 shell 和非登录 shell 的启动过程,步骤,$HOME/.bashrc
+登录 shell 和非登录 shell 的启动过程,步骤,/etc/bashrc
+Linux操作系统,思考题,常用的文件和目录操作命令有哪些？各自的功能是什么？
+Linux操作系统,思考题,常用的信息显示命令有哪些？各自的功能是什么？
+Linux操作系统,思考题,打包和压缩有何不同？常用的打包和压缩命令有哪些？
+Linux操作系统,思考题,在Shell中可以使用哪几种方法提高工作效率。
+Linux操作系统,思考题,Linux下的隐含文件如何标识？如何显示？
+Linux操作系统,思考题,-f参数的含义是什么？
+Linux操作系统,思考题,-r参数的含义是什么？
+Linux操作系统,思考题,Vi的3种运行模式是什么？如何切换？
+Linux操作系统,思考题,什么是重定向？
+Linux操作系统,思考题,什么是管道？
+Linux操作系统,思考题,什么是命令替换？
+Linux操作系统,思考题,Shell变量有哪几种？如何定义和引用Shell变量？
+Linux操作系统,思考题,登录Shell和非登录Shell的启动过程？
+Linux操作系统,思考题,如何设置用户自己的工作环境？
+进一步学习,工具,Vundle
+进一步学习,工具,tmux
+进一步学习,工具,screen
+电信网络,输出,提供电话、电报及传真等服务
+有线电视网络,输出,向用户传送各种电视节目
+计算机网络,作用,使用户能在计算机之间传送数据文件
+计算机网络,地位,发展最快的并起到核心作用的是计算机网络
+互联网,定义,目前流行最广，事实上的标准译名
+因特网,不同于,互连网
+三网融合,中文名称,融入现代计算机网络技术
+Internet,中文名称,因特网
+Internet,地位,全球最大、最重要的计算机网络
+互联网,地位,已经融入人们的生活、工作、学习和交往
+互联网,定义,指“互联网+各个传统行业”
+互联网+,作用,把互联网的创新成果深度融合于经济社会各领域
+计算机网络,组成,若干节点(node)和连接这些节点的链路(link)
+互连网,定义,多个网络通过一些路由器相互连接起来，构成了一个覆盖范围更大的计算机网络
+互联网,特点,已经成为社会最为重要的基础设施之一
+互连网,定义,把许多网络通过一些路由器连接在一起
+与网络相连的计算机,特点,常称为主机
+ARPANET,特点,最初只是一个单个的分组交换网，不是一个互连网
+TCP/IP 协议,时间点,1983 年
+互联网诞生时间,时间点,1983 年
+ARPANET,关闭时间,1990 年
+第一阶段,时间段,1969 – 1990
+国家科学基金网 NSFNET,地位,互联网中的主要组成部分
+三级结构：主干网、地区网和校园网（或企业网）,定义,覆盖了全美国主要的大学和研究所，并且成为互联网中的主要组成部分
+第二阶段,时间段,1985 – 1993
+多层次 ISP 结构：主干 ISP、地区 ISP 和本地 ISP,特点,根据覆盖面积大小和所拥有的 IP 地址数目的不同
+第三阶段,时间段,1993 – 现在
+互联网交换点 IXP,作用,允许两个网络直接相连并快速交换分组
+互联网交换点 IXP,方法,采用工作在数据链路层的网络交换机
+万维网 WWW,开发组织,欧洲原子核研究组织 CERN
+万维网 WWW,作用,成为互联网指数级增长的主要驱动力
+内容提供者,定义,向所有用户提供视频等内容的公司，不提供互联网转接服务
+RFC 文档,定义,Request For Comments
+RFC 文档,用途,从互联网上免费下载
+RFC 文档,可以,用电子邮件随时发表对某个文档的意见或建议
+RFC 文档,包含,按发表时间的先后编上序号（即 RFCxxxx，xxxx 是阿拉伯数字）
+标准发表,组成,以 RFC 的形式 RFCxxxx 互联网草案 (Internet Draft) 建议标准 (Proposed Standard) 互联网标准 (Internet Standard) (记为 STDxx) 草案标准 (Draft Standard) 标准轨道 非标准轨道 历史 (Historic) 信息 (Informational) 实验 (Experimental)
+边缘部分,组成,由所有连接在互联网上的主机组成，由用户直接使用，用来进行通信（传送数据、音频或视频）和资源共享
+核心部分,组成,由大量网络和连接这些网络的路由器组成，为边缘部分提供服务（提供连通性和交换）
+端系统,定义,连接在互联网上的所有的主机
+小的端系统,示例,普通个人电脑、智能手机、网络摄像头等
+大的端系统,示例,非常昂贵的大型计算机或服务器
+端系统的拥有者,拥有者,个人、单位、或某个 ISP
+互联网的边缘部分,地位,互联网的边缘部分
+客户/服务器方式,作用,描述进程之间服务和被服务的关系
+客户程序,运行位置,网络边缘
+主机 A 的某个进程,通信方式,主机 B 上的另一个进程
+客户-服务器方式（C/S 方式）,包含,请求服务、得到服务
+客户程序,定义,被用户调用后运行，需主动向远地服务器发起通信（请求服务）
+客户程序,要求,知道服务器程序的地址
+客户程序,特点,不需要特殊的硬件和很复杂的操作系统
+服务器程序,定义,专门用来提供某种服务的程序
+服务器程序,功能,可同时处理多个客户请求
+服务器程序,要求,一直不断地运行着，被动地等待并接受来自各地的客户的通信请求
+服务器程序,特点,不需要知道客户程序的地址
+服务器程序,特点,需要强大的硬件和高级的操作系统支持
+P2P 软件,功能,进行平等的、对等连接通信
+对等连接方式,定义,从本质上看仍然是使用客户服务器方式，只是对等连接中的每一个主机既是客户又是服务器
+网络边缘,地位,互联网的边缘部分
+网络核心,地位,互联网的核心部分
+路由器,功能,实现分组交换 (packet switching) 的关键构件
+路由器,作用,转发收到的分组
+分组交换技术,定义,典型交换技术包括：电路交换 分组交换 报文交换 等。互联网的核心部分采用分组交换技术
+电线对的数量,与,电话机数量的平方成正比
+电路交换,特点,必须经过建立连接、通话和释放连接三个步骤
+电路交换,作用,通过交换机让电话用户彼此之间可以很方便地通信
+电路交换,步骤,分为建立连接、通话和释放连接三个阶段
+电路交换,结果,两个用户始终占用端到端的通信资源
+计算机数据,特点,具有突发性导致通信线路利用率低
+采用存储转发技术,定义,在发送端将较长的报文划分为更小的数据段，并在网络中以数据单元的形式进行传输
+分组交换,特点,以分组作为数据传输的基本单位，每个分组独立选择路径进行传输
+分组交换,依据,目的地址和源地址等控制信息进行转发
+报文,划分,数据段
+数据段,添加到,包头
+互联网,通信方式,分组交换技术
+发送端,步骤,将报文划分为多个分组并依次发送
+接收端,步骤,收到分组后剥去首部，还原成原来的报文
+分组的首部,中文名称,包头
+路由器,步骤,暂存收到的分组
+路由器,步骤,检查分组首部
+路由器,步骤,查找转发表
+路由器,步骤,按照目的地址，找到合适的接口转发出去
+分组交换,优点,高效
+分组交换,优点,灵活
+分组交换,优点,迅速
+分组交换,优点,可靠
+分组交换,缺点,排队延迟
+分组交换,缺点,不保证带宽
+分组交换,缺点,增加开销
+报文交换,时延特点,从几分钟到几小时不等
+CNPAC,时间点,1989年11月建成运行
+中国公用计算机互联网 CHINANET,时间点,1994年9月正式启动
+报文交换,原理,存储转发
+分组交换,时延特点,比报文交换的时延小
+电路交换,通信方式,比特流直达终点
+分组交换,灵活性,更好
+中国教育和科研计算机网 CERNET,定义,我国第一个 IPv4 互联网主干网
+CERNET2 试验网,时间点,2004年2月
+CERNET2 试验网,连接速率,2.5~10 Gbit/s
+CERNET2 试验网,连接节点,北京、上海和广州三个 CERNET 核心节点
+中国互联网络信息中心 CNNIC,可以,每年两次公布我国互联网的发展情况
+国际出口带宽,数量,8.8 Tbit/s
+王志东,创立,新浪网站(Sina.com)
+张朝阳,创立,爱特信公司
+爱特信公司,推出,搜狐产品
+爱特信公司,改名,搜狐公司(Sohu)
+丁磊,创立,网易公司(NetEase)
+网易公司(NetEase),推出,中文全文搜索引擎
+网易公司(NetEase),作用,超大容量免费邮箱
+新浪的微博,特点,全球使用最多的微博之一
+马化腾、张志东,创立,腾讯公司(Tencent)
+腾讯公司(Tencent),推出,即时通信软件OICQ
+即时通信软件OICQ,改名,QQ
+腾讯公司(Tencent),推出,微信
+李彦宏和徐勇,创立,百度网站(Baidu.com)
+百度网站(Baidu.com),特点,全球最大的中文搜索引擎
+马云,创立,阿里巴巴网站(Alibaba.com)
+马云,创立,淘宝网(Taobao.com)
+阿里巴巴集团,创立,支付宝(Alipay.com)
+计算机网络,定义,由一些通用的、可编程的硬件互连而成
+计算机网络,包含,多种不同类型的数据
+计算机网络,支持的应用类型,按照网络的使用者进行分类
+计算机网络,作用范围或距离,按照网络的作用范围进行分类
+计算机网络,连接方式,用来把用户接入到互联网
+可编程的硬件,组成,中央处理器 CPU
+计算机网络,包含,一般的计算机；智能手机、电视 等
+计算机网络,可以,传送数据
+按照网络的作用范围进行分类,分为,广域网 WAN
+广域网 WAN,定义,Wide Area Network
+广域网 WAN,作用范围或距离,通常为几十到几千公里。有时也称为远程网(long haul network)。是互联网的核心部分。
+按照网络的作用范围进行分类,分为,城域网 MAN
+城域网 MAN,定义,Metropolitan Area Network
+城域网 MAN,作用范围或距离,一个城市范围内，约为5~50公里
+按照网络的作用范围进行分类,分为,局域网 LAN
+局域网 LAN,定义,Local Area Network
+局域网 LAN,作用范围或距离,较小的范围（如1公里左右），通常采用高速通信线路
+按照网络的作用范围进行分类,分为,个人区域网 PAN
+个人区域网 PAN,定义,Personal Area Network
+个人区域网 PAN,作用范围或距离,很小，大约在10米左右。有时也称为无线个人区域网WPAN (Wireless PAN)
+按照网络的使用者进行分类,分为,公用网
+公用网,定义,按规定交纳费用的人都可以使用的网络。也可称为公众网
+按照网络的使用者进行分类,分为,专用网
+专用网,定义,为特殊业务工作的需要而建造的网络
+接入网,中文名称,本地接入网
+接入网,中文名称,居民接入网
+接入网,作用,将用户接入互联网
+接入网,定义,从某个用户端系统到本地ISP的第一个路由器之间的一种网络
+接入网,地位,既不是互联网的核心部分，也不是边缘部分
+接入网,是,局域网
+数据传送速率,单位,bit/s，kbit/s、Mbit/s、Gbit/s等
+带宽,定义,一条通信链路所能传输的最高数据率
+带宽,是,数据传送速率
+单位时间内通过某个网络（或信道、接口）的实际数据量,受限制于,网络的带宽
+单位时间内通过某个网络（或信道、接口）的实际数据量,受限制于,网络的额定速率
+吞吐量,定义,数据从网络的一端传送到另一端所需的时间
+吞吐量,中文名称,延迟
+吞吐量,中文名称,迟延
+吞吐量,组成,发送时延
+吞吐量,组成,传播时延
+吞吐量,组成,处理时延
+吞吐量,组成,排队时延
+传输时延,定义,主机或路由器发送数据帧所需要的时间
+发送时延,计算公式,数据帧长度（bit） 发送速率（bit/s）
+自由空间的传播速率,数量,3.0 ⅹ 105 km/s
+铜线电缆中的传播速率,数量,2.3 ⅹ 105 km/s
+光纤中的传播速率,数量,2.0 ⅹ 105 km/s
+发送时延,发生位置,机器内部的发送器中
+发送时延,与传播信道长度关系,无关
+传播时延,发生位置,机器外部的传输信道媒体上
+传播时延,时延特点,信号传送的距离越远，传播时延就越大
+处理时延,定义,主机或路由器在收到分组时，为处理分组所花费的时间
+排队时延,定义,分组在路由器输入输出队列中排队等待处理和转发所经历的时延
+小时延的网络,评价,优于大时延的网络
+低速率、小时延的网络,对比,高速率但大时延的网络
+总时延,组成,发送时延+传播时延+处理时延+排队时延
+高速网络链路,提高,发送速率
+高速网络链路,不改变,比特传播速率
+数据的发送速率,减小,发送时延
+错误概念,描述,在高速链路上比特会传送得更快些
+忽略处理时延和排队时延,要求,计算总时延
+传播时延,计算公式,1000 km / 2.0 ⅹ 105 km/s
+发送时延,计算公式,数据量*每字节位数/传输速率
+总时延,组成,发送时延+传播时延
+链路充分利用,条件,代表链路的管道都充满比特
+以比特为单位的链路长度,定义,链路的时延带宽积又称为以比特为单位的链路长度
+时延带宽积,计算公式,传播时延  带宽
+往返时间 RTT,定义,从发送方发送完数据，到发送方收到来自接收方的确认总共经历的时间
+往返时间 RTT,计算公式,结点 A 到 B 的传播时延 tP + 结点 B 处理和排队时延 tPQB + 结点 B 发送时延 tTB + 结点 B 到 A 的传播时延 tP = 2 x 传播时延 tP
+往返时间 RTT,计算公式,2 x 传播时延 tP
+发送时间,计算公式,数据长度 / 发送速率 = 100×220×8 / 100×106 ≈ 8.39 s
+有效数据率,计算公式,(发送时间 + RTT) / (发送时间 + RTT) * 100 Mbit/s = (8.39 + 2) / (8.39 + 2) * 100 ≈ 80.7 Mbit/s
+结点 A 到 B 的传播时延 tP,组成,tP
+结点 B 处理和排队时延 tPQB,组成,tPQB
+结点 B 发送时延 tTB,组成,tTB
+结点 B 到 A 的传播时延 tP,组成,tP
+往返时间 RTT,定义,包括各中间结点的处理时延、排队时延以及转发数据时的发送时延
+卫星通信,结果,往返时间 RTT 相对较长
+信道利用率,特点,增大时，时延会迅速增加
+排队论,定义,当某信道的利用率增大时，时延会迅速增加
+网络空闲时的时延,计算公式,D0
+网络当前的时延,计算公式,D = D0 / (1 - U)
+两台计算机,需求,互相传送文件需解决很多问题
+最初的 ARPANET 设计,提出,分层的设计方法
+IBM,提出,系统网络体系结构 SNA (System Network Architecture)
+其他一些公司,推出,具有不同名称的体系结构
+计算机网络,定义,是一个非常复杂的系统
+计算机网络体系结构,包含,分层设计方法
+分层的设计方法,结果,将庞大而复杂的问题转化为若干较小的局部问题
+OSI/RM,定义,开放系统互连参考模型 OSI/RM
+OSI/RM,国际标准,ISO 7498
+OSI/RM,目的,使各种计算机在世界范围内互连成网的标准框架
+TCP/IP,实现,基于 TCP/IP 的互联网已抢先在全球相当大的范围成功地运行了
+OSI/RM,抽象概念,是
+网络协议,定义,为进行网络中的数据交换而建立的规则、标准或约定
+网络协议,组成,语法
+网络协议,组成,语义
+网络协议,组成,同步
+ARPANET 的研制经验表明：对于非常复杂的计算机网络协议，其结构应该是层次式的,产生原因,复杂性
+层次式协议结构,地位,不可缺少的组成部分
+通信服务模块层,作用范围或距离,可靠地传送到对方
+文件传送模块,作用,可靠地传送到对方
+网络接入模块,运行位置,与网络接口细节有关的工作
+分层的优点与缺点,包含,层数太多会增加描述和综合各层功能的任务难度
+连接建立和释放,定义,交换数据前先建立一条逻辑连接，数据传送结束后释放连接
+每一层的功能应非常明确,定义,每一层的功能应非常明确
+分层的缺点,包含,层数太多会增加描述和综合各层功能的任务难度
+网络的体系结构,定义,计算机网络的各层及其协议的集合，就是这个计算机网络及其构件所应完成的功能的精确定义（不涉及实现）
+流量控制,作用,发送端的发送速率必须使接收端来得及接收，不要太快
+多个高层会话使用一条低层连接并进行分离处理,定义,复用和分用：发送端几个高层会话复用一条低层的连接，在接收端再进行分用
+分段和重装,定义,将数据块划分为更小单位并在接收端还原
+层数太少会使每层协议太复杂,包含,层数太少，就会使每一层的协议太复杂
+差错控制,作用,使相应层次对等方的通信更加可靠
+发送端速率应适应接收端能力,定义,流量控制：发送端的发送速率必须使接收端来得及接收，不要太快
+遵循这种体系结构的前提下，用何种硬件或软件完成这些功能的问题,定义,实现 (implementation) 是遵循这种体系结构的前提下，用何种硬件或软件完成这些功能的问题
+接入和通信服务,提供,接入和通信服务
+五层协议的体系结构,定义,具有应用层、运输层、网络层、数据链路层和物理层
+应用层,功能,通过应用进程间的交互来完成特定网络应用
+应用层,规则,定义的是应用进程间通信和交互的规则
+运输层,功能,向两台主机中进程之间的通信提供通用的数据传输服务
+运输层,协议,TCP 或 UDP
+运输层,传送的数据单位,报文(message)
+网络接口层,组成,数据链路层和物理层
+应用层协议,示例,"DNS, HTTP, SMTP 等"
+TCP,定义,Transmission Control Protocol
+TCP,功能,提供面向连接的、可靠的数据传输服务
+TCP,传送的数据单位,报文段 (segment)
+UDP,定义,User Datagram Protocol
+UDP,功能,提供无连接的尽最大努力 (best-effort) 的数据传输服务
+UDP,传送的数据单位,用户数据报
+网络层,协议,IP (Internet Protocol)
+网络层,地位,网际层或 IP 层
+IP 协议分组,是,IP 数据报
+IP 协议分组,传送的数据单位,数据报
+运输层,功能,实现两个相邻节点之间的可靠通信
+数据链路层,传送的数据单位,帧(frame)
+数据链路层,处理差错方式,丢弃出错帧
+物理层,规则,确定连接电缆的插头应当有多少根引脚，以及各引脚应如何连接
+物理层,功能,实现比特（0 或 1）的传输
+数据,通信方式,物理传输媒体
+新尾部,添加到,数据
+新首部,添加到,数据
+物理传输媒体,运行位置,网络连接之间
+PDU (Protocol Data Unit),定义,该层的协议数据单元
+OSI 参考模型,地位,网络架构中的参考标准
+实体 (entity),定义,可发送或接收信息的硬件或软件进程
+协议,定义,控制两个对等实体进行通信的规则集合
+PDU (Protocol Data Unit),传送的数据单位,数据单元加上控制信息
+OSI 参考模型,包含,各层协议
+协议,关联,服务
+SAP,定义,逻辑接口
+相邻两层的实体进行交互的地方,中文名称,服务访问点 SAP
+OSI,包含,服务数据单元 SDU
+SDU,与,PDU 不一样
+路由器,不使用,运输层和应用层
+SAP,协议,(n+1) 协议
+相邻两层之间的关系,交换,服务原语
+TCP/IP 体系结构,包括,IP 层
+TCP/IP 体系结构,包括,网络接口层
+TCP/IP 体系结构,协议,HTTP
+TCP/IP 体系结构,协议,SMTP
+TCP/IP 体系结构,协议,DNS
+TCP/IP 体系结构,协议,RTP
+TCP/IP 体系结构,协议,TCP
+TCP/IP 体系结构,协议,UDP
+IP 层,运行于,多种类型的网络上
+IP 层,提供,多种的运输层协议支持
+TCP/IP 体系结构的设计理念,描述,网络核心部分越简单越好
+所有这些通信,依赖于,下面各层所提供的服务
+沙漏计时器形状的 TCP/IP 协议族,定义,一种形象化的表示方法，展示 TCP/IP 协议族的特点
+数据链路层,运行位置,网络接口层之上
+物理层,运行位置,数据链路层之下
+通⽤的基础⼤模型,缺点,知识不是实时的
+通⽤的基础⼤模型,缺点,领域知识是缺乏的
+通⽤的基础⼤模型,缺点,幻觉问题
+RAG,定义,检索增强生成
+RAG,优点,为大模型提供了从特定数据源检索到的信息，以此来修正和补充生成的答案
+RAG,包含,检索技术
+RAG,包含,LLM 提示
+RAG,步骤,离线准备线 / 在线服务线
+RAG标准流程,包含,索引
+RAG标准流程,包含,检索
+RAG标准流程,包含,生成
+索引阶段,步骤,加载文件
+索引阶段,步骤,内容提取
+索引阶段,步骤,文本分割
+索引阶段,步骤,形成chunk
+索引阶段,步骤,文本向量化
+索引阶段,步骤,存向量数据库
+检索阶段,输入,query
+检索阶段,输出,匹配出的文本
+生成阶段,输入,相关文本
+生成阶段,输入,原始查询
+生成阶段,工具,大语言模型
+生成阶段,输出,精确且具备上下文关联的回答
+RAG,作用,解决知识实效性问题
+RAG,优点,降低模型幻觉
+RAG,成本,低
+离线流程,步骤,知识和信息转化为向量嵌入
+在线流程,步骤,用户提问转化为向量嵌入
+RAG,包含,离线流程
+RAG,包含,在线流程
+向量库,特点,重要节点
+微调,成本,高
+向量,定义,文本的数学身份证
+向量,作用,把一段文字的语义信息，转换成一串固定长度的数字列表
+向量,作用,让计算机能看懂文字的含义并做相似度计算
+向量的基础概念,定义,向量嵌入的过程，我们一般选用合适的文本嵌入模型来完成
+识别两段文本是否表述相似的含义,方法,余弦相似度等算法
+余弦相似度算法,作用,计算得到A和B相似度0.999789，A和C相似度0.361446
+向量嵌入的过程,输出,固定的数字序列
+文本嵌入模型,定义,通过深度学习等技术从文本提取语义特征并映射为固定长度的数字序列
+余弦相似度算法,原理,匹配2段文本是否描述同一个意思，提高语义匹配的效率和精度
+向量,表示,一段文字的语义信息转换成一串固定长度的数字列表
+生成向量的维度,特点,是一个很重要的指标
+text-embedding-v1模型,输出,1536维的向量
+文本嵌入过程,方法,借助文本嵌入模型实现
+余弦相似度,作用,实现向量匹配
+维度数,表示,模型用多少个抽象语义特征来描述文本
+维度,特点,越多，做语义匹配越精准但性能压力也会增大
+余弦相似度,定义,向量的数字序列共同决定了向量在高维空间中的方向和长度
+余弦相似度,特点,撇除长度的影响，得到方向的夹角
+夹角越小,与相似性关系,越相似
+余弦相似度,定义,衡量两个向量方向相似程度的核心算法
+余弦相似度,适用场景,文本向量语义匹配
+余弦相似度,步骤,两个向量的点积 ÷ 两个向量模长的乘积
+点积,定义,两个向量在同维度的乘积之和
+模长,定义,单个向量不同维度的平方之和开根号
+LangChain,创始人,Harrison Chase
+LangChain,创建时间,2022年10月
+LangChain,帮助,为各种LLMs实现通用接口，简化开发难度
+LangChain,包含,提示词优化的相关功能API
+LangChain,包含,调用各类模型的功能API
+LangChain,包含,会话记忆的相关功能API
+LangChain,包含,文档管理分析的功能API
+LangChain,包含,构建Agent智能体的相关功能API
+LangChain,包含,功能链式执行的能力
+环境部署,安装命令,pip install langchain
+langchain-community,定义,社区支持包，提供了更多的第三方模型调用
+langchain-ollama,定义,Ollama支持包，支持调用Ollama托管部署的本地模型
+langchain-chroma,定义,ChromaDB支持包，支持调用ChromaDB
+dashscope,定义,阿里云通义千问的Python SDK
+chromadb,定义,轻量向量数据库（后续使用）
+bs4,定义,BeautifulSoup4库，协助解析HTML文档（后续学习文档加载器使用）
+Models,定义,现在市面上的各种模型
+LangChain模型组件,提供功能,与各种模型的集成和统一接口
+LangChain模型组件,包含,LLMs
+LangChain模型组件,包含,Chat Models
+LangChain模型组件,包含,Embeddings Models
+LLMs,定义,基于大参数量、海量文本训练的 Transformer 架构模型
+LLMs,特点,理解和生成自然语言
+LLMs,适用场景,文本生成场景
+Chat Models,定义,专为对话场景优化的 LLMs
+Chat Models,特点,模拟人类对话轮次交互
+Chat Models,适用场景,聊天场景
+Embeddings Models,定义,接收文本作为输入得到文本向量
+Embeddings Models,类型,文本嵌入模型
+LLMs,定义,阿里云大语言模型的访问
+LLMs,支持,许多模型的调用
+Tongyi,实例化,通过导入的支持类
+Tongyi,方法,invoke
+model='qwen-max',参数,Tongyi
+llm.invoke('帮我讲个笑话吧'),输入,帮我讲个笑话吧
+res,结果,模型推理的结果
+langchain_ollama.OllamaLLM,实例化,通过导入的支持类
+OllamaLLM,方法,invoke
+"model=""qwen3:4b""",参数,OllamaLLM
+Tongyi,实例化,model
+model,输入,"input=""你是谁呀能做什么？"""
+model.stream,步骤,逐段返回结果，流式输出
+模型的流式输出,方法,stream方法
+invoke方法,检查,完整结果
+stream方法,检查,逐段返回结果
+Tongyi,工具,LangChain组件
+model.stream,包含,res
+模型对象,方法,invoke
+模型对象,方法,stream
+invoke,定义,调用模型，一次型返回完整结果
+stream,定义,调用模型，逐段流式输出
+提示词模板,支持,这两个方法
+链,支持,这两个方法
+向量检索,支持,这两个方法
+工具调用,支持,这两个方法
+新版LangChain(1.0版本后)中基于Runnable接口的通用核心方法,定义,invoke和stream
+AIMessage,定义,AI 输出的消息，可以是针对问题的回答
+HumanMessage,定义,人类消息就是用户信息，由人给出的信息发送给LLMs的提示信息
+SystemMessage,定义,用于指定模型具体所处的环境和背景
+ChatTongyi,初始化模型,model='qwen3-max'
+HumanMessage,定义,用户输入的消息类型
+chat.stream,输入,messages
+chat.stream,输出,chunk
+ChatTongyi,导入,HumanMessage
+ChatTongyi,导入,SystemMessage
+messages列表,组成,"SystemMessage(content='你是一名来自边塞的诗人'), HumanMessage(content='给我写一首唐诗')"
+chunk.content,输出,流式文本
+Chat Models (聊天模型),定义,演示SystemMessage + HumanMessage + AIMessage
+messages,组成,"SystemMessage(content='你是一名来自边塞的诗人'), HumanMessage(content='给我写一首唐诗'), AIMessage(content='锄禾日当午，汗滴禾下土，谁知盘中餐，粒粒皆辛苦。'), HumanMessage(content='给予你上一首的格式，再来一首')"
+ChatTongyi,输入,messages
+chunk,组成,content
+chat.stream(),输出,chunk
+消息的简写形式,包含,SystemMessage
+消息的简写形式,包含,HumanMessage
+消息的简写形式,包含,AIMessage
+ChatTongyi,模型,qwen3-max
+messages列表,组成,"(""system"", ""你是一个边塞诗人。"")"
+messages列表,组成,"(""human"", ""写一首唐诗"")"
+messages列表,组成,"(""ai"", ""锄禾日当午，汗滴禾下土，谁知盘中餐，粒粒皆辛苦。"")"
+messages列表,组成,"(""human"", ""按照你上一个回复的格式，在写一首唐诗。"")"
+SystemMessage,输入消息键,你是一个边塞诗人。
+HumanMessage,输入消息键,写一首唐诗
+AIMessage,记录,锄禾日当午，汗滴禾下土，谁知盘中餐，粒粒皆辛苦。
+messages列表,组成,"SystemMessage(content=""你是一个边塞诗人。"")"
+messages列表,组成,"HumanMessage(content=""写一首唐诗"")"
+messages列表,组成,"AIMessage(content=""锄禾日当午，汗滴禾下土，谁知盘中餐，粒粒皆辛苦。"")"
+messages列表,组成,"HumanMessage(content=""按照你上一个回复的格式，在写一首唐诗。"")"
+消息的简写形式,静态特性,一步到位直接就得到了Message类的类对象
+消息的简写形式,优点,避免导包、写起来更简单，更重要的是支持内部填充{变量}占位
+消息的简写形式,动态特性,需要在运行时由LangChain内部机制转换为Message类对象
+Embeddings Models,定义,文本嵌入模型
+Embeddings Models,作用,将字符串作为输入，返回一个浮点数的列表（向量）
+NLP,作用,将数据进行文本向量化
+DashScopeEmbeddings,初始化模型,text-embedding-v1
+embed.embed_query,输出,浮点数列表（向量）
+embed.embed_documents,输出,浮点数列表（向量）
+Embeddings Models,导入,通过langchain_ollama导入OllamaEmbeddings使用
+OllamaEmbeddings,实例化,embed
+embed.embed_query,输入消息键,query
+embed.embed_documents,输入消息键,documents列表
+LangChain框架,类型,大语言模型、聊天模型和文本嵌入模型
+HumanMessage类,角色,User角色
+AIMessage类,角色,Assistant角色
+SystemMessage类,角色,System角色
+LangChain组件,包含,通用Prompts
+LangChain组件,支持,AI大模型
+LangChain组件,适用场景,RAG与智能体开发
+通用prompt(zero-shot),定义,提示词优化在模型应用中非常重要
+PromptTemplate类,构建,提示词模板
+PromptTemplate类,支持,变量的注入
+PromptTemplate类,输出,所需的提示词
+LangChain,导入,PromptTemplate类
+Tongyi,模型,qwen-max
+chain,组成,prompt_template | model
+model.invoke,输入,input=prompt_text
+model.invoke,输出,res
+chain.invoke,输入,"{lastname}: “曹"", {gender}: ""女儿"""
+chain.invoke,输出,res
+PromptTemplate,构建,提示词模板
+基于模板注入变量得到最终提示词,方法,使用PromptTemplate类
+zero-shot思想,依赖于,PromptTemplate
+few-shot思想,自动转换为,更换为FewShotPromptTemplate
+Template模板类,实现,标准化提示词构建
+Template模板类,支持,LangChain框架的链式调用
+FewShotPromptTemplate,参数,examples
+FewShotPromptTemplate,参数,example_prompt
+FewShotPromptTemplate,参数,prefix
+FewShotPromptTemplate,参数,suffix
+FewShotPromptTemplate,参数,input_variables
+FewShotPromptTemplate,构建,提示词模板
+example_template,定义,"单词:{word}, 反义词:{antonym}"
+few_shot_prompt,前缀,给出给定词的反义词，有如下示例：
+few_shot_prompt,后缀,基于示例告诉我：{input_word}的反义词是？
+few_shot_prompt,输入消息键,input_variables
+few_shot_prompt,输出,prompt_text
+example_data,组成,"{'word': '大', 'antonym': '小'}, {'word': '上', 'antonym': '下'}"
+few_shot_prompt,构建,few_shot_prompt
+few_shot_prompt,包含示例数据,"[{'word': '大', 'antonym': '小'}, {'word': '上', 'antonym': '下'}]"
+example_template,模板,"word: {word}, antonym: {antonym}"
+example_template,参数,"['word', 'antonym']"
+few_shot_prompt,参数,examples
+few_shot_prompt,参数,example_prompt
+model,实例化,ChatTongyi(model='qwen3-max')
+model,类型,ChatTongyi
+prompt_text,用途,调用模型获得结果
+example_prompt,定义,示例数据的提示词模板
+FewShotPromptTemplate,包含,example_prompt
+FewShotPromptTemplate,包含,examples
+FewShotPromptTemplate,包含,prefix
+FewShotPromptTemplate,包含,suffix
+FewShotPromptTemplate,包含,input_variables
+FewShotPromptTemplate,构建,5个核心参数
+FewShotPromptTemplate,用途,构建few-shot提示词模板并调用模型获得结果
+FewShotPromptTemplate,关联,format方法
+FewShotPromptTemplate,关联,invoke方法
+PromptTemplate,包含,format方法
+PromptTemplate,包含,invoke方法
+ChatPromptTemplate,包含,format方法
+ChatPromptTemplate,包含,invoke方法
+ChatPromptTemplate,定义,支持动态注入任意数量的历史会话信息的聊天基础模板
+ChatPromptTemplate,方法,from_messages(list)
+from_messages,输入,列表中的多轮次会话
+from_messages,输出,聊天的基础模板
+历史会话信息,状态,动态的
+MessagePlaceholder,作用,提供history作为占位的key
+ChatPromptTemplate,包含,MessagePlaceholder
+invoke,方法,动态注入历史会话记录
+历史会话信息,特点,随着对话进行不停地积攒
+chatprompts,依赖于,聊天模型
+chatprompts,包含,组装聊天历史的模式
+chatprompts,构建,提示词工程
+ChatPromptTemplate,包含示例数据,"[{'word': '开心', 'antonym': '难过'}, {'word': '高', 'antonym': '矮'}]"
+StrOutputParser,类型,字符串
+AIMessage,定义,模型消息
+HumanMessage,定义,用户消息
+history,要求,是一个列表
+simplified_history_format,组成,元组的第一个元素是角色(标准角色名 human ai) 第二个元素是消息
+chain.stream,输入,"{""history"": [], ""question"": ""粗""}"
+chain.stream,输出,chunk
+chunk,输入,history
+chunk,输入,question
+将组件串联，上一个组件的输出作为下一个组件的输入,定义,LangChain 链的核心工作原理
+LangChain 链的核心工作原理,作用,实现数据的自动化流转与组件的协同工作
+核心前提,要求,Runnable子类对象才能入链
+核心前提,支持,Callable接口子类对象也可加入
+核心前提,支持,Mapping接口子类对象也可加入
+prompt_template | model,输入,prompt_template
+prompt_template | model,输入,model
+chain链,定义,通过链接提示词模板对象和模型对象返回值chain对象
+chain链,类型,RunnableSerializable对象
+chain链,继承自,Runnable接口的直接子类
+chain链,包含,绝大多数组件的父类
+chain链,执行方式,invoke或stream进行阻塞执行或流式执行
+chain链,特点,上一个组件的输出作为下一个组件的输入的特性
+chat_prompt_template,类型,ChatPromptTemplate对象
+history_data,记录,对话历史数据示例
+MessagesPlaceholder,定义,历史消息占位符
+LangChain,定义,将各个组件串联在一起，按顺序执行，前一个组件的输出作为下一个组件的输入
+| 运算符,实现,| 符号的功能进行重写
+chain = chat_prompt_template | model,后缀,"自定义类对象(类似列表即[a, b, c])"
+形成的链,类型,RunnableSerializable对象
+形成的链,包含,Runnable接口的子类
+形成的链,执行方式,通过invoke或stream触发整个链条的执行
+| 运算符,改写于,__or__魔术方法内部
+Test,定义,类 Test(object)
+Test,参数,name
+Test,包含,__init__
+Test,包含,__str__
+Test,包含,__or__
+MySequence,定义,类 MySequence(object)
+MySequence,参数,*args
+MySequence,包含,sequence
+MySequence,包含,__init__
+MySequence,包含,__or__
+MySequence,包含,run
+StrOutputParser字符串输出解析器,原因,"ValueError: Invalid input type <class 'langchain_core.messages.ai.AIMessage'>. Must be a PromptValue, str, or list of BaseMessages."
+prompt,定义,表示提示词模板，可以构建一个自定义的基础提示词模板，支持变量的注入，最终生成所需的提示词
+chain,组成,prompt | model | model
+res,结果,OllamaLLM推理输出
+model,模型,qwen3-max
+StrOutputParser字符串输出解析器,原因,prompt的结果是PromptValue类型，输入给了模型
+模型（ChatTongyi）源码中关于invoke方法明确指定了input的类型,定义,LanguageModelInput = PromptValue | str | Sequence[MessageLikeRepresentation]
+需要做类型转换,方法,借助LangChain内置的解析器
+StrOutputParser,定义,LangChain内置的简单字符串解析器
+StrOutputParser,作用,可以将AIMessage解析为简单的字符串，符合了模型invoke方法要求（可传入字符串，不接收AIMessage类型）
+StrOutputParser,继承自,Runnable接口子类
+StrOutputParser,可以加入,chain作为组件存在
+LanguageModelInput,定义,PromptValue | str | Sequence[MessageLikeRepresentation]
+LangChain中的绝大多数核心组件,继承自,Runnable抽象基类
+Runnable抽象基类,位于,langchain_core.runnables.base
+__or__魔术方法,改写于,Runnable基类内部
+chain变量,类型,RunnableSequence（RunnableSerializable子类）
+链的基础架构,原理,使用|添加新的组件得到RunnableSequence
+JsonOutputParser,原理,将前一模型输出处理为后一模型输入
+chain,包含,初始输入
+chain,包含,提示词模板
+chain,包含,模型
+chain,包含,数据处理
+chain,包含,解析器
+chain,步骤,提示词模板  模型  数据处理  提示词模板  模型  解析器  结果
+上一个模型的输出结果作为提示词模版的输入，构建下一个提示词,原理,将前一模型输出处理为后一模型输入
+JsonOutputParser,用途,将模型输出的AIMessage转为字典并注入提示词模板中形成新的PromptValue对象
+invoke方法,输入,dict类型初始输入
+invoke方法,输出,PromptValue对象
+AIMessage类对象,自动转换为,字典
+JsonOutputParser,输出,AIMessage类对象转为字典的操作
+StrOutputParser,缺点,无法处理AIMessage转换为字符串的场景
+JsonOutputParser,类型,RunnableLambda&函数加入链
+StrOutputParser,输入消息键,字符串
+first_prompt,模板,我邻居姓：{lastname}，刚生了{gender}，请起名，并封装到JSON格式返回给我，要求key是name，value就是起的名字。请严格遵守格式要求
+second_prompt,模板,姓名{name}，请帮我解析含义。
+chain,模型,ChatTongyi
+json_parser,执行方式,invoke或stream进行阻塞执行或流式执行
+str_parser,执行方式,invoke或stream进行阻塞执行或流式执行
+model,类型,聊天模型
+first_prompt,输入,字符串
+second_prompt,输入,JSON格式的姓名解析请求
+chain,组成,PromptTemplate+ChatTongyi+JsonOutputParser+PromptTemplate+ChatTongyi+StrOutputParser
+模型输出,表示,AIMessage
+模型输入,类型,PromptValue或字符串或序列
+序列,组成,BaseMessage+list+tuple+str+dict
+提示词模板输入,类型,要求是字典
+提示词模板输出,表示,PromptValue对象
+StrOutputParser,参数,AIMessage
+StrOutputParser,输出,str
+JsonOutputParser,参数,AIMessage
+JsonOutputParser,输出,dict
+first_prompt,前置于,model
+json_parser,前置于,second_prompt
+second_prompt,前置于,model
+str_parser,前置于,invoke stream
+PromptValue,表示,字典
+AIMessage,输入,invoke stream
+LangChain组件,关联,RAG开发
+LangChain组件,关联,AI大模型
+LangChain组件,关联,RAG与智能体开发
+RunnambeLambda,作用,完成自定义逻辑的数据转换
+RunnableLambda类,基于,LangChain内置
+RunnableLambda类,类型,将普通函数等转换为Runnable接口实例
+JsonOutputParser,前置于,多模型执行链条的构建
+RunnableLambda(函数对象或lambda匿名函数),输入,Lambda匿名函数
+RunnambeLambda,导入,from langchain_core.output_parsers import StrOutputParser
+RunnambeLambda,导入,from langchain_core.runnables import RunnableLambda
+RunnambeLambda,导入,from langchain_core.prompts import PromptTemplate
+RunnambeLambda,导入,from langchain_community.chat_models.tongyi import ChatTongyi
+my_func,定义,lambda ai_msg: {'name': ai_msg.content}
+first_prompt,模板,我邻居姓：{lastname}，刚生了{gender}，请起名，仅告知我名字，不要额外信息
+chain,组成,first_prompt + model + my_func + second_prompt + model + str_parser
+res,类型,str
+函数,定义,Callable接口的实例
+|符号,原理,调用__or__方法组链
+Runnable接口类,支持,Callable接口的实例
+chain,包含,first_prompt
+chain,包含,(lambda ai_msg: {'name': ai_msg.content})
+chain,包含,second_prompt
+chain,包含,model
+chain,包含,str_parser
+__or__方法,输入,Callable接口的实例
+__or__方法,输出,"RunnableSerializable[Input, Other]"
+自定义函数,自动转换为,RunnableLambda对象
+RunnableLambda对象,类型,Runnable接口实例
+临时记忆,帮助,模型在有历史记忆的情况下回答
+RunnableWithMessageHistory,基于,原有链的基础上创建带有历史记录功能的新链
+InMemoryChatMessageHistory,提供功能,历史记录提供内存存储（临时用）
+chat_history_store,存放,多个会话ID所对应的历史会话记录
+get_history,输出,BaseChatMessageHistory的子类
+InMemoryChatMessageHistory,是,官方自带的基于内存存放历史记录的类
+RunnableWithMessageHistory,导入,langchain_core.runnables.history.RunnableWithMessageHistory
+临时记忆,包含,完整代码
+model,模型,ChatTongyifrom langchain_community.chat_models.tongyi import ChatTongyi
+model,输入,model='qwen3-max'
+prompt,记录,PromptTemplate.from_template(你需要根据对话历史回应用户问题。 对话历史：{chat_history}。)
+RunnableWithMessageHistory,历史消息键,chat_history
+临时记忆,存放,多个会话ID所对应的历史会话记录
+get_history,输入,session_id
+get_history,输出,InMemoryChatMessageHistory
+conversation_chain,类型,RunnableWithMessageHistory
+conversation_chain,参数,base_chain
+conversation_chain,参数,get_history
+conversation_chain,输入消息键,input
+conversation_chain,历史消息键,chat_history
+RunnableWithMessageHistory,定义,创建一个带有历史记忆功能的Runnable实例（链）
+RunnableWithMessageHistory,实现,LangChain内Runnable接口
+RunnableWithMessageHistory,输入,BaseChatMessageHistory的具体实现
+InMemoryChatMessageHistory,继承自,BaseChatMessageHistory
+InMemoryChatMessageHistory,特点,在内存中存储历史消息
+程序退出时记忆丢失,结果,会话记忆丢失
+FileChatMessageHistory,定义,基于文件的历史消息存储示例代码
+Memory长期会话记忆,原则,可以自行实现一个基于Json格式和本地文件的会话数据保存
+memory 长期会话记忆,实现,FileChatMessageHistory类
+FileChatMessageHistory类,继承自,BaseChatMessageHistory
+FileChatMessageHistory类,基于,文件存储会话记录
+FileChatMessageHistory类,包含,add_messages方法
+FileChatMessageHistory类,包含,messages方法
+FileChatMessageHistory类,包含,clear方法
+session_id为文件名,原则,不同session_id有不同文件存储消息
+memory长期会话记忆,定义,其余核心代码
+PromptTemplate,基于,langchain_core.prompts
+RunnableWithMessageHistory,基于,langchain_core.runnables.history
+BaseChatMessageHistory,类型,langchain_core.chat_history
+StrOutputParser,包含,langchain_core.output_parsers
+messages_from_dict,定义,函数用于从字典创建消息对象
+message_to_dict,定义,函数用于将消息对象转换为字典
+ChatTongyi,基于,langchain_community.chat_models.tongyi
+llm,模型,ChatTongyi
+prompt,输入,对话历史和用户输入
+memory 长期会话记忆,定义,对话历史获取和存储机制
+base_chain,包含,提示词 -> 模型 -> 输出解析
+get_message_history,参数,session_id
+FileChatMessageHistory,记录,session_id
+FileChatMessageHistory,记录,storage_path
+RunnableWithMessageHistory,历史获取函数,get_message_history
+RunnableWithMessageHistory,输入消息键,input_messages_key
+RunnableWithMessageHistory,历史消息键,history_messages_key
+会话配置,包含,session_id
+conversation_chain,输入,input
+conversation_chain,历史消息键,history_messages_key
+conversation_chain,输出,response1
+conversation_chain,输出,response2
+conversation_chain,输出,response3
+文档加载器,提供功能,将不同来源的数据读取为 LangChain 的文档格式
+Document 类,是,LangChain 内文档的统一载体
+Document 类,记录,page_content
+Document 类,记录,metadata
+BaseLoader 接口,实现,标准接口
+文档加载器,实现,BaseLoader 接口
+Document loaders,实现,统一的接口
+load(),用途,一次性加载全部文档
+lazy_load(),作用,延迟流式传输文档
+lazy_load(),注意,避免内存溢出
+CSVLoader,输入,初始化参数
+loader.load(),输出,documents
+loader.lazy_load(),输出,分段返回文档
+CSVLoader,定义,自定义CSV文件的解析和加载
+CSVLoader,参数,file_path
+CSVLoader,参数,csv_args
+csv_args,包含,delimiter
+csv_args,包含,quotechar
+csv_args,包含,fieldnames
+LangChain,包含,文档加载器
+文档加载器,继承自,BaseLoader类
+Document类型的对象,记录,page_content
+load方法,输出,list内含Document对象
+lazy_load方法,输出,生成器对象
+CSVLoader,用途,加载CSV文件
+JSONLoader,用途,加载JSON文件
+JSONLoader,定义,将JSON数据加载为Document类型对象
+pip install jq,安装命令,pip install jq
+jq,用途,跨平台的json解析工具
+jq,依赖于,LangChain
+JSONLoader,依赖于,jq
+Document对象,记录,page_content
+jq_schema语法,作用,用于描述JSON数据的抽取规则
+JSONLoader,组成,JSON数据信息抽取
+.表示整个JSON对象（根）,定义,标识JSON结构的根节点
+.hobby[1]或.hobby.[1],定义,表示爱好中的跳
+.hobby表示,定义,表示爱好数组
+other.addr表示,定义,表示地址深圳
+.[].得到3个字典,定义,获取数组中所有元素的字典形式
+.[].name 表示,定义,表示全部姓名信息
+JSONLoader,参数,file_path
+JSONLoader,参数,jq_schema
+JSONLoader,参数,json_lines
+JSONLoader,参数,text_content
+json_lines,默认值,False
+jq_schema,定义,.
+text_content,默认值,True
+JSONLoader,基于,jq库
+jq库,安装命令,pip install jq
+text_content,定义,抽取到的是否是字符串，默认True，非必填
+json_lines,定义,是否是JsonLines文件，默认False，非必填
+JsonLines文件,记录,每一行都是一个独立的字典（JSON对象）
+.,表示,根
+[].,表示,数组
+.name,表示,从根取name的值
+.hobby[1],表示,取hobby对应数组的第二个元素
+.[].name,表示,取数组内每个字典（JSON）对象的name对应的值
+PyPDFLoader,工具,加载PDF内容
+PyPDFLoader,依赖于,PyPDF库
+pip install pypdf,安装命令,pypdf
+PyPDFLoader,基于,langchain_community.document_loaders
+TextLoader,作用,读取文本文件并将其全部内容放入一个Document对象中
+TextLoader,参数,"encoding=""utf-8"""
+TextLoader,记录,Document对象
+RecursiveCharacterTextSplitter,定义,递归字符文本分割器
+RecursiveCharacterTextSplitter,用途,按自然段落分割大文档
+RecursiveCharacterTextSplitter,推荐来源,LangChain官方
+RecursiveCharacterTextSplitter,特点,保持上下文完整性和控制片段大小之间实现良好平衡，开箱即用效果佳
+chunk_size,定义,分段的最大字符数
+chunk_overlap,定义,分段之间允许重叠的字符数
+separators,定义,"['\n\n', '\n', '。', '！', '？', '.', '!', '?', ' ', '']"
+length_function,定义,字符统计依据（函数）
+TextLoader,作用,加载文本文件内容
+TextLoader,输出,仅有一个Document对象的list
+RecursiveCharacterTextSplitter,类型,递归字符文本分割器
+基于文本的自然段落分割大文档为小文档,包含,指定小文档的最大字符数
+基于文本的自然段落分割大文档为小文档,包含,重叠字符数
+基于文本的自然段落分割大文档为小文档,包含,手动指定段落划分依据（符号）
+向量存储,类型,Vector stores
+向量存储,作用,存储嵌入数据，并执行相似性搜索
+LangChain组件,包含,创建向量存储
+LangChain组件,包含,删除向量
+LangChain组件,包含,向量检索
+Vector stores,接口,add_documents
+Vector stores,接口,delete
+Vector stores,接口,similarity_search
+vector_store,初始化模型,InMemoryVectorStore(embedding=DashScopeEmbeddings())
+vector_store,存放,"documents=[doc1, doc2], ids=['id1', 'id2']"
+vector_store,删除文档,ids=['id1']
+vector_store,相似性搜索,"your query here, 4"
+LangChain,提供功能,向量存储功能
+InMemoryVectorStore,定义,完成内存向量存储
+Chroma,定义,外部数据库向量存储
+向量存储类,接口,add_document
+向量存储类,接口,delete
+向量存储类,接口,similarity_search
+整体向量存储使用流程,步骤,检索向量并构建提示词
+向量存储实例,方法,add_texts(list[str])
+RAG流程,输入,通过向量存储检索匹配信息
+LangChain组件,作用,让向量检索加入链
+算法,定义,解决问题的步骤和方法
+算法,定义,解题方案的准确而完整的描述
+算法,特点,有穷性
+算法,特点,确切性
+算法,特点,输入项
+算法,特点,输出项
+算法,特点,可行性
+程序,组成,数据结构 + 算法
+求和：1 + 2+ 3 + ... + 100,时间复杂度,线性增长
+if (a > 1) {},运行时间,1
+for (int i = 0; i < N; i++) { System.out.println(i); },运行时间,3N+2
+基本指令,定义,程序执行消耗的时间单位
+算术指令、数据移动指令、控制指令,组成,基本指令
+int a = 1；,空间复杂度,O(1)
+算法的优劣,评价角度,计算资源有限且输入数据量很大时不同算法耗费的时间差异极大
+时间复杂度,定义,执行算法所需要的计算工作量
+空间复杂度,定义,算法需要消耗的内存空间
+复杂度的大O表示法,定义,对于给定的函数g(n)，用O(g(n))来表示以下函数的集合： O(g(n)) = { f(n): 存在正常量 c 和 n0，使对所有 n≥n0 ，有 0≤f(n) ≤ cg(n) }
+复杂度的大O表示法,原理,当数据量达到一定程度时，g(n) 的增长速度不会超过 O(g(n)) 限定的范围
+复杂度的大O表示法,特点,算法分析中，一般用大O符号来表示函数的 渐进上界
+常见的算法复杂度,包含,O(1)
+常见的算法复杂度,包含,O(log(n))
+常见的算法复杂度,包含,O(n)
+常见的算法复杂度,包含,O(nlog(n))
+常见的算法复杂度,包含,O(n2)
+常见的算法复杂度,包含,O(en)
+Array[100],空间复杂度,O(100)
+Array[N],空间复杂度,O(N)
+int val = 1;,空间复杂度,O(1)
+递归调用,空间复杂度,调用栈所占用的空间
+分治算法,步骤,step1：将原问题分解为若干个规模较小，相互独立，与原问题形式相同的子问题
+分治算法,步骤,step2：若子问题规模较小而容易被解决则直接解，否则递归地解各个子问题
+分治算法,步骤,step3：将各个子问题的解合并为原问题的解
+分治法,适用场景,二分搜索、大整数乘法、归并排序、快速排序
+分治法,适用场景,棋盘覆盖问题、循环赛日程表问题、汉诺塔问题等
+贪心,定义,总是做出在当前看来是最好的选择
+贪心,特点,不从整体考虑，只考虑眼前
+局部最优解和全局最优解,要求,保证最终得到的是全局最优解
+贪心算法,适用场景,直接求解全局最优
+哈夫曼编码,实现,贪心算法的具体实现框架
+贪心策略,特点,无后效性
+动态规划,定义,多阶段决策最优化
+动态规划,目的,解决最优化问题
+动态规划,应用场景,最优二叉搜索树、最长公共子序列、背包问题等等
+选优搜索法,定义,按照一定的选优条件，不停向前搜索，直到达到目标
+回溯法,搜索方式,DFS
+分支限界法,搜索方式,BFS
+回溯法,存储节点数据结构,堆栈
+分支限界法,存储节点数据结构,队列
+回溯法,适用场景,找出满足约束条件的所有解
+分支限界法,适用场景,找出全局最优解
+广度优先搜索（BFS）策略,定义,采用广度优先的策略，依次搜索当前节点的所有分支
+回溯法,原理,对隐式图的深度优先搜索算法
+限界策略,目的,为了加速搜索的进程
+限界策略,规则,在每一个活节点处计算一个函数值，并选择最有利的节点作为扩展节点

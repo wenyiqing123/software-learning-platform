@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional
 
 
 @dataclass(frozen=True)
@@ -23,6 +23,7 @@ class Settings:
     port: int
     entity_cache_seconds: int
     provenance_sidecar_path: Optional[Path] = None
+    provenance_sidecars: Dict[int, Path] = field(default_factory=dict)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -35,6 +36,8 @@ class Settings:
         default_provenance = bridge_root / "nebula" / "space2_provenance.json"
         provenance_env = os.getenv("PROVENANCE_SIDECAR_PATH")
         provenance_path = Path(provenance_env).resolve() if provenance_env else default_provenance.resolve()
+        space3_env = os.getenv("PROVENANCE_SIDECAR_SPACE3_PATH")
+        space3_path = Path(space3_env).resolve() if space3_env else (bridge_root / "nebula" / "space3_provenance.json").resolve()
 
         return cls(
             bridge_root=bridge_root,
@@ -50,4 +53,8 @@ class Settings:
             port=int(os.getenv("BRIDGE_PORT", "8999")),
             entity_cache_seconds=int(os.getenv("ENTITY_CACHE_SECONDS", "300")),
             provenance_sidecar_path=provenance_path,
+            provenance_sidecars={
+                2: provenance_path,
+                3: space3_path,
+            },
         )
