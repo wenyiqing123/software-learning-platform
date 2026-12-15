@@ -30,6 +30,10 @@ const TOOL_LABELS: Record<string, string> = {
   get_due_spaced_reviews: '读取到期间隔复习队列',
   get_today_study_plan: '读取今日学习计划',
   get_learning_recommendations: '读取规则推荐列表',
+  propose_create_learning_note: '生成学习笔记待确认提案',
+  propose_create_flashcard: '生成概念闪卡待确认提案',
+  propose_add_study_plan_item: '生成今日计划待确认提案',
+  propose_schedule_wrong_review: '生成错题复习待确认提案',
 }
 
 function agentLabel(name?: string): string {
@@ -51,6 +55,8 @@ function statusLabel(status?: string): string {
   switch ((status || '').toLowerCase()) {
     case 'running':
       return '执行中'
+    case 'asking':
+      return '待确认'
     case 'empty':
       return '未命中'
     case 'blocked':
@@ -66,6 +72,8 @@ function statusClass(status?: string): string {
   switch ((status || '').toLowerCase()) {
     case 'running':
       return 'is-running'
+    case 'asking':
+      return 'is-asking'
     case 'empty':
       return 'is-empty'
     case 'blocked':
@@ -149,7 +157,7 @@ const formattedTotalDuration = computed(() => formatDuration(totalDurationMs.val
           <span class="agent-trace-role-chip">{{ agentLabel(step.agentName) }}</span>
           <span class="agent-trace-step-text">{{ stepDescription(step) }}</span>
           <span class="agent-trace-status" :class="statusClass(step.status)">
-            <Clock3 v-if="step.status === 'running'" :size="11" aria-hidden="true" />
+            <Clock3 v-if="step.status === 'running' || step.status === 'asking'" :size="11" aria-hidden="true" />
             <CircleAlert v-else-if="step.status === 'error' || step.status === 'blocked'" :size="11" aria-hidden="true" />
             <CheckCircle2 v-else :size="11" aria-hidden="true" />
             <span>{{ statusLabel(step.status) }}</span>
@@ -312,6 +320,11 @@ const formattedTotalDuration = computed(() => formatDuration(totalDurationMs.val
 .agent-trace-status.is-running {
   color: var(--accent-strong);
   background: var(--accent-soft);
+}
+
+.agent-trace-status.is-asking {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
 }
 
 .agent-trace-status.is-empty {

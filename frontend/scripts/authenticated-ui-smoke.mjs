@@ -566,6 +566,74 @@ function apiResponse(url, role, scenario, method, body = null) {
         ].join(''),
       }
     }
+    if (scenario === 'tutor-hitl-card') {
+      const smokeNoteProposal = {
+        proposalId: 'prop-smoke-note',
+        sessionId: '1',
+        actionType: 'CREATE_LEARNING_NOTE',
+        actionLabel: '保存学习笔记',
+        status: 'PENDING',
+        title: '沉淀「数据流图」易错辨析笔记',
+        summary: '整理加工命名规范与父子图数据流平衡要点',
+        payload: {
+          knowledgePointName: '数据流图',
+          title: '数据流图规范笔记',
+          content: '加工必须用动宾短语描述数据处理过程，子图输入输出必须与父图保持一致。',
+          tags: ['数据流图', '助教整理'],
+        },
+        editableFields: ['title', 'content'],
+        targetPath: '/notes',
+        remainingSeconds: 840,
+      }
+      const smokePlanProposal = {
+        proposalId: 'prop-smoke-plan',
+        sessionId: '1',
+        actionType: 'ADD_STUDY_PLAN_ITEM',
+        actionLabel: '追加学习计划',
+        status: 'PENDING',
+        title: '为「数据流图」追加巩固计划',
+        summary: '建议今天安排 15 分钟数据流图分解练习',
+        payload: {
+          knowledgePointName: '数据流图',
+          taskType: 'PRACTICE',
+          minutes: 15,
+          reason: '巩固父子图平衡检查步骤',
+        },
+        editableFields: ['minutes', 'reason'],
+        targetPath: '/study-plan',
+        remainingSeconds: 840,
+      }
+      const hitlTrace = [
+        { id: 'hitl-coord-1', kind: 'agent', agentName: 'TutorCoordinator', phase: 'completed', status: 'success', summary: '智能体协作并生成待确认学习行动建议', durationMs: 520 },
+        { id: 'hitl-tool-1', kind: 'tool', agentName: 'TutorCoordinator', toolName: 'propose_create_learning_note', phase: 'completed', status: 'asking', summary: '已生成笔记保存建议，等待你确认', durationMs: 18 },
+      ]
+      const donePayload = {
+        mode: 'RANKED',
+        engine: 'agentscope-v3',
+        answer: '数据流图中的加工应使用动宾短语描述数据变换[1]。我已为你起草好学习笔记与巩固计划，确认后即可写入对应学习记录。',
+        triples: [evidence[0]],
+        entities: [{ canonicalName: '数据流图' }],
+        hasEvidence: true,
+        knowledgeMatched: true,
+        agentTrace: hitlTrace,
+        hitlProposals: [smokeNoteProposal, smokePlanProposal],
+      }
+      return {
+        status: 200,
+        contentType: 'text/event-stream',
+        body: [
+          'event: status\ndata: {"stage":"orchestrating"}\n\n',
+          `event: knowledge\ndata: ${JSON.stringify({ entities: [{ canonicalName: '数据流图' }], triples: [evidence[0]], hasEvidence: true, knowledgeMatched: true })}\n\n`,
+          'event: agent_step\ndata: {"stepId":"hitl-coord-1","kind":"agent","agentName":"TutorCoordinator","phase":"reasoning","status":"running","summary":"正在结合学情准备行动建议"}\n\n',
+          'event: tool_call\ndata: {"callId":"hitl-tool-1","agentName":"TutorCoordinator","toolName":"propose_create_learning_note","inputSummary":"起草数据流图学习笔记建议"}\n\n',
+          'event: tool_result\ndata: {"callId":"hitl-tool-1","agentName":"TutorCoordinator","toolName":"propose_create_learning_note","status":"ASKING","outputSummary":"已生成笔记保存建议，等待你确认","durationMs":18}\n\n',
+          `event: hitl_proposal\ndata: ${JSON.stringify(smokeNoteProposal)}\n\n`,
+          `event: hitl_proposal\ndata: ${JSON.stringify(smokePlanProposal)}\n\n`,
+          `event: delta\ndata: ${JSON.stringify({ content: donePayload.answer })}\n\n`,
+          `event: done\ndata: ${JSON.stringify(donePayload)}\n\n`,
+        ].join(''),
+      }
+    }
     return {
       status: 200,
       contentType: 'text/event-stream',
@@ -638,6 +706,74 @@ function apiResponse(url, role, scenario, method, body = null) {
         { subject: '需求分析', predicate: '输出', object: '软件需求规格说明书', score: 0.92 },
         { subject: '需求分析', predicate: '使用', object: '数据流图DFD', score: 0.85 },
       ],
+    })
+  }
+  if (path === '/api/ai/hitl/proposals') return json([])
+  if (/^\/api\/ai\/hitl\/proposals\/[^/]+\/approve$/.test(path) && method === 'POST') {
+    const proposalId = decodeURIComponent(path.split('/')[5] || '')
+    const isPlan = proposalId === 'prop-smoke-plan'
+    const baseProposal = isPlan
+      ? {
+          proposalId,
+          sessionId: '1',
+          actionType: 'ADD_STUDY_PLAN_ITEM',
+          actionLabel: '追加学习计划',
+          status: 'APPROVED',
+          title: '为「数据流图」追加巩固计划',
+          summary: '建议今天安排 15 分钟数据流图分解练习',
+          payload: {
+            knowledgePointName: '数据流图',
+            taskType: 'PRACTICE',
+            minutes: body?.overrides?.minutes ?? 15,
+            reason: body?.overrides?.reason || '巩固父子图平衡检查步骤',
+          },
+          editableFields: ['minutes', 'reason'],
+          targetPath: '/study-plan',
+          resultSummary: '已追加到今日学习计划',
+          remainingSeconds: 820,
+        }
+      : {
+          proposalId,
+          sessionId: '1',
+          actionType: 'CREATE_LEARNING_NOTE',
+          actionLabel: '保存学习笔记',
+          status: 'APPROVED',
+          title: '沉淀「数据流图」易错辨析笔记',
+          summary: '整理加工命名规范与父子图数据流平衡要点',
+          payload: {
+            knowledgePointName: '数据流图',
+            title: body?.overrides?.title || '数据流图规范笔记',
+            content: body?.overrides?.content || '加工必须用动宾短语描述数据处理过程，子图输入输出必须与父图保持一致。',
+            tags: ['数据流图', '助教整理'],
+          },
+          editableFields: ['title', 'content'],
+          targetPath: '/notes',
+          resultSummary: '已保存到学习笔记（ID #301）',
+          remainingSeconds: 820,
+        }
+    return json({ executed: true, message: baseProposal.resultSummary, proposal: baseProposal })
+  }
+  if (/^\/api\/ai\/hitl\/proposals\/[^/]+\/reject$/.test(path) && method === 'POST') {
+    const proposalId = decodeURIComponent(path.split('/')[5] || '')
+    const isPlan = proposalId === 'prop-smoke-plan'
+    return json({
+      executed: false,
+      message: '已记录你的决定',
+      proposal: {
+        proposalId,
+        sessionId: '1',
+        actionType: isPlan ? 'ADD_STUDY_PLAN_ITEM' : 'CREATE_LEARNING_NOTE',
+        actionLabel: isPlan ? '追加学习计划' : '保存学习笔记',
+        status: 'REJECTED',
+        title: isPlan ? '为「数据流图」追加巩固计划' : '沉淀「数据流图」易错辨析笔记',
+        summary: isPlan ? '建议今天安排 15 分钟数据流图分解练习' : '整理加工命名规范与父子图数据流平衡要点',
+        payload: isPlan
+          ? { knowledgePointName: '数据流图', taskType: 'PRACTICE', minutes: 15, reason: '巩固父子图平衡检查步骤' }
+          : { knowledgePointName: '数据流图', title: '数据流图规范笔记', content: '加工必须用动宾短语描述数据处理过程。', tags: ['数据流图', '助教整理'] },
+        editableFields: isPlan ? ['minutes', 'reason'] : ['title', 'content'],
+        targetPath: isPlan ? '/study-plan' : '/notes',
+        remainingSeconds: 0,
+      },
     })
   }
   if (path === '/api/ai/dependencies') return json({ configured: true, pythonKnowledgeStatus: 'UP', rankedModelEnabled: false, rankedModelConfigured: false, rankedModelStatus: 'DISABLED' })
@@ -858,6 +994,21 @@ const visualScenarios = {
       await page.getByTestId('tutor-trace-socratic-badge').first().waitFor({ state: 'visible' })
       await page.getByText('总控助教').first().waitFor()
       await page.getByText('学情诊断专员').first().waitFor()
+    } },
+    { route: '/tutor?courseId=3&sectionId=32&entity=数据流图', name: 'tutor-hitl-card', async check(page) {
+      await page.locator('#question-input').fill('请帮我总结数据流图规范并安排学习建议')
+      await page.getByTestId('tutor-send').click()
+      const noteCard = page.getByTestId('hitl-proposal-card-prop-smoke-note').first()
+      const planCard = page.getByTestId('hitl-proposal-card-prop-smoke-plan').first()
+      await noteCard.waitFor({ state: 'visible' })
+      await planCard.waitFor({ state: 'visible' })
+      await noteCard.getByTestId('hitl-edit-toggle').click()
+      await noteCard.getByTestId('hitl-edit-title').fill('数据流图规范核心辨析')
+      await noteCard.getByTestId('hitl-approve-btn').click()
+      await noteCard.getByTestId('hitl-approved-outcome').waitFor({ state: 'visible' })
+      await noteCard.getByTestId('hitl-open-target').waitFor({ state: 'visible' })
+      await planCard.getByTestId('hitl-reject-btn').click()
+      await planCard.getByTestId('hitl-rejected-outcome').waitFor({ state: 'visible' })
     } },
     { route: '/flashcards', name: 'flashcards-recall', async check(page) {
       await page.getByTestId('flashcard-front').waitFor()

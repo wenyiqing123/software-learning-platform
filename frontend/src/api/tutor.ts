@@ -1,9 +1,13 @@
 import { api, refreshAccessToken } from './http'
 import { SseDecoder } from '../domain/sse'
 import type {
+  ApproveHitlPayload,
   FeynmanEvaluateRequest,
   FeynmanEvaluateResponse,
   FeynmanSessionResetResponse,
+  HitlDecisionResponse,
+  HitlProposalItem,
+  RejectHitlPayload,
   StudentUnresolvedQuestion,
   SubmitUnresolvedQuestionRequest,
   TeacherQaFlashcardSeedResult,
@@ -146,4 +150,21 @@ export const createTeacherQaNote = (id: number) =>
 
 export const createTeacherQaFlashcard = (id: number) =>
   api.post<TeacherQaFlashcardSeedResult>(`/tutor/unresolved-questions/${id}/to-flashcard`).then((r) => r.data)
+
+export const listHitlProposals = (sessionId?: string) =>
+  api.get<HitlProposalItem[]>('/ai/hitl/proposals', {
+    params: sessionId ? { sessionId } : undefined,
+  }).then((r) => r.data ?? [])
+
+export const approveHitlProposal = (proposalId: string, payload?: ApproveHitlPayload) =>
+  api.post<HitlDecisionResponse>(
+    `/ai/hitl/proposals/${encodeURIComponent(proposalId)}/approve`,
+    payload ?? {},
+  ).then((r) => r.data)
+
+export const rejectHitlProposal = (proposalId: string, payload?: RejectHitlPayload) =>
+  api.post<HitlDecisionResponse>(
+    `/ai/hitl/proposals/${encodeURIComponent(proposalId)}/reject`,
+    payload ?? {},
+  ).then((r) => r.data)
 

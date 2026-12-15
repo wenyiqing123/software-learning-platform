@@ -269,4 +269,74 @@ describe('TutorAnswerCard', () => {
     })
     expect(socraticOnly.get('[data-testid="tutor-answer-socratic-pill"]').text()).toContain('苏格拉底引导')
   })
+
+  it('renders HITL proposals with overrides and forwards approve-hitl / reject-hitl / open-hitl-target', async () => {
+    const baseProposal = {
+      proposalId: 'prop-card-1',
+      sessionId: '12',
+      actionType: 'CREATE_LEARNING_NOTE' as const,
+      actionLabel: '保存学习笔记',
+      toolName: 'propose_create_learning_note',
+      status: 'PENDING' as const,
+      title: '沉淀「用例图」学习笔记',
+      summary: '区分包含关系与扩展关系',
+      payload: {
+        knowledgePointName: '用例图',
+        title: '用例图笔记',
+        content: 'include 表示必经公共步骤，extend 表示可选扩展分支。',
+      },
+      editableFields: ['title', 'content'],
+      targetPath: '/notes',
+      remainingSeconds: 600,
+      createdAt: '2026-12-15T00:00:00Z',
+      expiresAt: '2026-12-15T00:15:00Z',
+    }
+    const wrapper = mount(TutorAnswerCard, {
+      props: {
+        item: {
+          mode: 'RANKED',
+          answer: '这是关于用例图关系的辨析说明。',
+          triples: [],
+          hitlProposals: [baseProposal],
+        },
+        hitlProposalOverrides: {
+          'prop-card-1': {
+            ...baseProposal,
+            status: 'APPROVED' as const,
+            resultSummary: '已保存到学习笔记（ID #9）',
+          },
+        },
+      },
+    })
+
+    expect(wrapper.get('[data-testid="tutor-hitl-stack"]').text()).toContain('已确认执行')
+    expect(wrapper.get('[data-testid="hitl-approved-outcome"]').text()).toContain('已保存到学习笔记（ID #9）')
+    await wrapper.get('[data-testid="hitl-open-target"]').trigger('click')
+    expect(wrapper.emitted('open-hitl-target')?.[0]).toEqual(['/notes'])
+
+    const pendingWrapper = mount(TutorAnswerCard, {
+      props: {
+        item: {
+          mode: 'RANKED',
+          answer: '是否将该概念加入记忆闪卡？',
+          triples: [],
+          hitlProposals: [
+            {
+              ...baseProposal,
+              proposalId: 'prop-card-2',
+              actionType: 'CREATE_FLASHCARD' as const,
+              actionLabel: '加入记忆闪卡',
+              toolName: 'propose_create_flashcard',
+              editableFields: [],
+              targetPath: '/flashcards',
+            },
+          ],
+        },
+      },
+    })
+    await pendingWrapper.get('[data-testid="hitl-approve-btn"]').trigger('click')
+    await pendingWrapper.get('[data-testid="hitl-reject-btn"]').trigger('click')
+    expect(pendingWrapper.emitted('approve-hitl')?.[0]?.[0]).toEqual({ proposalId: 'prop-card-2', overrides: undefined })
+    expect(pendingWrapper.emitted('reject-hitl')?.[0]?.[0]).toEqual({ proposalId: 'prop-card-2' })
+  })
 })

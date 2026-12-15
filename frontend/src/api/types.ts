@@ -206,9 +206,47 @@ export interface TutorAgentTraceStep {
   agentName: string
   toolName?: string
   phase?: string
-  status: 'running' | 'success' | 'empty' | 'blocked' | 'error' | string
+  status: 'running' | 'success' | 'asking' | 'empty' | 'blocked' | 'error' | string
   summary: string
   durationMs?: number
+}
+export type HitlActionType =
+  | 'CREATE_LEARNING_NOTE'
+  | 'CREATE_FLASHCARD'
+  | 'ADD_STUDY_PLAN_ITEM'
+  | 'SCHEDULE_WRONG_REVIEW'
+  | string
+export type HitlProposalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'FAILED' | string
+export interface HitlProposalItem {
+  proposalId: string
+  sessionId?: string
+  actionType: HitlActionType
+  actionLabel: string
+  toolName: string
+  title: string
+  summary: string
+  payload: Record<string, unknown>
+  editableFields: string[]
+  status: HitlProposalStatus
+  createdAt: string
+  expiresAt: string
+  remainingSeconds: number
+  targetPath?: string
+  resultSummary?: string
+  resultResourceId?: number
+  errorMessage?: string
+  rejectionReason?: string
+}
+export interface ApproveHitlPayload {
+  overrides?: Record<string, unknown>
+}
+export interface RejectHitlPayload {
+  reason?: string
+}
+export interface HitlDecisionResponse {
+  proposal: HitlProposalItem
+  idempotentReplay: boolean
+  memoryRecorded: boolean
 }
 export interface FeynmanTripleEvidence { subject: string; predicate: string; object: string; score: number }
 export interface FeynmanEvaluateRequest {

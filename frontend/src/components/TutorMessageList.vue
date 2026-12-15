@@ -8,9 +8,10 @@ import HintEvidenceTable from './HintEvidenceTable.vue'
 import TutorStepHintCard from './TutorStepHintCard.vue'
 import RealProgressBar from './RealProgressBar.vue'
 import type { ProgressStepMilestone } from '../composables/useObservableProgress'
-import type { StudentUnresolvedQuestion, TutorAgentTraceStep, UnresolvedTriageResult } from '../api/types'
+import type { HitlProposalItem, StudentUnresolvedQuestion, TutorAgentTraceStep, UnresolvedTriageResult } from '../api/types'
 import type { NormalizedCitationTriple } from '../domain/citationAlignment'
 import { expandedHintLevelsInTurn, stripLegacyModePrefix, type TutorAnswerResult, type TutorChatMessage, type TutorQuickPrompt } from '../domain/tutorChat'
+import TutorHitlProposalCard from './TutorHitlProposalCard.vue'
 
 const DEFAULT_PROMPTS: TutorQuickPrompt[] = [
   { tag: '软件测试', title: '黑盒与白盒测试', prompt: '黑盒测试与白盒测试的核心区别与适用场景是什么？' },
@@ -26,6 +27,10 @@ const props = withDefaults(defineProps<{
   streamingStage?: 'idle' | 'connecting' | 'orchestrating' | 'knowledge' | 'streaming' | 'done'
   streamingAgentTrace?: TutorAgentTraceStep[]
   streamingSocraticMode?: boolean
+  streamingHitlProposals?: HitlProposalItem[]
+  hitlProposalOverrides?: Record<string, HitlProposalItem>
+  hitlBusyIds?: Record<string, boolean>
+  hitlErrorById?: Record<string, string>
   loading: boolean
   error: string
   retryQuestion?: string
@@ -49,6 +54,10 @@ const props = withDefaults(defineProps<{
   streamingStage: 'idle',
   streamingAgentTrace: () => [],
   streamingSocraticMode: false,
+  streamingHitlProposals: () => [],
+  hitlProposalOverrides: () => ({}),
+  hitlBusyIds: () => ({}),
+  hitlErrorById: () => ({}),
   quickPrompts: () => [],
   hintLoading: false,
   unresolvedByKey: () => ({}),
@@ -79,6 +88,9 @@ const emit = defineEmits<{
   'mark-escalation-read': [questionId: number]
   'speak-message': [payload: { key: string; text: string }]
   'toggle-sound': []
+  'approve-hitl': [payload: { proposalId: string; overrides?: Record<string, unknown> }]
+  'reject-hitl': [payload: { proposalId: string; reason?: string }]
+  'open-hitl-target': [path: string]
 }>()
 
 const streamingDisplayedAnswer = computed(() => {
@@ -401,6 +413,9 @@ defineExpose({ scrollToBottom })
                   :triage-result="rIdx === 0 ? triageByKey[messageEscalationKey(message, index)] : null"
                   :escalation-busy="rIdx === 0 ? Boolean(escalationBusyKeys[messageEscalationKey(message, index)]) : false"
                   :escalation-error="rIdx === 0 ? (escalationErrorKeys[messageEscalationKey(message, index)] || '') : ''"
+                  :hitl-proposal-overrides="hitlProposalOverrides"
+                  :hitl-busy-ids="hitlBusyIds"
+                  :hitl-error-by-id="hitlErrorById"
                   @copy="emit('copy', $event)"
                   @regenerate="emit('regenerate', questionForMessage(index))"
                   @hint="emit('request-hint', questionForMessage(index), 1, index)"
@@ -412,6 +427,9 @@ defineExpose({ scrollToBottom })
                   @retry-escalate="emit('retry-escalate', index)"
                   @manual-escalate="emit('manual-escalate', index)"
                   @mark-escalation-read="emit('mark-escalation-read', $event)"
+                  @approve-hitl="emit('approve-hitl', $event)"
+                  @reject-hitl="emit('reject-hitl', $event)"
+                  @open-hitl-target="emit('open-hitl-target', $event)"
                 />
               </template>
 
@@ -511,6 +529,18 @@ defineExpose({ scrollToBottom })
             <div v-if="streamingDisplayedAnswer" class="tutor-streaming-prose">
               <MarkdownContent :content="streamingDisplayedAnswer" />
               <span class="streaming-cursor" aria-hidden="true"></span>
+            </div>
+            <div v-if="streamingHitlProposals?.length" class="tutor-streaming-hitl-list">
+              <TutorHitlProposalCard
+                v-for="proposal in streamingHitlProposals"
+                :key="proposal.proposalId"
+                :proposal="hitlProposalOverrides?.[proposal.proposalId] || proposal"
+                :busy="Boolean(hitlBusyIds?.[proposal.proposalId])"
+                :error-message="hitlErrorById?.[proposal.proposalId] || ''"
+                @approve="emit('approve-hitl', $event)"
+                @reject="emit('reject-hitl', $event)"
+                @open-target="emit('open-hitl-target', $event)"
+              />
             </div>
           </div>
         </div>
@@ -1031,6 +1061,12 @@ defineExpose({ scrollToBottom })
   color: var(--accent-strong);
   border-color: var(--border-focus);
   background: var(--accent-soft);
+}
+
+.tutor-streaming-hitl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 @media (max-width: 620px) {

@@ -1,4 +1,4 @@
-import type { TripleProvenance, TutorAgentTraceStep, TutorHintResult } from '../api/types'
+import type { HitlProposalItem, TripleProvenance, TutorAgentTraceStep, TutorHintResult } from '../api/types'
 
 /** 助教页面在后台静默锁定的知识图谱增强模式 */
 export const LOCKED_TUTOR_MODE = 'RANKED' as const
@@ -23,6 +23,7 @@ export interface TutorAnswerResult {
   engine?: string
   socraticMode?: boolean
   agentTrace?: TutorAgentTraceStep[]
+  hitlProposals?: HitlProposalItem[]
 }
 
 export interface TutorAttachmentSummary {

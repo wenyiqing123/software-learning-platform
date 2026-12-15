@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { apiError, learningApi } from '../api/client'
 import type { TutorSession, StreamAskAttachmentPayload } from '../api/tutor'
 import type { TutorUploadedAttachment, TutorAttachmentCategory } from '../api/files'
-import type { StudentUnresolvedQuestion, TutorAgentTraceStep, TutorHintResult, UnresolvedTriageResult } from '../api/types'
+import type { HitlProposalItem, StudentUnresolvedQuestion, TutorAgentTraceStep, TutorHintResult, UnresolvedTriageResult } from '../api/types'
 import { useTeacherReplyNotifications } from '../composables/useTeacherReplyNotifications'
 import { useTutorAvatarPrefs } from '../composables/useTutorAvatarPrefs'
 import { useTutorSpeechQueue } from '../composables/useTutorSpeechQueue'
@@ -99,6 +99,10 @@ const streamingAnswer = ref('')
 const streamingEvidence = ref<{ triples?: unknown[] } | null>(null)
 const streamingStage = ref<'idle' | 'connecting' | 'orchestrating' | 'knowledge' | 'streaming' | 'done'>('idle')
 const streamingAgentTrace = ref<TutorAgentTraceStep[]>([])
+const streamingHitlProposals = ref<HitlProposalItem[]>([])
+const hitlProposalOverrides = ref<Record<string, HitlProposalItem>>({})
+const hitlBusyIds = ref<Record<string, boolean>>({})
+const hitlErrorById = ref<Record<string, string>>({})
 const error = ref('')
 const failedQuestion = ref('')
 const pendingAttachments = ref<TutorUploadedAttachment[]>([])
@@ -698,6 +702,7 @@ function askFollowupFromTeacherQa(promptText: string) {
 }
 
 onMounted(async () => {
+  window.addEventListener('session:changed', handleSessionChanged)
   greetingTimer = setTimeout(() => {
     greetingActive.value = false
   }, 1800)
@@ -746,7 +751,137 @@ function stopGenerating() {
   speech.stop()
 }
 
+function clearHitlState() {
+  streamingHitlProposals.value = []
+  hitlProposalOverrides.value = {}
+  hitlBusyIds.value = {}
+  hitlErrorById.value = {}
+}
+
+function handleSessionChanged() {
+  stopGenerating()
+  clearHitlState()
+  streamingAgentTrace.value = []
+  messages.value = []
+  sessions.value = []
+  sessionId.value = null
+  sessionLoadSeq++
+}
+
+function upsertStreamingHitlProposal(proposal: HitlProposalItem) {
+  if (!proposal?.proposalId) return
+  const idx = streamingHitlProposals.value.findIndex(item => item.proposalId === proposal.proposalId)
+  if (idx >= 0) {
+    const next = [...streamingHitlProposals.value]
+    next[idx] = proposal
+    streamingHitlProposals.value = next
+  } else {
+    streamingHitlProposals.value = [...streamingHitlProposals.value, proposal]
+  }
+  hitlProposalOverrides.value = {
+    ...hitlProposalOverrides.value,
+    [proposal.proposalId]: proposal,
+  }
+}
+
+function syncHitlProposalToMessages(updated: HitlProposalItem) {
+  if (!updated?.proposalId) return
+  messages.value = messages.value.map((msg) => {
+    const rawResults = msg.metadata?.results
+    if (!Array.isArray(rawResults) || !rawResults.length) return msg
+    let changed = false
+    const nextResults = rawResults.map((res: TutorAnswerResult) => {
+      if (!res.hitlProposals?.some((item: HitlProposalItem) => item.proposalId === updated.proposalId)) return res
+      changed = true
+      return {
+        ...res,
+        hitlProposals: res.hitlProposals.map((item: HitlProposalItem) => (item.proposalId === updated.proposalId ? updated : item)),
+      }
+    })
+    return changed ? { ...msg, metadata: { ...msg.metadata, results: nextResults } } : msg
+  })
+}
+
+async function handleApproveHitl(payload: { proposalId: string; overrides?: Record<string, unknown> }) {
+  const proposalId = payload?.proposalId
+  if (!proposalId || hitlBusyIds.value[proposalId]) return
+  hitlBusyIds.value = { ...hitlBusyIds.value, [proposalId]: true }
+  if (hitlErrorById.value[proposalId]) {
+    const { [proposalId]: _cleared, ...restErr } = hitlErrorById.value
+    hitlErrorById.value = restErr
+  }
+  try {
+    const decision = await learningApi.approveHitlProposal(
+      proposalId,
+      payload.overrides ? { overrides: payload.overrides } : undefined,
+    )
+    if (decision?.proposal) {
+      hitlProposalOverrides.value = {
+        ...hitlProposalOverrides.value,
+        [decision.proposal.proposalId]: decision.proposal,
+      }
+      syncHitlProposalToMessages(decision.proposal)
+    }
+  } catch (e) {
+    const msg = apiError(e, '确认执行失败，请稍后重试')
+    hitlErrorById.value = { ...hitlErrorById.value, [proposalId]: msg }
+    const status = (e as { response?: { status?: number } })?.response?.status
+    if (status === 410) {
+      const existing = hitlProposalOverrides.value[proposalId]
+        || streamingHitlProposals.value.find(item => item.proposalId === proposalId)
+        || messages.value
+          .flatMap(m => (Array.isArray(m.metadata?.results) ? m.metadata.results : []))
+          .flatMap((r: TutorAnswerResult) => r.hitlProposals || [])
+          .find((item: HitlProposalItem) => item.proposalId === proposalId)
+      if (existing) {
+        const expired = { ...existing, status: 'EXPIRED' as const }
+        hitlProposalOverrides.value = { ...hitlProposalOverrides.value, [proposalId]: expired }
+        syncHitlProposalToMessages(expired)
+      }
+    }
+  } finally {
+    const { [proposalId]: _done, ...restBusy } = hitlBusyIds.value
+    hitlBusyIds.value = restBusy
+  }
+}
+
+async function handleRejectHitl(payload: { proposalId: string; reason?: string }) {
+  const proposalId = payload?.proposalId
+  if (!proposalId || hitlBusyIds.value[proposalId]) return
+  hitlBusyIds.value = { ...hitlBusyIds.value, [proposalId]: true }
+  if (hitlErrorById.value[proposalId]) {
+    const { [proposalId]: _cleared, ...restErr } = hitlErrorById.value
+    hitlErrorById.value = restErr
+  }
+  try {
+    const decision = await learningApi.rejectHitlProposal(
+      proposalId,
+      payload.reason ? { reason: payload.reason } : undefined,
+    )
+    if (decision?.proposal) {
+      hitlProposalOverrides.value = {
+        ...hitlProposalOverrides.value,
+        [decision.proposal.proposalId]: decision.proposal,
+      }
+      syncHitlProposalToMessages(decision.proposal)
+    }
+  } catch (e) {
+    const msg = apiError(e, '拒绝建议失败，请稍后重试')
+    hitlErrorById.value = { ...hitlErrorById.value, [proposalId]: msg }
+  } finally {
+    const { [proposalId]: _done, ...restBusy } = hitlBusyIds.value
+    hitlBusyIds.value = restBusy
+  }
+}
+
+function openHitlTarget(targetPath: string) {
+  const safePath = String(targetPath || '').trim()
+  if (!safePath.startsWith('/') || safePath.startsWith('//')) return
+  void router.push(safePath)
+}
+
 onBeforeUnmount(() => {
+  window.removeEventListener('session:changed', handleSessionChanged)
   stopGenerating()
   speech.dispose()
   clearPendingAttachments()
@@ -767,12 +902,28 @@ async function selectSession() {
   streamingAnswer.value = ''
   streamingEvidence.value = null
   streamingAgentTrace.value = []
+  clearHitlState()
   messages.value = []
   if (!sessionId.value) return
   try {
     const loaded = await learningApi.sessionMessages(Number(sessionId.value)) as TutorChatMessage[]
     if (seq !== sessionLoadSeq) return
     messages.value = loaded
+    try {
+      const serverProposals = await learningApi.listHitlProposals?.(String(sessionId.value))
+      if (seq !== sessionLoadSeq) return
+      if (Array.isArray(serverProposals) && serverProposals.length) {
+        const nextOverrides = { ...hitlProposalOverrides.value }
+        for (const item of serverProposals) {
+          if (item?.proposalId) {
+            nextOverrides[item.proposalId] = item
+          }
+        }
+        hitlProposalOverrides.value = nextOverrides
+      }
+    } catch {
+      // 提案列表拉取失败时保留消息快照展示，不阻塞会话切换
+    }
   } catch (e) {
     if (seq === sessionLoadSeq) historyError.value = apiError(e)
   }
@@ -805,6 +956,7 @@ function newSession() {
   streamingAnswer.value = ''
   streamingEvidence.value = null
   streamingAgentTrace.value = []
+  clearHitlState()
   historyError.value = ''
   mobileDrawerOpen.value = false
 }
@@ -1068,6 +1220,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
   streamingAnswer.value = ''
   streamingEvidence.value = null
   streamingAgentTrace.value = []
+  streamingHitlProposals.value = []
   streamingStage.value = 'connecting'
   abortController = new AbortController()
   messageListRef.value?.scrollToBottom(false)
@@ -1156,6 +1309,9 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
           streamingStage.value = 'streaming'
           speech.pushStreamDelta(piece)
         }
+        if (name === 'hitl_proposal' && payload && typeof payload === 'object' && 'proposalId' in payload) {
+          upsertStreamingHitlProposal(payload as HitlProposalItem)
+        }
         if (name === 'done') {
           streamingStage.value = 'done'
           speech.finishStreamSession()
@@ -1177,10 +1333,15 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
     const mergedTrace = Array.isArray(data.agentTrace) && data.agentTrace.length
       ? data.agentTrace
       : [...streamingAgentTrace.value]
+    const doneProposals = Array.isArray(data.hitlProposals) ? (data.hitlProposals as HitlProposalItem[]) : []
+    const mergedHitlProposals = doneProposals.length
+      ? doneProposals.map((item: HitlProposalItem) => hitlProposalOverrides.value[item.proposalId] || item)
+      : [...streamingHitlProposals.value]
     const finalSocratic = typeof data.socraticMode === 'boolean' ? data.socraticMode : socraticMode.value
     const enrichedData: TutorAnswerResult = {
       ...data,
       ...(mergedTrace.length ? { agentTrace: mergedTrace } : {}),
+      ...(mergedHitlProposals.length ? { hitlProposals: mergedHitlProposals } : {}),
       ...(finalSocratic ? { socraticMode: true } : {}),
     }
     const generatedResults: TutorAnswerResult[] = [enrichedData]
@@ -1254,6 +1415,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
     streamingAnswer.value = ''
     streamingEvidence.value = null
     streamingAgentTrace.value = []
+    streamingHitlProposals.value = []
     abortController = null
   }
 }
@@ -1445,6 +1607,10 @@ function toggleSidebarDesktop() {
             :streaming-stage="streamingStage"
             :streaming-agent-trace="streamingAgentTrace"
             :streaming-socratic-mode="socraticMode"
+            :streaming-hitl-proposals="streamingHitlProposals"
+            :hitl-proposal-overrides="hitlProposalOverrides"
+            :hitl-busy-ids="hitlBusyIds"
+            :hitl-error-by-id="hitlErrorById"
             :loading="loading"
             :error="error"
             :retry-question="failedQuestion"
@@ -1476,6 +1642,9 @@ function toggleSidebarDesktop() {
             @mark-escalation-read="markQuestionAsRead"
             @speak-message="({ key, text }) => speech.speakMessage(key, text)"
             @toggle-sound="handleMessageSoundToggle"
+            @approve-hitl="handleApproveHitl"
+            @reject-hitl="handleRejectHitl"
+            @open-hitl-target="openHitlTarget"
           />
 
           <div class="tutor-composer-dock">

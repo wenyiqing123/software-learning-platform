@@ -3,7 +3,8 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Info, Lightbulb, Network, RotateCcw, Send, Sparkles, Square, Volume2, VolumeX } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import TutorAgentTracePanel from './TutorAgentTracePanel.vue'
-import type { StudentUnresolvedQuestion, UnresolvedTriageResult } from '../api/types'
+import TutorHitlProposalCard from './TutorHitlProposalCard.vue'
+import type { HitlProposalItem, StudentUnresolvedQuestion, UnresolvedTriageResult } from '../api/types'
 import {
   buildCitationAlignment,
   formatQualifierKindLabel,
@@ -26,6 +27,9 @@ const props = withDefaults(defineProps<{
   triageResult?: UnresolvedTriageResult | null
   escalationBusy?: boolean
   escalationError?: string
+  hitlProposalOverrides?: Record<string, HitlProposalItem>
+  hitlBusyIds?: Record<string, boolean>
+  hitlErrorById?: Record<string, string>
 }>(), {
   canRegenerate: false,
   hintDisabled: false,
@@ -38,6 +42,9 @@ const props = withDefaults(defineProps<{
   triageResult: null,
   escalationBusy: false,
   escalationError: '',
+  hitlProposalOverrides: () => ({}),
+  hitlBusyIds: () => ({}),
+  hitlErrorById: () => ({}),
 })
 
 const emit = defineEmits<{
@@ -52,6 +59,9 @@ const emit = defineEmits<{
   'retry-escalate': []
   'manual-escalate': []
   'mark-escalation-read': [questionId: number]
+  'approve-hitl': [payload: { proposalId: string; overrides?: Record<string, unknown> }]
+  'reject-hitl': [payload: { proposalId: string; reason?: string }]
+  'open-hitl-target': [path: string]
 }>()
 
 const copied = ref(false)
@@ -70,6 +80,11 @@ const primaryEntity = computed(() => {
   const fromEntities = props.item.entities?.find(e => e.canonicalName)?.canonicalName
   if (fromEntities) return fromEntities
   return citationReport.value.triples.find(t => t.subject)?.subject || props.item.triples?.find(t => t.subject)?.subject
+})
+const resolvedHitlProposals = computed<HitlProposalItem[]>(() => {
+  const raw = props.item.hitlProposals || []
+  if (!raw.length) return []
+  return raw.map(item => props.hitlProposalOverrides?.[item.proposalId] || item)
 })
 
 function setTripleRef(index: number, el: unknown) {
@@ -258,6 +273,19 @@ onBeforeUnmount(() => {
         @open-graph="entity => emit('open-graph', entity)"
       />
       <span v-if="isSyncing" class="streaming-cursor" aria-hidden="true"></span>
+    </div>
+
+    <div v-if="!item.error && resolvedHitlProposals.length" class="tutor-hitl-stack" data-testid="tutor-hitl-stack">
+      <TutorHitlProposalCard
+        v-for="proposal in resolvedHitlProposals"
+        :key="proposal.proposalId"
+        :proposal="proposal"
+        :busy="Boolean(hitlBusyIds?.[proposal.proposalId])"
+        :error-message="hitlErrorById?.[proposal.proposalId] || ''"
+        @approve="emit('approve-hitl', $event)"
+        @reject="emit('reject-hitl', $event)"
+        @open-target="emit('open-hitl-target', $event)"
+      />
     </div>
 
     <!-- 0 三元组未覆盖问题：优先复用教师既往答疑 / 寒暄拦截 / 自动转交状态 -->
@@ -723,6 +751,12 @@ onBeforeUnmount(() => {
   min-width: 0;
   color: var(--text);
   overflow-wrap: anywhere;
+}
+
+.tutor-hitl-stack {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
 }
 
 .tutor-answer-actions {

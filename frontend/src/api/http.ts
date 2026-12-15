@@ -17,7 +17,7 @@ export function clearFeynmanDraftStorage() {
     if (!storage) return
     for (let i = storage.length - 1; i >= 0; i--) {
       const key = storage.key(i)
-      if (key && key.startsWith('slp:feynman-')) {
+      if (key && (key.startsWith('slp:feynman-') || key.startsWith('slp:hitl-'))) {
         storage.removeItem(key)
       }
     }

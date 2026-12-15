@@ -21,6 +21,9 @@ const learning = vi.hoisted(() => ({
   unresolvedUnreadCount: vi.fn(),
   markUnresolvedQuestionRead: vi.fn(),
   parseTutorFiles: vi.fn(),
+  listHitlProposals: vi.fn(),
+  approveHitlProposal: vi.fn(),
+  rejectHitlProposal: vi.fn(),
 }))
 vi.mock('../api/client', () => ({
   learningApi: learning,
@@ -35,6 +38,10 @@ async function mountPage(path = '/tutor') {
       { path: '/courses', component: { template: '<div />' } },
       { path: '/knowledge', component: { template: '<div />' } },
       { path: '/practice', component: { template: '<div />' } },
+      { path: '/notes', component: { template: '<div />' } },
+      { path: '/flashcards', component: { template: '<div />' } },
+      { path: '/study-plan', component: { template: '<div />' } },
+      { path: '/review', component: { template: '<div />' } },
     ],
   })
   await router.push(path)
@@ -54,6 +61,9 @@ describe('TutorView', () => {
     learning.createSession.mockResolvedValue({ id: 1, title: '学习会话' })
     learning.renameSession.mockResolvedValue({ id: 1, title: '重命名会话' })
     learning.sessionMessages.mockResolvedValue([])
+    learning.listHitlProposals.mockResolvedValue([])
+    learning.approveHitlProposal.mockResolvedValue({ executed: true, message: 'ok', proposal: null })
+    learning.rejectHitlProposal.mockResolvedValue({ executed: false, message: 'rejected', proposal: null })
     learning.knowledgePoints.mockResolvedValue([])
     learning.listMyUnresolvedQuestions.mockResolvedValue([])
     learning.unresolvedUnreadCount.mockResolvedValue({ unreadCount: 0 })
@@ -930,6 +940,120 @@ describe('TutorView', () => {
     expect((traceEl.element as HTMLDetailsElement).open).toBe(false)
     expect(traceEl.text()).toContain('智能体协作轨迹 · 2 步')
     expect(traceEl.text()).toContain('苏格拉底引导')
+    wrapper.unmount()
+  })
+
+  it('renders HITL proposal cards from SSE, handles approve/reject decisions, and clears HITL state on session:changed', async () => {
+    const noteProposal = {
+      proposalId: 'prop-sse-1',
+      sessionId: '1',
+      actionType: 'CREATE_LEARNING_NOTE' as const,
+      actionLabel: '保存学习笔记',
+      toolName: 'propose_create_learning_note',
+      status: 'PENDING' as const,
+      title: '沉淀「内聚度」概念辨析笔记',
+      summary: '整理功能内聚与逻辑内聚的区分依据',
+      payload: {
+        knowledgePointName: '内聚度',
+        title: '模块内聚度辨析',
+        content: '功能内聚是模块内部联系最紧密的形态。',
+      },
+      editableFields: ['title', 'content'],
+      targetPath: '/notes',
+      remainingSeconds: 840,
+      createdAt: '2026-12-15T00:00:00Z',
+      expiresAt: '2026-12-15T00:15:00Z',
+    }
+    const planProposal = {
+      proposalId: 'prop-done-2',
+      sessionId: '1',
+      actionType: 'ADD_STUDY_PLAN_ITEM' as const,
+      actionLabel: '追加学习计划',
+      toolName: 'propose_add_study_plan_item',
+      status: 'PENDING' as const,
+      title: '追加「内聚度」巩固计划',
+      summary: '建议安排 15 分钟专项练习',
+      payload: {
+        knowledgePointName: '内聚度',
+        taskType: 'PRACTICE',
+        minutes: 15,
+        reason: '巩固模块独立性判断',
+      },
+      editableFields: ['minutes', 'reason'],
+      targetPath: '/study-plan',
+      remainingSeconds: 840,
+      createdAt: '2026-12-15T00:00:00Z',
+      expiresAt: '2026-12-15T00:15:00Z',
+    }
+    learning.streamAsk.mockImplementationOnce(async (_q: string, _m: string, onEvent: (name: string, payload: any) => void) => {
+      onEvent('knowledge', { triples: [{ subject: '内聚度', predicate: '理想形态', object: '功能内聚' }], hasEvidence: true, knowledgeMatched: true })
+      onEvent('hitl_proposal', noteProposal)
+      onEvent('delta', { content: '模块设计应追求高内聚、低耦合[1]。' })
+      return {
+        mode: 'RANKED',
+        engine: 'agentscope-v3',
+        answer: '模块设计应追求高内聚、低耦合[1]。',
+        triples: [{ subject: '内聚度', predicate: '理想形态', object: '功能内聚' }],
+        hitlProposals: [noteProposal, planProposal],
+      }
+    })
+    learning.approveHitlProposal.mockResolvedValueOnce({
+      executed: true,
+      message: '已保存学习笔记',
+      proposal: {
+        ...noteProposal,
+        status: 'APPROVED',
+        resultSummary: '已保存到学习笔记（ID #301）',
+      },
+    })
+    learning.rejectHitlProposal.mockResolvedValueOnce({
+      executed: false,
+      message: '已记录暂不执行',
+      proposal: {
+        ...planProposal,
+        status: 'REJECTED',
+      },
+    })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('#question-input').setValue('内聚度有哪些划分原则？')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    const noteCard = wrapper.get('[data-testid="hitl-proposal-card-prop-sse-1"]')
+    const planCard = wrapper.get('[data-testid="hitl-proposal-card-prop-done-2"]')
+    expect(noteCard.text()).toContain('待你确认')
+    expect(planCard.text()).toContain('待你确认')
+
+    await noteCard.get('[data-testid="hitl-edit-toggle"]').trigger('click')
+    await noteCard.get('[data-testid="hitl-edit-title"]').setValue('模块内聚度修订版')
+    await noteCard.get('[data-testid="hitl-approve-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.approveHitlProposal).toHaveBeenCalledWith('prop-sse-1', {
+      overrides: {
+        title: '模块内聚度修订版',
+        content: '功能内聚是模块内部联系最紧密的形态。',
+      },
+    })
+    expect(noteCard.get('[data-testid="hitl-proposal-status"]').text()).toBe('已确认执行')
+    expect(noteCard.get('[data-testid="hitl-approved-outcome"]').text()).toContain('已保存到学习笔记（ID #301）')
+
+    await planCard.get('[data-testid="hitl-reject-btn"]').trigger('click')
+    await flushPromises()
+    expect(learning.rejectHitlProposal).toHaveBeenCalledWith('prop-done-2', undefined)
+    expect(planCard.get('[data-testid="hitl-proposal-status"]').text()).toBe('已拒绝')
+
+    await noteCard.get('[data-testid="hitl-open-target"]').trigger('click')
+    await flushPromises()
+
+    // session:changed 应彻底清除当前对话消息与 HITL 提案状态，防止跨账号残留
+    window.dispatchEvent(new Event('session:changed'))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="tutor-hitl-stack"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="hitl-error-message"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })
