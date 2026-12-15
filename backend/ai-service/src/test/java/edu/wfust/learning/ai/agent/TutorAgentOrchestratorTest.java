@@ -504,6 +504,126 @@ class TutorAgentOrchestratorTest {
                 .contains("已自动取消并切入新问题");
     }
 
+    @Test
+    void streamsParallelFanoutAndWorkspaceFileToolsWithLiveSseAndMetrics(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) throws Exception {
+        ModelSettings settings = new ModelSettings(
+                "https://provider.example/v1", "sk-test", "deepseek-chat", 0.2, 1024, Duration.ofSeconds(15));
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.setEnabled(true);
+        props.getWorkspace().setBaseDir(tempDir.toString());
+        props.getFanout().setBranchTimeout(Duration.ofSeconds(5));
+
+        edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService workspaceService =
+                new edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService(props, null, java.time.Clock.systemUTC());
+        edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools workspaceTools =
+                new edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools(workspaceService, props);
+        edu.wfust.learning.ai.agent.fanout.ComplexLearningQueryClassifier classifier =
+                new edu.wfust.learning.ai.agent.fanout.ComplexLearningQueryClassifier(props);
+        edu.wfust.learning.ai.agent.fanout.AgentFanoutExecutor fanoutExecutor =
+                new edu.wfust.learning.ai.agent.fanout.AgentFanoutExecutor(props);
+        AgentObservabilityStore obsStore = new AgentObservabilityStore(
+                props, null, new SanitizedStudioBridge(props), java.time.Clock.systemUTC());
+
+        Model combinedModel = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                boolean isLearner = tools != null && tools.stream().anyMatch(t -> "get_student_mastery_map".equals(t.getName()));
+                boolean isGraph = tools != null && tools.stream().anyMatch(t -> "retrieve_course_knowledge_graph".equals(t.getName()));
+                boolean isCoordinator = tools != null && tools.stream().anyMatch(t -> "workspace_write_file".equals(t.getName()));
+                if (isLearner) {
+                    return Flux.just(ChatResponse.builder()
+                            .content(List.of(TextBlock.builder().text("当前薄弱点：边界值分析保持度 0.39，存在 2 道错题。").build()))
+                            .build());
+                }
+                if (isGraph) {
+                    return Flux.just(ChatResponse.builder()
+                            .content(List.of(TextBlock.builder().text("知识图谱前置依赖：等价类划分 — 前置 — 边界值分析。[1]").build()))
+                            .build());
+                }
+                if (isCoordinator) {
+                    boolean hasToolResult = messages.stream().anyMatch(m -> m.getRole() == MsgRole.TOOL);
+                    if (!hasToolResult) {
+                        return Flux.just(ChatResponse.builder()
+                                .content(List.of(ToolUseBlock.builder()
+                                        .id("ws-call-1")
+                                        .name("workspace_write_file")
+                                        .input(Map.of(
+                                                "filename", "边界值复习讲义.md",
+                                                "content", "# 边界值分析复习\n- 先修：等价类划分 [1]\n- 个人薄弱点聚焦：边界点取值",
+                                                "summary", "生成考前复习讲义"
+                                        ))
+                                        .build()))
+                                .build());
+                    }
+                    return Flux.just(ChatResponse.builder()
+                            .content(List.of(TextBlock.builder().text("已并行结合学情与图谱[1]，并生成《边界值复习讲义.md》供下载对照。").build()))
+                            .build());
+                }
+                return Flux.empty();
+            }
+
+            @Override
+            public String getModelName() {
+                return "deepseek-chat";
+            }
+        };
+
+        KnowledgeRetrievalEnhancer enhancer = mock(KnowledgeRetrievalEnhancer.class);
+        PythonTriple realTriple = new PythonTriple("等价类划分", "前置", "边界值分析", 0.97, null);
+        when(enhancer.retrieve(anyString(), anyList(), anyList(), anyList(), anyBoolean()))
+                .thenReturn(new PythonKnowledgeResponse("q", List.of(), List.of(realTriple), "prompt", true, "enhanced"));
+
+        TutorAgentOrchestrator orchestrator = new TutorAgentOrchestrator(
+                props,
+                new AgentScopeModelFactory(settings, combinedModel),
+                enhancer,
+                new LearnerContextTools(mock(LearningContextClient.class)),
+                new GraphEvidenceTools(enhancer, mock(LearningContextClient.class)),
+                new TutorWriteProposalTools(),
+                settings,
+                new BoundedInMemoryAgentStateStore(),
+                new BoundedInMemoryHitlProposalStore(),
+                obsStore,
+                workspaceService,
+                workspaceTools,
+                classifier,
+                fanoutExecutor
+        );
+
+        try {
+            List<Map<String, Object>> sseEvents = new CopyOnWriteArrayList<>();
+            List<AnswerResponse> doneHolder = new CopyOnWriteArrayList<>();
+            java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.atomic.AtomicReference<Throwable> errRef = new java.util.concurrent.atomic.AtomicReference<>();
+
+            AnswerRequest req = new AnswerRequest(
+                    "结合我的错题与薄弱点掌握度，梳理等价类划分和边界值分析的知识图谱先修关系并生成复习讲义文件",
+                    QaMode.RANKED, List.of(), List.of(), List.of(), List.of(), "ws-fanout-1", false);
+            orchestrator.executeStream(
+                    req, "42", "Bearer stu",
+                    enhancer.retrieve("q", List.of(), List.of(), List.of(), false),
+                    System.nanoTime(), 4L, Duration.ofSeconds(15),
+                    (ev, payload) -> sseEvents.add(Map.of("event", ev, "payload", payload)),
+                    delta -> { },
+                    resp -> { doneHolder.add(resp); latch.countDown(); },
+                    err -> { errRef.set(err); latch.countDown(); }
+            );
+            assertThat(latch.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(errRef.get()).isNull();
+            assertThat(doneHolder).hasSize(1);
+            AnswerResponse resp = doneHolder.getFirst();
+            assertThat(resp.agentTrace()).anyMatch(step -> "PARALLEL_FANOUT".equals(step.executionMode()));
+            assertThat(sseEvents).anyMatch(e -> "workspace_file_updated".equals(e.get("event")));
+            assertThat(workspaceService.readFile("42", "ws-fanout-1", "边界值复习讲义.md")).contains("等价类划分");
+
+            var overview = obsStore.getOverview(10);
+            assertThat(overview.summary().parallelFanoutRuns()).isEqualTo(1L);
+            assertThat(overview.summary().workspaceFileOperations()).isEqualTo(1L);
+        } finally {
+            fanoutExecutor.destroy();
+        }
+    }
+
     private static String flattenMsgText(Msg msg) {
         if (msg == null || msg.getContent() == null) {
             return "";

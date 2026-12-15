@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 
@@ -35,8 +36,23 @@ public final class AgentExecutionModels {
             String phase,
             String status,
             String summary,
-            Long durationMs
+            Long durationMs,
+            String executionMode,
+            String parallelGroupId,
+            Long wallClockMs
     ) {
+        public AgentTraceStep(
+                String id,
+                String kind,
+                String agentName,
+                String toolName,
+                String phase,
+                String status,
+                String summary,
+                Long durationMs
+        ) {
+            this(id, kind, agentName, toolName, phase, status, summary, durationMs, null, null, null);
+        }
     }
 
     /** 权限引擎为单一写提案工具 call 签发的一次性只读回执凭证。 */
@@ -65,6 +81,9 @@ public final class AgentExecutionModels {
         private final AtomicBoolean knowledgeMatched = new AtomicBoolean(false);
         private final AtomicBoolean learnerToolsUsed = new AtomicBoolean(false);
         private final AtomicBoolean graphToolCalled = new AtomicBoolean(false);
+        private final AtomicBoolean parallelFanoutUsed = new AtomicBoolean(false);
+        private final AtomicLong fanoutWallClockMs = new AtomicLong(0L);
+        private final CopyOnWriteArrayList<String> workspaceFileSummaries = new CopyOnWriteArrayList<>();
         private final AtomicReference<KnowledgeServiceUnavailableException> knowledgeUnavailable = new AtomicReference<>();
 
         public StudentRequestContext(
@@ -246,6 +265,49 @@ public final class AgentExecutionModels {
 
         public KnowledgeServiceUnavailableException knowledgeUnavailable() {
             return knowledgeUnavailable.get();
+        }
+
+        public void markParallelFanout(long wallClockMs) {
+            parallelFanoutUsed.set(true);
+            if (wallClockMs >= 0L) {
+                fanoutWallClockMs.set(wallClockMs);
+            }
+        }
+
+        public boolean parallelFanoutUsed() {
+            return parallelFanoutUsed.get();
+        }
+
+        public long fanoutWallClockMs() {
+            return fanoutWallClockMs.get();
+        }
+
+        public void setWorkspaceFileSummaries(List<String> summaries) {
+            workspaceFileSummaries.clear();
+            if (summaries != null) {
+                for (String item : summaries) {
+                    if (item != null && !item.isBlank()) {
+                        workspaceFileSummaries.addIfAbsent(item.trim());
+                    }
+                }
+            }
+        }
+
+        public void recordWorkspaceFileSummary(String filename, String summary) {
+            if (filename == null || filename.isBlank()) {
+                return;
+            }
+            String cleanName = filename.trim();
+            String entry = (summary == null || summary.isBlank())
+                    ? cleanName
+                    : cleanName + "（" + summary.trim() + "）";
+            workspaceFileSummaries.removeIf(existing ->
+                    existing.equals(cleanName) || existing.startsWith(cleanName + "（"));
+            workspaceFileSummaries.add(entry);
+        }
+
+        public List<String> workspaceFileSummaries() {
+            return List.copyOf(workspaceFileSummaries);
         }
 
         private static String tripleKey(PythonTriple t) {

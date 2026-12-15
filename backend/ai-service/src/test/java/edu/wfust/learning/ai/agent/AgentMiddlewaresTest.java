@@ -177,6 +177,46 @@ class AgentMiddlewaresTest {
     }
 
     @Test
+    void permissionMiddlewareBlocksSubAgentWorkspaceWritesAndSupportsConfigurableAskMode() {
+        AgentScopeProperties allowProps = new AgentScopeProperties();
+        allowProps.getWorkspace().setWritePermission("allow");
+        ThreeStateToolPermissionMiddleware allowMiddleware =
+                new ThreeStateToolPermissionMiddleware(new BoundedInMemoryHitlProposalStore(), allowProps);
+        assertThat(allowMiddleware.evaluateToolName("workspace_write_file").getBehavior())
+                .isEqualTo(PermissionBehavior.ALLOW);
+        assertThat(allowMiddleware.evaluateToolName("workspace_patch_file").getBehavior())
+                .isEqualTo(PermissionBehavior.ALLOW);
+        assertThat(allowMiddleware.readOnlyPermissionContextState().getDenyRules().keySet())
+                .contains("workspace_write_file", "workspace_patch_file");
+
+        AgentScopeProperties askProps = new AgentScopeProperties();
+        askProps.getWorkspace().setWritePermission("ask");
+        BoundedInMemoryHitlProposalStore askStore = new BoundedInMemoryHitlProposalStore();
+        ThreeStateToolPermissionMiddleware askMiddleware = new ThreeStateToolPermissionMiddleware(askStore, askProps);
+        assertThat(askMiddleware.evaluateToolName("workspace_write_file").getBehavior())
+                .isEqualTo(PermissionBehavior.ASK);
+        assertThat(askMiddleware.evaluateToolName("workspace_read_file").getBehavior())
+                .isEqualTo(PermissionBehavior.ALLOW);
+
+        StudentRequestContext reqCtx = new StudentRequestContext(
+                "42", "Bearer stu", "t-ws", "sess-ws", false, Duration.ofSeconds(10), null);
+        RuntimeContext rc = RuntimeContext.builder().put(StudentRequestContext.class, reqCtx).build();
+        Agent coordinator = mock(Agent.class);
+        when(coordinator.getName()).thenReturn("TutorCoordinator");
+        ToolUseBlock wsAskCall = ToolUseBlock.builder()
+                .id("ws-ask-1")
+                .name("workspace_write_file")
+                .input(Map.of("filename", "summary.md", "content", "# 讲义正文", "summary", "初始生成"))
+                .build();
+        List<AgentEvent> wsEvents = askMiddleware.onActing(
+                        coordinator, rc, new ActingInput(List.of(wsAskCall)), input -> Flux.empty())
+                .collectList().block();
+        assertThat(wsEvents).anyMatch(e -> e instanceof ToolResultTextDeltaEvent d && d.getDelta().contains("尚未写入数据库"));
+        assertThat(askStore.listByStudent("42", "sess-ws")).singleElement().satisfies(p ->
+                assertThat(p.actionType()).isEqualTo(HitlProposalModels.HitlActionType.WORKSPACE_WRITE));
+    }
+
+    @Test
     void toolOutputBoundAndEvidenceMiddlewareScrubAnswersAndInternalMarkers() {
         ToolOutputBoundMiddleware bound = new ToolOutputBoundMiddleware(200);
         String longText = "A".repeat(400);

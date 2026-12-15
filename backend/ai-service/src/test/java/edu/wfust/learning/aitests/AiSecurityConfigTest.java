@@ -120,6 +120,13 @@ class AiSecurityConfigTest {
         mvc.perform(get("/api/ai/admin/agent-observability/overview").header("Authorization", "Bearer admin-jwt"))
                 .andExpect(status().isOk());
     }
+    @Test void workspaceEndpointsRequireStudentRoleAndBlockAdminOrAnonymous() throws Exception {
+        mvc.perform(get("/api/ai/workspace/sess-1/files")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/ai/workspace/sess-1/files").header("Authorization", "Bearer admin-jwt"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/ai/workspace/sess-1/files").header("Authorization", "Bearer student-jwt"))
+                .andExpect(status().isOk());
+    }
     @Test void revokedOrInvalidRoleOrNonNumericSubjectTokenGetsUnauthorized() throws Exception {
         mvc.perform(get("/api/ai/guarded").header("Authorization", "Bearer revoked-jwt"))
                 .andExpect(status().isUnauthorized());
@@ -167,5 +174,6 @@ class AiSecurityConfigTest {
         @GetMapping("/api/ai/hitl/proposals") String hitlList() { return "[]"; }
         @PostMapping("/api/ai/hitl/proposals/{proposalId}/approve") String hitlApprove(@PathVariable String proposalId) { return "ok"; }
         @GetMapping("/api/ai/admin/agent-observability/overview") String adminObsOverview() { return "{}"; }
+        @GetMapping("/api/ai/workspace/{sessionId}/files") String workspaceFiles(@PathVariable String sessionId) { return "{}"; }
     }
 }

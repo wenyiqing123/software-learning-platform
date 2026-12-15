@@ -82,7 +82,35 @@ public class LearningWriteClient {
             case CREATE_FLASHCARD -> enqueueFlashcard(proposal.proposalId(), payload, authorizationHeader, effectiveTrace);
             case ADD_STUDY_PLAN_ITEM -> addStudyPlanItem(proposal.proposalId(), payload, authorizationHeader, effectiveTrace);
             case SCHEDULE_WRONG_REVIEW -> prioritizeWrongReview(proposal.proposalId(), payload, authorizationHeader, effectiveTrace);
+            case WORKSPACE_WRITE, WORKSPACE_PATCH -> throw new AiFailure(
+                    HttpStatus.BAD_REQUEST, "INVALID_HITL_TARGET", "工作区文件操作应由本地沙箱服务执行。", true);
         };
+    }
+
+    /**
+     * 将学生沙箱工作区文件一键转存为个人学习笔记，透传 JWT 与 X-Request-Id。
+     */
+    public ExecutionOutcome createNoteFromWorkspace(
+            Long knowledgePointId,
+            String title,
+            String content,
+            List<String> tags,
+            String authorizationHeader,
+            String traceId
+    ) {
+        if (authorizationHeader == null || authorizationHeader.isBlank()) {
+            throw new AiFailure(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "缺少学生认证凭据，无法转存学习笔记。", true);
+        }
+        String effectiveTrace = (traceId == null || traceId.isBlank()) ? MDC.get(TraceHeaders.MDC_KEY) : traceId;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("knowledgePointId", knowledgePointId);
+        payload.put("title", stringValue(title, "工作区学习产物"));
+        payload.put("content", stringValue(content, ""));
+        if (tags != null && !tags.isEmpty()) {
+            payload.put("tags", tags);
+        }
+        String idempotencyKey = "ws-note-" + java.util.UUID.randomUUID().toString().replace("-", "");
+        return createLearningNote(idempotencyKey, payload, authorizationHeader, effectiveTrace);
     }
 
     private ExecutionOutcome createLearningNote(

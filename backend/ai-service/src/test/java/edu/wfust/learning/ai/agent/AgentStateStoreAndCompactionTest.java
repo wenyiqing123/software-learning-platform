@@ -186,7 +186,13 @@ class AgentStateStoreAndCompactionTest {
         history.add(new AssistantMessage("边界值应选取恰好等于、刚刚大于与刚刚小于边界的值。"));
 
         AgentState state = AgentState.builder().sessionId("s-compact").userId("21").context(history).build();
-        RuntimeContext rc = RuntimeContext.builder().agentState(state).build();
+        AgentExecutionModels.StudentRequestContext reqCtx = new AgentExecutionModels.StudentRequestContext(
+                "21", "Bearer stu", "t-compact", "s-compact", false, Duration.ofSeconds(10), null);
+        reqCtx.recordWorkspaceFileSummary("黑盒复习讲义.md", "边界值归纳");
+        RuntimeContext rc = RuntimeContext.builder()
+                .agentState(state)
+                .put(AgentExecutionModels.StudentRequestContext.class, reqCtx)
+                .build();
 
         List<Msg> inputMessages = new ArrayList<>();
         inputMessages.add(new SystemMessage(List.of(TextBlock.builder().text("系统提示词").build())));
@@ -205,6 +211,7 @@ class AgentStateStoreAndCompactionTest {
                 .contains("【前序多轮对话压缩摘要】")
                 .contains("什么是黑盒测试")
                 .contains("retrieve_course_knowledge_graph")
+                .contains("黑盒复习讲义.md")
                 .doesNotContain("[RANKED]");
 
         // 保留尾部绝不能把 TOOL 与前置 ASSISTANT(tool_use) 拆开

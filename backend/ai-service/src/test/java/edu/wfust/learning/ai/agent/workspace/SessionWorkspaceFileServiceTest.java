@@ -1,0 +1,187 @@
+package edu.wfust.learning.ai.agent.workspace;
+
+import edu.wfust.learning.ai.AiFailure;
+import edu.wfust.learning.ai.agent.AgentScopeProperties;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.http.HttpStatus;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class SessionWorkspaceFileServiceTest {
+
+    @TempDir
+    Path tempRoot;
+
+    @Test
+    void enforcesPathTraversalExtensionWhitelistQuotasPatchExactMatchAndAclSafeRedis() throws Exception {
+        Map<String, String> redisBacking = new ConcurrentHashMap<>();
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.get(anyString())).thenAnswer(inv -> redisBacking.get(inv.getArgument(0, String.class)));
+        doAnswer(inv -> {
+            redisBacking.put(inv.getArgument(0, String.class), inv.getArgument(1, String.class));
+            return null;
+        }).when(ops).set(anyString(), anyString(), any(Duration.class));
+        when(ops.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenAnswer(inv -> {
+            String k = inv.getArgument(0, String.class);
+            String v = inv.getArgument(1, String.class);
+            return redisBacking.putIfAbsent(k, v) == null;
+        });
+
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getWorkspace().setBaseDir(tempRoot.toString());
+        props.getWorkspace().setMaxFileBytes(4096);
+        props.getWorkspace().setMaxFilesPerSession(3);
+        props.getWorkspace().setMaxSessionBytes(16384);
+
+        SessionWorkspaceFileService service = new SessionWorkspaceFileService(props, redis, Clock.systemUTC());
+
+        // 1. 正常创建 Markdown 学习讲义
+        WorkspaceModels.WorkspaceWriteResult created = service.writeFile(
+                "42", "sess-1", "需求分析讲义.md", "# 需求分析\n- 数据流图\n- 用例图", "生成初始讲义");
+        assertThat(created.file().filename()).isEqualTo("需求分析讲义.md");
+        assertThat(created.file().revision()).isEqualTo(1);
+        assertThat(created.sseEvent().action()).isEqualTo("CREATED");
+        assertThat(Files.exists(tempRoot.resolve("42").resolve("sess-1").resolve("需求分析讲义.md"))).isTrue();
+
+        // 2. 精确局部修订并生成 Diff
+        WorkspaceModels.WorkspaceWriteResult patched = service.patchFile(
+                "42", "sess-1", "需求分析讲义.md", "- 数据流图", "- 数据流图（遵循父子图平衡）", "补充核心原则");
+        assertThat(patched.file().revision()).isEqualTo(2);
+        assertThat(patched.sseEvent().action()).isEqualTo("PATCHED");
+        assertThat(patched.sseEvent().diffPreview()).contains("父子图平衡");
+        assertThat(service.readFile("42", "sess-1", "需求分析讲义.md")).contains("父子图平衡");
+
+        // 3. 局部修订锚点 0 命中或多重命中均须明确拦截而不破坏文件
+        assertThatThrownBy(() -> service.patchFile("42", "sess-1", "需求分析讲义.md", "不存在片段", "新内容", "测试"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.BAD_REQUEST));
+        service.writeFile("42", "sess-1", "dup.txt", "重复行\n重复行\n", "测试重复");
+        assertThatThrownBy(() -> service.patchFile("42", "sess-1", "dup.txt", "重复行", "唯一行", "测试"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.BAD_REQUEST));
+
+        // 4. 跨学生 B (userId=88) 访问学生 A 的 sessionId 必须返回 403 Forbidden
+        assertThatThrownBy(() -> service.listFiles("88", "sess-1"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.FORBIDDEN));
+        assertThatThrownBy(() -> service.writeFile("88", "sess-1", "evil.md", "inject", "attempt"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.FORBIDDEN));
+
+        // 5. 路径穿越与非法后缀白名单拦截止损
+        for (String badName : new String[]{"../secret.md", "..\\app.yml", ".env", "xss.html", "vector.svg", "run.sh", "a/b.md"}) {
+            assertThatThrownBy(() -> service.writeFile("42", "sess-1", badName, "test", "bad"))
+                    .isInstanceOf(AiFailure.class);
+        }
+
+        // 6. 敏感答案键与后台模式标记拦截/脱敏
+        assertThatThrownBy(() -> service.writeFile(
+                "42", "sess-1", "leak.md", "答案如下 {\"answer_json\":[\"A\"]}", "leak"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.FORBIDDEN));
+
+        // 7. 单文件字节上限（4096）与单会话文件数上限（3）校验
+        assertThatThrownBy(() -> service.writeFile("42", "sess-1", "huge.md", "X".repeat(5000), "too big"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE));
+        service.writeFile("42", "sess-1", "diagram.mmd", "graph TD\nA-->B", "补充架构图");
+        assertThatThrownBy(() -> service.writeFile("42", "sess-1", "fourth.csv", "a,b\n1,2", "超出第4个"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE));
+
+        // 8. 严格校验 Redis 仅使用 slp:as:ws:* 前缀且无 SCAN/KEYS/HSET/EVAL
+        assertThat(redisBacking.keySet()).allSatisfy(k -> assertThat(k).startsWith("slp:as:ws:"));
+        verify(redis, atLeastOnce()).opsForValue();
+        verify(redis, never()).keys(anyString());
+        verify(redis, never()).opsForHash();
+        verify(redis, never()).opsForList();
+    }
+
+    @Test
+    void enforcesGlobalDiskQuotaAndLazyTtlEvictionAndRejectsSymlinks() throws Exception {
+        AtomicLong nowMillis = new AtomicLong(Instant.parse("2026-12-15T08:00:00Z").toEpochMilli());
+        Clock mutableClock = new Clock() {
+            @Override
+            public ZoneOffset getZone() { return ZoneOffset.UTC; }
+            @Override
+            public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override
+            public Instant instant() { return Instant.ofEpochMilli(nowMillis.get()); }
+        };
+
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getWorkspace().setBaseDir(tempRoot.toString());
+        props.getWorkspace().setMaxFileBytes(8192);
+        props.getWorkspace().setMaxSessionBytes(32768);
+        props.getWorkspace().setMaxTotalBytes(65536L);
+        props.getWorkspace().setTtl(Duration.ofMinutes(10));
+
+        SessionWorkspaceFileService service = new SessionWorkspaceFileService(props, null, mutableClock);
+        service.writeFile("10", "old-sess", "notes.md", "A".repeat(4000), "old");
+
+        // 推进时间超过 TTL，再调用清理/写入会回收过期目录
+        nowMillis.addAndGet(Duration.ofMinutes(15).toMillis());
+        int cleaned = service.cleanupExpiredSessions();
+        assertThat(cleaned).isGreaterThanOrEqualTo(1);
+        assertThat(Files.exists(tempRoot.resolve("10").resolve("old-sess"))).isFalse();
+
+        // 全局容量保护：maxTotalBytes = 65536L，每会话写 4×7KB=28KB，第 3 个会话触发总容量超限时按最旧时间淘汰早期会话
+        for (int i = 1; i <= 4; i++) {
+            service.writeFile("11", "sess-a", "a" + i + ".md", "B".repeat(7000), "sess-a");
+        }
+        nowMillis.addAndGet(2000L);
+        for (int i = 1; i <= 4; i++) {
+            service.writeFile("12", "sess-b", "b" + i + ".md", "C".repeat(7000), "sess-b");
+        }
+        nowMillis.addAndGet(2000L);
+        for (int i = 1; i <= 2; i++) {
+            service.writeFile("13", "sess-c", "c" + i + ".md", "D".repeat(7000), "sess-c");
+        }
+        assertThat(Files.exists(tempRoot.resolve("11").resolve("sess-a"))).isFalse();
+        assertThat(service.readFile("13", "sess-c", "c2.md")).hasSize(7000);
+
+        // 若目标文件为符号链接（如支持创建），拒绝读取/写入；否则检查符号链接检测逻辑稳健性
+        Path userDir = tempRoot.resolve("20").resolve("sym-sess");
+        Files.createDirectories(userDir);
+        Path realOutside = Files.createTempFile("outside-secret-", ".txt");
+        Files.writeString(realOutside, "secret", StandardCharsets.UTF_8);
+        Path linkTarget = userDir.resolve("sneaky.txt");
+        try {
+            Files.createSymbolicLink(linkTarget, realOutside);
+            assertThatThrownBy(() -> service.readFile("20", "sym-sess", "sneaky.txt"))
+                    .isInstanceOf(AiFailure.class)
+                    .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.FORBIDDEN));
+        } catch (UnsupportedOperationException | SecurityException | java.io.IOException windowsWithoutSymlinkPrivilege) {
+            // Windows 无开发者/管理员 symlink 权限时跳过 symlink 创建本身
+        } finally {
+            Files.deleteIfExists(linkTarget);
+            Files.deleteIfExists(realOutside);
+        }
+    }
+}

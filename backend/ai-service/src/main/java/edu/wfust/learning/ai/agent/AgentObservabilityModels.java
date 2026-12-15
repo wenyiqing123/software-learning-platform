@@ -37,8 +37,28 @@ public final class AgentObservabilityModels {
             long socraticRuns,
             double socraticRatio,
             long feynmanRuns,
-            long feynmanConvergedCount
+            long feynmanConvergedCount,
+            long parallelFanoutRuns,
+            long avgFanoutWallClockMs,
+            long workspaceFileOperations
     ) {
+        public SummaryMetrics(
+                long totalRuns,
+                long successRuns,
+                long failedRuns,
+                long degradedRuns,
+                long avgDurationMs,
+                long p95DurationMs,
+                long totalEstimatedTokens,
+                long socraticRuns,
+                double socraticRatio,
+                long feynmanRuns,
+                long feynmanConvergedCount
+        ) {
+            this(totalRuns, successRuns, failedRuns, degradedRuns, avgDurationMs, p95DurationMs,
+                    totalEstimatedTokens, socraticRuns, socraticRatio, feynmanRuns, feynmanConvergedCount,
+                    0L, 0L, 0L);
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

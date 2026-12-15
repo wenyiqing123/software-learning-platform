@@ -69,7 +69,11 @@ public class AgentObservabilityStore {
             Map.entry(HitlActionType.CREATE_LEARNING_NOTE.toolName(), "提议保存学习笔记"),
             Map.entry(HitlActionType.CREATE_FLASHCARD.toolName(), "提议加入记忆闪卡"),
             Map.entry(HitlActionType.ADD_STUDY_PLAN_ITEM.toolName(), "提议追加学习计划"),
-            Map.entry(HitlActionType.SCHEDULE_WRONG_REVIEW.toolName(), "提议优先错题复习")
+            Map.entry(HitlActionType.SCHEDULE_WRONG_REVIEW.toolName(), "提议优先错题复习"),
+            Map.entry("workspace_write_file", "写入沙箱工作区文件"),
+            Map.entry("workspace_patch_file", "局部修订沙箱工作区"),
+            Map.entry("workspace_read_file", "读取沙箱工作区文件"),
+            Map.entry("workspace_list_files", "查看工作区文件清单")
     );
 
     private final AgentScopeProperties properties;
@@ -89,6 +93,9 @@ public class AgentObservabilityStore {
     private long socraticRuns;
     private long feynmanRuns;
     private long feynmanConvergedCount;
+    private long parallelFanoutRuns;
+    private long fanoutWallClockSumMs;
+    private long workspaceFileOperations;
     private final Deque<Long> durationSamples = new ArrayDeque<>();
 
     private long totalProposals;
@@ -185,9 +192,17 @@ public class AgentObservabilityStore {
                 appendBoundedSample(durationSamples, cleanDuration, DURATION_WINDOW_SIZE);
 
                 if (steps != null) {
+                    boolean runUsedFanout = false;
+                    long runFanoutWallClockMs = 0L;
                     for (AgentTraceStep step : steps) {
                         if (step == null || step.toolName() == null || step.toolName().isBlank()) {
                             continue;
+                        }
+                        if ("PARALLEL_FANOUT".equalsIgnoreCase(step.executionMode())) {
+                            runUsedFanout = true;
+                            if (step.wallClockMs() != null && step.wallClockMs() > runFanoutWallClockMs) {
+                                runFanoutWallClockMs = step.wallClockMs();
+                            }
                         }
                         if ("agent".equalsIgnoreCase(step.kind())) {
                             String subAgent = mapDelegatedSubAgent(step.toolName());
@@ -197,10 +212,17 @@ public class AgentObservabilityStore {
                             }
                         } else if ("tool".equalsIgnoreCase(step.kind())) {
                             toolCount++;
+                            if (step.toolName().startsWith("workspace_")) {
+                                workspaceFileOperations++;
+                            }
                             ToolAccumulator acc = toolAccumulators.computeIfAbsent(
                                     step.toolName().trim(), ToolAccumulator::new);
                             acc.record(step.status(), step.durationMs());
                         }
+                    }
+                    if (runUsedFanout) {
+                        parallelFanoutRuns++;
+                        fanoutWallClockSumMs += Math.max(0L, runFanoutWallClockMs);
                     }
                 }
 
@@ -387,6 +409,9 @@ public class AgentObservabilityStore {
             long avgDuration = totalRuns == 0 ? 0L : Math.round((double) durationSumMs / totalRuns);
             long p95Duration = computeP95(durationSamples);
             double socraticRatio = totalRuns == 0 ? 0.0 : roundOneDecimal((socraticRuns * 100.0) / totalRuns);
+            long avgFanoutWallClock = parallelFanoutRuns == 0
+                    ? 0L
+                    : Math.round((double) fanoutWallClockSumMs / parallelFanoutRuns);
             SummaryMetrics summary = new SummaryMetrics(
                     totalRuns,
                     successRuns,
@@ -398,7 +423,10 @@ public class AgentObservabilityStore {
                     socraticRuns,
                     socraticRatio,
                     feynmanRuns,
-                    feynmanConvergedCount
+                    feynmanConvergedCount,
+                    parallelFanoutRuns,
+                    avgFanoutWallClock,
+                    workspaceFileOperations
             );
 
             List<SubAgentStat> subAgents = subAgentInvocations.entrySet().stream()
@@ -548,6 +576,9 @@ public class AgentObservabilityStore {
                 this.socraticRuns = Math.max(0L, loaded.socraticRuns());
                 this.feynmanRuns = Math.max(0L, loaded.feynmanRuns());
                 this.feynmanConvergedCount = Math.max(0L, loaded.feynmanConvergedCount());
+                this.parallelFanoutRuns = Math.max(0L, loaded.parallelFanoutRuns());
+                this.fanoutWallClockSumMs = Math.max(0L, loaded.fanoutWallClockSumMs());
+                this.workspaceFileOperations = Math.max(0L, loaded.workspaceFileOperations());
                 if (loaded.durationSamples() != null) {
                     for (Long sample : loaded.durationSamples()) {
                         if (sample != null && sample >= 0) {
@@ -617,6 +648,9 @@ public class AgentObservabilityStore {
                 socraticRuns,
                 feynmanRuns,
                 feynmanConvergedCount,
+                parallelFanoutRuns,
+                fanoutWallClockSumMs,
+                workspaceFileOperations,
                 List.copyOf(durationSamples),
                 totalProposals,
                 pendingCount,
@@ -751,6 +785,9 @@ public class AgentObservabilityStore {
             long socraticRuns,
             long feynmanRuns,
             long feynmanConvergedCount,
+            long parallelFanoutRuns,
+            long fanoutWallClockSumMs,
+            long workspaceFileOperations,
             List<Long> durationSamples,
             long totalProposals,
             long pendingCount,
@@ -762,5 +799,31 @@ public class AgentObservabilityStore {
             List<PersistedTool> tools,
             List<RecentTraceItem> recentTraces
     ) {
+        public PersistedSnapshot(
+                long totalRuns,
+                long successRuns,
+                long failedRuns,
+                long degradedRuns,
+                long durationSumMs,
+                long totalEstimatedTokens,
+                long socraticRuns,
+                long feynmanRuns,
+                long feynmanConvergedCount,
+                List<Long> durationSamples,
+                long totalProposals,
+                long pendingCount,
+                long approvedCount,
+                long rejectedCount,
+                long expiredCount,
+                long failedCount,
+                Map<String, Long> subAgentInvocations,
+                List<PersistedTool> tools,
+                List<RecentTraceItem> recentTraces
+        ) {
+            this(totalRuns, successRuns, failedRuns, degradedRuns, durationSumMs, totalEstimatedTokens,
+                    socraticRuns, feynmanRuns, feynmanConvergedCount, 0L, 0L, 0L,
+                    durationSamples, totalProposals, pendingCount, approvedCount, rejectedCount,
+                    expiredCount, failedCount, subAgentInvocations, tools, recentTraces);
+        }
     }
 }

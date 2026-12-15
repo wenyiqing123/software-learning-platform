@@ -8,6 +8,8 @@ import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposal;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalStatus;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalView;
 import edu.wfust.learning.ai.agent.HitlProposalModels.RejectHitlRequest;
+import edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService;
+import edu.wfust.learning.ai.agent.workspace.WorkspaceModels.WorkspaceWriteResult;
 import edu.wfust.learning.common.TraceHeaders;
 import io.agentscope.core.message.AssistantMessage;
 import io.agentscope.core.message.Msg;
@@ -49,6 +51,7 @@ public class HitlProposalService {
     private final AgentScopeProperties properties;
     private final Clock clock;
     private final AgentObservabilityStore observabilityStore;
+    private final SessionWorkspaceFileService workspaceFileService;
 
     public HitlProposalService(
             HitlProposalStore proposalStore,
@@ -56,7 +59,7 @@ public class HitlProposalService {
             AgentStateStore agentStateStore,
             AgentScopeProperties properties
     ) {
-        this(proposalStore, writeClient, agentStateStore, properties, Clock.systemUTC(), null);
+        this(proposalStore, writeClient, agentStateStore, properties, Clock.systemUTC(), null, null);
     }
 
     public HitlProposalService(
@@ -66,7 +69,7 @@ public class HitlProposalService {
             AgentScopeProperties properties,
             Clock clock
     ) {
-        this(proposalStore, writeClient, agentStateStore, properties, clock, null);
+        this(proposalStore, writeClient, agentStateStore, properties, clock, null, null);
     }
 
     @Autowired
@@ -75,7 +78,8 @@ public class HitlProposalService {
             LearningWriteClient writeClient,
             AgentStateStore agentStateStore,
             AgentScopeProperties properties,
-            ObjectProvider<AgentObservabilityStore> observabilityProvider
+            ObjectProvider<AgentObservabilityStore> observabilityProvider,
+            ObjectProvider<SessionWorkspaceFileService> workspaceProvider
     ) {
         this(
                 proposalStore,
@@ -83,7 +87,8 @@ public class HitlProposalService {
                 agentStateStore,
                 properties,
                 Clock.systemUTC(),
-                observabilityProvider == null ? null : observabilityProvider.getIfAvailable()
+                observabilityProvider == null ? null : observabilityProvider.getIfAvailable(),
+                workspaceProvider == null ? null : workspaceProvider.getIfAvailable()
         );
     }
 
@@ -95,12 +100,25 @@ public class HitlProposalService {
             Clock clock,
             AgentObservabilityStore observabilityStore
     ) {
+        this(proposalStore, writeClient, agentStateStore, properties, clock, observabilityStore, null);
+    }
+
+    HitlProposalService(
+            HitlProposalStore proposalStore,
+            LearningWriteClient writeClient,
+            AgentStateStore agentStateStore,
+            AgentScopeProperties properties,
+            Clock clock,
+            AgentObservabilityStore observabilityStore,
+            SessionWorkspaceFileService workspaceFileService
+    ) {
         this.proposalStore = proposalStore;
         this.writeClient = writeClient;
         this.agentStateStore = agentStateStore;
         this.properties = properties == null ? new AgentScopeProperties() : properties;
         this.clock = clock == null ? Clock.systemUTC() : clock;
         this.observabilityStore = observabilityStore;
+        this.workspaceFileService = workspaceFileService;
     }
 
     public List<HitlProposalView> listProposals(String studentId, String sessionIdFilter) {
@@ -170,8 +188,14 @@ public class HitlProposalService {
             String traceId = MDC.get(TraceHeaders.MDC_KEY);
             long startedNanos = System.nanoTime();
             try {
-                LearningWriteClient.ExecutionOutcome outcome = writeClient.executeApprovedProposal(
-                        latest, effectivePayload, authorizationHeader, traceId);
+                LearningWriteClient.ExecutionOutcome outcome;
+                if (latest.actionType() == HitlActionType.WORKSPACE_WRITE
+                        || latest.actionType() == HitlActionType.WORKSPACE_PATCH) {
+                    outcome = executeWorkspaceProposal(studentId, latest, effectivePayload);
+                } else {
+                    outcome = writeClient.executeApprovedProposal(
+                            latest, effectivePayload, authorizationHeader, traceId);
+                }
                 long decidedAt = clock.instant().toEpochMilli();
                 HitlProposal approved = latest.withApproved(
                         effectivePayload,
@@ -290,6 +314,34 @@ public class HitlProposalService {
         );
     }
 
+    private LearningWriteClient.ExecutionOutcome executeWorkspaceProposal(
+            String studentId,
+            HitlProposal proposal,
+            Map<String, Object> effectivePayload
+    ) {
+        if (workspaceFileService == null) {
+            throw new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "WORKSPACE_UNAVAILABLE", "沙箱工作区服务暂不可用。", true);
+        }
+        String sessionId = proposal.sessionId();
+        String filename = String.valueOf(effectivePayload.getOrDefault("filename", ""));
+        WorkspaceWriteResult result;
+        if (proposal.actionType() == HitlActionType.WORKSPACE_WRITE) {
+            String content = String.valueOf(effectivePayload.getOrDefault("content", ""));
+            String summary = String.valueOf(effectivePayload.getOrDefault("summary", ""));
+            result = workspaceFileService.writeFile(studentId, sessionId, filename, content, summary);
+        } else {
+            String target = String.valueOf(effectivePayload.getOrDefault("targetSnippet", ""));
+            String replacement = String.valueOf(effectivePayload.getOrDefault("replacementSnippet", ""));
+            String reason = String.valueOf(effectivePayload.getOrDefault("reason", ""));
+            result = workspaceFileService.patchFile(studentId, sessionId, filename, target, replacement, reason);
+        }
+        return new LearningWriteClient.ExecutionOutcome(
+                null,
+                "已写入会话工作区「" + result.file().filename() + "」（v" + result.file().revision() + "）",
+                "/tutor"
+        );
+    }
+
     private HitlProposal loadOwnedProposal(String studentId, String proposalId) {
         if (studentId == null || studentId.isBlank()) {
             throw new AiFailure(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "未登录用户无法访问审批提案。", true);
@@ -334,6 +386,12 @@ public class HitlProposalService {
             if (overrides.containsKey("reason")) {
                 String cleanReason = limitAndClean(overrides.get("reason"), 240, String.valueOf(merged.getOrDefault("reason", "")));
                 merged.put("reason", cleanReason);
+            }
+        } else if (proposal.actionType() == HitlActionType.WORKSPACE_WRITE) {
+            if (overrides.containsKey("content")) {
+                String cleanContent = SessionWorkspaceFileService.sanitizeAndVerifyContent(
+                        String.valueOf(overrides.get("content")));
+                merged.put("content", cleanContent);
             }
         }
         return Map.copyOf(merged);

@@ -6,6 +6,8 @@ import edu.wfust.learning.ai.agent.HitlProposalModels.HitlActionType;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposal;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalStatus;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalView;
+import edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService;
+import edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools;
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
@@ -31,6 +33,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -71,6 +74,7 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
     private final Duration proposalTtl;
     private final int maxProposalsPerTurn;
     private final Clock clock;
+    private final Set<String> activeAskTools;
     private final PermissionContextState threeStatePolicyContext;
     private final PermissionContextState readOnlyExecutionContext;
     private final PermissionContextState coordinatorExecutionContext;
@@ -89,10 +93,19 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
             Clock clock
     ) {
         AgentScopeProperties.Hitl hitl = properties == null ? new AgentScopeProperties.Hitl() : properties.getHitl();
+        AgentScopeProperties.Workspace workspace = properties == null ? new AgentScopeProperties.Workspace() : properties.getWorkspace();
         this.proposalStore = proposalStore == null ? new BoundedInMemoryHitlProposalStore() : proposalStore;
         this.proposalTtl = hitl.getProposalTtl();
         this.maxProposalsPerTurn = hitl.getMaxProposalsPerTurn();
         this.clock = clock == null ? Clock.systemUTC() : clock;
+
+        Set<String> askTools = new LinkedHashSet<>(ASK_TOOLS);
+        boolean wsAsk = workspace.isEnabled() && workspace.isAskBeforeWrite();
+        if (wsAsk) {
+            askTools.add(WorkspaceFileTools.TOOL_WRITE_FILE);
+            askTools.add(WorkspaceFileTools.TOOL_PATCH_FILE);
+        }
+        this.activeAskTools = Set.copyOf(askTools);
 
         PermissionContextState.Builder policyBuilder = PermissionContextState.builder().mode(PermissionMode.DONT_ASK);
         PermissionContextState.Builder readOnlyBuilder = PermissionContextState.builder().mode(PermissionMode.DONT_ASK);
@@ -110,11 +123,37 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
             readOnlyBuilder.addAllowRule(allowed, rule);
             coordExecBuilder.addAllowRule(allowed, rule);
         }
-        for (String askTool : ASK_TOOLS) {
+
+        // 工作区只读工具仅允许总控助教使用，子智能体禁止访问工作区工具
+        for (String wsRead : List.of(WorkspaceFileTools.TOOL_LIST_FILES, WorkspaceFileTools.TOOL_READ_FILE)) {
+            if (workspace.isEnabled()) {
+                policyBuilder.addAllowRule(wsRead, new PermissionRule(wsRead, null, PermissionBehavior.ALLOW, "ws-read-allow"));
+                coordExecBuilder.addAllowRule(wsRead, new PermissionRule(wsRead, null, PermissionBehavior.ALLOW, "ws-read-allow"));
+            } else {
+                policyBuilder.addDenyRule(wsRead, new PermissionRule(wsRead, null, PermissionBehavior.DENY, "ws-disabled"));
+                coordExecBuilder.addDenyRule(wsRead, new PermissionRule(wsRead, null, PermissionBehavior.DENY, "ws-disabled"));
+            }
+            readOnlyBuilder.addDenyRule(wsRead, new PermissionRule(wsRead, null, PermissionBehavior.DENY, "ws-subagent-deny"));
+        }
+
+        for (String wsWrite : List.of(WorkspaceFileTools.TOOL_WRITE_FILE, WorkspaceFileTools.TOOL_PATCH_FILE)) {
+            readOnlyBuilder.addDenyRule(wsWrite, new PermissionRule(wsWrite, null, PermissionBehavior.DENY, "ws-subagent-deny"));
+            if (!workspace.isEnabled()) {
+                PermissionRule disabled = new PermissionRule(wsWrite, null, PermissionBehavior.DENY, "ws-disabled");
+                policyBuilder.addDenyRule(wsWrite, disabled);
+                coordExecBuilder.addDenyRule(wsWrite, disabled);
+            } else if (!wsAsk) {
+                PermissionRule allowRule = new PermissionRule(wsWrite, null, PermissionBehavior.ALLOW, "ws-sandbox-allow");
+                policyBuilder.addAllowRule(wsWrite, allowRule);
+                coordExecBuilder.addAllowRule(wsWrite, allowRule);
+            }
+        }
+
+        for (String askTool : activeAskTools) {
             policyBuilder.addAskRule(askTool, new PermissionRule(askTool, null, PermissionBehavior.ASK, "m3-hitl-ask"));
             // 子智能体绝不允许写提案工具
             readOnlyBuilder.addDenyRule(askTool, new PermissionRule(askTool, null, PermissionBehavior.DENY, "m3-subagent-deny"));
-            // 总控 ReActAgent 运行期仅经由本中间件签发一次性凭证后才可由 TutorWriteProposalTools 返回只读回执
+            // 总控 ReActAgent 运行期仅经由本中间件签发一次性凭证后才可由工具返回只读回执
             coordExecBuilder.addAllowRule(askTool, new PermissionRule(askTool, null, PermissionBehavior.ALLOW, "m3-proposal-receipt"));
         }
 
@@ -141,7 +180,7 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
             return PermissionDecision.deny("未知工具名已被三态权限策略拒绝。");
         }
         PermissionDecision decision = permissionEngine
-                .checkPermission(new NamedToolDescriptor(toolName, !ASK_TOOLS.contains(toolName)), Map.of())
+                .checkPermission(new NamedToolDescriptor(toolName, !activeAskTools.contains(toolName)), Map.of())
                 .block();
         return decision == null ? PermissionDecision.deny("未匹配权限白名单，已拒绝执行。") : decision;
     }
@@ -168,7 +207,7 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
 
         return Flux.fromIterable(calls)
                 .concatMap(call -> permissionEngine
-                        .checkPermission(new NamedToolDescriptor(call.getName(), !ASK_TOOLS.contains(call.getName())), call.getInput())
+                        .checkPermission(new NamedToolDescriptor(call.getName(), !activeAskTools.contains(call.getName())), call.getInput())
                         .defaultIfEmpty(PermissionDecision.deny("未匹配权限白名单，已拒绝执行。"))
                         .map(decision -> Map.entry(call, decision)))
                 .collectList()
@@ -199,9 +238,11 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
                             continue;
                         }
 
-                        // DENY 或子智能体越权尝试 ASK 写提案工具
-                        String reason = isSubAgent && ASK_TOOLS.contains(call.getName())
-                                ? "权限拦截：只读子智能体无权发起写提案工具「" + call.getName() + "」。"
+                        // DENY 或子智能体越权尝试 ASK 写提案/工作区写工具
+                        String reason = isSubAgent && (activeAskTools.contains(call.getName())
+                                || WorkspaceFileTools.TOOL_WRITE_FILE.equals(call.getName())
+                                || WorkspaceFileTools.TOOL_PATCH_FILE.equals(call.getName()))
+                                ? "权限拦截：只读子智能体无权发起写提案或工作区写入工具「" + call.getName() + "」。"
                                 : "权限拦截：工具「" + call.getName() + "」属于受限或未授权动作，已被安全策略拒绝。";
                         if (insideManagedReActRun) {
                             // 交给 ReActAgent PermissionMode.DONT_ASK 统一生成 DENIED ToolResultMessage 保持 tool_call_id 配对
@@ -425,6 +466,49 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
                 }
                 String summary = !rationale.isBlank() ? rationale : "将该未掌握错题提前至今日立即复习队列";
                 yield ProposalSpec.valid(title, summary, payload, List.of(), "/review?wrongQuestionId=" + wrongId);
+            }
+            case WORKSPACE_WRITE -> {
+                String filename;
+                String cleanContent;
+                try {
+                    filename = SessionWorkspaceFileService.validateFilename(String.valueOf(args.getOrDefault("filename", "")));
+                    cleanContent = SessionWorkspaceFileService.sanitizeAndVerifyContent(
+                            String.valueOf(args.getOrDefault("content", "")));
+                } catch (RuntimeException ex) {
+                    yield ProposalSpec.invalid("工作区写入参数校验失败：" + ex.getMessage());
+                }
+                String summary = scrubAndLimit(args.get("summary"), 140);
+                if (summary.isBlank()) {
+                    summary = "生成或更新会话学习产物「" + filename + "」";
+                }
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("filename", filename);
+                payload.put("content", cleanContent);
+                payload.put("summary", summary);
+                yield ProposalSpec.valid("生成学习产物「" + filename + "」", summary, payload, List.of("content"), "/tutor");
+            }
+            case WORKSPACE_PATCH -> {
+                String filename;
+                try {
+                    filename = SessionWorkspaceFileService.validateFilename(String.valueOf(args.getOrDefault("filename", "")));
+                } catch (RuntimeException ex) {
+                    yield ProposalSpec.invalid("工作区修订参数校验失败：" + ex.getMessage());
+                }
+                String targetSnippet = String.valueOf(args.getOrDefault("target_snippet", ""));
+                String replacementSnippet = String.valueOf(args.getOrDefault("replacement_snippet", ""));
+                if (targetSnippet.isBlank()) {
+                    yield ProposalSpec.invalid("工作区局部修订缺少 target_snippet。");
+                }
+                String reason = scrubAndLimit(args.get("reason"), 140);
+                if (reason.isBlank()) {
+                    reason = "局部修订学习产物「" + filename + "」";
+                }
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("filename", filename);
+                payload.put("targetSnippet", targetSnippet);
+                payload.put("replacementSnippet", replacementSnippet);
+                payload.put("reason", reason);
+                yield ProposalSpec.valid("修订学习产物「" + filename + "」", reason, payload, List.of(), "/tutor");
             }
         };
     }

@@ -10,6 +10,11 @@ import edu.wfust.learning.ai.QaMode;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalView;
+import edu.wfust.learning.ai.agent.fanout.AgentFanoutExecutor;
+import edu.wfust.learning.ai.agent.fanout.ComplexLearningQueryClassifier;
+import edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService;
+import edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools;
+import edu.wfust.learning.ai.agent.workspace.WorkspaceModels;
 import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
 import edu.wfust.learning.ai.client.PythonTriple;
@@ -32,6 +37,7 @@ import io.agentscope.core.model.ChatUsage;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.tool.Toolkit;
+import io.agentscope.core.tool.ToolkitConfig;
 import io.agentscope.core.tool.subagent.SubAgentConfig;
 import io.agentscope.core.tool.subagent.SubAgentProvider;
 import org.slf4j.MDC;
@@ -76,9 +82,10 @@ public class TutorAgentOrchestrator {
             1) call_learner_context_analyst：查询当前学生个人知识点掌握度、V17 时间衰减保持度、V20 认知诊断与路径、错题本薄弱项（不含标准答案）、到期复习队列与今日学习计划。只要学生提问涉及“我的掌握度/薄弱点/错题/复习计划/学习建议/先修情况”，或需要为写提案查找真实 ID，请先调用它。
             2) call_graph_evidence_coach：检索课程知识图谱三元组真实证据、先修拓扑与已发布课程微课要点。若初始图谱证据不足、问题涉及多个概念或需要查微课/先修依赖，请调用它补充核验。
 
-            行动提案与人机共审（HITL）工具：
+            行动提案与人机共审（HITL）与会话沙箱工具：
             - 当学生希望整理笔记（propose_create_learning_note）、加概念闪卡（propose_create_flashcard）、追加今日计划（propose_add_study_plan_item）或优先复习某道错题（propose_schedule_wrong_review）时，可先向 call_learner_context_analyst 查证真实 ID（严禁编造数字 ID），再调用对应提案工具。
             - 提案工具只会生成“待确认卡片”，绝不会自动落库；绝不可声称“已保存/已加入”，必须引导学生在下方卡片点击确认或拒绝。
+            - 当学生希望生成可下载/对比修订的复习讲义（.md）、Mermaid 架构图（.mmd）或复习清单（.csv/.txt）时，可调用工作区沙箱工具 workspace_write_file、workspace_patch_file、workspace_read_file 与 workspace_list_files（严禁把标准答案或系统模板写入工作区）。
 
             输出要求：
             - 请始终使用清晰、结构化、适合学生阅读与语音朗读的中文作答；支持标准 Markdown、Mermaid 流程图（关键关系建议辅以简洁列表）。
@@ -111,6 +118,10 @@ public class TutorAgentOrchestrator {
     private final AgentStateStore agentStateStore;
     private final HitlProposalStore hitlProposalStore;
     private final AgentObservabilityStore observabilityStore;
+    private final SessionWorkspaceFileService workspaceFileService;
+    private final WorkspaceFileTools workspaceFileTools;
+    private final ComplexLearningQueryClassifier queryClassifier;
+    private final AgentFanoutExecutor fanoutExecutor;
 
     public TutorAgentOrchestrator(
             AgentScopeProperties properties,
@@ -176,7 +187,11 @@ public class TutorAgentOrchestrator {
                 modelSettings,
                 agentStateStore,
                 hitlProposalStore,
-                (AgentObservabilityStore) null
+                null,
+                null,
+                null,
+                new ComplexLearningQueryClassifier(properties),
+                null
         );
     }
 
@@ -191,7 +206,11 @@ public class TutorAgentOrchestrator {
             ModelSettings modelSettings,
             AgentStateStore agentStateStore,
             HitlProposalStore hitlProposalStore,
-            ObjectProvider<AgentObservabilityStore> observabilityProvider
+            ObjectProvider<AgentObservabilityStore> observabilityProvider,
+            ObjectProvider<SessionWorkspaceFileService> workspaceServiceProvider,
+            ObjectProvider<WorkspaceFileTools> workspaceToolsProvider,
+            ObjectProvider<ComplexLearningQueryClassifier> classifierProvider,
+            ObjectProvider<AgentFanoutExecutor> fanoutExecutorProvider
     ) {
         this(
                 properties,
@@ -203,11 +222,16 @@ public class TutorAgentOrchestrator {
                 modelSettings,
                 agentStateStore,
                 hitlProposalStore,
-                observabilityProvider == null ? null : observabilityProvider.getIfAvailable()
+                observabilityProvider == null ? null : observabilityProvider.getIfAvailable(),
+                workspaceServiceProvider == null ? null : workspaceServiceProvider.getIfAvailable(),
+                workspaceToolsProvider == null ? null : workspaceToolsProvider.getIfAvailable(),
+                classifierProvider == null ? new ComplexLearningQueryClassifier(properties)
+                        : classifierProvider.getIfAvailable(() -> new ComplexLearningQueryClassifier(properties)),
+                fanoutExecutorProvider == null ? null : fanoutExecutorProvider.getIfAvailable()
         );
     }
 
-    TutorAgentOrchestrator(
+    public TutorAgentOrchestrator(
             AgentScopeProperties properties,
             AgentScopeModelFactory modelFactory,
             KnowledgeRetrievalEnhancer retrievalEnhancer,
@@ -217,9 +241,13 @@ public class TutorAgentOrchestrator {
             ModelSettings modelSettings,
             AgentStateStore agentStateStore,
             HitlProposalStore hitlProposalStore,
-            AgentObservabilityStore observabilityStore
+            AgentObservabilityStore observabilityStore,
+            SessionWorkspaceFileService workspaceFileService,
+            WorkspaceFileTools workspaceFileTools,
+            ComplexLearningQueryClassifier queryClassifier,
+            AgentFanoutExecutor fanoutExecutor
     ) {
-        this.properties = properties;
+        this.properties = properties == null ? new AgentScopeProperties() : properties;
         this.modelFactory = modelFactory;
         this.retrievalEnhancer = retrievalEnhancer;
         this.learnerContextTools = learnerContextTools;
@@ -229,6 +257,10 @@ public class TutorAgentOrchestrator {
         this.agentStateStore = agentStateStore;
         this.hitlProposalStore = hitlProposalStore == null ? new BoundedInMemoryHitlProposalStore() : hitlProposalStore;
         this.observabilityStore = observabilityStore;
+        this.workspaceFileService = workspaceFileService;
+        this.workspaceFileTools = workspaceFileTools;
+        this.queryClassifier = queryClassifier == null ? new ComplexLearningQueryClassifier(this.properties) : queryClassifier;
+        this.fanoutExecutor = fanoutExecutor;
     }
 
     public boolean isEnabled() {
@@ -280,15 +312,42 @@ public class TutorAgentOrchestrator {
 
             long genStart = System.nanoTime();
             String scopedSessionId = resolveScopedSessionId(request, userId);
+            preloadWorkspaceSummaries(reqCtx, scopedSessionId);
             settleStalePendingConfirmationsIfPresent(userId, scopedSessionId);
             boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
+
+            ThreeStateToolPermissionMiddleware permissionMiddleware =
+                    new ThreeStateToolPermissionMiddleware(hitlProposalStore, properties);
+            List<MiddlewareBase> middlewares = createMiddlewares(permissionMiddleware);
+            Model subAgentModel = modelFactory.createChatModel(false);
+
+            String fanoutBrief = null;
+            if (fanoutExecutor != null && queryClassifier.classify(request).parallelFanout()) {
+                var fanoutResult = fanoutExecutor.executeParallel(
+                        reqCtx,
+                        request.effectiveQuestion(),
+                        reqCtx.allowedTriples(),
+                        () -> buildLearnerSubAgent(subAgentModel, permissionMiddleware, middlewares),
+                        () -> buildGraphSubAgent(subAgentModel, permissionMiddleware, middlewares)
+                );
+                if (fanoutResult != null) {
+                    fanoutBrief = fanoutResult.combinedBrief();
+                }
+            }
+            if (reqCtx.knowledgeUnavailable() != null) {
+                throw reqCtx.knowledgeUnavailable();
+            }
+
             ReActAgent coordinator = buildCoordinator(
                     false,
                     properties.getMaxIters(),
-                    scopedSessionId != null ? agentStateStore : null
+                    scopedSessionId != null ? agentStateStore : null,
+                    subAgentModel,
+                    permissionMiddleware,
+                    middlewares
             );
             RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx, scopedSessionId);
-            Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, hasPersistedHistory);
+            Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, hasPersistedHistory, fanoutBrief);
 
             StringBuilder streamedText = new StringBuilder();
             StringBuilder resultText = new StringBuilder();
@@ -350,24 +409,62 @@ public class TutorAgentOrchestrator {
 
         long generationStart = System.nanoTime();
         String scopedSessionId = resolveScopedSessionId(request, userId);
+        preloadWorkspaceSummaries(reqCtx, scopedSessionId);
         settleStalePendingConfirmationsIfPresent(userId, scopedSessionId);
         boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
+
+        ThreeStateToolPermissionMiddleware permissionMiddleware =
+                new ThreeStateToolPermissionMiddleware(hitlProposalStore, properties);
+        List<MiddlewareBase> middlewares = createMiddlewares(permissionMiddleware);
+        Model subAgentModel = modelFactory.createChatModel(false);
         ReActAgent coordinator = buildCoordinator(
                 true,
                 properties.getMaxIters(),
-                scopedSessionId != null ? agentStateStore : null
+                scopedSessionId != null ? agentStateStore : null,
+                subAgentModel,
+                permissionMiddleware,
+                middlewares
         );
         RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx, scopedSessionId);
-        Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, hasPersistedHistory);
 
         StringBuilder streamedText = new StringBuilder();
         StringBuilder resultText = new StringBuilder();
         UsageAccumulator usageAcc = new UsageAccumulator();
         AtomicBoolean finished = new AtomicBoolean(false);
         AtomicBoolean clientCancelled = new AtomicBoolean(false);
-        AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
+        java.util.concurrent.atomic.AtomicReference<AgentRun<AgentEvent>> activeRun = new java.util.concurrent.atomic.AtomicReference<>();
 
-        Disposable upstream = run.stream()
+        boolean useFanout = fanoutExecutor != null && queryClassifier.classify(request).parallelFanout();
+        Flux<AgentEvent> eventFlux;
+        if (useFanout) {
+            eventFlux = fanoutExecutor.executeParallelAsync(
+                            reqCtx,
+                            request.effectiveQuestion(),
+                            reqCtx.allowedTriples(),
+                            () -> buildLearnerSubAgent(subAgentModel, permissionMiddleware, middlewares),
+                            () -> buildGraphSubAgent(subAgentModel, permissionMiddleware, middlewares))
+                    .flatMapMany(fanoutResult -> {
+                        if (clientCancelled.get() || finished.get()) {
+                            return Flux.empty();
+                        }
+                        if (reqCtx.knowledgeUnavailable() != null) {
+                            return Flux.error(reqCtx.knowledgeUnavailable());
+                        }
+                        Msg userMsg = buildUserMessage(
+                                request, reqCtx, attachmentBundle, hasPersistedHistory,
+                                fanoutResult == null ? null : fanoutResult.combinedBrief());
+                        AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
+                        activeRun.set(run);
+                        return run.stream();
+                    });
+        } else {
+            Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, hasPersistedHistory, null);
+            AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
+            activeRun.set(run);
+            eventFlux = run.stream();
+        }
+
+        Disposable upstream = eventFlux
                 .onErrorResume(
                         CancellationException.class,
                         ex -> clientCancelled.get() ? Flux.empty() : Flux.error(ex))
@@ -424,7 +521,11 @@ public class TutorAgentOrchestrator {
             public void dispose() {
                 if (clientCancelled.compareAndSet(false, true)) {
                     finished.set(true);
-                    run.cancel();
+                    AgentRun<AgentEvent> currentRun = activeRun.get();
+                    if (currentRun != null) {
+                        currentRun.cancel();
+                    }
+                    upstream.dispose();
                 }
             }
 
@@ -461,57 +562,86 @@ public class TutorAgentOrchestrator {
         }
     }
 
-    private ReActAgent buildCoordinator(boolean streamingModel, int maxIters, AgentStateStore coordinatorStore) {
-        Model coordinatorModel = modelFactory.createChatModel(streamingModel);
-        Model subAgentModel = modelFactory.createChatModel(false);
-        ThreeStateToolPermissionMiddleware permissionMiddleware = new ThreeStateToolPermissionMiddleware(
-                hitlProposalStore, properties);
-        List<MiddlewareBase> middlewares = createMiddlewares(permissionMiddleware);
+    private ReActAgent buildLearnerSubAgent(
+            Model subAgentModel,
+            ThreeStateToolPermissionMiddleware permissionMiddleware,
+            List<MiddlewareBase> middlewares
+    ) {
+        Toolkit toolkit = new Toolkit(parallelToolkitConfig());
+        toolkit.registerTool(learnerContextTools);
+        return ReActAgent.builder()
+                .name("LearnerContextAnalyst")
+                .description("读取学生个人掌握度、认知诊断、错题摘要、间隔复习与今日学习计划的只读专员")
+                .sysPrompt(LEARNER_ANALYST_PROMPT)
+                .model(subAgentModel)
+                .toolkit(toolkit)
+                .maxIters(3)
+                .middlewares(middlewares)
+                .permissionContext(permissionMiddleware.readOnlyPermissionContextState())
+                .build();
+    }
 
-        SubAgentProvider<ReActAgent> learnerProvider = () -> {
-            Toolkit toolkit = new Toolkit();
-            toolkit.registerTool(learnerContextTools);
-            return ReActAgent.builder()
-                    .name("LearnerContextAnalyst")
-                    .description("读取学生个人掌握度、认知诊断、错题摘要、间隔复习与今日学习计划的只读专员")
-                    .sysPrompt(LEARNER_ANALYST_PROMPT)
-                    .model(subAgentModel)
-                    .toolkit(toolkit)
-                    .maxIters(3)
-                    .middlewares(middlewares)
-                    .permissionContext(permissionMiddleware.readOnlyPermissionContextState())
-                    .build();
-        };
+    private ReActAgent buildGraphSubAgent(
+            Model subAgentModel,
+            ThreeStateToolPermissionMiddleware permissionMiddleware,
+            List<MiddlewareBase> middlewares
+    ) {
+        Toolkit toolkit = new Toolkit(parallelToolkitConfig());
+        toolkit.registerTool(graphEvidenceTools);
+        return ReActAgent.builder()
+                .name("GraphEvidenceCoach")
+                .description("检索九学科课程知识图谱三元组、先修依赖与已发布微课的只读专员")
+                .sysPrompt(GRAPH_COACH_PROMPT)
+                .model(subAgentModel)
+                .toolkit(toolkit)
+                .maxIters(3)
+                .middlewares(middlewares)
+                .permissionContext(permissionMiddleware.readOnlyPermissionContextState())
+                .build();
+    }
+
+    private ToolkitConfig parallelToolkitConfig() {
+        if (fanoutExecutor != null) {
+            return fanoutExecutor.createParallelToolkitConfig();
+        }
+        return ToolkitConfig.builder()
+                .parallel(properties.getFanout().isParallelToolExecution())
+                .build();
+    }
+
+    private ReActAgent buildCoordinator(
+            boolean streamingModel,
+            int maxIters,
+            AgentStateStore coordinatorStore,
+            Model subAgentModel,
+            ThreeStateToolPermissionMiddleware permissionMiddleware,
+            List<MiddlewareBase> middlewares
+    ) {
+        Model coordinatorModel = modelFactory.createChatModel(streamingModel);
+
+        SubAgentProvider<ReActAgent> learnerProvider = () -> buildLearnerSubAgent(
+                subAgentModel, permissionMiddleware, middlewares);
         SubAgentConfig learnerConfig = SubAgentConfig.builder()
                 .toolName("call_learner_context_analyst")
                 .description("查询当前学生个人掌握图谱（V17）、认知诊断路径（V20）、错题本薄弱点摘要（不含标准答案）、待复习队列、今日学习计划与推荐项。")
                 .forwardEvents(false)
                 .build();
 
-        SubAgentProvider<ReActAgent> graphProvider = () -> {
-            Toolkit toolkit = new Toolkit();
-            toolkit.registerTool(graphEvidenceTools);
-            return ReActAgent.builder()
-                    .name("GraphEvidenceCoach")
-                    .description("检索九学科课程知识图谱三元组、先修依赖与已发布微课的只读专员")
-                    .sysPrompt(GRAPH_COACH_PROMPT)
-                    .model(subAgentModel)
-                    .toolkit(toolkit)
-                    .maxIters(3)
-                    .middlewares(middlewares)
-                    .permissionContext(permissionMiddleware.readOnlyPermissionContextState())
-                    .build();
-        };
+        SubAgentProvider<ReActAgent> graphProvider = () -> buildGraphSubAgent(
+                subAgentModel, permissionMiddleware, middlewares);
         SubAgentConfig graphConfig = SubAgentConfig.builder()
                 .toolName("call_graph_evidence_coach")
                 .description("检索课程知识图谱三元组证据、查询知识点先修依赖路径以及读取已发布课程微课要点。")
                 .forwardEvents(false)
                 .build();
 
-        Toolkit coordinatorToolkit = new Toolkit();
+        Toolkit coordinatorToolkit = new Toolkit(parallelToolkitConfig());
         coordinatorToolkit.registration().subAgent(learnerProvider, learnerConfig).apply();
         coordinatorToolkit.registration().subAgent(graphProvider, graphConfig).apply();
         coordinatorToolkit.registerTool(writeProposalTools);
+        if (workspaceFileTools != null && properties.getWorkspace().isEnabled()) {
+            coordinatorToolkit.registerTool(workspaceFileTools);
+        }
 
         ReActAgent.Builder coordinatorBuilder = ReActAgent.builder()
                 .name("TutorCoordinator")
@@ -526,6 +656,24 @@ public class TutorAgentOrchestrator {
             coordinatorBuilder.stateStore(coordinatorStore);
         }
         return coordinatorBuilder.build();
+    }
+
+    private void preloadWorkspaceSummaries(StudentRequestContext reqCtx, String scopedSessionId) {
+        if (reqCtx == null || scopedSessionId == null || workspaceFileService == null
+                || !properties.getWorkspace().isEnabled()) {
+            return;
+        }
+        try {
+            WorkspaceModels.WorkspaceFileListResponse list =
+                    workspaceFileService.listFiles(reqCtx.userId(), reqCtx.rawSessionId());
+            if (list != null && list.files() != null && !list.files().isEmpty()) {
+                for (WorkspaceModels.WorkspaceFileView file : list.files()) {
+                    reqCtx.recordWorkspaceFileSummary(file.filename(), file.summary());
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // 预加载工作区摘要失败绝不阻断主问答链路
+        }
     }
 
     private List<MiddlewareBase> createMiddlewares(ThreeStateToolPermissionMiddleware permissionMiddleware) {
@@ -597,7 +745,8 @@ public class TutorAgentOrchestrator {
             AnswerRequest request,
             StudentRequestContext reqCtx,
             AttachmentPromptSupport.AgentAttachmentBundle attachmentBundle,
-            boolean hasPersistedHistory
+            boolean hasPersistedHistory,
+            String fanoutBrief
     ) {
         StringBuilder text = new StringBuilder();
         if (!hasPersistedHistory && !request.historyMessages().isEmpty()) {
@@ -608,6 +757,14 @@ public class TutorAgentOrchestrator {
                 text.append("- ").append(truncate(msg, 260)).append('\n');
             }
             text.append('\n');
+        }
+        if (fanoutBrief != null && !fanoutBrief.isBlank()) {
+            text.append(EvidenceAndAntiCheatMiddleware.scrubModelOutput(fanoutBrief)).append("\n\n");
+        }
+        if (!reqCtx.workspaceFileSummaries().isEmpty()) {
+            text.append("当前会话沙箱工作区已有学习产物：")
+                    .append(String.join("、", reqCtx.workspaceFileSummaries()))
+                    .append("\n\n");
         }
         if (!reqCtx.allowedTriples().isEmpty()) {
             text.append("初始课程知识图谱真实证据（请直接使用 [序号] 标注引用）：\n");

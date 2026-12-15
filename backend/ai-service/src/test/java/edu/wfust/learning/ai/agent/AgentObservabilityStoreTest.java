@@ -48,11 +48,12 @@ class AgentObservabilityStoreTest {
                 null, null, null, null);
 
         List<AgentTraceStep> steps1 = List.of(
-                new AgentTraceStep("c1", "agent", "TutorCoordinator", "call_learner_context_analyst", "delegated", "success", "学情", 120L),
-                new AgentTraceStep("c2", "agent", "TutorCoordinator", "call_graph_evidence_coach", "delegated", "success", "图谱", 160L),
+                new AgentTraceStep("c1", "agent", "TutorCoordinator", "call_learner_context_analyst", "delegated", "success", "学情", 120L, "PARALLEL_FANOUT", "fanout-a1", 160L),
+                new AgentTraceStep("c2", "agent", "TutorCoordinator", "call_graph_evidence_coach", "delegated", "success", "图谱", 160L, "PARALLEL_FANOUT", "fanout-a1", 160L),
                 new AgentTraceStep("t1", "tool", "LearnerContextAnalyst", "get_student_mastery_map", "completed", "success", "掌握度", 30L),
                 new AgentTraceStep("t2", "tool", "GraphEvidenceCoach", "retrieve_course_knowledge_graph", "completed", "success", "图谱", 80L),
-                new AgentTraceStep("t3", "tool", "TutorCoordinator", "propose_create_learning_note", "asking", "asking", "待确认", 12L)
+                new AgentTraceStep("t3", "tool", "TutorCoordinator", "propose_create_learning_note", "asking", "asking", "待确认", 12L),
+                new AgentTraceStep("t4", "tool", "TutorCoordinator", "workspace_write_file", "completed", "success", "写入工作区", 18L)
         );
         store.recordTutorRun("trace-1", "9", "sess-1", "TUTOR_STREAM", "agentscope-v3",
                 true, 400L, 650L, "SUCCESS", steps1, List.of(p1, p2));
@@ -86,6 +87,9 @@ class AgentObservabilityStoreTest {
         assertThat(overview.summary().socraticRatio()).isEqualTo(25.0);
         assertThat(overview.summary().feynmanRuns()).isEqualTo(2L);
         assertThat(overview.summary().feynmanConvergedCount()).isEqualTo(1L);
+        assertThat(overview.summary().parallelFanoutRuns()).isEqualTo(1L);
+        assertThat(overview.summary().avgFanoutWallClockMs()).isEqualTo(160L);
+        assertThat(overview.summary().workspaceFileOperations()).isEqualTo(1L);
 
         assertThat(overview.subAgents()).extracting(AgentObservabilityModels.SubAgentStat::agentName)
                 .contains("LearnerContextAnalyst", "GraphEvidenceCoach", "FeynmanDialogueAgent");

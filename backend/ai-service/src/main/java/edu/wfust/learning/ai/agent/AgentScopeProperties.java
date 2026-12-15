@@ -17,6 +17,8 @@ public class AgentScopeProperties {
     private Hitl hitl = new Hitl();
     private Studio studio = new Studio();
     private Observability observability = new Observability();
+    private Workspace workspace = new Workspace();
+    private Fanout fanout = new Fanout();
 
     public boolean isEnabled() {
         return enabled;
@@ -80,6 +82,22 @@ public class AgentScopeProperties {
 
     public void setObservability(Observability observability) {
         this.observability = observability == null ? new Observability() : observability;
+    }
+
+    public Workspace getWorkspace() {
+        return workspace;
+    }
+
+    public void setWorkspace(Workspace workspace) {
+        this.workspace = workspace == null ? new Workspace() : workspace;
+    }
+
+    public Fanout getFanout() {
+        return fanout;
+    }
+
+    public void setFanout(Fanout fanout) {
+        this.fanout = fanout == null ? new Fanout() : fanout;
     }
 
     /** 分布式会话持久化配置（适配生产 Redis ACL ~slp:* 约束）。 */
@@ -375,6 +393,161 @@ public class AgentScopeProperties {
 
         public Duration retentionDuration() {
             return Duration.ofSeconds(retentionSeconds);
+        }
+    }
+
+    /** 学习助手会话级隔离沙箱工作区文件工具配置。 */
+    public static class Workspace {
+        private static final Duration MIN_TTL = Duration.ofMinutes(5);
+        private static final Duration MAX_TTL = Duration.ofDays(7);
+
+        private boolean enabled = true;
+        private String baseDir = System.getProperty("java.io.tmpdir") + "/slp-agent-workspace";
+        private int maxFilesPerSession = 10;
+        private int maxFileBytes = 262144;
+        private int maxSessionBytes = 1048576;
+        private long maxTotalBytes = 134217728L;
+        private Duration ttl = Duration.ofHours(24);
+        private String writePermission = "allow";
+        private int maxRevisionsPerFile = 5;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getBaseDir() {
+            return baseDir;
+        }
+
+        public void setBaseDir(String baseDir) {
+            if (baseDir == null || baseDir.isBlank()) {
+                this.baseDir = System.getProperty("java.io.tmpdir") + "/slp-agent-workspace";
+            } else {
+                this.baseDir = baseDir.trim();
+            }
+        }
+
+        public int getMaxFilesPerSession() {
+            return maxFilesPerSession;
+        }
+
+        public void setMaxFilesPerSession(int maxFilesPerSession) {
+            this.maxFilesPerSession = Math.max(1, Math.min(50, maxFilesPerSession));
+        }
+
+        public int getMaxFileBytes() {
+            return maxFileBytes;
+        }
+
+        public void setMaxFileBytes(int maxFileBytes) {
+            this.maxFileBytes = Math.max(4096, Math.min(1048576, maxFileBytes));
+        }
+
+        public int getMaxSessionBytes() {
+            return maxSessionBytes;
+        }
+
+        public void setMaxSessionBytes(int maxSessionBytes) {
+            this.maxSessionBytes = Math.max(16384, Math.min(10485760, maxSessionBytes));
+        }
+
+        public long getMaxTotalBytes() {
+            return maxTotalBytes;
+        }
+
+        public void setMaxTotalBytes(long maxTotalBytes) {
+            this.maxTotalBytes = Math.max(65536L, Math.min(2147483648L, maxTotalBytes));
+        }
+
+        public Duration getTtl() {
+            return ttl;
+        }
+
+        public void setTtl(Duration ttl) {
+            if (ttl == null || ttl.compareTo(MIN_TTL) < 0) {
+                this.ttl = Duration.ofHours(24);
+            } else if (ttl.compareTo(MAX_TTL) > 0) {
+                this.ttl = MAX_TTL;
+            } else {
+                this.ttl = ttl;
+            }
+        }
+
+        public String getWritePermission() {
+            return writePermission;
+        }
+
+        public void setWritePermission(String writePermission) {
+            if (writePermission != null && "ask".equalsIgnoreCase(writePermission.trim())) {
+                this.writePermission = "ask";
+            } else {
+                this.writePermission = "allow";
+            }
+        }
+
+        public boolean isAskBeforeWrite() {
+            return "ask".equalsIgnoreCase(writePermission);
+        }
+
+        public int getMaxRevisionsPerFile() {
+            return maxRevisionsPerFile;
+        }
+
+        public void setMaxRevisionsPerFile(int maxRevisionsPerFile) {
+            this.maxRevisionsPerFile = Math.max(1, Math.min(20, maxRevisionsPerFile));
+        }
+    }
+
+    /** 复杂学习请求并行子智能体 Fanout 编排配置。 */
+    public static class Fanout {
+        private static final Duration MIN_TIMEOUT = Duration.ofSeconds(2);
+        private static final Duration MAX_TIMEOUT = Duration.ofSeconds(60);
+
+        private boolean enabled = true;
+        private Duration branchTimeout = Duration.ofSeconds(15);
+        private boolean parallelToolExecution = true;
+        private int maxParallelThreads = 4;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public Duration getBranchTimeout() {
+            return branchTimeout;
+        }
+
+        public void setBranchTimeout(Duration branchTimeout) {
+            if (branchTimeout == null || branchTimeout.compareTo(MIN_TIMEOUT) < 0) {
+                this.branchTimeout = Duration.ofSeconds(15);
+            } else if (branchTimeout.compareTo(MAX_TIMEOUT) > 0) {
+                this.branchTimeout = MAX_TIMEOUT;
+            } else {
+                this.branchTimeout = branchTimeout;
+            }
+        }
+
+        public boolean isParallelToolExecution() {
+            return parallelToolExecution;
+        }
+
+        public void setParallelToolExecution(boolean parallelToolExecution) {
+            this.parallelToolExecution = parallelToolExecution;
+        }
+
+        public int getMaxParallelThreads() {
+            return maxParallelThreads;
+        }
+
+        public void setMaxParallelThreads(int maxParallelThreads) {
+            this.maxParallelThreads = Math.max(2, Math.min(16, maxParallelThreads));
         }
     }
 }

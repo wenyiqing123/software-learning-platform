@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
 
 /**
  * 上下文自动压缩中间件（order=380）：
@@ -106,6 +107,7 @@ public final class ContextCompactionMiddleware implements MiddlewareBase {
         }
 
         AgentState state = ctx != null ? ctx.getAgentState() : null;
+        StudentRequestContext reqCtx = ctx != null ? ctx.get(StudentRequestContext.class) : null;
         String storedSummary = state != null ? safeString(state.getSummary()) : existingInjectedSummary;
         int totalChars = estimateChars(conversation);
         boolean exceedsThreshold = conversation.size() > maxMessages || totalChars > maxChars;
@@ -133,6 +135,16 @@ public final class ContextCompactionMiddleware implements MiddlewareBase {
                     }
                     state.contextMutable().clear();
                     state.contextMutable().addAll(cleanTail);
+                }
+            }
+        }
+
+        if (reqCtx != null && !reqCtx.workspaceFileSummaries().isEmpty()) {
+            String wsDigest = "当前会话工作区已有文件：" + String.join("、", reqCtx.workspaceFileSummaries());
+            if (!effectiveSummary.isBlank() || modified) {
+                effectiveSummary = mergeSummary(effectiveSummary, wsDigest);
+                if (state != null && modified) {
+                    state.setSummary(effectiveSummary);
                 }
             }
         }

@@ -22,7 +22,9 @@ public final class HitlProposalModels {
         CREATE_LEARNING_NOTE("propose_create_learning_note", "保存学习笔记", "/notes"),
         CREATE_FLASHCARD("propose_create_flashcard", "加入概念闪卡", "/flashcards"),
         ADD_STUDY_PLAN_ITEM("propose_add_study_plan_item", "追加今日学习计划", "/study-plan"),
-        SCHEDULE_WRONG_REVIEW("propose_schedule_wrong_review", "优先安排错题复习", "/review");
+        SCHEDULE_WRONG_REVIEW("propose_schedule_wrong_review", "优先安排错题复习", "/review"),
+        WORKSPACE_WRITE("workspace_write_file", "写入沙箱学习产物", "/tutor"),
+        WORKSPACE_PATCH("workspace_patch_file", "修订沙箱学习产物", "/tutor");
 
         private final String toolName;
         private final String label;

@@ -42,7 +42,11 @@ public final class TraceAndMetricsMiddleware implements MiddlewareBase {
             Map.entry(HitlActionType.CREATE_LEARNING_NOTE.toolName(), "生成「保存学习笔记」待确认建议卡片"),
             Map.entry(HitlActionType.CREATE_FLASHCARD.toolName(), "生成「加入概念闪卡」待确认建议卡片"),
             Map.entry(HitlActionType.ADD_STUDY_PLAN_ITEM.toolName(), "生成「追加今日学习计划」待确认建议卡片"),
-            Map.entry(HitlActionType.SCHEDULE_WRONG_REVIEW.toolName(), "生成「优先安排错题复习」待确认建议卡片")
+            Map.entry(HitlActionType.SCHEDULE_WRONG_REVIEW.toolName(), "生成「优先安排错题复习」待确认建议卡片"),
+            Map.entry("workspace_write_file", "写入会话工作区学习产物"),
+            Map.entry("workspace_patch_file", "局部修订工作区学习产物"),
+            Map.entry("workspace_read_file", "读取会话工作区文件"),
+            Map.entry("workspace_list_files", "查看会话工作区文件清单")
     );
 
     @Override
@@ -253,7 +257,7 @@ public final class TraceAndMetricsMiddleware implements MiddlewareBase {
         };
     }
 
-    private static Map<String, Object> stepPayload(AgentTraceStep step, String traceId) {
+    public static Map<String, Object> stepPayload(AgentTraceStep step, String traceId) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("stepId", step.id());
         payload.put("kind", step.kind());
@@ -268,6 +272,15 @@ public final class TraceAndMetricsMiddleware implements MiddlewareBase {
         payload.put("summary", step.summary());
         if (step.durationMs() != null) {
             payload.put("durationMs", step.durationMs());
+        }
+        if (step.executionMode() != null) {
+            payload.put("executionMode", step.executionMode());
+        }
+        if (step.parallelGroupId() != null) {
+            payload.put("parallelGroupId", step.parallelGroupId());
+        }
+        if (step.wallClockMs() != null) {
+            payload.put("wallClockMs", step.wallClockMs());
         }
         if (traceId != null && !traceId.isBlank()) {
             payload.put("traceId", traceId);
