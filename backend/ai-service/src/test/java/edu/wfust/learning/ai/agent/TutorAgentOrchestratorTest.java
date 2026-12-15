@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -263,5 +264,80 @@ class TutorAgentOrchestratorTest {
         } finally {
             comparisons.close();
         }
+    }
+
+    @Test
+    void persistsCoordinatorMemoryAcrossTurnsAndIsolatesDifferentUsersWithSameSessionId() {
+        ModelSettings settings = new ModelSettings(
+                "https://provider.example/v1", "sk-test", "deepseek-chat", 0.2, 1024, Duration.ofSeconds(15));
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.setEnabled(true);
+        BoundedInMemoryAgentStateStore sharedStore = new BoundedInMemoryAgentStateStore();
+
+        List<List<String>> capturedUserTextsPerCall = new CopyOnWriteArrayList<>();
+        AtomicInteger turnCounter = new AtomicInteger(0);
+        Model multiTurnModel = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                capturedUserTextsPerCall.add(messages.stream()
+                        .filter(m -> m.getRole() != MsgRole.SYSTEM)
+                        .map(m -> m.getRole() + ":" + m.getTextContent())
+                        .toList());
+                int call = turnCounter.incrementAndGet();
+                String reply = switch (call) {
+                    case 1 -> "黑盒测试主要依据外部规格设计等价类和边界值测试。[1]";
+                    case 2 -> "结合前文[1]，边界值分析聚焦于输入域边界两侧的典型值。";
+                    default -> "已为你开启全新测试会话（学生88独立会话）。";
+                };
+                return Flux.just(ChatResponse.builder()
+                        .content(List.of(TextBlock.builder().text(reply).build()))
+                        .build());
+            }
+
+            @Override
+            public String getModelName() {
+                return "deepseek-chat";
+            }
+        };
+
+        KnowledgeRetrievalEnhancer enhancer = mock(KnowledgeRetrievalEnhancer.class);
+        PythonTriple realTriple = new PythonTriple("黑盒测试", "包括", "边界值分析", 0.95, null);
+        when(enhancer.retrieve(anyString(), anyList(), anyList(), anyList(), anyBoolean()))
+                .thenReturn(new PythonKnowledgeResponse(
+                        "黑盒测试", List.of(), List.of(realTriple), "prompt", true, "enhanced"));
+        LearningContextClient ctxClient = mock(LearningContextClient.class);
+
+        TutorAgentOrchestrator orchestrator = new TutorAgentOrchestrator(
+                props,
+                new AgentScopeModelFactory(settings, multiTurnModel),
+                enhancer,
+                new LearnerContextTools(ctxClient),
+                new GraphEvidenceTools(enhancer, ctxClient),
+                settings,
+                sharedStore
+        );
+
+        AnswerRequest turn1 = new AnswerRequest("什么是黑盒测试？", QaMode.RANKED, List.of(), List.of(), List.of(), List.of(), "shared-sess-1", false);
+        orchestrator.executeSync(turn1, "77", "Bearer stu-77");
+
+        AnswerRequest turn2 = new AnswerRequest("边界值分析具体怎么选点？", QaMode.RANKED, List.of(), List.of(), List.of("客户端旧历史不应重复拼入"), List.of(), "shared-sess-1", false);
+        AnswerResponse resp2 = orchestrator.executeSync(turn2, "77", "Bearer stu-77");
+        assertThat(resp2.answer()).contains("边界值分析");
+
+        // 第二轮应自动加载学生 77 的第一轮持久记忆，且不重复拼入 historyMessages
+        assertThat(capturedUserTextsPerCall).hasSize(2);
+        assertThat(String.join("\n", capturedUserTextsPerCall.get(1)))
+                .contains("什么是黑盒测试")
+                .contains("黑盒测试主要依据外部规格")
+                .doesNotContain("客户端旧历史不应重复拼入");
+
+        // 学生 88 即使使用完全相同的 sessionId，也绝对看不到学生 77 的任何历史
+        AnswerRequest otherUserTurn = new AnswerRequest("解释白盒测试", QaMode.RANKED, List.of(), List.of(), List.of(), List.of(), "shared-sess-1", false);
+        orchestrator.executeSync(otherUserTurn, "88", "Bearer stu-88");
+        assertThat(capturedUserTextsPerCall).hasSize(3);
+        assertThat(String.join("\n", capturedUserTextsPerCall.get(2)))
+                .contains("解释白盒测试")
+                .doesNotContain("黑盒测试主要依据外部规格")
+                .doesNotContain("什么是黑盒测试");
     }
 }

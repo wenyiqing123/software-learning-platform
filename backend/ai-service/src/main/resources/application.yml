@@ -52,6 +52,18 @@ agentscope:
   enabled: ${AGENTSCOPE_ENABLED:true}
   max-iters: ${AGENTSCOPE_MAX_ITERS:6}
   tool-output-max-chars: ${AGENTSCOPE_TOOL_OUTPUT_MAX_CHARS:2400}
+  session:
+    store: ${AGENTSCOPE_SESSION_STORE:redis}
+    ttl: ${AGENTSCOPE_SESSION_TTL:24h}
+    max-entry-bytes: ${AGENTSCOPE_SESSION_MAX_ENTRY_BYTES:131072}
+    key-prefix: ${AGENTSCOPE_SESSION_KEY_PREFIX:slp:as:}
+    max-memory-sessions: ${AGENTSCOPE_SESSION_MAX_MEMORY_SESSIONS:512}
+  compaction:
+    enabled: ${AGENTSCOPE_COMPACTION_ENABLED:true}
+    max-messages: ${AGENTSCOPE_COMPACTION_MAX_MESSAGES:12}
+    max-chars: ${AGENTSCOPE_COMPACTION_MAX_CHARS:12000}
+    keep-recent-messages: ${AGENTSCOPE_COMPACTION_KEEP_RECENT_MESSAGES:6}
+    max-summary-chars: ${AGENTSCOPE_COMPACTION_MAX_SUMMARY_CHARS:1800}
 
 python:
   knowledge:

@@ -29,6 +29,7 @@ import io.agentscope.core.message.UserMessage;
 import io.agentscope.core.middleware.MiddlewareBase;
 import io.agentscope.core.model.ChatUsage;
 import io.agentscope.core.model.Model;
+import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.tool.Toolkit;
 import io.agentscope.core.tool.subagent.SubAgentConfig;
 import io.agentscope.core.tool.subagent.SubAgentProvider;
@@ -100,8 +101,8 @@ public class TutorAgentOrchestrator {
     private final LearnerContextTools learnerContextTools;
     private final GraphEvidenceTools graphEvidenceTools;
     private final ModelSettings modelSettings;
+    private final AgentStateStore agentStateStore;
 
-    @Autowired
     public TutorAgentOrchestrator(
             AgentScopeProperties properties,
             AgentScopeModelFactory modelFactory,
@@ -110,12 +111,34 @@ public class TutorAgentOrchestrator {
             GraphEvidenceTools graphEvidenceTools,
             ModelSettings modelSettings
     ) {
+        this(
+                properties,
+                modelFactory,
+                retrievalEnhancer,
+                learnerContextTools,
+                graphEvidenceTools,
+                modelSettings,
+                new BoundedInMemoryAgentStateStore()
+        );
+    }
+
+    @Autowired
+    public TutorAgentOrchestrator(
+            AgentScopeProperties properties,
+            AgentScopeModelFactory modelFactory,
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            LearnerContextTools learnerContextTools,
+            GraphEvidenceTools graphEvidenceTools,
+            ModelSettings modelSettings,
+            AgentStateStore agentStateStore
+    ) {
         this.properties = properties;
         this.modelFactory = modelFactory;
         this.retrievalEnhancer = retrievalEnhancer;
         this.learnerContextTools = learnerContextTools;
         this.graphEvidenceTools = graphEvidenceTools;
         this.modelSettings = modelSettings;
+        this.agentStateStore = agentStateStore;
     }
 
     public boolean isEnabled() {
@@ -163,9 +186,15 @@ public class TutorAgentOrchestrator {
         }
 
         long genStart = System.nanoTime();
-        ReActAgent coordinator = buildCoordinator(false, properties.getMaxIters());
-        RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx);
-        Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle);
+        String scopedSessionId = resolveScopedSessionId(request, userId);
+        boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
+        ReActAgent coordinator = buildCoordinator(
+                false,
+                properties.getMaxIters(),
+                scopedSessionId != null ? agentStateStore : null
+        );
+        RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx, scopedSessionId);
+        Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, hasPersistedHistory);
 
         StringBuilder streamedText = new StringBuilder();
         StringBuilder resultText = new StringBuilder();
@@ -217,9 +246,15 @@ public class TutorAgentOrchestrator {
         }
 
         long generationStart = System.nanoTime();
-        ReActAgent coordinator = buildCoordinator(true, properties.getMaxIters());
-        RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx);
-        Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle);
+        String scopedSessionId = resolveScopedSessionId(request, userId);
+        boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
+        ReActAgent coordinator = buildCoordinator(
+                true,
+                properties.getMaxIters(),
+                scopedSessionId != null ? agentStateStore : null
+        );
+        RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx, scopedSessionId);
+        Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, hasPersistedHistory);
 
         StringBuilder streamedText = new StringBuilder();
         StringBuilder resultText = new StringBuilder();
@@ -314,7 +349,7 @@ public class TutorAgentOrchestrator {
         }
     }
 
-    private ReActAgent buildCoordinator(boolean streamingModel, int maxIters) {
+    private ReActAgent buildCoordinator(boolean streamingModel, int maxIters, AgentStateStore coordinatorStore) {
         Model coordinatorModel = modelFactory.createChatModel(streamingModel);
         Model subAgentModel = modelFactory.createChatModel(false);
         ReadOnlyToolPermissionMiddleware permissionMiddleware = new ReadOnlyToolPermissionMiddleware();
@@ -364,7 +399,7 @@ public class TutorAgentOrchestrator {
         coordinatorToolkit.registration().subAgent(learnerProvider, learnerConfig).apply();
         coordinatorToolkit.registration().subAgent(graphProvider, graphConfig).apply();
 
-        return ReActAgent.builder()
+        ReActAgent.Builder coordinatorBuilder = ReActAgent.builder()
                 .name("TutorCoordinator")
                 .description("智能化学习平台多智能体总控助教")
                 .sysPrompt(COORDINATOR_BASE_PROMPT)
@@ -372,8 +407,11 @@ public class TutorAgentOrchestrator {
                 .toolkit(coordinatorToolkit)
                 .maxIters(Math.max(1, maxIters))
                 .middlewares(middlewares)
-                .permissionContext(permissionMiddleware.permissionContextState())
-                .build();
+                .permissionContext(permissionMiddleware.permissionContextState());
+        if (coordinatorStore != null) {
+            coordinatorBuilder.stateStore(coordinatorStore);
+        }
+        return coordinatorBuilder.build();
     }
 
     private List<MiddlewareBase> createMiddlewares(ReadOnlyToolPermissionMiddleware permissionMiddleware) {
@@ -381,15 +419,36 @@ public class TutorAgentOrchestrator {
                 new TraceAndMetricsMiddleware(),
                 new InputGuardAndBudgetMiddleware(),
                 new ToolOutputBoundMiddleware(properties.getToolOutputMaxChars()),
+                new ContextCompactionMiddleware(properties == null ? null : properties.getCompaction()),
                 permissionMiddleware,
                 new EvidenceAndAntiCheatMiddleware()
         );
     }
 
-    private RuntimeContext buildRuntimeContext(AnswerRequest request, StudentRequestContext reqCtx) {
-        String sessionId = request.sessionId() != null && !request.sessionId().isBlank()
+    private String resolveScopedSessionId(AnswerRequest request, String userId) {
+        if (agentStateStore == null || request == null || request.sessionId() == null || request.sessionId().isBlank()) {
+            return null;
+        }
+        if (userId == null || userId.isBlank() || "anonymous".equalsIgnoreCase(userId.trim())) {
+            return null;
+        }
+        return "tutor:" + request.sessionId().trim();
+    }
+
+    private boolean hasPersistedSession(String userId, String scopedSessionId) {
+        try {
+            return agentStateStore != null && agentStateStore.exists(userId, scopedSessionId);
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    private RuntimeContext buildRuntimeContext(AnswerRequest request, StudentRequestContext reqCtx, String scopedSessionId) {
+        String sessionId = scopedSessionId != null
+                ? scopedSessionId
+                : (request.sessionId() != null && !request.sessionId().isBlank()
                 ? request.sessionId().trim()
-                : UUID.randomUUID().toString();
+                : UUID.randomUUID().toString());
         return RuntimeContext.builder()
                 .userId(reqCtx.userId())
                 .sessionId(sessionId)
@@ -400,10 +459,11 @@ public class TutorAgentOrchestrator {
     private Msg buildUserMessage(
             AnswerRequest request,
             StudentRequestContext reqCtx,
-            AttachmentPromptSupport.AgentAttachmentBundle attachmentBundle
+            AttachmentPromptSupport.AgentAttachmentBundle attachmentBundle,
+            boolean hasPersistedHistory
     ) {
         StringBuilder text = new StringBuilder();
-        if (!request.historyMessages().isEmpty()) {
+        if (!hasPersistedHistory && !request.historyMessages().isEmpty()) {
             text.append("近期对话上下文：\n");
             int start = Math.max(0, request.historyMessages().size() - 4);
             for (int i = start; i < request.historyMessages().size(); i++) {
