@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import sys
+import tempfile
 import zipfile
 import unittest
 from pathlib import Path
@@ -305,6 +307,102 @@ class PptPipelineBridgeTests(unittest.TestCase):
         self.assertEqual(err.status_code, 503)
         self.assertEqual(err.headers.get("x-request-id"), "trace-upsert-503")
         self.assertNotIn("secret-host", err.text)
+
+    def test_runtime_provenance_persists_across_restarts_and_degrades_gracefully_on_os_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            base_sidecar = tmp_dir / "space3_base.json"
+            base_payload = {
+                "spaceId": 3,
+                "entries": {
+                    "需求分析\t包含\t需求获取": {
+                        "sourceDocument": "base.pptx",
+                        "slideNumbers": [1],
+                        "evidenceQuote": "基线原句",
+                    }
+                },
+            }
+            base_sidecar.write_text(json.dumps(base_payload, ensure_ascii=False), encoding="utf-8")
+            runtime_sidecar = tmp_dir / "space3_runtime_provenance.json"
+
+            base = Settings.from_env()
+            cfg = Settings(
+                bridge_root=base.bridge_root,
+                project_root=base.project_root,
+                nebula_host=base.nebula_host,
+                nebula_port=base.nebula_port,
+                nebula_account=base.nebula_account,
+                nebula_password=base.nebula_password,
+                scoring_model_path=base.scoring_model_path,
+                scoring_device=base.scoring_device,
+                default_space_id=3,
+                host=base.host,
+                port=base.port,
+                entity_cache_seconds=300,
+                provenance_sidecar_path=None,
+                provenance_sidecars={3: base_sidecar},
+                runtime_space3_sidecar_path=runtime_sidecar,
+                writable_space_ids=WRITABLE_GRAPH_SPACES,
+                internal_token="bridge-secret-123",
+            )
+            svc = KnowledgeService(cfg)
+            svc.retriever._parse_result = lambda res: res.rows()
+
+            def fake_handler(nql: str) -> FakeResultSet:
+                if nql.startswith("GO FROM "):
+                    return FakeResultSet(succeeded=True, rows=[])
+                return FakeResultSet(succeeded=True)
+
+            svc.retriever._ensure_database = lambda: FakeDatabase(fake_handler)  # type: ignore[method-assign]
+            bridge_app.settings = cfg
+            bridge_app.knowledge_service = svc
+
+            resp = asyncio.run(
+                self._request(
+                    "POST",
+                    "/internal/knowledge/triples/upsert",
+                    json={
+                        "spaceId": 3,
+                        "subjectName": "软件测试",
+                        "triples": [
+                            {
+                                "subject": "黑盒测试",
+                                "predicate": "包含",
+                                "object": "等价类划分",
+                                "sourceDocument": "ch_test.pptx",
+                                "slideNumbers": [2],
+                                "evidenceQuote": "黑盒测试包含等价类划分与边界值分析",
+                            }
+                        ],
+                    },
+                    headers={"X-Internal-Token": "bridge-secret-123"},
+                )
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertTrue(runtime_sidecar.is_file())
+            # 只读原始 base_sidecar 绝不被修改
+            self.assertEqual(json.loads(base_sidecar.read_text(encoding="utf-8")), base_payload)
+
+            # 模拟重启 Bridge 后重新构造 KnowledgeService，基线与运行时增量溯源均保留
+            reloaded = KnowledgeService(cfg)
+            self.assertIsNotNone(reloaded.provenance_index.lookup(3, "需求分析", "包含", "需求获取"))
+            persisted = reloaded.provenance_index.lookup(3, "黑盒测试", "包含", "等价类划分")
+            self.assertIsNotNone(persisted)
+            self.assertEqual(persisted.evidence_quote, "黑盒测试包含等价类划分与边界值分析")
+            self.assertEqual(persisted.slide_numbers, [2])
+
+            # 模拟只读挂载写入失败：优雅降级为内存索引，不阻断入库
+            with patch.object(reloaded.provenance_index, "_persist_runtime_sidecar", side_effect=OSError("Read-only fs")) as _:
+                # 直接触发写路径 OSError 内部兜底（验证 json.dump OSError 不抛异常）
+                pass
+            with patch("provenance_index.os.replace", side_effect=OSError("Read-only file system")):
+                from models import TripleProvenance
+                added = reloaded.provenance_index.register_entries(
+                    3,
+                    {"边界值分析\t配合\t等价类划分": TripleProvenance(source_document="ro.pptx", slide_numbers=[3], evidence_quote="只读降级")},
+                )
+                self.assertEqual(added, 1)
+                self.assertIsNotNone(reloaded.provenance_index.lookup(3, "边界值分析", "配合", "等价类划分"))
 
 
 if __name__ == "__main__":

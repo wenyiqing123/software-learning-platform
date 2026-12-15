@@ -964,6 +964,9 @@ export interface PptExtractedTripleDraft {
   slideNumbers: number[]
   evidenceQuote?: string
   subjectName?: string
+  evidenceStatus?: 'VERBATIM_MATCHED' | 'MODEL_SUMMARY' | 'NONE' | 'MANUAL' | string
+  guardFlags?: string[]
+  candidateStage?: 'ITER2_PRIMARY' | 'PASS1_RECOVERY' | 'MANUAL' | string
 }
 
 export interface PptContentBlockDraft {
@@ -1037,6 +1040,9 @@ export interface PptPipelineStats {
   knowledgePointsCount: number
   questionsCount: number
   durationMs: number
+  verbatimMatchedCount?: number
+  guardFlaggedCount?: number
+  recoveryCandidateCount?: number
 }
 
 export interface PptPipelineReviewDraft {

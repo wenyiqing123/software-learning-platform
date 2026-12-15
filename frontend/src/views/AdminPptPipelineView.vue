@@ -126,8 +126,19 @@ function cloneDraftForReview(draft: PptPipelineReviewDraft): PptPipelineReviewDr
   cloned.triples = (cloned.triples ?? []).map(t => ({
     ...t,
     slideNumbers: Array.isArray(t.slideNumbers) ? [...t.slideNumbers] : [],
+    guardFlags: Array.isArray(t.guardFlags) ? [...t.guardFlags] : [],
   }))
   return cloned
+}
+
+function ruleFlagLabel(flag: string): string {
+  switch (flag) {
+    case 'POSSIBLE_IRREFLEXIVE_SELF_LOOP': return '反自环告警'
+    case 'POSSIBLE_CLAUSAL_SUBJECT': return '长从句主语'
+    case 'ASYMMETRIC_RELATION_CONFLICT': return '前置于逆边冲突'
+    case 'OPPOSITE_RELATION_CONFLICT': return '极性互斥冲突'
+    default: return flag
+  }
 }
 
 function syncEditableDraft(job: PptPipelineJobView | null) {
@@ -495,7 +506,12 @@ function toggleSelectAllTriples(mode: 'new' | 'all' | 'none') {
   for (const item of editableDraft.value.triples) {
     if (mode === 'all') item.selected = true
     else if (mode === 'none') item.selected = false
-    else item.selected = item.graphStatus !== 'EXISTS_IN_GRAPH'
+    else {
+      const hasGuard = Array.isArray(item.guardFlags) && item.guardFlags.length > 0
+      item.selected = item.graphStatus !== 'EXISTS_IN_GRAPH'
+        && item.candidateStage !== 'PASS1_RECOVERY'
+        && !hasGuard
+    }
   }
 }
 
@@ -514,6 +530,9 @@ function addManualTripleRow() {
     slideNumbers: [],
     evidenceQuote: '管理员手动补充',
     subjectName: subjectName.value.trim() || editableDraft.value.courseDraft.courseTitle,
+    evidenceStatus: 'MANUAL',
+    guardFlags: [],
+    candidateStage: 'MANUAL',
   })
 }
 
@@ -1083,8 +1102,10 @@ onBeforeUnmount(() => {
           <strong>{{ editableDraft.stats.parsedSlides }} / {{ editableDraft.stats.totalSlides }} 页（{{ editableDraft.stats.chunkCount }} 片）</strong>
         </div>
         <div class="ppt-stat-cell">
-          <span>iter2 清洗（自环 / 去重）</span>
-          <strong>过滤 {{ editableDraft.stats.filteredSelfLoops }} · 合并 {{ editableDraft.stats.deduplicatedCount }}</strong>
+          <span>BEKO 溯源 / rules_only / 回收</span>
+          <strong>
+            原句 {{ editableDraft.stats.verbatimMatchedCount ?? 0 }} · 告警 {{ editableDraft.stats.guardFlaggedCount ?? 0 }} · 回收 {{ editableDraft.stats.recoveryCandidateCount ?? 0 }}
+          </strong>
         </div>
         <div class="ppt-stat-cell">
           <span>待写入三元组（已勾选）</span>
@@ -1217,14 +1238,43 @@ onBeforeUnmount(() => {
                   <input v-model="triple.object" type="text" class="ppt-input">
                 </td>
                 <td>
-                  <span class="ppt-mono">
-                    {{ triple.slideNumbers?.length ? `P.${triple.slideNumbers.join(',')}` : '未标页' }} · {{ Math.round((triple.confidence || 0.85) * 100) }}%
-                  </span>
+                  <div class="ppt-badge-stack">
+                    <span class="ppt-mono">
+                      {{ triple.slideNumbers?.length ? `P.${triple.slideNumbers.join(',')}` : '未标页' }} · {{ Math.round((triple.confidence || 0.85) * 100) }}%
+                    </span>
+                    <span
+                      v-if="triple.evidenceStatus === 'VERBATIM_MATCHED'"
+                      class="ppt-badge is-ok"
+                      data-testid="ppt-triple-verbatim-badge"
+                    >
+                      原句核实
+                    </span>
+                    <p v-if="triple.evidenceQuote" class="ppt-quote-hint" :title="triple.evidenceQuote">
+                      {{ triple.evidenceQuote }}
+                    </p>
+                  </div>
                 </td>
                 <td>
-                  <span class="ppt-badge" :class="triple.graphStatus === 'EXISTS_IN_GRAPH' ? 'is-muted' : 'is-ok'">
-                    {{ triple.graphStatus === 'EXISTS_IN_GRAPH' ? '图谱已存在' : '新增待写入' }}
-                  </span>
+                  <div class="ppt-badge-stack">
+                    <span class="ppt-badge" :class="triple.graphStatus === 'EXISTS_IN_GRAPH' ? 'is-muted' : 'is-ok'">
+                      {{ triple.graphStatus === 'EXISTS_IN_GRAPH' ? '图谱已存在' : '新增待写入' }}
+                    </span>
+                    <span
+                      v-if="triple.candidateStage === 'PASS1_RECOVERY'"
+                      class="ppt-badge is-info"
+                      data-testid="ppt-triple-recovery-badge"
+                    >
+                      Pass 1 回收
+                    </span>
+                    <span
+                      v-for="flag in (triple.guardFlags ?? [])"
+                      :key="flag"
+                      class="ppt-badge is-warn"
+                      data-testid="ppt-triple-guard-badge"
+                    >
+                      {{ ruleFlagLabel(flag) }}
+                    </span>
+                  </div>
                 </td>
                 <td>
                   <button
@@ -1659,6 +1709,25 @@ onBeforeUnmount(() => {
 .ppt-table-wrap {
   width: 100%;
   overflow-x: auto;
+}
+
+.ppt-badge-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.ppt-quote-hint {
+  margin: 0;
+  max-width: 240px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .ppt-table {

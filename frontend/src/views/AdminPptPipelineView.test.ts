@@ -375,4 +375,73 @@ describe('AdminPptPipelineView', () => {
     expect(second.router.currentRoute.value.path).toBe('/admin/content')
     second.wrapper.unmount()
   })
+
+  it('displays BEKO verbatim badges, rules_only flags, and excludes flagged or recovery rows from select-new', async () => {
+    const job = buildReviewJob()
+    job.draft!.stats.verbatimMatchedCount = 2
+    job.draft!.stats.guardFlaggedCount = 1
+    job.draft!.stats.recoveryCandidateCount = 1
+    job.draft!.triples = [
+      {
+        id: 'tr-1',
+        subject: '黑盒测试',
+        predicate: '包含',
+        object: '等价类划分',
+        confidence: 0.92,
+        graphStatus: 'NEW',
+        selected: false,
+        slideNumbers: [1],
+        evidenceQuote: '黑盒测试包含等价类划分与判定表法',
+        evidenceStatus: 'VERBATIM_MATCHED',
+        guardFlags: [],
+        candidateStage: 'ITER2_PRIMARY',
+      },
+      {
+        id: 'tr-2',
+        subject: '边界值分析',
+        predicate: '前置于',
+        object: '等价类划分',
+        confidence: 0.85,
+        graphStatus: 'NEW',
+        selected: true,
+        slideNumbers: [2],
+        evidenceQuote: '边界值分析前置于等价类划分',
+        evidenceStatus: 'VERBATIM_MATCHED',
+        guardFlags: ['ASYMMETRIC_RELATION_CONFLICT'],
+        candidateStage: 'ITER2_PRIMARY',
+      },
+      {
+        id: 'rec-3',
+        subject: '等价类划分',
+        predicate: '常配合',
+        object: '边界值分析',
+        confidence: 0.81,
+        graphStatus: 'NEW',
+        selected: true,
+        slideNumbers: [2],
+        evidenceQuote: '等价类划分常配合边界值分析',
+        evidenceStatus: 'MODEL_SUMMARY',
+        guardFlags: [],
+        candidateStage: 'PASS1_RECOVERY',
+      },
+    ]
+
+    mocks.listPptPipelineJobs.mockResolvedValue([job])
+    mocks.getPptPipelineJob.mockResolvedValue(job)
+
+    const { wrapper } = await mountView()
+    expect(wrapper.findAll('[data-testid="ppt-triple-verbatim-badge"]').length).toBe(2)
+    expect(wrapper.find('[data-testid="ppt-triple-guard-badge"]').text()).toContain('前置于逆边冲突')
+    expect(wrapper.find('[data-testid="ppt-triple-recovery-badge"]').text()).toContain('Pass 1 回收')
+
+    const selectNewBtn = wrapper.findAll('button').find(b => b.text().includes('仅选新增'))
+    expect(selectNewBtn).toBeDefined()
+    await selectNewBtn!.trigger('click')
+
+    // 仅选新增只勾选无告警的主三元组，跳过 rules_only 告警与 Pass 1 回收项
+    expect((wrapper.get('[data-testid="ppt-triple-check-0"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.get('[data-testid="ppt-triple-check-1"]').element as HTMLInputElement).checked).toBe(false)
+    expect((wrapper.get('[data-testid="ppt-triple-check-2"]').element as HTMLInputElement).checked).toBe(false)
+    wrapper.unmount()
+  })
 })

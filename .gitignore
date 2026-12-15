@@ -36,6 +36,7 @@ python-knowledge-bridge/.venv/
 **/__pycache__/
 **/*.py[cod]
 python-knowledge-bridge/.env
+python-knowledge-bridge/nebula/space3_runtime_provenance.json
 python-knowledge-bridge/models/**/*.bin
 python-knowledge-bridge/models/**/*.safetensors
 python-knowledge-bridge/assets/**/*.pth
