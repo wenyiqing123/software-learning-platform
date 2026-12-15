@@ -69,10 +69,33 @@ public final class PptPipelineModels {
             String section,
             List<Integer> slideNumbers,
             String evidenceQuote,
-            String subjectName
+            String subjectName,
+            String evidenceStatus,
+            List<String> guardFlags,
+            String candidateStage
     ) {
         public ExtractedTripleDraft {
             slideNumbers = slideNumbers == null ? List.of() : List.copyOf(slideNumbers);
+            guardFlags = guardFlags == null ? List.of() : List.copyOf(guardFlags);
+        }
+
+        public ExtractedTripleDraft(
+                String id,
+                String subject,
+                String predicate,
+                String object,
+                double confidence,
+                String graphStatus,
+                boolean selected,
+                String sourceDocument,
+                String section,
+                List<Integer> slideNumbers,
+                String evidenceQuote,
+                String subjectName
+        ) {
+            this(id, subject, predicate, object, confidence, graphStatus, selected,
+                    sourceDocument, section, slideNumbers, evidenceQuote, subjectName,
+                    null, List.of(), null);
         }
     }
 
@@ -173,8 +196,30 @@ public final class PptPipelineModels {
             int chaptersCount,
             int knowledgePointsCount,
             int questionsCount,
-            long durationMs
-    ) { }
+            long durationMs,
+            int verbatimMatchedCount,
+            int guardFlaggedCount,
+            int recoveryCandidateCount
+    ) {
+        public PipelineStats(
+                int totalSlides,
+                int parsedSlides,
+                int chunkCount,
+                int rawTripleCount,
+                int filteredSelfLoops,
+                int deduplicatedCount,
+                int existingGraphCount,
+                int newTripleCount,
+                int chaptersCount,
+                int knowledgePointsCount,
+                int questionsCount,
+                long durationMs
+        ) {
+            this(totalSlides, parsedSlides, chunkCount, rawTripleCount, filteredSelfLoops, deduplicatedCount,
+                    existingGraphCount, newTripleCount, chaptersCount, knowledgePointsCount, questionsCount, durationMs,
+                    0, 0, 0);
+        }
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record PipelineReviewDraft(

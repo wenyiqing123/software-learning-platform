@@ -555,4 +555,120 @@ class PptPipelineServicesTest {
         bridgeServer.verify();
         learningServer.verify();
     }
+
+    @Test
+    void iter2ExtractorRelocatesVerbatimBekoEvidenceFlagsRulesAndPreservesPass1Recovery() {
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getPptPipeline().setChunkSizeSlides(3);
+        props.getPptPipeline().setChunkOverlapSlides(1);
+
+        PptPipelineBridgeClient bridgeClient = mock(PptPipelineBridgeClient.class);
+        when(bridgeClient.retrieveSpace3ForAlignment(anyString(), anyString())).thenReturn(
+                new PythonKnowledgeResponse("等价类划分", List.of(), List.of(), "", false, "")
+        );
+
+        AtomicInteger invCalls = new AtomicInteger();
+        Iter2TripleExtractionService.AgentTextInvoker stubInvoker = (name, sys, user, timeout) -> {
+            int n = invCalls.incrementAndGet();
+            if (n == 1) {
+                // Pass 1：包含 1 条将在 Pass 3 被精炼漏掉的边缘候选（边界值分析）+ 主干三元组
+                return """
+                    {"triples":[
+                      {"subject":"黑盒测试","predicate":"包含","object":"等价类划分","confidence":0.9,"slideNumbers":[1],"evidenceQuote":"模型自己概括的一句话"},
+                      {"subject":"等价类划分","predicate":"常配合","object":"边界值分析","confidence":0.84,"slideNumbers":[1],"evidenceQuote":"第1页注释"}
+                    ]}
+                    """;
+            }
+            // Pass 3：仅保留主干 + 额外引入非对称逆边冲突（前置于）与长从句主语（>=18字）
+            return """
+                {"triples":[
+                  {"subject":"黑盒测试","predicate":"包含","object":"等价类划分","confidence":0.93,"slideNumbers":[1],"evidenceQuote":"模型重写摘要"},
+                  {"subject":"等价类划分","predicate":"前置于","object":"边界值分析","confidence":0.88,"slideNumbers":[2],"evidenceQuote":"等价类划分前置于边界值分析"},
+                  {"subject":"边界值分析","predicate":"前置于","object":"等价类划分","confidence":0.87,"slideNumbers":[2],"evidenceQuote":"边界值分析前置于等价类划分"},
+                  {"subject":"判断是否满足输入域是否合理以及是否符合规格说明以至于触发异常情况","predicate":"属于","object":"需求校验","confidence":0.80,"slideNumbers":[2],"evidenceQuote":"超长从句"}
+                ]}
+                """;
+        };
+
+        Iter2TripleExtractionService extractor = new Iter2TripleExtractionService(
+                props, bridgeClient, JsonMapper.builder().build(), stubInvoker);
+
+        ParsedPptxResponse parsed = new ParsedPptxResponse(
+                "blackbox.pptx",
+                2,
+                2,
+                false,
+                List.of(
+                        new SlidePayload(
+                                1,
+                                "黑盒测试方法",
+                                "黑盒测试是面向功能规格的测试技术。黑盒测试包含等价类划分与判定表法。另外等价类划分常配合边界值分析设计用例。",
+                                "",
+                                56
+                        ),
+                        new SlidePayload(
+                                2,
+                                "测试方法顺序",
+                                "等价类划分前置于边界值分析，反之边界值分析前置于等价类划分在部分教材中被并列讨论。",
+                                "",
+                                44
+                        )
+                )
+        );
+
+        var res = extractor.extract(parsed, "软件测试", "tr-beko-1");
+
+        // 1. BEKO 原文逐字重定位：命中同时包含主宾语的最短连续原句
+        var primary = res.triples().stream()
+                .filter(t -> "黑盒测试".equals(t.subject()) && "等价类划分".equals(t.object()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(primary.candidateStage()).isEqualTo("ITER2_PRIMARY");
+        assertThat(primary.evidenceStatus()).isEqualTo(OnlineBekoAndRulesSupport.EVIDENCE_VERBATIM_MATCHED);
+        assertThat(primary.evidenceQuote()).isEqualTo("黑盒测试包含等价类划分与判定表法");
+        assertThat(primary.selected()).isTrue();
+
+        // 2. rules_only 守卫：非对称关系前置于逆边冲突 + 长从句主语标旗，且自动降级为默认不勾选（selected=false）
+        var asym = res.triples().stream()
+                .filter(t -> "前置于".equals(t.predicate()) && "等价类划分".equals(t.subject()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(asym.guardFlags()).contains(OnlineBekoAndRulesSupport.FLAG_ASYMMETRIC_CONFLICT);
+        assertThat(asym.selected()).isFalse();
+
+        var clausal = res.triples().stream()
+                .filter(t -> "需求校验".equals(t.object()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(clausal.guardFlags()).contains(OnlineBekoAndRulesSupport.FLAG_CLAUSAL_SUBJECT);
+        assertThat(clausal.selected()).isFalse();
+
+        // 3. Pass 1 回收池：保留 Pass 3 移除的「等价类划分 常配合 边界值分析」，标记 PASS1_RECOVERY 且默认不勾选
+        var recovered = res.triples().stream()
+                .filter(t -> "PASS1_RECOVERY".equals(t.candidateStage()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(recovered.subject()).isEqualTo("等价类划分");
+        assertThat(recovered.predicate()).isEqualTo("常配合");
+        assertThat(recovered.object()).isEqualTo("边界值分析");
+        assertThat(recovered.selected()).isFalse();
+        assertThat(recovered.evidenceStatus()).isEqualTo(OnlineBekoAndRulesSupport.EVIDENCE_VERBATIM_MATCHED);
+        assertThat(recovered.evidenceQuote()).isEqualTo("另外等价类划分常配合边界值分析设计用例");
+
+        assertThat(res.verbatimMatchedCount()).isGreaterThanOrEqualTo(4);
+        assertThat(res.guardFlaggedCount()).isEqualTo(3);
+        assertThat(res.recoveryCandidateCount()).isEqualTo(1);
+    }
+
+    @Test
+    void onlineRulesDetectOppositeRelationsAndIrreflexiveSelfLoops() {
+        var flags = OnlineBekoAndRulesSupport.detectRuleFlags(List.of(
+                new OnlineBekoAndRulesSupport.GuardCandidate("k1", "回归测试", "反映", "版本稳定性"),
+                new OnlineBekoAndRulesSupport.GuardCandidate("k2", "回归测试", "不反映", "版本稳定性"),
+                new OnlineBekoAndRulesSupport.GuardCandidate("k3", "单元模块", "包含", "单元模块")
+        ));
+        assertThat(flags.get("k1")).contains(OnlineBekoAndRulesSupport.FLAG_OPPOSITE_CONFLICT);
+        assertThat(flags.get("k2")).contains(OnlineBekoAndRulesSupport.FLAG_OPPOSITE_CONFLICT);
+        assertThat(flags.get("k3")).contains(OnlineBekoAndRulesSupport.FLAG_IRREFLEXIVE_SELF_LOOP);
+    }
 }

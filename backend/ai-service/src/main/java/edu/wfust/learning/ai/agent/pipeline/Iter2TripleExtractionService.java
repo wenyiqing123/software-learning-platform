@@ -37,7 +37,10 @@ import java.util.stream.Collectors;
 @Service
 public class Iter2TripleExtractionService {
     private static final String AGENT_NAME = "Iter2TripleExtractor";
+    private static final String STAGE_ITER2_PRIMARY = "ITER2_PRIMARY";
+    private static final String STAGE_PASS1_RECOVERY = "PASS1_RECOVERY";
     private static final int MAX_TRIPLES_RETURNED = 160;
+    private static final int MAX_RECOVERY_TRIPLES = 40;
     private static final int MAX_PASS1_CHAR_BUDGET = 7000;
 
     @FunctionalInterface
@@ -52,8 +55,24 @@ public class Iter2TripleExtractionService {
             int filteredSelfLoops,
             int deduplicatedCount,
             int existingGraphCount,
-            int newTripleCount
-    ) { }
+            int newTripleCount,
+            int verbatimMatchedCount,
+            int guardFlaggedCount,
+            int recoveryCandidateCount
+    ) {
+        public ExtractionResult(
+                List<ExtractedTripleDraft> triples,
+                int chunkCount,
+                int rawTripleCount,
+                int filteredSelfLoops,
+                int deduplicatedCount,
+                int existingGraphCount,
+                int newTripleCount
+        ) {
+            this(triples, chunkCount, rawTripleCount, filteredSelfLoops, deduplicatedCount,
+                    existingGraphCount, newTripleCount, 0, 0, 0);
+        }
+    }
 
     private record CandidateTriple(
             String subject,
@@ -167,37 +186,22 @@ public class Iter2TripleExtractionService {
             }
         }
 
-        // 确定性守卫：自环/空值过滤 + 页码越界修正 + 跨滑窗去重 + 图谱存在性比对
+        // 确定性守卫：自环/空值过滤 + 页码越界修正 + 跨滑窗去重 + BEKO 逐字原文重定位 + rules_only 守卫 + Pass 1 回收池
         int rawTripleCount = finalCandidates.size();
         int filteredSelfLoops = 0;
         int deduplicatedCount = 0;
         int maxSlideNo = Math.max(parsed.totalSlides(), parsed.slides().stream()
                 .mapToInt(SlidePayload::slideNo).max().orElse(1));
+        Map<Integer, SlidePayload> slideByNo = indexSlides(parsed.slides());
 
         Map<String, CandidateTriple> mergedByKey = new LinkedHashMap<>();
         for (CandidateTriple item : finalCandidates) {
-            String subj = sanitizeEntityOrPredicate(item.subject(), 120);
-            String pred = sanitizeEntityOrPredicate(item.predicate(), 80);
-            String obj = sanitizeEntityOrPredicate(item.object(), 120);
-            if (subj.isBlank() || pred.isBlank() || obj.isBlank()
-                    || normalizeKey(subj).equals(normalizeKey(obj))) {
+            CandidateTriple normalized = normalizeCandidate(item, maxSlideNo);
+            if (normalized == null) {
                 filteredSelfLoops++;
                 continue;
             }
-            List<Integer> clampedSlides = clampSlideNumbers(item.slideNumbers(), item.chunkSlides(), maxSlideNo);
-            double boundedConf = clampConfidence(item.confidence());
-            String key = tripleKey(subj, pred, obj);
-            CandidateTriple normalized = new CandidateTriple(
-                    subj,
-                    pred,
-                    obj,
-                    boundedConf,
-                    PptJsonSupport.truncate(item.section(), 120),
-                    clampedSlides,
-                    PptJsonSupport.truncate(item.evidenceQuote(), 320),
-                    item.chunkSlides()
-            );
-
+            String key = tripleKey(normalized.subject(), normalized.predicate(), normalized.object());
             CandidateTriple existing = mergedByKey.get(key);
             if (existing != null) {
                 deduplicatedCount++;
@@ -209,33 +213,64 @@ public class Iter2TripleExtractionService {
             }
         }
 
-        List<ExtractedTripleDraft> drafts = new ArrayList<>(mergedByKey.size());
+        // 从 Pass 1 收集被 Pass 3 精炼删减的合法候选项（--baseline 回收机制），默认不勾选
+        Map<String, CandidateTriple> recoveryByKey = collectPass1RecoveryCandidates(
+                chunkExtractions, mergedByKey.keySet(), maxSlideNo);
+
+        // 统一执行 rules_only 结构规则检测（反自环、长从句主语、非对称逆边、极性互斥）
+        List<OnlineBekoAndRulesSupport.GuardCandidate> guardInputs =
+                new ArrayList<>(mergedByKey.size() + recoveryByKey.size());
+        mergedByKey.forEach((k, c) -> guardInputs.add(
+                new OnlineBekoAndRulesSupport.GuardCandidate(k, c.subject(), c.predicate(), c.object())));
+        recoveryByKey.forEach((k, c) -> guardInputs.add(
+                new OnlineBekoAndRulesSupport.GuardCandidate(k, c.subject(), c.predicate(), c.object())));
+        Map<String, List<String>> flagsByKey = OnlineBekoAndRulesSupport.detectRuleFlags(guardInputs);
+
+        List<ExtractedTripleDraft> drafts = new ArrayList<>(mergedByKey.size() + recoveryByKey.size());
         int existingGraphCount = 0;
         int newTripleCount = 0;
+        int verbatimMatchedCount = 0;
+        int guardFlaggedCount = 0;
         int seq = 1;
+
         for (Map.Entry<String, CandidateTriple> entry : mergedByKey.entrySet()) {
             CandidateTriple c = entry.getValue();
             boolean inGraph = schemaContext.existingTripleKeys().contains(entry.getKey());
-            String graphStatus = inGraph ? "EXISTS_IN_GRAPH" : "NEW";
             if (inGraph) {
                 existingGraphCount++;
             } else {
                 newTripleCount++;
             }
-            drafts.add(new ExtractedTripleDraft(
-                    "tr-" + seq++,
-                    c.subject(),
-                    c.predicate(),
-                    c.object(),
-                    c.confidence(),
-                    graphStatus,
-                    !inGraph,
-                    PptJsonSupport.truncate(parsed.filename(), 255),
-                    c.section(),
-                    c.slideNumbers(),
-                    c.evidenceQuote(),
-                    effectiveSubject
-            ));
+            List<String> flags = flagsByKey.getOrDefault(entry.getKey(), List.of());
+            if (!flags.isEmpty()) {
+                guardFlaggedCount++;
+            }
+            OnlineBekoAndRulesSupport.EvidenceRelocation relocated = OnlineBekoAndRulesSupport.relocateEvidence(
+                    c.subject(), c.object(), c.slideNumbers(), c.chunkSlides(), c.evidenceQuote(), slideByNo);
+            if (OnlineBekoAndRulesSupport.EVIDENCE_VERBATIM_MATCHED.equals(relocated.evidenceStatus())) {
+                verbatimMatchedCount++;
+            }
+            boolean defaultSelected = !inGraph && flags.isEmpty();
+            drafts.add(buildDraft(
+                    "tr-" + seq++, c, inGraph ? "EXISTS_IN_GRAPH" : "NEW", defaultSelected,
+                    parsed.filename(), effectiveSubject, relocated, flags, STAGE_ITER2_PRIMARY));
+        }
+
+        for (Map.Entry<String, CandidateTriple> entry : recoveryByKey.entrySet()) {
+            CandidateTriple c = entry.getValue();
+            boolean inGraph = schemaContext.existingTripleKeys().contains(entry.getKey());
+            List<String> flags = flagsByKey.getOrDefault(entry.getKey(), List.of());
+            if (!flags.isEmpty()) {
+                guardFlaggedCount++;
+            }
+            OnlineBekoAndRulesSupport.EvidenceRelocation relocated = OnlineBekoAndRulesSupport.relocateEvidence(
+                    c.subject(), c.object(), c.slideNumbers(), c.chunkSlides(), c.evidenceQuote(), slideByNo);
+            if (OnlineBekoAndRulesSupport.EVIDENCE_VERBATIM_MATCHED.equals(relocated.evidenceStatus())) {
+                verbatimMatchedCount++;
+            }
+            drafts.add(buildDraft(
+                    "rec-" + seq++, c, inGraph ? "EXISTS_IN_GRAPH" : "NEW", false,
+                    parsed.filename(), effectiveSubject, relocated, flags, STAGE_PASS1_RECOVERY));
         }
 
         return new ExtractionResult(
@@ -245,7 +280,102 @@ public class Iter2TripleExtractionService {
                 filteredSelfLoops,
                 deduplicatedCount,
                 existingGraphCount,
-                newTripleCount
+                newTripleCount,
+                verbatimMatchedCount,
+                guardFlaggedCount,
+                recoveryByKey.size()
+        );
+    }
+
+    private static Map<Integer, SlidePayload> indexSlides(List<SlidePayload> slides) {
+        Map<Integer, SlidePayload> map = new LinkedHashMap<>();
+        if (slides != null) {
+            for (SlidePayload s : slides) {
+                if (s != null && s.slideNo() > 0) {
+                    map.put(s.slideNo(), s);
+                }
+            }
+        }
+        return map;
+    }
+
+    private static CandidateTriple normalizeCandidate(CandidateTriple item, int maxSlideNo) {
+        if (item == null) {
+            return null;
+        }
+        String subj = sanitizeEntityOrPredicate(item.subject(), 120);
+        String pred = sanitizeEntityOrPredicate(item.predicate(), 80);
+        String obj = sanitizeEntityOrPredicate(item.object(), 120);
+        if (subj.isBlank() || pred.isBlank() || obj.isBlank()
+                || normalizeKey(subj).equals(normalizeKey(obj))) {
+            return null;
+        }
+        return new CandidateTriple(
+                subj,
+                pred,
+                obj,
+                clampConfidence(item.confidence()),
+                PptJsonSupport.truncate(item.section(), 120),
+                clampSlideNumbers(item.slideNumbers(), item.chunkSlides(), maxSlideNo),
+                PptJsonSupport.truncate(item.evidenceQuote(), 320),
+                item.chunkSlides()
+        );
+    }
+
+    private Map<String, CandidateTriple> collectPass1RecoveryCandidates(
+            List<ChunkExtraction> chunkExtractions,
+            Set<String> primaryKeys,
+            int maxSlideNo
+    ) {
+        Map<String, CandidateTriple> recoveryByKey = new LinkedHashMap<>();
+        for (ChunkExtraction chunk : chunkExtractions) {
+            for (CandidateTriple raw : chunk.pass1Candidates()) {
+                CandidateTriple normalized = normalizeCandidate(raw, maxSlideNo);
+                if (normalized == null) {
+                    continue;
+                }
+                String key = tripleKey(normalized.subject(), normalized.predicate(), normalized.object());
+                if (primaryKeys.contains(key)) {
+                    continue;
+                }
+                CandidateTriple existing = recoveryByKey.get(key);
+                if (existing != null) {
+                    recoveryByKey.put(key, mergeTriples(existing, normalized));
+                } else if (recoveryByKey.size() < MAX_RECOVERY_TRIPLES) {
+                    recoveryByKey.put(key, normalized);
+                }
+            }
+        }
+        return recoveryByKey;
+    }
+
+    private static ExtractedTripleDraft buildDraft(
+            String id,
+            CandidateTriple c,
+            String graphStatus,
+            boolean selected,
+            String filename,
+            String effectiveSubject,
+            OnlineBekoAndRulesSupport.EvidenceRelocation relocated,
+            List<String> flags,
+            String stage
+    ) {
+        return new ExtractedTripleDraft(
+                id,
+                c.subject(),
+                c.predicate(),
+                c.object(),
+                c.confidence(),
+                graphStatus,
+                selected,
+                PptJsonSupport.truncate(filename, 255),
+                c.section(),
+                relocated.slideNumbers(),
+                relocated.evidenceQuote(),
+                effectiveSubject,
+                relocated.evidenceStatus(),
+                flags,
+                stage
         );
     }
 

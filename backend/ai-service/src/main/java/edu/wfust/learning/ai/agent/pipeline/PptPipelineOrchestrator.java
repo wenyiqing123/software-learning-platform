@@ -775,7 +775,10 @@ public class PptPipelineOrchestrator implements DisposableBean {
                 plan.chapters().size(),
                 kpCount,
                 plan.questionDrafts().size(),
-                elapsedMs(ctx.startedNanos)
+                elapsedMs(ctx.startedNanos),
+                ext.verbatimMatchedCount(),
+                ext.guardFlaggedCount(),
+                ext.recoveryCandidateCount()
         );
         return new PipelineReviewDraft(
                 plan.courseDraft(),
