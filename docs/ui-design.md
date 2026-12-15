@@ -269,3 +269,19 @@
   - `graphAlgorithms.ts` 同步纳入 9 门学科 44 个 BEKO `EF-IDF` 实测通用枢纽实体的中间节点与扩搜降权规则；`conceptComparison.ts` 保留 `sa-ooa` 预设兼容同时增设 `黑盒测试 vs 白盒测试`、`TCP协议 vs UDP协议`、`Spring Boot vs SSM`、`栈 vs 队列` 等多学科对比预设；
   - 同步通配 `DashboardView.vue`、`LoginView.vue`、`TutorView.vue`、`TutorMessageList.vue`、`TutorComposer.vue`、`TutorAvatarStage.vue`、`WrongQuestionWorkbenchModal.vue`、`FeynmanTeachBackPanel.vue`、`StudentGuideView.vue`、`AdminView.vue`（默认绑定图空间 `3`）、`AdminCoursePanel.vue` 与 `ExperimentTaskAdminView.vue` 的多学科文案。
 - **V24 终版静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **90 个 Vue 文件 / 4,023 处模板类名用法 / 0 missing classes**；4 份全局 CSS 合计 **104,014 B**（`0 !important`、`0 #hex`、最小 `12px` 离散字号）；`npm run build` **3.38s**（**0 error / 0 chunk warning**）；Playwright 双视口（新增 `graph-evidence` 与 `tutor-history` 中文学科胶囊渲染断言）**216/216 场景 passed**（0 横向溢出）。
+
+## AgentScope Java 2.0.5 智能体助教与管理端观测台界面规范（M1–M4）
+
+1. **AI 学习助教流式轨迹与苏格拉底开关（`TutorAgentTracePanel.vue` + `TutorComposer.vue`）**：
+   - 在 `/tutor` 自由答疑输入区旁增设语义明确的 **「苏格拉底引导」** 切换开关，仅控制启发式渐进提问策略，严禁将 `DIRECT`/`TRIPLES`/`RANKED` 实验模式选择器引回日常助教界面；
+   - 新增默认折叠的 `TutorAgentTracePanel.vue`（展示总控助教、学情诊断专员、图谱核查专员委派与只读工具耗时状态徽章），与 `[k]` 证据气泡、Mermaid 图表、数字人语音口型同步及 0-三元组教师转交提示和谐共存，严格屏蔽任何后台约束词。
+2. **多轮费曼“以教促学”收敛时间线（`FeynmanTeachBackPanel.vue`）**：
+   - 展示当前对照轮次徽章（`第 N 轮对照`）、累计已覆盖要点 vs 剩余遗漏图谱关联进度条、可折叠“历史轮次演进记录”时间线及“重新开始本概念自检”重置操作；
+   - 接入 `session:changed` 跨账号清理链路与知识点切换重置钩子，防止同浏览器切换账号残留上一用户的会话标识或历史轮次。
+3. **内联 HITL 写提案审批卡片（`TutorHitlProposalCard.vue`）**：
+   - 遵循单层学术卡片契约（复用全局 CSS 变量、`tabular-nums`、浅色/暗黑双主题一致、0 紫蓝渐变、0 白卡套白卡、0 `!important`）；
+   - 清晰展示行动类型徽章、目标知识点/计划详情、折叠式白名单安全字段微调表单、剩余有效期提示及防双击提交锁定的 **「确认执行」** / **「拒绝」** 按钮；执行成功展示直达对应页面（`/notes`、`/flashcards`、`/study-plan`、`/review`）的快捷跳转，登出/切号即时清空本地提案状态。
+4. **管理端原生「智能体观测台」（`AdminAgentObservabilityView.vue`）**：
+   - 作为第 4 标签页（`?tab=agent-observability`）融入既有管理端 **3 大顶层工作台** 之一「实验与评价中心」（`AdminExperimentCenterView.vue` + `navigation.ts`），不破坏既有管理员导航结构；
+   - 展示运行引擎/Redis 会话/Studio 接入态胶囊、汇总核心指标卡片（总调用量、工具成功率、P95 耗时、HITL 审批通过率）、SubAgent 委派与工具统计表、HITL 终态分布条及支持 `traceId` 一键复制的脱敏最近追踪列表。
+5. **M4 终版前端静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **93 个 Vue 文件 / 4,165 处模板类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS 合计 **104,014 B**（`0 !important`、`0 #hex`）；`npm run build` **0 error / 0 chunk warning**；Playwright 双视口（`1440×900` & `1280×800`）**224/224 场景 passed**（0 横向溢出）。

@@ -193,3 +193,41 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 - **课程图空间校验**：`AdminPayloads.CourseRequest` 允许 `graphSpaceId` 为 `1` 或 `3`（默认 3），`AdminService.copyCourse` 明确拒绝绑入专用只读空间 `2`（返回 400）。
 - **多学科课程与题库激活状态**：`V24__multi_subject_space3_switch.sql` 零删除保留并下线 `SE-2026-FALL`（`enabled=FALSE`），激活 9 门图空间 3 中文课程（`SUBJ-01-TESTING`..`SUBJ-09-DSA`，`graph_space_id=3`），配套 18 个章节、36 个知识点与正文、43 道 `MULTI_SUBJECT_SEED` 题目与干扰项诊断；`courseId` 缺省查询统一过滤 `c.enabled = TRUE`。
 - **只读 `provenance` 学科字段**：`TripleProvenance`（Python/Java/TypeScript）向后兼容扩展可选字段 `subjectId` 与中文 `subjectName`，在 `spaceId=3` 且 `topK>0` 时按三元组自动附带，`spaceId=1/2` 缺省或为 `null` 时通过 Jackson `@JsonInclude(NON_NULL)` 与 FastAPI `response_model_exclude_none=True` 完全省略。
+
+## V24 + AgentScope Java 2.0.5 平台级多智能体闭环接口契约（M1–M4，2026-12-15）
+
+> 数据库迁移严格维持 **Flyway V24（24 个迁移脚本，0 新增迁移）**；`/api/ai/compare*` 固定 8 案例三档位实验链路与 `AgentScope` 运行时保持 100% 物理隔离；所有后台约束正文、未作答标准答案与密钥均禁止出现在 SSE、会话存储、提案视图及观测台响应中。
+
+### 1. 智能助教多智能体与增量 SSE 事件（M1–M3）
+
+- **请求扩展（`POST /api/ai/ask`、`POST /api/ai/ask/stream`）**：`AnswerRequest` 向后兼容追加可选字段 `sessionId`（最长 64 字符）与 `socraticMode`（`Boolean`，开启苏格拉底渐进引导）；`agentscope.enabled=true`（可热切为 `false` 瞬时回退）时由 `TutorAgentOrchestrator`（`engine="agentscope-v3"`）驱动 `TutorCoordinator` 协调两位只读专员：
+  - `LearnerContextAnalyst`（`call_learner_context_analyst`）：只读调用 `get_student_mastery_map`、`get_cognitive_learning_pathway`、`get_wrong_book_summary`、`get_due_spaced_reviews`、`get_today_study_plan`、`get_learning_recommendations`（通过 `LearningContextClient` 透传当前学生 JWT 与 `X-Trace-Id` 调用 `learning-service`）。
+  - `GraphEvidenceCoach`（`call_graph_evidence_coach`）：只读调用 `retrieve_course_knowledge_graph`、`get_prerequisite_path`、`get_published_micro_lesson`（确保真实图谱三元组白名单核验；离线返回 `503`，在线 0 三元组维持 V19 自动转交教师闭环）。
+- **响应与流式增量协议**：
+  - `POST /api/ai/ask/stream` 在既有 `status`、`knowledge`、`delta`、`done`、`error` 基础上，按需增量下发结构化事件：`agent_step`、`tool_call`、`tool_result` 与 `hitl_proposal`；
+  - `AnswerResponse`（含流式 `done`）向后兼容追加 `@JsonInclude(NON_NULL)` 可选字段：`engine`、`socraticMode`、`agentTrace`（`List<AgentTraceStep>`）与 `hitlProposals`（`List<HitlProposalView>`）。
+
+### 2. ACL 安全分布式会话与多轮费曼收敛接口（M2）
+
+- **Redis ACL 安全状态存储与上下文压缩**：`AclSafeRedisAgentStateStore` 与 `BoundedInMemoryAgentStateStore` 按 `slp:as:state:{userId}:{agentType}:{sessionId}`（配置项 `agentscope.session.store=redis|memory`、`ttl=24h`、`max-entry-bytes=131072`）严格绑定 `userId` 隔离持久化会话记忆，全量仅调用线上 Redis ACL 白名单命令 **`GET`、`SET`（含 `EX`/`NX`）、`DEL`、`PING`**（绝不使用 `SCAN`/`KEYS`/`RPUSH`/`LRANGE`/`EVAL`），并由 `ContextCompactionMiddleware` 在超轮次/字符阈值时确定性摘要压缩历史轮次；`AgentStateSanitizer` 清洗敏感字段，确保绝不落库任何后台约束正文或原始附件大载荷。
+- **多轮费曼接口升级（`@PreAuthorize("hasRole('STUDENT')")`）**：
+  - `POST /api/ai/feynman/evaluate`：`FeynmanEvaluateRequest` 向后兼容追加可选 `sessionId`（正则 `^[A-Za-z0-9._-]{1,64}$`）与 `resetSession`；`FeynmanEvaluateResponse` 向后兼容追加可选多轮字段：`sessionId`、`round`、`newlyCoveredPoints`、`cumulativeCoveredPoints`、`remainingMissingCount`、`sessionCompleted`（`missingTriples` 继续严格基于真实检索证据白名单过滤，保留 `4096` 配额与离线 `503` 降级）。
+  - `DELETE /api/ai/feynman/sessions/{sessionId}`：清空当前登录学生对应 `sessionId` 的费曼多轮状态记忆，返回 `{ "sessionId": "...", "reset": true }`（严禁跨账号越权清理）。
+
+### 3. 三态权限引擎、HITL 写提案闭环与学习端写接口（M3）
+
+- **三态权限治理（`ThreeStateToolPermissionMiddleware`）**：`ALLOW`（9 个只读查证工具） / `ASK`（4 个写提案工具：`propose_create_learning_note`、`propose_create_flashcard`、`propose_add_study_plan_item`、`propose_schedule_wrong_review`，触发时仅生成待确认提案，绝不自动落库） / `DENY`（未注册工具、越权修改掌握度/直接查答案/管理员写操作/写图库一律拒绝）。
+- **学生端 HITL 提案审批接口（`HitlProposalController`，`/api/ai/hitl`，类级 `@PreAuthorize("hasRole('STUDENT')")`）**：
+  - `GET /api/ai/hitl/proposals?sessionId=...`：仅返回当前登录学生本人提案（`HitlProposalView`，含 `proposalId`、`actionType`、`actionLabel`、`title`、`summary`、`payload`、`editableFields`、`status`、`remainingSeconds`、`targetPath`、`resultSummary`、`resultResourceId`、`errorMessage`、`rejectionReason`）。
+  - `POST /api/ai/hitl/proposals/{proposalId}/approve`：允许在 `editableFields` 白名单内微调字段，通过 Redis `SET NX EX` 原子执行锁抢占状态流转（`PENDING` → 透传当前学生 JWT + `Idempotency-Key` + `X-Trace-Id` 调用 `learning-service` 真实落库 → `APPROVED` / `FAILED`），并将执行结果回写进 `AgentStateStore` 会话记忆；过期返回 `410`，跨学生审批返回 `403`，匿名返回 `401`。
+  - `POST /api/ai/hitl/proposals/{proposalId}/reject`：标记提案为 `REJECTED`（支持可选拒绝理由）并将拒绝决定回写 `AgentStateStore` 会话记忆。
+- **`learning-service` 对接的最小学生写端点（均为 `@PreAuthorize("hasRole('STUDENT')")`）**：
+  - `POST /api/notes`（既有笔记创建）；
+  - `POST /api/flashcards/{knowledgePointId}/queue`（加入主动回忆概念闪卡队列）；
+  - `POST /api/study-plans/today/items`（向今日学习计划追加专项任务，遵循既有跨表写锁序与缓存失效）；
+  - `POST /api/spaced-reviews/{wrongQuestionId}/prioritize`（仅限当前学生本人未消错错题，严禁绕过归属校验查看标准答案）。
+
+### 4. 管理端原生智能体观测台与可选异步脱敏 Studio 桥接（M4）
+
+- **管理端观测概览（`GET /api/ai/admin/agent-observability/overview?limit=30`）**：`AdminAgentObservabilityController` 强制 `@PreAuthorize("hasRole('ADMIN')")` 且 `AiSecurityConfig` 配置 URL 级 `.requestMatchers("/api/ai/admin/**").hasRole("ADMIN")`（匿名 `401`，学生 `403`）；返回 `RuntimeHealth`（`agentscopeEnabled`、`sessionStoreMode`、`studioEnabled`、`studioStatus`、`droppedStudioReports` 等）、`SummaryMetrics`（总调用量、成功/失败/降级、平均/P95 耗时、总估算 Token、苏格拉底占比、费曼收敛次数）、`SubAgentStat`、`ToolStat`、`HitlMetrics` 及去标识化 `RecentTraceItem`（使用 SHA-256 脱敏会话标签 `STU-xxxxxx`，严禁任何对话原文、附件载荷或后台系统约束）。
+- **AgentScope Studio 可选异步桥接**：默认 `agentscope.studio.enabled=false`；开启时经 `SanitizedStudioBridge` 仅以显式完整 `resolvedTracingUrl()`（`http(s)://host[:port]/v1/traces`）配 `queueCapacity` 有界队列异步发送脱敏摘要，绝不挂载未脱敏全局消息 Hook，目标不可达时静默转为 `DEGRADED` 并计入 `droppedStudioReports`。

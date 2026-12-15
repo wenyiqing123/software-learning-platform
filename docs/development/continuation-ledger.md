@@ -672,3 +672,21 @@
   - 静态样式与构建：`scan-vue-classes.mjs --check` **90** Vue 文件 / **4,023** 类用法 / **429** 全局类 / **0 missing classes**；4 份全局 CSS 共 **104,014 B**；**0 `!important`**；`npm run build` **3.38s**（**0 error / 0 chunk warning**）；
   - Playwright 双视口 UI 冒烟：**216/216 场景 passed**（0 横向溢出，抽检截图确认后已删除 `.ui-visual-review`）；
   - 真实 MySQL 8 + Space 3 全栈联调：`flyway_schema_history` `version=24, success=1`、`GET /api/courses` 9 门课、`GET /api/quizzes` 43 题无答案泄露、`GET /api/knowledge/graph` 实时返回图空间 3 与 `subjectName`、Bridge Space 1/2 检索正常、停服后 `8080/8081/8082/8999/5173` 端口清空且临时测试用户精准删除恢复 `sys_user=85`。
+
+### AgentScope Java 2.0.5 平台级多智能体闭环升级（M1–M4，V24，2026-12-15）
+
+- **设计收敛与分支基线**：在分支 `feat/agentscope-v3-tutor`（基线 `efcdb3a` V24）首先沉淀 [agentscope-v3-platform-design.md](file:///d:/develop/PythonProject/pythonallwork/毕设/software-learning-platform/docs/superpowers/specs/agentscope-v3-platform-design.md)（`b3724c7`），明确四大技术取舍（裁剪重型传递依赖、`AclSafeRedisAgentStateStore` 严格兼容 6 命令生产 ACL、`DeepSeekFormatter` + `.nativeStructuredOutputWithTools(false)`、脱敏异步 Studio 桥接与过期 `ASKING` 自动结案），并严守 **0 新增 Flyway 迁移（维持 24 脚本 / V24）**、`/api/ai/compare*` 实验物理隔离与外部 `Mecha-QA`/`edc`/NebulaGraph 零改动红线。
+- **M1–M4 分阶段语义化提交链**：
+  1. `ba0be8a`（`feat(ai)`）：引入 `agentscope-bom:2.0.5` / `agentscope-core:2.0.5` / `agentscope-extensions-model-openai:2.0.5`（剔除零引用重型传递依赖），实现 `TutorAgentOrchestrator`（`agentscope.enabled` 开关秒级退回）、`TutorCoordinator` + `LearnerContextAnalyst`（6 只读学情 Tool）+ `GraphEvidenceCoach`（3 只读图谱/先修/微课 Tool）+ 5 阶段守卫中间件（输入防注入/预算、输出截断、只读权限、真实三元组与零泄露校验、`X-Trace-Id` 透传），对齐 `deploy/compose.*.yml` 与 `.env.*.example`。
+  2. `1d44180`（`feat(tutor)`）：`/api/ai/ask/stream` 增量扩展 `agent_step`/`tool_call`/`tool_result` SSE 事件，前端新增默认折叠的 `TutorAgentTracePanel.vue` 与苏格拉底引导模式开关，保持数字人 TTS 口型、`[k]` 引用气泡与 Mermaid 兼容。
+  3. `ce2ccf0`（`feat(ai)`）：实现 `AclSafeRedisAgentStateStore`（前缀 `slp:as:`，严格仅调 `GET`/`SET`/`DEL`/`PING`，支持 `memory` 回退）、`AgentStateSanitizer`（剥离敏感提示与大载荷）与 `ContextCompactionMiddleware` 确定性上下文压缩，贯穿 `/tutor` 多轮记忆。
+  4. `06f1c1b` & `5ee3229`（`feat(ai)` / `feat(tutor)`）：升级 `FeynmanEvaluationService`、`FeynmanController`（`DELETE /api/ai/feynman/sessions/{sessionId}`）与 `FeynmanTeachBackPanel.vue`，支持多轮费曼讲解收敛（第 N 轮徽章、累计已覆盖与剩余遗漏计数、历史轮次时间线、重置与跨号状态清理）。
+  5. `0d60d95` & `0e0a277` & `d563800`（`feat(learning)` / `feat(ai)` / `feat(tutor)`）：`learning-service` 补充学生专属写端点（`POST /api/flashcards/{id}/queue`、`POST /api/study-plans/today/items`、`POST /api/spaced-reviews/{id}/prioritize`）；`ai-service` 升级 `ThreeStateToolPermissionMiddleware`（`ALLOW`/`ASK`/`DENY`）、注册 4 个 `TutorWriteProposalTools`、`AclSafeRedisHitlProposalStore`（`SET NX EX` 原子执行锁）与 `HitlProposalController`（审批/拒绝并将结果回写 `AgentStateStore`）；前端落地 `TutorHitlProposalCard.vue` 内联编辑审批、直达目标页与 `session:changed` 切号清态。
+  6. `25ac30c` & `c406627`（`feat(ai)` / `feat(admin)`）：引入 `agentscope-extensions-studio:2.0.5`（默认 `agentscope.studio.enabled=false`），通过 `SanitizedStudioBridge` 显式传入完整 `resolvedTracingUrl()` + 有界队列异步脱敏上报；新增 `AgentObservabilityStore`（ACL 安全快照 `slp:as:obs:overview`，`STU-xxxxxx` SHA-256 脱敏）与 `AdminAgentObservabilityController`（`@PreAuthorize("hasRole('ADMIN')")` + URL 双重鉴权）；前端新增 `AdminAgentObservabilityView.vue` 并作为第 4 标签页（`?tab=agent-observability`）融入管理端「实验与评价中心」，同步扩充 `authenticated-ui-smoke.mjs`、`ComplianceGuardTest` 与 `compliance-guard.test.ts`。
+- **M4 终版全仓实测门禁结果**：
+  - 后端 Maven 四模块（Temurin JDK `21.0.13+9`）：`learning-common` **5/5**、`learning-service` **289/289**、`ai-service` **189/189**、`learning-gateway` **13/13**，合计 **496/496 passed**（0 失败 / 0 错误 / 0 跳过）；
+  - Python Knowledge Bridge（`.venv` `unittest discover`）：**34/34 passed**；
+  - 前端全量 Vitest（`npx vitest run --maxWorkers=2`）：**124 passed (124)** 个测试文件 / **524 passed (524)** 项用例；
+  - 静态样式与构建：`scan-vue-classes.mjs --check` **93** Vue 文件 / **4,165** 类用法 / **429** 全局类 / **0 missing classes**；4 份全局 CSS 共 **104,014 B**；**0 `!important`**；`npm run build` **0 error / 0 chunk warning**；
+  - Playwright 双视口 UI 冒烟：**224/224 场景 passed**（`1440×900` & `1280×800`，0 横向溢出，抽检后已彻底清理 `.ui-visual-review`）；
+  - 容器编排与数据库：`deploy/compose.server.yml` 与 `deploy/compose.intranet.yml` 的 `docker compose config --quiet` 均通过（exit `0`），Flyway 严格维持 **24** 个脚本（**V24**）。
