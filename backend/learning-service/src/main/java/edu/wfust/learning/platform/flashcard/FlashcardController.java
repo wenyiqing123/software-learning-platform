@@ -43,6 +43,14 @@ public class FlashcardController {
         return service.review(owner(auth), knowledgePointId, request.recallRating());
     }
 
+    @PostMapping("/{knowledgePointId}/queue")
+    public FlashcardService.FlashcardView enqueue(
+        Authentication auth,
+        @PathVariable Long knowledgePointId
+    ) {
+        return service.enqueueForImmediateReview(owner(auth), knowledgePointId);
+    }
+
     private long owner(Authentication auth) {
         return Long.parseLong(auth.getName());
     }

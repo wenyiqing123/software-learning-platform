@@ -18,6 +18,7 @@ import java.util.Map;
 
 @Service
 public class StudyPlanService {
+    public static final String CUSTOM_REASON_PREFIX = "助教建议 · ";
     private static final int REVIEW_MINUTES=5, READ_MINUTES=15, PRACTICE_MINUTES=10;
     private final StudyPlanMapper plans;
     private final SpacedReviewMapper reviews;
@@ -48,11 +49,24 @@ public class StudyPlanService {
         if(plan==null) throw new IllegalStateException("无法保存每日学习计划");
         List<StudyPlanMapper.TaskRow> previous=plans.tasks(userId,plan.id());
         Map<String,StudyPlanMapper.TaskRow> finalized=new LinkedHashMap<>();
-        for(var task:previous) if(!"PENDING".equals(task.state())) finalized.put(key(task.type(),task.targetId()),task);
+        int preservedCustomMinutes = 0;
+        int maxOrder = 0;
+        for(var task:previous) {
+            if (task.sortOrder() != null) {
+                maxOrder = Math.max(maxOrder, task.sortOrder());
+            }
+            if(!"PENDING".equals(task.state())) {
+                finalized.put(key(task.type(),task.targetId()),task);
+            } else if (isCustomTask(task)) {
+                // 保留经学生审批/手动追加的待办任务，避免切换至今日计划页刷新时被删除
+                finalized.put(key(task.type(),task.targetId()),task);
+                preservedCustomMinutes += task.minutes() == null ? 0 : Math.max(0, task.minutes());
+            }
+        }
         plans.deletePending(userId,plan.id());
         int completedMinutes=plans.completedMinutes(userId,plan.id());
         if(completedMinutes>budget) throw new ResponseStatusException(HttpStatus.CONFLICT,"已完成任务预计用时超过新预算，请提高预算后刷新");
-        int remaining=budget-completedMinutes,order=1;
+        int remaining=Math.max(0, budget-completedMinutes-preservedCustomMinutes),order=maxOrder+1;
         LocalDateTime tomorrow=date.plusDays(1).atStartOfDay();
         for(var candidate:plans.reviewCandidates(userId,tomorrow))
             remaining=add(plan,userId,"REVIEW",candidate.getTargetId(),candidate.getTitle(),candidate.getDetail(),REVIEW_MINUTES,"已到复习时间",remaining,order++,finalized,candidate.getCourseId());
@@ -77,6 +91,146 @@ public class StudyPlanService {
         }
         return view(plan,plans.tasks(userId,plan.id()));
     }
+
+    @Transactional
+    public AddItemResult addCustomItem(long userId, AddItemRequest request) {
+        if (request == null || request.type() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "学习计划任务类型无效");
+        }
+        String type = request.type().trim().toUpperCase(java.util.Locale.ROOT);
+        if (!List.of("REVIEW", "READING", "PRACTICE").contains(type)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不支持的学习计划任务类型");
+        }
+        int minutes = resolveCustomMinutes(type, request.minutes());
+        ResolvedTarget target = resolveCustomTarget(userId, type, request.targetId(), request.knowledgePointId());
+
+        LocalDate date = LocalDate.now(clock);
+        StudyPlanMapper.PlanRow plan = plans.findPlan(userId, date);
+        if (plan == null) {
+            plans.savePlan(new StudyPlanMapper.PlanRow(null, userId, date, 30));
+            plan = plans.findPlan(userId, date);
+            if (plan == null) {
+                throw new IllegalStateException("无法保存每日学习计划");
+            }
+        }
+        StudyPlanMapper.TaskRow existing = plans.findTaskByTypeAndTarget(userId, plan.id(), type, target.targetId());
+        if (existing != null) {
+            return new AddItemResult(taskView(existing), true);
+        }
+        int maxOrder = 0;
+        List<StudyPlanMapper.TaskRow> currentTasks = plans.tasks(userId, plan.id());
+        if (currentTasks != null) {
+            for (var task : currentTasks) {
+                if (task.sortOrder() != null) {
+                    maxOrder = Math.max(maxOrder, task.sortOrder());
+                }
+            }
+        }
+        String reason = normalizeCustomReason(request.reason());
+        plans.insertTask(new StudyPlanMapper.TaskRow(
+                null,
+                plan.id(),
+                userId,
+                type,
+                target.targetId(),
+                truncate(target.title(), 300),
+                truncate(target.detail(), 500),
+                minutes,
+                reason,
+                "PENDING",
+                maxOrder + 1,
+                target.courseId()
+        ));
+        StudyPlanMapper.TaskRow saved = plans.findTaskByTypeAndTarget(userId, plan.id(), type, target.targetId());
+        if (saved == null) {
+            throw new IllegalStateException("追加学习计划任务失败");
+        }
+        return new AddItemResult(taskView(saved), false);
+    }
+
+    private ResolvedTarget resolveCustomTarget(long userId, String type, Long targetId, Long knowledgePointId) {
+        return switch (type) {
+            case "REVIEW" -> {
+                if (targetId == null || targetId <= 0) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "错题复习任务必须指定有效的错题编号");
+                }
+                reviews.synchronizeOpenWrongQuestions(userId);
+                reviews.reopenNewlyUnmastered(userId);
+                reviews.resetAfterNewAttempt(userId);
+                var candidate = plans.findOwnedReviewTarget(userId, targetId);
+                if (candidate == null) {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "错题记录不存在、不属于当前用户或已掌握");
+                }
+                yield new ResolvedTarget(candidate.getTargetId(), candidate.getTitle(), candidate.getDetail(), candidate.getCourseId());
+            }
+            case "READING" -> {
+                StudyPlanMapper.ReadingCandidate candidate = targetId != null && targetId > 0
+                        ? plans.findReadingTarget(targetId)
+                        : (knowledgePointId != null && knowledgePointId > 0
+                            ? plans.findFirstReadingTargetByKnowledgePoint(knowledgePointId)
+                            : null);
+                if (targetId == null && (knowledgePointId == null || knowledgePointId <= 0)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "课程阅读任务必须指定小节或知识点编号");
+                }
+                if (candidate == null) {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "对应的启用课程小节不存在");
+                }
+                yield new ResolvedTarget(candidate.getTargetId(), candidate.getTitle(), candidate.getDetail(), candidate.getCourseId());
+            }
+            case "PRACTICE" -> {
+                StudyPlanMapper.PracticeCandidate candidate = targetId != null && targetId > 0
+                        ? plans.findPracticeTarget(targetId)
+                        : (knowledgePointId != null && knowledgePointId > 0
+                            ? plans.findFirstPracticeTargetByKnowledgePoint(knowledgePointId)
+                            : null);
+                if (targetId == null && (knowledgePointId == null || knowledgePointId <= 0)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "专项练习任务必须指定题目或知识点编号");
+                }
+                if (candidate == null) {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "对应的启用练习题目不存在");
+                }
+                yield new ResolvedTarget(candidate.getTargetId(), candidate.getTitle(), candidate.getDetail(), candidate.getCourseId());
+            }
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不支持的学习计划任务类型");
+        };
+    }
+
+    private static int resolveCustomMinutes(String type, Integer requested) {
+        if (requested == null) {
+            return switch (type) {
+                case "REVIEW" -> REVIEW_MINUTES;
+                case "READING" -> READ_MINUTES;
+                default -> PRACTICE_MINUTES;
+            };
+        }
+        if (requested < 5 || requested > 60) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "单项计划建议时长需在 5–60 分钟之间");
+        }
+        return requested;
+    }
+
+    private static boolean isCustomTask(StudyPlanMapper.TaskRow task) {
+        return task != null && task.reason() != null && task.reason().startsWith(CUSTOM_REASON_PREFIX);
+    }
+
+    private static String normalizeCustomReason(String raw) {
+        String clean = raw == null ? "" : raw.replaceAll("[\\r\\n]+", " ").trim();
+        if (clean.isEmpty()) {
+            clean = "基于薄弱项与图谱诊断确认追加";
+        }
+        String prefixed = clean.startsWith(CUSTOM_REASON_PREFIX) ? clean : CUSTOM_REASON_PREFIX + clean;
+        return truncate(prefixed, 300);
+    }
+
+    private static String truncate(String text, int maxLen) {
+        if (text == null) {
+            return "";
+        }
+        String trimmed = text.trim();
+        return trimmed.length() <= maxLen ? trimmed : trimmed.substring(0, maxLen);
+    }
+
+    private record ResolvedTarget(Long targetId, String title, String detail, Long courseId) { }
 
     private int add(StudyPlanMapper.PlanRow plan,long userId,String type,long targetId,String title,String detail,int minutes,
                     String reason,int remaining,int order,Map<String,StudyPlanMapper.TaskRow> finalized,Long courseId) {
@@ -122,6 +276,8 @@ public class StudyPlanService {
         return new PlanTaskView(row.id(),row.type(),row.targetId(),row.title(),row.detail(),row.minutes(),row.reason(),row.state(),path);
     }
     private String key(String type,long id){return type+":"+id;}
+    public record AddItemRequest(String type,Long targetId,Long knowledgePointId,Integer minutes,String reason) { }
+    public record AddItemResult(PlanTaskView task,boolean alreadyExists) { }
     public record PlanView(Long id,LocalDate date,int budgetMinutes,List<PlanTaskView> tasks) { }
     public record PlanTaskView(Long id,String type,Long targetId,String title,String detail,int minutes,String reason,String state,String path) { }
 }

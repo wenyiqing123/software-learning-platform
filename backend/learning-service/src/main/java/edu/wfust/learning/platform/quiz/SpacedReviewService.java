@@ -164,6 +164,30 @@ public class SpacedReviewService {
         evictUserCachesAfterCommit(userId);
     }
 
+    @Transactional
+    public PrioritizeResult prioritize(long userId, long wrongId) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        WrongQuestionEntity wrong = wrongQuestions.selectOne(new QueryWrapper<WrongQuestionEntity>()
+                .eq("id", wrongId)
+                .eq("user_id", userId)
+                .last("LIMIT 1 FOR UPDATE"));
+        if (wrong == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "错题不存在");
+        }
+        if ("MASTERED".equals(wrong.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "该错题已标记掌握，无需优先调度复习");
+        }
+        synchronize(userId);
+        if (reviews.setState(userId, wrongId, "ACTIVE", now) == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "复习任务不存在");
+        }
+        if (eventPublisher != null) {
+            eventPublisher.publishWrongQuestionChanged(userId, wrongId);
+        }
+        evictUserCachesAfterCommit(userId);
+        return new PrioritizeResult(wrong.getId(), wrong.getQuestionId(), "ACTIVE", now, true);
+    }
+
     private void synchronizeSafely(long userId) {
         Object lock = USER_SYNC_LOCKS[Math.floorMod(userId, SYNC_LOCK_STRIPES)];
         synchronized (lock) {
@@ -230,4 +254,5 @@ public class SpacedReviewService {
     public record ReviewRequest(List<String> answer, int recallRating, UUID requestKey) { }
     public record ReviewCard(Long wrongQuestionId, Long questionId, String question, String knowledgePoint, String questionType, List<QuizService.OptionView> options, Integer wrongCount, LocalDateTime dueAt, Integer previousIntervalMinutes, Long sectionId) { }
     public record ReviewResult(Long attemptId, Long questionId, boolean correct, List<String> correctAnswer, String explanation, int recallRating, int intervalMinutes, LocalDateTime nextDueAt, boolean mastered, int consecutiveSuccessfulReviews) { }
+    public record PrioritizeResult(Long wrongQuestionId, Long questionId, String state, LocalDateTime dueAt, boolean dueNow) { }
 }

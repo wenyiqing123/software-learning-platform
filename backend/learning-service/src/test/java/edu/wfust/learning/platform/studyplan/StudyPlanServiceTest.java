@@ -57,4 +57,53 @@ class StudyPlanServiceTest {
         assertThatThrownBy(()->service.updateTask(7,4,"COMPLETE")).isInstanceOf(ResponseStatusException.class);
         verify(plans,never()).updateState(anyLong(),anyLong(),anyLong(),anyString(),any());
         verify(plans).hasCorrectAttempt(eq(7L),eq(31L),any(),any());
-    }}
+    }
+
+    @Test void addsCustomPracticeItemIdempotentlyAndPreservesItAcrossRegenerate() {
+        var date = clock.instant().atZone(clock.getZone()).toLocalDate();
+        var plan = new StudyPlanMapper.PlanRow(11L, 7L, date, 30);
+        when(plans.findPlan(7L, date)).thenReturn(plan);
+
+        var practice = new StudyPlanMapper.PracticeCandidate();
+        practice.setTargetId(51L);
+        practice.setTitle("等价类划分练习");
+        practice.setDetail("黑盒测试");
+        practice.setCourseId(3L);
+        practice.setMastery(42.0);
+        when(plans.findFirstPracticeTargetByKnowledgePoint(9L)).thenReturn(practice);
+
+        var customTask = new StudyPlanMapper.TaskRow(
+                88L, 11L, 7L, "PRACTICE", 51L, "等价类划分练习", "黑盒测试", 15,
+                StudyPlanService.CUSTOM_REASON_PREFIX + "巩固等价类划分薄弱点", "PENDING", 1, 3L);
+        when(plans.findTaskByTypeAndTarget(7L, 11L, "PRACTICE", 51L))
+                .thenReturn(null)
+                .thenReturn(customTask)
+                .thenReturn(customTask);
+        when(plans.tasks(7L, 11L))
+                .thenReturn(List.of())
+                .thenReturn(List.of(customTask))
+                .thenReturn(List.of(customTask));
+
+        var first = service.addCustomItem(7L, new StudyPlanService.AddItemRequest("PRACTICE", null, 9L, 15, "巩固等价类划分薄弱点"));
+        assertThat(first.alreadyExists()).isFalse();
+        assertThat(first.task().id()).isEqualTo(88L);
+        assertThat(first.task().reason()).startsWith(StudyPlanService.CUSTOM_REASON_PREFIX);
+        verify(plans, times(1)).insertTask(any());
+
+        // 二次追加相同目标直接幂等返回已有任务
+        var duplicate = service.addCustomItem(7L, new StudyPlanService.AddItemRequest("PRACTICE", null, 9L, 15, "重复建议"));
+        assertThat(duplicate.alreadyExists()).isTrue();
+        assertThat(duplicate.task().id()).isEqualTo(88L);
+        verify(plans, times(1)).insertTask(any());
+
+        // generate() 刷新今日计划时，自定义待办不占用后重复插入，且预算扣除自定义任务用时
+        when(plans.completedMinutes(7L, 11L)).thenReturn(0);
+        when(plans.reviewCandidates(eq(7L), any())).thenReturn(List.of());
+        when(plans.readingCandidates(7L)).thenReturn(List.of());
+        when(plans.practiceCandidates(7L)).thenReturn(List.of(practice));
+
+        var regenerated = service.generate(7L, 30);
+        assertThat(regenerated.tasks()).singleElement().satisfies(t -> assertThat(t.id()).isEqualTo(88L));
+        verify(plans, times(1)).insertTask(any());
+    }
+}

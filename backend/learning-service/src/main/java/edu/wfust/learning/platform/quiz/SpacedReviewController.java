@@ -33,6 +33,10 @@ public class SpacedReviewController {
     public void state(Authentication auth,@PathVariable Long wrongQuestionId,@Valid @RequestBody StateRequest request) {
         service.setState(owner(auth),wrongQuestionId,request.state());
     }
+    @PostMapping("/{wrongQuestionId}/prioritize")
+    public SpacedReviewService.PrioritizeResult prioritize(Authentication auth,@PathVariable Long wrongQuestionId) {
+        return service.prioritize(owner(auth),wrongQuestionId);
+    }
     private long owner(Authentication auth) { return Long.parseLong(auth.getName()); }
     public record ReviewRequest(@NotEmpty List<String> answer,@Min(0) @Max(3) int recallRating,@NotNull UUID requestKey) { }
     public record StateRequest(@NotNull String state) { }

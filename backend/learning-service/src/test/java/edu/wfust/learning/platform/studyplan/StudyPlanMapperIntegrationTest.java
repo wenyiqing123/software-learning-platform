@@ -36,13 +36,19 @@ class StudyPlanMapperIntegrationTest {
             DROP ALL OBJECTS;
             CREATE TABLE course(id BIGINT PRIMARY KEY,name VARCHAR(120),enabled BOOLEAN);
             CREATE TABLE course_chapter(id BIGINT PRIMARY KEY,course_id BIGINT,name VARCHAR(120),sort_order INT);
-            CREATE TABLE knowledge_point(id BIGINT PRIMARY KEY,course_id BIGINT,enabled BOOLEAN);
+            CREATE TABLE knowledge_point(id BIGINT PRIMARY KEY,course_id BIGINT,name VARCHAR(160),enabled BOOLEAN);
             CREATE TABLE course_study_section(id BIGINT PRIMARY KEY,course_id BIGINT,chapter_id BIGINT,knowledge_point_id BIGINT,title VARCHAR(160),sort_order INT);
             CREATE TABLE course_study_progress(user_id BIGINT,section_id BIGINT,completed BOOLEAN);
-            INSERT INTO course VALUES(1,'软件工程',TRUE);
+            CREATE TABLE quiz_question(id BIGINT PRIMARY KEY,course_id BIGINT,knowledge_point_id BIGINT,stem VARCHAR(500),difficulty INT,enabled BOOLEAN);
+            CREATE TABLE wrong_question(id BIGINT PRIMARY KEY,user_id BIGINT,question_id BIGINT,status VARCHAR(24));
+            CREATE TABLE daily_study_plan(id BIGINT AUTO_INCREMENT PRIMARY KEY,user_id BIGINT,plan_date DATE,budget_minutes SMALLINT,updated_at TIMESTAMP(6));
+            CREATE TABLE daily_study_task(id BIGINT AUTO_INCREMENT PRIMARY KEY,plan_id BIGINT,user_id BIGINT,task_type VARCHAR(16),target_id BIGINT,target_title VARCHAR(300),target_detail VARCHAR(500),minutes SMALLINT,reason VARCHAR(300),state VARCHAR(16),sort_order SMALLINT,course_id BIGINT,completed_at TIMESTAMP(6),UNIQUE KEY uk_daily_task_plan_target(plan_id,task_type,target_id));
+            INSERT INTO course VALUES(1,'软件工程',TRUE),(2,'停用课程',FALSE);
             INSERT INTO course_chapter VALUES(2,1,'需求分析',1);
-            INSERT INTO knowledge_point VALUES(3,1,TRUE);
+            INSERT INTO knowledge_point VALUES(3,1,'数据流图',TRUE),(4,2,'旧知识点',FALSE);
             INSERT INTO course_study_section VALUES(4,1,2,3,'学习需求分析',1);
+            INSERT INTO quiz_question VALUES(51,1,3,'DFD 加工怎么命名？',2,TRUE),(52,2,4,'已停用题目',1,FALSE);
+            INSERT INTO wrong_question VALUES(61,7,51,'UNMASTERED'),(62,7,51,'MASTERED'),(63,8,51,'UNMASTERED');
             """;
         new ResourceDatabasePopulator(new org.springframework.core.io.ByteArrayResource(sql.getBytes(java.nio.charset.StandardCharsets.UTF_8))).execute(dataSource);
     }
@@ -54,5 +60,33 @@ class StudyPlanMapperIntegrationTest {
             assertThat(candidate.getCourseId()).isEqualTo(1L);
             assertThat(candidate.getTitle()).isEqualTo("学习需求分析");
         });
+    }
+
+    @Test void deletePendingPreservesCustomAssistantTasksAndResolvesOwnedEnabledTargetsInH2MySqlMode() {
+        var today = java.time.LocalDate.of(2026, 12, 1);
+        mapper.savePlan(new StudyPlanMapper.PlanRow(null, 7L, today, 30));
+        var plan = mapper.findPlan(7L, today);
+        assertThat(plan).isNotNull();
+
+        mapper.insertTask(new StudyPlanMapper.TaskRow(null, plan.id(), 7L, "READING", 4L, "学习需求分析", "软件工程 · 需求分析", 15, "课程小节尚未标记完成", "PENDING", 1, 1L));
+        mapper.insertTask(new StudyPlanMapper.TaskRow(null, plan.id(), 7L, "PRACTICE", 51L, "DFD 加工怎么命名？", "数据流图", 10, "助教建议 · 巩固核心薄弱概念", "PENDING", 2, 1L));
+
+        int deleted = mapper.deletePending(7L, plan.id());
+        assertThat(deleted).isEqualTo(1);
+        var remaining = mapper.tasks(7L, plan.id());
+        assertThat(remaining).singleElement().satisfies(task -> {
+            assertThat(task.type()).isEqualTo("PRACTICE");
+            assertThat(task.reason()).startsWith("助教建议 · ");
+        });
+
+        assertThat(mapper.findReadingTarget(4L)).isNotNull();
+        assertThat(mapper.findFirstReadingTargetByKnowledgePoint(3L)).isNotNull();
+        assertThat(mapper.findPracticeTarget(51L)).isNotNull();
+        assertThat(mapper.findPracticeTarget(52L)).isNull();
+        assertThat(mapper.findFirstPracticeTargetByKnowledgePoint(3L)).isNotNull();
+        assertThat(mapper.findOwnedReviewTarget(7L, 61L)).isNotNull();
+        assertThat(mapper.findOwnedReviewTarget(7L, 62L)).isNull();
+        assertThat(mapper.findOwnedReviewTarget(7L, 63L)).isNull();
+        assertThat(mapper.findTaskByTypeAndTarget(7L, plan.id(), "PRACTICE", 51L)).isNotNull();
     }
 }

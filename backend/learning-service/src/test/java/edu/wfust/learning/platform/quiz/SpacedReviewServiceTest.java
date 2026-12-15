@@ -170,4 +170,37 @@ class SpacedReviewServiceTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM spaced_review_schedule WHERE user_id = 7 AND wrong_question_id = 9", Integer.class))
                 .isEqualTo(1);
     }
+
+    @Test void prioritizeActivatesUnmasteredWrongQuestionAndRejectsCrossUserOrMastered() {
+        when(wrong.selectOne(any())).thenReturn(null);
+        assertThatThrownBy(() -> service.prioritize(8L, 9L))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("错题不存在");
+
+        WrongQuestionEntity mastered = new WrongQuestionEntity();
+        mastered.setId(10L);
+        mastered.setUserId(7L);
+        mastered.setQuestionId(32L);
+        mastered.setStatus("MASTERED");
+        when(wrong.selectOne(any())).thenReturn(mastered);
+        assertThatThrownBy(() -> service.prioritize(7L, 10L))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("已标记掌握");
+
+        WrongQuestionEntity open = new WrongQuestionEntity();
+        open.setId(9L);
+        open.setUserId(7L);
+        open.setQuestionId(31L);
+        open.setStatus("UNMASTERED");
+        when(wrong.selectOne(any())).thenReturn(open);
+        when(reviews.setState(eq(7L), eq(9L), eq("ACTIVE"), any())).thenReturn(1);
+
+        var prioritized = service.prioritize(7L, 9L);
+        assertThat(prioritized.wrongQuestionId()).isEqualTo(9L);
+        assertThat(prioritized.questionId()).isEqualTo(31L);
+        assertThat(prioritized.state()).isEqualTo("ACTIVE");
+        assertThat(prioritized.dueNow()).isTrue();
+        verify(reviews).synchronizeOpenWrongQuestions(7L);
+        verify(reviews).setState(eq(7L), eq(9L), eq("ACTIVE"), any());
+    }
 }

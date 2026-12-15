@@ -17,10 +17,61 @@ public interface StudyPlanMapper {
     int savePlan(PlanRow plan);
     @Select("SELECT id,plan_id AS planId,user_id AS userId,task_type AS type,target_id AS targetId,target_title AS title,target_detail AS detail,minutes,reason,state,sort_order AS sortOrder,course_id AS courseId FROM daily_study_task WHERE user_id=#{userId} AND plan_id=#{planId} ORDER BY sort_order,id")
     List<TaskRow> tasks(@Param("userId") long userId,@Param("planId") long planId);
-    @Delete("DELETE FROM daily_study_task WHERE user_id=#{userId} AND plan_id=#{planId} AND state='PENDING'") int deletePending(@Param("userId") long userId,@Param("planId") long planId);
+    @Delete("DELETE FROM daily_study_task WHERE user_id=#{userId} AND plan_id=#{planId} AND state='PENDING' AND reason NOT LIKE '助教建议 · %'") int deletePending(@Param("userId") long userId,@Param("planId") long planId);
     @Select("SELECT COALESCE(SUM(minutes),0) FROM daily_study_task WHERE user_id=#{userId} AND plan_id=#{planId} AND state='COMPLETED'") int completedMinutes(@Param("userId") long userId,@Param("planId") long planId);
     @Insert("INSERT IGNORE INTO daily_study_task(plan_id,user_id,task_type,target_id,target_title,target_detail,minutes,reason,state,sort_order,course_id) VALUES(#{planId},#{userId},#{type},#{targetId},#{title},#{detail},#{minutes},#{reason},'PENDING',#{sortOrder},#{courseId})") int insertTask(TaskRow task);
     @Select("SELECT id,plan_id AS planId,user_id AS userId,task_type AS type,target_id AS targetId,target_title AS title,target_detail AS detail,minutes,reason,state,sort_order AS sortOrder,course_id AS courseId FROM daily_study_task WHERE user_id=#{userId} AND plan_id=#{planId} AND id=#{taskId}") TaskRow findTask(@Param("userId") long userId,@Param("planId") long planId,@Param("taskId") long taskId);
+    @Select("SELECT id,plan_id AS planId,user_id AS userId,task_type AS type,target_id AS targetId,target_title AS title,target_detail AS detail,minutes,reason,state,sort_order AS sortOrder,course_id AS courseId FROM daily_study_task WHERE user_id=#{userId} AND plan_id=#{planId} AND task_type=#{type} AND target_id=#{targetId} LIMIT 1")
+    TaskRow findTaskByTypeAndTarget(@Param("userId") long userId,@Param("planId") long planId,@Param("type") String type,@Param("targetId") long targetId);
+    @Select("""
+        SELECT w.id AS targetId,q.stem AS title,COALESCE(kp.name,'错题复习') AS detail,c.id AS courseId
+        FROM wrong_question w
+        JOIN quiz_question q ON q.id=w.question_id AND q.enabled=TRUE
+        JOIN course c ON c.id=q.course_id AND c.enabled=TRUE
+        LEFT JOIN knowledge_point kp ON kp.id=q.knowledge_point_id
+        WHERE w.user_id=#{userId} AND w.id=#{wrongQuestionId} AND w.status<>'MASTERED'
+        LIMIT 1
+        """)
+    ReviewCandidate findOwnedReviewTarget(@Param("userId") long userId,@Param("wrongQuestionId") long wrongQuestionId);
+    @Select("""
+        SELECT s.id AS targetId,s.title AS title,CONCAT(c.name,' · ',ch.name) AS detail,c.id AS courseId
+        FROM course_study_section s
+        JOIN course c ON c.id=s.course_id AND c.enabled=TRUE
+        JOIN course_chapter ch ON ch.id=s.chapter_id AND ch.course_id=c.id
+        WHERE s.id=#{sectionId}
+        LIMIT 1
+        """)
+    ReadingCandidate findReadingTarget(@Param("sectionId") long sectionId);
+    @Select("""
+        SELECT s.id AS targetId,s.title AS title,CONCAT(c.name,' · ',ch.name) AS detail,c.id AS courseId
+        FROM course_study_section s
+        JOIN course c ON c.id=s.course_id AND c.enabled=TRUE
+        JOIN course_chapter ch ON ch.id=s.chapter_id AND ch.course_id=c.id
+        JOIN knowledge_point kp ON kp.id=s.knowledge_point_id AND kp.enabled=TRUE
+        WHERE s.knowledge_point_id=#{knowledgePointId}
+        ORDER BY s.sort_order,s.id
+        LIMIT 1
+        """)
+    ReadingCandidate findFirstReadingTargetByKnowledgePoint(@Param("knowledgePointId") long knowledgePointId);
+    @Select("""
+        SELECT q.id AS targetId,q.stem AS title,COALESCE(kp.name,'课程练习') AS detail,c.id AS courseId
+        FROM quiz_question q
+        JOIN course c ON c.id=q.course_id AND c.enabled=TRUE
+        LEFT JOIN knowledge_point kp ON kp.id=q.knowledge_point_id
+        WHERE q.id=#{questionId} AND q.enabled=TRUE AND (kp.id IS NULL OR kp.enabled=TRUE)
+        LIMIT 1
+        """)
+    PracticeCandidate findPracticeTarget(@Param("questionId") long questionId);
+    @Select("""
+        SELECT q.id AS targetId,q.stem AS title,COALESCE(kp.name,'课程练习') AS detail,c.id AS courseId
+        FROM quiz_question q
+        JOIN course c ON c.id=q.course_id AND c.enabled=TRUE
+        JOIN knowledge_point kp ON kp.id=q.knowledge_point_id AND kp.enabled=TRUE
+        WHERE q.knowledge_point_id=#{knowledgePointId} AND q.enabled=TRUE
+        ORDER BY q.difficulty,q.id
+        LIMIT 1
+        """)
+    PracticeCandidate findFirstPracticeTargetByKnowledgePoint(@Param("knowledgePointId") long knowledgePointId);
     @Update("UPDATE daily_study_task SET state=#{state},completed_at=#{completedAt} WHERE id=#{taskId} AND user_id=#{userId} AND plan_id=#{planId} AND state='PENDING'") int updateState(@Param("userId") long userId,@Param("planId") long planId,@Param("taskId") long taskId,@Param("state") String state,@Param("completedAt") LocalDateTime completedAt);
     @Update("UPDATE daily_study_task SET state='COMPLETED', completed_at=#{completedAt} WHERE user_id=#{userId} AND plan_id=#{planId} AND task_type=#{taskType} AND target_id=#{targetId} AND state='PENDING'") int completePendingTaskByTypeAndTarget(@Param("userId") long userId,@Param("planId") long planId,@Param("taskType") String taskType,@Param("targetId") long targetId,@Param("completedAt") LocalDateTime completedAt);
     @Select("SELECT COUNT(*) FROM course_study_progress WHERE user_id=#{userId} AND section_id=#{targetId} AND completed=TRUE") int sectionCompleted(@Param("userId") long userId,@Param("targetId") long targetId);
