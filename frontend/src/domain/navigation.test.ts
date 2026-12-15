@@ -25,8 +25,10 @@ describe('admin navigation domain helpers', () => {
     expect(isNavSubItemActive(contentItems[0], '/admin/content', { tab: 'unknown' })).toBe(true)
 
     const expItems = ADMIN_SECTIONS['admin-experiments']
+    expect(expItems).toHaveLength(4)
     expect(isNavSubItemActive(expItems[0], '/admin/experiments', {})).toBe(true)
     expect(isNavSubItemActive(expItems[2], '/admin/experiments', { tab: 'evaluation' })).toBe(true)
+    expect(isNavSubItemActive(expItems[3], '/admin/experiments', { tab: 'agent-observability' })).toBe(true)
     expect(isNavSubItemActive(expItems[1], '/admin/content', { tab: 'tasks' })).toBe(false)
   })
 

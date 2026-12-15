@@ -16,6 +16,7 @@ describe('thesis compliance guards', () => {
       'src/components/FeynmanTeachBackPanel.vue',
       'src/components/ExperimentResultGrid.vue',
       'src/views/ExperimentsView.vue',
+      'src/views/AdminAgentObservabilityView.vue',
     ].map(source).join('\n')
     const markers = [
       ['GROUNDED', '_ANSWER_', 'V', '3'].join(''),
@@ -40,6 +41,7 @@ describe('thesis compliance guards', () => {
       'src/domain/reviewHandout.ts',
       'src/views/AdminContentCenterView.vue',
       'src/views/AdminExperimentCenterView.vue',
+      'src/views/AdminAgentObservabilityView.vue',
       'src/views/TeachingDashboardView.vue',
       'src/views/EvaluationAdminView.vue',
       'src/views/MicroLessonAdminView.vue',

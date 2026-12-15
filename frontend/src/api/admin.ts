@@ -7,6 +7,7 @@ import type {
   AdminUserPage,
   AdminUserProfile,
   AdminUserSummary,
+  AgentObservabilityOverview,
   CoverageAuditReport,
   ExperimentGroup,
   ExperimentTask,
@@ -78,4 +79,9 @@ export const adminUnresolvedQuestions = (params?: { status?: 'ALL' | UnresolvedQ
 
 export const replyAdminUnresolvedQuestion = (id: number, replyContent: string) =>
   api.post<AdminUnresolvedQuestionItem>(`/admin/unresolved-questions/${id}/reply`, { replyContent }).then((r) => normalizeAdminUnresolved(r.data))
+
+export const fetchAgentObservabilityOverview = (limit = 30) =>
+  api.get<AgentObservabilityOverview>('/ai/admin/agent-observability/overview', {
+    params: { limit },
+  }).then((r) => r.data)
 

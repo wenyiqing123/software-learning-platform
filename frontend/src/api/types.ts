@@ -787,3 +787,85 @@ export interface StudyPortfolio {
   bookmarks: StudyPortfolioBookmarkItem[]
 }
 
+export interface AgentObservabilityRuntime {
+  agentscopeEnabled: boolean
+  sessionStoreMode: 'redis' | 'memory' | string
+  studioEnabled: boolean
+  studioStatus: 'DISABLED' | 'CONNECTING' | 'CONNECTED' | 'DEGRADED' | string
+  studioUrlConfigured: boolean
+  studioProject: string
+  droppedStudioReports: number
+  lastStudioReportAt?: string | null
+  lastStudioErrorSummary?: string | null
+}
+
+export interface AgentObservabilitySummary {
+  totalRuns: number
+  successRuns: number
+  failedRuns: number
+  degradedRuns: number
+  avgDurationMs: number
+  p95DurationMs: number
+  totalEstimatedTokens: number
+  socraticRuns: number
+  socraticRatio: number
+  feynmanRuns: number
+  feynmanConvergedCount: number
+}
+
+export interface AgentSubAgentStat {
+  agentName: string
+  displayLabel: string
+  invocations: number
+}
+
+export interface AgentToolStat {
+  toolName: string
+  displayLabel: string
+  calls: number
+  successCalls: number
+  errorCalls: number
+  blockedCalls: number
+  askingCalls: number
+  successRate: number
+  avgDurationMs: number
+  p95DurationMs: number
+}
+
+export interface AgentHitlMetrics {
+  totalProposals: number
+  pendingCount: number
+  approvedCount: number
+  rejectedCount: number
+  expiredCount: number
+  failedCount: number
+  approvalRate: number
+}
+
+export interface AgentRecentTraceItem {
+  traceId: string
+  anonSessionTag: string
+  activityType: string
+  engine: string
+  socraticMode: boolean
+  delegatedAgents: string[]
+  toolCount: number
+  durationMs: number
+  estimatedTokens: number
+  status: 'SUCCESS' | 'DEGRADED' | 'ERROR' | string
+  hitlActionType?: string | null
+  hitlOutcome?: string | null
+  timestamp: string
+}
+
+export interface AgentObservabilityOverview {
+  runtime: AgentObservabilityRuntime
+  summary: AgentObservabilitySummary
+  subAgents: AgentSubAgentStat[]
+  tools: AgentToolStat[]
+  hitl: AgentHitlMetrics
+  recentTraces: AgentRecentTraceItem[]
+  complianceNotice: string
+  generatedAt: string
+}
+

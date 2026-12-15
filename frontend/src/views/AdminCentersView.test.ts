@@ -13,6 +13,7 @@ vi.mock('./AdminUnresolvedQuestionsView.vue', () => ({ default: { template: '<di
 vi.mock('./ExperimentsView.vue', () => ({ default: { template: '<div data-testid="experiment-center" />' } }))
 vi.mock('./ExperimentTaskAdminView.vue', () => ({ default: { template: '<div data-testid="task-center" />' } }))
 vi.mock('./EvaluationAdminView.vue', () => ({ default: { template: '<div data-testid="evaluation-center" />' } }))
+vi.mock('./AdminAgentObservabilityView.vue', () => ({ default: { template: '<div data-testid="observability-center" />' } }))
 
 async function mountWith(component: any, path: string) {
   const router = createRouter({
@@ -52,6 +53,10 @@ describe('administrator workbench centers', () => {
     await flushPromises()
     expect(router.currentRoute.value.query.tab).toBe('evaluation')
     expect(wrapper.find('[data-testid="evaluation-center"]').exists()).toBe(true)
+    await wrapper.findAll('[role="tab"]')[3].trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.tab).toBe('agent-observability')
+    expect(wrapper.find('[data-testid="observability-center"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -74,11 +79,12 @@ describe('administrator workbench centers', () => {
     }
   })
 
-  it('mounts all 3 experiment center tabs correctly via direct deep link', async () => {
+  it('mounts all 4 experiment center tabs correctly via direct deep link', async () => {
     const cases = [
       { tab: 'comparison', testId: 'experiment-center', tabTestId: 'tab-comparison' },
       { tab: 'tasks', testId: 'task-center', tabTestId: 'tab-tasks' },
       { tab: 'evaluation', testId: 'evaluation-center', tabTestId: 'tab-evaluation' },
+      { tab: 'agent-observability', testId: 'observability-center', tabTestId: 'tab-agent-observability' },
     ]
 
     for (const c of cases) {

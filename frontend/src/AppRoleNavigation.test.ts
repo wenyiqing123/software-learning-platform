@@ -115,6 +115,7 @@ describe('App role navigation', () => {
       expect(flyout?.textContent).toContain('问答对照实验')
       expect(flyout?.textContent).toContain('任务与分组')
       expect(flyout?.textContent).toContain('评价统计')
+      expect(flyout?.textContent).toContain('智能体观测台')
       expect(wrapper.find('[data-testid="topbar-student-guide"]').exists()).toBe(false)
     } finally {
       wrapper.unmount()

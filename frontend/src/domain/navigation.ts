@@ -51,12 +51,13 @@ export const ADMIN_SECTIONS: Record<string, SectionItem[]> = {
     { path: '/admin/experiments', label: '问答对照实验', query: { tab: 'comparison' } },
     { path: '/admin/experiments', label: '任务与分组', query: { tab: 'tasks' } },
     { path: '/admin/experiments', label: '评价统计', query: { tab: 'evaluation' } },
+    { path: '/admin/experiments', label: '智能体观测台', query: { tab: 'agent-observability' } },
   ],
 }
 
 const ADMIN_TAB_CONFIG: Record<string, { defaultTab: string; validTabs: string[] }> = {
   '/admin/content': { defaultTab: 'course', validTabs: ['course', 'question-bank', 'diagnosis', 'micro-lessons', 'coverage', 'unresolved'] },
-  '/admin/experiments': { defaultTab: 'comparison', validTabs: ['comparison', 'tasks', 'evaluation'] },
+  '/admin/experiments': { defaultTab: 'comparison', validTabs: ['comparison', 'tasks', 'evaluation', 'agent-observability'] },
 }
 
 const COURSE_QUERY_KEYS = ['courseId', 'sectionId', 'knowledgePointId', 'entity']

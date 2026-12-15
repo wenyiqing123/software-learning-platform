@@ -776,6 +776,122 @@ function apiResponse(url, role, scenario, method, body = null) {
       },
     })
   }
+  if (path === '/api/ai/admin/agent-observability/overview') {
+    const requestedLimit = Number(new URL(url).searchParams.get('limit') || '30')
+    const traces = [
+      {
+        traceId: 'trace-smoke-obs-01',
+        anonSessionTag: 'STU-7F2A91',
+        activityType: 'TUTOR_STREAM',
+        engine: 'agentscope-v3',
+        socraticMode: true,
+        delegatedAgents: ['LearnerContextAnalyst', 'GraphEvidenceCoach'],
+        toolCount: 3,
+        durationMs: 520,
+        estimatedTokens: 640,
+        status: 'SUCCESS',
+        hitlActionType: 'CREATE_LEARNING_NOTE',
+        hitlOutcome: 'APPROVED',
+        timestamp: '2026-12-15T06:00:00Z',
+      },
+      {
+        traceId: 'trace-smoke-obs-02',
+        anonSessionTag: 'STU-4B18D3',
+        activityType: 'FEYNMAN_R2',
+        engine: 'agentscope-v3',
+        socraticMode: false,
+        delegatedAgents: ['FeynmanDialogueAgent'],
+        toolCount: 1,
+        durationMs: 310,
+        estimatedTokens: 0,
+        status: 'SUCCESS',
+        hitlActionType: null,
+        hitlOutcome: 'CONVERGED',
+        timestamp: '2026-12-15T05:56:00Z',
+      },
+    ]
+    return json({
+      runtime: {
+        agentscopeEnabled: true,
+        sessionStoreMode: 'redis',
+        studioEnabled: false,
+        studioStatus: 'DISABLED',
+        studioUrlConfigured: true,
+        studioProject: 'software-learning-platform',
+        droppedStudioReports: 0,
+        lastStudioReportAt: null,
+        lastStudioErrorSummary: '',
+      },
+      summary: {
+        totalRuns: 18,
+        successRuns: 16,
+        failedRuns: 1,
+        degradedRuns: 1,
+        avgDurationMs: 410,
+        p95DurationMs: 890,
+        totalEstimatedTokens: 9240,
+        socraticRuns: 6,
+        socraticRatio: 33.3,
+        feynmanRuns: 5,
+        feynmanConvergedCount: 4,
+      },
+      subAgents: [
+        { agentName: 'LearnerContextAnalyst', displayLabel: '学情诊断专员', invocations: 11 },
+        { agentName: 'GraphEvidenceCoach', displayLabel: '图谱核查专员', invocations: 13 },
+        { agentName: 'FeynmanDialogueAgent', displayLabel: '多轮费曼教练', invocations: 5 },
+      ],
+      tools: [
+        {
+          toolName: 'retrieve_course_knowledge_graph',
+          displayLabel: '检索课程知识图谱',
+          calls: 13,
+          successCalls: 12,
+          errorCalls: 1,
+          blockedCalls: 0,
+          askingCalls: 0,
+          successRate: 92.3,
+          avgDurationMs: 88,
+          p95DurationMs: 185,
+        },
+        {
+          toolName: 'get_student_mastery_map',
+          displayLabel: '读取时间衰减掌握度',
+          calls: 10,
+          successCalls: 10,
+          errorCalls: 0,
+          blockedCalls: 0,
+          askingCalls: 0,
+          successRate: 100,
+          avgDurationMs: 36,
+          p95DurationMs: 62,
+        },
+        {
+          toolName: 'propose_create_learning_note',
+          displayLabel: '提议保存学习笔记',
+          calls: 4,
+          successCalls: 0,
+          errorCalls: 0,
+          blockedCalls: 0,
+          askingCalls: 4,
+          successRate: 100,
+          avgDurationMs: 16,
+          p95DurationMs: 24,
+        },
+      ],
+      hitl: {
+        totalProposals: 8,
+        pendingCount: 1,
+        approvedCount: 5,
+        rejectedCount: 1,
+        expiredCount: 1,
+        failedCount: 0,
+        approvalRate: 83.3,
+      },
+      recentTraces: traces.slice(0, Math.max(1, Math.min(requestedLimit, traces.length))),
+      complianceNotice: '仅展示去标识化运行摘要、工具耗时与审批计数；不含后台约束模板文本、学生对话原文、附件载荷与题库答案。',
+      generatedAt: '2026-12-15T06:05:00Z',
+    })
+  }
   if (path === '/api/ai/dependencies') return json({ configured: true, pythonKnowledgeStatus: 'UP', rankedModelEnabled: false, rankedModelConfigured: false, rankedModelStatus: 'DISABLED' })
   if (path === '/api/system/status') return json({ checkedAt: new Date().toISOString(), dependencies: [{ key: 'mysql', label: 'MySQL', status: 'UP', impact: '' }, { key: 'python', label: 'Python Bridge', status: 'UP', impact: '' }] })
   if (path.startsWith('/api/ai/')) return json({ answer: '演示回答', mode: 'DIRECT', hasEvidence: true, triples: [], entities: [], error: null })
@@ -1328,6 +1444,7 @@ const visualScenarios = {
       const flyout = page.getByTestId('sidebar-flyout-menu')
       await flyout.waitFor({ state: 'visible' })
       await flyout.getByText('评价统计').waitFor({ state: 'visible' })
+      await flyout.getByText('智能体观测台').waitFor({ state: 'visible' })
       await page.mouse.move(480, 480)
       await flyout.waitFor({ state: 'detached' })
       await page.getByTestId('sidebar-collapse-toggle').click()
@@ -1339,6 +1456,25 @@ const visualScenarios = {
       await page.getByTestId('unresolved-feedback-micro').click()
       await page.waitForURL(url => url.pathname === '/admin/content' && url.searchParams.get('tab') === 'micro-lessons' && url.searchParams.get('source') === 'unresolved')
       await page.getByTestId('micro-lesson-mistake-hint').waitFor({ state: 'visible' })
+    } },
+    { route: '/admin/experiments?tab=agent-observability', name: 'admin-agent-observability', async check(page) {
+      if (await page.locator('.page-content h1').count() !== 1) throw new Error('Embedded agent observability tab duplicates page H1')
+      await page.getByTestId('agent-observability-page').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-runtime-strip').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-studio-status').getByText('Studio 未启用').waitFor({ state: 'visible' })
+      if (await page.locator('[data-testid="agent-obs-kpi-grid"] .obs-kpi-card').count() !== 4) {
+        throw new Error('Agent observability KPI grid did not render 4 cards')
+      }
+      const tableWrap = page.locator('.obs-table-wrap')
+      await tableWrap.waitFor({ state: 'visible' })
+      if (!await tableWrap.evaluate(el => el.scrollWidth <= el.clientWidth + 1)) {
+        throw new Error('Agent observability tools table overflows at desktop width')
+      }
+      await page.getByTestId('agent-obs-hitl-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-traces-panel').getByText('STU-7F2A91').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-copy-trace').first().click()
+      await page.getByTestId('agent-obs-refresh').click()
+      await page.getByTestId('agent-obs-compliance-note').waitFor({ state: 'visible' })
     } },
   ],
   GUEST: [],

@@ -1,0 +1,862 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { Activity, Check, Copy, Cpu, Database, RefreshCw, ShieldCheck } from '@lucide/vue'
+import { apiError, learningApi, type AgentObservabilityOverview } from '../api/client'
+import SectionHeading from '../components/SectionHeading.vue'
+import FeedbackState from '../components/FeedbackState.vue'
+
+defineProps<{ embedded?: boolean }>()
+
+const overview = ref<AgentObservabilityOverview | null>(null)
+const limit = ref(30)
+const loading = ref(true)
+const error = ref('')
+const copiedTraceId = ref('')
+let copyTimer: ReturnType<typeof setTimeout> | null = null
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  TUTOR_STREAM: '流式助教',
+  TUTOR_ASK: '同步助教',
+  HITL_DECISION: 'HITL 审批',
+}
+
+const HITL_ACTION_LABELS: Record<string, string> = {
+  CREATE_LEARNING_NOTE: '保存学习笔记',
+  CREATE_FLASHCARD: '加入概念闪卡',
+  ADD_STUDY_PLAN_ITEM: '追加学习计划',
+  SCHEDULE_WRONG_REVIEW: '优先错题复习',
+}
+
+const HITL_OUTCOME_LABELS: Record<string, string> = {
+  PENDING: '待确认',
+  APPROVED: '已执行',
+  REJECTED: '已拒绝',
+  EXPIRED: '已过期',
+  FAILED: '执行失败',
+}
+
+function activityLabel(code: string) {
+  if (code.startsWith('FEYNMAN_R')) {
+    return `费曼第 ${code.slice('FEYNMAN_R'.length) || '1'} 轮`
+  }
+  return ACTIVITY_LABELS[code] || code
+}
+
+function statusLabel(status: string) {
+  switch (String(status || '').toUpperCase()) {
+    case 'SUCCESS':
+      return '正常完成'
+    case 'DEGRADED':
+      return '降级运行'
+    case 'ERROR':
+      return '异常中断'
+    default:
+      return status || '未知'
+  }
+}
+
+function statusClass(status: string) {
+  switch (String(status || '').toUpperCase()) {
+    case 'SUCCESS':
+      return 'is-ok'
+    case 'DEGRADED':
+      return 'is-warn'
+    case 'ERROR':
+      return 'is-err'
+    default:
+      return 'is-muted'
+  }
+}
+
+function studioBadgeText(status: string) {
+  switch (String(status || '').toUpperCase()) {
+    case 'CONNECTED':
+      return 'Studio 已连接'
+    case 'DEGRADED':
+      return 'Studio 降级静默中'
+    case 'CONNECTING':
+      return 'Studio 连接中'
+    default:
+      return 'Studio 未启用'
+  }
+}
+
+function formatTime(iso?: string | null) {
+  if (!iso) return '—'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleTimeString('zh-CN', { hour12: false })
+}
+
+const toolTotals = computed(() => {
+  const list = overview.value?.tools ?? []
+  const totalCalls = list.reduce((sum, item) => sum + item.calls, 0)
+  const okCalls = list.reduce((sum, item) => sum + item.successCalls + item.askingCalls, 0)
+  const rate = totalCalls === 0 ? 0 : Math.round((okCalls * 1000) / totalCalls) / 10
+  return { totalCalls, rate }
+})
+
+const hasAnySample = computed(() => {
+  const data = overview.value
+  if (!data) return false
+  return data.summary.totalRuns > 0 || data.hitl.totalProposals > 0 || data.recentTraces.length > 0
+})
+
+const hitlSegments = computed(() => {
+  const hitl = overview.value?.hitl
+  if (!hitl) return []
+  const rows = [
+    { key: 'approved', label: '已批准执行', count: hitl.approvedCount, cls: 'is-approved' },
+    { key: 'rejected', label: '已拒绝', count: hitl.rejectedCount, cls: 'is-rejected' },
+    { key: 'pending', label: '待学生确认', count: hitl.pendingCount, cls: 'is-pending' },
+    { key: 'expired', label: '已过期', count: hitl.expiredCount, cls: 'is-expired' },
+    { key: 'failed', label: '执行失败', count: hitl.failedCount, cls: 'is-failed' },
+  ]
+  const total = rows.reduce((sum, r) => sum + r.count, 0)
+  return rows.map(r => ({
+    ...r,
+    pct: total === 0 ? 0 : Math.round((r.count * 1000) / total) / 10,
+  }))
+})
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    overview.value = await learningApi.fetchAgentObservabilityOverview(limit.value)
+  } catch (cause) {
+    error.value = apiError(cause, '智能体运行观测数据暂不可用')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function copyTraceId(traceId: string) {
+  if (!traceId) return
+  try {
+    await navigator.clipboard?.writeText(traceId)
+  } catch {
+    // 无剪贴板权限时仍展示已选提示
+  }
+  copiedTraceId.value = traceId
+  if (copyTimer) clearTimeout(copyTimer)
+  copyTimer = setTimeout(() => {
+    copiedTraceId.value = ''
+  }, 1800)
+}
+
+onMounted(() => void load())
+onBeforeUnmount(() => {
+  if (copyTimer) clearTimeout(copyTimer)
+})
+</script>
+
+<template>
+  <div class="page-stack agent-obs-page" data-testid="agent-observability-page">
+    <SectionHeading
+      :embedded="embedded"
+      title="智能体运行观测台"
+      description="聚合多智能体委派分布、工具耗时、HITL 审批状态与去标识化执行追踪。"
+    >
+      <div class="row-actions">
+        <select
+          v-model.number="limit"
+          class="obs-limit-select"
+          aria-label="最近追踪条数"
+          data-testid="agent-obs-limit"
+          @change="load"
+        >
+          <option :value="20">最近 20 条</option>
+          <option :value="30">最近 30 条</option>
+          <option :value="50">最近 50 条</option>
+        </select>
+        <button
+          type="button"
+          class="button button-outline"
+          data-testid="agent-obs-refresh"
+          :disabled="loading"
+          @click="load"
+        >
+          <RefreshCw :size="15" aria-hidden="true" />
+          <span>刷新</span>
+        </button>
+      </div>
+    </SectionHeading>
+
+    <div v-if="error" class="inline-notice error-notice" role="alert">{{ error }}</div>
+
+    <FeedbackState
+      v-if="loading && !overview"
+      loading
+      :delay-ms="150"
+      skeleton="list"
+      :skeleton-rows="4"
+      min-height="240px"
+      loading-title="正在加载智能体运行指标"
+    />
+
+    <template v-else-if="overview">
+      <section class="obs-runtime-strip" aria-label="运行时健康状态" data-testid="agent-obs-runtime-strip">
+        <span class="obs-runtime-pill" :class="overview.runtime.agentscopeEnabled ? 'is-ok' : 'is-warn'">
+          <Cpu :size="14" aria-hidden="true" />
+          <span>{{ overview.runtime.agentscopeEnabled ? 'AgentScope 2.0.5 已启用' : '传统稳健链路' }}</span>
+        </span>
+        <span class="obs-runtime-pill is-neutral">
+          <Database :size="14" aria-hidden="true" />
+          <span>{{ overview.runtime.sessionStoreMode === 'redis' ? 'Redis 会话存储（ACL 安全）' : '本地有界内存存储' }}</span>
+        </span>
+        <span
+          class="obs-runtime-pill"
+          :class="overview.runtime.studioStatus === 'CONNECTED' ? 'is-ok' : overview.runtime.studioStatus === 'DEGRADED' ? 'is-warn' : 'is-neutral'"
+          data-testid="agent-obs-studio-status"
+        >
+          <Activity :size="14" aria-hidden="true" />
+          <span>{{ studioBadgeText(overview.runtime.studioStatus) }}</span>
+        </span>
+        <span v-if="overview.runtime.droppedStudioReports > 0" class="obs-runtime-meta">
+          异步队列丢弃 {{ overview.runtime.droppedStudioReports }} 条
+        </span>
+        <span v-if="overview.runtime.lastStudioErrorSummary" class="obs-runtime-meta">
+          {{ overview.runtime.lastStudioErrorSummary }}
+        </span>
+      </section>
+
+      <section class="obs-kpi-grid" aria-label="核心运行指标" data-testid="agent-obs-kpi-grid">
+        <article class="obs-kpi-card">
+          <span class="obs-kpi-label">智能体总调用量</span>
+          <strong class="obs-kpi-value">{{ overview.summary.totalRuns }}</strong>
+          <small class="obs-kpi-sub">
+            正常 {{ overview.summary.successRuns }} · 降级 {{ overview.summary.degradedRuns }} · 异常 {{ overview.summary.failedRuns }}
+          </small>
+        </article>
+        <article class="obs-kpi-card">
+          <span class="obs-kpi-label">工具调用成功率</span>
+          <strong class="obs-kpi-value">{{ toolTotals.rate }}%</strong>
+          <small class="obs-kpi-sub">共 {{ toolTotals.totalCalls }} 次工具调用 · {{ overview.summary.totalEstimatedTokens }} tok</small>
+        </article>
+        <article class="obs-kpi-card">
+          <span class="obs-kpi-label">P95 响应耗时</span>
+          <strong class="obs-kpi-value">{{ overview.summary.p95DurationMs }} ms</strong>
+          <small class="obs-kpi-sub">平均 {{ overview.summary.avgDurationMs }} ms · 苏格拉底占比 {{ overview.summary.socraticRatio }}%</small>
+        </article>
+        <article class="obs-kpi-card">
+          <span class="obs-kpi-label">HITL 审批通过率</span>
+          <strong class="obs-kpi-value">{{ overview.hitl.approvalRate }}%</strong>
+          <small class="obs-kpi-sub">共生成 {{ overview.hitl.totalProposals }} 项提案 · 已批准 {{ overview.hitl.approvedCount }}</small>
+        </article>
+      </section>
+
+      <FeedbackState
+        v-if="!hasAnySample"
+        empty
+        empty-title="暂无智能体运行样本"
+        empty-text="当学生使用 AI 助教自由答疑、多轮费曼自检或审批行动提案后，将自动汇总脱敏指标与执行时间线。"
+      />
+
+      <template v-else>
+        <section class="obs-panel" aria-label="SubAgent 与工具性能明细" data-testid="agent-obs-tools-panel">
+          <header class="obs-panel-head">
+            <div>
+              <h2>智能体委派与工具调用明细</h2>
+              <p>汇总专职子智能体委派频次及只读/提案工具成功率和耗时分布。</p>
+            </div>
+            <span class="obs-feynman-badge">
+              费曼多轮 {{ overview.summary.feynmanRuns }} 次 · 收敛 {{ overview.summary.feynmanConvergedCount }} 次
+            </span>
+          </header>
+
+          <div v-if="overview.subAgents.length" class="obs-subagent-row">
+            <span v-for="sub in overview.subAgents" :key="sub.agentName" class="obs-subagent-chip">
+              <strong>{{ sub.displayLabel }}</strong>
+              <span>{{ sub.invocations }} 次</span>
+            </span>
+          </div>
+
+          <div v-if="overview.tools.length" class="obs-table-wrap" role="region" aria-label="工具性能统计" tabindex="0">
+            <table class="obs-table">
+              <thead>
+                <tr>
+                  <th scope="col">工具名称</th>
+                  <th scope="col">调用次数</th>
+                  <th scope="col">成功率</th>
+                  <th scope="col">拦截 / 待确认</th>
+                  <th scope="col">平均耗时</th>
+                  <th scope="col">P95 耗时</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="tool in overview.tools" :key="tool.toolName">
+                  <th scope="row">
+                    <span class="obs-tool-label">{{ tool.displayLabel }}</span>
+                    <code class="obs-tool-code">{{ tool.toolName }}</code>
+                  </th>
+                  <td>{{ tool.calls }}</td>
+                  <td>{{ tool.successRate }}%</td>
+                  <td>{{ tool.blockedCalls }} / {{ tool.askingCalls }}</td>
+                  <td>{{ tool.avgDurationMs }} ms</td>
+                  <td>{{ tool.p95DurationMs }} ms</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else class="obs-empty-inline">暂未产生工具调用明细。</p>
+        </section>
+
+        <section class="obs-panel" aria-label="HITL 写提案审批状态分布" data-testid="agent-obs-hitl-panel">
+          <header class="obs-panel-head">
+            <div>
+              <h2>HITL 写操作人工审批分布</h2>
+              <p>全部写库提案均需学生确认授权；展示终态比例与待确认存量。</p>
+            </div>
+            <span class="obs-hitl-total">总提案 {{ overview.hitl.totalProposals }}</span>
+          </header>
+
+          <div v-if="overview.hitl.totalProposals > 0" class="obs-hitl-bar" role="img" aria-label="HITL 审批状态比例条">
+            <span
+              v-for="seg in hitlSegments.filter(item => item.count > 0)"
+              :key="seg.key"
+              class="obs-hitl-segment"
+              :class="seg.cls"
+              :style="{ width: `${Math.max(4, seg.pct)}%` }"
+              :title="`${seg.label}：${seg.count}（${seg.pct}%）`"
+            ></span>
+          </div>
+
+          <div class="obs-hitl-legend">
+            <div v-for="seg in hitlSegments" :key="seg.key" class="obs-hitl-legend-item">
+              <span class="obs-dot" :class="seg.cls" aria-hidden="true"></span>
+              <span class="obs-legend-label">{{ seg.label }}</span>
+              <strong class="obs-legend-count">{{ seg.count }}</strong>
+              <span class="obs-legend-pct">{{ seg.pct }}%</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="obs-panel" aria-label="最近脱敏执行追踪时间线" data-testid="agent-obs-traces-panel">
+          <header class="obs-panel-head">
+            <div>
+              <h2>最近脱敏执行追踪时间线</h2>
+              <p>展示去标识化会话标签、委派链路、耗时与全链路 TraceId（支持一键复制排查）。</p>
+            </div>
+          </header>
+
+          <ul v-if="overview.recentTraces.length" class="obs-trace-list">
+            <li
+              v-for="(item, idx) in overview.recentTraces"
+              :key="`${item.traceId}-${idx}`"
+              class="obs-trace-row"
+              data-testid="agent-obs-trace-row"
+            >
+              <div class="obs-trace-main">
+                <div class="obs-trace-badges">
+                  <span class="obs-status-badge" :class="statusClass(item.status)">{{ statusLabel(item.status) }}</span>
+                  <span class="obs-activity-tag">{{ activityLabel(item.activityType) }}</span>
+                  <span v-if="item.socraticMode" class="obs-socratic-tag">苏格拉底引导</span>
+                  <span v-if="item.hitlActionType" class="obs-hitl-tag">
+                    {{ HITL_ACTION_LABELS[item.hitlActionType] || item.hitlActionType }}
+                    <template v-if="item.hitlOutcome">· {{ HITL_OUTCOME_LABELS[item.hitlOutcome] || item.hitlOutcome }}</template>
+                  </span>
+                </div>
+                <div class="obs-trace-meta">
+                  <span>会话 {{ item.anonSessionTag }}</span>
+                  <span v-if="item.delegatedAgents.length">委派 {{ item.delegatedAgents.join(' / ') }}</span>
+                  <span>工具 {{ item.toolCount }} 步</span>
+                  <span>{{ item.durationMs }} ms</span>
+                  <span v-if="item.estimatedTokens > 0">{{ item.estimatedTokens }} tok</span>
+                  <span>{{ formatTime(item.timestamp) }}</span>
+                </div>
+              </div>
+              <div v-if="item.traceId" class="obs-trace-id-box">
+                <code class="obs-trace-id">{{ item.traceId }}</code>
+                <button
+                  type="button"
+                  class="obs-copy-btn"
+                  data-testid="agent-obs-copy-trace"
+                  :aria-label="`复制链路标识 ${item.traceId}`"
+                  @click="copyTraceId(item.traceId)"
+                >
+                  <Check v-if="copiedTraceId === item.traceId" :size="13" aria-hidden="true" />
+                  <Copy v-else :size="13" aria-hidden="true" />
+                  <span>{{ copiedTraceId === item.traceId ? '已复制' : '复制' }}</span>
+                </button>
+              </div>
+            </li>
+          </ul>
+          <p v-else class="obs-empty-inline">暂无最近追踪记录。</p>
+        </section>
+      </template>
+
+      <p class="obs-compliance-note" data-testid="agent-obs-compliance-note">
+        <ShieldCheck :size="14" aria-hidden="true" />
+        <span>{{ overview.complianceNotice }}</span>
+      </p>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.agent-obs-page {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.obs-limit-select {
+  min-height: 36px;
+  padding: 6px 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  font-size: 13px;
+}
+
+.obs-runtime-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.obs-runtime-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.obs-runtime-pill.is-ok {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--border-focus);
+}
+
+.obs-runtime-pill.is-warn {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+  border-color: var(--border-default);
+}
+
+.obs-runtime-pill.is-neutral {
+  color: var(--text-muted);
+  background: var(--surface);
+}
+
+.obs-runtime-meta {
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.obs-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.obs-kpi-card {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.obs-kpi-label {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.obs-kpi-value {
+  color: var(--text);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.obs-kpi-sub {
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.obs-panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.obs-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.obs-panel-head h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.obs-panel-head p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.obs-feynman-badge,
+.obs-hitl-total {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.obs-subagent-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.obs-subagent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-xs);
+  font-size: 13px;
+}
+
+.obs-subagent-chip strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.obs-subagent-chip span {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.obs-table-wrap {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+
+.obs-table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+  border-top: 1px solid var(--border-soft);
+  text-align: right;
+}
+
+.obs-table :is(th, td) {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 13px;
+}
+
+.obs-table thead th {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--surface-soft);
+  white-space: nowrap;
+}
+
+.obs-table thead th:first-child,
+.obs-table tbody th {
+  text-align: left;
+}
+
+.obs-table tbody th {
+  background: transparent;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.obs-table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+.obs-tool-label {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.obs-tool-code {
+  display: inline-block;
+  margin-top: 2px;
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.obs-hitl-bar {
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--surface-soft);
+  gap: 2px;
+}
+
+.obs-hitl-segment {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+}
+
+.obs-hitl-segment.is-approved,
+.obs-dot.is-approved {
+  background: var(--accent);
+}
+
+.obs-hitl-segment.is-rejected,
+.obs-dot.is-rejected {
+  background: var(--border-strong);
+}
+
+.obs-hitl-segment.is-pending,
+.obs-dot.is-pending {
+  background: var(--warning);
+}
+
+.obs-hitl-segment.is-expired,
+.obs-dot.is-expired {
+  background: var(--text-subtle);
+}
+
+.obs-hitl-segment.is-failed,
+.obs-dot.is-failed {
+  background: var(--danger);
+}
+
+.obs-hitl-legend {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.obs-hitl-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+}
+
+.obs-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
+.obs-legend-label {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.obs-legend-count {
+  margin-left: auto;
+  color: var(--text);
+  font-weight: 700;
+}
+
+.obs-legend-pct {
+  color: var(--text-subtle);
+}
+
+.obs-trace-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.obs-trace-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-xs);
+}
+
+.obs-trace-main {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 360px;
+}
+
+.obs-trace-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.obs-status-badge,
+.obs-activity-tag,
+.obs-socratic-tag,
+.obs-hitl-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.obs-status-badge.is-ok {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.obs-status-badge.is-warn {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+}
+
+.obs-status-badge.is-err {
+  color: var(--danger-strong);
+  background: var(--danger-soft);
+}
+
+.obs-status-badge.is-muted {
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border-soft);
+}
+
+.obs-activity-tag {
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border-default);
+}
+
+.obs-socratic-tag {
+  color: var(--info-strong);
+  background: var(--info-soft);
+}
+
+.obs-hitl-tag {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.obs-trace-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.obs-trace-id-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.obs-trace-id {
+  padding: 3px 7px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.obs-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 3px 8px;
+  white-space: nowrap;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--motion), border-color var(--motion), color var(--motion);
+}
+
+.obs-copy-btn:hover {
+  color: var(--accent-strong);
+  border-color: var(--border-focus);
+  background: var(--surface-tint);
+}
+
+.obs-empty-inline {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.obs-compliance-note {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (max-width: 1100px) {
+  .obs-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .obs-hitl-legend {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .obs-kpi-grid,
+  .obs-hitl-legend {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

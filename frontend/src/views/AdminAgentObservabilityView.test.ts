@@ -1,0 +1,176 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import AdminAgentObservabilityView from './AdminAgentObservabilityView.vue'
+import type { AgentObservabilityOverview } from '../api/types'
+
+const learning = vi.hoisted(() => ({
+  fetchAgentObservabilityOverview: vi.fn(),
+}))
+
+vi.mock('../api/client', () => ({
+  learningApi: learning,
+  apiError: vi.fn((err: any, fallback?: string) => err?.message || fallback || '请求失败'),
+}))
+
+function sampleOverview(overrides: Partial<AgentObservabilityOverview> = {}): AgentObservabilityOverview {
+  return {
+    runtime: {
+      agentscopeEnabled: true,
+      sessionStoreMode: 'redis',
+      studioEnabled: false,
+      studioStatus: 'DISABLED',
+      studioUrlConfigured: true,
+      studioProject: 'software-learning-platform',
+      droppedStudioReports: 0,
+      lastStudioReportAt: null,
+      lastStudioErrorSummary: '',
+    },
+    summary: {
+      totalRuns: 12,
+      successRuns: 10,
+      failedRuns: 1,
+      degradedRuns: 1,
+      avgDurationMs: 420,
+      p95DurationMs: 910,
+      totalEstimatedTokens: 6420,
+      socraticRuns: 4,
+      socraticRatio: 33.3,
+      feynmanRuns: 3,
+      feynmanConvergedCount: 2,
+    },
+    subAgents: [
+      { agentName: 'LearnerContextAnalyst', displayLabel: '学情诊断专员', invocations: 8 },
+      { agentName: 'GraphEvidenceCoach', displayLabel: '图谱核查专员', invocations: 9 },
+    ],
+    tools: [
+      {
+        toolName: 'retrieve_course_knowledge_graph',
+        displayLabel: '检索课程知识图谱',
+        calls: 9,
+        successCalls: 8,
+        errorCalls: 1,
+        blockedCalls: 0,
+        askingCalls: 0,
+        successRate: 88.9,
+        avgDurationMs: 86,
+        p95DurationMs: 195,
+      },
+      {
+        toolName: 'propose_create_learning_note',
+        displayLabel: '提议保存学习笔记',
+        calls: 3,
+        successCalls: 0,
+        errorCalls: 0,
+        blockedCalls: 0,
+        askingCalls: 3,
+        successRate: 100,
+        avgDurationMs: 14,
+        p95DurationMs: 20,
+      },
+    ],
+    hitl: {
+      totalProposals: 5,
+      pendingCount: 1,
+      approvedCount: 3,
+      rejectedCount: 1,
+      expiredCount: 0,
+      failedCount: 0,
+      approvalRate: 75,
+    },
+    recentTraces: [
+      {
+        traceId: 'trace-obs-9001',
+        anonSessionTag: 'STU-9A2F10',
+        activityType: 'TUTOR_STREAM',
+        engine: 'agentscope-v3',
+        socraticMode: true,
+        delegatedAgents: ['LearnerContextAnalyst', 'GraphEvidenceCoach'],
+        toolCount: 3,
+        durationMs: 580,
+        estimatedTokens: 740,
+        status: 'SUCCESS',
+        hitlActionType: 'CREATE_LEARNING_NOTE',
+        hitlOutcome: 'APPROVED',
+        timestamp: '2026-12-15T06:00:00Z',
+      },
+    ],
+    complianceNotice: '仅展示去标识化运行摘要、工具耗时与审批计数；不含后台约束模板文本、学生对话原文、附件载荷与题库答案。',
+    generatedAt: '2026-12-15T06:05:00Z',
+    ...overrides,
+  }
+}
+
+describe('AdminAgentObservabilityView', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    learning.fetchAgentObservabilityOverview.mockResolvedValue(sampleOverview())
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: vi.fn().mockResolvedValue(undefined),
+      },
+    })
+  })
+
+  it('renders runtime health, KPIs, tools table, HITL bars, sanitized traces and supports limit change + trace copy', async () => {
+    const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+
+    expect(learning.fetchAgentObservabilityOverview).toHaveBeenCalledWith(30)
+    expect(wrapper.find('h1').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="agent-obs-runtime-strip"]').text()).toContain('AgentScope 2.0.5 已启用')
+    expect(wrapper.get('[data-testid="agent-obs-studio-status"]').text()).toContain('Studio 未启用')
+    expect(wrapper.get('[data-testid="agent-obs-kpi-grid"]').text()).toContain('12')
+    expect(wrapper.get('[data-testid="agent-obs-kpi-grid"]').text()).toContain('910 ms')
+    expect(wrapper.get('[data-testid="agent-obs-kpi-grid"]').text()).toContain('75%')
+    expect(wrapper.get('[data-testid="agent-obs-tools-panel"]').text()).toContain('检索课程知识图谱')
+    expect(wrapper.get('[data-testid="agent-obs-hitl-panel"]').text()).toContain('已批准执行')
+    expect(wrapper.get('[data-testid="agent-obs-traces-panel"]').text()).toContain('STU-9A2F10')
+    expect(wrapper.get('[data-testid="agent-obs-compliance-note"]').text()).not.toContain('系统提示词')
+
+    await wrapper.get('[data-testid="agent-obs-copy-trace"]').trigger('click')
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('trace-obs-9001')
+    expect(wrapper.get('[data-testid="agent-obs-copy-trace"]').text()).toContain('已复制')
+
+    await wrapper.get('[data-testid="agent-obs-limit"]').setValue('50')
+    await flushPromises()
+    expect(learning.fetchAgentObservabilityOverview).toHaveBeenLastCalledWith(50)
+
+    await wrapper.get('[data-testid="agent-obs-refresh"]').trigger('click')
+    await flushPromises()
+    expect(learning.fetchAgentObservabilityOverview).toHaveBeenCalledTimes(3)
+    wrapper.unmount()
+  })
+
+  it('renders empty state when no samples recorded and alert when request fails', async () => {
+    learning.fetchAgentObservabilityOverview.mockResolvedValueOnce(sampleOverview({
+      summary: {
+        totalRuns: 0,
+        successRuns: 0,
+        failedRuns: 0,
+        degradedRuns: 0,
+        avgDurationMs: 0,
+        p95DurationMs: 0,
+        totalEstimatedTokens: 0,
+        socraticRuns: 0,
+        socraticRatio: 0,
+        feynmanRuns: 0,
+        feynmanConvergedCount: 0,
+      },
+      subAgents: [],
+      tools: [],
+      hitl: { totalProposals: 0, pendingCount: 0, approvedCount: 0, rejectedCount: 0, expiredCount: 0, failedCount: 0, approvalRate: 0 },
+      recentTraces: [],
+    }))
+
+    const emptyWrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+    expect(emptyWrapper.text()).toContain('暂无智能体运行样本')
+    emptyWrapper.unmount()
+
+    learning.fetchAgentObservabilityOverview.mockRejectedValueOnce(new Error('服务暂无权限'))
+    const errWrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+    expect(errWrapper.get('[role="alert"]').text()).toContain('服务暂无权限')
+    errWrapper.unmount()
+  })
+})
