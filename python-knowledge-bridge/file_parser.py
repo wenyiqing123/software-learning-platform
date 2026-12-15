@@ -22,6 +22,8 @@ MAX_PDF_PAGES = 40
 MAX_PDF_OCR_PAGES = 12
 MAX_PDF_OCR_EDGE_PX = 2048
 MAX_PPT_SLIDES = 80
+MAX_PPTX_SLIDES = 120
+MAX_SLIDE_CHARS = 4000
 MAX_SHEETS = 10
 MAX_SHEET_ROWS = 200
 MAX_IMAGE_EDGE_PX = 768
@@ -267,6 +269,113 @@ def _parse_pptx(raw: bytes) -> tuple[str, str]:
         sections.append(f"...[PPT 共 {total_slides} 页，仅解析前 {MAX_PPT_SLIDES} 页]")
     joined, _ = _clean_text("\n\n".join(sections))
     return joined, f"PPT · {total_slides} 张幻灯片"
+
+
+def parse_pptx_slides(
+    filename: str,
+    raw: bytes,
+    max_slides: int = MAX_PPTX_SLIDES,
+    max_slide_chars: int = MAX_SLIDE_CHARS,
+) -> dict[str, Any]:
+    """面向建课流水线的逐页 PPTX 结构化解析，保留标题、正文、表格与讲者备注及页码溯源。"""
+    clean_name = _sanitize_filename(filename)
+    ext = Path(clean_name).suffix.lower()
+    if ext == ".ppt":
+        raise ValueError(LEGACY_BINARY_HINTS[".ppt"])
+    if ext != ".pptx":
+        raise ValueError(f"仅支持上传 .pptx 课件，不支持 {ext or '未知'} 格式")
+    if not raw:
+        raise ValueError(f"文件 {clean_name} 内容为空")
+    if len(raw) > MAX_FILE_BYTES:
+        raise ValueError(f"文件 {clean_name} 超过 15 MB 大小限制")
+
+    _validate_office_zip(raw, clean_name)
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        names = {info.filename.lower() for info in zf.infolist()}
+        if "ppt/presentation.xml" not in names:
+            raise ValueError(f"文件 {clean_name} 缺少有效的 PPTX 演示文稿结构")
+        slide_entries = [name for name in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)]
+        if len(slide_entries) > max(max_slides * 3, 360):
+            raise ValueError(f"文件 {clean_name} 包含过多幻灯片条目，已拒绝解析")
+
+    from pptx import Presentation
+
+    try:
+        presentation = Presentation(io.BytesIO(raw))
+    except Exception as exc:
+        raise ValueError(f"无法解析 PPTX 文件 {clean_name}: {exc}") from exc
+
+    all_slides = list(presentation.slides)
+    total_slides = len(all_slides)
+    effective_limit = max(1, min(MAX_PPTX_SLIDES, max_slides))
+    char_limit = max(200, min(MAX_SLIDE_CHARS, max_slide_chars))
+    truncated = total_slides > effective_limit
+
+    parsed_slides: list[dict[str, Any]] = []
+    for slide_no, slide in enumerate(all_slides[:effective_limit], start=1):
+        title_text = ""
+        title_shape = getattr(slide.shapes, "title", None)
+        if title_shape is not None and getattr(title_shape, "has_text_frame", False):
+            title_text = re.sub(r"\s+", " ", title_shape.text_frame.text or "").strip()
+
+        body_lines: list[str] = []
+        for shape in slide.shapes:
+            if title_shape is not None and shape == title_shape:
+                continue
+            if shape.has_text_frame:
+                for paragraph in shape.text_frame.paragraphs:
+                    text = paragraph.text.strip()
+                    if text:
+                        body_lines.append(text)
+            if shape.has_table:
+                rows = [[cell.text.strip() for cell in row.cells] for row in shape.table.rows]
+                body_lines.extend(_format_table_rows(rows))
+
+        notes_text = ""
+        if slide.has_notes_slide and slide.notes_slide.notes_text_frame:
+            notes_raw = slide.notes_slide.notes_text_frame.text or ""
+            notes_text = re.sub(r"\n{3,}", "\n\n", notes_raw.replace("\r\n", "\n").replace("\r", "\n")).strip()
+
+        body_text = re.sub(r"\n{3,}", "\n\n", "\n".join(body_lines)).strip()
+        if not title_text and body_lines:
+            first_line = body_lines[0].strip()
+            if 1 <= len(first_line) <= 60:
+                title_text = first_line
+
+        if len(title_text) > 200:
+            title_text = title_text[:200].rstrip()
+        remaining = max(0, char_limit - len(title_text))
+        if len(body_text) > remaining:
+            body_text = body_text[:remaining].rstrip()
+            notes_text = ""
+        else:
+            notes_budget = max(0, remaining - len(body_text))
+            if len(notes_text) > notes_budget:
+                notes_text = notes_text[:notes_budget].rstrip()
+
+        char_count = len(title_text) + len(body_text) + len(notes_text)
+        if char_count == 0:
+            continue
+        parsed_slides.append(
+            {
+                "slide_no": slide_no,
+                "title": title_text,
+                "body_text": body_text,
+                "notes_text": notes_text,
+                "char_count": char_count,
+            }
+        )
+
+    if not parsed_slides:
+        raise ValueError(f"未能从 {clean_name} 中提取到有效幻灯片文字内容")
+
+    return {
+        "filename": clean_name,
+        "total_slides": total_slides,
+        "parsed_slides": len(parsed_slides),
+        "truncated": truncated,
+        "slides": parsed_slides,
+    }
 
 
 def _parse_excel(raw: bytes, ext: str) -> tuple[str, str]:

@@ -3,7 +3,10 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, FrozenSet, Optional
+
+# 仅允许受控增量写入多学科课程图空间（space_id = 3）；space 1 与 space 2 永久锁定只读
+WRITABLE_GRAPH_SPACES: FrozenSet[int] = frozenset({3})
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,8 @@ class Settings:
     entity_cache_seconds: int
     provenance_sidecar_path: Optional[Path] = None
     provenance_sidecars: Dict[int, Path] = field(default_factory=dict)
+    writable_space_ids: FrozenSet[int] = WRITABLE_GRAPH_SPACES
+    internal_token: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -38,6 +43,7 @@ class Settings:
         provenance_path = Path(provenance_env).resolve() if provenance_env else default_provenance.resolve()
         space3_env = os.getenv("PROVENANCE_SIDECAR_SPACE3_PATH")
         space3_path = Path(space3_env).resolve() if space3_env else (bridge_root / "nebula" / "space3_provenance.json").resolve()
+        internal_token = (os.getenv("PYTHON_BRIDGE_INTERNAL_TOKEN") or "").strip()
 
         return cls(
             bridge_root=bridge_root,
@@ -57,4 +63,6 @@ class Settings:
                 2: provenance_path,
                 3: space3_path,
             },
+            writable_space_ids=WRITABLE_GRAPH_SPACES,
+            internal_token=internal_token,
         )

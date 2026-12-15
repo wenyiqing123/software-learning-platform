@@ -10,10 +10,19 @@ LOG = logging.getLogger("knowledge_service")
 
 from config import Settings
 from entity_resolver import EntityResolver
-from models import EntityHit, RetrieveRequest, RetrieveResponse, TripleHit
+from models import (
+    EntityHit,
+    FailedTripleItem,
+    RetrieveRequest,
+    RetrieveResponse,
+    TripleHit,
+    TripleProvenance,
+    TriplesUpsertRequest,
+    TriplesUpsertResponse,
+)
 from nebula_retriever import NebulaRetriever
 from prompt_builder import build_original_prompt
-from provenance_index import ProvenanceIndex
+from provenance_index import ProvenanceIndex, make_triple_key
 from scoring import SemanticScorer
 
 _STOP_BIGRAMS = {
@@ -218,6 +227,89 @@ class KnowledgeService:
                 if key not in seen:
                     seen.add(key)
                     triples.append(triple)
+
+    def upsert_triples(self, request: TriplesUpsertRequest) -> TriplesUpsertResponse:
+        space_id = int(request.space_id)
+        writable = getattr(self.settings, "writable_space_ids", frozenset({3}))
+        if space_id not in writable:
+            raise PermissionError(f"图空间 space_id={space_id} 为只读空间，仅允许写入 {sorted(writable)}")
+
+        cleaned_triples: List[Tuple[str, str, str]] = []
+        failed_items: List[FailedTripleItem] = []
+        provenance_entries: Dict[str, TripleProvenance] = {}
+        seen_batch: set[tuple[str, str, str]] = set()
+        skipped_batch_duplicates = 0
+
+        for item in request.triples:
+            head = (item.subject or "").strip()
+            rel = (item.predicate or "").strip()
+            tail = (item.object or "").strip()
+            if not head or not rel or not tail:
+                failed_items.append(
+                    FailedTripleItem(subject=head, predicate=rel, object=tail, reason="主语、关系或宾语不能为空")
+                )
+                continue
+            if head.lower() == tail.lower():
+                failed_items.append(
+                    FailedTripleItem(subject=head, predicate=rel, object=tail, reason="已过滤自环三元组")
+                )
+                continue
+            key_tuple = (head, rel, tail)
+            if key_tuple in seen_batch:
+                skipped_batch_duplicates += 1
+                continue
+            seen_batch.add(key_tuple)
+            cleaned_triples.append(key_tuple)
+
+            subject_name = (item.subject_name or request.subject_name or "").strip() or None
+            slides = sorted({int(s) for s in (item.slide_numbers or []) if int(s) > 0})
+            if any((item.source_document, item.section, slides, item.evidence_quote, subject_name)):
+                provenance_entries[make_triple_key(head, rel, tail)] = TripleProvenance(
+                    source_document=(item.source_document or "").strip() or None,
+                    section=(item.section or "").strip() or None,
+                    slide_numbers=slides,
+                    evidence_quote=(item.evidence_quote or "").strip() or None,
+                    subject_name=subject_name,
+                )
+
+        if not cleaned_triples:
+            return TriplesUpsertResponse(
+                space_id=space_id,
+                inserted_vertices=0,
+                inserted_edges=0,
+                skipped_duplicates=skipped_batch_duplicates,
+                failed_items=failed_items,
+                affected_entities=[],
+            )
+
+        summary = self.retriever.upsert_triples(space_id=space_id, triples=cleaned_triples)
+        db_failed = [
+            FailedTripleItem(
+                subject=str(f.get("subject", "")),
+                predicate=str(f.get("predicate", "")),
+                object=str(f.get("object", "")),
+                reason=str(f.get("reason", "写入失败")),
+            )
+            for f in summary.get("failedItems", [])
+        ]
+        failed_items.extend(db_failed)
+
+        # 清理 Bridge 缓存并增量挂载本次溯源元数据
+        with self.resolver._lock:
+            self.resolver._catalog_cache.pop(space_id, None)
+        with self._cache_lock:
+            self._triple_cache.pop(space_id, None)
+        if provenance_entries:
+            self.provenance_index.register_entries(space_id, provenance_entries)
+
+        return TriplesUpsertResponse(
+            space_id=space_id,
+            inserted_vertices=int(summary.get("insertedVertices", 0)),
+            inserted_edges=int(summary.get("insertedEdges", 0)),
+            skipped_duplicates=skipped_batch_duplicates + int(summary.get("skippedDuplicates", 0)),
+            failed_items=failed_items,
+            affected_entities=list(summary.get("affectedEntities", [])),
+        )
 
     def close(self) -> None:
         self.retriever.close()

@@ -87,3 +87,52 @@ class ParsedFileItem(CamelModel):
 
 class ParseFilesResponse(CamelModel):
     files: List[ParsedFileItem]
+
+
+class PptSlideItem(CamelModel):
+    slide_no: int = Field(..., ge=1)
+    title: str = ""
+    body_text: str = ""
+    notes_text: str = ""
+    char_count: int = Field(default=0, ge=0)
+
+
+class ParsePptxSlidesResponse(CamelModel):
+    filename: str
+    total_slides: int = Field(..., ge=0)
+    parsed_slides: int = Field(..., ge=0)
+    truncated: bool = False
+    slides: List[PptSlideItem]
+
+
+class TripleUpsertItem(CamelModel):
+    subject: str = Field(..., min_length=1, max_length=200)
+    predicate: str = Field(..., min_length=1, max_length=120)
+    object: str = Field(..., min_length=1, max_length=200)
+    source_document: Optional[str] = Field(default=None, max_length=255)
+    section: Optional[str] = Field(default=None, max_length=200)
+    slide_numbers: List[int] = Field(default_factory=list)
+    evidence_quote: Optional[str] = Field(default=None, max_length=500)
+    subject_name: Optional[str] = Field(default=None, max_length=120)
+
+
+class TriplesUpsertRequest(CamelModel):
+    space_id: int = Field(..., ge=1)
+    subject_name: Optional[str] = Field(default=None, max_length=120)
+    triples: List[TripleUpsertItem] = Field(..., min_items=1, max_items=500)
+
+
+class FailedTripleItem(CamelModel):
+    subject: str = ""
+    predicate: str = ""
+    object: str = ""
+    reason: str
+
+
+class TriplesUpsertResponse(CamelModel):
+    space_id: int
+    inserted_vertices: int
+    inserted_edges: int
+    skipped_duplicates: int
+    failed_items: List[FailedTripleItem] = Field(default_factory=list)
+    affected_entities: List[str] = Field(default_factory=list)

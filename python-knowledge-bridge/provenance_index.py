@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from pathlib import Path
 from typing import Collection, Dict, Mapping, Optional
 
@@ -31,6 +32,7 @@ class ProvenanceIndex:
         # 安全兜底：space_id=1（原始基准图空间）始终隔离禁止返回旁路溯源
         self._enabled_space_ids = frozenset(int(sid) for sid in enabled_space_ids if int(sid) != 1)
         self._entries_by_space: Dict[int, Dict[str, TripleProvenance]] = {}
+        self._lock = threading.RLock()
 
         if space_sidecars is not None:
             for sid, path in space_sidecars.items():
@@ -121,7 +123,22 @@ class ProvenanceIndex:
         int_sid = int(space_id)
         if int_sid not in self._enabled_space_ids:
             return None
-        entries = self._entries_by_space.get(int_sid)
-        if not entries:
-            return None
-        return entries.get(make_triple_key(subject, predicate, obj))
+        with self._lock:
+            entries = self._entries_by_space.get(int_sid)
+            if not entries:
+                return None
+            return entries.get(make_triple_key(subject, predicate, obj))
+
+    def register_entries(self, space_id: int, new_entries: Mapping[str, TripleProvenance]) -> int:
+        """在内存中增量注册运行时入库三元组的溯源索引，不触碰只读磁盘目录。"""
+        int_sid = int(space_id)
+        if int_sid not in self._enabled_space_ids or not new_entries:
+            return 0
+        with self._lock:
+            bucket = self._entries_by_space.setdefault(int_sid, {})
+            added = 0
+            for key, prov in new_entries.items():
+                if key and prov is not None:
+                    bucket[key] = prov
+                    added += 1
+            return added

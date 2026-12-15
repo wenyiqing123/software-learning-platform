@@ -2,17 +2,26 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import hmac
 import logging
 import re
 import uuid
 from typing import List, Optional
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 
 from config import Settings
-from file_parser import MAX_FILES_PER_REQUEST, MAX_FILE_BYTES, parse_file_bytes
-from models import ParseFilesResponse, RetrieveRequest, RetrieveResponse, TtsSynthesizeRequest
+from file_parser import MAX_FILES_PER_REQUEST, MAX_FILE_BYTES, parse_file_bytes, parse_pptx_slides
+from models import (
+    ParseFilesResponse,
+    ParsePptxSlidesResponse,
+    RetrieveRequest,
+    RetrieveResponse,
+    TriplesUpsertRequest,
+    TriplesUpsertResponse,
+    TtsSynthesizeRequest,
+)
 from service import KnowledgeService
 from tts_service import synthesize_speech_with_meta, warmup_voice_clone
 
@@ -63,6 +72,19 @@ async def request_id_middleware(request: Request, call_next) -> Response:
             pass
     response.headers["X-Request-Id"] = trace_id
     return response
+
+
+def _require_internal_token(request: Request) -> None:
+    configured = (getattr(settings, "internal_token", "") or "").strip()
+    if not configured:
+        logger.warning("[traceId=%s] 拒绝访问内部接口：未配置 PYTHON_BRIDGE_INTERNAL_TOKEN", REQUEST_ID_CTX.get())
+        raise HTTPException(status_code=403, detail="内部服务鉴权令牌未配置，已拒绝访问")
+    supplied = (request.headers.get("X-Internal-Token") or "").strip()
+    if not supplied:
+        raise HTTPException(status_code=401, detail="缺少内部服务认证令牌 X-Internal-Token")
+    if not hmac.compare_digest(configured, supplied):
+        logger.warning("[traceId=%s] 拒绝访问内部接口：X-Internal-Token 校验失败", REQUEST_ID_CTX.get())
+        raise HTTPException(status_code=403, detail="内部服务认证令牌无效")
 
 
 @app.get("/health")
@@ -156,6 +178,57 @@ async def parse_uploaded_files(files: List[UploadFile] = File(...)) -> ParseFile
             await upload.close()
 
     return ParseFilesResponse(files=parsed_items)
+
+
+@app.post(
+    "/internal/files/parse-pptx-slides",
+    response_model=ParsePptxSlidesResponse,
+    dependencies=[Depends(_require_internal_token)],
+)
+async def parse_pptx_slides_internal(file: UploadFile = File(...)) -> ParsePptxSlidesResponse:
+    chunk_size = 64 * 1024
+    chunks: list[bytes] = []
+    file_bytes = 0
+    try:
+        while True:
+            chunk = await file.read(chunk_size)
+            if not chunk:
+                break
+            file_bytes += len(chunk)
+            if file_bytes > MAX_FILE_BYTES:
+                raise ValueError(f"文件 {file.filename or '未命名课件'} 超过 15 MB 大小限制")
+            chunks.append(chunk)
+        raw = b"".join(chunks)
+        parsed = await asyncio.to_thread(
+            parse_pptx_slides,
+            file.filename or "未命名课件.pptx",
+            raw,
+        )
+        return ParsePptxSlidesResponse(**parsed)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("[traceId=%s] PPTX 逐页结构化解析失败", REQUEST_ID_CTX.get(), exc_info=exc)
+        raise HTTPException(status_code=500, detail="PPTX 逐页解析失败") from exc
+    finally:
+        await file.close()
+
+
+@app.post(
+    "/internal/knowledge/triples/upsert",
+    response_model=TriplesUpsertResponse,
+    dependencies=[Depends(_require_internal_token)],
+)
+def upsert_knowledge_triples_internal(request: TriplesUpsertRequest) -> TriplesUpsertResponse:
+    try:
+        return knowledge_service.upsert_triples(request)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("[traceId=%s] 知识图谱受控写入失败", REQUEST_ID_CTX.get(), exc_info=exc)
+        raise HTTPException(status_code=503, detail="知识图谱写入服务暂不可用") from exc
 
 
 @app.on_event("startup")

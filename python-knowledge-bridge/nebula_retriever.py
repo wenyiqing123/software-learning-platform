@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import ctypes
 import logging
 import socket
 import sys
 import threading
-from typing import Any, Callable, Dict, List, Sequence, TypeVar
+from typing import Any, Callable, Dict, List, Sequence, Tuple, TypeVar
 
 from config import Settings
 
@@ -111,6 +112,53 @@ class NebulaRetriever:
     def _escape_nql_literal(value: str) -> str:
         return str(value).replace("\\", "\\\\").replace("'", "\\'")
 
+    @staticmethod
+    def _murmur64_fallback(data: bytes, seed: int = 0xC70F6907) -> int:
+        m = ctypes.c_uint64(0xC6A4A7935BD1E995).value
+        r = 47
+        mask = 0xFFFFFFFFFFFFFFFF
+        h = (seed & mask) ^ ((m * len(data)) & mask)
+        off = (len(data) // 8) * 8
+        for idx in range(0, off, 8):
+            k = int.from_bytes(data[idx : idx + 8], "little")
+            k = (k * m) & mask
+            k = k ^ ((k >> r) & mask)
+            k = (k * m) & mask
+            h = h ^ k
+            h = (h * m) & mask
+        tail = len(data) & 7
+        if tail >= 7:
+            h ^= data[off + 6] << 48
+        if tail >= 6:
+            h ^= data[off + 5] << 40
+        if tail >= 5:
+            h ^= data[off + 4] << 32
+        if tail >= 4:
+            h ^= data[off + 3] << 24
+        if tail >= 3:
+            h ^= data[off + 2] << 16
+        if tail >= 2:
+            h ^= data[off + 1] << 8
+        if tail >= 1:
+            h ^= data[off]
+            h = (h * m) & mask
+        h = h ^ ((h >> r) & mask)
+        h = (h * m) & mask
+        h = h ^ ((h >> r) & mask)
+        return ctypes.c_long(h).value
+
+    def entity_vid(self, name: str) -> str:
+        encoded = str(name).encode("utf-8")
+        try:
+            project_root = str(self.settings.project_root)
+            if project_root not in sys.path:
+                sys.path.insert(0, project_root)
+            from nebula.NebulaDatabase import murmur64
+
+            return str(murmur64(encoded))
+        except Exception:
+            return str(self._murmur64_fallback(encoded))
+
     def search(self, entity_name: str, relation: str | None, space_id: int) -> List[List[str]]:
         space_name = self._resolve_space_name(space_id)
 
@@ -196,6 +244,177 @@ class NebulaRetriever:
                 if len(cleaned) >= 3:
                     triples.append(cleaned[:3])
             return triples
+
+        return self._run_with_reconnect(_op)
+
+    def upsert_triples(
+        self,
+        space_id: int,
+        triples: Sequence[Tuple[str, str, str]],
+    ) -> Dict[str, Any]:
+        writable = getattr(self.settings, "writable_space_ids", frozenset({3}))
+        if int(space_id) not in writable:
+            raise PermissionError(f"图空间 space_id={space_id} 为只读空间，拒绝写入")
+        space_name = self._resolve_space_name(space_id)
+        if not triples:
+            return {
+                "insertedVertices": 0,
+                "insertedEdges": 0,
+                "skippedDuplicates": 0,
+                "failedItems": [],
+                "affectedEntities": [],
+            }
+
+        def _op(database: Any) -> Dict[str, Any]:
+            self._use_space_checked(database, space_id, space_name)
+
+            vid_to_name: Dict[str, str] = {}
+            resolved_items: List[Tuple[str, str, str, str, str]] = []
+            for head, rel, tail in triples:
+                h_vid = self.entity_vid(head)
+                t_vid = self.entity_vid(tail)
+                vid_to_name.setdefault(h_vid, head)
+                vid_to_name.setdefault(t_vid, tail)
+                resolved_items.append((head, rel, tail, h_vid, t_vid))
+
+            # 1) 查询目标顶点是否已存在，避免重复计入 insertedVertices
+            existing_vids: set[str] = set()
+            all_vids = list(vid_to_name.keys())
+            batch_size = 50
+            for start in range(0, len(all_vids), batch_size):
+                chunk = all_vids[start : start + batch_size]
+                vid_list = ", ".join(f"'{self._escape_nql_literal(v)}'" for v in chunk)
+                fetch_nql = f"FETCH PROP ON entity {vid_list} YIELD id(vertex) AS vid;"
+                fetch_res = database.session.execute(fetch_nql)
+                if not fetch_res.is_succeeded():
+                    raise RuntimeError(f"NebulaGraph 顶点预检失败: {fetch_res.error_msg()}")
+                for row in (self._parse_result(fetch_res) if self._parse_result else []):
+                    if row and str(row[0]).strip():
+                        existing_vids.add(str(row[0]).strip())
+
+            # 2) 按唯一出边起点查询已有出边关系及最大 @rank，防止同实体对多关系覆写
+            existing_edges: Dict[Tuple[str, str], set[str]] = {}
+            max_rank_by_pair: Dict[Tuple[str, str], int] = {}
+            src_vids = list(dict.fromkeys(item[3] for item in resolved_items))
+            for start in range(0, len(src_vids), batch_size):
+                chunk = src_vids[start : start + batch_size]
+                src_list = ", ".join(f"'{self._escape_nql_literal(v)}'" for v in chunk)
+                go_nql = (
+                    f"GO FROM {src_list} OVER relation "
+                    f"YIELD src(edge) AS src_vid, dst(edge) AS dst_vid, properties(edge).name AS rel, rank(edge) AS r;"
+                )
+                go_res = database.session.execute(go_nql)
+                if not go_res.is_succeeded():
+                    raise RuntimeError(f"NebulaGraph 边 rank 预检失败: {go_res.error_msg()}")
+                for row in (self._parse_result(go_res) if self._parse_result else []):
+                    if len(row) < 4:
+                        continue
+                    s_vid = str(row[0]).strip()
+                    d_vid = str(row[1]).strip()
+                    rel_name = str(row[2]).strip()
+                    try:
+                        rank_val = int(row[3])
+                    except (TypeError, ValueError):
+                        rank_val = 0
+                    pair = (s_vid, d_vid)
+                    existing_edges.setdefault(pair, set()).add(rel_name)
+                    prev_max = max_rank_by_pair.get(pair, -1)
+                    if rank_val > prev_max:
+                        max_rank_by_pair[pair] = rank_val
+
+            # 3) 过滤库内已存在完全相同三元组，并计算新边 @rank = max_rank + 1
+            pending_edges: List[Tuple[str, str, str, str, str, int]] = []
+            skipped_duplicates = 0
+            needed_vids: Dict[str, str] = {}
+            affected_entities: List[str] = []
+            affected_seen: set[str] = set()
+
+            for head, rel, tail, h_vid, t_vid in resolved_items:
+                pair = (h_vid, t_vid)
+                known_rels = existing_edges.setdefault(pair, set())
+                if rel in known_rels:
+                    skipped_duplicates += 1
+                    continue
+                next_rank = max_rank_by_pair.get(pair, -1) + 1
+                max_rank_by_pair[pair] = next_rank
+                known_rels.add(rel)
+                pending_edges.append((head, rel, tail, h_vid, t_vid, next_rank))
+                if h_vid not in existing_vids:
+                    needed_vids.setdefault(h_vid, head)
+                if t_vid not in existing_vids:
+                    needed_vids.setdefault(t_vid, tail)
+                for ent in (head, tail):
+                    if ent not in affected_seen:
+                        affected_seen.add(ent)
+                        affected_entities.append(ent)
+
+            if not pending_edges:
+                return {
+                    "insertedVertices": 0,
+                    "insertedEdges": 0,
+                    "skippedDuplicates": skipped_duplicates,
+                    "failedItems": [],
+                    "affectedEntities": [],
+                }
+
+            # 4) 分批安全写入缺失顶点（INSERT VERTEX IF NOT EXISTS，不覆盖已有属性）
+            new_vertex_items = list(needed_vids.items())
+            inserted_vertices = 0
+            for start in range(0, len(new_vertex_items), batch_size):
+                chunk = new_vertex_items[start : start + batch_size]
+                values = ", ".join(
+                    f"'{self._escape_nql_literal(vid)}':('{self._escape_nql_literal(name)}')"
+                    for vid, name in chunk
+                )
+                v_nql = f"INSERT VERTEX IF NOT EXISTS entity(name) VALUES {values};"
+                v_res = database.session.execute(v_nql)
+                if not v_res.is_succeeded():
+                    raise RuntimeError(f"NebulaGraph 写入顶点失败: {v_res.error_msg()}")
+                inserted_vertices += len(chunk)
+
+            # 5) 分批写入边；若批次异常先检查是否逐条局部语法问题，连接问题仍抛 RuntimeError 触发 503
+            inserted_edges = 0
+            failed_items: List[Dict[str, str]] = []
+            for start in range(0, len(pending_edges), batch_size):
+                chunk = pending_edges[start : start + batch_size]
+                clauses = [
+                    f"'{self._escape_nql_literal(h_vid)}'->'{self._escape_nql_literal(t_vid)}'@{rank}:('{self._escape_nql_literal(rel)}')"
+                    for _, rel, _, h_vid, t_vid, rank in chunk
+                ]
+                e_nql = f"INSERT EDGE IF NOT EXISTS relation(name) VALUES {', '.join(clauses)};"
+                e_res = database.session.execute(e_nql)
+                if e_res.is_succeeded():
+                    inserted_edges += len(chunk)
+                    continue
+                err_msg = e_res.error_msg() or "写入边失败"
+                lower_err = err_msg.lower()
+                if "session" in lower_err or "connection" in lower_err or "timeout" in lower_err:
+                    raise RuntimeError(f"NebulaGraph 写入边连接异常: {err_msg}")
+                for head, rel, tail, h_vid, t_vid, rank in chunk:
+                    single_nql = (
+                        f"INSERT EDGE IF NOT EXISTS relation(name) VALUES "
+                        f"'{self._escape_nql_literal(h_vid)}'->'{self._escape_nql_literal(t_vid)}'@{rank}:('{self._escape_nql_literal(rel)}');"
+                    )
+                    single_res = database.session.execute(single_nql)
+                    if single_res.is_succeeded():
+                        inserted_edges += 1
+                    else:
+                        failed_items.append(
+                            {
+                                "subject": head,
+                                "predicate": rel,
+                                "object": tail,
+                                "reason": single_res.error_msg() or err_msg,
+                            }
+                        )
+
+            return {
+                "insertedVertices": inserted_vertices,
+                "insertedEdges": inserted_edges,
+                "skippedDuplicates": skipped_duplicates,
+                "failedItems": failed_items,
+                "affectedEntities": affected_entities,
+            }
 
         return self._run_with_reconnect(_op)
 
