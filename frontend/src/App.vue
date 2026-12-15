@@ -5,6 +5,7 @@ import ElConfigProvider from 'element-plus/es/components/config-provider/index.m
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { Activity, BarChart3, Bell, BookOpen, CalendarCheck, Check, ChevronDown, ChevronRight, CircleHelp, FlaskConical, GraduationCap, Keyboard, KeyRound, LayoutDashboard, LogOut, Moon, Network, PanelLeftClose, PanelLeftOpen, RefreshCw, BookOpenCheck, Search, Sun, X } from '@lucide/vue'
 import { learningApi } from './api/client'
+import { resetAdminUnresolvedCount, useAdminUnresolvedCount } from './composables/useAdminUnresolvedCount'
 import { resetLearningMetrics, useLearningMetrics } from './composables/useLearningMetrics'
 import { useSystemStatus } from './composables/useSystemStatus'
 import { useTeacherReplyNotifications } from './composables/useTeacherReplyNotifications'
@@ -139,6 +140,7 @@ function onPrimaryItemClick(item: NavGroup) {
 }
 
 const { overview, dueReviewCount, dueFlashcardCount, reload } = useLearningMetrics(computed(() => session.user.value?.role))
+const { adminUnresolvedCount, reload: reloadAdminUnresolvedCount } = useAdminUnresolvedCount(computed(() => session.user.value?.role))
 const wrongPendingCount = computed(() => Math.max(0, Number(overview.value?.wrongCount || 0)))
 const reviewDuePendingCount = computed(() => Math.max(0, Number(dueReviewCount?.value || 0)))
 const flashcardDuePendingCount = computed(() => Math.max(0, Number(dueFlashcardCount?.value || 0)))
@@ -192,13 +194,28 @@ function isSubItemActive(item: SectionItem) {
   return isNavSubItemActive(item, activeNavPath.value, route.query)
 }
 
+function subItemBadgeKey(item: SectionItem): string {
+  const pathKey = item.path.slice(1)
+  if (item.path === '/admin/content' && item.query?.tab) {
+    return `admin-content-${item.query.tab}`
+  }
+  return item.query?.tab ? `${pathKey.replace(/\//g, '-')}-${item.query.tab}` : pathKey
+}
+
 function subItemPendingCount(item: SectionItem): number {
-  if (isAdmin.value) return 0
+  if (isAdmin.value) {
+    if (item.path === '/admin/content' && item.query?.tab === 'unresolved') {
+      return adminUnresolvedCount.value
+    }
+    return 0
+  }
   if (item.path === '/wrong-book') return wrongPendingCount.value
   if (item.path === '/review') return reviewDuePendingCount.value
   if (item.path === '/flashcards') return flashcardDuePendingCount.value
   return 0
 }
+
+const adminContentPendingCount = computed(() => (isAdmin.value ? adminUnresolvedCount.value : 0))
 
 function formatNavCount(count: number): string {
   return count > 99 ? '99+' : String(count)
@@ -229,6 +246,7 @@ const breadcrumbSiblings = computed(() => {
     label: item.label,
     active: isSubItemActive(item),
     to: resolveSubItemTo(item, route.query),
+    pendingCount: subItemPendingCount(item),
   }))
 })
 const breadcrumbCurrentLabel = computed(() => {
@@ -270,6 +288,7 @@ function refreshShell(background = false) {
   if (route.path === '/login') {
     resetSession()
     resetLearningMetrics()
+    resetAdminUnresolvedCount()
     resetStatus?.()
     teacherNotifications.reset?.()
     return
@@ -277,6 +296,7 @@ function refreshShell(background = false) {
   const opts = { force: !background }
   void session.refresh(opts)
   void reload(opts)
+  void reloadAdminUnresolvedCount(opts)
   void reloadStatus(opts)
 }
 function onStorage(event: StorageEvent) {
@@ -317,6 +337,7 @@ async function logout() {
     }
     resetSession()
     resetLearningMetrics()
+    resetAdminUnresolvedCount()
     resetStatus?.()
     window.dispatchEvent(new Event('session:changed'))
     loggingOut.value = false
@@ -490,6 +511,12 @@ const currentYear = new Date().getFullYear()
                   data-testid="nav-group-count-practice"
                   :aria-label="`待处理练习与复习 ${practicePendingCount} 项`"
                 >{{ formatNavCount(practicePendingCount) }}</em>
+                <em
+                  v-else-if="isAdmin && item.id === 'admin-content' && adminContentPendingCount > 0"
+                  class="nav-count"
+                  data-testid="nav-group-count-admin-content"
+                  :aria-label="`待处理学生答疑 ${adminContentPendingCount} 项`"
+                >{{ formatNavCount(adminContentPendingCount) }}</em>
               </button>
               <div
                 v-if="!isSidebarCollapsed && isGroupOpen(item.id)"
@@ -512,19 +539,27 @@ const currentYear = new Date().getFullYear()
                 <RouterLink
                   v-for="sub in subItemsOf(item.id)"
                   :key="subItemKey(sub)"
-                  class="nav-subitem"
-                  :class="{ active: isSubItemActive(sub) }"
+                  custom
                   :to="resolveSubItemTo(sub, route.query)"
-                  @mouseenter="prefetchRoute(sub.path)"
-                  @focus="prefetchRoute(sub.path)"
+                  v-slot="{ href, navigate }"
                 >
-                  <span class="dock-label">{{ sub.label }}</span>
-                  <em
-                    v-if="subItemPendingCount(sub) > 0"
-                    class="nav-sub-count"
-                    :data-testid="`nav-sub-count-${sub.path.slice(1)}`"
-                    :aria-label="`${sub.label}待处理 ${subItemPendingCount(sub)} 项`"
-                  >{{ formatNavCount(subItemPendingCount(sub)) }}</em>
+                  <a
+                    :href="href"
+                    class="nav-subitem"
+                    :class="{ active: isSubItemActive(sub) }"
+                    :aria-current="isSubItemActive(sub) ? 'page' : undefined"
+                    @mouseenter="prefetchRoute(sub.path)"
+                    @focus="prefetchRoute(sub.path)"
+                    @click="navigate($event)"
+                  >
+                    <span class="dock-label">{{ sub.label }}</span>
+                    <em
+                      v-if="subItemPendingCount(sub) > 0"
+                      class="nav-sub-count"
+                      :data-testid="`nav-sub-count-${subItemBadgeKey(sub)}`"
+                      :aria-label="`${sub.label}待处理 ${subItemPendingCount(sub)} 项`"
+                    >{{ formatNavCount(subItemPendingCount(sub)) }}</em>
+                  </a>
                 </RouterLink>
               </div>
             </div>
@@ -601,16 +636,30 @@ const currentYear = new Date().getFullYear()
                 <RouterLink
                   v-for="item in breadcrumbSiblings"
                   :key="item.key"
-                  class="breadcrumb-menu-item"
-                  :class="{ active: item.active }"
-                  role="menuitem"
+                  custom
                   :to="item.to"
-                  @mouseenter="prefetchRoute(item.path)"
-                  @focus="prefetchRoute(item.path)"
-                  @click="close()"
+                  v-slot="{ href, navigate }"
                 >
-                  <span>{{ item.label }}</span>
-                  <Check v-if="item.active" :size="13" aria-hidden="true" />
+                  <a
+                    :href="href"
+                    class="breadcrumb-menu-item"
+                    :class="{ active: item.active }"
+                    :aria-current="item.active ? 'page' : undefined"
+                    role="menuitem"
+                    @mouseenter="prefetchRoute(item.path)"
+                    @focus="prefetchRoute(item.path)"
+                    @click="close(); void navigate($event)"
+                  >
+                    <span>{{ item.label }}</span>
+                    <span v-if="item.pendingCount > 0 || item.active" class="nav-flyout-meta">
+                      <em
+                        v-if="item.pendingCount > 0"
+                        class="nav-sub-count"
+                        :aria-label="`${item.label}待处理 ${item.pendingCount} 项`"
+                      >{{ formatNavCount(item.pendingCount) }}</em>
+                      <Check v-if="item.active" :size="13" aria-hidden="true" />
+                    </span>
+                  </a>
                 </RouterLink>
               </template>
             </HoverMenu>
@@ -784,24 +833,31 @@ const currentYear = new Date().getFullYear()
         <RouterLink
           v-for="sub in hoveredSubItems"
           :key="subItemKey(sub)"
-          class="nav-flyout-item"
-          :class="{ active: isSubItemActive(sub) }"
-          role="menuitem"
+          custom
           :to="resolveSubItemTo(sub, route.query)"
-          @mouseenter="prefetchRoute(sub.path)"
-          @focus="prefetchRoute(sub.path)"
-          @click="hoveredGroupId = null"
+          v-slot="{ href, navigate }"
         >
-          <span class="nav-flyout-label">{{ sub.label }}</span>
-          <span class="nav-flyout-meta">
-            <em
-              v-if="subItemPendingCount(sub) > 0"
-              class="nav-sub-count"
-              :data-testid="`nav-flyout-count-${sub.path.slice(1)}`"
-              :aria-label="`${sub.label}待处理 ${subItemPendingCount(sub)} 项`"
-            >{{ formatNavCount(subItemPendingCount(sub)) }}</em>
-            <ChevronRight :size="13" aria-hidden="true" />
-          </span>
+          <a
+            :href="href"
+            class="nav-flyout-item"
+            :class="{ active: isSubItemActive(sub) }"
+            :aria-current="isSubItemActive(sub) ? 'page' : undefined"
+            role="menuitem"
+            @mouseenter="prefetchRoute(sub.path)"
+            @focus="prefetchRoute(sub.path)"
+            @click="hoveredGroupId = null; void navigate($event)"
+          >
+            <span class="nav-flyout-label">{{ sub.label }}</span>
+            <span class="nav-flyout-meta">
+              <em
+                v-if="subItemPendingCount(sub) > 0"
+                class="nav-sub-count"
+                :data-testid="`nav-flyout-count-${subItemBadgeKey(sub)}`"
+                :aria-label="`${sub.label}待处理 ${subItemPendingCount(sub)} 项`"
+              >{{ formatNavCount(subItemPendingCount(sub)) }}</em>
+              <ChevronRight :size="13" aria-hidden="true" />
+            </span>
+          </a>
         </RouterLink>
       </div>
     </Transition>

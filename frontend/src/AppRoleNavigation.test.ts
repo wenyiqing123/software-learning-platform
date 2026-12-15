@@ -122,6 +122,112 @@ describe('App role navigation', () => {
     }
   })
 
+  it('highlights only the matching query submenu item for shared admin center paths', async () => {
+    session.user.value = { id: 1, username: 'admin', displayName: '管理员', role: 'ADMIN' }
+    const routes = [
+      { path: '/teaching-dashboard', component: { template: '<div />' } },
+      { path: '/admin/content', component: { template: '<div />' } },
+      { path: '/admin/experiments', component: { template: '<div />' } },
+    ]
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/admin/content?tab=ppt-pipeline')
+    await router.isReady()
+    const wrapper = mount(App, { global: { plugins: [router] } })
+    await flushPromises()
+
+    try {
+      const contentGroup = wrapper.findAll('.primary-nav .nav-group-wrap')[1]
+      const activeContentItems = contentGroup.findAll('.nav-subitem.active')
+      const ariaCurrentContentItems = contentGroup.findAll('.nav-subitem[aria-current="page"]')
+      expect(activeContentItems).toHaveLength(1)
+      expect(activeContentItems[0].text()).toContain('PPT 智能建课')
+      expect(ariaCurrentContentItems).toHaveLength(1)
+      expect(ariaCurrentContentItems[0].text()).toContain('PPT 智能建课')
+
+      const firstContentItem = contentGroup.findAll('.nav-subitem')[0]
+      expect(firstContentItem.classes()).not.toContain('active')
+      expect(firstContentItem.attributes('aria-current')).toBeUndefined()
+
+      await router.push('/admin/experiments?tab=agent-observability')
+      await flushPromises()
+
+      const expGroup = wrapper.findAll('.primary-nav .nav-group-wrap')[2]
+      const activeExpItems = expGroup.findAll('.nav-subitem.active')
+      const ariaCurrentExpItems = expGroup.findAll('.nav-subitem[aria-current="page"]')
+      expect(activeExpItems).toHaveLength(1)
+      expect(activeExpItems[0].text()).toContain('智能体观测台')
+      expect(ariaCurrentExpItems).toHaveLength(1)
+      expect(ariaCurrentExpItems[0].text()).toContain('智能体观测台')
+      expect(expGroup.findAll('.nav-subitem')[0].classes()).not.toContain('active')
+      expect(expGroup.findAll('.nav-subitem')[0].attributes('aria-current')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('renders admin unresolved QA badge across sidebar, flyout and breadcrumb and resets on student switch', async () => {
+    const { learningApi } = await import('./api/client')
+    const { resetAdminUnresolvedCount, setAdminUnresolvedCount } = await import('./composables/useAdminUnresolvedCount')
+    const apiRecord = learningApi as unknown as Record<string, unknown>
+    const prevFn = apiRecord.adminUnresolvedQuestions
+    apiRecord.adminUnresolvedQuestions = vi.fn().mockResolvedValue({ pendingCount: 3, items: [] })
+    localStorage.setItem('slp-access-token', 'admin-token-nav-badge')
+    session.user.value = { id: 1, username: 'admin', displayName: '管理员', role: 'ADMIN' }
+
+    const routes = [
+      { path: '/teaching-dashboard', component: { template: '<div />' } },
+      { path: '/admin/content', component: { template: '<div />' } },
+      { path: '/dashboard', component: { template: '<div />' } },
+    ]
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/admin/content?tab=ppt-pipeline')
+    await router.isReady()
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+    await flushPromises()
+
+    try {
+      expect(wrapper.get('[data-testid="nav-group-count-admin-content"]').text()).toBe('3')
+      expect(wrapper.get('[data-testid="nav-sub-count-admin-content-unresolved"]').text()).toBe('3')
+
+      await wrapper.get('[data-testid="sidebar-collapse-toggle"]').trigger('click')
+      await flushPromises()
+      await wrapper.findAll('.primary-nav .nav-item')[1].trigger('mouseenter')
+      await flushPromises()
+      const flyoutBadge = document.body.querySelector('[data-testid="nav-flyout-count-admin-content-unresolved"]')
+      expect(flyoutBadge?.textContent?.trim()).toBe('3')
+
+      setAdminUnresolvedCount(1)
+      await flushPromises()
+      expect(wrapper.get('[data-testid="nav-group-count-admin-content"]').text()).toBe('1')
+
+      resetAdminUnresolvedCount()
+      await flushPromises()
+      expect(wrapper.find('[data-testid="nav-group-count-admin-content"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="nav-sub-count-admin-content-unresolved"]').exists()).toBe(false)
+
+      // 重新以学生角色挂载，即使此前曾写入过计数也不应渲染管理端角标
+      setAdminUnresolvedCount(2)
+      wrapper.unmount()
+      session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
+      await router.push('/dashboard')
+      await router.isReady()
+      const studentWrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+      await flushPromises()
+      try {
+        expect(studentWrapper.find('[data-testid="nav-group-count-admin-content"]').exists()).toBe(false)
+        expect(studentWrapper.find('[data-testid="nav-sub-count-admin-content-unresolved"]').exists()).toBe(false)
+      } finally {
+        studentWrapper.unmount()
+      }
+    } finally {
+      if (prevFn === undefined) delete apiRecord.adminUnresolvedQuestions
+      else apiRecord.adminUnresolvedQuestions = prevFn
+      resetAdminUnresolvedCount()
+      localStorage.removeItem('slp-access-token')
+      wrapper.unmount()
+    }
+  })
+
   it('renders exactly five primary navigation items for student and does not render admin items', async () => {
     session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
     const routes = [

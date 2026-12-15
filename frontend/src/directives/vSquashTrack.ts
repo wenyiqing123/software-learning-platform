@@ -131,17 +131,22 @@ function resolveEventItem(
 
 function findActiveItem(trackEl: HTMLElement, opts: NormalizedOptions): HTMLElement | null {
   const candidates = Array.from(trackEl.querySelectorAll<HTMLElement>(opts.itemSelector))
+    .filter(item => !item.classList.contains('squash-thumb') && item.closest('.squash-track') === trackEl)
+
+  // 优先匹配显式激活类名/控件属性（避免共享 path 的 RouterLink 在同级多节点上同时挂 aria-current="page" 劫持首项）
   for (const item of candidates) {
-    if (item.classList.contains('squash-thumb')) continue
-    if (item.closest('.squash-track') !== trackEl) continue
     if (
       item.classList.contains(opts.activeClass)
       || item.classList.contains('is-active')
       || item.getAttribute('aria-selected') === 'true'
       || item.getAttribute('aria-pressed') === 'true'
-      || item.getAttribute('aria-current') === 'page'
       || item.getAttribute('aria-checked') === 'true'
     ) {
+      return item
+    }
+  }
+  for (const item of candidates) {
+    if (item.getAttribute('aria-current') === 'page') {
       return item
     }
   }

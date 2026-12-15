@@ -346,4 +346,65 @@ describe('vSquashTrack directive', () => {
       wrapper.unmount()
     }
   })
+
+  it('prioritizes explicit .active over sibling aria-current="page" on shared-path query links', async () => {
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 Chrome/126.0')
+    Object.defineProperty(window, 'matchMedia', {
+      value: vi.fn().mockReturnValue({ matches: false } as MediaQueryList),
+      configurable: true,
+      writable: true,
+    })
+
+    const animateSpy = vi.fn(() => ({
+      cancel: vi.fn(),
+      finished: Promise.resolve(),
+      onfinish: null,
+      oncancel: null,
+    }))
+    const origAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = animateSpy as unknown as typeof HTMLElement.prototype.animate
+
+    const SharedRouteSubmenu = defineComponent({
+      directives: { squashTrack: vSquashTrack },
+      setup() {
+        const currentTab = ref<'course' | 'diagnosis' | 'ppt-pipeline'>('ppt-pipeline')
+        return { currentTab }
+      },
+      template: `
+        <div class="nav-sublist" v-squash-track="{ itemSelector: '.nav-subitem', variant: 'nav-sub' }">
+          <a href="/admin/content?tab=course" role="menuitem" aria-current="page" class="nav-subitem" :class="{ active: currentTab === 'course' }"><span>课程与知识点</span></a>
+          <a href="/admin/content?tab=diagnosis" role="menuitem" aria-current="page" class="nav-subitem" :class="{ active: currentTab === 'diagnosis' }"><span>错因诊断</span></a>
+          <a href="/admin/content?tab=ppt-pipeline" role="menuitem" aria-current="page" class="nav-subitem" :class="{ active: currentTab === 'ppt-pipeline' }"><span>PPT 智能建课</span></a>
+        </div>
+      `,
+    })
+
+    const wrapper = mount(SharedRouteSubmenu, { attachTo: document.body })
+    const trackEl = wrapper.element as HTMLElement
+
+    try {
+      mockSegmentGeometry(trackEl, [
+        { left: 4, top: 4, width: 177, height: 32 },
+        { left: 4, top: 40, width: 177, height: 32 },
+        { left: 4, top: 76, width: 177, height: 32 },
+      ], 0, 0)
+
+      window.dispatchEvent(new Event('resize'))
+      await flushPromises()
+      await nextTick()
+
+      const thumb = trackEl.querySelector('[data-testid="squash-thumb"]') as HTMLElement
+      expect(thumb.style.top).toBe('76px')
+
+      ;(wrapper.vm as unknown as { currentTab: 'course' | 'diagnosis' | 'ppt-pipeline' }).currentTab = 'diagnosis'
+      await flushPromises()
+      await nextTick()
+      window.dispatchEvent(new Event('resize'))
+      await flushPromises()
+      expect(thumb.style.top).toBe('40px')
+    } finally {
+      HTMLElement.prototype.animate = origAnimate
+      wrapper.unmount()
+    }
+  })
 })

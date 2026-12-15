@@ -1699,7 +1699,7 @@ const visualScenarios = {
       await input.waitFor()
       await input.fill('未保存测试草稿')
       page.once('dialog', dialog => dialog.dismiss())
-      await page.locator('[data-testid="tab-course"]').click()
+      await page.locator('.primary-nav .nav-subitem', { hasText: '课程与知识点' }).click()
       await input.waitFor()
       if ((await input.inputValue()) !== '未保存测试草稿') throw new Error('Unsaved changes guard failed to preserve input on cancel')
     } },
@@ -1730,11 +1730,17 @@ const visualScenarios = {
       if ((await page.getByTestId('unresolved-pending-count').innerText()).trim() !== '1') {
         throw new Error('Admin unresolved QA queue initial pending count mismatch')
       }
+      if ((await page.getByTestId('nav-sub-count-admin-content-unresolved').innerText()).trim() !== '1') {
+        throw new Error('Sidebar unresolved QA submenu badge initial count mismatch')
+      }
       await page.getByTestId('admin-teacher-reply-input').fill('领域事件面向单上下文内部解耦，集成事件面向跨服务通知。')
       await page.getByTestId('admin-teacher-reply-submit').click()
       await page.getByTestId('admin-unresolved-feedback').waitFor({ state: 'visible' })
       if ((await page.getByTestId('unresolved-pending-count').innerText()).trim() !== '0') {
         throw new Error('Admin unresolved QA queue pending count did not decrement after reply')
+      }
+      if (await page.getByTestId('nav-sub-count-admin-content-unresolved').count() !== 0) {
+        throw new Error('Sidebar unresolved QA submenu badge did not clear after reply')
       }
       await page.screenshot({ path: path.join(auditDir, `admin-unresolved-qa-${page.viewportSize().width}x${page.viewportSize().height}.png`) })
     } },
@@ -1786,13 +1792,34 @@ const visualScenarios = {
       const primaryItems = page.locator('.primary-nav .nav-item')
       if (await primaryItems.count() !== 3) throw new Error('Admin sidebar should render 3 grouped primary items')
       await page.locator('.primary-nav .nav-subitem', { hasText: '用户管理' }).waitFor({ state: 'visible' })
+      if ((await page.getByTestId('nav-group-count-admin-content').innerText()).trim() !== '1') {
+        throw new Error('Admin content nav group did not render unresolved QA count badge')
+      }
       await primaryItems.nth(1).click()
-      const diagnosisLink = page.locator('.primary-nav .nav-subitem', { hasText: '错因诊断' })
-      await diagnosisLink.waitFor({ state: 'visible' })
-      await diagnosisLink.click()
-      await page.waitForURL(url => url.pathname === '/admin/content' && url.searchParams.get('tab') === 'diagnosis')
+      const pptLink = page.locator('.primary-nav .nav-subitem', { hasText: 'PPT 智能建课' })
+      await pptLink.waitFor({ state: 'visible' })
+      if ((await page.getByTestId('nav-sub-count-admin-content-unresolved').innerText()).trim() !== '1') {
+        throw new Error('Admin unresolved QA submenu item did not render count badge')
+      }
+      await pptLink.click()
+      await page.waitForURL(url => url.pathname === '/admin/content' && url.searchParams.get('tab') === 'ppt-pipeline')
+      if (await page.locator('.admin-center-tabs').count() !== 0) {
+        throw new Error('AdminContentCenterView still renders redundant horizontal tabs')
+      }
+      const activeSubItems = page.locator('.primary-nav .nav-subitem.active')
+      if (await activeSubItems.count() !== 1 || !(await activeSubItems.first().innerText()).includes('PPT 智能建课')) {
+        throw new Error('Sidebar active highlight stayed on wrong submenu item when selecting PPT 智能建课')
+      }
+      await page.waitForFunction(() => {
+        const activeLink = document.querySelector('.primary-nav .nav-subitem.active')
+        const subList = activeLink?.closest('.nav-sublist')
+        const thumb = subList?.querySelector('.squash-thumb')
+        if (!thumb || !activeLink || !(activeLink.textContent || '').includes('PPT 智能建课')) return false
+        return getComputedStyle(thumb).opacity !== '0'
+          && Math.abs(thumb.getBoundingClientRect().top - activeLink.getBoundingClientRect().top) <= 4
+      }, null, { timeout: 3000 })
       const breadcrumbText = await page.locator('.breadcrumb').innerText()
-      if (!breadcrumbText.includes('内容与题库中心') || !breadcrumbText.includes('错因诊断')) {
+      if (!breadcrumbText.includes('内容与题库中心') || !breadcrumbText.includes('PPT 智能建课')) {
         throw new Error(`Admin breadcrumb did not sync submenu state: ${breadcrumbText}`)
       }
       await page.getByTestId('sidebar-collapse-toggle').click()
@@ -1814,6 +1841,19 @@ const visualScenarios = {
       await page.getByTestId('micro-lesson-mistake-hint').waitFor({ state: 'visible' })
     } },
     { route: '/admin/experiments?tab=agent-observability', name: 'admin-agent-observability', async check(page) {
+      if (await page.locator('.admin-center-tabs').count() !== 0) throw new Error('AdminExperimentCenterView still renders redundant horizontal tabs')
+      const activeExpSubItems = page.locator('.primary-nav .nav-subitem.active')
+      if (await activeExpSubItems.count() !== 1 || !(await activeExpSubItems.first().innerText()).includes('智能体观测台')) {
+        throw new Error('Sidebar active highlight stayed on wrong submenu item for 智能体观测台')
+      }
+      await page.waitForFunction(() => {
+        const activeLink = document.querySelector('.primary-nav .nav-subitem.active')
+        const subList = activeLink?.closest('.nav-sublist')
+        const thumb = subList?.querySelector('.squash-thumb')
+        if (!thumb || !activeLink || !(activeLink.textContent || '').includes('智能体观测台')) return false
+        return getComputedStyle(thumb).opacity !== '0'
+          && Math.abs(thumb.getBoundingClientRect().top - activeLink.getBoundingClientRect().top) <= 4
+      }, null, { timeout: 3000 })
       if (await page.locator('.page-content h1').count() !== 1) throw new Error('Embedded agent observability tab duplicates page H1')
       await page.getByTestId('agent-observability-page').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-runtime-strip').waitFor({ state: 'visible' })
