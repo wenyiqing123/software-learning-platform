@@ -150,4 +150,39 @@ class ComplianceGuardTest {
                 "answer_json"
         );
     }
+
+    @Test
+    void pptPipelineDraftAndJobViewNeverLeakBackendPromptsOrAnswerJson() throws Exception {
+        var props = new edu.wfust.learning.ai.agent.AgentScopeProperties();
+        props.getSession().setStore("memory");
+        var store = new edu.wfust.learning.ai.agent.pipeline.PptPipelineJobStore(
+                (org.springframework.data.redis.core.StringRedisTemplate) null, props, java.time.Clock.systemUTC());
+        var draft = new edu.wfust.learning.ai.agent.pipeline.PptPipelineModels.PipelineReviewDraft(
+                new edu.wfust.learning.ai.agent.pipeline.PptPipelineModels.CourseDraft(
+                        "CREATE_NEW", null, 3, "SE-301", "软件工程", "2026 秋季",
+                        "[GROUNDED_ANSWER_V3] 课程描述", "se.pptx", "v1"),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                null
+        );
+        var job = new edu.wfust.learning.ai.agent.pipeline.PptPipelineModels.PptPipelineJob(
+                "ppt_guard_1", "1",
+                edu.wfust.learning.ai.agent.pipeline.PptPipelineModels.PptJobStatus.PENDING_REVIEW,
+                100, "PENDING_REVIEW", "[EVIDENCE_SELECTION_V1] 完成",
+                "se.pptx", "软件工程", 3, "tr-guard-1",
+                "2026-12-15T10:00:00Z", "2026-12-15T10:00:00Z", "2026-12-16T10:00:00Z",
+                "[RANKED] 错误信息", draft, null
+        );
+        store.save(job);
+        String json = JsonMapper.builder().build().writeValueAsString(store.findById("ppt_guard_1").orElseThrow().toView());
+        assertThat(json).doesNotContain(
+                "[EVIDENCE_SELECTION_V1]",
+                "[GROUNDED_ANSWER_V3]",
+                "每条答案必须明确包含对应三元组",
+                "系统提示词",
+                "answer_json"
+        );
+    }
 }

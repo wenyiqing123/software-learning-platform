@@ -19,6 +19,7 @@ public class AgentScopeProperties {
     private Observability observability = new Observability();
     private Workspace workspace = new Workspace();
     private Fanout fanout = new Fanout();
+    private PptPipeline pptPipeline = new PptPipeline();
 
     public boolean isEnabled() {
         return enabled;
@@ -98,6 +99,14 @@ public class AgentScopeProperties {
 
     public void setFanout(Fanout fanout) {
         this.fanout = fanout == null ? new Fanout() : fanout;
+    }
+
+    public PptPipeline getPptPipeline() {
+        return pptPipeline;
+    }
+
+    public void setPptPipeline(PptPipeline pptPipeline) {
+        this.pptPipeline = pptPipeline == null ? new PptPipeline() : pptPipeline;
     }
 
     /** 分布式会话持久化配置（适配生产 Redis ACL ~slp:* 约束）。 */
@@ -548,6 +557,77 @@ public class AgentScopeProperties {
 
         public void setMaxParallelThreads(int maxParallelThreads) {
             this.maxParallelThreads = Math.max(2, Math.min(16, maxParallelThreads));
+        }
+    }
+
+    /** 管理端 PPT 智能建课流水线配置。 */
+    public static class PptPipeline {
+        private static final Duration MIN_JOB_TTL = Duration.ofMinutes(10);
+        private static final Duration MAX_JOB_TTL = Duration.ofDays(7);
+        private static final Duration MIN_LOCK_TTL = Duration.ofSeconds(5);
+        private static final Duration MAX_LOCK_TTL = Duration.ofMinutes(5);
+
+        private boolean enabled = true;
+        private Duration jobTtl = Duration.ofHours(24);
+        private Duration lockTtl = Duration.ofSeconds(30);
+        private int maxMemoryJobs = 64;
+        private int maxEntryBytes = 524288;
+        private long maxFileBytes = 15L * 1024L * 1024L;
+        private int maxSlides = 120;
+        private int chunkSizeSlides = 6;
+        private int chunkOverlapSlides = 1;
+        private Duration stageTimeout = Duration.ofSeconds(90);
+        private Duration commitReadTimeout = Duration.ofSeconds(45);
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public Duration getJobTtl() { return jobTtl; }
+        public void setJobTtl(Duration jobTtl) {
+            if (jobTtl == null || jobTtl.compareTo(MIN_JOB_TTL) < 0) {
+                this.jobTtl = Duration.ofHours(24);
+            } else if (jobTtl.compareTo(MAX_JOB_TTL) > 0) {
+                this.jobTtl = MAX_JOB_TTL;
+            } else {
+                this.jobTtl = jobTtl;
+            }
+        }
+        public Duration getLockTtl() { return lockTtl; }
+        public void setLockTtl(Duration lockTtl) {
+            if (lockTtl == null || lockTtl.compareTo(MIN_LOCK_TTL) < 0) {
+                this.lockTtl = Duration.ofSeconds(30);
+            } else if (lockTtl.compareTo(MAX_LOCK_TTL) > 0) {
+                this.lockTtl = MAX_LOCK_TTL;
+            } else {
+                this.lockTtl = lockTtl;
+            }
+        }
+        public int getMaxMemoryJobs() { return maxMemoryJobs; }
+        public void setMaxMemoryJobs(int maxMemoryJobs) { this.maxMemoryJobs = Math.max(8, Math.min(256, maxMemoryJobs)); }
+        public int getMaxEntryBytes() { return maxEntryBytes; }
+        public void setMaxEntryBytes(int maxEntryBytes) { this.maxEntryBytes = Math.max(32768, Math.min(2097152, maxEntryBytes)); }
+        public long getMaxFileBytes() { return maxFileBytes; }
+        public void setMaxFileBytes(long maxFileBytes) { this.maxFileBytes = Math.max(1024L * 1024L, Math.min(30L * 1024L * 1024L, maxFileBytes)); }
+        public int getMaxSlides() { return maxSlides; }
+        public void setMaxSlides(int maxSlides) { this.maxSlides = Math.max(10, Math.min(200, maxSlides)); }
+        public int getChunkSizeSlides() { return chunkSizeSlides; }
+        public void setChunkSizeSlides(int chunkSizeSlides) { this.chunkSizeSlides = Math.max(2, Math.min(12, chunkSizeSlides)); }
+        public int getChunkOverlapSlides() { return chunkOverlapSlides; }
+        public void setChunkOverlapSlides(int chunkOverlapSlides) { this.chunkOverlapSlides = Math.max(0, Math.min(3, chunkOverlapSlides)); }
+        public Duration getStageTimeout() { return stageTimeout; }
+        public void setStageTimeout(Duration stageTimeout) {
+            if (stageTimeout == null || stageTimeout.compareTo(Duration.ofSeconds(10)) < 0) {
+                this.stageTimeout = Duration.ofSeconds(90);
+            } else {
+                this.stageTimeout = stageTimeout;
+            }
+        }
+        public Duration getCommitReadTimeout() { return commitReadTimeout; }
+        public void setCommitReadTimeout(Duration commitReadTimeout) {
+            if (commitReadTimeout == null || commitReadTimeout.compareTo(Duration.ofSeconds(5)) < 0) {
+                this.commitReadTimeout = Duration.ofSeconds(45);
+            } else {
+                this.commitReadTimeout = commitReadTimeout;
+            }
         }
     }
 }

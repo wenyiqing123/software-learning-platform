@@ -35,13 +35,17 @@ public class AgentScopeModelFactory {
     }
 
     public Model createChatModel(boolean streaming) {
+        return createStructuredModel(streaming, 1024);
+    }
+
+    public Model createStructuredModel(boolean streaming, int minMaxTokens) {
         if (customModel != null) {
             return customModel;
         }
         settings.requireConfigured();
         GenerateOptions options = GenerateOptions.builder()
                 .temperature(settings.temperature())
-                .maxTokens(Math.max(settings.maxTokens(), 1024))
+                .maxTokens(Math.max(settings.maxTokens(), Math.max(256, minMaxTokens)))
                 .executionConfig(ExecutionConfig.builder()
                         .timeout(settings.httpTimeout())
                         .maxAttempts(1)

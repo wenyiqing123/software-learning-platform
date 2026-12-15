@@ -53,7 +53,9 @@ public class AgentObservabilityStore {
     private static final Map<String, String> SUBAGENT_LABELS = Map.of(
             "LearnerContextAnalyst", "学情诊断专员",
             "GraphEvidenceCoach", "图谱核查专员",
-            "FeynmanDialogueAgent", "多轮费曼教练"
+            "FeynmanDialogueAgent", "多轮费曼教练",
+            "Iter2TripleExtractor", "iter2 三元组抽取专员",
+            "CourseSyllabusPlanner", "课程大纲与草案规划师"
     );
 
     private static final Map<String, String> TOOL_DISPLAY_LABELS = Map.ofEntries(
@@ -323,6 +325,74 @@ public class AgentObservabilityStore {
             studioBridge.publishAsync(traceItem);
         } catch (Throwable ex) {
             log.debug("Ignored observability recordFeynmanRound error: {}", ex.getMessage());
+        }
+    }
+
+    /**
+     * 记录管理端 PPT 智能建课流水线脱敏执行摘要（绝不含课件原文、系统提示词或答案字段）。
+     */
+    public void recordPptPipelineRun(
+            String traceId,
+            String adminUserId,
+            String jobId,
+            String stage,
+            long durationMs,
+            String status,
+            List<String> agentNames
+    ) {
+        try {
+            ensureSnapshotLoaded();
+            long cleanDuration = Math.max(0L, durationMs);
+            String cleanStatus = normalizeStatus(status);
+            String anonTag = anonymizeSessionTag(adminUserId, jobId);
+            String cleanTraceId = SanitizedStudioBridge.scrubLine(traceId, 64);
+            List<String> cleanAgents = agentNames == null ? List.of() : agentNames.stream()
+                    .filter(n -> n != null && !n.isBlank())
+                    .map(n -> SanitizedStudioBridge.scrubLine(n, 48))
+                    .distinct()
+                    .toList();
+
+            PersistedSnapshot snapshotToPersist;
+            RecentTraceItem traceItem;
+
+            synchronized (lock) {
+                totalRuns++;
+                if ("SUCCESS".equals(cleanStatus)) {
+                    successRuns++;
+                } else if ("DEGRADED".equals(cleanStatus)) {
+                    degradedRuns++;
+                } else {
+                    failedRuns++;
+                }
+                durationSumMs += cleanDuration;
+                appendBoundedSample(durationSamples, cleanDuration, DURATION_WINDOW_SIZE);
+                for (String agent : cleanAgents) {
+                    subAgentInvocations.merge(agent, 1L, Long::sum);
+                }
+
+                traceItem = new RecentTraceItem(
+                        cleanTraceId,
+                        anonTag,
+                        "PPT_" + SanitizedStudioBridge.scrubLine(stage == null ? "PIPELINE" : stage, 24),
+                        TutorAgentOrchestrator.ENGINE_NAME,
+                        false,
+                        cleanAgents,
+                        cleanAgents.size(),
+                        cleanDuration,
+                        0L,
+                        cleanStatus,
+                        "PPT_COURSE_PIPELINE",
+                        SanitizedStudioBridge.scrubLine(stage, 32),
+                        Instant.ofEpochMilli(clock.millis()).toString()
+                );
+                addRecentTraceLocked(traceItem);
+                snapshotToPersist = toPersistedSnapshotLocked();
+            }
+
+            persistSnapshotQuietly(snapshotToPersist);
+            studioBridge.publishAsync(traceItem);
+        } catch (Throwable ex) {
+            log.debug("Ignored observability recordPptPipelineRun error: {}", ex.getMessage());
         }
     }
 

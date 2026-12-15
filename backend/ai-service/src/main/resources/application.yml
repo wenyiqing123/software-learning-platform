@@ -8,6 +8,10 @@ server:
 spring:
   application:
     name: learning-ai-service
+  servlet:
+    multipart:
+      max-file-size: ${AI_PPT_MAX_FILE_SIZE:15MB}
+      max-request-size: ${AI_PPT_MAX_REQUEST_SIZE:20MB}
   data:
     redis:
       host: ${REDIS_HOST:127.0.0.1}
@@ -95,6 +99,18 @@ agentscope:
     branch-timeout: ${AGENTSCOPE_FANOUT_BRANCH_TIMEOUT:15s}
     parallel-tool-execution: ${AGENTSCOPE_FANOUT_PARALLEL_TOOLS:true}
     max-parallel-threads: ${AGENTSCOPE_FANOUT_MAX_THREADS:4}
+  ppt-pipeline:
+    enabled: ${AGENTSCOPE_PPT_PIPELINE_ENABLED:true}
+    job-ttl: ${AGENTSCOPE_PPT_PIPELINE_JOB_TTL:24h}
+    lock-ttl: ${AGENTSCOPE_PPT_PIPELINE_LOCK_TTL:30s}
+    max-memory-jobs: ${AGENTSCOPE_PPT_PIPELINE_MAX_MEMORY_JOBS:64}
+    max-entry-bytes: ${AGENTSCOPE_PPT_MAX_ENTRY_BYTES:524288}
+    max-file-bytes: ${AGENTSCOPE_PPT_MAX_FILE_BYTES:15728640}
+    max-slides: ${AGENTSCOPE_PPT_MAX_SLIDES:120}
+    chunk-size-slides: ${AGENTSCOPE_PPT_CHUNK_SLIDES:6}
+    chunk-overlap-slides: ${AGENTSCOPE_PPT_CHUNK_OVERLAP:1}
+    stage-timeout: ${AGENTSCOPE_PPT_STAGE_TIMEOUT:90s}
+    commit-read-timeout: ${AGENTSCOPE_PPT_COMMIT_READ_TIMEOUT:45s}
 
 python:
   knowledge:
@@ -104,6 +120,7 @@ python:
     max-response-bytes: 2097152
     max-untruncated-triples: 200
     space-id: ${PYTHON_KNOWLEDGE_SPACE_ID:3}
+    internal-token: ${PYTHON_BRIDGE_INTERNAL_TOKEN:}
 
 ranked:
   model:

@@ -108,6 +108,10 @@ class GatewayRouteConfigurationTest {
         assertThat(matchingRoute(routeDefinitions, "/api/ai/dependencies").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/matrix-health").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/admin/agent-observability/overview").getId()).isEqualTo("ai-service");
+        assertThat(matchingRoute(routeDefinitions, "/api/ai/admin/ppt-pipeline/jobs").getId()).isEqualTo("ai-service");
+
+        assertThat(hasMatchingRoute(routeDefinitions, "/internal/files/parse-pptx-slides")).isFalse();
+        assertThat(hasMatchingRoute(routeDefinitions, "/internal/knowledge/triples/upsert")).isFalse();
     }
 
     @Test
@@ -132,6 +136,14 @@ class GatewayRouteConfigurationTest {
 
     private RouteDefinition route(List<RouteDefinition> routes, String id) {
         return routes.stream().filter(candidate -> id.equals(candidate.getId())).findFirst().orElseThrow();
+    }
+
+    private boolean hasMatchingRoute(List<RouteDefinition> routes, String path) {
+        return routes.stream().anyMatch(candidate -> candidate.getPredicates().stream()
+                .filter(predicate -> "Path".equals(predicate.getName()))
+                .flatMap(predicate -> predicate.getArgs().values().stream())
+                .map(PathPatternParser.defaultInstance::parse)
+                .anyMatch(pattern -> pattern.matches(PathContainer.parsePath(path))));
     }
 
     private RouteDefinition matchingRoute(List<RouteDefinition> routes, String path) {

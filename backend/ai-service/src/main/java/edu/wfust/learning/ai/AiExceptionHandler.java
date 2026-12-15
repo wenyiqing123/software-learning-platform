@@ -18,6 +18,8 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 @RestControllerAdvice
 public class AiExceptionHandler {
@@ -47,9 +49,14 @@ public class AiExceptionHandler {
 
     @ExceptionHandler({MethodArgumentNotValidException.class, ConstraintViolationException.class,
             HttpMessageNotReadableException.class, HandlerMethodValidationException.class,
-            MissingServletRequestParameterException.class})
+            MissingServletRequestParameterException.class, MissingServletRequestPartException.class})
     ResponseEntity<ErrorResponse> invalid(Exception exception) {
-        return error(HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_AI_REQUEST, "问题或问答模式无效。", true);
+        return error(HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_AI_REQUEST, "请求参数或文件格式无效。", true);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<ErrorResponse> payloadTooLarge(MaxUploadSizeExceededException exception) {
+        return error(HttpStatus.PAYLOAD_TOO_LARGE, ErrorCodes.INVALID_AI_REQUEST, "上传文件超过 15 MB 大小限制。", true);
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
