@@ -28,6 +28,20 @@ public class AnswerService {
     private AiModelClient matrixAdapterModelClient;
     private GroundedRankedAnswer matrixBaseGroundedAnswer;
     private GroundedRankedAnswer matrixAdapterGroundedAnswer;
+    private volatile edu.wfust.learning.ai.agent.TutorAgentOrchestrator tutorAgentOrchestrator;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setTutorAgentOrchestrator(edu.wfust.learning.ai.agent.TutorAgentOrchestrator tutorAgentOrchestrator) {
+        this.tutorAgentOrchestrator = tutorAgentOrchestrator;
+    }
+
+    public boolean isAgentScopeEnabled() {
+        return tutorAgentOrchestrator != null && tutorAgentOrchestrator.isEnabled();
+    }
+
+    boolean shouldUseAgentScope(AnswerRequest request) {
+        return request != null && isAgentScopeEnabled();
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     public AnswerService(@org.springframework.beans.factory.annotation.Qualifier("aiModelClient") AiModelClient modelClient,
@@ -113,7 +127,40 @@ public class AnswerService {
         return preparation().prepare(request, snapshot, null);
     }
 
-    public AnswerResponse answer(AnswerRequest request) { return execution().execute(prepare(request), false); }
+    public AnswerResponse answer(AnswerRequest request) { return answer(request, null, null); }
+
+    public AnswerResponse answer(AnswerRequest request, String userId, String authorizationHeader) {
+        requireInteractive(request);
+        if (shouldUseAgentScope(request)) {
+            return tutorAgentOrchestrator.executeSync(request, userId, authorizationHeader);
+        }
+        return execution().execute(prepare(request), false);
+    }
+
+    edu.wfust.learning.ai.client.PythonKnowledgeResponse probeAgentKnowledge(AnswerRequest request) {
+        if (tutorAgentOrchestrator == null) {
+            return null;
+        }
+        return tutorAgentOrchestrator.probeInitialKnowledge(request);
+    }
+
+    reactor.core.Disposable streamWithAgentScope(
+            AnswerRequest request,
+            String userId,
+            String authorizationHeader,
+            edu.wfust.learning.ai.client.PythonKnowledgeResponse initialKnowledge,
+            long startedAt,
+            long retrievalMs,
+            java.time.Duration timeoutBudget,
+            java.util.function.BiConsumer<String, Map<String, Object>> traceEmitter,
+            java.util.function.Consumer<String> deltaConsumer,
+            java.util.function.Consumer<AnswerResponse> completeConsumer,
+            java.util.function.Consumer<Throwable> errorConsumer
+    ) {
+        return tutorAgentOrchestrator.executeStream(
+                request, userId, authorizationHeader, initialKnowledge, startedAt, retrievalMs,
+                timeoutBudget, traceEmitter, deltaConsumer, completeConsumer, errorConsumer);
+    }
     boolean isInteractiveZeroEvidence(PreparedAnswer prepared) { return execution().isInteractiveZeroEvidence(prepared); }
     AnswerResponse zeroEvidenceResponse(PreparedAnswer prepared) { return execution().zeroEvidenceResponse(prepared); }
     boolean usesDedicatedRankedModel(PreparedAnswer prepared) { return execution().usesDedicatedRankedModel(prepared); }

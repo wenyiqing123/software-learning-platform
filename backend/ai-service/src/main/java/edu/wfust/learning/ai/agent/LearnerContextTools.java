@@ -1,0 +1,94 @@
+package edu.wfust.learning.ai.agent;
+
+import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
+import io.agentscope.core.tool.Tool;
+import io.agentscope.core.tool.ToolParam;
+import org.springframework.stereotype.Component;
+
+/**
+ * 面向 LearnerContextAnalyst 的 6 个只读学情诊断工具集合。
+ */
+@Component
+public class LearnerContextTools {
+    private final LearningContextClient learningClient;
+
+    public LearnerContextTools(LearningContextClient learningClient) {
+        this.learningClient = learningClient;
+    }
+
+    @Tool(
+            name = "get_student_mastery_map",
+            description = "读取当前学生的个人知识点掌握图谱与 V17 时间衰减有效保持度，定位薄弱点与遗忘预警。仅限只读查询。"
+    )
+    public String getStudentMasteryMap(
+            @ToolParam(name = "course_id", required = false, description = "可选课程 ID；省略则查询全课程") Long courseId,
+            StudentRequestContext ctx
+    ) {
+        if (ctx != null) {
+            ctx.markLearnerToolsUsed();
+        }
+        return learningClient.getMasteryMap(ctx, courseId);
+    }
+
+    @Tool(
+            name = "get_cognitive_learning_pathway",
+            description = "读取当前学生的 V20 认知诊断画像与最简先修学习路径建议。"
+    )
+    public String getCognitiveLearningPathway(
+            @ToolParam(name = "course_id", required = false, description = "可选课程 ID") Long courseId,
+            StudentRequestContext ctx
+    ) {
+        if (ctx != null) {
+            ctx.markLearnerToolsUsed();
+        }
+        return learningClient.getCognitiveLearningPathway(ctx, courseId);
+    }
+
+    @Tool(
+            name = "get_wrong_book_summary",
+            description = "读取当前学生的个人错题本摘要（仅含题干摘要、知识点、错题次数与状态，绝不含标准答案）。"
+    )
+    public String getWrongBookSummary(
+            @ToolParam(name = "course_id", required = false, description = "可选课程 ID") Long courseId,
+            @ToolParam(name = "limit", required = false, description = "返回条数上限，默认 8") Integer limit,
+            StudentRequestContext ctx
+    ) {
+        if (ctx != null) {
+            ctx.markLearnerToolsUsed();
+        }
+        return learningClient.getWrongBookSummary(ctx, courseId, limit);
+    }
+
+    @Tool(
+            name = "get_due_spaced_reviews",
+            description = "读取当前学生已到期的间隔复习错题队列。"
+    )
+    public String getDueSpacedReviews(StudentRequestContext ctx) {
+        if (ctx != null) {
+            ctx.markLearnerToolsUsed();
+        }
+        return learningClient.getDueSpacedReviews(ctx);
+    }
+
+    @Tool(
+            name = "get_today_study_plan",
+            description = "读取当前学生今日学习计划任务列表、时间预算与完成状态。"
+    )
+    public String getTodayStudyPlan(StudentRequestContext ctx) {
+        if (ctx != null) {
+            ctx.markLearnerToolsUsed();
+        }
+        return learningClient.getTodayStudyPlan(ctx);
+    }
+
+    @Tool(
+            name = "get_learning_recommendations",
+            description = "读取当前学生的个性化规则推荐知识点与推荐理由。"
+    )
+    public String getLearningRecommendations(StudentRequestContext ctx) {
+        if (ctx != null) {
+            ctx.markLearnerToolsUsed();
+        }
+        return learningClient.getLearningRecommendations(ctx);
+    }
+}

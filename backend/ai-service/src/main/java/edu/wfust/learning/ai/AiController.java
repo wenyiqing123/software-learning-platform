@@ -52,7 +52,14 @@ public class AiController {
 
     @PreAuthorize("hasRole('STUDENT')")
     @PostMapping("/ask")
-    public AnswerResponse ask(@Valid @RequestBody AnswerRequest request) { return answerService.answer(request); }
+    public AnswerResponse ask(@Valid @RequestBody AnswerRequest request,
+                              Authentication authentication,
+                              @RequestHeader(value = "Authorization", required = false) String authorization) {
+        if (answerService.isAgentScopeEnabled()) {
+            return answerService.answer(request, resolveStreamUserKey(authentication), authorization);
+        }
+        return answerService.answer(request);
+    }
 
     @PreAuthorize("hasRole('ADMIN') or hasAuthority('INTERNAL_EXPERIMENT_CALL')")
     @PostMapping("/compare")
@@ -69,6 +76,7 @@ public class AiController {
     @PreAuthorize("hasRole('STUDENT')")
     @PostMapping(value = "/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@Valid @RequestBody AnswerRequest request, Authentication authentication,
+                             @RequestHeader(value = "Authorization", required = false) String authorization,
                              HttpServletResponse response) {
         if (response != null) {
             response.setHeader("X-Accel-Buffering", "no");
@@ -78,7 +86,8 @@ public class AiController {
         Runnable releaseSlot = acquireStreamSlot(userKey);
         SseEmitter emitter = new SseEmitter(streamTimeout.toMillis() + 5_000L);
         try {
-            new AnswerStreamSession(answerService, request, emitter, workers, deadlines, streamTimeout, releaseSlot).start();
+            new AnswerStreamSession(answerService, request, emitter, workers, deadlines, streamTimeout,
+                    releaseSlot, userKey, authorization).start();
         } catch (Throwable error) {
             releaseSlot.run();
             throw error;
@@ -126,6 +135,7 @@ public class AiController {
         result.put("temperature", settings.temperature());
         result.put("maxTokens", settings.maxTokens());
         result.put("topK", 20);
+        result.put("agentScopeEnabled", answerService.isAgentScopeEnabled());
         result.put("configurationError", settings.configurationError());
         result.putAll(answerService.rankedModelInfo());
         Boolean pythonAvailable = settings.configured() ? knowledgeClient.isAvailable() : null;

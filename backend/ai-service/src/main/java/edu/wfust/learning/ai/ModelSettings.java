@@ -60,6 +60,7 @@ public final class ModelSettings {
     public boolean configured() { return configurationError == null; }
     public String configurationError() { return configurationError; }
     public String baseUrl() { return baseUrl; }
+    public String apiKey() { requireConfigured(); return apiKey; }
     public String model() { return model; }
     public double temperature() { return temperature; }
     public int maxTokens() { return maxTokens; }

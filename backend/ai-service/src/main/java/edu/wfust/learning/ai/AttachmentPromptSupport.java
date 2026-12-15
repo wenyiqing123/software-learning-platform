@@ -19,7 +19,9 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /** 构建多模态附件问答的受控提示词，并解码与校验内联图片 Media 给模型客户端。 */
-final class AttachmentPromptSupport {
+public final class AttachmentPromptSupport {
+    public record ValidatedImage(String mimeType, String base64Data, byte[] rawBytes) { }
+    public record AgentAttachmentBundle(String promptText, List<ValidatedImage> images) { }
     static final String ATTACHMENT_SYSTEM_PROMPT = """
             你是高校软件工程与计算机课程 AI 学习助教。
             请严格依据用户上传的文件和图片内容回答问题，给出条理清晰、适合朗读的中文解析与要点总结；
@@ -114,6 +116,24 @@ final class AttachmentPromptSupport {
                 + text.substring(text.length() - tailChars).stripLeading();
     }
 
+    public static AgentAttachmentBundle prepareForAgent(AnswerRequest request) {
+        if (request == null || !request.hasAttachments()) {
+            return new AgentAttachmentBundle("", List.of());
+        }
+        List<ValidatedImage> images = new ArrayList<>();
+        for (AnswerRequest.AttachmentInput item : request.attachments()) {
+            if (!item.hasImage()) {
+                continue;
+            }
+            if (images.size() >= MAX_IMAGES_PER_PROMPT) {
+                throw new AiFailure(HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_AI_REQUEST,
+                        "单次最多随问题发送 4 张图片。", true);
+            }
+            images.add(decodeValidatedImage(item.imageDataUrl()));
+        }
+        return new AgentAttachmentBundle(buildPrompt(request, null), List.copyOf(images));
+    }
+
     static List<Media> extractMedia(AnswerRequest request) {
         if (request == null || !request.hasAttachments()) {
             return List.of();
@@ -133,6 +153,12 @@ final class AttachmentPromptSupport {
     }
 
     private static Media decodeDataUrl(String dataUrl) {
+        ValidatedImage validated = decodeValidatedImage(dataUrl);
+        MimeType mimeType = MimeTypeUtils.parseMimeType(validated.mimeType());
+        return Media.builder().mimeType(mimeType).data(validated.rawBytes()).build();
+    }
+
+    private static ValidatedImage decodeValidatedImage(String dataUrl) {
         if (dataUrl == null || !dataUrl.regionMatches(true, 0, "data:", 0, 5)) {
             throw invalidImage();
         }
@@ -147,12 +173,13 @@ final class AttachmentPromptSupport {
             throw invalidImage();
         }
         try {
-            MimeType mimeType = MimeTypeUtils.parseMimeType(mimeRaw);
-            byte[] bytes = Base64.getDecoder().decode(dataUrl.substring(comma + 1).trim());
+            String base64Body = dataUrl.substring(comma + 1).trim();
+            byte[] bytes = Base64.getDecoder().decode(base64Body);
             if (bytes.length == 0 || !matchesImageMagic(mimeRaw, bytes)) {
                 throw invalidImage();
             }
-            return Media.builder().mimeType(mimeType).data(bytes).build();
+            String canonicalBase64 = Base64.getEncoder().encodeToString(bytes);
+            return new ValidatedImage(mimeRaw, canonicalBase64, bytes);
         } catch (IllegalArgumentException ex) {
             throw invalidImage();
         }

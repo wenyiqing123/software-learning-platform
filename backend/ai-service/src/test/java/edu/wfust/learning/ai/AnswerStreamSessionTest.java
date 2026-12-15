@@ -341,6 +341,117 @@ class AnswerStreamSessionTest {
         assertThat(errorPayload.get("traceId")).isEqualTo("trace-sse-timeout-2");
     }
 
+    @Test void agentScopeStreamEmitsTraceEventsAndDoneWithEngineMetadata() throws Exception {
+        when(python.retrieve(anyString(), anyList(), anyList())).thenReturn(singleFactEvidence());
+        var settings = new ModelSettings("https://provider.example/v1", "test-key", "deepseek-chat", 0.2, 512, Duration.ofSeconds(5));
+        var props = new edu.wfust.learning.ai.agent.AgentScopeProperties();
+        props.setEnabled(true);
+        io.agentscope.core.model.Model agentModel = new io.agentscope.core.model.Model() {
+            @Override
+            public Flux<io.agentscope.core.model.ChatResponse> stream(
+                    List<io.agentscope.core.message.Msg> messages,
+                    List<io.agentscope.core.model.ToolSchema> tools,
+                    io.agentscope.core.model.GenerateOptions options) {
+                boolean hasToolResult = messages.stream().anyMatch(m -> m.getRole() == io.agentscope.core.message.MsgRole.TOOL);
+                boolean isCoordinator = tools != null && tools.stream().anyMatch(t -> "call_graph_evidence_coach".equals(t.getName()));
+                if (isCoordinator) {
+                    if (!hasToolResult) {
+                        return Flux.just(io.agentscope.core.model.ChatResponse.builder()
+                                .content(List.of(io.agentscope.core.message.ToolUseBlock.builder()
+                                        .id("sub-graph-1").name("call_graph_evidence_coach")
+                                        .input(Map.of("message", "核验知识点")).build()))
+                                .build());
+                    }
+                    return Flux.just(io.agentscope.core.model.ChatResponse.builder()
+                            .content(List.of(io.agentscope.core.message.TextBlock.builder().text("流式多智能体回答[1]").build()))
+                            .usage(new io.agentscope.core.model.ChatUsage(80, 20, 0.1))
+                            .build());
+                }
+                if (!hasToolResult) {
+                    return Flux.just(io.agentscope.core.model.ChatResponse.builder()
+                            .content(List.of(io.agentscope.core.message.ToolUseBlock.builder()
+                                    .id("leaf-graph-1").name("retrieve_course_knowledge_graph")
+                                    .input(Map.of("query", "question")).build()))
+                            .build());
+                }
+                return Flux.just(io.agentscope.core.model.ChatResponse.builder()
+                        .content(List.of(io.agentscope.core.message.TextBlock.builder().text("已核验三元组").build()))
+                        .build());
+            }
+            @Override public String getModelName() { return "deepseek-chat"; }
+        };
+
+        var enhancer = new KnowledgeRetrievalEnhancer(python);
+        var ctxClient = mock(edu.wfust.learning.ai.agent.LearningContextClient.class);
+        var modelFactory = edu.wfust.learning.ai.agent.AgentScopeModelFactory.forTesting(settings, agentModel);
+        var orchestrator = new edu.wfust.learning.ai.agent.TutorAgentOrchestrator(
+                props,
+                modelFactory,
+                enhancer,
+                new edu.wfust.learning.ai.agent.LearnerContextTools(ctxClient),
+                new edu.wfust.learning.ai.agent.GraphEvidenceTools(enhancer, ctxClient),
+                settings
+        );
+        service.setTutorAgentOrchestrator(orchestrator);
+
+        AnswerRequest req = new AnswerRequest("question", QaMode.RANKED, List.of(), List.of(), List.of(), List.of(), "sess-sse", true);
+        new AnswerStreamSession(service, req, emitter, workers, deadlines, Duration.ofSeconds(4), () -> { }, "42", "Bearer stu").start();
+        await(emitter.finished);
+
+        assertThat(emitter.names()).contains("status", "knowledge", "agent_step", "tool_call", "tool_result", "delta", "done");
+        assertThat(emitter.events.getFirst().payload()).isEqualTo(Map.of("stage", "orchestrating"));
+        assertThat(emitter.events.stream().filter(e -> "status".equals(e.name())).map(RecordingEmitter.Event::payload))
+                .contains(Map.of("stage", "generating"));
+        AnswerResponse donePayload = (AnswerResponse) emitter.events.getLast().payload();
+        assertThat(donePayload.engine()).isEqualTo("agentscope-v3");
+        assertThat(donePayload.socraticMode()).isTrue();
+        assertThat(donePayload.prompt()).isNull();
+        assertThat(donePayload.agentTrace()).isNotEmpty();
+        assertThat(dropped).isEmpty();
+    }
+
+    @Test void agentScopeStreamClientDisconnectCancelsReactiveSubscription() throws Exception {
+        when(python.retrieve(anyString(), anyList(), anyList())).thenReturn(singleFactEvidence());
+        var settings = new ModelSettings("https://provider.example/v1", "test-key", "deepseek-chat", 0.2, 512, Duration.ofSeconds(5));
+        var props = new edu.wfust.learning.ai.agent.AgentScopeProperties();
+        props.setEnabled(true);
+        Sinks.Many<io.agentscope.core.model.ChatResponse> sink = Sinks.many().unicast().onBackpressureBuffer();
+        CountDownLatch subscribed = new CountDownLatch(1);
+        CountDownLatch cancelled = new CountDownLatch(1);
+        io.agentscope.core.model.Model slowModel = new io.agentscope.core.model.Model() {
+            @Override
+            public Flux<io.agentscope.core.model.ChatResponse> stream(
+                    List<io.agentscope.core.message.Msg> messages,
+                    List<io.agentscope.core.model.ToolSchema> tools,
+                    io.agentscope.core.model.GenerateOptions options) {
+                return sink.asFlux().doOnSubscribe(s -> subscribed.countDown()).doOnCancel(cancelled::countDown);
+            }
+            @Override public String getModelName() { return "deepseek-chat"; }
+        };
+
+        var enhancer = new KnowledgeRetrievalEnhancer(python);
+        var ctxClient = mock(edu.wfust.learning.ai.agent.LearningContextClient.class);
+        var modelFactory = edu.wfust.learning.ai.agent.AgentScopeModelFactory.forTesting(settings, slowModel);
+        var orchestrator = new edu.wfust.learning.ai.agent.TutorAgentOrchestrator(
+                props, modelFactory, enhancer,
+                new edu.wfust.learning.ai.agent.LearnerContextTools(ctxClient),
+                new edu.wfust.learning.ai.agent.GraphEvidenceTools(enhancer, ctxClient),
+                settings
+        );
+        service.setTutorAgentOrchestrator(orchestrator);
+
+        var released = new java.util.concurrent.atomic.AtomicBoolean(false);
+        new AnswerStreamSession(service, new AnswerRequest("question", QaMode.RANKED),
+                emitter, workers, deadlines, Duration.ofSeconds(4), () -> released.set(true), "42", "Bearer stu").start();
+        await(subscribed);
+
+        emitter.completionCallback.run();
+        await(cancelled);
+        assertThat(released.get()).isTrue();
+        assertThat(deadlines.getQueue()).isEmpty();
+        assertThat(dropped).isEmpty();
+    }
+
     private static class RecordingEmitter extends SseEmitter {
         record Event(String name, Object payload) { }
         final List<Event> events = new CopyOnWriteArrayList<>();

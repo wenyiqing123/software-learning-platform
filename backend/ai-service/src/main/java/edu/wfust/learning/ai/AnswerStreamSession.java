@@ -25,23 +25,32 @@ final class AnswerStreamSession {
     private final FutureTask<Void> work;
     private final String traceId;
     private final Runnable onRelease;
+    private final String userId;
+    private final String authorizationHeader;
     private final long startedAt = System.nanoTime();
     private final StringBuilder answer = new StringBuilder();
     private ScheduledFuture<?> deadline;
     private volatile Thread workerThread;
     private boolean terminal;
+    private boolean generatingNotified;
     private AnswerService.PreparedAnswer prepared;
     private long generationStartedAt;
     private AnswerResponse.TokenUsage usage;
 
     AnswerStreamSession(AnswerService service, AnswerRequest request, SseEmitter emitter,
                         ExecutorService workers, ScheduledExecutorService deadlines, Duration timeout) {
-        this(service, request, emitter, workers, deadlines, timeout, () -> { });
+        this(service, request, emitter, workers, deadlines, timeout, () -> { }, null, null);
     }
 
     AnswerStreamSession(AnswerService service, AnswerRequest request, SseEmitter emitter,
                         ExecutorService workers, ScheduledExecutorService deadlines, Duration timeout,
                         Runnable onRelease) {
+        this(service, request, emitter, workers, deadlines, timeout, onRelease, null, null);
+    }
+
+    AnswerStreamSession(AnswerService service, AnswerRequest request, SseEmitter emitter,
+                        ExecutorService workers, ScheduledExecutorService deadlines, Duration timeout,
+                        Runnable onRelease, String userId, String authorizationHeader) {
         this.service = service;
         this.request = request;
         this.emitter = emitter;
@@ -50,6 +59,8 @@ final class AnswerStreamSession {
         this.timeout = timeout;
         this.traceId = org.slf4j.MDC.get(edu.wfust.learning.common.TraceHeaders.MDC_KEY);
         this.onRelease = onRelease == null ? () -> { } : onRelease;
+        this.userId = userId;
+        this.authorizationHeader = authorizationHeader;
         this.work = new FutureTask<>(() -> { runWithTraceMdc(this::run); return null; });
     }
 
@@ -88,6 +99,10 @@ final class AnswerStreamSession {
 
     private void run() {
         workerThread = Thread.currentThread();
+        if (service.shouldUseAgentScope(request)) {
+            runAgentScopeStream();
+            return;
+        }
         boolean skipLookupStage = request.mode() == QaMode.DIRECT
                 || (request.hasAttachments() && request.question().isBlank());
         if (!send("status", Map.of("stage", skipLookupStage ? "generating" : "retrieving"))) return;
@@ -178,6 +193,61 @@ final class AnswerStreamSession {
         }
         AnswerResponse result = service.completed(prepared, answer.toString(), AnswerService.elapsedMs(startedAt),
                 AnswerService.elapsedMs(generationStartedAt), usage);
+        if (!send("done", result)) return;
+        terminal = true;
+        cleanup(false);
+        emitter.complete();
+    }
+
+    private void runAgentScopeStream() {
+        if (!send("status", Map.of("stage", "orchestrating"))) return;
+        try {
+            service.requireInteractive(request);
+            edu.wfust.learning.ai.client.PythonKnowledgeResponse initial = service.probeAgentKnowledge(request);
+            long retrievalMs = AnswerService.elapsedMs(startedAt);
+            if (!send("knowledge", edu.wfust.learning.ai.agent.TutorAgentOrchestrator.buildKnowledgeEventPayload(initial, null))) {
+                return;
+            }
+            generationStartedAt = System.nanoTime();
+            subscription.update(service.streamWithAgentScope(
+                    request,
+                    userId,
+                    authorizationHeader,
+                    initial,
+                    startedAt,
+                    retrievalMs,
+                    timeout,
+                    this::sendAgentTraceEvent,
+                    this::nextAgentDelta,
+                    this::completeAgentResponse,
+                    this::fail
+            ));
+        } catch (RuntimeException exception) {
+            fail(exception);
+        }
+    }
+
+    private synchronized void sendAgentTraceEvent(String eventName, Map<String, Object> payload) {
+        if (terminal || eventName == null || payload == null) return;
+        send(eventName, payload);
+    }
+
+    private synchronized void nextAgentDelta(String chunk) {
+        if (terminal || chunk == null || chunk.isEmpty()) return;
+        if (!generatingNotified) {
+            generatingNotified = true;
+            if (!send("status", Map.of("stage", "generating"))) return;
+        }
+        answer.append(chunk);
+        send("delta", Map.of("content", chunk));
+    }
+
+    private synchronized void completeAgentResponse(AnswerResponse result) {
+        if (terminal) return;
+        if (result == null || result.answer() == null || result.answer().isBlank()) {
+            fail(AiFailure.modelEmpty());
+            return;
+        }
         if (!send("done", result)) return;
         terminal = true;
         cleanup(false);

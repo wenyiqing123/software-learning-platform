@@ -1,0 +1,202 @@
+package edu.wfust.learning.ai.agent;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
+import edu.wfust.learning.ai.client.PythonEntity;
+import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
+import edu.wfust.learning.ai.client.PythonTriple;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
+
+/**
+ * AgentScope 轨迹 DTO 与单次请求上下文隔离对象（通过 RuntimeContext 类型安全注入）。
+ */
+public final class AgentExecutionModels {
+    private AgentExecutionModels() {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record AgentTraceStep(
+            String id,
+            String kind,
+            String agentName,
+            String toolName,
+            String phase,
+            String status,
+            String summary,
+            Long durationMs
+    ) {
+    }
+
+    /**
+     * 单轮交互请求的隔离上下文 POJO，绝不在 LLM Tool Schema 中暴露。
+     */
+    public static final class StudentRequestContext {
+        private final String userId;
+        private final String authorizationHeader;
+        private final String traceId;
+        private final boolean socraticMode;
+        private final long deadlineNanos;
+        private final BiConsumer<String, Map<String, Object>> traceConsumer;
+        private final CopyOnWriteArrayList<AgentTraceStep> traceSteps = new CopyOnWriteArrayList<>();
+        private final CopyOnWriteArrayList<PythonTriple> allowedTriples = new CopyOnWriteArrayList<>();
+        private final Set<String> tripleKeys = ConcurrentHashMap.newKeySet();
+        private final CopyOnWriteArrayList<PythonEntity> entities = new CopyOnWriteArrayList<>();
+        private final Set<String> entityKeys = ConcurrentHashMap.newKeySet();
+        private final AtomicBoolean hasEvidence = new AtomicBoolean(false);
+        private final AtomicBoolean knowledgeMatched = new AtomicBoolean(false);
+        private final AtomicBoolean learnerToolsUsed = new AtomicBoolean(false);
+        private final AtomicBoolean graphToolCalled = new AtomicBoolean(false);
+        private final AtomicReference<KnowledgeServiceUnavailableException> knowledgeUnavailable = new AtomicReference<>();
+
+        public StudentRequestContext(
+                String userId,
+                String authorizationHeader,
+                String traceId,
+                boolean socraticMode,
+                Duration budget,
+                BiConsumer<String, Map<String, Object>> traceConsumer
+        ) {
+            this.userId = userId == null || userId.isBlank() ? "anonymous" : userId;
+            this.authorizationHeader = authorizationHeader;
+            this.traceId = traceId == null ? "" : traceId;
+            this.socraticMode = socraticMode;
+            long timeoutMs = budget == null ? 115_000L : Math.max(1_000L, budget.toMillis());
+            this.deadlineNanos = System.nanoTime() + Duration.ofMillis(timeoutMs).toNanos();
+            this.traceConsumer = traceConsumer;
+        }
+
+        public String userId() {
+            return userId;
+        }
+
+        public String authorizationHeader() {
+            return authorizationHeader;
+        }
+
+        public String traceId() {
+            return traceId;
+        }
+
+        public boolean socraticMode() {
+            return socraticMode;
+        }
+
+        public Duration remainingTimeout() {
+            long remainingMs = (deadlineNanos - System.nanoTime()) / 1_000_000L;
+            return Duration.ofMillis(Math.max(100L, remainingMs));
+        }
+
+        public void emitTrace(String sseEventName, Map<String, Object> payload) {
+            if (traceConsumer != null && sseEventName != null && payload != null) {
+                traceConsumer.accept(sseEventName, payload);
+            }
+        }
+
+        public void addOrUpdateStep(AgentTraceStep step) {
+            if (step == null || step.id() == null) {
+                return;
+            }
+            for (int i = 0; i < traceSteps.size(); i++) {
+                if (step.id().equals(traceSteps.get(i).id())) {
+                    traceSteps.set(i, step);
+                    return;
+                }
+            }
+            traceSteps.add(step);
+        }
+
+        public List<AgentTraceStep> traceSteps() {
+            return List.copyOf(traceSteps);
+        }
+
+        public void recordKnowledge(PythonKnowledgeResponse response) {
+            if (response == null) {
+                return;
+            }
+            if (response.entities() != null) {
+                for (PythonEntity entity : response.entities()) {
+                    if (entity == null || entity.canonicalName() == null || entity.canonicalName().isBlank()) {
+                        continue;
+                    }
+                    if (entityKeys.add(entity.canonicalName().trim())) {
+                        entities.add(entity);
+                    }
+                }
+            }
+            if (response.triples() != null) {
+                for (PythonTriple triple : response.triples()) {
+                    if (triple == null) {
+                        continue;
+                    }
+                    String key = tripleKey(triple);
+                    if (tripleKeys.add(key)) {
+                        allowedTriples.add(triple);
+                    }
+                }
+            }
+            if (response.hasEvidence() && !allowedTriples.isEmpty()) {
+                hasEvidence.set(true);
+                knowledgeMatched.set(true);
+            }
+        }
+
+        public List<PythonTriple> allowedTriples() {
+            return List.copyOf(allowedTriples);
+        }
+
+        public List<PythonEntity> entities() {
+            return List.copyOf(entities);
+        }
+
+        public boolean hasEvidence() {
+            return hasEvidence.get() && !allowedTriples.isEmpty();
+        }
+
+        public boolean knowledgeMatched() {
+            return knowledgeMatched.get() && !allowedTriples.isEmpty();
+        }
+
+        public void markLearnerToolsUsed() {
+            learnerToolsUsed.set(true);
+        }
+
+        public boolean learnerToolsUsed() {
+            return learnerToolsUsed.get();
+        }
+
+        public void markGraphToolCalled() {
+            graphToolCalled.set(true);
+        }
+
+        public boolean graphToolCalled() {
+            return graphToolCalled.get();
+        }
+
+        public void markKnowledgeUnavailable(KnowledgeServiceUnavailableException ex) {
+            if (ex != null) {
+                knowledgeUnavailable.compareAndSet(null, ex);
+            }
+        }
+
+        public KnowledgeServiceUnavailableException knowledgeUnavailable() {
+            return knowledgeUnavailable.get();
+        }
+
+        private static String tripleKey(PythonTriple t) {
+            return safe(t.subject()) + "|" + safe(t.predicate()) + "|" + safe(t.object());
+        }
+
+        private static String safe(String value) {
+            return value == null ? "" : value.trim();
+        }
+    }
+}

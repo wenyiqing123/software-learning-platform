@@ -86,4 +86,42 @@ class ComplianceGuardTest {
                 "题干", List.of(), List.of("B"), List.of("A"), "解析", List.of(), "需求分析", List.of()));
         assertThat(wq.relatedTriples()).isEmpty();
     }
+
+    @Test
+    void agentScopeTraceAndResponseNeverLeakFixedPromptsOrLegacySelectors() throws Exception {
+        var step = new edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep(
+                "step-1", "agent", "TutorCoordinator", "call_graph_evidence_coach", "completed", "success", "核查完成", 18L);
+        var resp = new AnswerResponse(
+                "什么是边界值分析",
+                QaMode.RANKED,
+                "边界值分析关注有效/无效等价类的边界附近输入。",
+                List.of(),
+                List.of(),
+                false,
+                42L,
+                null,
+                null,
+                null,
+                new AnswerResponse.Timings(10L, 32L, 42L),
+                null,
+                null,
+                null,
+                null,
+                null,
+                QaMode.RANKED.name(),
+                false,
+                "agentscope-v3",
+                true,
+                List.of(step)
+        );
+        String payload = JsonMapper.builder().build().writeValueAsString(resp);
+        assertThat(resp.prompt()).isNull();
+        assertThat(payload).contains("\"engine\":\"agentscope-v3\"", "\"socraticMode\":true");
+        assertThat(payload).doesNotContain(
+                "[EVIDENCE_SELECTION_V1]",
+                "[GROUNDED_ANSWER_V3]",
+                "每条答案必须明确包含对应三元组",
+                "系统提示词"
+        );
+    }
 }

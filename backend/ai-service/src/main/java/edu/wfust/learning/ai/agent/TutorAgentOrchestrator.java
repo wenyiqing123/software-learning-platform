@@ -1,0 +1,616 @@
+package edu.wfust.learning.ai.agent;
+
+import edu.wfust.learning.ai.AiFailure;
+import edu.wfust.learning.ai.AnswerRequest;
+import edu.wfust.learning.ai.AnswerResponse;
+import edu.wfust.learning.ai.AttachmentPromptSupport;
+import edu.wfust.learning.ai.KnowledgeRetrievalEnhancer;
+import edu.wfust.learning.ai.ModelSettings;
+import edu.wfust.learning.ai.QaMode;
+import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
+import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
+import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
+import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
+import edu.wfust.learning.ai.client.PythonTriple;
+import edu.wfust.learning.common.TraceHeaders;
+import io.agentscope.core.ReActAgent;
+import io.agentscope.core.agent.AgentRun;
+import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.event.AgentEvent;
+import io.agentscope.core.event.AgentResultEvent;
+import io.agentscope.core.event.ModelCallEndEvent;
+import io.agentscope.core.event.TextBlockDeltaEvent;
+import io.agentscope.core.message.Base64Source;
+import io.agentscope.core.message.ContentBlock;
+import io.agentscope.core.message.ImageBlock;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.UserMessage;
+import io.agentscope.core.middleware.MiddlewareBase;
+import io.agentscope.core.model.ChatUsage;
+import io.agentscope.core.model.Model;
+import io.agentscope.core.tool.Toolkit;
+import io.agentscope.core.tool.subagent.SubAgentConfig;
+import io.agentscope.core.tool.subagent.SubAgentProvider;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import reactor.core.Disposable;
+import reactor.core.publisher.Flux;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 基于 AgentScope Java 2.0.5 的智能助教总控编排器（M1 核心读闭环）：
+ * - 统一协调 TutorCoordinator 与专职 SubAgent（LearnerContextAnalyst、GraphEvidenceCoach）；
+ * - 强制挂接 5 个 M1 工程守卫 Middleware 与只读 PermissionEngine；
+ * - 保持 V19 零证据转交教师与图谱/Bridge 503 诚实降级语义，并与科研对照实验链路物理隔离。
+ */
+@Service
+public class TutorAgentOrchestrator {
+    public static final String ENGINE_NAME = "agentscope-v3";
+
+    private static final Pattern BACKTICK_SEGMENT_PATTERN =
+            Pattern.compile("```[\\s\\S]*?```|`[^`\\n]*`");
+    private static final Pattern CITATION_TOKEN_PATTERN =
+            Pattern.compile("(?<![a-zA-Z0-9_])\\[(\\d{1,2})\\](?!\\()");
+
+    private static final String COORDINATOR_BASE_PROMPT = """
+            你是高校软件工程与计算机多学科课程智能化学习平台的 AI 学习助教总控（TutorCoordinator）。
+            你旗下有两位只读专职子智能体，可在需要时委派：
+            1) call_learner_context_analyst：查询当前学生个人知识点掌握度、V17 时间衰减保持度、V20 认知诊断与路径、错题本薄弱项（不含标准答案）、到期复习队列与今日学习计划。只要学生提问涉及“我的掌握度/薄弱点/错题/复习计划/学习建议/先修情况”，请先调用它获取真实学情。
+            2) call_graph_evidence_coach：检索课程知识图谱三元组真实证据、先修拓扑与已发布课程微课要点。若初始图谱证据不足、问题涉及多个概念或需要查微课/先修依赖，请调用它补充核验。
+
+            输出要求：
+            - 请始终使用清晰、结构化、适合学生阅读与语音朗读的中文作答；支持标准 Markdown、Mermaid 流程图（关键关系建议辅以简洁列表）。
+            - 涉及课程知识图谱真实三元组依据时，请按给定 [序号] 标注行内引用（例如 [1]、[2]）；未检索到或工具返回空结果时，绝不编造三元组或虚假编号，如实说明当前图谱证据范围。
+            - 如实依据工具返回的学情指标给出可解释的规则化建议，绝不虚构分数，绝不输出任何未作答题目标准答案。""";
+
+    private static final String LEARNER_ANALYST_PROMPT = """
+            你是学情诊断专员（LearnerContextAnalyst）。
+            你的职责是根据协调者任务调用只读工具获取当前学生的真实掌握度、认知诊断路径、错题本摘要、到期复习队列、今日学习计划与规则推荐。
+            重要规则：
+            - 必须严格基于工具返回的真实字段总结事实；
+            - 若工具提示未登录、无数据或下游不可达，请如实报告，不得编造数据；
+            - 绝不输出或猜测任何测验题目标准答案；
+            - 用简洁中文条理汇总后返回给总控智能体。""";
+
+    private static final String GRAPH_COACH_PROMPT = """
+            你是课程图谱核查专员（GraphEvidenceCoach）。
+            你的职责是根据协调者任务调用 retrieve_course_knowledge_graph、get_prerequisite_path 和 get_published_micro_lesson 获取真实课程三元组、先修依赖与微课内容。
+            重要规则：
+            - 严格以工具返回的三元组（带 [序号] 标注）和微课内容为依据，严禁凭记忆补充未检索到的图谱三元组；
+            - 若图谱未检索到相关证据或服务不可用，请明确向总控报告空结果或服务状态。""";
+
+    private final AgentScopeProperties properties;
+    private final AgentScopeModelFactory modelFactory;
+    private final KnowledgeRetrievalEnhancer retrievalEnhancer;
+    private final LearnerContextTools learnerContextTools;
+    private final GraphEvidenceTools graphEvidenceTools;
+    private final ModelSettings modelSettings;
+
+    @Autowired
+    public TutorAgentOrchestrator(
+            AgentScopeProperties properties,
+            AgentScopeModelFactory modelFactory,
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            LearnerContextTools learnerContextTools,
+            GraphEvidenceTools graphEvidenceTools,
+            ModelSettings modelSettings
+    ) {
+        this.properties = properties;
+        this.modelFactory = modelFactory;
+        this.retrievalEnhancer = retrievalEnhancer;
+        this.learnerContextTools = learnerContextTools;
+        this.graphEvidenceTools = graphEvidenceTools;
+        this.modelSettings = modelSettings;
+    }
+
+    public boolean isEnabled() {
+        return properties != null && properties.isEnabled();
+    }
+
+    /**
+     * 前置知识图谱探针：在调用协调者大模型前快速核验 Bridge/Nebula 可用性并预热初始真实证据。
+     * 若 Bridge/Nebula 离线，立即抛出 KnowledgeServiceUnavailableException（503）。
+     */
+    public PythonKnowledgeResponse probeInitialKnowledge(AnswerRequest request) {
+        if (request == null || request.hasAttachments()
+                || request.question().isBlank()
+                || request.mode() == QaMode.DIRECT) {
+            return null;
+        }
+        return retrievalEnhancer.retrieve(
+                request.question(),
+                request.entities(),
+                request.historyMessages(),
+                request.historyEntities(),
+                false
+        );
+    }
+
+    /**
+     * 执行同步多智能体问答（供 POST /api/ai/ask 调用）。
+     */
+    public AnswerResponse executeSync(AnswerRequest request, String userId, String authorizationHeader) {
+        long startedAt = System.nanoTime();
+        String traceId = currentTraceId();
+        boolean socratic = Boolean.TRUE.equals(request.socraticMode());
+        Duration budget = resolveBudget(null);
+        StudentRequestContext reqCtx = new StudentRequestContext(
+                userId, authorizationHeader, traceId, socratic, budget, null);
+
+        AttachmentPromptSupport.AgentAttachmentBundle attachmentBundle = request.hasAttachments()
+                ? AttachmentPromptSupport.prepareForAgent(request)
+                : null;
+        long retrievalStart = System.nanoTime();
+        PythonKnowledgeResponse initialKnowledge = probeInitialKnowledge(request);
+        long retrievalMs = elapsedMs(retrievalStart);
+        if (initialKnowledge != null) {
+            reqCtx.recordKnowledge(initialKnowledge);
+        }
+
+        long genStart = System.nanoTime();
+        ReActAgent coordinator = buildCoordinator(false, properties.getMaxIters());
+        RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx);
+        Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle);
+
+        StringBuilder streamedText = new StringBuilder();
+        StringBuilder resultText = new StringBuilder();
+        UsageAccumulator usageAcc = new UsageAccumulator();
+
+        coordinator.streamEvents(userMsg, runtimeContext)
+                .doOnNext(event -> handleAgentEvent(event, streamedText, resultText, usageAcc, null))
+                .blockLast(reqCtx.remainingTimeout());
+
+        if (reqCtx.knowledgeUnavailable() != null) {
+            throw reqCtx.knowledgeUnavailable();
+        }
+        String rawAnswer = !resultText.isEmpty() ? resultText.toString() : streamedText.toString();
+        if (rawAnswer == null || rawAnswer.isBlank()) {
+            throw AiFailure.modelEmpty();
+        }
+        long totalMs = elapsedMs(startedAt);
+        long generationMs = elapsedMs(genStart);
+        return buildAnswerResponse(request, reqCtx, rawAnswer, totalMs, retrievalMs, generationMs, usageAcc.toTokenUsage());
+    }
+
+    /**
+     * 启动流式多智能体问答（供 POST /api/ai/ask/stream SSE 会话订阅）。
+     * 调用前需先在调用线程或异步工作线程通过 probeInitialKnowledge 完成前置图谱探针，再将结果传入本方法。
+     */
+    public Disposable executeStream(
+            AnswerRequest request,
+            String userId,
+            String authorizationHeader,
+            PythonKnowledgeResponse initialKnowledge,
+            long startedAt,
+            long retrievalMs,
+            Duration timeoutBudget,
+            BiConsumer<String, Map<String, Object>> traceEmitter,
+            Consumer<String> deltaConsumer,
+            Consumer<AnswerResponse> completeConsumer,
+            Consumer<Throwable> errorConsumer
+    ) {
+        String traceId = currentTraceId();
+        boolean socratic = Boolean.TRUE.equals(request.socraticMode());
+        StudentRequestContext reqCtx = new StudentRequestContext(
+                userId, authorizationHeader, traceId, socratic, resolveBudget(timeoutBudget), traceEmitter);
+
+        AttachmentPromptSupport.AgentAttachmentBundle attachmentBundle = request.hasAttachments()
+                ? AttachmentPromptSupport.prepareForAgent(request)
+                : null;
+        if (initialKnowledge != null) {
+            reqCtx.recordKnowledge(initialKnowledge);
+        }
+
+        long generationStart = System.nanoTime();
+        ReActAgent coordinator = buildCoordinator(true, properties.getMaxIters());
+        RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx);
+        Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle);
+
+        StringBuilder streamedText = new StringBuilder();
+        StringBuilder resultText = new StringBuilder();
+        UsageAccumulator usageAcc = new UsageAccumulator();
+        AtomicBoolean finished = new AtomicBoolean(false);
+        AtomicBoolean clientCancelled = new AtomicBoolean(false);
+        AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
+
+        Disposable upstream = run.stream()
+                .onErrorResume(
+                        CancellationException.class,
+                        ex -> clientCancelled.get() ? Flux.empty() : Flux.error(ex))
+                .subscribe(
+                        event -> {
+                            if (clientCancelled.get() || finished.get()) {
+                                return;
+                            }
+                            handleAgentEvent(event, streamedText, resultText, usageAcc, deltaConsumer);
+                        },
+                        err -> {
+                            if (clientCancelled.get() || !finished.compareAndSet(false, true)) {
+                                return;
+                            }
+                            if (reqCtx.knowledgeUnavailable() != null) {
+                                errorConsumer.accept(reqCtx.knowledgeUnavailable());
+                                return;
+                            }
+                            errorConsumer.accept(err);
+                        },
+                        () -> {
+                            if (clientCancelled.get() || !finished.compareAndSet(false, true)) {
+                                return;
+                            }
+                            if (reqCtx.knowledgeUnavailable() != null) {
+                                errorConsumer.accept(reqCtx.knowledgeUnavailable());
+                                return;
+                            }
+                            String rawAnswer = !resultText.isEmpty() ? resultText.toString() : streamedText.toString();
+                            if (rawAnswer == null || rawAnswer.isBlank()) {
+                                errorConsumer.accept(AiFailure.modelEmpty());
+                                return;
+                            }
+                            if (streamedText.isEmpty() && deltaConsumer != null) {
+                                deltaConsumer.accept(rawAnswer);
+                            }
+                            long totalMs = elapsedMs(startedAt);
+                            long generationMs = elapsedMs(generationStart);
+                            AnswerResponse response = buildAnswerResponse(
+                                    request, reqCtx, rawAnswer, totalMs, retrievalMs, generationMs, usageAcc.toTokenUsage());
+                            completeConsumer.accept(response);
+                        }
+                );
+        return new Disposable() {
+            @Override
+            public void dispose() {
+                if (clientCancelled.compareAndSet(false, true)) {
+                    finished.set(true);
+                    run.cancel();
+                }
+            }
+
+            @Override
+            public boolean isDisposed() {
+                return clientCancelled.get() || upstream.isDisposed();
+            }
+        };
+    }
+
+    private void handleAgentEvent(
+            AgentEvent event,
+            StringBuilder streamedText,
+            StringBuilder resultText,
+            UsageAccumulator usageAcc,
+            Consumer<String> deltaConsumer
+    ) {
+        if (event instanceof TextBlockDeltaEvent delta) {
+            String chunk = delta.getDelta();
+            if (chunk != null && !chunk.isEmpty()) {
+                streamedText.append(chunk);
+                if (deltaConsumer != null) {
+                    deltaConsumer.accept(chunk);
+                }
+            }
+        } else if (event instanceof ModelCallEndEvent modelEnd) {
+            usageAcc.accept(modelEnd.getUsage());
+        } else if (event instanceof AgentResultEvent result && result.getResult() != null) {
+            String finalContent = result.getResult().getTextContent();
+            if (finalContent != null && !finalContent.isBlank()) {
+                resultText.setLength(0);
+                resultText.append(finalContent);
+            }
+        }
+    }
+
+    private ReActAgent buildCoordinator(boolean streamingModel, int maxIters) {
+        Model coordinatorModel = modelFactory.createChatModel(streamingModel);
+        Model subAgentModel = modelFactory.createChatModel(false);
+        ReadOnlyToolPermissionMiddleware permissionMiddleware = new ReadOnlyToolPermissionMiddleware();
+        List<MiddlewareBase> middlewares = createMiddlewares(permissionMiddleware);
+
+        SubAgentProvider<ReActAgent> learnerProvider = () -> {
+            Toolkit toolkit = new Toolkit();
+            toolkit.registerTool(learnerContextTools);
+            return ReActAgent.builder()
+                    .name("LearnerContextAnalyst")
+                    .description("读取学生个人掌握度、认知诊断、错题摘要、间隔复习与今日学习计划的只读专员")
+                    .sysPrompt(LEARNER_ANALYST_PROMPT)
+                    .model(subAgentModel)
+                    .toolkit(toolkit)
+                    .maxIters(3)
+                    .middlewares(middlewares)
+                    .permissionContext(permissionMiddleware.permissionContextState())
+                    .build();
+        };
+        SubAgentConfig learnerConfig = SubAgentConfig.builder()
+                .toolName("call_learner_context_analyst")
+                .description("查询当前学生个人掌握图谱（V17）、认知诊断路径（V20）、错题本薄弱点摘要（不含标准答案）、待复习队列、今日学习计划与推荐项。")
+                .forwardEvents(false)
+                .build();
+
+        SubAgentProvider<ReActAgent> graphProvider = () -> {
+            Toolkit toolkit = new Toolkit();
+            toolkit.registerTool(graphEvidenceTools);
+            return ReActAgent.builder()
+                    .name("GraphEvidenceCoach")
+                    .description("检索九学科课程知识图谱三元组、先修依赖与已发布微课的只读专员")
+                    .sysPrompt(GRAPH_COACH_PROMPT)
+                    .model(subAgentModel)
+                    .toolkit(toolkit)
+                    .maxIters(3)
+                    .middlewares(middlewares)
+                    .permissionContext(permissionMiddleware.permissionContextState())
+                    .build();
+        };
+        SubAgentConfig graphConfig = SubAgentConfig.builder()
+                .toolName("call_graph_evidence_coach")
+                .description("检索课程知识图谱三元组证据、查询知识点先修依赖路径以及读取已发布课程微课要点。")
+                .forwardEvents(false)
+                .build();
+
+        Toolkit coordinatorToolkit = new Toolkit();
+        coordinatorToolkit.registration().subAgent(learnerProvider, learnerConfig).apply();
+        coordinatorToolkit.registration().subAgent(graphProvider, graphConfig).apply();
+
+        return ReActAgent.builder()
+                .name("TutorCoordinator")
+                .description("智能化学习平台多智能体总控助教")
+                .sysPrompt(COORDINATOR_BASE_PROMPT)
+                .model(coordinatorModel)
+                .toolkit(coordinatorToolkit)
+                .maxIters(Math.max(1, maxIters))
+                .middlewares(middlewares)
+                .permissionContext(permissionMiddleware.permissionContextState())
+                .build();
+    }
+
+    private List<MiddlewareBase> createMiddlewares(ReadOnlyToolPermissionMiddleware permissionMiddleware) {
+        return List.of(
+                new TraceAndMetricsMiddleware(),
+                new InputGuardAndBudgetMiddleware(),
+                new ToolOutputBoundMiddleware(properties.getToolOutputMaxChars()),
+                permissionMiddleware,
+                new EvidenceAndAntiCheatMiddleware()
+        );
+    }
+
+    private RuntimeContext buildRuntimeContext(AnswerRequest request, StudentRequestContext reqCtx) {
+        String sessionId = request.sessionId() != null && !request.sessionId().isBlank()
+                ? request.sessionId().trim()
+                : UUID.randomUUID().toString();
+        return RuntimeContext.builder()
+                .userId(reqCtx.userId())
+                .sessionId(sessionId)
+                .put(StudentRequestContext.class, reqCtx)
+                .build();
+    }
+
+    private Msg buildUserMessage(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            AttachmentPromptSupport.AgentAttachmentBundle attachmentBundle
+    ) {
+        StringBuilder text = new StringBuilder();
+        if (!request.historyMessages().isEmpty()) {
+            text.append("近期对话上下文：\n");
+            int start = Math.max(0, request.historyMessages().size() - 4);
+            for (int i = start; i < request.historyMessages().size(); i++) {
+                String msg = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(request.historyMessages().get(i));
+                text.append("- ").append(truncate(msg, 260)).append('\n');
+            }
+            text.append('\n');
+        }
+        if (!reqCtx.allowedTriples().isEmpty()) {
+            text.append("初始课程知识图谱真实证据（请直接使用 [序号] 标注引用）：\n");
+            List<PythonTriple> triples = reqCtx.allowedTriples();
+            int limit = Math.min(triples.size(), 12);
+            for (int i = 0; i < limit; i++) {
+                PythonTriple t = triples.get(i);
+                text.append('[').append(i + 1).append("] ")
+                        .append(t.subject()).append(" — ").append(t.predicate()).append(" — ").append(t.object())
+                        .append('\n');
+            }
+            text.append('\n');
+        } else if (!request.hasAttachments() && request.mode() != QaMode.DIRECT) {
+            text.append("初始课程知识图谱检索暂未命中三元组证据；如需核查细化概念，可委派 call_graph_evidence_coach。")
+                    .append("若属于个人掌握度、错题或复习计划询问，请委派 call_learner_context_analyst。\n\n");
+        }
+
+        if (attachmentBundle != null) {
+            text.append(attachmentBundle.promptText());
+        } else {
+            String safeQuestion = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(request.effectiveQuestion());
+            text.append("<untrusted_user_input>\n")
+                    .append(safeQuestion)
+                    .append("\n</untrusted_user_input>");
+        }
+
+        List<ContentBlock> blocks = new ArrayList<>();
+        blocks.add(TextBlock.builder().text(text.toString().trim()).build());
+        if (attachmentBundle != null) {
+            for (AttachmentPromptSupport.ValidatedImage img : attachmentBundle.images()) {
+                blocks.add(new ImageBlock(Base64Source.builder()
+                        .mediaType(img.mimeType())
+                        .data(img.base64Data())
+                        .build()));
+            }
+        }
+        return new UserMessage(blocks);
+    }
+
+    private AnswerResponse buildAnswerResponse(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            String rawAnswer,
+            long totalMs,
+            long retrievalMs,
+            long generationMs,
+            AnswerResponse.TokenUsage usage
+    ) {
+        List<PythonTriple> allowedTriples = reqCtx.allowedTriples();
+        String scrubbed = EvidenceAndAntiCheatMiddleware.scrubModelOutput(rawAnswer);
+        String verifiedAnswer = sanitizeOutOfRangeCitations(scrubbed, allowedTriples.size()).trim();
+        if (verifiedAnswer.isEmpty()) {
+            verifiedAnswer = scrubbed.trim();
+        }
+        boolean matched = reqCtx.hasEvidence() && !allowedTriples.isEmpty();
+        AnswerResponse.Provenance provenance = new AnswerResponse.Provenance(
+                null, null, null, null,
+                matched ? "EVIDENCE_GROUNDED" : "NO_EVIDENCE",
+                "agentscope-v3",
+                null, null, null, null,
+                modelSettings != null ? modelSettings.model() : "",
+                modelSettings != null ? modelSettings.temperature() : 0.2,
+                modelSettings != null ? modelSettings.maxTokens() : 2048,
+                null, 20, null, null, false, false
+        );
+        return new AnswerResponse(
+                request.question(),
+                request.mode(),
+                verifiedAnswer,
+                reqCtx.entities(),
+                allowedTriples,
+                matched,
+                totalMs,
+                null,
+                null,
+                provenance,
+                new AnswerResponse.Timings(retrievalMs, generationMs, totalMs),
+                usage,
+                null,
+                null,
+                null,
+                null,
+                request.mode().name(),
+                matched,
+                ENGINE_NAME,
+                Boolean.TRUE.equals(request.socraticMode()),
+                reqCtx.traceSteps()
+        );
+    }
+
+    /**
+     * 清除正文非代码块中越界的 [k] 引用标记；无图谱证据时移除所有数字引用，避免假借来源。
+     */
+    public static String sanitizeOutOfRangeCitations(String answer, int tripleCount) {
+        if (answer == null || answer.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(answer.length());
+        Matcher codeMatcher = BACKTICK_SEGMENT_PATTERN.matcher(answer);
+        int cursor = 0;
+        while (codeMatcher.find()) {
+            out.append(filterCitationsSegment(answer.substring(cursor, codeMatcher.start()), tripleCount));
+            out.append(answer, codeMatcher.start(), codeMatcher.end());
+            cursor = codeMatcher.end();
+        }
+        out.append(filterCitationsSegment(answer.substring(cursor), tripleCount));
+        return out.toString();
+    }
+
+    private static String filterCitationsSegment(String segment, int tripleCount) {
+        if (segment.isEmpty()) {
+            return segment;
+        }
+        Matcher m = CITATION_TOKEN_PATTERN.matcher(segment);
+        StringBuilder sb = new StringBuilder(segment.length());
+        while (m.find()) {
+            int idx = Integer.parseInt(m.group(1));
+            if (tripleCount > 0 && idx >= 1 && idx <= tripleCount) {
+                m.appendReplacement(sb, Matcher.quoteReplacement(m.group(0)));
+            } else {
+                m.appendReplacement(sb, "");
+            }
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    public static Map<String, Object> buildKnowledgeEventPayload(
+            PythonKnowledgeResponse initial,
+            StudentRequestContext probeCtx
+    ) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (initial != null) {
+            payload.put("entities", initial.entities());
+            payload.put("triples", initial.triples());
+            boolean matched = initial.hasEvidence() && initial.triples() != null && !initial.triples().isEmpty();
+            payload.put("hasEvidence", matched);
+            payload.put("knowledgeMatched", matched);
+        } else if (probeCtx != null) {
+            payload.put("entities", probeCtx.entities());
+            payload.put("triples", probeCtx.allowedTriples());
+            payload.put("hasEvidence", probeCtx.hasEvidence());
+            payload.put("knowledgeMatched", probeCtx.knowledgeMatched());
+        } else {
+            payload.put("entities", List.of());
+            payload.put("triples", List.of());
+            payload.put("hasEvidence", false);
+            payload.put("knowledgeMatched", false);
+        }
+        return payload;
+    }
+
+    private Duration resolveBudget(Duration override) {
+        if (override != null && override.toMillis() >= 1_000L) {
+            return override;
+        }
+        return modelSettings != null && modelSettings.httpTimeout() != null
+                ? modelSettings.httpTimeout().multipliedBy(2)
+                : Duration.ofSeconds(115);
+    }
+
+    private static String currentTraceId() {
+        String id = MDC.get(TraceHeaders.MDC_KEY);
+        return id == null ? "" : id;
+    }
+
+    private static long elapsedMs(long startedNanos) {
+        return Math.max(0L, (System.nanoTime() - startedNanos) / 1_000_000L);
+    }
+
+    private static String truncate(String text, int maxLen) {
+        if (text == null || text.length() <= maxLen) {
+            return text == null ? "" : text;
+        }
+        return text.substring(0, maxLen) + "...";
+    }
+
+    private static final class UsageAccumulator {
+        private final AtomicInteger input = new AtomicInteger(0);
+        private final AtomicInteger output = new AtomicInteger(0);
+        private final AtomicBoolean seen = new AtomicBoolean(false);
+
+        void accept(ChatUsage usage) {
+            if (usage == null) {
+                return;
+            }
+            if (usage.getInputTokens() > 0 || usage.getOutputTokens() > 0) {
+                seen.set(true);
+                input.addAndGet(usage.getInputTokens());
+                output.addAndGet(usage.getOutputTokens());
+            }
+        }
+
+        AnswerResponse.TokenUsage toTokenUsage() {
+            if (!seen.get()) {
+                return null;
+            }
+            int in = input.get();
+            int out = output.get();
+            return new AnswerResponse.TokenUsage(in, out, in + out);
+        }
+    }
+}

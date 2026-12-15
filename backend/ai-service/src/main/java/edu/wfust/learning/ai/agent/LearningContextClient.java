@@ -1,0 +1,364 @@
+package edu.wfust.learning.ai.agent;
+
+import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
+import edu.wfust.learning.common.TraceHeaders;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 面向 AgentScope 只读学情工具的下游客户端：
+ * 透传当前学生 JWT 与 X-Request-Id 调用 learning-service，禁止直连业务数据库并严格屏蔽标准答案字段。
+ */
+@Component
+public class LearningContextClient {
+    private static final Logger log = LoggerFactory.getLogger(LearningContextClient.class);
+    static final Set<String> FORBIDDEN_ANSWER_KEYS = Set.of(
+            "answerjson", "answer_json", "correctoptions", "correct_options",
+            "correctanswer", "correct_answer", "standardexplanation", "standard_explanation",
+            "explanation", "answer"
+    );
+
+    private final RestClient client;
+    private final ObjectMapper json;
+
+    @Autowired
+    public LearningContextClient(
+            @Value("${learning.service.base-url:http://127.0.0.1:8081}") String baseUrl,
+            @Value("${learning.service.connect-timeout:3s}") Duration connectTimeout,
+            @Value("${learning.service.read-timeout:8s}") Duration readTimeout,
+            ObjectMapper json
+    ) {
+        this(buildDefaultRestClient(baseUrl, connectTimeout, readTimeout), json);
+    }
+
+    LearningContextClient(RestClient client, ObjectMapper json) {
+        this.client = client;
+        this.json = json;
+    }
+
+    private static RestClient buildDefaultRestClient(String baseUrl, Duration connectTimeout, Duration readTimeout) {
+        HttpClient httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(connectTimeout == null ? Duration.ofSeconds(3) : connectTimeout)
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+        factory.setReadTimeout(readTimeout == null ? Duration.ofSeconds(8) : readTimeout);
+        return RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(factory)
+                .build();
+    }
+
+    public String getMasteryMap(StudentRequestContext ctx, Long courseId) {
+        String uri = courseId != null && courseId > 0
+                ? "/api/knowledge/mastery-map?courseId=" + courseId
+                : "/api/knowledge/mastery-map";
+        return fetchAndProject(ctx, uri, root -> {
+            Map<String, Object> out = new LinkedHashMap<>();
+            List<Map<String, Object>> points = new ArrayList<>();
+            JsonNode nodes = root.path("points");
+            if (!nodes.isArray()) {
+                nodes = root.path("items");
+            }
+            if (!nodes.isArray() && root.isArray()) {
+                nodes = root;
+            }
+            int limit = 0;
+            for (JsonNode item : nodes) {
+                if (limit++ >= 12) {
+                    break;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                copyIfPresent(item, row, "id", "knowledgePointId", "name", "courseName",
+                        "masteryScore", "effectiveMastery", "peakMastery", "retentionState",
+                        "daysSinceLastStudy", "wrongCount");
+                points.add(row);
+            }
+            copyIfPresent(root, out, "courseName", "averageMastery", "averageEffectiveMastery", "weakCount");
+            out.put("points", points);
+            return out;
+        }, "个人掌握图谱摘要");
+    }
+
+    public String getCognitiveLearningPathway(StudentRequestContext ctx, Long courseId) {
+        String uri = courseId != null && courseId > 0
+                ? "/api/diagnosis/learning-pathway?refreshGuidance=false&courseId=" + courseId
+                : "/api/diagnosis/learning-pathway?refreshGuidance=false";
+        return fetchAndProject(ctx, uri, root -> {
+            Map<String, Object> out = new LinkedHashMap<>();
+            copyIfPresent(root, out, "profileType", "profileLabel", "summary", "cycleStatus", "weakCount");
+            List<Map<String, Object>> steps = new ArrayList<>();
+            int limit = 0;
+            for (JsonNode step : root.path("steps")) {
+                if (limit++ >= 8) {
+                    break;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                copyIfPresent(step, row, "knowledgePointId", "knowledgePointName", "graphEntity",
+                        "effectiveMastery", "reason", "courseName", "priority");
+                steps.add(row);
+            }
+            out.put("steps", steps);
+            return out;
+        }, "认知诊断与先修路径");
+    }
+
+    public String getWrongBookSummary(StudentRequestContext ctx, Long courseId, Integer limit) {
+        int maxRows = limit == null || limit < 1 ? 8 : Math.min(limit, 15);
+        return fetchAndProject(ctx, "/api/wrong-book", root -> {
+            JsonNode arr = root.isArray() ? root : root.path("items");
+            List<Map<String, Object>> rows = new ArrayList<>();
+            for (JsonNode item : arr) {
+                if (courseId != null && courseId > 0 && item.hasNonNull("courseId")
+                        && item.path("courseId").asLong(-1L) != courseId) {
+                    continue;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                copyIfPresent(item, row, "id", "wrongQuestionId", "questionId", "courseId",
+                        "courseName", "knowledgePointId", "knowledgePointName", "wrongCount", "status");
+                String stem = textOrNull(item, "question");
+                if (stem == null) {
+                    stem = textOrNull(item, "questionStem");
+                }
+                if (stem != null) {
+                    row.put("questionStemSummary", truncate(stem, 140));
+                }
+                rows.add(row);
+                if (rows.size() >= maxRows) {
+                    break;
+                }
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("wrongQuestions", rows);
+            return out;
+        }, "个人错题本摘要");
+    }
+
+    public String getDueSpacedReviews(StudentRequestContext ctx) {
+        return fetchAndProject(ctx, "/api/spaced-reviews/due", root -> {
+            JsonNode arr = root.isArray() ? root : root.path("items");
+            List<Map<String, Object>> cards = new ArrayList<>();
+            int limit = 0;
+            for (JsonNode item : arr) {
+                if (limit++ >= 10) {
+                    break;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                copyIfPresent(item, row, "wrongQuestionId", "questionId", "knowledgePoint",
+                        "questionType", "wrongCount", "dueAt", "previousIntervalMinutes");
+                String stem = textOrNull(item, "question");
+                if (stem != null) {
+                    row.put("questionStemSummary", truncate(stem, 120));
+                }
+                cards.add(row);
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("dueReviews", cards);
+            return out;
+        }, "到期错题间隔复习队列");
+    }
+
+    public String getTodayStudyPlan(StudentRequestContext ctx) {
+        return fetchAndProject(ctx, "/api/study-plans/today", root -> {
+            Map<String, Object> out = new LinkedHashMap<>();
+            copyIfPresent(root, out, "date", "planDate", "budgetMinutes", "completedMinutes", "pendingMinutes");
+            List<Map<String, Object>> tasks = new ArrayList<>();
+            int limit = 0;
+            for (JsonNode task : root.path("tasks")) {
+                if (limit++ >= 10) {
+                    break;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                copyIfPresent(task, row, "id", "type", "targetId", "title", "detail", "minutes", "reason", "state");
+                tasks.add(row);
+            }
+            out.put("tasks", tasks);
+            return out;
+        }, "今日学习计划");
+    }
+
+    public String getLearningRecommendations(StudentRequestContext ctx) {
+        return fetchAndProject(ctx, "/api/recommendations", root -> {
+            JsonNode arr = root.isArray() ? root : root.path("items");
+            List<Map<String, Object>> items = new ArrayList<>();
+            int limit = 0;
+            for (JsonNode item : arr) {
+                if (limit++ >= 8) {
+                    break;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                copyIfPresent(item, row, "knowledgePointId", "knowledgePointName", "graphEntity",
+                        "courseId", "courseName", "sectionId", "masteryScore", "effectiveMastery", "reason");
+                items.add(row);
+            }
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("recommendations", items);
+            return out;
+        }, "个性化规则推荐");
+    }
+
+    public String getPrerequisitePath(StudentRequestContext ctx, Long knowledgePointId) {
+        if (knowledgePointId == null || knowledgePointId <= 0) {
+            return "未提供有效的知识点 ID，无法查询先修路径。";
+        }
+        return fetchAndProject(ctx, "/api/knowledge/learning-path?targetId=" + knowledgePointId, root -> {
+            Map<String, Object> out = new LinkedHashMap<>();
+            copyIfPresent(root, out, "targetId", "targetName", "blockedCount", "summary");
+            List<Map<String, Object>> nodes = new ArrayList<>();
+            JsonNode steps = root.path("steps").isArray() ? root.path("steps") : root.path("nodes");
+            int limit = 0;
+            for (JsonNode node : steps) {
+                if (limit++ >= 10) {
+                    break;
+                }
+                Map<String, Object> row = new LinkedHashMap<>();
+                copyIfPresent(node, row, "knowledgePointId", "name", "graphEntity", "masteryScore", "status", "blocked");
+                nodes.add(row);
+            }
+            out.put("steps", nodes);
+            return out;
+        }, "先修知识路径");
+    }
+
+    public String getPublishedMicroLesson(StudentRequestContext ctx, Long courseId, Long sectionId) {
+        if (courseId == null || courseId <= 0 || sectionId == null || sectionId <= 0) {
+            return "未提供有效的课程 ID 与小节 ID，无法读取已发布微课。";
+        }
+        String uri = "/api/courses/" + courseId + "/study/sections/" + sectionId + "/micro-lesson";
+        return fetchAndProject(ctx, uri, root -> {
+            Map<String, Object> out = new LinkedHashMap<>();
+            copyIfPresent(root, out, "courseId", "sectionId", "title", "status", "knowledgePointName", "summary");
+            String content = textOrNull(root, "generatedText");
+            if (content == null) {
+                content = textOrNull(root, "summary");
+            }
+            if (content == null) {
+                content = textOrNull(root, "contentMarkdown");
+            }
+            if (content == null) {
+                content = textOrNull(root, "content");
+            }
+            if (content != null) {
+                out.put("contentExcerpt", truncate(content, 1200));
+            }
+            return out;
+        }, "已发布微课");
+    }
+
+    private String fetchAndProject(
+            StudentRequestContext ctx,
+            String uri,
+            java.util.function.Function<JsonNode, Map<String, Object>> projector,
+            String label
+    ) {
+        String auth = ctx == null ? null : ctx.authorizationHeader();
+        if (auth == null || auth.isBlank()) {
+            return label + "暂不可读取：当前未携带学生认证上下文。";
+        }
+        String traceId = ctx.traceId();
+        if (traceId == null || traceId.isBlank()) {
+            traceId = MDC.get(TraceHeaders.MDC_KEY);
+        }
+        try {
+            RestClient.RequestHeadersSpec<?> spec = client.get()
+                    .uri(uri)
+                    .header("Authorization", auth);
+            if (traceId != null && !traceId.isBlank()) {
+                spec = spec.header(TraceHeaders.REQUEST_ID, traceId);
+            }
+            String body = spec.retrieve().body(String.class);
+            if (body == null || body.isBlank()) {
+                return label + "暂无数据。";
+            }
+            JsonNode tree = json.readTree(body);
+            Map<String, Object> projected = projector.apply(tree);
+            sanitizeMapInPlace(projected);
+            return json.writeValueAsString(projected);
+        } catch (Exception ex) {
+            log.warn("读取 {} 失败（uri={}）: {}", label, uri, ex.getMessage());
+            return label + "当前读取失败（下游学情服务暂不可达），请基于已有图谱或提示继续。";
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void sanitizeMapInPlace(Map<String, Object> map) {
+        if (map == null || map.isEmpty()) {
+            return;
+        }
+        map.entrySet().removeIf(entry -> isForbiddenKey(entry.getKey()));
+        for (Object value : map.values()) {
+            if (value instanceof Map<?, ?> nested) {
+                sanitizeMapInPlace((Map<String, Object>) nested);
+            } else if (value instanceof List<?> list) {
+                for (Object item : list) {
+                    if (item instanceof Map<?, ?> nestedItem) {
+                        sanitizeMapInPlace((Map<String, Object>) nestedItem);
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean isForbiddenKey(String key) {
+        if (key == null) {
+            return false;
+        }
+        return FORBIDDEN_ANSWER_KEYS.contains(key.trim().toLowerCase(Locale.ROOT));
+    }
+
+    private static void copyIfPresent(JsonNode src, Map<String, Object> dst, String... fields) {
+        if (src == null || src.isMissingNode() || src.isNull()) {
+            return;
+        }
+        for (String field : fields) {
+            if (isForbiddenKey(field) || !src.has(field)) {
+                continue;
+            }
+            JsonNode val = src.get(field);
+            if (val == null || val.isNull()) {
+                continue;
+            }
+            if (val.isBoolean()) {
+                dst.put(field, val.booleanValue());
+            } else if (val.isIntegralNumber()) {
+                dst.put(field, val.longValue());
+            } else if (val.isFloatingPointNumber()) {
+                dst.put(field, val.doubleValue());
+            } else if (val.isString()) {
+                dst.put(field, val.asText());
+            }
+        }
+    }
+
+    private static String textOrNull(JsonNode node, String field) {
+        if (node == null || !node.hasNonNull(field)) {
+            return null;
+        }
+        String text = node.path(field).asText(null);
+        return text == null || text.isBlank() ? null : text.trim();
+    }
+
+    private static String truncate(String text, int maxLen) {
+        if (text.length() <= maxLen) {
+            return text;
+        }
+        return text.substring(0, maxLen) + "...";
+    }
+}

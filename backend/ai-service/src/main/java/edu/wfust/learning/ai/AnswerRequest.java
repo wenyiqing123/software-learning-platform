@@ -10,7 +10,9 @@ public record AnswerRequest(@Size(max = 2000) String question, QaMode mode,
                             @Size(max = 10) List<@NotBlank @Size(max = 2000) String> historyMessages,
                             @Size(max = 20) List<@NotBlank @Size(max = 200) String> historyEntities,
                             @Size(max = 10) List<@NotBlank @Size(max = 200) String> entities,
-                            @Size(max = 5) List<@Valid AttachmentInput> attachments) {
+                            @Size(max = 5) List<@Valid AttachmentInput> attachments,
+                            @Size(max = 64) String sessionId,
+                            Boolean socraticMode) {
     public record AttachmentInput(
             @Size(max = 200) String id,
             @NotBlank @Size(max = 255) String name,
@@ -36,17 +38,26 @@ public record AnswerRequest(@Size(max = 2000) String question, QaMode mode,
         historyEntities = historyEntities == null ? List.of() : List.copyOf(historyEntities);
         entities = entities == null ? List.of() : List.copyOf(entities);
         attachments = attachments == null ? List.of() : List.copyOf(attachments);
+        sessionId = sessionId == null || sessionId.isBlank() ? null : sessionId.trim();
+    }
+
+    public AnswerRequest(String question, QaMode mode, List<String> historyMessages,
+                         List<String> historyEntities, List<String> entities,
+                         List<AttachmentInput> attachments) {
+        this(question, mode, historyMessages, historyEntities, entities, attachments, null, null);
     }
 
     public AnswerRequest(String question, QaMode mode, List<String> historyMessages,
                          List<String> historyEntities, List<String> entities) {
-        this(question, mode, historyMessages, historyEntities, entities, List.of());
+        this(question, mode, historyMessages, historyEntities, entities, List.of(), null, null);
     }
 
-    public AnswerRequest(String question, QaMode mode) { this(question, mode, List.of(), List.of(), List.of(), List.of()); }
+    public AnswerRequest(String question, QaMode mode) {
+        this(question, mode, List.of(), List.of(), List.of(), List.of(), null, null);
+    }
 
     public AnswerRequest(String question, QaMode mode, List<String> historyMessages, List<String> historyEntities) {
-        this(question, mode, historyMessages, historyEntities, List.of(), List.of());
+        this(question, mode, historyMessages, historyEntities, List.of(), List.of(), null, null);
     }
 
     @AssertTrue(message = "问题不能为空")

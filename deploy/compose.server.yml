@@ -76,6 +76,8 @@ services:
       SLP_REVOCATION_FAIL_CLOSED: ${SLP_REVOCATION_FAIL_CLOSED:-true}
       PYTHON_KNOWLEDGE_URL: ${PYTHON_KNOWLEDGE_URL:-http://python-bridge:8999}
       PYTHON_KNOWLEDGE_SPACE_ID: ${PYTHON_KNOWLEDGE_SPACE_ID:-1}
+      LEARNING_SERVICE_URL: ${LEARNING_SERVICE_URL:-http://learning-service:8081}
+      AGENTSCOPE_ENABLED: ${AGENTSCOPE_ENABLED:-true}
       PYTHON_GRAPH_CONNECT_TIMEOUT: ${PYTHON_GRAPH_CONNECT_TIMEOUT:-3s}
       PYTHON_GRAPH_READ_TIMEOUT: ${PYTHON_GRAPH_READ_TIMEOUT:-20s}
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8082}
@@ -130,6 +132,8 @@ services:
       SLP_REVOCATION_FAIL_CLOSED: ${SLP_REVOCATION_FAIL_CLOSED:-true}
       PYTHON_KNOWLEDGE_URL: ${PYTHON_KNOWLEDGE_URL:-http://python-bridge:8999}
       PYTHON_KNOWLEDGE_SPACE_ID: ${PYTHON_KNOWLEDGE_SPACE_ID:-1}
+      LEARNING_SERVICE_URL: ${LEARNING_SERVICE_URL:-http://learning-service:8081}
+      AGENTSCOPE_ENABLED: ${AGENTSCOPE_ENABLED:-true}
       RANKED_MODEL_ENABLED: ${RANKED_MODEL_ENABLED:-false}
       RANKED_MODEL_BASE_URL: ${RANKED_MODEL_BASE_URL:-http://127.0.0.1:8998/v1}
       RANKED_MODEL_API_KEY: ${RANKED_MODEL_API_KEY:-}
@@ -140,10 +144,10 @@ services:
       RANKED_MATRIX_ENABLED: ${RANKED_MATRIX_ENABLED:-false}
       RANKED_MATRIX_BASE_MODEL_NAME: ${RANKED_MATRIX_BASE_MODEL_NAME:-qwen35-base}
       JAVA_TOOL_OPTIONS: >-
-        -Xms48m -Xmx128m -Xss256k -XX:MaxMetaspaceSize=96m
+        -Xms64m -Xmx192m -Xss256k -XX:MaxMetaspaceSize=128m
         -XX:ReservedCodeCacheSize=32m -XX:ActiveProcessorCount=2
         -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -Dfile.encoding=UTF-8
-    mem_limit: 256m
+    mem_limit: 384m
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8082/actuator/health >/dev/null"]
       interval: 20s
