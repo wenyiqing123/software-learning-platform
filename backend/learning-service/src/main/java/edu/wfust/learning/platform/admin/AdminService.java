@@ -96,7 +96,7 @@ public class AdminService {
         return row;
     }
 
-    private void evictCatalogCaches(Long courseId) {
+    public void evictCatalogCaches(Long courseId) {
         if (cache == null) return;
         cache.runAfterCommit(() -> {
             cache.delete(RedisKeys.courseCatalog());
