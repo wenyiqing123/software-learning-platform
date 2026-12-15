@@ -11,13 +11,13 @@
 | **前端工作台（`frontend`）** | `5173`（开发）/ `80`（容器） | Vue 3.5 + TypeScript 5.9 + Vite 8 + Element Plus + G6 / Three.js / ECharts / Mermaid | 双角色界面（学生学习空间 & 管理员工作台）、知识图谱 2D/3D 渲染、Markdown 与实时 SSE 流式交互 |
 | **API 网关（`learning-gateway`）** | `8080` | Spring Cloud Gateway（WebFlux） | 统一路由 `/api/ai/**` 与 `/api/**`、SSE 流式转发与 210s 响应超时控制 |
 | **核心业务服务（`learning-service`）** | `8081` | Spring Boot 4.1.2 + JDK 21 + MyBatis-Plus 3.5.18 + Flyway V24 + MySQL 8 + Redis + RabbitMQ | JWT 认证与 Refresh Token 轮换、跨服务 Redis 撤销校验、多学科课程/题库/错题验证消错/闪卡调度、多源认知诊断、未解疑问转交与 SSE 心跳推送、学情档案聚合与管理台 |
-| **智能问答服务（`ai-service`）** | `8082` | Spring Boot 4.1.2 + AgentScope Java 2.0.5 + Spring AI 2.0.2 + OpenAI 兼容协议 | 基于 AgentScope 2.0.5 多智能体编排（总控 + 学情/图谱双子智能体、多阶段守卫中间件、ACL 安全 Redis 会话持久化与上下文压缩、三态权限与 HITL 提案审批、多轮费曼收敛）、图谱增强问答（SSE 流式 `RANKED` & 苏格拉底引导）、1–3 级分步提示、物理隔离的对照实验与可选脱敏 Studio 桥接/观测台接口 |
-| **既有知识检索桥接（`Python Bridge`）** | `8999` | FastAPI + NebulaGraph + PyTorch 语义评分模型 | 只读提供 `/health` 与 `/api/knowledge/retrieve`（支持 `spaceId=1/2/3` 隔离检索；默认 `spaceId=3` / `multi_subject_kg` 九门学科，同时保留 `spaceId=1/2`） |
+| **智能问答服务（`ai-service`）** | `8082` | Spring Boot 4.1.2 + AgentScope Java 2.0.5 + Spring AI 2.0.2 + OpenAI 兼容协议 | 基于 AgentScope 2.0.5 多智能体编排（总控 + 学情/图谱双子智能体与复杂请求并行 `AgentFanoutExecutor`、多阶段守卫中间件、ACL 安全 Redis 会话持久化与上下文压缩、会话级隔离沙箱工作区文件工具、三态权限与 HITL 提案审批、多轮费曼收敛）、异步 `iter2` PPT 智能建课流水线（`PptPipelineOrchestrator`）、图谱增强问答（SSE 流式 `RANKED` & 苏格拉底引导）、1–3 级分步提示、物理隔离的对照实验与可选脱敏 Studio 桥接/观测台接口 |
+| **既有知识检索桥接（`Python Bridge`）** | `8999` | FastAPI + NebulaGraph + PyTorch 语义评分模型 | 对外只读提供 `/health` 与 `/api/knowledge/retrieve`（支持 `spaceId=1/2/3` 隔离检索；默认 `spaceId=3` / `multi_subject_kg` 九门学科，同时保留 `spaceId=1/2`）；内部受控提供经 `X-Internal-Token` 鉴权的 `/internal/files/parse-pptx-slides`（逐页 PPTX 结构化解析）与 `/internal/knowledge/triples/upsert`（仅允许 `WRITABLE_GRAPH_SPACES={3}` 受控增量写入，`spaceId=1/2` 永续锁定只读且绝不经网关暴露） |
 | **可选本地模型服务（`model-training`）** | `8998` | Qwen3.5-0.8B 基座与 LoRA 适配器（本地推理） | 用于对照实验矩阵与交互式 `RANKED` 可选推理，默认关闭，不覆盖主配置 |
 
 ### 工程与数据边界
 
-- **外部只读隔离**：`Mecha-QA`、`agent-chat-studio`、NebulaGraph 图空间及评分模型权重保持只读不修改。
+- **外部只读隔离**：`Mecha-QA`、`agent-chat-studio`、模型权重以及 NebulaGraph `spaceId=1` / `spaceId=2` 保持只读不修改；`spaceId=3`（`multi_subject_kg`）仅允许管理端经可视化审校确认后通过内部受控 `/internal/knowledge/triples/upsert` 增量写入。
 - **专属环境隔离**：MySQL 使用 `software_learning` 专用数据库；RabbitMQ 使用 `/software-learning` 专用 vhost（启用 Outbox + 死信队列 DLQ）；Redis 使用 `slp:` 键前缀与独立 ACL。
 - **离线诚实降级**：知识图谱或大模型依赖不可用时返回结构化 `503`，前端诚实提示并保留课程阅读、题库、错题与已发布微课可用，绝不伪造节点或虚构答案。
 
@@ -40,7 +40,7 @@
    - **知识图谱（`/knowledge`）**：2D（AntV G6）与 3D（Three.js）双视图全屏画布切换、1–2 跳邻域累加展开（基于实体信息度筛选高特异性扩展邻居）、基于 BEKO `EF-IDF` 实体重要度的双概念最短桥接路径优选（含 9 大学科 44 个通用枢纽降权）、三元组证据抽屉（在 `spaceId=2` 与 `spaceId=3` 图空间下支持只读 EKG 课件页码/小节、限定条件、逐字原文证据句与中文学科名 `subjectName` 标签溯源）；**先修学习路径**展示可解释 14 天半衰期衰减保持度（解锁门槛严格以历史单调峰值 `peakMastery` 为准）；**概念对比**基于两次只读图谱查询输出直接关联、共同节点与独有邻接三栏对比矩阵。
    - **掌握图谱（`/mastery-map`）**：拓扑展示个人对各知识点的客观答题掌握状态与先修依赖关系。
    - **AI 学习助教（`/tutor`）**：全视口双栏对话工作台，集成 **AgentScope Java 2.0.5 多智能体运行时**，顶栏支持 **「自由答疑 / 费曼自检 / 教师答疑」** 三分段活动：
-     - *自由答疑与多智能体闭环*：由 `TutorCoordinator` 按需委派 `LearnerContextAnalyst`（6 个只读学情工具）与 `GraphEvidenceCoach`（3 个只读图谱/先修/微课工具），结合图谱三元组输出可溯源回答（正文 `[k]` 支持悬停/聚焦证据气泡与右侧引文抽屉联动展示结构化三元组及 `spaceId=2/3` 课件原文溯源/限定词，后端二跳桥接扩搜采用 BEKO `EF-IDF` 逆频度抑制泛化枢纽噪声；支持按需 Mermaid 流程图渲染与 1–3 级**分步引导提示**）；内置 **「苏格拉底引导」** 模式开关与默认折叠的 **`TutorAgentTracePanel` 执行轨迹面板**，并借助 ACL 安全 Redis 分布式会话持久化（`slp:as:*`）与上下文自动压缩保持多轮记忆；当助教建议沉淀笔记、加入闪卡、追加今日计划或优先复习错题时，遵循三态权限引擎生成 **内联 HITL 人工审批确认卡片（`TutorHitlProposalCard`）**，由学生局部确认或拒绝后安全落库并回写会话记忆；
+     - *自由答疑、并行编排与沙箱工作区闭环*：由 `TutorCoordinator` 按需委派 `LearnerContextAnalyst`（6 个只读学情工具）与 `GraphEvidenceCoach`（3 个只读图谱/先修/微课工具），针对复合学情+图谱请求自动触发 `AgentFanoutExecutor`（`ToolkitConfig.parallel(true)` + `Mono.zip`）并行查证并在轨迹面板展示分支耗时；结合图谱三元组输出可溯源回答（正文 `[k]` 支持悬停/聚焦证据气泡与右侧引文抽屉联动展示结构化三元组及 `spaceId=2/3` 课件原文溯源/限定词，后端二跳桥接扩搜采用 BEKO `EF-IDF` 逆频度抑制泛化枢纽噪声；支持按需 Mermaid 流程图渲染与 1–3 级**分步引导提示**）；内置 **「苏格拉底引导」** 模式开关与默认折叠的 **`TutorAgentTracePanel` 执行轨迹面板**，借助 ACL 安全 Redis 分布式会话持久化（`slp:as:*`）与上下文自动压缩保持多轮记忆；支持 **会话级隔离沙箱工作区文件工具（`TutorWorkspaceDrawer`）**，在 `{userId}/{sessionId}` 隔离目录内安全生成与局部修订 `.md`/`.mmd`/`.csv`/`.txt` 学习产物、渲染 Mermaid/Markdown 与行级 Unified Diff 差异、UTF-8 安全下载及一键转存个人笔记；当助教建议沉淀笔记、加入闪卡、追加今日计划或优先复习错题时，遵循三态权限引擎生成 **内联 HITL 人工审批确认卡片（`TutorHitlProposalCard`）**，由学生局部确认或拒绝后安全落库并回写会话记忆；
      - *多轮费曼自检*：接入分布式会话状态机，支持同一知识点围绕“初次讲解 → 对照真实图谱挑漏与追问 → 补充修订 → 覆盖度收敛（累计已覆盖要点、剩余遗漏数与历史轮次时间线）”开展多轮自检，并支持一键重置会话与同步沉淀主观理解分至 V20 认知诊断画像；
      - *未解疑问转交教师 & 实时推送*：当图谱在线返回 **0 条三元组**（`knowledgeMatched=false`）时，AI 给出保守提示并自动生成教师答疑工单（`503` 服务异常时保持诚实报错、绝不误转）；任课教师解答后通过 **SSE（`/api/tutor/unresolved-questions/stream`）** 实时向学生端窗口右下角弹出提醒通知并在「教师答疑」中以 Markdown 展示与标记已读。
    - **证据微课（`/micro-lessons`）**：仅展示管理员已发布的知识点微课内容、先修与易错自测。
@@ -60,7 +60,7 @@
    - **教学总览（`/teaching-dashboard`）**：展示课程维度总体活跃、作答正确率、薄弱知识点分布、真实频次统计的高频共性错因与卡壳三元组，以及匿名聚合班级认知诊断画像分布与导学闭环平均增益；支持从薄弱知识点/高频错因直接携带上下文预填跳转至微课、题库与错因诊断工作台。
    - **用户管理（`/admin/users`）**：支持账户启停、重置密码、撤销 Token 与白名单脱敏学情画像抽屉。
 2. **内容与题库中心（`/admin/content`）**：
-   - 聚合 **课程与知识点**、**题库与版本**（含 2MB JSON 批量导入与发布归档）、**错因诊断**、**微课管理**、只读 **覆盖体检**（按 SQL 聚合标注缺题/缺错因/缺微课/缺闪卡支撑）以及 **学生答疑**（受理 AI 转交工单、Markdown 解答并实时推送学生，带离开防丢保护）；同时将未解问题、共性错因与资产缺口串联为 **一键教研反哺工作流**（仅预填上下文与定位，不未经确认自动写库或触发 LLM）。
+   - 聚合 **课程与知识点**、**题库与版本**（含 2MB JSON 批量导入与发布归档）、**错因诊断**、**微课管理**、只读 **覆盖体检**（按 SQL 聚合标注缺题/缺错因/缺微课/缺闪卡支撑）、**学生答疑**（受理 AI 转交工单、Markdown 解答并实时推送学生，带离开防丢保护）以及第 7 标签页 **PPT 智能建课（`AdminPptPipelineView`，`?tab=ppt-pipeline`）**（上传 `.pptx` <= 15MB → 异步执行逐页解析 / `iter2` 三元组抽取 / 大纲与 `DRAFT` 题库草案规划 → 管理员可视化 HITL 审校编辑器修改大纲/微调三元组/筛选草案题 → 事务性创建 V24 课程并受控增量写入 NebulaGraph `Space 3`，离线时诚实导出待补录三元组包）；同时将未解问题、共性错因与资产缺口串联为 **一键教研反哺工作流**（仅预填上下文与定位，不未经确认自动写库或触发 LLM）。
 3. **实验与评价中心（`/admin/experiments`）**：
    - 聚合多模式问答对照实验（`DIRECT` / `TRIPLES` / `RANKED` `ranked-grounded-v3` 与消融，与日常智能体链路 100% 物理隔离）、8 条固定案例目录、纯浏览器内存批次队列、字符级 ROUGE-L / BLEU / 实体召回率统计与去标识化 CSV/JSON 导出；
    - 第 4 标签页原生 **「智能体观测台」（`?tab=agent-observability`）** 展示多智能体总调用量、SubAgent 委派与工具耗时/成功率（P95）、HITL 审批状态分布、`AgentScope Studio` 可选桥接状态（默认关闭）与去标识化 `traceId` 最近轨迹时间线（严格零隐私与零后台约束泄露）。
@@ -98,12 +98,12 @@
 - 默认访问地址：`http://127.0.0.1:5173/login`；运行日志输出至 `logs/`；停止前后端、模型服务与 NebulaGraph 可双击 **[一键停止学习平台.bat](../本地启动脚本/一键停止学习平台.bat)**（或仅停应用执行 `./scripts/stop.ps1`）。
 - 如需手动分步启动或跳过本地 Qwen 服务，可运行 `../本地启动脚本/一键启动学习平台.bat -SkipQwen` 或 `./scripts/start.ps1`。
 
-### 2. 全量回归与工程验收基线（V24 · AgentScope Java 2.0.5 终版 `feat/agentscope-v3-tutor`）
-- **后端 Maven 四模块全量测试**（Temurin JDK `21.0.13+9`：`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"`）：**496/496 passed**（`learning-common` **5**、`learning-service` **289**、`ai-service` **189**、`learning-gateway` **13**，0 失败 / 0 错误 / 0 跳过）。
-- **Python Knowledge Bridge 单元测试**（`.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v`）：**34/34 passed**（含 `space_id=2` 与 `space_id=3` 课件原文及中文学科溯源旁路索引、`space_id=1` / `topK=0` 严格隔离测试）。
-- **前端单元测试**（`cd frontend; npx vitest run --maxWorkers=2`）：**124 文件 / 524 用例 passed**（含 `TutorAgentTracePanel`、`FeynmanTeachBackPanel`、`TutorHitlProposalCard`、`AdminAgentObservabilityView`、设计系统与学术合规守卫测试）。
-- **静态规范与生产构建**：`node scripts/scan-vue-classes.mjs --check` **93 文件 / 4,165 处类名 / 429 全局类 / 0 missing classes**；全仓 **0 `!important`**（4 份全局 CSS 共 **104,014 B**）；`npm run build` **0 error / 0 chunk warning**。
-- **双视口 UI 巡检**（`node scripts/authenticated-ui-smoke.mjs`）：`1440×900` 与 `1280×800` 共 **224/224 场景 passed**（0 横向溢出，0 按钮挤压，覆盖多智能体轨迹、苏格拉底开关、多轮费曼时间线、内联 HITL 审批卡片与管理端智能体观测台双视口验证）。
-- **容器编排与数据库基线**：`deploy/compose.server.yml` 与 `deploy/compose.intranet.yml` 均通过 `docker compose config --quiet`；Flyway 迁移严格维持 **24** 个脚本（**V24**，兼容 MySQL 8 `ONLY_FULL_GROUP_BY` 与 H2 MySQL 模式）。
+### 2. 全量回归与工程验收基线（V24 · 工作区、并行编排与 PPT 建课终版 `feat/agentscope-workspace-and-ppt-pipeline`）
+- **后端 Maven 四模块全量测试**（Temurin JDK `21.0.13+9`：`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"`）：**521/521 passed**（`learning-common` **5**、`learning-service` **295**、`ai-service` **208**、`learning-gateway` **13**，0 失败 / 0 错误 / 0 跳过）。
+- **Python Knowledge Bridge 单元测试**（`.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v`）：**38/38 passed**（含 `space_id=2/3` 课件原文与中文学科溯源旁路索引、受鉴权 PPTX 逐页解析/Zip Bomb 防护与 `WRITABLE_GRAPH_SPACES={3}` `@rank` 受控写入 Mock 单测，严禁测试写入真实 NebulaGraph）。
+- **前端单元测试**（`cd frontend; npx vitest run --maxWorkers=2`）：**126 文件 / 532 用例 passed**（含 `TutorWorkspaceDrawer`、`AdminPptPipelineView`、`TutorAgentTracePanel`、`FeynmanTeachBackPanel`、`TutorHitlProposalCard`、`AdminAgentObservabilityView`、设计系统与学术合规守卫测试）。
+- **静态规范与生产构建**：`node scripts/scan-vue-classes.mjs --check` **95 文件 / 4,400 处类名 / 429 全局类 / 0 missing classes**；全仓 **0 `!important`**（4 份全局 CSS 共 **104,014 B**）；`npm run build` **0 error / 0 chunk warning**。
+- **双视口 UI 巡检**（`node scripts/authenticated-ui-smoke.mjs`）：`1440×900` 与 `1280×800` 共 **228/228 场景 passed**（0 横向溢出，0 按钮挤压，新增沙箱工作区抽屉、并行轨迹与管理端 PPT 智能建课审校台双视口验证）。
+- **容器编排、Nginx 与数据库基线**：`deploy/compose.server.yml` 与 `deploy/compose.intranet.yml` 已对齐内部 Token、`AGENTSCOPE_WORKSPACE_*` / `AGENTSCOPE_FANOUT_*` / `AGENTSCOPE_PPT_*` 环境变量及内存配置并通过 `docker compose config --quiet`，`deploy/docker/frontend.nginx.conf` 对齐 `client_max_body_size 25m;`；Flyway 迁移严格维持 **24** 个脚本（**V24**，兼容 MySQL 8 `ONLY_FULL_GROUP_BY` 与 H2 MySQL 模式）。
 - **真实 MySQL 8 + Space 3 全栈增量联调**：已实机完成 Flyway V24 迁移（`success=1`，保留并停用原 `SE-2026-FALL`；V23 软件工程版代码与完整 SQL 备份已推送远程归档分支 `archive/software-engineering-v23` 及标签 `v23-software-engineering`）、9 门中文课程 / 36 节 / 43 题生效、`GET /api/knowledge/graph` 实时返回图空间 3 与中文 `subjectName`，且图空间 1/2 保持完好。
-- **服务器部署与技术文档指引**：详见 [`../服务器部署相关/服务器部署README.md`](../服务器部署相关/服务器部署README.md)、[`docs/superpowers/specs/agentscope-v3-platform-design.md`](docs/superpowers/specs/agentscope-v3-platform-design.md)、[`docs/development/edc-beko-fusion.md`](docs/development/edc-beko-fusion.md) 及仓库内 [`docs/api.md`](docs/api.md)、[`docs/test-report.md`](docs/test-report.md)、[`docs/毕业设计工程验收报告.md`](docs/毕业设计工程验收报告.md)。
+- **服务器部署与技术文档指引**：详见 [`../服务器部署相关/服务器部署README.md`](../服务器部署相关/服务器部署README.md)、[`docs/superpowers/specs/agentscope-v3-platform-design.md`](docs/superpowers/specs/agentscope-v3-platform-design.md)、[`docs/superpowers/specs/agentscope-ppt-pipeline-and-workspace-design.md`](docs/superpowers/specs/agentscope-ppt-pipeline-and-workspace-design.md)、[`docs/development/edc-beko-fusion.md`](docs/development/edc-beko-fusion.md) 及仓库内 [`docs/api.md`](docs/api.md)、[`docs/test-report.md`](docs/test-report.md)、[`docs/毕业设计工程验收报告.md`](docs/毕业设计工程验收报告.md)。

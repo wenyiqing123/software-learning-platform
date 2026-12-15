@@ -285,3 +285,16 @@
    - 作为第 4 标签页（`?tab=agent-observability`）融入既有管理端 **3 大顶层工作台** 之一「实验与评价中心」（`AdminExperimentCenterView.vue` + `navigation.ts`），不破坏既有管理员导航结构；
    - 展示运行引擎/Redis 会话/Studio 接入态胶囊、汇总核心指标卡片（总调用量、工具成功率、P95 耗时、HITL 审批通过率）、SubAgent 委派与工具统计表、HITL 终态分布条及支持 `traceId` 一键复制的脱敏最近追踪列表。
 5. **M4 终版前端静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **93 个 Vue 文件 / 4,165 处模板类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS 合计 **104,014 B**（`0 !important`、`0 #hex`）；`npm run build` **0 error / 0 chunk warning**；Playwright 双视口（`1440×900` & `1280×800`）**224/224 场景 passed**（0 横向溢出）。
+
+## 会话工作区抽屉、并行轨迹与 PPT 智能建课审校台界面规范（2026-12-15）
+
+1. **会话级学习产物工作区抽屉（`TutorWorkspaceDrawer.vue`）**：
+   - 无侵入接入 `TutorView.vue` 右侧互斥抽屉槽位（与引文证据详情抽屉互斥共用右侧栏位，维持 `.app-shell:has(.tutor-page)` `100dvh` 内部滚动，无双滚动条、无白卡套白卡、无紫蓝渐变）；
+   - 顶部支持按文件列表切换产物，主预览区复用 `MarkdownContent.vue` 与懒加载 `MermaidDiagram.vue` 安全渲染 `.md`/`.mmd`/`.csv`/`.txt`（严禁裸用 `v-html`），并支持切换“修订对比（Diff）”标签查看按版本记录的增删行级 Unified Diff；
+   - 操作区提供一键 UTF-8 安全下载、轻量选择课程与知识点后「一键转存到我的笔记」（防双击禁用态与失败保留错误反馈），同时接入 `session:changed` 登出/切换账号清理链路，杜绝跨账号本地工作区状态残留。
+2. **并行 Fanout 执行轨迹呈现（`TutorAgentTracePanel.vue`）**：
+   - 保持默认折叠状态，当复合学情+图谱请求触发 `AgentFanoutExecutor` 并行调度 `LearnerContextAnalyst` 与 `GraphEvidenceCoach` 时，在轨迹步骤列表中清晰呈现并行分支标签与毫秒级墙钟耗时，严格遵循零后台系统提示词泄露约束。
+3. **管理端「PPT 智能建课」可视化审校台（`AdminPptPipelineView.vue`）**：
+   - 作为第 7 标签页（`?tab=ppt-pipeline`）挂载进「内容与题库中心」（`AdminContentCenterView.vue` + `navigation.ts`），**保持管理员 3 大顶层工作台导航结构不变**，兼容浅色/暗黑双主题与 `1440×900` / `1280×800` 零横向溢出；
+   - **四段式闭环体验**：① 上传配置区（`.pptx` / `<=15MB` 拖拽前置校验、`CREATE_NEW` vs `ATTACH_EXISTING` 模式、显式 `Space 3` 目标锁提示）；② 异步分步进度与任务队列（复用 `RealProgressBar.vue` 与受 `AbortController` 控制的 Bearer `fetch` SSE 流式订阅，断流自动退避轮询）；③ HITL 审校编辑器（分栏在线编辑课程/章节/知识点大纲、行内增删改与全选/勾选 `iter2` 抽取三元组、筛选与删减标注为 `DRAFT` 的自测题库草案，并接入 `useUnsavedChanges` + `ConfirmDialog` 未保存防丢离开确认及提交防重入锁）；④ 结果与诚实降级卡片（`COMPLETED` 展示入库明细与快捷入口；图谱离线触发 `DEGRADED_EXPORT_PENDING` 时清晰提示课程结构已创建并提供一键 JSON / UTF-8 BOM CSV 待补录三元组导出）。
+4. **终版前端静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **95 个 Vue 文件 / 4,400 处模板类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS（`styles-design-system.css` 58,044 B、`styles.css` 29,094 B、`styles-learning.css` 12,246 B、`styles-graph.css` 4,630 B）合计 **104,014 B**，全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**；Playwright 双视口（`1440×900` & `1280×800`）**228/228 场景 passed**（新增 `tutor-workspace` 与 `admin-ppt-pipeline` 场景，0 横向溢出，抽检双视口截图后彻底清空 `.ui-visual-review`）。

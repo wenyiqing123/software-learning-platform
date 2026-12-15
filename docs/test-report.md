@@ -532,3 +532,23 @@ git diff --check:  pass
 | **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | **0 error / 0 chunk warning** | **100% 通过** |
 | **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`，覆盖轨迹面板/苏格拉底开关、多轮费曼收敛时间线、HITL 审批卡片、管理端智能体观测台并清扫临时目录） | **224/224 场景 passed**（0 横向溢出、0 按钮挤压） | **100% 通过** |
 | **容器编排配置校验** | `docker compose --env-file deploy/.env.server.example -f deploy/compose.server.yml config --quiet` 与 `deploy/compose.intranet.yml` | **均返回 exit 0**（含 `LEARNING_SERVICE_URL`、`AGENTSCOPE_*` 与内存上限对齐） | **100% 通过** |
+
+---
+
+## V24 工作区、并行编排与 PPT 智能建课流水线终版验收矩阵（2026-12-15）
+
+> 在分支 `feat/agentscope-workspace-and-ppt-pipeline` 严格按 **设计规范（`804181b`）→ M1（会话沙箱工作区 + 并行 `AgentFanoutExecutor`：`df69b84`、`0d344b6`）→ M2（PPT `iter2` 抽取 + V24 事务建课 + `Space 3` 受控写入后端全链路：`0b5c2b5`、`c3f63f6`、`59b2560`）→ M3（管理端可视化 HITL 审校台 + 部署/Nginx 对齐 + 终版文档收口：`3cb5363`、`398bd35`、`docs`）** 推进交付，Flyway 迁移严格维持 **24 个脚本（V24）**，全部自动化单测均通过 Mock 验证，严禁测试写入真实 NebulaGraph。
+
+| 验收维度 | 运行环境与执行命令 | 实测通过结果 | 结论 |
+| --- | --- | ---: | --- |
+| **Java 后端四模块全量回归** | Temurin JDK `21.0.13+9`；`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"` | **521/521 passed** | **100% 通过** |
+| ├─ `learning-common` | `AuthRevocationKeysTest`、`TraceHeadersTest` | **5/5 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `learning-service` | 新增 `AdminPptImportIntegrationTest`（事务建课、`DRAFT`/`enabled=false`、`afterCommit` 缓存失效、`QuestionPayloadValidator`、`DEGRADED_EXPORT_PENDING` 降级）与 `PythonGraphClientTest` | **295/295 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `ai-service` | 新增 `SessionWorkspaceFileServiceTest`、`WorkspaceDiffGeneratorTest`、`WorkspaceControllerTest`、`ComplexLearningQueryClassifierTest`、`AgentFanoutExecutorTest`、`PptPipelineServicesTest`、`PptPipelineControllerTest` 及 `ComplianceGuardTest`、`AiSecurityConfigTest` 扩充 | **208/208 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| └─ `learning-gateway` | `GatewayFiltersTest` + `GatewayRouteConfigurationTest`（新增 `/api/ai/admin/ppt-pipeline/**` 路由验证） | **13/13 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| **Python Knowledge Bridge** | `python-knowledge-bridge/.venv`；`.\.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v`（新增 `test_ppt_pipeline_bridge.py`，覆盖 `X-Internal-Token` 校验、Zip Bomb 与 120 页上限防护、`WRITABLE_GRAPH_SPACES={3}`、`spaceId=1/2` 403 拦截与 Mock `@rank` 防覆盖写入） | **38/38 passed**（`OK`） | **100% 通过** |
+| **前端单元与集成测试** | `cd frontend; npx vitest run --maxWorkers=2`（新增 `TutorWorkspaceDrawer.test.ts`、`TutorView.test.ts`、`TutorAgentTracePanel.test.ts`、`AdminPptPipelineView.test.ts`，同步更新 `AdminCentersView`、`AppRoleNavigation`、`navigation`、`compliance-guard`） | **126 文件 / 532 项 passed** | **100% 通过** |
+| **AST 类名与 CSS 合规扫描** | `node scripts/scan-vue-classes.mjs --check` & `git grep -n "!important" frontend/src/` | **95** Vue 文件 / **4,400** 类用法 / **429** 全局类 / **0 missing classes**；4 份 CSS **104,014 B**；**0 `!important`** | **100% 合规** |
+| **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | **0 error / 0 chunk warning** | **100% 通过** |
+| **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`，新增 `tutor-workspace` 与 `admin-ppt-pipeline` 双视口与完成态检验并彻底清理 `.ui-visual-review`） | **228/228 场景 passed**（0 横向溢出、0 按钮挤压） | **100% 通过** |
+| **部署编排与 Nginx 对齐** | `docker compose --env-file deploy/.env.server.example -f deploy/compose.server.yml config --quiet` 与 `deploy/compose.intranet.yml` | **均返回 exit 0**（对齐 `PYTHON_BRIDGE_INTERNAL_TOKEN`、`AI_INTERNAL_SERVICE_TOKEN`、`AGENTSCOPE_WORKSPACE_*` / `FANOUT_*` / `PPT_*`、`-Xmx256m`/`MaxMetaspaceSize=144m` 与 `frontend.nginx.conf` `client_max_body_size 25m;`） | **100% 通过** |

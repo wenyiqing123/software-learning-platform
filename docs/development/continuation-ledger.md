@@ -690,3 +690,23 @@
   - 静态样式与构建：`scan-vue-classes.mjs --check` **93** Vue 文件 / **4,165** 类用法 / **429** 全局类 / **0 missing classes**；4 份全局 CSS 共 **104,014 B**；**0 `!important`**；`npm run build` **0 error / 0 chunk warning**；
   - Playwright 双视口 UI 冒烟：**224/224 场景 passed**（`1440×900` & `1280×800`，0 横向溢出，抽检后已彻底清理 `.ui-visual-review`）；
   - 容器编排与数据库：`deploy/compose.server.yml` 与 `deploy/compose.intranet.yml` 的 `docker compose config --quiet` 均通过（exit `0`），Flyway 严格维持 **24** 个脚本（**V24**）。
+
+### AgentScope 会话工作区、并行扇出与 PPT 智能建课流水线收官（M1–M3，V24，2026-12-15）
+
+- **设计与基线边界**：切出独立分支 `feat/agentscope-workspace-and-ppt-pipeline` 先行沉淀 [agentscope-ppt-pipeline-and-workspace-design.md](file:///d:/develop/PythonProject/pythonallwork/毕设/software-learning-platform/docs/superpowers/specs/agentscope-ppt-pipeline-and-workspace-design.md)（`804181b`），明确采用 `ToolkitConfig.parallel(true)` + `Mono.zip` 替代 1.x 移除类、零新增 Flyway 迁移（维持 **24** 个脚本 / **V24**）、Python 内部接口强制 `X-Internal-Token` 隔离不经过网关、以及硬编码 `WRITABLE_GRAPH_SPACES={3}` 与 `@rank` 防覆盖机制（`Space 1/2` 与外部 `Mecha-QA`/`edc` 绝对只读）。
+- **M1–M3 语义化提交链**：
+  1. `df69b84`（`feat(ai)`）：实现 `SessionWorkspaceFileService`、`WorkspaceDiffGenerator`、`WorkspaceFileTools`（`workspace_write_file` / `patch` / `read` / `list`）、`WorkspaceController`（`/api/ai/workspace/**`）及 `SessionWorkspaceCleanupScheduler`，强化路径规范化与软链校验、扩展名白名单、单文件 `256KB` / 会话 `1MB` / 全局 `128MB` 容量护栏、Redis `slp:as:ws:*` 6 命令 ACL 兼容以及敏感约束/标准答案写入拦截；落地 `ComplexLearningQueryClassifier` 与 `AgentFanoutExecutor`（`ToolkitConfig.parallel(true)` + `Mono.zip` 并行驱动 `LearnerContextAnalyst` 与 `GraphEvidenceCoach`），接入 `ThreeStateToolPermissionMiddleware`、`ContextCompactionMiddleware` 与 `AgentObservabilityStore`。
+  2. `0d344b6`（`feat(tutor)`）：新建 `TutorWorkspaceDrawer.vue` 集成至 `TutorView.vue` 右侧互斥抽屉（Markdown/Mermaid 安全预览、行级 Unified Diff 对比、UTF-8 下载、一键转存个人笔记与 `session:changed` 切号清态），扩展 `TutorAgentTracePanel.vue` 并行阶段与耗时展示并新增双视口 `tutor-workspace` UI 冒烟。
+  3. `0b5c2b5`（`feat(bridge)`）：在 `python-knowledge-bridge` 新增受 `X-Internal-Token` 鉴权保护的 `/internal/files/parse-pptx-slides`（Zip Bomb 防护、`15MB` 流式限长与 `120` 页上限）与 `/internal/knowledge/triples/upsert`（强制 `WRITABLE_GRAPH_SPACES={3}`、`Space 1/2` 403 拦截与 `@rank` 自增防覆盖），新增 `test_ppt_pipeline_bridge.py`（Mock NebulaGraph 38/38 passed）。
+  4. `c3f63f6`（`feat(learning)`）：在 `learning-service` 新增 `@PreAuthorize("hasRole('ADMIN')")` 接口 `POST /api/admin/ppt-pipeline/import-course`（`AdminPptImportController` / `AdminPptImportService` / `AdminPptBootstrapMapper` / `PythonGraphClient`），在短事务内校验 `QuestionPayloadValidator` 并落库 V24 课程/章节/知识点/精读小节与 `DRAFT`/`enabled=false` 题库草案，通过 `afterCommit` 调用 `evictCatalogCaches`，再于事务外执行 Space 3 写入及 `DEGRADED_EXPORT_PENDING` 诚实降级包输出。
+  5. `59b2560`（`feat(ai)`）：在 `ai-service` 新增 `AgentSequentialPipeline`、`Iter2TripleExtractionService`、`CourseSyllabusPlannerService`、`PptJsonSupport`、`PptPipelineBridgeClient`、`PptPipelineJobStore`（`slp:as:ppt:job:*` 严格 6 命令 Redis ACL）、`PptPipelineOrchestrator` 与 `PptPipelineController`（`/api/ai/admin/ppt-pipeline/**`，含 SSE 实时进度与待补录三元组导出），补充 `ComplianceGuardTest` 与 `GatewayRouteConfigurationTest`。
+  6. `3cb5363`（`feat(admin)`）：新建 `AdminPptPipelineView.vue` 作为「内容与题库中心」第 7 标签页（`?tab=ppt-pipeline`，保持管理员 3 大工作台不变），补齐 `admin.ts`/`types.ts`/`navigation.ts`（Bearer `fetch` SSE + `AbortController`、上传检验、HITL 三区审校编辑器、`useUnsavedChanges` + `ConfirmDialog` 防丢、提交防重入锁与降级 CSV/JSON 导出），扩充 `AdminPptPipelineView.test.ts` 与 Playwright `admin-ppt-pipeline` 双视口场景。
+  7. `398bd35`（`chore(deploy)`）：在 `compose.server.yml`、`compose.intranet.yml`、`.env.*.example` 对齐 `PYTHON_BRIDGE_INTERNAL_TOKEN`、`AI_INTERNAL_SERVICE_TOKEN`、`AGENTSCOPE_WORKSPACE_*` / `FANOUT_*` / `PPT_*` 与 `ai-service` 内存（`-Xmx256m`、`MaxMetaspaceSize=144m`），在 `deploy/docker/frontend.nginx.conf` 对齐 `client_max_body_size 25m;`。
+  8. Commit 3（`docs`）：全仓同步 7 份核心技术与答辩文档至终版基线。
+- **终版全量硬门禁实测结果（JDK 21）**：
+  - 后端四模块：`learning-common` **5/5**、`learning-service` **295/295**、`ai-service` **208/208**、`learning-gateway` **13/13**，合计 **521/521 passed**；
+  - Python Bridge（`.venv` `unittest discover`）：**38/38 passed**；
+  - 前端 Vitest（`--maxWorkers=2`）：**126 文件 / 532 用例 passed**；
+  - 静态样式与构建：`scan-vue-classes.mjs --check` **95 Vue 文件 / 4,400 处类名 / 429 全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**；**0 `!important`**；`npm run build` **0 error / 0 chunk warning**；
+  - Playwright 双视口 UI 冒烟：**228/228 场景 passed**（0 横向溢出，抽检清理 `.ui-visual-review`）；
+  - 容器编排与仓库：`compose.server.yml` & `compose.intranet.yml` `config --quiet` 均 `exit 0`；Flyway 维持 **24** 脚本（**V24**）；`git diff --check` 退出码 **0**。
