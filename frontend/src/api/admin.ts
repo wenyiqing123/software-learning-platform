@@ -1,5 +1,6 @@
 import type { AxiosProgressEvent } from 'axios'
-import { api } from './http'
+import { SseDecoder } from '../domain/sse'
+import { api, extractApiErrorDetail, refreshAccessToken } from './http'
 import type {
   AdminExperimentAssignment,
   AdminUnresolvedQuestionItem,
@@ -11,6 +12,10 @@ import type {
   CoverageAuditReport,
   ExperimentGroup,
   ExperimentTask,
+  PptPipelineCommitOutcome,
+  PptPipelineCommitRequest,
+  PptPipelineJobSummary,
+  PptPipelineJobView,
   UnresolvedQuestionStatus,
 } from './types'
 
@@ -84,4 +89,107 @@ export const fetchAgentObservabilityOverview = (limit = 30) =>
   api.get<AgentObservabilityOverview>('/ai/admin/agent-observability/overview', {
     params: { limit },
   }).then((r) => r.data)
+
+export async function createPptPipelineJob(formData: FormData): Promise<PptPipelineJobSummary> {
+  const sendRequest = () => {
+    const token = typeof localStorage !== 'undefined' ? (localStorage.getItem('slp-access-token') || '') : ''
+    const headers: Record<string, string> = {}
+    if (token) {
+      headers.Authorization = `Bearer ${token}`
+    }
+    return fetch('/api/ai/admin/ppt-pipeline/jobs', {
+      method: 'POST',
+      headers,
+      body: formData,
+    })
+  }
+
+  let response = await sendRequest()
+  if (response.status === 401) {
+    await refreshAccessToken()
+    response = await sendRequest()
+  }
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(extractApiErrorDetail(payload, `PPT 建课任务创建失败 (${response.status})`))
+  }
+  return payload as PptPipelineJobSummary
+}
+
+export const listPptPipelineJobs = () =>
+  api.get<PptPipelineJobSummary[]>('/ai/admin/ppt-pipeline/jobs').then((r) => r.data)
+
+export const getPptPipelineJob = (jobId: string) =>
+  api.get<PptPipelineJobView>(`/ai/admin/ppt-pipeline/jobs/${encodeURIComponent(jobId)}`).then((r) => r.data)
+
+export const commitPptPipelineJob = (jobId: string, payload: PptPipelineCommitRequest) =>
+  api.post<PptPipelineCommitOutcome>(
+    `/ai/admin/ppt-pipeline/jobs/${encodeURIComponent(jobId)}/commit`,
+    payload,
+    { timeout: 90_000 },
+  ).then((r) => r.data)
+
+export const cancelPptPipelineJob = (jobId: string) =>
+  api.delete<{ jobId: string; cancelled: boolean }>(`/ai/admin/ppt-pipeline/jobs/${encodeURIComponent(jobId)}`).then((r) => r.data)
+
+export const exportPptPipelinePendingTriples = (jobId: string, format: 'json' | 'csv' = 'json') =>
+  api.get(`/ai/admin/ppt-pipeline/jobs/${encodeURIComponent(jobId)}/pending-triples/export`, {
+    params: { format },
+    responseType: 'blob',
+  }).then((r) => r.data as Blob)
+
+export async function streamPptPipelineJob(
+  jobId: string,
+  onEvent: (eventName: string, job: PptPipelineJobView) => void,
+  signal?: AbortSignal,
+): Promise<PptPipelineJobView | null> {
+  const url = `/api/ai/admin/ppt-pipeline/jobs/${encodeURIComponent(jobId)}/stream`
+  const request = () => fetch(url, {
+    method: 'GET',
+    signal,
+    headers: {
+      Authorization: 'Bearer ' + (typeof localStorage !== 'undefined' ? (localStorage.getItem('slp-access-token') || '') : ''),
+      Accept: 'text/event-stream',
+    },
+  })
+
+  let response = await request()
+  if (response.status === 401) {
+    await refreshAccessToken()
+    response = await request()
+  }
+  if (!response.ok || !response.body) {
+    const errPayload = await response.json().catch(() => ({}))
+    throw new Error(extractApiErrorDetail(errPayload, `PPT 任务流连接失败 (${response.status})`))
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let lastJob: PptPipelineJobView | null = null
+  const parser = new SseDecoder(({ event, data }) => {
+    if (event === 'heartbeat') return
+    try {
+      const parsed = JSON.parse(data) as PptPipelineJobView
+      if (parsed && typeof parsed === 'object' && 'jobId' in parsed) {
+        lastJob = parsed
+        onEvent(event, parsed)
+      }
+    } catch {
+      // 忽略非 JSON 心跳或注释行
+    }
+  })
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      parser.push(decoder.decode(value || new Uint8Array(), { stream: !done }))
+      if (done) break
+    }
+    parser.finish()
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+  return lastJob
+}
 

@@ -930,3 +930,177 @@ export interface AgentObservabilityOverview {
   generatedAt: string
 }
 
+export type PptPipelineJobStatus =
+  | 'QUEUED'
+  | 'PARSING'
+  | 'EXTRACTING'
+  | 'DRAFTING'
+  | 'PENDING_REVIEW'
+  | 'COMMITTING'
+  | 'COMPLETED'
+  | 'DEGRADED_EXPORT_PENDING'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'EXPIRED'
+
+export interface PptSlidePayload {
+  slideNo: number
+  title: string
+  bodyText: string
+  notesText: string
+  charCount: number
+}
+
+export interface PptExtractedTripleDraft {
+  id?: string
+  subject: string
+  predicate: string
+  object: string
+  confidence: number
+  graphStatus?: 'NEW' | 'EXISTS_IN_GRAPH' | 'FAILED' | string
+  selected: boolean
+  sourceDocument?: string
+  section?: string
+  slideNumbers: number[]
+  evidenceQuote?: string
+  subjectName?: string
+}
+
+export interface PptContentBlockDraft {
+  heading: string
+  paragraphs: string[]
+}
+
+export interface PptResourceDraft {
+  title: string
+  url: string
+  description: string
+}
+
+export interface PptKnowledgePointDraft {
+  tempKey: string
+  title: string
+  graphEntity: string
+  summary: string
+  prerequisitesTempKeys: string[]
+  sectionTitle: string
+  objectives: string[]
+  contentBlocks: PptContentBlockDraft[]
+  resources: PptResourceDraft[]
+}
+
+export interface PptChapterDraft {
+  chapterTitle: string
+  description: string
+  sortOrder?: number | null
+  knowledgePoints: PptKnowledgePointDraft[]
+}
+
+export interface PptOptionDraft {
+  key: string
+  text: string
+}
+
+export interface PptQuestionDraft {
+  knowledgePointTempKey: string
+  questionType: 'SINGLE' | 'MULTIPLE' | 'TRUE_FALSE' | string
+  stem: string
+  options: PptOptionDraft[]
+  answer: string[]
+  explanation: string
+  difficulty?: number | null
+  included?: boolean
+}
+
+export interface PptCourseDraft {
+  mode: 'CREATE_NEW' | 'ATTACH_EXISTING' | string
+  existingCourseId?: number | null
+  targetSpaceId: number
+  courseCode: string
+  courseTitle: string
+  term: string
+  description: string
+  sourceFilename: string
+  versionName: string
+}
+
+export interface PptPipelineStats {
+  totalSlides: number
+  parsedSlides: number
+  chunkCount: number
+  rawTripleCount: number
+  filteredSelfLoops: number
+  deduplicatedCount: number
+  existingGraphCount: number
+  newTripleCount: number
+  chaptersCount: number
+  knowledgePointsCount: number
+  questionsCount: number
+  durationMs: number
+}
+
+export interface PptPipelineReviewDraft {
+  courseDraft: PptCourseDraft
+  chapters: PptChapterDraft[]
+  questionDrafts: PptQuestionDraft[]
+  triples: PptExtractedTripleDraft[]
+  slidePreviews: PptSlidePayload[]
+  stats: PptPipelineStats
+}
+
+export interface PptPipelineFailedTripleItem {
+  subject: string
+  predicate: string
+  object: string
+  reason: string
+}
+
+export interface PptPipelineCommitOutcome {
+  courseId: number
+  courseCode: string
+  courseTitle: string
+  targetSpaceId: number
+  chaptersCreated: number
+  knowledgePointsCreated: number
+  sectionsCreated: number
+  questionVersionId?: number | null
+  questionVersionStatus: string
+  questionsCreated: number
+  graphSyncStatus: 'SYNCED' | 'SKIPPED_NO_TRIPLES' | 'DEGRADED_EXPORT_PENDING' | string
+  graphSyncMessage: string
+  insertedVertices: number
+  insertedEdges: number
+  skippedDuplicates: number
+  failedTriples: PptPipelineFailedTripleItem[]
+  pendingExportTriples: PptExtractedTripleDraft[]
+}
+
+export interface PptPipelineJobSummary {
+  jobId: string
+  status: PptPipelineJobStatus
+  progressPercent: number
+  currentStage: string
+  stageMessage: string
+  sourceFilename: string
+  subjectTag: string
+  targetSpaceId: number
+  createdAt: string
+  updatedAt: string
+  expiresAt?: string | null
+  errorMessage?: string | null
+  commitOutcome?: PptPipelineCommitOutcome | null
+}
+
+export interface PptPipelineJobView extends PptPipelineJobSummary {
+  traceId: string
+  draft?: PptPipelineReviewDraft | null
+  pendingExportTriples?: PptExtractedTripleDraft[]
+}
+
+export interface PptPipelineCommitRequest {
+  courseDraft: PptCourseDraft
+  chapters: PptChapterDraft[]
+  questionDrafts: PptQuestionDraft[]
+  approvedTriples: PptExtractedTripleDraft[]
+}
+

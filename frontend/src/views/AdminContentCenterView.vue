@@ -10,6 +10,7 @@ import AdminDiagnosisView from './AdminDiagnosisView.vue'
 import MicroLessonAdminView from './MicroLessonAdminView.vue'
 import AdminCoverageAuditView from './AdminCoverageAuditView.vue'
 import AdminUnresolvedQuestionsView from './AdminUnresolvedQuestionsView.vue'
+import AdminPptPipelineView from './AdminPptPipelineView.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -20,6 +21,7 @@ const tabs = [
   { key: 'micro-lessons', label: '微课管理', component: MicroLessonAdminView },
   { key: 'coverage', label: '覆盖体检', component: AdminCoverageAuditView },
   { key: 'unresolved', label: '学生答疑', component: AdminUnresolvedQuestionsView },
+  { key: 'ppt-pipeline', label: 'PPT 智能建课', component: AdminPptPipelineView },
 ]
 const unresolvedPendingCount = ref(0)
 const activeKey = computed(() => tabs.some(tab => tab.key === route.query.tab) ? String(route.query.tab) : 'course')

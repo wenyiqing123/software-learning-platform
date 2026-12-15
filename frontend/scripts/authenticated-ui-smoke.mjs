@@ -119,6 +119,146 @@ const experimentRun = {
 const experimentTask = { id: 9, title: '对照观察加工命名的解释', description: '阅读知情说明后，依次记录任务前后的测验结果。', question: quiz.stem, referenceAnswer: '以动宾短语命名。', experimentType: 'METHODS', expectedEntities: [], includeAblations: false, status: 'OPEN', groupCount: 2, assignmentCount: 3 }
 const evaluationSummary = { conditionKey: 'METHODS', sampleCount: 12, meanPreScore: 64.5, medianPreScore: 65, stddevPreScore: 8.2, iqrPreScore: 11, meanPostScore: 73.75, medianPostScore: 75, stddevPostScore: 9.1, iqrPostScore: 12, meanDelayedScore: 68.25, medianDelayedScore: 70, iqrDelayedScore: 10, meanEffort: 4.2, medianEffort: 4, stddevEffort: 1.2, iqrEffort: 2, meanElapsedSeconds: 126, medianElapsedSeconds: 120, stddevElapsedSeconds: 12, iqrElapsedSeconds: 18, feedbackCount: 10 }
 const adminDraft = { id: 14, courseId: 3, sectionId: 31, title: '从业务问题到需求描述', status: 'DRAFT', generatedText: '先整理业务目标，再确认系统边界。为每项需求补写可观察的验收结果。', objectives: [], prerequisites: [], triples: evidence, commonErrors: [], selfTests: [], evidence: { graphEntity: '需求分析', tripleCount: evidence.length } }
+let pptSmokeCommitted = false
+const pptSmokeOutcome = {
+  courseId: 88,
+  courseCode: 'ARCH-301',
+  courseTitle: '软件体系结构（演练版）',
+  targetSpaceId: 3,
+  chaptersCreated: 1,
+  knowledgePointsCreated: 2,
+  sectionsCreated: 2,
+  questionVersionId: 21,
+  questionVersionStatus: 'DRAFT',
+  questionsCreated: 1,
+  graphSyncStatus: 'SYNCED',
+  graphSyncMessage: '已写入 Space 3：新增顶点 3、新增边 2、跳过重复 0',
+  insertedVertices: 3,
+  insertedEdges: 2,
+  skippedDuplicates: 0,
+  failedTriples: [],
+  pendingExportTriples: [],
+}
+const pptSmokeReviewJob = {
+  jobId: 'ppt_smoke_01',
+  status: 'PENDING_REVIEW',
+  progressPercent: 100,
+  currentStage: 'PENDING_REVIEW',
+  stageMessage: '抽取与编排完成，请管理员在审校台逐项核验后受控提交。',
+  sourceFilename: 'software_arch.pptx',
+  subjectTag: '软件工程',
+  targetSpaceId: 3,
+  traceId: 'trace-ppt-smoke-01',
+  createdAt: '2026-12-15T10:00:00Z',
+  updatedAt: '2026-12-15T10:00:12Z',
+  expiresAt: '2026-12-16T10:00:00Z',
+  errorMessage: null,
+  commitOutcome: null,
+  pendingExportTriples: [],
+  draft: {
+    courseDraft: {
+      mode: 'CREATE_NEW',
+      existingCourseId: null,
+      targetSpaceId: 3,
+      courseCode: 'ARCH-301',
+      courseTitle: '软件体系结构',
+      term: '2026 秋季',
+      description: '分层架构、依赖倒置原则与接口隔离实践。',
+      sourceFilename: 'software_arch.pptx',
+      versionName: 'software_arch 导入草案',
+    },
+    chapters: [
+      {
+        chapterTitle: '第 1 章 架构设计原则',
+        description: '分层与面向接口编程',
+        sortOrder: 1,
+        knowledgePoints: [
+          {
+            tempKey: 'kp-1',
+            title: '分层架构',
+            graphEntity: '分层架构',
+            summary: '按职责分层隔离变化。',
+            prerequisitesTempKeys: [],
+            sectionTitle: '分层架构',
+            objectives: ['掌握表现层/业务层/持久层边界'],
+            contentBlocks: [{ heading: '概述', paragraphs: ['上层模块仅依赖下层稳定接口。'] }],
+            resources: [],
+          },
+          {
+            tempKey: 'kp-2',
+            title: '依赖倒置原则',
+            graphEntity: '依赖倒置原则',
+            summary: '高层模块与低层模块共同依赖抽象。',
+            prerequisitesTempKeys: ['kp-1'],
+            sectionTitle: '依赖倒置原则',
+            objectives: ['识别抽象接口对解耦的作用'],
+            contentBlocks: [{ heading: '核心定义', paragraphs: ['细节应依赖于抽象。'] }],
+            resources: [],
+          },
+        ],
+      },
+    ],
+    questionDrafts: [
+      {
+        knowledgePointTempKey: 'kp-2',
+        questionType: 'SINGLE',
+        stem: '关于依赖倒置原则（DIP），下列哪项做法符合工程规范？',
+        options: [
+          { key: 'A', text: '高层业务服务依赖抽象仓储接口，由底层实现注入' },
+          { key: 'B', text: '高层业务服务直接耦合具体数据库驱动细节' },
+        ],
+        answer: ['A'],
+        explanation: '面向抽象编程能够隔离底层存储实现变化。',
+        difficulty: 2,
+      },
+    ],
+    triples: [
+      {
+        id: 'tr-1',
+        subject: '分层架构',
+        predicate: '遵循',
+        object: '依赖倒置原则',
+        confidence: 0.93,
+        graphStatus: 'NEW',
+        selected: true,
+        sourceDocument: 'software_arch.pptx',
+        section: '第 1 章 架构设计原则',
+        slideNumbers: [2, 3],
+        evidenceQuote: '分层架构各层应遵循依赖倒置原则解耦。',
+        subjectName: '软件工程',
+      },
+      {
+        id: 'tr-2',
+        subject: '软件工程',
+        predicate: '包含',
+        object: '需求分析',
+        confidence: 0.89,
+        graphStatus: 'EXISTS_IN_GRAPH',
+        selected: false,
+        sourceDocument: 'software_arch.pptx',
+        section: '第 1 章 架构设计原则',
+        slideNumbers: [1],
+        evidenceQuote: '',
+        subjectName: '软件工程',
+      },
+    ],
+    slidePreviews: [],
+    stats: {
+      totalSlides: 12,
+      parsedSlides: 12,
+      chunkCount: 2,
+      rawTripleCount: 4,
+      filteredSelfLoops: 1,
+      deduplicatedCount: 1,
+      existingGraphCount: 1,
+      newTripleCount: 1,
+      chaptersCount: 1,
+      knowledgePointsCount: 2,
+      questionsCount: 1,
+      durationMs: 1420,
+    },
+  },
+}
 
 function apiResponse(url, role, scenario, method, body = null) {
   const path = new URL(url).pathname
@@ -1043,6 +1183,52 @@ function apiResponse(url, role, scenario, method, body = null) {
       generatedAt: '2026-12-15T06:05:00Z',
     })
   }
+  if (path === '/api/ai/admin/ppt-pipeline/jobs') {
+    if (method === 'POST') {
+      pptSmokeCommitted = false
+      return json({
+        jobId: 'ppt_smoke_01',
+        status: 'QUEUED',
+        progressPercent: 5,
+        currentStage: 'QUEUED',
+        stageMessage: '任务已入队，准备解析课件与抽取三元组...',
+        sourceFilename: 'software_arch.pptx',
+        subjectTag: '软件工程',
+        targetSpaceId: 3,
+        createdAt: '2026-12-15T10:00:00Z',
+        updatedAt: '2026-12-15T10:00:00Z',
+        expiresAt: '2026-12-16T10:00:00Z',
+      }, 202)
+    }
+    return json(scenario === 'admin-ppt-pipeline' ? [] : [pptSmokeReviewJob])
+  }
+  if (path === '/api/ai/admin/ppt-pipeline/jobs/ppt_smoke_01/stream') {
+    return {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: [
+        `event: progress\ndata: ${JSON.stringify({ ...pptSmokeReviewJob, status: 'EXTRACTING', progressPercent: 55, currentStage: 'EXTRACTING', stageMessage: '正在并行抽取 iter2 三元组与课程大纲...', draft: null })}\n\n`,
+        `event: review_ready\ndata: ${JSON.stringify(pptSmokeReviewJob)}\n\n`,
+      ].join(''),
+    }
+  }
+  if (path === '/api/ai/admin/ppt-pipeline/jobs/ppt_smoke_01/commit' && method === 'POST') {
+    pptSmokeCommitted = true
+    return json(pptSmokeOutcome)
+  }
+  if (path === '/api/ai/admin/ppt-pipeline/jobs/ppt_smoke_01') {
+    if (method === 'DELETE') return json({ jobId: 'ppt_smoke_01', cancelled: true })
+    if (pptSmokeCommitted) {
+      return json({
+        ...pptSmokeReviewJob,
+        status: 'COMPLETED',
+        currentStage: 'COMPLETED',
+        stageMessage: pptSmokeOutcome.graphSyncMessage,
+        commitOutcome: pptSmokeOutcome,
+      })
+    }
+    return json(pptSmokeReviewJob)
+  }
   if (path === '/api/ai/dependencies') return json({ configured: true, pythonKnowledgeStatus: 'UP', rankedModelEnabled: false, rankedModelConfigured: false, rankedModelStatus: 'DISABLED' })
   if (path === '/api/system/status') return json({ checkedAt: new Date().toISOString(), dependencies: [{ key: 'mysql', label: 'MySQL', status: 'UP', impact: '' }, { key: 'python', label: 'Python Bridge', status: 'UP', impact: '' }] })
   if (path.startsWith('/api/ai/')) return json({ answer: '演示回答', mode: 'DIRECT', hasEvidence: true, triples: [], entities: [], error: null })
@@ -1645,6 +1831,25 @@ const visualScenarios = {
       await page.getByTestId('agent-obs-copy-trace').first().click()
       await page.getByTestId('agent-obs-refresh').click()
       await page.getByTestId('agent-obs-compliance-note').waitFor({ state: 'visible' })
+    } },
+    { route: '/admin/content?tab=ppt-pipeline', name: 'admin-ppt-pipeline', async check(page) {
+      if (await page.locator('.page-content h1').count() !== 1) throw new Error('Embedded PPT pipeline tab duplicates page H1')
+      await page.getByTestId('ppt-pipeline-page').waitFor({ state: 'visible' })
+      await page.getByTestId('ppt-target-space-badge').getByText('Space 3').waitFor({ state: 'visible' })
+      await page.getByTestId('ppt-file-input').setInputFiles({
+        name: 'software_arch.pptx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        buffer: Buffer.from('PK\x03\x04mock'),
+      })
+      await page.getByTestId('ppt-subject-input').fill('软件工程')
+      await page.getByTestId('ppt-upload-submit').click()
+      await page.getByTestId('ppt-review-workbench').waitFor({ state: 'visible' })
+      await page.getByTestId('ppt-triples-table').waitFor({ state: 'visible' })
+      await page.screenshot({ path: path.join(auditDir, `admin-ppt-pipeline-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
+      await page.getByTestId('ppt-draft-course-title').fill('软件体系结构（演练版）')
+      await page.getByTestId('ppt-commit-submit').click()
+      await page.getByTestId('ppt-outcome-card').waitFor({ state: 'visible' })
+      await page.getByTestId('ppt-outcome-card').getByText('#88').waitFor({ state: 'visible' })
     } },
   ],
   GUEST: [],

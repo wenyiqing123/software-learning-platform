@@ -18,10 +18,12 @@ describe('admin navigation domain helpers', () => {
 
   it('matches active admin subitems accurately with default and explicit tab queries', () => {
     const contentItems = ADMIN_SECTIONS['admin-content']
+    expect(contentItems).toHaveLength(7)
     expect(isNavSubItemActive(contentItems[0], '/admin/content', {})).toBe(true)
     expect(isNavSubItemActive(contentItems[1], '/admin/content', {})).toBe(false)
     expect(isNavSubItemActive(contentItems[1], '/admin/content', { tab: 'question-bank' })).toBe(true)
     expect(isNavSubItemActive(contentItems[2], '/admin/content', { tab: 'diagnosis' })).toBe(true)
+    expect(isNavSubItemActive(contentItems[6], '/admin/content', { tab: 'ppt-pipeline' })).toBe(true)
     expect(isNavSubItemActive(contentItems[0], '/admin/content', { tab: 'unknown' })).toBe(true)
 
     const expItems = ADMIN_SECTIONS['admin-experiments']
