@@ -98,6 +98,8 @@ class GatewayRouteConfigurationTest {
         assertThat(ai.getOrder()).isEqualTo(-1);
         assertThat(matchingRoute(routeDefinitions, "/api/ai/ask").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/compare").getId()).isEqualTo("ai-service");
+        assertThat(matchingRoute(routeDefinitions, "/api/ai/hitl/proposals").getId()).isEqualTo("ai-service");
+        assertThat(matchingRoute(routeDefinitions, "/api/ai/hitl/proposals/hitl_abc123/approve").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/compare/qwen-matrix").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/ask/stream").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/micro-lesson").getId()).isEqualTo("ai-service");

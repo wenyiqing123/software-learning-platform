@@ -29,6 +29,7 @@ public class AiSecurityConfig {
                         .requestMatchers("/api/ai/feynman/**").hasRole("STUDENT")
                         .requestMatchers("/api/ai/learning-guidance").hasRole("STUDENT")
                         .requestMatchers("/api/ai/wrong-question/**").hasRole("STUDENT")
+                        .requestMatchers("/api/ai/hitl/**").hasRole("STUDENT")
                         .requestMatchers("/api/ai/micro-lesson").hasRole("ADMIN")
                         .requestMatchers("/api/ai/compare", "/api/ai/compare/**")
                         .hasAnyAuthority("ROLE_ADMIN", AuthRevocationKeys.INTERNAL_EXPERIMENT_AUTHORITY)

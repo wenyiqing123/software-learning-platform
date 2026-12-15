@@ -14,6 +14,7 @@ public class AgentScopeProperties {
     private int toolOutputMaxChars = 2400;
     private Session session = new Session();
     private Compaction compaction = new Compaction();
+    private Hitl hitl = new Hitl();
 
     public boolean isEnabled() {
         return enabled;
@@ -53,6 +54,14 @@ public class AgentScopeProperties {
 
     public void setCompaction(Compaction compaction) {
         this.compaction = compaction == null ? new Compaction() : compaction;
+    }
+
+    public Hitl getHitl() {
+        return hitl;
+    }
+
+    public void setHitl(Hitl hitl) {
+        this.hitl = hitl == null ? new Hitl() : hitl;
     }
 
     /** 分布式会话持久化配置（适配生产 Redis ACL ~slp:* 约束）。 */
@@ -168,6 +177,67 @@ public class AgentScopeProperties {
 
         public void setMaxSummaryChars(int maxSummaryChars) {
             this.maxSummaryChars = Math.max(400, maxSummaryChars);
+        }
+    }
+
+    /** 三态权限引擎与 HITL 审批闭环配置。 */
+    public static class Hitl {
+        private static final Duration MIN_PROPOSAL_TTL = Duration.ofMinutes(1);
+        private static final Duration MAX_PROPOSAL_TTL = Duration.ofMinutes(60);
+        private static final Duration MIN_LOCK_TTL = Duration.ofSeconds(3);
+        private static final Duration MAX_LOCK_TTL = Duration.ofSeconds(60);
+
+        private Duration proposalTtl = Duration.ofMinutes(15);
+        private Duration lockTtl = Duration.ofSeconds(15);
+        private int maxProposalsPerTurn = 3;
+        private int maxMemoryProposals = 512;
+
+        public Duration getProposalTtl() {
+            return proposalTtl;
+        }
+
+        public void setProposalTtl(Duration proposalTtl) {
+            if (proposalTtl == null || proposalTtl.compareTo(MIN_PROPOSAL_TTL) < 0) {
+                this.proposalTtl = Duration.ofMinutes(15);
+            } else if (proposalTtl.compareTo(MAX_PROPOSAL_TTL) > 0) {
+                this.proposalTtl = MAX_PROPOSAL_TTL;
+            } else {
+                this.proposalTtl = proposalTtl;
+            }
+        }
+
+        public Duration getLockTtl() {
+            return lockTtl;
+        }
+
+        public void setLockTtl(Duration lockTtl) {
+            if (lockTtl == null || lockTtl.compareTo(MIN_LOCK_TTL) < 0) {
+                this.lockTtl = Duration.ofSeconds(15);
+            } else if (lockTtl.compareTo(MAX_LOCK_TTL) > 0) {
+                this.lockTtl = MAX_LOCK_TTL;
+            } else {
+                this.lockTtl = lockTtl;
+            }
+        }
+
+        public int getMaxProposalsPerTurn() {
+            return maxProposalsPerTurn;
+        }
+
+        public void setMaxProposalsPerTurn(int maxProposalsPerTurn) {
+            if (maxProposalsPerTurn < 1) {
+                this.maxProposalsPerTurn = 1;
+            } else {
+                this.maxProposalsPerTurn = Math.min(5, maxProposalsPerTurn);
+            }
+        }
+
+        public int getMaxMemoryProposals() {
+            return maxMemoryProposals;
+        }
+
+        public void setMaxMemoryProposals(int maxMemoryProposals) {
+            this.maxMemoryProposals = Math.max(32, maxMemoryProposals);
         }
     }
 }

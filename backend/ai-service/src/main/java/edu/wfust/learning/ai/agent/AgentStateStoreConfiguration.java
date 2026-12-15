@@ -36,4 +36,27 @@ public class AgentStateStoreConfiguration {
         }
         return new AclSafeRedisAgentStateStore(redis, session, memoryStore);
     }
+
+    @Bean
+    public HitlProposalStore hitlProposalStore(
+            AgentScopeProperties properties,
+            ObjectProvider<StringRedisTemplate> redisProvider
+    ) {
+        AgentScopeProperties.Session session = properties == null
+                ? new AgentScopeProperties.Session()
+                : properties.getSession();
+        AgentScopeProperties.Hitl hitl = properties == null
+                ? new AgentScopeProperties.Hitl()
+                : properties.getHitl();
+        BoundedInMemoryHitlProposalStore memoryStore = new BoundedInMemoryHitlProposalStore(
+                hitl.getMaxMemoryProposals(), java.time.Clock.systemUTC());
+
+        StringRedisTemplate redis = redisProvider == null ? null : redisProvider.getIfAvailable();
+        if ("memory".equalsIgnoreCase(session.getStore()) || redis == null) {
+            log.info("Using BoundedInMemoryHitlProposalStore (store={}, redisAvailable={})",
+                    session.getStore(), redis != null);
+            return memoryStore;
+        }
+        return new AclSafeRedisHitlProposalStore(redis, session, hitl, memoryStore);
+    }
 }

@@ -340,4 +340,186 @@ class TutorAgentOrchestratorTest {
                 .doesNotContain("黑盒测试主要依据外部规格")
                 .doesNotContain("什么是黑盒测试");
     }
+
+    @Test
+    void streamsHitlProposalAndRecoversCleanlyAfterApprovalOrIgnoredPendingTurn() {
+        ModelSettings settings = new ModelSettings(
+                "https://provider.example/v1", "sk-test", "deepseek-chat", 0.2, 1024, Duration.ofSeconds(15));
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.setEnabled(true);
+        BoundedInMemoryAgentStateStore stateStore = new BoundedInMemoryAgentStateStore();
+        BoundedInMemoryHitlProposalStore proposalStore = new BoundedInMemoryHitlProposalStore();
+
+        List<List<String>> modelSeenContexts = new CopyOnWriteArrayList<>();
+        Model hitlModel = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                modelSeenContexts.add(messages.stream()
+                        .filter(m -> m.getRole() != MsgRole.SYSTEM)
+                        .map(m -> m.getRole() + ":" + flattenMsgText(m))
+                        .toList());
+                int lastUserIdx = -1;
+                for (int i = messages.size() - 1; i >= 0; i--) {
+                    if (messages.get(i).getRole() == MsgRole.USER) {
+                        lastUserIdx = i;
+                        break;
+                    }
+                }
+                boolean hasToolResult = lastUserIdx >= 0
+                        && messages.subList(lastUserIdx + 1, messages.size()).stream()
+                        .anyMatch(m -> m.getRole() == MsgRole.TOOL);
+                String lastUserText = lastUserIdx >= 0 ? messages.get(lastUserIdx).getTextContent() : "";
+
+                if (lastUserText.contains("整理成笔记") && !hasToolResult) {
+                    return Flux.just(ChatResponse.builder()
+                            .content(List.of(ToolUseBlock.builder()
+                                    .id("call-prop-note-1")
+                                    .name("propose_create_learning_note")
+                                    .input(Map.of(
+                                            "knowledge_point_id", 12L,
+                                            "knowledge_point_name", "数据流图",
+                                            "title", "数据流图规范要点",
+                                            "content", "加工用动宾短语命名并遵守父子图平衡。"
+                                    ))
+                                    .build()))
+                            .build());
+                }
+                if (hasToolResult) {
+                    return Flux.just(ChatResponse.builder()
+                            .content(List.of(TextBlock.builder()
+                                    .text("已为你准备「数据流图规范要点」笔记待确认卡片，尚未保存，请在下方点击确认或拒绝。")
+                                    .build()))
+                            .build());
+                }
+                return Flux.just(ChatResponse.builder()
+                        .content(List.of(TextBlock.builder()
+                                .text("已结合你刚才保存的笔记继续解释下一节内容。[1]")
+                                .build()))
+                        .build());
+            }
+
+            @Override
+            public String getModelName() {
+                return "deepseek-chat";
+            }
+        };
+
+        KnowledgeRetrievalEnhancer enhancer = mock(KnowledgeRetrievalEnhancer.class);
+        PythonTriple realTriple = new PythonTriple("数据流图", "遵循", "父子图平衡", 0.96, null);
+        when(enhancer.retrieve(anyString(), anyList(), anyList(), anyList(), anyBoolean()))
+                .thenReturn(new PythonKnowledgeResponse(
+                        "数据流图", List.of(), List.of(realTriple), "prompt", true, "enhanced"));
+
+        TutorAgentOrchestrator orchestrator = new TutorAgentOrchestrator(
+                props,
+                new AgentScopeModelFactory(settings, hitlModel),
+                enhancer,
+                new LearnerContextTools(mock(LearningContextClient.class)),
+                new GraphEvidenceTools(enhancer, mock(LearningContextClient.class)),
+                new TutorWriteProposalTools(),
+                settings,
+                stateStore,
+                proposalStore
+        );
+
+        List<Map<String, Object>> sseEvents = new CopyOnWriteArrayList<>();
+        List<AnswerResponse> doneHolder = new CopyOnWriteArrayList<>();
+        java.util.concurrent.CountDownLatch streamDoneLatch = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<Throwable> streamErrorRef = new java.util.concurrent.atomic.AtomicReference<>();
+        AnswerRequest req = new AnswerRequest(
+                "请帮我把数据流图要点整理成笔记", QaMode.RANKED, List.of(), List.of(), List.of(), List.of(), "hitl-sess-1", false);
+        orchestrator.executeStream(
+                req,
+                "42",
+                "Bearer stu-jwt",
+                enhancer.retrieve("q", List.of(), List.of(), List.of(), false),
+                System.nanoTime(),
+                5L,
+                Duration.ofSeconds(15),
+                (eventName, payload) -> sseEvents.add(Map.of("event", eventName, "payload", payload)),
+                delta -> { },
+                resp -> {
+                    doneHolder.add(resp);
+                    streamDoneLatch.countDown();
+                },
+                err -> {
+                    streamErrorRef.set(err);
+                    streamDoneLatch.countDown();
+                }
+        );
+
+        try {
+            assertThat(streamDoneLatch.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+        assertThat(streamErrorRef.get()).isNull();
+        assertThat(doneHolder).hasSize(1);
+        AnswerResponse turn1Resp = doneHolder.getFirst();
+        assertThat(turn1Resp.hitlProposals()).singleElement().satisfies(p -> {
+            assertThat(p.status()).isEqualTo("PENDING");
+            assertThat(p.actionType()).isEqualTo("CREATE_LEARNING_NOTE");
+            assertThat(p.title()).isEqualTo("数据流图规范要点");
+        });
+        assertThat(sseEvents).anyMatch(ev -> "hitl_proposal".equals(ev.get("event")));
+
+        // 通过 HitlProposalService 审批后回写 AgentStateStore
+        String proposalId = turn1Resp.hitlProposals().getFirst().proposalId();
+        org.springframework.web.client.RestClient.Builder rcBuilder =
+                org.springframework.web.client.RestClient.builder().baseUrl("http://learning-service:8081");
+        var mockServer = org.springframework.test.web.client.MockRestServiceServer.bindTo(rcBuilder).build();
+        mockServer.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo("http://learning-service:8081/api/learning/notes"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(
+                        "{\"id\":911,\"title\":\"数据流图规范要点\"}", org.springframework.http.MediaType.APPLICATION_JSON));
+        HitlProposalService hitlService = new HitlProposalService(
+                proposalStore, new LearningWriteClient(rcBuilder.build(), json), stateStore, props);
+        HitlProposalModels.HitlDecisionResponse decision = hitlService.approve("42", proposalId, "Bearer stu-jwt", null);
+        assertThat(decision.proposal().status()).isEqualTo("APPROVED");
+        assertThat(decision.memoryRecorded()).isTrue();
+        mockServer.verify();
+
+        // 人为模拟一个意外遗留的 ASKING 状态，下一轮发送新问题须能自动结案并不卡死，同时读取到已批准回执记忆
+        io.agentscope.core.state.AgentState rawState = stateStore.get("42", "tutor:hitl-sess-1", "agent_state", io.agentscope.core.state.AgentState.class).orElseThrow();
+        List<Msg> withStaleAsking = new java.util.ArrayList<>(rawState.getContext());
+        withStaleAsking.add(io.agentscope.core.message.AssistantMessage.builder()
+                .content(List.of(ToolUseBlock.builder()
+                        .id("stale-ask-1")
+                        .name("propose_create_flashcard")
+                        .input(Map.of("knowledge_point_id", 12L))
+                        .build()
+                        .withState(io.agentscope.core.message.ToolCallState.ASKING)))
+                .build());
+        stateStore.save("42", "tutor:hitl-sess-1", "agent_state",
+                io.agentscope.core.state.AgentState.builder()
+                        .userId("42").sessionId("tutor:hitl-sess-1").summary("").context(withStaleAsking).build());
+
+        AnswerRequest followUp = new AnswerRequest(
+                "我们继续讲白盒测试", QaMode.RANKED, List.of(), List.of(), List.of(), List.of(), "hitl-sess-1", false);
+        AnswerResponse turn2Resp = orchestrator.executeSync(followUp, "42", "Bearer stu-jwt");
+        assertThat(turn2Resp.answer()).contains("继续解释");
+        assertThat(String.join("\n", modelSeenContexts.getLast()))
+                .contains("已确认执行")
+                .contains("数据流图规范要点")
+                .contains("已自动取消并切入新问题");
+    }
+
+    private static String flattenMsgText(Msg msg) {
+        if (msg == null || msg.getContent() == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (io.agentscope.core.message.ContentBlock block : msg.getContent()) {
+            if (block instanceof TextBlock tb && tb.getText() != null) {
+                sb.append(tb.getText());
+            } else if (block instanceof io.agentscope.core.message.ToolResultBlock trb && trb.getOutput() != null) {
+                for (io.agentscope.core.message.ContentBlock out : trb.getOutput()) {
+                    if (out instanceof TextBlock tb && tb.getText() != null) {
+                        sb.append(tb.getText());
+                    }
+                }
+            }
+        }
+        return sb.toString();
+    }
 }

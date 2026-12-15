@@ -1,16 +1,19 @@
 package edu.wfust.learning.ai.agent;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalView;
 import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
 import edu.wfust.learning.ai.client.PythonEntity;
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
 import edu.wfust.learning.ai.client.PythonTriple;
 
 import java.time.Duration;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -36,6 +39,10 @@ public final class AgentExecutionModels {
     ) {
     }
 
+    /** 权限引擎为单一写提案工具 call 签发的一次性只读回执凭证。 */
+    public record ProposalReceipt(String receiptText, boolean created) {
+    }
+
     /**
      * 单轮交互请求的隔离上下文 POJO，绝不在 LLM Tool Schema 中暴露。
      */
@@ -43,10 +50,13 @@ public final class AgentExecutionModels {
         private final String userId;
         private final String authorizationHeader;
         private final String traceId;
+        private final String rawSessionId;
         private final boolean socraticMode;
         private final long deadlineNanos;
         private final BiConsumer<String, Map<String, Object>> traceConsumer;
         private final CopyOnWriteArrayList<AgentTraceStep> traceSteps = new CopyOnWriteArrayList<>();
+        private final CopyOnWriteArrayList<HitlProposalView> hitlProposals = new CopyOnWriteArrayList<>();
+        private final ConcurrentHashMap<String, Deque<ProposalReceipt>> proposalReceipts = new ConcurrentHashMap<>();
         private final CopyOnWriteArrayList<PythonTriple> allowedTriples = new CopyOnWriteArrayList<>();
         private final Set<String> tripleKeys = ConcurrentHashMap.newKeySet();
         private final CopyOnWriteArrayList<PythonEntity> entities = new CopyOnWriteArrayList<>();
@@ -65,9 +75,22 @@ public final class AgentExecutionModels {
                 Duration budget,
                 BiConsumer<String, Map<String, Object>> traceConsumer
         ) {
+            this(userId, authorizationHeader, traceId, null, socraticMode, budget, traceConsumer);
+        }
+
+        public StudentRequestContext(
+                String userId,
+                String authorizationHeader,
+                String traceId,
+                String rawSessionId,
+                boolean socraticMode,
+                Duration budget,
+                BiConsumer<String, Map<String, Object>> traceConsumer
+        ) {
             this.userId = userId == null || userId.isBlank() ? "anonymous" : userId;
             this.authorizationHeader = authorizationHeader;
             this.traceId = traceId == null ? "" : traceId;
+            this.rawSessionId = rawSessionId == null || rawSessionId.isBlank() ? null : rawSessionId.trim();
             this.socraticMode = socraticMode;
             long timeoutMs = budget == null ? 115_000L : Math.max(1_000L, budget.toMillis());
             this.deadlineNanos = System.nanoTime() + Duration.ofMillis(timeoutMs).toNanos();
@@ -84,6 +107,10 @@ public final class AgentExecutionModels {
 
         public String traceId() {
             return traceId;
+        }
+
+        public String rawSessionId() {
+            return rawSessionId;
         }
 
         public boolean socraticMode() {
@@ -116,6 +143,36 @@ public final class AgentExecutionModels {
 
         public List<AgentTraceStep> traceSteps() {
             return List.copyOf(traceSteps);
+        }
+
+        public void recordHitlProposal(HitlProposalView proposal) {
+            if (proposal != null && proposal.proposalId() != null) {
+                hitlProposals.addIfAbsent(proposal);
+            }
+        }
+
+        public List<HitlProposalView> hitlProposals() {
+            return List.copyOf(hitlProposals);
+        }
+
+        public int hitlProposalCount() {
+            return hitlProposals.size();
+        }
+
+        public void enqueueProposalReceipt(String toolName, String receiptText, boolean created) {
+            if (toolName == null || receiptText == null) {
+                return;
+            }
+            proposalReceipts.computeIfAbsent(toolName, k -> new ConcurrentLinkedDeque<>())
+                    .addLast(new ProposalReceipt(receiptText, created));
+        }
+
+        public ProposalReceipt consumeProposalReceipt(String toolName) {
+            if (toolName == null) {
+                return null;
+            }
+            Deque<ProposalReceipt> queue = proposalReceipts.get(toolName);
+            return queue == null ? null : queue.pollFirst();
         }
 
         public void recordKnowledge(PythonKnowledgeResponse response) {

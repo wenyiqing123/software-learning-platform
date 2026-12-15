@@ -2,6 +2,7 @@ package edu.wfust.learning.ai.agent;
 
 import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
+import edu.wfust.learning.ai.agent.HitlProposalModels.HitlActionType;
 import edu.wfust.learning.common.TraceHeaders;
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
@@ -37,7 +38,11 @@ public final class TraceAndMetricsMiddleware implements MiddlewareBase {
             Map.entry("get_wrong_book_summary", "检索个人错题本薄弱点摘要"),
             Map.entry("get_due_spaced_reviews", "读取待复习间隔队列"),
             Map.entry("get_today_study_plan", "读取今日学习计划任务"),
-            Map.entry("get_learning_recommendations", "读取规则推荐知识点列表")
+            Map.entry("get_learning_recommendations", "读取规则推荐知识点列表"),
+            Map.entry(HitlActionType.CREATE_LEARNING_NOTE.toolName(), "生成「保存学习笔记」待确认建议卡片"),
+            Map.entry(HitlActionType.CREATE_FLASHCARD.toolName(), "生成「加入概念闪卡」待确认建议卡片"),
+            Map.entry(HitlActionType.ADD_STUDY_PLAN_ITEM.toolName(), "生成「追加今日学习计划」待确认建议卡片"),
+            Map.entry(HitlActionType.SCHEDULE_WRONG_REVIEW.toolName(), "生成「优先安排错题复习」待确认建议卡片")
     );
 
     @Override
@@ -145,7 +150,7 @@ public final class TraceAndMetricsMiddleware implements MiddlewareBase {
                         isSubAgent ? "agent" : "tool",
                         agentName,
                         toolName,
-                        isSubAgent ? "delegated" : "completed",
+                        isSubAgent ? "delegated" : ("asking".equals(status) ? "asking" : "completed"),
                         status,
                         summary,
                         durationMs
@@ -227,6 +232,11 @@ public final class TraceAndMetricsMiddleware implements MiddlewareBase {
         if (state == ToolResultState.ERROR) {
             return "error";
         }
+        if (HitlActionType.fromToolName(toolName) != null
+                && ctx != null
+                && ctx.hitlProposals().stream().anyMatch(p -> toolName.equals(p.toolName()))) {
+            return "asking";
+        }
         if ("retrieve_course_knowledge_graph".equals(toolName) && ctx != null && !ctx.hasEvidence()) {
             return "empty";
         }
@@ -236,6 +246,7 @@ public final class TraceAndMetricsMiddleware implements MiddlewareBase {
     private static String statusSuffix(String status) {
         return switch (status) {
             case "blocked" -> "（已按权限策略拦截）";
+            case "asking" -> "（待学生确认）";
             case "error" -> "（下游暂不可用）";
             case "empty" -> "（未命中证据）";
             default -> "（完成）";

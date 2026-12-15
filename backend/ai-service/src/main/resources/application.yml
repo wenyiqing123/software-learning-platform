@@ -64,6 +64,11 @@ agentscope:
     max-chars: ${AGENTSCOPE_COMPACTION_MAX_CHARS:12000}
     keep-recent-messages: ${AGENTSCOPE_COMPACTION_KEEP_RECENT_MESSAGES:6}
     max-summary-chars: ${AGENTSCOPE_COMPACTION_MAX_SUMMARY_CHARS:1800}
+  hitl:
+    proposal-ttl: ${AGENTSCOPE_HITL_PROPOSAL_TTL:15m}
+    lock-ttl: ${AGENTSCOPE_HITL_LOCK_TTL:15s}
+    max-proposals-per-turn: ${AGENTSCOPE_HITL_MAX_PROPOSALS_PER_TURN:3}
+    max-memory-proposals: ${AGENTSCOPE_HITL_MAX_MEMORY_PROPOSALS:512}
 
 python:
   knowledge:

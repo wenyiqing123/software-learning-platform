@@ -9,6 +9,7 @@ import edu.wfust.learning.ai.ModelSettings;
 import edu.wfust.learning.ai.QaMode;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
+import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalView;
 import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
 import edu.wfust.learning.ai.client.PythonTriple;
@@ -54,9 +55,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 基于 AgentScope Java 2.0.5 的智能助教总控编排器（M1 核心读闭环）：
- * - 统一协调 TutorCoordinator 与专职 SubAgent（LearnerContextAnalyst、GraphEvidenceCoach）；
- * - 强制挂接 5 个 M1 工程守卫 Middleware 与只读 PermissionEngine；
+ * 基于 AgentScope Java 2.0.5 的智能助教总控编排器（M1-M3 多智能体读闭环 + 会话记忆 + 三态权限与 HITL 审批）：
+ * - 统一协调 TutorCoordinator 与专职只读 SubAgent（LearnerContextAnalyst、GraphEvidenceCoach）；
+ * - 强制挂接全链路 Middleware 与三态 PermissionEngine（ALLOW 只读 / ASK 写提案 / DENY 越权）；
  * - 保持 V19 零证据转交教师与图谱/Bridge 503 诚实降级语义，并与科研对照实验链路物理隔离。
  */
 @Service
@@ -71,8 +72,12 @@ public class TutorAgentOrchestrator {
     private static final String COORDINATOR_BASE_PROMPT = """
             你是高校软件工程与计算机多学科课程智能化学习平台的 AI 学习助教总控（TutorCoordinator）。
             你旗下有两位只读专职子智能体，可在需要时委派：
-            1) call_learner_context_analyst：查询当前学生个人知识点掌握度、V17 时间衰减保持度、V20 认知诊断与路径、错题本薄弱项（不含标准答案）、到期复习队列与今日学习计划。只要学生提问涉及“我的掌握度/薄弱点/错题/复习计划/学习建议/先修情况”，请先调用它获取真实学情。
+            1) call_learner_context_analyst：查询当前学生个人知识点掌握度、V17 时间衰减保持度、V20 认知诊断与路径、错题本薄弱项（不含标准答案）、到期复习队列与今日学习计划。只要学生提问涉及“我的掌握度/薄弱点/错题/复习计划/学习建议/先修情况”，或需要为写提案查找真实 ID，请先调用它。
             2) call_graph_evidence_coach：检索课程知识图谱三元组真实证据、先修拓扑与已发布课程微课要点。若初始图谱证据不足、问题涉及多个概念或需要查微课/先修依赖，请调用它补充核验。
+
+            行动提案与人机共审（HITL）工具：
+            - 当学生希望整理笔记（propose_create_learning_note）、加概念闪卡（propose_create_flashcard）、追加今日计划（propose_add_study_plan_item）或优先复习某道错题（propose_schedule_wrong_review）时，可先向 call_learner_context_analyst 查证真实 ID（严禁编造数字 ID），再调用对应提案工具。
+            - 提案工具只会生成“待确认卡片”，绝不会自动落库；绝不可声称“已保存/已加入”，必须引导学生在下方卡片点击确认或拒绝。
 
             输出要求：
             - 请始终使用清晰、结构化、适合学生阅读与语音朗读的中文作答；支持标准 Markdown、Mermaid 流程图（关键关系建议辅以简洁列表）。
@@ -100,8 +105,10 @@ public class TutorAgentOrchestrator {
     private final KnowledgeRetrievalEnhancer retrievalEnhancer;
     private final LearnerContextTools learnerContextTools;
     private final GraphEvidenceTools graphEvidenceTools;
+    private final TutorWriteProposalTools writeProposalTools;
     private final ModelSettings modelSettings;
     private final AgentStateStore agentStateStore;
+    private final HitlProposalStore hitlProposalStore;
 
     public TutorAgentOrchestrator(
             AgentScopeProperties properties,
@@ -117,8 +124,32 @@ public class TutorAgentOrchestrator {
                 retrievalEnhancer,
                 learnerContextTools,
                 graphEvidenceTools,
+                new TutorWriteProposalTools(),
                 modelSettings,
-                new BoundedInMemoryAgentStateStore()
+                new BoundedInMemoryAgentStateStore(),
+                new BoundedInMemoryHitlProposalStore()
+        );
+    }
+
+    public TutorAgentOrchestrator(
+            AgentScopeProperties properties,
+            AgentScopeModelFactory modelFactory,
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            LearnerContextTools learnerContextTools,
+            GraphEvidenceTools graphEvidenceTools,
+            ModelSettings modelSettings,
+            AgentStateStore agentStateStore
+    ) {
+        this(
+                properties,
+                modelFactory,
+                retrievalEnhancer,
+                learnerContextTools,
+                graphEvidenceTools,
+                new TutorWriteProposalTools(),
+                modelSettings,
+                agentStateStore,
+                new BoundedInMemoryHitlProposalStore()
         );
     }
 
@@ -129,16 +160,20 @@ public class TutorAgentOrchestrator {
             KnowledgeRetrievalEnhancer retrievalEnhancer,
             LearnerContextTools learnerContextTools,
             GraphEvidenceTools graphEvidenceTools,
+            TutorWriteProposalTools writeProposalTools,
             ModelSettings modelSettings,
-            AgentStateStore agentStateStore
+            AgentStateStore agentStateStore,
+            HitlProposalStore hitlProposalStore
     ) {
         this.properties = properties;
         this.modelFactory = modelFactory;
         this.retrievalEnhancer = retrievalEnhancer;
         this.learnerContextTools = learnerContextTools;
         this.graphEvidenceTools = graphEvidenceTools;
+        this.writeProposalTools = writeProposalTools == null ? new TutorWriteProposalTools() : writeProposalTools;
         this.modelSettings = modelSettings;
         this.agentStateStore = agentStateStore;
+        this.hitlProposalStore = hitlProposalStore == null ? new BoundedInMemoryHitlProposalStore() : hitlProposalStore;
     }
 
     public boolean isEnabled() {
@@ -172,8 +207,9 @@ public class TutorAgentOrchestrator {
         String traceId = currentTraceId();
         boolean socratic = Boolean.TRUE.equals(request.socraticMode());
         Duration budget = resolveBudget(null);
+        String rawSessionId = request.sessionId() == null || request.sessionId().isBlank() ? null : request.sessionId().trim();
         StudentRequestContext reqCtx = new StudentRequestContext(
-                userId, authorizationHeader, traceId, socratic, budget, null);
+                userId, authorizationHeader, traceId, rawSessionId, socratic, budget, null);
 
         AttachmentPromptSupport.AgentAttachmentBundle attachmentBundle = request.hasAttachments()
                 ? AttachmentPromptSupport.prepareForAgent(request)
@@ -187,6 +223,7 @@ public class TutorAgentOrchestrator {
 
         long genStart = System.nanoTime();
         String scopedSessionId = resolveScopedSessionId(request, userId);
+        settleStalePendingConfirmationsIfPresent(userId, scopedSessionId);
         boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
         ReActAgent coordinator = buildCoordinator(
                 false,
@@ -235,8 +272,9 @@ public class TutorAgentOrchestrator {
     ) {
         String traceId = currentTraceId();
         boolean socratic = Boolean.TRUE.equals(request.socraticMode());
+        String rawSessionId = request.sessionId() == null || request.sessionId().isBlank() ? null : request.sessionId().trim();
         StudentRequestContext reqCtx = new StudentRequestContext(
-                userId, authorizationHeader, traceId, socratic, resolveBudget(timeoutBudget), traceEmitter);
+                userId, authorizationHeader, traceId, rawSessionId, socratic, resolveBudget(timeoutBudget), traceEmitter);
 
         AttachmentPromptSupport.AgentAttachmentBundle attachmentBundle = request.hasAttachments()
                 ? AttachmentPromptSupport.prepareForAgent(request)
@@ -247,6 +285,7 @@ public class TutorAgentOrchestrator {
 
         long generationStart = System.nanoTime();
         String scopedSessionId = resolveScopedSessionId(request, userId);
+        settleStalePendingConfirmationsIfPresent(userId, scopedSessionId);
         boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
         ReActAgent coordinator = buildCoordinator(
                 true,
@@ -352,7 +391,8 @@ public class TutorAgentOrchestrator {
     private ReActAgent buildCoordinator(boolean streamingModel, int maxIters, AgentStateStore coordinatorStore) {
         Model coordinatorModel = modelFactory.createChatModel(streamingModel);
         Model subAgentModel = modelFactory.createChatModel(false);
-        ReadOnlyToolPermissionMiddleware permissionMiddleware = new ReadOnlyToolPermissionMiddleware();
+        ThreeStateToolPermissionMiddleware permissionMiddleware = new ThreeStateToolPermissionMiddleware(
+                hitlProposalStore, properties);
         List<MiddlewareBase> middlewares = createMiddlewares(permissionMiddleware);
 
         SubAgentProvider<ReActAgent> learnerProvider = () -> {
@@ -366,7 +406,7 @@ public class TutorAgentOrchestrator {
                     .toolkit(toolkit)
                     .maxIters(3)
                     .middlewares(middlewares)
-                    .permissionContext(permissionMiddleware.permissionContextState())
+                    .permissionContext(permissionMiddleware.readOnlyPermissionContextState())
                     .build();
         };
         SubAgentConfig learnerConfig = SubAgentConfig.builder()
@@ -386,7 +426,7 @@ public class TutorAgentOrchestrator {
                     .toolkit(toolkit)
                     .maxIters(3)
                     .middlewares(middlewares)
-                    .permissionContext(permissionMiddleware.permissionContextState())
+                    .permissionContext(permissionMiddleware.readOnlyPermissionContextState())
                     .build();
         };
         SubAgentConfig graphConfig = SubAgentConfig.builder()
@@ -398,6 +438,7 @@ public class TutorAgentOrchestrator {
         Toolkit coordinatorToolkit = new Toolkit();
         coordinatorToolkit.registration().subAgent(learnerProvider, learnerConfig).apply();
         coordinatorToolkit.registration().subAgent(graphProvider, graphConfig).apply();
+        coordinatorToolkit.registerTool(writeProposalTools);
 
         ReActAgent.Builder coordinatorBuilder = ReActAgent.builder()
                 .name("TutorCoordinator")
@@ -407,14 +448,14 @@ public class TutorAgentOrchestrator {
                 .toolkit(coordinatorToolkit)
                 .maxIters(Math.max(1, maxIters))
                 .middlewares(middlewares)
-                .permissionContext(permissionMiddleware.permissionContextState());
+                .permissionContext(permissionMiddleware.coordinatorExecutionPermissionContextState());
         if (coordinatorStore != null) {
             coordinatorBuilder.stateStore(coordinatorStore);
         }
         return coordinatorBuilder.build();
     }
 
-    private List<MiddlewareBase> createMiddlewares(ReadOnlyToolPermissionMiddleware permissionMiddleware) {
+    private List<MiddlewareBase> createMiddlewares(ThreeStateToolPermissionMiddleware permissionMiddleware) {
         return List.of(
                 new TraceAndMetricsMiddleware(),
                 new InputGuardAndBudgetMiddleware(),
@@ -440,6 +481,29 @@ public class TutorAgentOrchestrator {
             return agentStateStore != null && agentStateStore.exists(userId, scopedSessionId);
         } catch (RuntimeException ex) {
             return false;
+        }
+    }
+
+    /**
+     * ReActAgent 在调用链入口读取 AgentState 时会检查 ASKING 工具调用；
+     * 因此需在 streamEvents / prepareRun 前把跨轮未决 ASKING 提前结案写回存储。
+     */
+    private void settleStalePendingConfirmationsIfPresent(String userId, String scopedSessionId) {
+        if (agentStateStore == null || scopedSessionId == null || userId == null || userId.isBlank()) {
+            return;
+        }
+        try {
+            var existingOpt = agentStateStore.get(
+                    userId, scopedSessionId, HitlProposalService.AGENT_STATE_KEY, io.agentscope.core.state.AgentState.class);
+            if (existingOpt.isEmpty()) {
+                return;
+            }
+            io.agentscope.core.state.AgentState state = existingOpt.get();
+            if (InputGuardAndBudgetMiddleware.resolveStalePendingConfirmations(state) > 0) {
+                agentStateStore.save(userId, scopedSessionId, HitlProposalService.AGENT_STATE_KEY, state);
+            }
+        } catch (RuntimeException ignored) {
+            // 持久化存储异常不阻断主问答链路，Middleware 内仍保留二次兜底
         }
     }
 
@@ -536,6 +600,7 @@ public class TutorAgentOrchestrator {
                 modelSettings != null ? modelSettings.maxTokens() : 2048,
                 null, 20, null, null, false, false
         );
+        List<HitlProposalView> proposals = reqCtx.hitlProposals();
         return new AnswerResponse(
                 request.question(),
                 request.mode(),
@@ -557,7 +622,8 @@ public class TutorAgentOrchestrator {
                 matched,
                 ENGINE_NAME,
                 Boolean.TRUE.equals(request.socraticMode()),
-                reqCtx.traceSteps()
+                reqCtx.traceSteps(),
+                proposals.isEmpty() ? null : proposals
         );
     }
 

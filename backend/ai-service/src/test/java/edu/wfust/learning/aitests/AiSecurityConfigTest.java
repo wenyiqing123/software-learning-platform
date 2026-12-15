@@ -100,6 +100,19 @@ class AiSecurityConfigTest {
                     .andExpect(status().isOk());
         }
     }
+    @Test void hitlEndpointsRequireStudentRoleAndBlockAdminOrAnonymous() throws Exception {
+        mvc.perform(get("/api/ai/hitl/proposals")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/ai/hitl/proposals").header("Authorization", "Bearer admin-jwt"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/ai/hitl/proposals").header("Authorization", "Bearer student-jwt"))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/api/ai/hitl/proposals/hitl_123456/approve")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/ai/hitl/proposals/hitl_123456/approve").header("Authorization", "Bearer admin-jwt"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/ai/hitl/proposals/hitl_123456/approve").header("Authorization", "Bearer student-jwt"))
+                .andExpect(status().isOk());
+    }
     @Test void revokedOrInvalidRoleOrNonNumericSubjectTokenGetsUnauthorized() throws Exception {
         mvc.perform(get("/api/ai/guarded").header("Authorization", "Bearer revoked-jwt"))
                 .andExpect(status().isUnauthorized());
@@ -144,5 +157,7 @@ class AiSecurityConfigTest {
         @PostMapping("/api/ai/ask") String ask() { return "ok"; }
         @PostMapping("/api/ai/ask/stream") String askStream() { return "ok"; }
         @PostMapping("/api/ai/tutor/hint") String tutorHint() { return "ok"; }
+        @GetMapping("/api/ai/hitl/proposals") String hitlList() { return "[]"; }
+        @PostMapping("/api/ai/hitl/proposals/{proposalId}/approve") String hitlApprove(@PathVariable String proposalId) { return "ok"; }
     }
 }

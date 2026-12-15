@@ -95,6 +95,88 @@ class AgentMiddlewaresTest {
     }
 
     @Test
+    void threeStatePermissionMiddlewareEvaluatesAllowAskDenyAndBlocksSubAgentWrites() {
+        BoundedInMemoryHitlProposalStore store = new BoundedInMemoryHitlProposalStore();
+        AgentScopeProperties props = new AgentScopeProperties();
+        ThreeStateToolPermissionMiddleware middleware = new ThreeStateToolPermissionMiddleware(store, props);
+
+        assertThat(middleware.evaluateToolName("retrieve_course_knowledge_graph").getBehavior())
+                .isEqualTo(PermissionBehavior.ALLOW);
+        assertThat(middleware.evaluateToolName("propose_create_learning_note").getBehavior())
+                .isEqualTo(PermissionBehavior.ASK);
+        assertThat(middleware.evaluateToolName("propose_create_flashcard").getBehavior())
+                .isEqualTo(PermissionBehavior.ASK);
+        assertThat(middleware.evaluateToolName("propose_add_study_plan_item").getBehavior())
+                .isEqualTo(PermissionBehavior.ASK);
+        assertThat(middleware.evaluateToolName("propose_schedule_wrong_review").getBehavior())
+                .isEqualTo(PermissionBehavior.ASK);
+        assertThat(middleware.evaluateToolName("mutate_mastery_score").getBehavior())
+                .isEqualTo(PermissionBehavior.DENY);
+        assertThat(middleware.evaluateToolName("unknown_dangerous_tool").getBehavior())
+                .isEqualTo(PermissionBehavior.DENY);
+
+        // 总控发起 ASK 提案：生成 PENDING 提案并推送 hitl_proposal SSE 事件
+        List<Map<String, Object>> emittedEvents = new java.util.ArrayList<>();
+        StudentRequestContext reqCtx = new StudentRequestContext(
+                "42", "Bearer stu-jwt", "trace-hitl-1", "sess-1", false,
+                Duration.ofSeconds(15), (name, payload) -> emittedEvents.add(Map.of("event", name, "payload", payload)));
+        RuntimeContext rc = RuntimeContext.builder().put(StudentRequestContext.class, reqCtx).build();
+
+        Agent coordinator = mock(Agent.class);
+        when(coordinator.getName()).thenReturn("TutorCoordinator");
+        ToolUseBlock askCall = ToolUseBlock.builder()
+                .id("ask-note-1")
+                .name("propose_create_learning_note")
+                .input(Map.of(
+                        "knowledge_point_id", 12L,
+                        "knowledge_point_name", "数据流图",
+                        "title", "[RANKED] 数据流图加工规范",
+                        "content", "加工应采用动宾短语命名{\"answer_json\":\"SECRET\"}。"
+                ))
+                .build();
+        List<AgentEvent> askEvents = middleware.onActing(
+                        coordinator, rc, new ActingInput(List.of(askCall)), input -> Flux.empty())
+                .collectList().block();
+
+        assertThat(askEvents).anyMatch(e -> e instanceof ToolResultTextDeltaEvent d
+                && d.getDelta().contains("尚未写入数据库"));
+        assertThat(reqCtx.hitlProposals()).singleElement().satisfies(view -> {
+            assertThat(view.status()).isEqualTo("PENDING");
+            assertThat(view.title()).isEqualTo("数据流图加工规范");
+            assertThat(String.valueOf(view.payload().get("content"))).doesNotContain("SECRET");
+        });
+        assertThat(emittedEvents).singleElement().satisfies(ev -> assertThat(ev.get("event")).isEqualTo("hitl_proposal"));
+        assertThat(store.listByStudent("42", "sess-1")).hasSize(1);
+
+        // 只读子智能体越权尝试调用 ASK 工具必须被拒绝，且绝不生成额外提案
+        Agent subAgent = mock(Agent.class);
+        when(subAgent.getName()).thenReturn("LearnerContextAnalyst");
+        ToolUseBlock subAsk = ToolUseBlock.builder()
+                .id("ask-sub-2")
+                .name("propose_create_flashcard")
+                .input(Map.of("knowledge_point_id", 12L))
+                .build();
+        List<AgentEvent> subDenied = middleware.onActing(
+                        subAgent, rc, new ActingInput(List.of(subAsk)), input -> Flux.empty())
+                .collectList().block();
+        assertThat(subDenied).anyMatch(e -> e instanceof ToolResultEndEvent end && end.getState() == ToolResultState.DENIED);
+        assertThat(store.listByStudent("42", "sess-1")).hasSize(1);
+
+        // 缺少正整数 ID 的残缺参数不应入库伪造卡片
+        ToolUseBlock invalidAsk = ToolUseBlock.builder()
+                .id("ask-invalid-3")
+                .name("propose_schedule_wrong_review")
+                .input(Map.of("rationale", "没有传错题ID"))
+                .build();
+        List<AgentEvent> invalidEvents = middleware.onActing(
+                        coordinator, rc, new ActingInput(List.of(invalidAsk)), input -> Flux.empty())
+                .collectList().block();
+        assertThat(invalidEvents).anyMatch(e -> e instanceof ToolResultTextDeltaEvent d
+                && d.getDelta().contains("wrong_question_id"));
+        assertThat(store.listByStudent("42", "sess-1")).hasSize(1);
+    }
+
+    @Test
     void toolOutputBoundAndEvidenceMiddlewareScrubAnswersAndInternalMarkers() {
         ToolOutputBoundMiddleware bound = new ToolOutputBoundMiddleware(200);
         String longText = "A".repeat(400);
