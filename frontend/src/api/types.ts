@@ -209,6 +209,64 @@ export interface TutorAgentTraceStep {
   status: 'running' | 'success' | 'asking' | 'empty' | 'blocked' | 'error' | string
   summary: string
   durationMs?: number
+  executionMode?: 'PARALLEL_FANOUT' | 'SEQUENTIAL' | string
+  parallelGroupId?: string
+  wallClockMs?: number
+}
+export interface WorkspaceFileRevision {
+  revision: number
+  action: 'CREATED' | 'UPDATED' | 'PATCHED' | string
+  summary: string
+  diffPreview: string
+  addedLines: number
+  removedLines: number
+  updatedAt: string
+}
+export interface WorkspaceFileItem {
+  filename: string
+  extension: '.md' | '.mmd' | '.csv' | '.txt' | string
+  sizeBytes: number
+  revision: number
+  summary: string
+  content: string
+  lastDiffPreview: string
+  addedLines: number
+  removedLines: number
+  revisions: WorkspaceFileRevision[]
+  updatedAt: string
+}
+export interface WorkspaceFileListResponse {
+  sessionId: string
+  totalBytes: number
+  fileCount: number
+  maxFiles: number
+  maxSessionBytes: number
+  files: WorkspaceFileItem[]
+}
+export interface WorkspaceSseUpdate {
+  sessionId: string
+  filename: string
+  action: string
+  revision: number
+  sizeBytes: number
+  summary: string
+  diffPreview: string
+  addedLines: number
+  removedLines: number
+  updatedAt: string
+}
+export interface SaveWorkspaceNotePayload {
+  courseId: number
+  knowledgePointId: number
+  sectionId?: number
+  title?: string
+  tags?: string[]
+}
+export interface SaveWorkspaceNoteResponse {
+  noteId?: number | null
+  title: string
+  targetPath: string
+  summary: string
 }
 export type HitlActionType =
   | 'CREATE_LEARNING_NOTE'
@@ -811,6 +869,9 @@ export interface AgentObservabilitySummary {
   socraticRatio: number
   feynmanRuns: number
   feynmanConvergedCount: number
+  parallelFanoutRuns?: number
+  avgFanoutWallClockMs?: number
+  workspaceFileOperations?: number
 }
 
 export interface AgentSubAgentStat {

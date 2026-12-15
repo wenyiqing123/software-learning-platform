@@ -67,6 +67,8 @@ const props = withDefaults(defineProps<{
   lookAtEnabled?: boolean
   position?: AvatarOrbPosition | null
   collapsed?: boolean
+  rightObstructionPx?: number
+  bottomObstructionPx?: number
 }>(), {
   sentenceEndedTick: 0,
   isWaitingForFirstAudio: false,
@@ -77,6 +79,8 @@ const props = withDefaults(defineProps<{
   lookAtEnabled: true,
   position: null,
   collapsed: false,
+  rightObstructionPx: 0,
+  bottomObstructionPx: 0,
 })
 
 const emit = defineEmits<{
@@ -295,8 +299,10 @@ function clampPosition(raw: AvatarOrbPosition): AvatarOrbPosition {
   const h = figureHeight.value
   const minX = 12
   const minY = 72
-  const maxX = Math.max(minX, viewportW.value - w - 12)
-  const maxY = Math.max(minY, viewportH.value - h - 12)
+  const rightInset = viewportW.value >= 900 ? Math.max(12, props.rightObstructionPx || 0) : 12
+  const bottomInset = viewportW.value >= 900 ? Math.max(12, props.bottomObstructionPx || 0) : 12
+  const maxX = Math.max(minX, viewportW.value - w - rightInset)
+  const maxY = Math.max(minY, viewportH.value - h - bottomInset)
   return {
     x: Math.round(clamp(raw.x, minX, maxX)),
     y: Math.round(clamp(raw.y, minY, maxY)),

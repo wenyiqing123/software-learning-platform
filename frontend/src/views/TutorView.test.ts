@@ -5,6 +5,7 @@ import TutorView from './TutorView.vue'
 
 const learning = vi.hoisted(() => ({
   sessions: vi.fn(),
+  courses: vi.fn(),
   createSession: vi.fn(),
   renameSession: vi.fn(),
   saveMessage: vi.fn(),
@@ -24,6 +25,9 @@ const learning = vi.hoisted(() => ({
   listHitlProposals: vi.fn(),
   approveHitlProposal: vi.fn(),
   rejectHitlProposal: vi.fn(),
+  listWorkspaceFiles: vi.fn(),
+  downloadWorkspaceFile: vi.fn(),
+  saveWorkspaceFileToNote: vi.fn(),
 }))
 vi.mock('../api/client', () => ({
   learningApi: learning,
@@ -58,12 +62,28 @@ describe('TutorView', () => {
     localStorage.removeItem('slp-tutor-avatar-prefs')
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
     learning.sessions.mockResolvedValue([])
+    learning.courses.mockResolvedValue([{ id: 3, code: 'SE', name: '软件工程', term: '2026 秋', description: '' }])
     learning.createSession.mockResolvedValue({ id: 1, title: '学习会话' })
     learning.renameSession.mockResolvedValue({ id: 1, title: '重命名会话' })
     learning.sessionMessages.mockResolvedValue([])
     learning.listHitlProposals.mockResolvedValue([])
     learning.approveHitlProposal.mockResolvedValue({ executed: true, message: 'ok', proposal: null })
     learning.rejectHitlProposal.mockResolvedValue({ executed: false, message: 'rejected', proposal: null })
+    learning.listWorkspaceFiles.mockResolvedValue({
+      sessionId: '1',
+      totalBytes: 0,
+      fileCount: 0,
+      maxFiles: 10,
+      maxSessionBytes: 1048576,
+      files: [],
+    })
+    learning.downloadWorkspaceFile.mockResolvedValue(new Blob(['# 讲义'], { type: 'text/plain' }))
+    learning.saveWorkspaceFileToNote.mockResolvedValue({
+      noteId: 901,
+      title: '需求分析讲义',
+      targetPath: '/notes?knowledgePointId=11',
+      summary: '已保存个人笔记',
+    })
     learning.knowledgePoints.mockResolvedValue([])
     learning.listMyUnresolvedQuestions.mockResolvedValue([])
     learning.unresolvedUnreadCount.mockResolvedValue({ unreadCount: 0 })
@@ -1054,6 +1074,129 @@ describe('TutorView', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="tutor-hitl-stack"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="hitl-error-message"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('updates workspace drawer from SSE events, keeps single right drawer exclusive, saves notes, and clears on session:changed', async () => {
+    const wsSnapshot = {
+      sessionId: '1',
+      totalBytes: 256,
+      fileCount: 1,
+      maxFiles: 10,
+      maxSessionBytes: 1048576,
+      files: [
+        {
+          filename: '需求分析讲义.md',
+          extension: '.md',
+          sizeBytes: 256,
+          revision: 2,
+          summary: '补充边界条件验证要点',
+          content: '### 需求分析\n- 明确系统边界与验收准则 [1]',
+          lastDiffPreview: '--- previous\n+++ current\n@@ -2,1 +2,2 @@\n+ - 明确系统边界与验收准则',
+          addedLines: 1,
+          removedLines: 0,
+          revisions: [
+            {
+              revision: 2,
+              action: 'PATCHED',
+              summary: '补充边界条件验证要点',
+              diffPreview: '+ - 明确系统边界与验收准则',
+              addedLines: 1,
+              removedLines: 0,
+              updatedAt: '2026-12-15T09:00:00Z',
+            },
+          ],
+          updatedAt: '2026-12-15T09:00:00Z',
+        },
+      ],
+    }
+    learning.knowledgePoints.mockResolvedValue([
+      { id: 11, courseId: 3, chapterId: 1, name: '需求分析', graphEntity: '需求分析', mastery: 52, sortOrder: 1 },
+    ])
+    learning.listWorkspaceFiles.mockResolvedValue(wsSnapshot)
+    learning.saveMessage.mockResolvedValue({ id: 201, role: 'ASSISTANT', content: 'done', mode: 'RANKED' })
+    const fanoutSteps = [
+      {
+        id: 'fanout-x-LearnerContextAnalyst',
+        kind: 'agent',
+        agentName: 'LearnerContextAnalyst',
+        toolName: 'call_learner_context_analyst',
+        phase: 'parallel_completed',
+        status: 'success',
+        summary: '并行学情诊断（完成）',
+        durationMs: 110,
+        executionMode: 'PARALLEL_FANOUT',
+        parallelGroupId: 'fanout-x',
+        wallClockMs: 145,
+      },
+      {
+        id: 'fanout-x-GraphEvidenceCoach',
+        kind: 'agent',
+        agentName: 'GraphEvidenceCoach',
+        toolName: 'call_graph_evidence_coach',
+        phase: 'parallel_completed',
+        status: 'success',
+        summary: '并行图谱核查（完成）',
+        durationMs: 145,
+        executionMode: 'PARALLEL_FANOUT',
+        parallelGroupId: 'fanout-x',
+        wallClockMs: 145,
+      },
+    ]
+    learning.streamAsk.mockImplementationOnce(async (_q: string, _m: string, onEvent: (name: string, payload: any) => void) => {
+      onEvent('agent_step', fanoutSteps[0])
+      onEvent('agent_step', fanoutSteps[1])
+      onEvent('workspace_file_updated', {
+        sessionId: '1',
+        filename: '需求分析讲义.md',
+        action: 'PATCHED',
+        revision: 2,
+        sizeBytes: 256,
+        summary: '补充边界条件验证要点',
+        diffPreview: '+ - 明确系统边界与验收准则',
+        addedLines: 1,
+        removedLines: 0,
+        updatedAt: '2026-12-15T09:00:00Z',
+      })
+      onEvent('delta', { content: '已为你并行诊断学情并更新《需求分析讲义.md》。' })
+      return {
+        mode: 'RANKED',
+        engine: 'agentscope-v3',
+        answer: '已为你并行诊断学情并更新《需求分析讲义.md》。',
+        triples: [{ subject: '需求分析', predicate: '产出', object: '需求规格说明书' }],
+        agentTrace: fanoutSteps,
+      }
+    })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('#question-input').setValue('结合我的薄弱点分析需求分析知识图谱并生成复习讲义')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="tutor-trace-parallel-badge"]').text()).toContain('并行查证')
+    expect(wrapper.get('[data-testid="tutor-workspace-badge"]').text()).toBe('1')
+
+    await wrapper.get('[data-testid="tutor-workspace-toggle"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="tutor-workspace-drawer"]').isVisible()).toBe(true)
+    expect(wrapper.find('[data-testid="tutor-citation-drawer"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="tutor-workspace-save-note-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="tutor-workspace-save-note-submit"]').trigger('click')
+    await flushPromises()
+    expect(learning.saveWorkspaceFileToNote).toHaveBeenCalledWith(
+      '1',
+      '需求分析讲义.md',
+      expect.objectContaining({ courseId: 3, knowledgePointId: 11 }),
+    )
+    expect(wrapper.get('[data-testid="tutor-workspace-note-success"]').text()).toContain('已保存个人笔记')
+
+    window.dispatchEvent(new Event('session:changed'))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="tutor-workspace-drawer"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="tutor-workspace-badge"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

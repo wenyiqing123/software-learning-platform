@@ -566,6 +566,80 @@ function apiResponse(url, role, scenario, method, body = null) {
         ].join(''),
       }
     }
+    if (scenario === 'tutor-workspace-and-fanout') {
+      const fanoutTrace = [
+        {
+          id: 'fanout-smoke-LearnerContextAnalyst',
+          kind: 'agent',
+          agentName: 'LearnerContextAnalyst',
+          toolName: 'call_learner_context_analyst',
+          phase: 'parallel_completed',
+          status: 'success',
+          summary: '并行学情诊断（完成）',
+          durationMs: 145,
+          executionMode: 'PARALLEL_FANOUT',
+          parallelGroupId: 'fanout-smoke',
+          wallClockMs: 170,
+        },
+        {
+          id: 'fanout-smoke-GraphEvidenceCoach',
+          kind: 'agent',
+          agentName: 'GraphEvidenceCoach',
+          toolName: 'call_graph_evidence_coach',
+          phase: 'parallel_completed',
+          status: 'success',
+          summary: '并行图谱核查（完成）',
+          durationMs: 170,
+          executionMode: 'PARALLEL_FANOUT',
+          parallelGroupId: 'fanout-smoke',
+          wallClockMs: 170,
+        },
+        {
+          id: 'ws-smoke-tool-1',
+          kind: 'tool',
+          agentName: 'TutorCoordinator',
+          toolName: 'workspace_write_file',
+          phase: 'completed',
+          status: 'success',
+          summary: '写入会话工作区学习产物（完成）',
+          durationMs: 22,
+        },
+      ]
+      const wsEvent = {
+        sessionId: '1',
+        filename: '数据流图复习讲义.md',
+        action: 'PATCHED',
+        revision: 2,
+        sizeBytes: 342,
+        summary: '补充父子图平衡检查清单',
+        diffPreview: '--- previous\n+++ current\n@@ -2,1 +2,2 @@\n- - 数据流图分解\n+ - 数据流图分解与父子图平衡检查',
+        addedLines: 1,
+        removedLines: 1,
+        updatedAt: '2026-12-15T09:00:00Z',
+      }
+      const donePayload = {
+        mode: 'RANKED',
+        engine: 'agentscope-v3',
+        answer: '已并行核查个人掌握度与课程知识图谱[1]，并为你生成《数据流图复习讲义.md》供预览、对比修订与下载。',
+        triples: [evidence[1]],
+        entities: [{ canonicalName: '数据流图' }],
+        hasEvidence: true,
+        knowledgeMatched: true,
+        agentTrace: fanoutTrace,
+      }
+      return {
+        status: 200,
+        contentType: 'text/event-stream',
+        body: [
+          'event: status\ndata: {"stage":"orchestrating"}\n\n',
+          `event: agent_step\ndata: ${JSON.stringify(fanoutTrace[0])}\n\n`,
+          `event: agent_step\ndata: ${JSON.stringify(fanoutTrace[1])}\n\n`,
+          `event: workspace_file_updated\ndata: ${JSON.stringify(wsEvent)}\n\n`,
+          `event: delta\ndata: ${JSON.stringify({ content: donePayload.answer })}\n\n`,
+          `event: done\ndata: ${JSON.stringify(donePayload)}\n\n`,
+        ].join(''),
+      }
+    }
     if (scenario === 'tutor-hitl-card') {
       const smokeNoteProposal = {
         proposalId: 'prop-smoke-note',
@@ -706,6 +780,83 @@ function apiResponse(url, role, scenario, method, body = null) {
         { subject: '需求分析', predicate: '输出', object: '软件需求规格说明书', score: 0.92 },
         { subject: '需求分析', predicate: '使用', object: '数据流图DFD', score: 0.85 },
       ],
+    })
+  }
+  if (/^\/api\/ai\/workspace\/[^/]+\/files$/.test(path)) {
+    return json({
+      sessionId: '1',
+      totalBytes: 512,
+      fileCount: 2,
+      maxFiles: 10,
+      maxSessionBytes: 1048576,
+      files: [
+        {
+          filename: '数据流图复习讲义.md',
+          extension: '.md',
+          sizeBytes: 342,
+          revision: 2,
+          summary: '补充父子图平衡检查清单',
+          content: '### 数据流图要点\n- 加工使用动宾短语命名\n- 子图输入输出与父图保持平衡',
+          lastDiffPreview: '--- previous\n+++ current\n@@ -2,1 +2,2 @@\n- - 数据流图分解\n+ - 数据流图分解与父子图平衡检查',
+          addedLines: 1,
+          removedLines: 1,
+          revisions: [
+            {
+              revision: 1,
+              action: 'CREATED',
+              summary: '创建初始复习讲义',
+              diffPreview: '+ ### 数据流图要点',
+              addedLines: 1,
+              removedLines: 0,
+              updatedAt: '2026-12-15T08:55:00Z',
+            },
+            {
+              revision: 2,
+              action: 'PATCHED',
+              summary: '补充父子图平衡检查清单',
+              diffPreview: '--- previous\n+++ current\n@@ -2,1 +2,2 @@\n- - 数据流图分解\n+ - 数据流图分解与父子图平衡检查',
+              addedLines: 1,
+              removedLines: 1,
+              updatedAt: '2026-12-15T09:00:00Z',
+            },
+          ],
+          updatedAt: '2026-12-15T09:00:00Z',
+        },
+        {
+          filename: '错题巩固清单.csv',
+          extension: '.csv',
+          sizeBytes: 170,
+          revision: 1,
+          summary: '按紧迫度导出复习清单',
+          content: '知识点,复习重点,建议耗时\n数据流图,加工命名与平衡,15分钟',
+          lastDiffPreview: '+ 知识点,复习重点,建议耗时',
+          addedLines: 2,
+          removedLines: 0,
+          revisions: [
+            {
+              revision: 1,
+              action: 'CREATED',
+              summary: '按紧迫度导出复习清单',
+              diffPreview: '+ 知识点,复习重点,建议耗时',
+              addedLines: 2,
+              removedLines: 0,
+              updatedAt: '2026-12-15T08:58:00Z',
+            },
+          ],
+          updatedAt: '2026-12-15T08:58:00Z',
+        },
+      ],
+    })
+  }
+  if (/^\/api\/ai\/workspace\/[^/]+\/files\/[^/]+\/download$/.test(path)) {
+    return { status: 200, contentType: 'text/plain; charset=utf-8', body: '### 数据流图要点\n- 加工使用动宾短语命名\n' }
+  }
+  if (/^\/api\/ai\/workspace\/[^/]+\/files\/[^/]+\/save-note$/.test(path) && method === 'POST') {
+    return json({
+      noteId: 909,
+      title: body?.title || '数据流图复习讲义',
+      targetPath: `/notes?knowledgePointId=${body?.knowledgePointId || 12}`,
+      summary: '已创建个人学习笔记（#909）',
     })
   }
   if (path === '/api/ai/hitl/proposals') return json([])
@@ -1125,6 +1276,25 @@ const visualScenarios = {
       await noteCard.getByTestId('hitl-open-target').waitFor({ state: 'visible' })
       await planCard.getByTestId('hitl-reject-btn').click()
       await planCard.getByTestId('hitl-rejected-outcome').waitFor({ state: 'visible' })
+    } },
+    { route: '/tutor?courseId=3&sectionId=32&entity=数据流图', name: 'tutor-workspace-and-fanout', async check(page) {
+      await page.locator('#question-input').fill('结合我的薄弱点梳理数据流图知识图谱先修关系并生成复习讲义文件')
+      await page.getByTestId('tutor-send').click()
+      await page.getByTestId('tutor-trace-parallel-badge').first().waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-workspace-badge').waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-workspace-toggle').click()
+      const drawer = page.getByTestId('tutor-workspace-drawer')
+      await drawer.waitFor({ state: 'visible' })
+      await drawer.getByTestId('tutor-workspace-preview').waitFor({ state: 'visible' })
+      await drawer.getByTestId('tutor-workspace-tab-diff').click()
+      await drawer.getByTestId('tutor-workspace-diff').waitFor({ state: 'visible' })
+      await drawer.getByTestId('tutor-workspace-file-错题巩固清单.csv').click()
+      await drawer.getByTestId('tutor-workspace-tab-preview').click()
+      await drawer.locator('.ws-csv-table').waitFor({ state: 'visible' })
+      await drawer.getByTestId('tutor-workspace-download').click()
+      await drawer.getByTestId('tutor-workspace-save-note-toggle').click()
+      await drawer.getByTestId('tutor-workspace-save-note-submit').click()
+      await drawer.getByTestId('tutor-workspace-note-success').waitFor({ state: 'visible' })
     } },
     { route: '/flashcards', name: 'flashcards-recall', async check(page) {
       await page.getByTestId('flashcard-front').waitFor()

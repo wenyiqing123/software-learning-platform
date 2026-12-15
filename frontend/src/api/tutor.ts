@@ -8,6 +8,8 @@ import type {
   HitlDecisionResponse,
   HitlProposalItem,
   RejectHitlPayload,
+  SaveWorkspaceNotePayload,
+  SaveWorkspaceNoteResponse,
   StudentUnresolvedQuestion,
   SubmitUnresolvedQuestionRequest,
   TeacherQaFlashcardSeedResult,
@@ -15,6 +17,7 @@ import type {
   TutorHintResult,
   UnresolvedQuestionStatus,
   UnresolvedTriageResult,
+  WorkspaceFileListResponse,
 } from './types'
 
 export interface TutorSession { id: number; title: string; createdAt?: string; updatedAt?: string }
@@ -167,4 +170,24 @@ export const rejectHitlProposal = (proposalId: string, payload?: RejectHitlPaylo
     `/ai/hitl/proposals/${encodeURIComponent(proposalId)}/reject`,
     payload ?? {},
   ).then((r) => r.data)
+
+export const listWorkspaceFiles = (sessionId: string | number) =>
+  api.get<WorkspaceFileListResponse>(
+    `/ai/workspace/${encodeURIComponent(String(sessionId))}/files`,
+  ).then((r) => r.data)
+
+export const downloadWorkspaceFile = (sessionId: string | number, filename: string) =>
+  api.get(
+    `/ai/workspace/${encodeURIComponent(String(sessionId))}/files/${encodeURIComponent(filename)}/download`,
+    { responseType: 'blob' },
+  ).then((r) => r.data as Blob)
+
+export const saveWorkspaceFileToNote = (
+  sessionId: string | number,
+  filename: string,
+  payload: SaveWorkspaceNotePayload,
+) => api.post<SaveWorkspaceNoteResponse>(
+  `/ai/workspace/${encodeURIComponent(String(sessionId))}/files/${encodeURIComponent(filename)}/save-note`,
+  payload,
+).then((r) => r.data)
 

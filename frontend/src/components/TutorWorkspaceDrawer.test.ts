@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import TutorWorkspaceDrawer from './TutorWorkspaceDrawer.vue'
+
+describe('TutorWorkspaceDrawer', () => {
+  const sampleWorkspace = {
+    sessionId: '1',
+    totalBytes: 512,
+    fileCount: 2,
+    maxFiles: 10,
+    maxSessionBytes: 1048576,
+    files: [
+      {
+        filename: '需求分析讲义.md',
+        extension: '.md',
+        sizeBytes: 320,
+        revision: 2,
+        summary: '补充父子图数据流平衡要点',
+        content: '### 需求分析\n- 数据流图遵循父子图平衡\n- <script>alert(1)</script>',
+        lastDiffPreview: '--- previous\n+++ current\n@@ -2,1 +2,2 @@\n- - 数据流图\n+ - 数据流图遵循父子图平衡',
+        addedLines: 1,
+        removedLines: 1,
+        revisions: [
+          {
+            revision: 1,
+            action: 'CREATED',
+            summary: '初始创建讲义',
+            diffPreview: '+ ### 需求分析',
+            addedLines: 1,
+            removedLines: 0,
+            updatedAt: '2026-12-15T08:00:00Z',
+          },
+          {
+            revision: 2,
+            action: 'PATCHED',
+            summary: '补充父子图数据流平衡要点',
+            diffPreview: '--- previous\n+++ current\n@@ -2,1 +2,2 @@\n- - 数据流图\n+ - 数据流图遵循父子图平衡',
+            addedLines: 1,
+            removedLines: 1,
+            updatedAt: '2026-12-15T08:02:00Z',
+          },
+        ],
+        updatedAt: '2026-12-15T08:02:00Z',
+      },
+      {
+        filename: '复习清单.csv',
+        extension: '.csv',
+        sizeBytes: 192,
+        revision: 1,
+        summary: '导出薄弱点复习表',
+        content: '知识点,优先级\n数据流图,高',
+        lastDiffPreview: '+ 知识点,优先级',
+        addedLines: 2,
+        removedLines: 0,
+        revisions: [
+          {
+            revision: 1,
+            action: 'CREATED',
+            summary: '导出薄弱点复习表',
+            diffPreview: '+ 知识点,优先级',
+            addedLines: 2,
+            removedLines: 0,
+            updatedAt: '2026-12-15T08:05:00Z',
+          },
+        ],
+        updatedAt: '2026-12-15T08:05:00Z',
+      },
+    ],
+  }
+
+  const courses = [
+    { id: 3, code: 'SE', name: '软件工程', term: '2026 秋', description: '' },
+    { id: 4, code: 'DB', name: '数据库', term: '2026 秋', description: '' },
+  ]
+  const points = [
+    { id: 12, courseId: 3, chapterId: 1, name: '数据流图', graphEntity: '数据流图', mastery: 45, sortOrder: 1 },
+    { id: 25, courseId: 4, chapterId: 2, name: '事务隔离', graphEntity: '事务隔离', mastery: 60, sortOrder: 1 },
+  ]
+
+  it('safely previews markdown and csv, switches to unified diff, downloads, and saves note with selected course and point', async () => {
+    const wrapper = mount(TutorWorkspaceDrawer, {
+      props: {
+        open: true,
+        workspace: sampleWorkspace,
+        courses,
+        knowledgePoints: points,
+        defaultCourseId: 3,
+      },
+    })
+
+    const preview = wrapper.get('[data-testid="tutor-workspace-preview"]')
+    expect(preview.text()).toContain('数据流图遵循父子图平衡')
+    expect(preview.find('script').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="tutor-workspace-tab-diff"]').trigger('click')
+    const diffBox = wrapper.get('[data-testid="tutor-workspace-diff"]')
+    expect(diffBox.text()).toContain('补充父子图数据流平衡要点')
+    expect(diffBox.text()).toContain('+ - 数据流图遵循父子图平衡')
+
+    await wrapper.get('[data-testid="tutor-workspace-file-复习清单.csv"]').trigger('click')
+    await wrapper.get('[data-testid="tutor-workspace-tab-preview"]').trigger('click')
+    expect(wrapper.get('.ws-csv-table').text()).toContain('数据流图')
+
+    await wrapper.get('[data-testid="tutor-workspace-download"]').trigger('click')
+    expect(wrapper.emitted('download')?.[0]).toEqual(['复习清单.csv'])
+
+    await wrapper.get('[data-testid="tutor-workspace-save-note-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="tutor-workspace-note-course"]').setValue(4)
+    expect(wrapper.get('[data-testid="tutor-workspace-note-point"]').text()).toContain('事务隔离')
+    await wrapper.get('[data-testid="tutor-workspace-save-note-submit"]').trigger('click')
+
+    const emittedSave = wrapper.emitted('save-note')?.[0]?.[0] as {
+      filename: string
+      request: { courseId: number; knowledgePointId: number; title?: string; tags?: string[] }
+    }
+    expect(emittedSave.filename).toBe('复习清单.csv')
+    expect(emittedSave.request.courseId).toBe(4)
+    expect(emittedSave.request.knowledgePointId).toBe(25)
+  })
+
+  it('renders clear empty state when workspace has no files', () => {
+    const wrapper = mount(TutorWorkspaceDrawer, {
+      props: {
+        open: true,
+        workspace: { sessionId: '1', totalBytes: 0, fileCount: 0, maxFiles: 10, maxSessionBytes: 1048576, files: [] },
+      },
+    })
+    expect(wrapper.get('[data-testid="tutor-workspace-empty"]').text()).toContain('当前会话尚无工作区产物')
+  })
+})

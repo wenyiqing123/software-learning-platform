@@ -84,4 +84,46 @@ describe('TutorAgentTracePanel', () => {
     expect(liveWrapper.text()).toContain('图谱核查专员')
     expect(liveWrapper.text()).toContain('未命中')
   })
+
+  it('highlights parallel fanout badge and wall-clock duration cleanly', async () => {
+    const wrapper = mount(TutorAgentTracePanel, {
+      props: {
+        steps: [
+          {
+            id: 'fanout-1-LearnerContextAnalyst',
+            kind: 'agent',
+            agentName: 'LearnerContextAnalyst',
+            toolName: 'call_learner_context_analyst',
+            phase: 'parallel_completed',
+            status: 'success',
+            summary: '并行学情诊断（完成）',
+            durationMs: 180,
+            executionMode: 'PARALLEL_FANOUT',
+            parallelGroupId: 'fanout-abc',
+            wallClockMs: 210,
+          },
+          {
+            id: 'fanout-1-GraphEvidenceCoach',
+            kind: 'agent',
+            agentName: 'GraphEvidenceCoach',
+            toolName: 'call_graph_evidence_coach',
+            phase: 'parallel_completed',
+            status: 'success',
+            summary: '并行图谱核查（完成）',
+            durationMs: 205,
+            executionMode: 'PARALLEL_FANOUT',
+            parallelGroupId: 'fanout-abc',
+            wallClockMs: 210,
+          },
+        ],
+      },
+    })
+
+    const badge = wrapper.get('[data-testid="tutor-trace-parallel-badge"]')
+    expect(badge.text()).toContain('并行查证')
+    expect(badge.text()).toContain('210ms')
+
+    await wrapper.get('[data-testid="tutor-agent-trace"] summary').trigger('click')
+    expect(wrapper.findAll('[data-testid="tutor-trace-step-parallel"]')).toHaveLength(2)
+  })
 })

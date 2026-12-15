@@ -356,4 +356,37 @@ describe('TutorAvatarStage', () => {
 
     wrapper.unmount()
   })
+
+  it('clamps avatar clear of open right and bottom obstructions without mutating saved position', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 800 })
+
+    const wrapper = mount(TutorAvatarStage, {
+      attachTo: document.body,
+      props: {
+        avatarState: 'idle',
+        lipSyncWeights: EMPTY_LIP_SYNC_WEIGHTS,
+        autoSpeak: true,
+        isSpeaking: false,
+        orbSize: 'md',
+        position: { x: 1200, y: 700 },
+        rightObstructionPx: 364,
+        bottomObstructionPx: 156,
+      },
+    })
+    await flushPromises()
+
+    const root = document.body.querySelector('[data-testid="tutor-avatar-stage"]') as HTMLElement
+    // 1280 - 155(w) - 364 = 761; 800 - 172(h) - 156 = 472
+    expect(root.getAttribute('style')).toContain('translate3d(761px, 472px, 0)')
+    expect(wrapper.emitted('update:position')).toBeUndefined()
+
+    await wrapper.setProps({ rightObstructionPx: 0, bottomObstructionPx: 0 })
+    await flushPromises()
+    // 1280 - 155 - 12 = 1113; 800 - 172 - 12 = 616
+    expect(root.getAttribute('style')).toContain('translate3d(1113px, 616px, 0)')
+
+    wrapper.unmount()
+  })
 })

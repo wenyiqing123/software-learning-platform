@@ -1,11 +1,23 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Database, GraduationCap, MessageCircleQuestion, MessageSquare, Network, PanelLeftOpen, Plus, Settings, Sparkles, Volume2, VolumeX, X } from '@lucide/vue'
+import { Database, FolderKanban, GraduationCap, MessageCircleQuestion, MessageSquare, Network, PanelLeftOpen, Plus, Settings, Sparkles, Volume2, VolumeX, X } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiError, learningApi } from '../api/client'
 import type { TutorSession, StreamAskAttachmentPayload } from '../api/tutor'
 import type { TutorUploadedAttachment, TutorAttachmentCategory } from '../api/files'
-import type { HitlProposalItem, StudentUnresolvedQuestion, TutorAgentTraceStep, TutorHintResult, UnresolvedTriageResult } from '../api/types'
+import type {
+  Course,
+  HitlProposalItem,
+  KnowledgePoint,
+  SaveWorkspaceNotePayload,
+  SaveWorkspaceNoteResponse,
+  StudentUnresolvedQuestion,
+  TutorAgentTraceStep,
+  TutorHintResult,
+  UnresolvedTriageResult,
+  WorkspaceFileListResponse,
+  WorkspaceSseUpdate,
+} from '../api/types'
 import { useTeacherReplyNotifications } from '../composables/useTeacherReplyNotifications'
 import { useTutorAvatarPrefs } from '../composables/useTutorAvatarPrefs'
 import { useTutorSpeechQueue } from '../composables/useTutorSpeechQueue'
@@ -36,6 +48,7 @@ import { vSquashTrack } from '../directives/vSquashTrack'
 import TutorAvatarSettingsModal from '../components/TutorAvatarSettingsModal.vue'
 import FeynmanTeachBackPanel from '../components/FeynmanTeachBackPanel.vue'
 import TutorTeacherQaPanel from '../components/TutorTeacherQaPanel.vue'
+import TutorWorkspaceDrawer from '../components/TutorWorkspaceDrawer.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 type TutorActivity = 'chat' | 'feynman' | 'teacher'
@@ -229,6 +242,149 @@ const inspectedCitation = ref<{
   triple: NormalizedCitationTriple
   allTriples: NormalizedCitationTriple[]
 } | null>(null)
+const workspaceDrawerOpen = ref(false)
+const workspaceLoading = ref(false)
+const workspaceError = ref('')
+const workspaceData = ref<WorkspaceFileListResponse | null>(null)
+const workspaceHighlightFilename = ref('')
+const workspaceDownloading = ref(false)
+const workspaceSavingNote = ref(false)
+const workspaceSaveNoteResult = ref<SaveWorkspaceNoteResponse | null>(null)
+const workspaceSaveNoteError = ref('')
+const workspaceCourses = ref<Course[]>([])
+const workspacePoints = ref<KnowledgePoint[]>([])
+let workspaceLoadSeq = 0
+
+const workspaceFileCount = computed(() => workspaceData.value?.fileCount ?? 0)
+const activeRightDrawerWidth = computed(() => {
+  if (activeActivity.value !== 'chat') return 0
+  if (workspaceDrawerOpen.value) return 364
+  if (inspectedCitation.value) return 328
+  return 0
+})
+const defaultWorkspacePointId = computed(() => {
+  const raw = queryValue(route.query.knowledgePointId)
+  return raw && /^[1-9]\d*$/.test(raw) ? Number(raw) : undefined
+})
+
+function clearWorkspaceState() {
+  workspaceLoadSeq++
+  workspaceDrawerOpen.value = false
+  workspaceLoading.value = false
+  workspaceError.value = ''
+  workspaceData.value = null
+  workspaceHighlightFilename.value = ''
+  workspaceDownloading.value = false
+  workspaceSavingNote.value = false
+  workspaceSaveNoteResult.value = null
+  workspaceSaveNoteError.value = ''
+  workspaceCourses.value = []
+  workspacePoints.value = []
+}
+
+async function loadWorkspaceCatalogs() {
+  if (workspaceCourses.value.length && workspacePoints.value.length) return
+  try {
+    const [coursesRes, pointsRes] = await Promise.allSettled([
+      learningApi.courses?.(),
+      learningApi.knowledgePoints?.(),
+    ])
+    if (coursesRes.status === 'fulfilled' && Array.isArray(coursesRes.value)) {
+      workspaceCourses.value = coursesRes.value
+    }
+    if (pointsRes.status === 'fulfilled' && Array.isArray(pointsRes.value)) {
+      workspacePoints.value = pointsRes.value
+    }
+  } catch {
+    // 课程与知识点下拉加载失败时保持安全空列表
+  }
+}
+
+async function loadWorkspaceFiles(targetSessionId = sessionId.value) {
+  if (!targetSessionId || !learningApi.listWorkspaceFiles) {
+    workspaceData.value = null
+    return
+  }
+  const seq = ++workspaceLoadSeq
+  workspaceLoading.value = true
+  workspaceError.value = ''
+  try {
+    const res = await learningApi.listWorkspaceFiles(String(targetSessionId))
+    if (seq !== workspaceLoadSeq) return
+    workspaceData.value = res
+  } catch (e) {
+    if (seq !== workspaceLoadSeq) return
+    workspaceError.value = apiError(e, '读取学习产物工作区失败')
+  } finally {
+    if (seq === workspaceLoadSeq) {
+      workspaceLoading.value = false
+    }
+  }
+}
+
+function openWorkspaceDrawer() {
+  inspectedCitation.value = null
+  workspaceDrawerOpen.value = true
+  workspaceSaveNoteResult.value = null
+  workspaceSaveNoteError.value = ''
+  void loadWorkspaceCatalogs()
+  void loadWorkspaceFiles(sessionId.value)
+}
+
+function toggleWorkspaceDrawer() {
+  if (workspaceDrawerOpen.value) {
+    workspaceDrawerOpen.value = false
+    return
+  }
+  openWorkspaceDrawer()
+}
+
+async function handleWorkspaceDownload(filename: string) {
+  if (!sessionId.value || !learningApi.downloadWorkspaceFile || workspaceDownloading.value) return
+  workspaceDownloading.value = true
+  try {
+    const blob = await learningApi.downloadWorkspaceFile(String(sessionId.value), filename)
+    const url = URL.createObjectURL(blob)
+    try {
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = filename
+      anchor.style.display = 'none'
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+    showCopyFeedback('ok', `已导出「${filename}」`)
+  } catch (e) {
+    showCopyFeedback('err', apiError(e, '文件下载失败'))
+  } finally {
+    workspaceDownloading.value = false
+  }
+}
+
+async function handleWorkspaceSaveNote(payload: { filename: string; request: SaveWorkspaceNotePayload }) {
+  if (!sessionId.value || !learningApi.saveWorkspaceFileToNote || workspaceSavingNote.value) return
+  workspaceSavingNote.value = true
+  workspaceSaveNoteResult.value = null
+  workspaceSaveNoteError.value = ''
+  try {
+    const res = await learningApi.saveWorkspaceFileToNote(String(sessionId.value), payload.filename, payload.request)
+    workspaceSaveNoteResult.value = res
+    showCopyFeedback('ok', '已转存到个人学习笔记')
+  } catch (e) {
+    workspaceSaveNoteError.value = apiError(e, '转存学习笔记失败，请检查课程与知识点选择')
+  } finally {
+    workspaceSavingNote.value = false
+  }
+}
+
+function openWorkspaceNoteTarget(targetPath: string) {
+  const safePath = String(targetPath || '').trim()
+  if (!safePath.startsWith('/') || safePath.startsWith('//')) return
+  void router.push(safePath)
+}
 
 function openCitationInspector(payload: {
   index: number
@@ -236,6 +392,7 @@ function openCitationInspector(payload: {
   allTriples: NormalizedCitationTriple[]
   entity?: string
 }) {
+  workspaceDrawerOpen.value = false
   inspectedCitation.value = {
     index: payload.index,
     entity: payload.entity || payload.triple.subject,
@@ -761,6 +918,7 @@ function clearHitlState() {
 function handleSessionChanged() {
   stopGenerating()
   clearHitlState()
+  clearWorkspaceState()
   streamingAgentTrace.value = []
   messages.value = []
   sessions.value = []
@@ -903,12 +1061,19 @@ async function selectSession() {
   streamingEvidence.value = null
   streamingAgentTrace.value = []
   clearHitlState()
+  workspaceLoadSeq++
+  workspaceError.value = ''
+  workspaceData.value = null
+  workspaceHighlightFilename.value = ''
+  workspaceSaveNoteResult.value = null
+  workspaceSaveNoteError.value = ''
   messages.value = []
   if (!sessionId.value) return
   try {
     const loaded = await learningApi.sessionMessages(Number(sessionId.value)) as TutorChatMessage[]
     if (seq !== sessionLoadSeq) return
     messages.value = loaded
+    void loadWorkspaceFiles(Number(sessionId.value))
     try {
       const serverProposals = await learningApi.listHitlProposals?.(String(sessionId.value))
       if (seq !== sessionLoadSeq) return
@@ -957,6 +1122,7 @@ function newSession() {
   streamingEvidence.value = null
   streamingAgentTrace.value = []
   clearHitlState()
+  clearWorkspaceState()
   historyError.value = ''
   mobileDrawerOpen.value = false
 }
@@ -1272,6 +1438,9 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
             status: String(payload.status || 'running'),
             summary: String(payload.summary || '正在协同分析问题'),
             ...(typeof payload.durationMs === 'number' ? { durationMs: payload.durationMs } : {}),
+            ...(payload.executionMode ? { executionMode: String(payload.executionMode) } : {}),
+            ...(payload.parallelGroupId ? { parallelGroupId: String(payload.parallelGroupId) } : {}),
+            ...(typeof payload.wallClockMs === 'number' ? { wallClockMs: payload.wallClockMs } : {}),
           })
         }
         if (name === 'tool_call' && payload) {
@@ -1311,6 +1480,13 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
         }
         if (name === 'hitl_proposal' && payload && typeof payload === 'object' && 'proposalId' in payload) {
           upsertStreamingHitlProposal(payload as HitlProposalItem)
+        }
+        if (name === 'workspace_file_updated' && payload && typeof payload === 'object') {
+          const wsUpdate = payload as WorkspaceSseUpdate
+          if (wsUpdate.filename) {
+            workspaceHighlightFilename.value = String(wsUpdate.filename)
+          }
+          void loadWorkspaceFiles(activeSessionId)
         }
         if (name === 'done') {
           streamingStage.value = 'done'
@@ -1560,6 +1736,23 @@ function toggleSidebarDesktop() {
             <button
               v-if="activeActivity === 'chat'"
               type="button"
+              class="tutor-topbar-workspace-btn"
+              :class="{ 'is-active': workspaceDrawerOpen }"
+              data-testid="tutor-workspace-toggle"
+              title="查看当前会话学习产物工作区"
+              @click="toggleWorkspaceDrawer"
+            >
+              <FolderKanban :size="14" aria-hidden="true" />
+              <span>学习产物</span>
+              <em
+                v-if="workspaceFileCount > 0"
+                class="tutor-tab-badge"
+                data-testid="tutor-workspace-badge"
+              >{{ workspaceFileCount }}</em>
+            </button>
+            <button
+              v-if="activeActivity === 'chat'"
+              type="button"
               class="tutor-topbar-voice-btn"
               :class="{ 'is-active': speech.autoSpeak.value }"
               data-testid="tutor-topbar-autospeak"
@@ -1792,6 +1985,28 @@ function toggleSidebarDesktop() {
           </div>
         </div>
       </aside>
+
+      <TutorWorkspaceDrawer
+        v-if="activeActivity === 'chat' && workspaceDrawerOpen"
+        :open="workspaceDrawerOpen"
+        :workspace="workspaceData"
+        :loading="workspaceLoading"
+        :error="workspaceError"
+        :highlight-filename="workspaceHighlightFilename"
+        :courses="workspaceCourses"
+        :knowledge-points="workspacePoints"
+        :default-course-id="resolvedCourseId"
+        :default-knowledge-point-id="defaultWorkspacePointId"
+        :downloading="workspaceDownloading"
+        :saving-note="workspaceSavingNote"
+        :save-note-result="workspaceSaveNoteResult"
+        :save-note-error="workspaceSaveNoteError"
+        @close="workspaceDrawerOpen = false"
+        @refresh="loadWorkspaceFiles(sessionId)"
+        @download="handleWorkspaceDownload"
+        @save-note="handleWorkspaceSaveNote"
+        @open-note-target="openWorkspaceNoteTarget"
+      />
     </section>
 
     <TutorAvatarStage
@@ -1809,6 +2024,8 @@ function toggleSidebarDesktop() {
       :look-at-enabled="avatarPrefs.lookAtEnabled.value"
       :position="avatarPrefs.position.value"
       :collapsed="!avatarPrefs.visible.value"
+      :right-obstruction-px="activeRightDrawerWidth"
+      :bottom-obstruction-px="activeRightDrawerWidth > 0 ? 156 : 0"
       @update:position="avatarPrefs.setPosition"
       @manifest-loaded="handleManifestLoaded"
     />
@@ -1900,7 +2117,8 @@ function toggleSidebarDesktop() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   min-height: 44px;
   padding: 12px 24px 4px;
   flex-shrink: 0;
@@ -1909,17 +2127,20 @@ function toggleSidebarDesktop() {
 .tutor-canvas-left {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
-  flex: 1;
+  max-width: 100%;
+  flex: 1 1 auto;
 }
 
 .tutor-topbar-titles {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
-  flex: 1;
+  max-width: 100%;
+  flex: 1 1 160px;
 }
 
 .tutor-heading-title {
@@ -1931,8 +2152,9 @@ function toggleSidebarDesktop() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex-shrink: 0;
-  max-width: 24ch;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 20ch;
 }
 
 .tutor-heading-subtitle {
@@ -1949,8 +2171,11 @@ function toggleSidebarDesktop() {
 .tutor-topbar-right {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin-left: auto;
 }
 
 .tutor-topbar-context-wrap {
@@ -1969,7 +2194,8 @@ function toggleSidebarDesktop() {
 
 .tutor-topbar-voice-btn,
 .tutor-topbar-avatar-btn,
-.tutor-topbar-settings-btn {
+.tutor-topbar-settings-btn,
+.tutor-topbar-workspace-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1986,7 +2212,8 @@ function toggleSidebarDesktop() {
   transition: color var(--motion), background-color var(--motion), border-color var(--motion);
 }
 
-.tutor-topbar-voice-btn.is-active {
+.tutor-topbar-voice-btn.is-active,
+.tutor-topbar-workspace-btn.is-active {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-color: var(--border-focus);
@@ -2178,6 +2405,7 @@ function toggleSidebarDesktop() {
   right: 24px;
   bottom: 24px;
   z-index: 95;
+  pointer-events: none;
   padding: 8px 16px;
   color: var(--accent-strong);
   background: var(--surface);

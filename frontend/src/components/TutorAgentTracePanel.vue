@@ -34,6 +34,10 @@ const TOOL_LABELS: Record<string, string> = {
   propose_create_flashcard: '生成概念闪卡待确认提案',
   propose_add_study_plan_item: '生成今日计划待确认提案',
   propose_schedule_wrong_review: '生成错题复习待确认提案',
+  workspace_write_file: '生成工作区学习产物',
+  workspace_patch_file: '局部修订工作区产物',
+  workspace_read_file: '读取工作区文件原文',
+  workspace_list_files: '查看工作区产物清单',
 }
 
 function agentLabel(name?: string): string {
@@ -116,6 +120,19 @@ const totalDurationMs = computed(() => {
 })
 
 const formattedTotalDuration = computed(() => formatDuration(totalDurationMs.value))
+
+const parallelMetrics = computed(() => {
+  const parallelSteps = props.steps.filter(step => step.executionMode === 'PARALLEL_FANOUT')
+  if (!parallelSteps.length) return { active: false, wallClockLabel: '' }
+  const maxWall = parallelSteps.reduce(
+    (max, step) => (typeof step.wallClockMs === 'number' && step.wallClockMs > max ? step.wallClockMs : max),
+    0,
+  )
+  return {
+    active: true,
+    wallClockLabel: maxWall > 0 ? formatDuration(maxWall) : '',
+  }
+})
 </script>
 
 <template>
@@ -128,6 +145,14 @@ const formattedTotalDuration = computed(() => formatDuration(totalDurationMs.val
       <Sparkles :size="14" class="agent-trace-icon" aria-hidden="true" />
       <span class="agent-trace-title">
         {{ streaming ? '多智能体协作查证中' : '智能体协作轨迹' }} · {{ steps.length }} 步
+      </span>
+      <span
+        v-if="parallelMetrics.active"
+        class="agent-trace-parallel-badge"
+        data-testid="tutor-trace-parallel-badge"
+      >
+        <span>并行查证</span>
+        <template v-if="parallelMetrics.wallClockLabel"> · {{ parallelMetrics.wallClockLabel }}</template>
       </span>
       <span
         v-if="socraticMode"
@@ -152,10 +177,18 @@ const formattedTotalDuration = computed(() => formatDuration(totalDurationMs.val
           v-for="step in steps"
           :key="step.id"
           class="agent-trace-item"
+          :class="{ 'is-parallel': step.executionMode === 'PARALLEL_FANOUT' }"
           data-testid="tutor-agent-trace-step"
         >
           <span class="agent-trace-role-chip">{{ agentLabel(step.agentName) }}</span>
-          <span class="agent-trace-step-text">{{ stepDescription(step) }}</span>
+          <span class="agent-trace-step-text">
+            <em
+              v-if="step.executionMode === 'PARALLEL_FANOUT'"
+              class="agent-trace-step-parallel"
+              data-testid="tutor-trace-step-parallel"
+            >并行</em>
+            {{ stepDescription(step) }}
+          </span>
           <span class="agent-trace-status" :class="statusClass(step.status)">
             <Clock3 v-if="step.status === 'running' || step.status === 'asking'" :size="11" aria-hidden="true" />
             <CircleAlert v-else-if="step.status === 'error' || step.status === 'blocked'" :size="11" aria-hidden="true" />
@@ -216,7 +249,8 @@ const formattedTotalDuration = computed(() => formatDuration(totalDurationMs.val
   font-weight: 600;
 }
 
-.agent-trace-socratic-badge {
+.agent-trace-socratic-badge,
+.agent-trace-parallel-badge {
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -226,6 +260,11 @@ const formattedTotalDuration = computed(() => formatDuration(totalDurationMs.val
   border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 600;
+}
+
+.agent-trace-parallel-badge {
+  color: var(--info-strong);
+  background: var(--info-soft);
 }
 
 .agent-trace-roles {
@@ -299,6 +338,23 @@ const formattedTotalDuration = computed(() => formatDuration(totalDurationMs.val
 .agent-trace-step-text {
   color: var(--text);
   min-width: 0;
+}
+
+.agent-trace-item.is-parallel {
+  padding-left: 8px;
+  border-left: 2px solid var(--info);
+}
+
+.agent-trace-step-parallel {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  color: var(--info-strong);
+  background: var(--info-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 600;
 }
 
 .agent-trace-status {
