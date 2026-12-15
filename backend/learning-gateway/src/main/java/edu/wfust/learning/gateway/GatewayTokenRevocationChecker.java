@@ -8,12 +8,15 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.data.redis.core.ReactiveValueOperations;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
-import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 网关层共享 JWT 吊销与账号禁用检查器（Reactive Redis）：
@@ -47,17 +50,29 @@ public class GatewayTokenRevocationChecker {
         if (redis == null) {
             return Mono.just(false);
         }
+        ReactiveValueOperations<String, String> ops = redis.opsForValue();
+        if (ops == null) {
+            return Mono.just(false);
+        }
 
         String tokenHash = AuthRevocationKeys.sha256Hex(rawToken);
         Long userId = AuthRevocationKeys.parsePositiveUserId(claims.getSubject());
-        List<String> keys = new ArrayList<>(3);
-        keys.add(AuthRevocationKeys.authBlacklist(tokenHash));
-        if (userId != null) {
-            keys.add(AuthRevocationKeys.authUserDisabled(userId));
-            keys.add(AuthRevocationKeys.authRevokedBefore(userId));
-        }
+        String blacklistKey = AuthRevocationKeys.authBlacklist(tokenHash);
 
-        return redis.opsForValue().multiGet(keys)
+        // 严格仅使用单键 GET，严禁 MGET，兼容仅放行 +get +set +del +ping +hello +info 的生产 ACL
+        Mono<List<String>> valuesMono = userId == null
+                ? getOptional(ops, blacklistKey).map(v -> Collections.singletonList(v.orElse(null)))
+                : Mono.zip(
+                        getOptional(ops, blacklistKey),
+                        getOptional(ops, AuthRevocationKeys.authUserDisabled(userId)),
+                        getOptional(ops, AuthRevocationKeys.authRevokedBefore(userId))
+                ).map(tuple -> Arrays.asList(
+                        tuple.getT1().orElse(null),
+                        tuple.getT2().orElse(null),
+                        tuple.getT3().orElse(null)
+                ));
+
+        return valuesMono
                 .timeout(REDIS_TIMEOUT)
                 .map(values -> evaluateValues(values, claims, userId))
                 .defaultIfEmpty(false)
@@ -66,6 +81,14 @@ public class GatewayTokenRevocationChecker {
                             failClosedOnRedisError, claims.getSubject(), ex.getMessage());
                     return Mono.just(failClosedOnRedisError);
                 });
+    }
+
+    private static Mono<Optional<String>> getOptional(ReactiveValueOperations<String, String> ops, String key) {
+        Mono<String> mono = ops.get(key);
+        if (mono == null) {
+            return Mono.just(Optional.empty());
+        }
+        return mono.map(Optional::of).defaultIfEmpty(Optional.empty());
     }
 
     private boolean evaluateValues(List<String> values, Claims claims, Long userId) {

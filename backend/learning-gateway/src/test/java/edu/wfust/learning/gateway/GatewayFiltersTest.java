@@ -27,8 +27,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class GatewayFiltersTest {
@@ -303,14 +306,27 @@ class GatewayFiltersTest {
                 .signWith(key)
                 .compact();
 
-        List<String> keys = List.of(
-                AuthRevocationKeys.authBlacklist(AuthRevocationKeys.sha256Hex(validJwt)),
-                AuthRevocationKeys.authUserDisabled(15L),
-                AuthRevocationKeys.authRevokedBefore(15L)
-        );
+        String blacklistKey = AuthRevocationKeys.authBlacklist(AuthRevocationKeys.sha256Hex(validJwt));
+        String disabledKey = AuthRevocationKeys.authUserDisabled(15L);
+        String revokedBeforeKey = AuthRevocationKeys.authRevokedBefore(15L);
+
+        // 0) 所有吊销键不存在（Redis Mono.empty()）时合法放行
+        when(ops.get(blacklistKey)).thenReturn(Mono.empty());
+        when(ops.get(disabledKey)).thenReturn(Mono.empty());
+        when(ops.get(revokedBeforeKey)).thenReturn(Mono.empty());
+        var allowed = new AtomicBoolean(false);
+        var cleanExchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/system/status")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + validJwt)
+                .build());
+        filter.filter(cleanExchange, ex -> {
+            allowed.set(true);
+            return Mono.empty();
+        }).block();
+        assertThat(allowed.get()).isTrue();
+        assertThat(cleanExchange.getResponse().getStatusCode()).isNull();
 
         // 1) 黑名单命中的令牌访问普通 /api/courses 也被网关立即拦截为 401
-        when(ops.multiGet(keys)).thenReturn(Mono.just(Arrays.asList("1", null, null)));
+        when(ops.get(blacklistKey)).thenReturn(Mono.just("1"));
         var blacklisted = MockServerWebExchange.from(MockServerHttpRequest.get("/api/courses")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + validJwt)
                 .build());
@@ -318,22 +334,32 @@ class GatewayFiltersTest {
         assertThat(blacklisted.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 
         // 2) 禁用标记拦截
-        when(ops.multiGet(keys)).thenReturn(Mono.just(Arrays.asList(null, "1", null)));
+        when(ops.get(blacklistKey)).thenReturn(Mono.empty());
+        when(ops.get(disabledKey)).thenReturn(Mono.just("1"));
         var disabled = MockServerWebExchange.from(MockServerHttpRequest.post("/api/ai/ask")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + validJwt)
                 .build());
         filter.filter(disabled, ex -> Mono.empty()).block();
         assertThat(disabled.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 
-        // 3) Redis 异常时 Fail-Closed 拦截
-        when(ops.multiGet(anyList())).thenReturn(Mono.error(new IllegalStateException("redis timeout")));
+        // 3) revokedBefore 拦截（iatMs 2000 < 2500）
+        when(ops.get(disabledKey)).thenReturn(Mono.empty());
+        when(ops.get(revokedBeforeKey)).thenReturn(Mono.just("2500"));
+        var revokedBefore = MockServerWebExchange.from(MockServerHttpRequest.get("/api/courses")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + validJwt)
+                .build());
+        filter.filter(revokedBefore, ex -> Mono.empty()).block();
+        assertThat(revokedBefore.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        // 4) Redis 异常时 Fail-Closed 拦截
+        when(ops.get(anyString())).thenReturn(Mono.error(new IllegalStateException("redis timeout")));
         var redisError = MockServerWebExchange.from(MockServerHttpRequest.get("/api/courses")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + validJwt)
                 .build());
         filter.filter(redisError, ex -> Mono.empty()).block();
         assertThat(redisError.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 
-        // 4) 公开登录端点即使携带过期/黑名单旧令牌也允许到达认证服务重新登录
+        // 5) 公开登录端点即使携带过期/黑名单旧令牌也允许到达认证服务重新登录
         var loginAllowed = new AtomicBoolean(false);
         var loginEx = MockServerWebExchange.from(MockServerHttpRequest.post("/api/auth/login")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer invalid.old.jwt")
@@ -343,6 +369,10 @@ class GatewayFiltersTest {
             return Mono.empty();
         }).block();
         assertThat(loginAllowed.get()).isTrue();
+
+        // 严禁调用 MGET / EXISTS（兼容生产 Redis 最小权限 ACL）
+        verify(ops, never()).multiGet(anyCollection());
+        verify(redis, never()).hasKey(anyString());
     }
 
     @Test

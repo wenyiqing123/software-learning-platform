@@ -8,9 +8,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.stereotype.Component;
-
-import java.util.List;
 
 /**
  * 校验 JWT 是否已被登出、修改密码或管理员禁用撤销。
@@ -47,28 +46,25 @@ public class AiTokenRevocationChecker {
         if (redis == null) {
             return false;
         }
+        ValueOperations<String, String> ops = redis.opsForValue();
+        if (ops == null) {
+            return false;
+        }
         String tokenHash = AuthRevocationKeys.sha256Hex(rawToken);
-        List<String> keys = List.of(
-                AuthRevocationKeys.authBlacklist(tokenHash),
-                AuthRevocationKeys.authUserDisabled(userId),
-                AuthRevocationKeys.authRevokedBefore(userId)
-        );
         try {
-            List<String> values = redis.opsForValue().multiGet(keys);
-            if (values == null || values.isEmpty()) {
-                return false;
-            }
-            if (values.get(0) != null) {
+            // 严格仅使用单键 GET，严禁 MGET，兼容仅放行 +get +set +del +ping +hello +info 的生产 ACL
+            if (ops.get(AuthRevocationKeys.authBlacklist(tokenHash)) != null) {
                 return true;
             }
-            if (values.size() > 1 && "1".equals(values.get(1))) {
+            if ("1".equals(ops.get(AuthRevocationKeys.authUserDisabled(userId)))) {
                 return true;
             }
-            if (values.size() > 2 && values.get(2) != null && !values.get(2).isBlank()) {
+            String revokedBeforeRaw = ops.get(AuthRevocationKeys.authRevokedBefore(userId));
+            if (revokedBeforeRaw != null && !revokedBeforeRaw.isBlank()) {
                 long tokenIssuedAtMs = AuthRevocationKeys.resolveIssuedAtMillis(claims.get("iatMs"), claims.getIssuedAt());
                 if (tokenIssuedAtMs > 0L) {
                     try {
-                        long revokedBeforeMs = Long.parseLong(values.get(2).trim());
+                        long revokedBeforeMs = Long.parseLong(revokedBeforeRaw.trim());
                         if (tokenIssuedAtMs < revokedBeforeMs) {
                             return true;
                         }
