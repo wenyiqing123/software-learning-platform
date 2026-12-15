@@ -23,9 +23,12 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -74,13 +77,19 @@ class FeynmanControllerTest {
         verifyNoInteractions(service);
 
         // STUDENT 角色 -> 200 且不泄露任何后台系统提示词字段
-        when(service.evaluate(any())).thenReturn(new FeynmanEvaluateResponse(
+        when(service.evaluate(any(), eq("9"))).thenReturn(new FeynmanEvaluateResponse(
                 "需求分析",
                 List.of("指出了明确功能需求的目标"),
                 List.of(new FeynmanEvaluateResponse.TripleEvidence("需求分析", "输出", "软件需求规格说明书", 0.92)),
                 List.of(),
                 "需求分析完成后会产出哪份核心文档？",
-                List.of(new FeynmanEvaluateResponse.TripleEvidence("需求分析", "输出", "软件需求规格说明书", 0.92))
+                List.of(new FeynmanEvaluateResponse.TripleEvidence("需求分析", "输出", "软件需求规格说明书", 0.92)),
+                "feyn-abc123",
+                1,
+                List.of("指出了明确功能需求的目标"),
+                List.of("指出了明确功能需求的目标"),
+                1,
+                false
         ));
 
         mvc.perform(post("/api/ai/feynman/evaluate")
@@ -89,6 +98,10 @@ class FeynmanControllerTest {
                         .content(validBody))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.knowledgePoint").value("需求分析"))
+                .andExpect(jsonPath("$.sessionId").value("feyn-abc123"))
+                .andExpect(jsonPath("$.round").value(1))
+                .andExpect(jsonPath("$.remainingMissingCount").value(1))
+                .andExpect(jsonPath("$.sessionCompleted").value(false))
                 .andExpect(jsonPath("$.coveredPoints[0]").value("指出了明确功能需求的目标"))
                 .andExpect(jsonPath("$.missingTriples[0].object").value("软件需求规格说明书"))
                 .andExpect(jsonPath("$.evidenceTriples.length()").value(1))
@@ -111,15 +124,47 @@ class FeynmanControllerTest {
                         .content("{\"knowledgePoint\":\"\",\"studentExplanation\":\"这段话足够十个字符以上但知识点为空\"}"))
                 .andExpect(status().isBadRequest());
 
+        mvc.perform(post("/api/ai/feynman/evaluate")
+                        .header("Authorization", "Bearer student-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"knowledgePoint\":\"需求分析\",\"studentExplanation\":\"需求分析用于收集并验证业务各方对系统的要求。\",\"sessionId\":\"bad:id\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_AI_REQUEST"));
+
         verifyNoInteractions(service);
 
-        when(service.evaluate(any())).thenThrow(new KnowledgeServiceUnavailableException("Bridge unavailable", null));
+        when(service.evaluate(any(), eq("9"))).thenThrow(new KnowledgeServiceUnavailableException("Bridge unavailable", null));
         mvc.perform(post("/api/ai/feynman/evaluate")
                         .header("Authorization", "Bearer student-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"knowledgePoint\":\"需求分析\",\"studentExplanation\":\"需求分析用于收集并验证业务各方对系统的要求。\"}"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("KNOWLEDGE_UNAVAILABLE"));
+    }
+
+    @Test
+    void enforcesStudentOnlyAccessAndValidationOnDeleteFeynmanSession() throws Exception {
+        mvc.perform(delete("/api/ai/feynman/sessions/feyn-abc123"))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(delete("/api/ai/feynman/sessions/feyn-abc123")
+                        .header("Authorization", "Bearer admin-token"))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(delete("/api/ai/feynman/sessions/bad:session!id")
+                        .header("Authorization", "Bearer student-token"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_AI_REQUEST"));
+
+        verifyNoInteractions(service);
+
+        mvc.perform(delete("/api/ai/feynman/sessions/feyn-abc123")
+                        .header("Authorization", "Bearer student-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sessionId").value("feyn-abc123"))
+                .andExpect(jsonPath("$.reset").value(true));
+
+        verify(service).resetSession("feyn-abc123", "9");
     }
 
     @Configuration

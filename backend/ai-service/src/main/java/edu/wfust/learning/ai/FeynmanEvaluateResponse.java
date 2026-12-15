@@ -1,5 +1,7 @@
 package edu.wfust.learning.ai;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 
 /**
@@ -11,8 +13,44 @@ public record FeynmanEvaluateResponse(
         List<TripleEvidence> missingTriples,
         List<String> misconceptions,
         String followUpQuestion,
-        List<TripleEvidence> evidenceTriples
+        List<TripleEvidence> evidenceTriples,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        String sessionId,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        Integer round,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        List<String> newlyCoveredPoints,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        List<String> cumulativeCoveredPoints,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        Integer remainingMissingCount,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        Boolean sessionCompleted
 ) {
+    public FeynmanEvaluateResponse(
+            String knowledgePoint,
+            List<String> coveredPoints,
+            List<TripleEvidence> missingTriples,
+            List<String> misconceptions,
+            String followUpQuestion,
+            List<TripleEvidence> evidenceTriples
+    ) {
+        this(
+                knowledgePoint,
+                coveredPoints,
+                missingTriples,
+                misconceptions,
+                followUpQuestion,
+                evidenceTriples,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+    }
+
     public record TripleEvidence(String subject, String predicate, String object, double score) {
     }
 }
