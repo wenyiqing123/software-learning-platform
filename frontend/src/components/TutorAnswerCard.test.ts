@@ -228,4 +228,45 @@ describe('TutorAnswerCard', () => {
     expect(wrapper.get('[data-testid="citation-popover-subject"]').text()).toBe('软件测试')
     expect(wrapper.get('[data-testid="evidence-triple-subject"]').text()).toBe('软件测试')
   })
+
+  it('renders collapsible AgentScope trace panel above evidence and Socratic pill fallback cleanly', async () => {
+    const withTrace = mount(TutorAnswerCard, {
+      props: {
+        item: {
+          mode: 'RANKED',
+          engine: 'agentscope-v3',
+          socraticMode: true,
+          answer: '可以先回顾数据流图四类要素再做推导。',
+          triples: [{ subject: '数据流图', predicate: '包含', object: '加工', score: 0.9 }],
+          agentTrace: [
+            {
+              id: 's1',
+              kind: 'agent',
+              agentName: 'TutorCoordinator',
+              phase: 'completed',
+              status: 'success',
+              summary: '智能体协作与查证已完成',
+              durationMs: 420,
+            },
+          ],
+        },
+      },
+    })
+    const trace = withTrace.get('[data-testid="tutor-agent-trace"]')
+    expect((trace.element as HTMLDetailsElement).open).toBe(false)
+    expect(trace.text()).toContain('智能体协作轨迹 · 1 步')
+    expect(trace.text()).toContain('苏格拉底引导')
+
+    const socraticOnly = mount(TutorAnswerCard, {
+      props: {
+        item: {
+          mode: 'RANKED',
+          socraticMode: true,
+          answer: '你认为第一步应该确认哪个外部实体？',
+          triples: [],
+        },
+      },
+    })
+    expect(socraticOnly.get('[data-testid="tutor-answer-socratic-pill"]').text()).toContain('苏格拉底引导')
+  })
 })

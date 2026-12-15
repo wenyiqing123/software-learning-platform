@@ -845,4 +845,90 @@ describe('TutorView', () => {
     expect(wrapper.find('[data-testid="tutor-attachment-strip"]').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('toggles Socratic mode mutually exclusively with step-hint and persists SSE agent trace', async () => {
+    const traceSteps = [
+      {
+        id: 'agent-coord-1',
+        kind: 'agent',
+        agentName: 'TutorCoordinator',
+        phase: 'completed',
+        status: 'success',
+        summary: '智能体协作与查证已完成',
+        durationMs: 360,
+      },
+      {
+        id: 'tool-leaf-1',
+        kind: 'tool',
+        agentName: 'LearnerContextAnalyst',
+        toolName: 'get_student_mastery_map',
+        phase: 'completed',
+        status: 'success',
+        summary: '读取知识点时间衰减掌握度（完成）',
+        durationMs: 42,
+      },
+    ]
+    learning.streamAsk.mockImplementationOnce(async (_q: string, _m: string, onEvent: (name: string, payload: any) => void) => {
+      onEvent('status', { stage: 'orchestrating' })
+      onEvent('agent_step', { stepId: 'agent-coord-1', kind: 'agent', agentName: 'TutorCoordinator', phase: 'reasoning', status: 'running', summary: '正在统筹分析' })
+      onEvent('tool_call', { callId: 'tool-leaf-1', agentName: 'LearnerContextAnalyst', toolName: 'get_student_mastery_map', inputSummary: '读取知识点时间衰减掌握度' })
+      onEvent('tool_result', { callId: 'tool-leaf-1', agentName: 'LearnerContextAnalyst', toolName: 'get_student_mastery_map', status: 'SUCCESS', outputSummary: '读取知识点时间衰减掌握度（完成）', durationMs: 42 })
+      onEvent('agent_step', { stepId: 'agent-coord-1', kind: 'agent', agentName: 'TutorCoordinator', phase: 'completed', status: 'success', summary: '智能体协作与查证已完成', durationMs: 360 })
+      onEvent('knowledge', { triples: [{ subject: '软件测试', predicate: '包含', object: '等价类划分' }], hasEvidence: true, knowledgeMatched: true })
+      onEvent('delta', { content: '建议先思考等价类划分的边界条件[1]？' })
+      return {
+        mode: 'RANKED',
+        engine: 'agentscope-v3',
+        socraticMode: true,
+        answer: '建议先思考等价类划分的边界条件[1]？',
+        triples: [{ subject: '软件测试', predicate: '包含', object: '等价类划分' }],
+        agentTrace: traceSteps,
+      }
+    })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    const hintBtn = wrapper.get('[data-testid="tutor-hint-toggle"]')
+    const socraticBtn = wrapper.get('[data-testid="tutor-socratic-switch"]')
+    await hintBtn.trigger('click')
+    expect(hintBtn.attributes('aria-checked')).toBe('true')
+    await socraticBtn.trigger('click')
+    expect(socraticBtn.attributes('aria-checked')).toBe('true')
+    expect(hintBtn.attributes('aria-checked')).toBe('false')
+
+    await wrapper.get('#question-input').setValue('软件测试怎么划分子集？')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.streamAsk).toHaveBeenCalledWith(
+      '软件测试怎么划分子集？',
+      'RANKED',
+      expect.any(Function),
+      expect.any(AbortSignal),
+      expect.objectContaining({
+        sessionId: '1',
+        socraticMode: true,
+      }),
+    )
+    expect(learning.saveMessage).toHaveBeenLastCalledWith(
+      1,
+      expect.objectContaining({
+        role: 'ASSISTANT',
+        metadata: expect.objectContaining({
+          results: [
+            expect.objectContaining({
+              socraticMode: true,
+              agentTrace: traceSteps,
+            }),
+          ],
+        }),
+      }),
+    )
+    const traceEl = wrapper.get('[data-testid="tutor-agent-trace"]')
+    expect((traceEl.element as HTMLDetailsElement).open).toBe(false)
+    expect(traceEl.text()).toContain('智能体协作轨迹 · 2 步')
+    expect(traceEl.text()).toContain('苏格拉底引导')
+    wrapper.unmount()
+  })
 })

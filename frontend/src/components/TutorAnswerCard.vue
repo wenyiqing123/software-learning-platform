@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Info, Lightbulb, Network, RotateCcw, Send, Square, Volume2, VolumeX } from '@lucide/vue'
+import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Info, Lightbulb, Network, RotateCcw, Send, Sparkles, Square, Volume2, VolumeX } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
+import TutorAgentTracePanel from './TutorAgentTracePanel.vue'
 import type { StudentUnresolvedQuestion, UnresolvedTriageResult } from '../api/types'
 import {
   buildCitationAlignment,
@@ -145,6 +146,20 @@ onBeforeUnmount(() => {
         <Volume2 v-else :size="13" aria-hidden="true" />
         <span>{{ autoSpeak || isSpeaking ? '关闭声音' : '开启声音' }}</span>
       </button>
+    </div>
+
+    <TutorAgentTracePanel
+      v-if="item.agentTrace?.length && !item.error"
+      :steps="item.agentTrace"
+      :socratic-mode="Boolean(item.socraticMode)"
+    />
+    <div
+      v-else-if="item.socraticMode && !item.error"
+      class="tutor-socratic-pill"
+      data-testid="tutor-answer-socratic-pill"
+    >
+      <Sparkles :size="13" aria-hidden="true" />
+      <span>苏格拉底引导</span>
     </div>
 
     <!-- 知识图谱证据收纳为低调“引用来源胶囊”（默认折叠，点击正文 [k] 时联动展开高亮） -->
@@ -444,6 +459,21 @@ onBeforeUnmount(() => {
 .answer-result-failed {
   padding-left: 12px;
   border-left: 3px solid var(--danger);
+}
+
+.tutor-socratic-pill {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 2px 10px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .evidence-block {

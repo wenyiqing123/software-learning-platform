@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { ArrowUp, Lightbulb, Paperclip, Square, X } from '@lucide/vue'
+import { ArrowUp, Lightbulb, Paperclip, Sparkles, Square, X } from '@lucide/vue'
 import type { TutorUploadedAttachment } from '../api/files'
 import type { TutorContextChip } from '../domain/tutorChat'
 import { animateSquashThumb, type SquashAnimationHandle } from '../domain/squashStretchMotion'
@@ -13,6 +13,7 @@ const props = withDefaults(defineProps<{
   hintLoading?: boolean
   uploadingFiles?: boolean
   stepHintEnabled?: boolean
+  socraticMode?: boolean
   context?: TutorContextChip[]
   attachments?: TutorUploadedAttachment[]
   uploadError?: string
@@ -20,6 +21,7 @@ const props = withDefaults(defineProps<{
   hintLoading: false,
   uploadingFiles: false,
   stepHintEnabled: false,
+  socraticMode: false,
   context: () => [],
   attachments: () => [],
   uploadError: '',
@@ -28,6 +30,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:question': [value: string]
   'update:stepHintEnabled': [value: boolean]
+  'update:socraticMode': [value: boolean]
   submit: []
   stop: []
   'dismiss-context': []
@@ -120,6 +123,9 @@ function onPaste(event: ClipboardEvent) {
 const placeholderText = computed(() => {
   if (props.attachments.length) {
     return '输入针对文件的分析或提问要求（留空直接发送将自动解析总结）（Enter 发送，Shift + Enter 换行）'
+  }
+  if (props.socraticMode) {
+    return '已开启苏格拉底引导，输入问题后将循序启发自主推导（Enter 发送，Shift + Enter 换行）'
   }
   return props.stepHintEnabled
     ? '已开启分步提示，输入问题后将优先引导思考方向（Enter 发送，Shift + Enter 换行）'
@@ -296,6 +302,24 @@ defineExpose({
             <span>分步提示</span>
             <span class="tutor-hint-switch-track" aria-hidden="true">
               <span ref="switchThumbRef" class="tutor-hint-switch-thumb"></span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="switch"
+            class="tutor-hint-switch tutor-socratic-switch"
+            :class="{ 'is-active': socraticMode }"
+            data-testid="tutor-socratic-switch"
+            :aria-checked="Boolean(socraticMode)"
+            :title="socraticMode ? '苏格拉底引导已开启：回答将先肯定思考方向并用启发式反问引导自主推导，点击可关闭' : '开启苏格拉底引导：由智能体以启发式反问循序引导自主推导'"
+            :disabled="isBusy"
+            @click="emit('update:socraticMode', !socraticMode)"
+          >
+            <Sparkles :size="14" aria-hidden="true" />
+            <span>苏格拉底引导</span>
+            <span class="tutor-hint-switch-track" aria-hidden="true">
+              <span class="tutor-hint-switch-thumb"></span>
             </span>
           </button>
         </div>
@@ -528,6 +552,11 @@ defineExpose({
 
 .tutor-hint-switch.is-active .tutor-hint-switch-thumb {
   left: 12px;
+}
+
+.tutor-socratic-switch {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .tutor-composer-right {

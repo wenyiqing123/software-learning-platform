@@ -532,14 +532,49 @@ function apiResponse(url, role, scenario, method, body = null) {
     createdAt: '2026-11-28T01:15:00Z',
     updatedAt: '2026-11-28T01:20:00Z',
   })
-  if (path === '/api/ai/ask/stream') return {
-    status: 200,
-    contentType: 'text/event-stream',
-    body: [
-      'event: knowledge\ndata: {"triples":[],"hasEvidence":false,"knowledgeMatched":false}\n\n',
-      'event: delta\ndata: {"content":"当前课程知识图谱中暂无该知识点记录，已给出保守提示。"}\n\n',
-      'event: done\ndata: {"mode":"RANKED","answer":"当前课程知识图谱中暂无该知识点记录，已给出保守提示。","triples":[],"hasEvidence":false,"knowledgeMatched":false}\n\n',
-    ].join(''),
+  if (path === '/api/ai/ask/stream') {
+    if (scenario === 'tutor-agent-trace') {
+      const tracePayload = [
+        { id: 'agent-coord-1', kind: 'agent', agentName: 'TutorCoordinator', phase: 'completed', status: 'success', summary: '智能体协作与查证已完成', durationMs: 680 },
+        { id: 'agent-sub-1', kind: 'agent', agentName: 'TutorCoordinator', toolName: 'call_learner_context_analyst', phase: 'delegated', status: 'success', summary: '委派学情诊断智能体分析个人学习状态（完成）', durationMs: 240 },
+        { id: 'tool-m-1', kind: 'tool', agentName: 'LearnerContextAnalyst', toolName: 'get_student_mastery_map', phase: 'completed', status: 'success', summary: '读取知识点时间衰减掌握度（完成）', durationMs: 42 },
+      ]
+      const donePayload = {
+        mode: 'RANKED',
+        engine: 'agentscope-v3',
+        socraticMode: true,
+        answer: '结合你的掌握度与课程图谱[1]，请思考：为什么数据流图中的加工命名需要使用动宾短语？',
+        triples: [evidence[0]],
+        entities: [{ canonicalName: '数据流图' }],
+        hasEvidence: true,
+        knowledgeMatched: true,
+        agentTrace: tracePayload,
+      }
+      return {
+        status: 200,
+        contentType: 'text/event-stream',
+        body: [
+          'event: status\ndata: {"stage":"orchestrating"}\n\n',
+          `event: knowledge\ndata: ${JSON.stringify({ entities: [{ canonicalName: '数据流图' }], triples: [evidence[0]], hasEvidence: true, knowledgeMatched: true })}\n\n`,
+          'event: agent_step\ndata: {"stepId":"agent-coord-1","kind":"agent","agentName":"TutorCoordinator","phase":"reasoning","status":"running","summary":"正在统筹分析提问并规划查证路径"}\n\n',
+          'event: tool_call\ndata: {"callId":"tool-m-1","agentName":"LearnerContextAnalyst","toolName":"get_student_mastery_map","inputSummary":"读取知识点时间衰减掌握度"}\n\n',
+          'event: tool_result\ndata: {"callId":"tool-m-1","agentName":"LearnerContextAnalyst","toolName":"get_student_mastery_map","status":"SUCCESS","outputSummary":"读取知识点时间衰减掌握度（完成）","durationMs":42}\n\n',
+          'event: agent_step\ndata: {"stepId":"agent-coord-1","kind":"agent","agentName":"TutorCoordinator","phase":"completed","status":"success","summary":"智能体协作与查证已完成","durationMs":680}\n\n',
+          'event: status\ndata: {"stage":"generating"}\n\n',
+          `event: delta\ndata: ${JSON.stringify({ content: donePayload.answer })}\n\n`,
+          `event: done\ndata: ${JSON.stringify(donePayload)}\n\n`,
+        ].join(''),
+      }
+    }
+    return {
+      status: 200,
+      contentType: 'text/event-stream',
+      body: [
+        'event: knowledge\ndata: {"triples":[],"hasEvidence":false,"knowledgeMatched":false}\n\n',
+        'event: delta\ndata: {"content":"当前课程知识图谱中暂无该知识点记录，已给出保守提示。"}\n\n',
+        'event: done\ndata: {"mode":"RANKED","answer":"当前课程知识图谱中暂无该知识点记录，已给出保守提示。","triples":[],"hasEvidence":false,"knowledgeMatched":false}\n\n',
+      ].join(''),
+    }
   }
   if (path.startsWith('/api/learning/notes')) return json(scenario === 'course-notes' ? [{ id: 1, sectionId: 32, title: '先画系统边界', content: '先列出外部实体，再检查每条输入和输出。', tags: ['数据流图'] }] : [])
   if (path === '/api/learning/bookmarks/list') return json([{ targetType: 'SECTION', targetId: 32, title: '数据流图', courseId: 3, courseName: '软件工程', knowledgePointId: 12, knowledgePointName: '数据流图', graphEntity: '数据流图' }])
@@ -750,6 +785,29 @@ const visualScenarios = {
       await page.getByTestId('tutor-citation-close').click()
       await page.getByTestId('tutor-citation-drawer').waitFor({ state: 'detached' })
       await page.getByText('需求规格说明书').first().waitFor()
+    } },
+    { route: '/tutor?courseId=3&sectionId=32&entity=数据流图', name: 'tutor-agent-trace', async check(page) {
+      const socraticSwitch = page.getByTestId('tutor-socratic-switch')
+      const hintSwitch = page.getByTestId('tutor-hint-toggle')
+      if (await socraticSwitch.getAttribute('aria-checked') !== 'false') throw new Error('Socratic switch should default to off')
+      await hintSwitch.click()
+      if (await hintSwitch.getAttribute('aria-checked') !== 'true') throw new Error('Step-hint switch should toggle on before exclusivity check')
+      await socraticSwitch.click()
+      if (await socraticSwitch.getAttribute('aria-checked') !== 'true') throw new Error('Socratic switch did not toggle on')
+      if (await hintSwitch.getAttribute('aria-checked') !== 'false') throw new Error('Step-hint switch should turn off when Socratic switch activates')
+      await page.locator('#question-input').fill('结合我的掌握度解释数据流图加工命名规范？')
+      await page.getByTestId('tutor-send').click()
+      const traceDetails = page.getByTestId('tutor-agent-trace').first()
+      await traceDetails.waitFor({ state: 'visible' })
+      if (await traceDetails.evaluate(el => el.open)) throw new Error('Agent trace panel should be collapsed by default')
+      await traceDetails.locator('summary').click()
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-testid="tutor-agent-trace"]')
+        return Boolean(el?.hasAttribute('open') && document.querySelectorAll('[data-testid="tutor-agent-trace-step"]').length >= 3)
+      })
+      await page.getByTestId('tutor-trace-socratic-badge').first().waitFor({ state: 'visible' })
+      await page.getByText('总控助教').first().waitFor()
+      await page.getByText('学情诊断专员').first().waitFor()
     } },
     { route: '/flashcards', name: 'flashcards-recall', async check(page) {
       await page.getByTestId('flashcard-front').waitFor()

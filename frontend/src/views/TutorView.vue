@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { apiError, learningApi } from '../api/client'
 import type { TutorSession, StreamAskAttachmentPayload } from '../api/tutor'
 import type { TutorUploadedAttachment, TutorAttachmentCategory } from '../api/files'
-import type { StudentUnresolvedQuestion, TutorHintResult, UnresolvedTriageResult } from '../api/types'
+import type { StudentUnresolvedQuestion, TutorAgentTraceStep, TutorHintResult, UnresolvedTriageResult } from '../api/types'
 import { useTeacherReplyNotifications } from '../composables/useTeacherReplyNotifications'
 import { useTutorAvatarPrefs } from '../composables/useTutorAvatarPrefs'
 import { useTutorSpeechQueue } from '../composables/useTutorSpeechQueue'
@@ -97,7 +97,8 @@ const contextDismissed = ref(false)
 const loading = ref(false)
 const streamingAnswer = ref('')
 const streamingEvidence = ref<{ triples?: unknown[] } | null>(null)
-const streamingStage = ref<'idle' | 'connecting' | 'knowledge' | 'streaming' | 'done'>('idle')
+const streamingStage = ref<'idle' | 'connecting' | 'orchestrating' | 'knowledge' | 'streaming' | 'done'>('idle')
+const streamingAgentTrace = ref<TutorAgentTraceStep[]>([])
 const error = ref('')
 const failedQuestion = ref('')
 const pendingAttachments = ref<TutorUploadedAttachment[]>([])
@@ -281,6 +282,7 @@ function persistStepHintSessions(map: Record<number, boolean>) {
 }
 
 const draftStepHint = ref(false)
+const socraticMode = ref(false)
 const sessionStepHints = ref<Record<number, boolean>>(loadStepHintSessions())
 const stepHintEnabled = computed<boolean>({
   get() {
@@ -297,6 +299,32 @@ const stepHintEnabled = computed<boolean>({
     draftStepHint.value = enabled
   },
 })
+
+function toggleStepHintEnabled(enabled: boolean) {
+  stepHintEnabled.value = enabled
+  if (enabled) {
+    socraticMode.value = false
+  }
+}
+
+function toggleSocraticMode(enabled: boolean) {
+  socraticMode.value = enabled
+  if (enabled) {
+    stepHintEnabled.value = false
+  }
+}
+
+function upsertStreamingTraceStep(step: TutorAgentTraceStep) {
+  if (!step?.id) return
+  const index = streamingAgentTrace.value.findIndex(item => item.id === step.id)
+  if (index >= 0) {
+    const next = [...streamingAgentTrace.value]
+    next[index] = { ...next[index], ...step }
+    streamingAgentTrace.value = next
+  } else {
+    streamingAgentTrace.value = [...streamingAgentTrace.value, step]
+  }
+}
 
 const sidebarCollapsed = ref(shouldCollapseSidebarByDefault())
 const mobileDrawerOpen = ref(false)
@@ -738,6 +766,7 @@ async function selectSession() {
   failedAsHint.value = false
   streamingAnswer.value = ''
   streamingEvidence.value = null
+  streamingAgentTrace.value = []
   messages.value = []
   if (!sessionId.value) return
   try {
@@ -775,6 +804,7 @@ function newSession() {
   error.value = ''
   streamingAnswer.value = ''
   streamingEvidence.value = null
+  streamingAgentTrace.value = []
   historyError.value = ''
   mobileDrawerOpen.value = false
 }
@@ -1037,6 +1067,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
   failedAsHint.value = false
   streamingAnswer.value = ''
   streamingEvidence.value = null
+  streamingAgentTrace.value = []
   streamingStage.value = 'connecting'
   abortController = new AbortController()
   messageListRef.value?.scrollToBottom(false)
@@ -1075,9 +1106,49 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
       prompt,
       LOCKED_TUTOR_MODE,
       (name, payload) => {
+        if (name === 'status' && payload?.stage === 'orchestrating') {
+          streamingStage.value = 'orchestrating'
+        }
+        if (name === 'agent_step' && payload) {
+          upsertStreamingTraceStep({
+            id: String(payload.stepId || payload.id || `agent-${Date.now()}`),
+            kind: String(payload.kind || 'agent'),
+            agentName: String(payload.agentName || 'TutorCoordinator'),
+            ...(payload.toolName ? { toolName: String(payload.toolName) } : {}),
+            ...(payload.phase ? { phase: String(payload.phase) } : {}),
+            status: String(payload.status || 'running'),
+            summary: String(payload.summary || '正在协同分析问题'),
+            ...(typeof payload.durationMs === 'number' ? { durationMs: payload.durationMs } : {}),
+          })
+        }
+        if (name === 'tool_call' && payload) {
+          upsertStreamingTraceStep({
+            id: String(payload.callId || `tool-${Date.now()}`),
+            kind: 'tool',
+            agentName: String(payload.agentName || 'TutorCoordinator'),
+            ...(payload.toolName ? { toolName: String(payload.toolName) } : {}),
+            phase: 'calling',
+            status: 'running',
+            summary: String(payload.inputSummary || `调用工具 ${payload.toolName || ''}`),
+          })
+        }
+        if (name === 'tool_result' && payload) {
+          upsertStreamingTraceStep({
+            id: String(payload.callId || `tool-${Date.now()}`),
+            kind: 'tool',
+            agentName: String(payload.agentName || 'TutorCoordinator'),
+            ...(payload.toolName ? { toolName: String(payload.toolName) } : {}),
+            phase: 'completed',
+            status: String(payload.status || 'success').toLowerCase(),
+            summary: String(payload.outputSummary || `工具 ${payload.toolName || ''} 执行完成`),
+            ...(typeof payload.durationMs === 'number' ? { durationMs: payload.durationMs } : {}),
+          })
+        }
         if (name === 'knowledge') {
           streamingEvidence.value = payload
-          if (streamingStage.value === 'connecting') streamingStage.value = 'knowledge'
+          if (streamingStage.value === 'connecting' || streamingStage.value === 'orchestrating') {
+            streamingStage.value = 'knowledge'
+          }
         }
         if (name === 'delta') {
           const piece = payload.content || ''
@@ -1094,6 +1165,8 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
       {
         historyMessages,
         historyEntities,
+        sessionId: String(activeSessionId),
+        ...(socraticMode.value ? { socraticMode: true } : {}),
         ...(focusEntities.value.length ? { entities: focusEntities.value } : {}),
         ...(askAttachments.length ? { attachments: askAttachments } : {}),
       }
@@ -1101,7 +1174,16 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
     streamingStage.value = 'done'
     speech.finishStreamSession()
 
-    const generatedResults: TutorAnswerResult[] = [data]
+    const mergedTrace = Array.isArray(data.agentTrace) && data.agentTrace.length
+      ? data.agentTrace
+      : [...streamingAgentTrace.value]
+    const finalSocratic = typeof data.socraticMode === 'boolean' ? data.socraticMode : socraticMode.value
+    const enrichedData: TutorAnswerResult = {
+      ...data,
+      ...(mergedTrace.length ? { agentTrace: mergedTrace } : {}),
+      ...(finalSocratic ? { socraticMode: true } : {}),
+    }
+    const generatedResults: TutorAnswerResult[] = [enrichedData]
     const content = generatedResults
       .map(r => r.error ? stripLegacyModePrefix(r.error) : stripLegacyModePrefix(r.answer || r.content || ''))
       .join('\n\n')
@@ -1171,6 +1253,7 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
     streamingStage.value = 'idle'
     streamingAnswer.value = ''
     streamingEvidence.value = null
+    streamingAgentTrace.value = []
     abortController = null
   }
 }
@@ -1360,6 +1443,8 @@ function toggleSidebarDesktop() {
             :streaming-answer="streamingAnswer"
             :streaming-evidence="streamingEvidence"
             :streaming-stage="streamingStage"
+            :streaming-agent-trace="streamingAgentTrace"
+            :streaming-socratic-mode="socraticMode"
             :loading="loading"
             :error="error"
             :retry-question="failedQuestion"
@@ -1401,11 +1486,13 @@ function toggleSidebarDesktop() {
               :hint-loading="hintLoading"
               :uploading-files="uploadingFiles"
               :step-hint-enabled="stepHintEnabled"
+              :socratic-mode="socraticMode"
               :context="context"
               :attachments="pendingAttachments"
               :upload-error="uploadError"
               @update:question="question = $event"
-              @update:step-hint-enabled="stepHintEnabled = $event"
+              @update:step-hint-enabled="toggleStepHintEnabled"
+              @update:socratic-mode="toggleSocraticMode"
               @add-files="handleAddFiles"
               @remove-attachment="handleRemoveAttachment"
               @submit="submit()"

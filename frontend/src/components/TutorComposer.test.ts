@@ -113,4 +113,19 @@ describe('TutorComposer', () => {
     await wrapper.get('[data-testid="tutor-attachment-remove"]').trigger('click')
     expect(wrapper.emitted('remove-attachment')).toEqual([['att-word-1']])
   })
+
+  it('renders Socratic guidance switch cleanly and emits update:socraticMode', async () => {
+    const wrapper = mount(TutorComposer, { props: { ...baseProps, socraticMode: false } })
+    const socraticSwitch = wrapper.get('[data-testid="tutor-socratic-switch"]')
+    expect(socraticSwitch.attributes('role')).toBe('switch')
+    expect(socraticSwitch.attributes('aria-checked')).toBe('false')
+    expect(socraticSwitch.text()).toContain('苏格拉底引导')
+
+    await socraticSwitch.trigger('click')
+    expect(wrapper.emitted('update:socraticMode')).toEqual([[true]])
+
+    await wrapper.setProps({ socraticMode: true })
+    expect(socraticSwitch.attributes('aria-checked')).toBe('true')
+    expect(socraticSwitch.classes()).toContain('is-active')
+  })
 })

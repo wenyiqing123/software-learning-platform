@@ -9,6 +9,7 @@ describe('thesis compliance guards', () => {
     const browserSource = [
       'src/views/TutorView.vue',
       'src/components/TutorAnswerCard.vue',
+      'src/components/TutorAgentTracePanel.vue',
       'src/components/TutorComposer.vue',
       'src/components/TutorMessageList.vue',
       'src/components/ExperimentResultGrid.vue',
@@ -31,6 +32,7 @@ describe('thesis compliance guards', () => {
       'src/views/LoginView.vue',
       'src/views/LearningReportView.vue',
       'src/components/StudyPortfolioHandoutPanel.vue',
+      'src/components/TutorAgentTracePanel.vue',
       'src/domain/reviewHandout.ts',
       'src/views/AdminContentCenterView.vue',
       'src/views/AdminExperimentCenterView.vue',

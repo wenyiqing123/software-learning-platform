@@ -60,6 +60,8 @@ export async function streamAsk(
     historyEntities: string[]
     entities?: string[]
     attachments?: StreamAskAttachmentPayload[]
+    sessionId?: string
+    socraticMode?: boolean
   }
 ) {
   const request = () => fetch('/api/ai/ask/stream', {

@@ -3,11 +3,12 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowDown, ArrowRight, BookOpen, CircleAlert, Copy, Database, FileText, GraduationCap, Image as ImageIcon, Lightbulb, Network, RefreshCw, Sparkles, Volume2, VolumeX } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import TutorAnswerCard from './TutorAnswerCard.vue'
+import TutorAgentTracePanel from './TutorAgentTracePanel.vue'
 import HintEvidenceTable from './HintEvidenceTable.vue'
 import TutorStepHintCard from './TutorStepHintCard.vue'
 import RealProgressBar from './RealProgressBar.vue'
 import type { ProgressStepMilestone } from '../composables/useObservableProgress'
-import type { StudentUnresolvedQuestion, UnresolvedTriageResult } from '../api/types'
+import type { StudentUnresolvedQuestion, TutorAgentTraceStep, UnresolvedTriageResult } from '../api/types'
 import type { NormalizedCitationTriple } from '../domain/citationAlignment'
 import { expandedHintLevelsInTurn, stripLegacyModePrefix, type TutorAnswerResult, type TutorChatMessage, type TutorQuickPrompt } from '../domain/tutorChat'
 
@@ -22,7 +23,9 @@ const props = withDefaults(defineProps<{
   messages: TutorChatMessage[]
   streamingAnswer: string
   streamingEvidence: { triples?: unknown[] } | null
-  streamingStage?: 'idle' | 'connecting' | 'knowledge' | 'streaming' | 'done'
+  streamingStage?: 'idle' | 'connecting' | 'orchestrating' | 'knowledge' | 'streaming' | 'done'
+  streamingAgentTrace?: TutorAgentTraceStep[]
+  streamingSocraticMode?: boolean
   loading: boolean
   error: string
   retryQuestion?: string
@@ -44,6 +47,8 @@ const props = withDefaults(defineProps<{
   speechFallbackNotice?: string
 }>(), {
   streamingStage: 'idle',
+  streamingAgentTrace: () => [],
+  streamingSocraticMode: false,
   quickPrompts: () => [],
   hintLoading: false,
   unresolvedByKey: () => ({}),
@@ -97,6 +102,8 @@ const streamingMilestones = computed<ProgressStepMilestone[]>(() => {
     : (props.streamingAnswer ? 'streaming' : props.streamingEvidence ? 'knowledge' : 'connecting')
   const tripleCount = props.streamingEvidence?.triples?.length || 0
   const charCount = props.streamingAnswer.length
+  const traceCount = props.streamingAgentTrace?.length || 0
+  const doneTraceCount = props.streamingAgentTrace?.filter(s => s.status !== 'running').length || 0
 
   return [
     {
@@ -107,13 +114,15 @@ const streamingMilestones = computed<ProgressStepMilestone[]>(() => {
     },
     {
       key: 'knowledge',
-      label: '图谱检索',
-      detail: props.streamingEvidence
-        ? `命中 ${tripleCount} 条证据`
-        : (effectiveStage === 'connecting' ? '等待检索' : '完成'),
+      label: '图谱与学情查证',
+      detail: traceCount > 0
+        ? `已完成 ${doneTraceCount}/${traceCount} 步查证`
+        : props.streamingEvidence
+          ? `命中 ${tripleCount} 条证据`
+          : (effectiveStage === 'connecting' ? '等待查证' : '完成'),
       state: effectiveStage === 'connecting'
         ? 'pending'
-        : (effectiveStage === 'knowledge' && !props.streamingAnswer ? 'active' : 'done'),
+        : ((effectiveStage === 'orchestrating' || effectiveStage === 'knowledge') && !props.streamingAnswer ? 'active' : 'done'),
     },
     {
       key: 'delta',
@@ -467,6 +476,9 @@ defineExpose({ scrollToBottom })
                 <span v-else-if="streamingEvidence">
                   已参考 {{ streamingEvidence.triples?.length || 0 }} 条课程图谱证据{{ streamingDisplayedAnswer ? '' : '，正在组织回答…' }}
                 </span>
+                <span v-else-if="streamingAgentTrace?.length || streamingStage === 'orchestrating'">
+                  多智能体正在协同分析学情与图谱证据…
+                </span>
                 <span v-else>正在检索课程知识图谱…</span>
               </div>
               <button
@@ -489,6 +501,12 @@ defineExpose({ scrollToBottom })
               :show-percentage="false"
               :milestones="streamingMilestones"
               aria-label="AI 助教实时回答阶段"
+            />
+            <TutorAgentTracePanel
+              v-if="streamingAgentTrace?.length"
+              :steps="streamingAgentTrace"
+              streaming
+              :socratic-mode="streamingSocraticMode"
             />
             <div v-if="streamingDisplayedAnswer" class="tutor-streaming-prose">
               <MarkdownContent :content="streamingDisplayedAnswer" />
