@@ -1,6 +1,7 @@
 package edu.wfust.learning.ai;
 
 import edu.wfust.learning.ai.FeynmanEvaluateResponse.TripleEvidence;
+import edu.wfust.learning.ai.agent.AgentObservabilityStore;
 import edu.wfust.learning.ai.agent.BoundedInMemoryAgentStateStore;
 import edu.wfust.learning.ai.agent.EvidenceAndAntiCheatMiddleware;
 import edu.wfust.learning.ai.agent.InputGuardAndBudgetMiddleware;
@@ -8,9 +9,12 @@ import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
 import edu.wfust.learning.ai.client.PythonKnowledgeClient;
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
 import edu.wfust.learning.ai.client.PythonTriple;
+import edu.wfust.learning.common.TraceHeaders;
 import io.agentscope.core.state.AgentStateStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -46,6 +50,7 @@ public class FeynmanEvaluationService {
     private final AiModelClient model;
     private final ObjectMapper objectMapper;
     private final AgentStateStore stateStore;
+    private final AgentObservabilityStore observabilityStore;
 
     public FeynmanEvaluationService(PythonKnowledgeClient knowledgeClient,
                                     @Qualifier("aiModelClient") AiModelClient model,
@@ -59,15 +64,33 @@ public class FeynmanEvaluationService {
         this(retrievalEnhancer, model, objectMapper, new BoundedInMemoryAgentStateStore());
     }
 
-    @Autowired
     public FeynmanEvaluationService(KnowledgeRetrievalEnhancer retrievalEnhancer,
                                     @Qualifier("aiModelClient") AiModelClient model,
                                     ObjectMapper objectMapper,
                                     AgentStateStore stateStore) {
+        this(retrievalEnhancer, model, objectMapper, stateStore, (AgentObservabilityStore) null);
+    }
+
+    @Autowired
+    public FeynmanEvaluationService(KnowledgeRetrievalEnhancer retrievalEnhancer,
+                                    @Qualifier("aiModelClient") AiModelClient model,
+                                    ObjectMapper objectMapper,
+                                    AgentStateStore stateStore,
+                                    ObjectProvider<AgentObservabilityStore> observabilityProvider) {
+        this(retrievalEnhancer, model, objectMapper, stateStore,
+                observabilityProvider == null ? null : observabilityProvider.getIfAvailable());
+    }
+
+    FeynmanEvaluationService(KnowledgeRetrievalEnhancer retrievalEnhancer,
+                             AiModelClient model,
+                             ObjectMapper objectMapper,
+                             AgentStateStore stateStore,
+                             AgentObservabilityStore observabilityStore) {
         this.retrievalEnhancer = retrievalEnhancer;
         this.model = model;
         this.objectMapper = objectMapper;
         this.stateStore = stateStore == null ? new BoundedInMemoryAgentStateStore() : stateStore;
+        this.observabilityStore = observabilityStore;
     }
 
     public FeynmanEvaluateResponse evaluate(FeynmanEvaluateRequest request) {
@@ -75,6 +98,7 @@ public class FeynmanEvaluationService {
     }
 
     public FeynmanEvaluateResponse evaluate(FeynmanEvaluateRequest request, String userId) {
+        long startedAt = System.nanoTime();
         String normUser = normalizeUser(userId);
         String topic = request.knowledgePoint().trim();
         String explanation = request.studentExplanation().trim();
@@ -90,43 +114,79 @@ public class FeynmanEvaluationService {
             previousState = null;
         }
 
-        PythonKnowledgeResponse knowledge = retrievalEnhancer.retrieve(
-                topic, List.of(topic), List.of(), List.of(), true);
-        if (knowledge == null) {
-            throw new KnowledgeServiceUnavailableException("知识检索服务暂不可用或响应不符合契约，请稍后重试。", null);
+        try {
+            PythonKnowledgeResponse knowledge = retrievalEnhancer.retrieve(
+                    topic, List.of(topic), List.of(), List.of(), true);
+            if (knowledge == null) {
+                throw new KnowledgeServiceUnavailableException("知识检索服务暂不可用或响应不符合契约，请稍后重试。", null);
+            }
+
+            List<TripleEvidence> evidenceTriples = deduplicateEvidence(knowledge.triples());
+            if (!knowledge.hasEvidence() || evidenceTriples.isEmpty()) {
+                FeynmanEvaluateResponse noEvidence = new FeynmanEvaluateResponse(
+                        topic,
+                        List.of(),
+                        List.of(),
+                        List.of("当前课程知识图谱暂未检索到「" + topic + "」对应的三元组证据，暂不给出对照打分，建议结合课程章节核对核心定义或更换检索概念后再自检。"),
+                        "你能结合课程章节内容，说说「" + topic + "」与前后知识点之间有什么关联吗？",
+                        List.of(),
+                        resolvedSessionId,
+                        1,
+                        List.of(),
+                        List.of(),
+                        0,
+                        false
+                );
+                recordFeynmanObs(normUser, resolvedSessionId, 1, startedAt, false, true, false);
+                return noEvidence;
+            }
+
+            int currentRound = previousState == null ? 1 : previousState.round() + 1;
+            String safeExplanation = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(explanation);
+            String systemPrompt = buildEvaluationSystemPrompt();
+            String userPrompt = buildEvaluationUserPrompt(topic, safeExplanation, evidenceTriples, previousState, currentRound);
+            var modelResponse = model.call(userPrompt, systemPrompt, FEYNMAN_EVALUATE_MAX_TOKENS);
+            String rawText = modelResponse.getResult().getOutput().getText();
+
+            FeynmanEvaluateResponse evaluated = parseAndGroundResponse(
+                    topic, safeExplanation, rawText, evidenceTriples, previousState, resolvedSessionId, currentRound);
+
+            saveUpdatedSessionState(normUser, resolvedSessionId, namespacedSessionId, topic,
+                    safeExplanation, evaluated, previousState);
+            recordFeynmanObs(normUser, resolvedSessionId, currentRound, startedAt,
+                    Boolean.TRUE.equals(evaluated.sessionCompleted()), false, false);
+            return evaluated;
+        } catch (RuntimeException ex) {
+            boolean degraded = ex instanceof KnowledgeServiceUnavailableException;
+            int round = previousState == null ? 1 : previousState.round() + 1;
+            recordFeynmanObs(normUser, resolvedSessionId, round, startedAt, false, degraded, !degraded);
+            throw ex;
         }
+    }
 
-        List<TripleEvidence> evidenceTriples = deduplicateEvidence(knowledge.triples());
-        if (!knowledge.hasEvidence() || evidenceTriples.isEmpty()) {
-            return new FeynmanEvaluateResponse(
-                    topic,
-                    List.of(),
-                    List.of(),
-                    List.of("当前课程知识图谱暂未检索到「" + topic + "」对应的三元组证据，暂不给出对照打分，建议结合课程章节核对核心定义或更换检索概念后再自检。"),
-                    "你能结合课程章节内容，说说「" + topic + "」与前后知识点之间有什么关联吗？",
-                    List.of(),
-                    resolvedSessionId,
-                    1,
-                    List.of(),
-                    List.of(),
-                    0,
-                    false
-            );
+    private void recordFeynmanObs(
+            String userId,
+            String sessionId,
+            int round,
+            long startedNanos,
+            boolean converged,
+            boolean degraded,
+            boolean failed
+    ) {
+        if (observabilityStore == null) {
+            return;
         }
-
-        int currentRound = previousState == null ? 1 : previousState.round() + 1;
-        String safeExplanation = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(explanation);
-        String systemPrompt = buildEvaluationSystemPrompt();
-        String userPrompt = buildEvaluationUserPrompt(topic, safeExplanation, evidenceTriples, previousState, currentRound);
-        var modelResponse = model.call(userPrompt, systemPrompt, FEYNMAN_EVALUATE_MAX_TOKENS);
-        String rawText = modelResponse.getResult().getOutput().getText();
-
-        FeynmanEvaluateResponse evaluated = parseAndGroundResponse(
-                topic, safeExplanation, rawText, evidenceTriples, previousState, resolvedSessionId, currentRound);
-
-        saveUpdatedSessionState(normUser, resolvedSessionId, namespacedSessionId, topic,
-                safeExplanation, evaluated, previousState);
-        return evaluated;
+        long elapsedMs = Math.max(0L, (System.nanoTime() - startedNanos) / 1_000_000L);
+        observabilityStore.recordFeynmanRound(
+                MDC.get(TraceHeaders.MDC_KEY),
+                userId,
+                sessionId,
+                round,
+                elapsedMs,
+                converged,
+                degraded,
+                failed
+        );
     }
 
     public void resetSession(String sessionId, String userId) {

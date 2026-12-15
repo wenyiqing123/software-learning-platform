@@ -15,6 +15,8 @@ public class AgentScopeProperties {
     private Session session = new Session();
     private Compaction compaction = new Compaction();
     private Hitl hitl = new Hitl();
+    private Studio studio = new Studio();
+    private Observability observability = new Observability();
 
     public boolean isEnabled() {
         return enabled;
@@ -62,6 +64,22 @@ public class AgentScopeProperties {
 
     public void setHitl(Hitl hitl) {
         this.hitl = hitl == null ? new Hitl() : hitl;
+    }
+
+    public Studio getStudio() {
+        return studio;
+    }
+
+    public void setStudio(Studio studio) {
+        this.studio = studio == null ? new Studio() : studio;
+    }
+
+    public Observability getObservability() {
+        return observability;
+    }
+
+    public void setObservability(Observability observability) {
+        this.observability = observability == null ? new Observability() : observability;
     }
 
     /** 分布式会话持久化配置（适配生产 Redis ACL ~slp:* 约束）。 */
@@ -238,6 +256,125 @@ public class AgentScopeProperties {
 
         public void setMaxMemoryProposals(int maxMemoryProposals) {
             this.maxMemoryProposals = Math.max(32, maxMemoryProposals);
+        }
+    }
+
+    /** AgentScope Studio 可选异步脱敏上报配置（默认关闭，绝不阻塞主链路）。 */
+    public static class Studio {
+        private boolean enabled = false;
+        private String url = "http://127.0.0.1:3000";
+        private String tracingUrl = "";
+        private String project = "software-learning-platform";
+        private String runName = "slp-ai-service";
+        private int timeoutMs = 2500;
+        private int queueCapacity = 128;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getUrl() {
+            return url;
+        }
+
+        public void setUrl(String url) {
+            this.url = url == null ? "" : url.trim();
+        }
+
+        public String getTracingUrl() {
+            return tracingUrl;
+        }
+
+        public void setTracingUrl(String tracingUrl) {
+            this.tracingUrl = tracingUrl == null ? "" : tracingUrl.trim();
+        }
+
+        public boolean hasValidStudioUrl() {
+            return isHttpUrl(url);
+        }
+
+        /**
+         * 规避 StudioManager 仅取 path 丢失协议与主机的缺陷：始终返回完整 http(s)://host[:port]/v1/traces。
+         */
+        public String resolvedTracingUrl() {
+            if (isHttpUrl(tracingUrl)) {
+                return tracingUrl.trim();
+            }
+            String base = hasValidStudioUrl() ? url.trim() : "http://127.0.0.1:3000";
+            while (base.endsWith("/")) {
+                base = base.substring(0, base.length() - 1);
+            }
+            return base + "/v1/traces";
+        }
+
+        private static boolean isHttpUrl(String candidate) {
+            if (candidate == null || candidate.isBlank()) {
+                return false;
+            }
+            String lower = candidate.trim().toLowerCase();
+            return lower.startsWith("http://") || lower.startsWith("https://");
+        }
+
+        public String getProject() {
+            return project;
+        }
+
+        public void setProject(String project) {
+            this.project = (project == null || project.isBlank()) ? "software-learning-platform" : project.trim();
+        }
+
+        public String getRunName() {
+            return runName;
+        }
+
+        public void setRunName(String runName) {
+            this.runName = (runName == null || runName.isBlank()) ? "slp-ai-service" : runName.trim();
+        }
+
+        public int getTimeoutMs() {
+            return timeoutMs;
+        }
+
+        public void setTimeoutMs(int timeoutMs) {
+            this.timeoutMs = Math.max(500, Math.min(15000, timeoutMs));
+        }
+
+        public int getQueueCapacity() {
+            return queueCapacity;
+        }
+
+        public void setQueueCapacity(int queueCapacity) {
+            this.queueCapacity = Math.max(16, Math.min(1024, queueCapacity));
+        }
+    }
+
+    /** 原生管理端「智能体观测台」聚合与窗口保留配置。 */
+    public static class Observability {
+        private int maxRecentTraces = 100;
+        private int retentionSeconds = 86400;
+
+        public int getMaxRecentTraces() {
+            return maxRecentTraces;
+        }
+
+        public void setMaxRecentTraces(int maxRecentTraces) {
+            this.maxRecentTraces = Math.max(20, Math.min(500, maxRecentTraces));
+        }
+
+        public int getRetentionSeconds() {
+            return retentionSeconds;
+        }
+
+        public void setRetentionSeconds(int retentionSeconds) {
+            this.retentionSeconds = Math.max(300, Math.min(604800, retentionSeconds));
+        }
+
+        public Duration retentionDuration() {
+            return Duration.ofSeconds(retentionSeconds);
         }
     }
 }

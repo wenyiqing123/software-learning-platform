@@ -107,6 +107,7 @@ class GatewayRouteConfigurationTest {
         assertThat(matchingRoute(routeDefinitions, "/api/ai/feynman/evaluate").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/dependencies").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/matrix-health").getId()).isEqualTo("ai-service");
+        assertThat(matchingRoute(routeDefinitions, "/api/ai/admin/agent-observability/overview").getId()).isEqualTo("ai-service");
     }
 
     @Test

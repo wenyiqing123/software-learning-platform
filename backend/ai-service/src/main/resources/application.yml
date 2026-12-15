@@ -69,6 +69,17 @@ agentscope:
     lock-ttl: ${AGENTSCOPE_HITL_LOCK_TTL:15s}
     max-proposals-per-turn: ${AGENTSCOPE_HITL_MAX_PROPOSALS_PER_TURN:3}
     max-memory-proposals: ${AGENTSCOPE_HITL_MAX_MEMORY_PROPOSALS:512}
+  studio:
+    enabled: ${AGENTSCOPE_STUDIO_ENABLED:false}
+    url: ${AGENTSCOPE_STUDIO_URL:http://127.0.0.1:3000}
+    tracing-url: ${AGENTSCOPE_STUDIO_TRACING_URL:}
+    project: ${AGENTSCOPE_STUDIO_PROJECT:software-learning-platform}
+    run-name: ${AGENTSCOPE_STUDIO_RUN_NAME:slp-ai-service}
+    timeout-ms: ${AGENTSCOPE_STUDIO_TIMEOUT_MS:2500}
+    queue-capacity: ${AGENTSCOPE_STUDIO_QUEUE_CAPACITY:128}
+  observability:
+    max-recent-traces: ${AGENTSCOPE_OBSERVABILITY_MAX_RECENT_TRACES:100}
+    retention-seconds: ${AGENTSCOPE_OBSERVABILITY_RETENTION_SECONDS:86400}
 
 python:
   knowledge:

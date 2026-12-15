@@ -124,4 +124,30 @@ class ComplianceGuardTest {
                 "系统提示词"
         );
     }
+
+    @Test
+    void agentObservabilityOverviewNeverLeaksPromptTextsOrSensitiveStudentPayloads() throws Exception {
+        var store = new edu.wfust.learning.ai.agent.AgentObservabilityStore();
+        store.recordTutorRun(
+                "trace-guard-[GROUNDED_ANSWER_V3]",
+                "42",
+                "session-42",
+                "TUTOR_ASK",
+                "agentscope-v3",
+                true,
+                88L,
+                256L,
+                "SUCCESS",
+                List.of(),
+                List.of()
+        );
+        String json = JsonMapper.builder().build().writeValueAsString(store.getOverview(10));
+        assertThat(json).contains("STU-").doesNotContain(
+                "[EVIDENCE_SELECTION_V1]",
+                "[GROUNDED_ANSWER_V3]",
+                "每条答案必须明确包含对应三元组",
+                "系统提示词",
+                "answer_json"
+        );
+    }
 }

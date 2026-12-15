@@ -18,6 +18,7 @@ import io.agentscope.core.state.AgentStateStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -47,15 +48,15 @@ public class HitlProposalService {
     private final AgentStateStore agentStateStore;
     private final AgentScopeProperties properties;
     private final Clock clock;
+    private final AgentObservabilityStore observabilityStore;
 
-    @Autowired
     public HitlProposalService(
             HitlProposalStore proposalStore,
             LearningWriteClient writeClient,
             AgentStateStore agentStateStore,
             AgentScopeProperties properties
     ) {
-        this(proposalStore, writeClient, agentStateStore, properties, Clock.systemUTC());
+        this(proposalStore, writeClient, agentStateStore, properties, Clock.systemUTC(), null);
     }
 
     public HitlProposalService(
@@ -65,11 +66,41 @@ public class HitlProposalService {
             AgentScopeProperties properties,
             Clock clock
     ) {
+        this(proposalStore, writeClient, agentStateStore, properties, clock, null);
+    }
+
+    @Autowired
+    public HitlProposalService(
+            HitlProposalStore proposalStore,
+            LearningWriteClient writeClient,
+            AgentStateStore agentStateStore,
+            AgentScopeProperties properties,
+            ObjectProvider<AgentObservabilityStore> observabilityProvider
+    ) {
+        this(
+                proposalStore,
+                writeClient,
+                agentStateStore,
+                properties,
+                Clock.systemUTC(),
+                observabilityProvider == null ? null : observabilityProvider.getIfAvailable()
+        );
+    }
+
+    HitlProposalService(
+            HitlProposalStore proposalStore,
+            LearningWriteClient writeClient,
+            AgentStateStore agentStateStore,
+            AgentScopeProperties properties,
+            Clock clock,
+            AgentObservabilityStore observabilityStore
+    ) {
         this.proposalStore = proposalStore;
         this.writeClient = writeClient;
         this.agentStateStore = agentStateStore;
         this.properties = properties == null ? new AgentScopeProperties() : properties;
         this.clock = clock == null ? Clock.systemUTC() : clock;
+        this.observabilityStore = observabilityStore;
     }
 
     public List<HitlProposalView> listProposals(String studentId, String sessionIdFilter) {
@@ -109,6 +140,7 @@ public class HitlProposalService {
         if (proposal.status() == HitlProposalStatus.EXPIRED || now > proposal.expiresAt()) {
             if (proposal.status() != HitlProposalStatus.EXPIRED) {
                 proposalStore.save(proposal.withExpired());
+                recordHitlDecisionObs(null, studentId, proposal, proposal.status().name(), "EXPIRED", 0L);
             }
             throw new AiFailure(HttpStatus.GONE, "HITL_PROPOSAL_EXPIRED", "该学习行动建议已超过有效期，请向助教重新发起生成。", true);
         }
@@ -130,11 +162,13 @@ public class HitlProposalService {
             }
             if (latest.status() == HitlProposalStatus.EXPIRED || checkTime > latest.expiresAt()) {
                 proposalStore.save(latest.withExpired());
+                recordHitlDecisionObs(null, studentId, latest, latest.status().name(), "EXPIRED", 0L);
                 throw new AiFailure(HttpStatus.GONE, "HITL_PROPOSAL_EXPIRED", "该学习行动建议已超过有效期，请向助教重新发起生成。", true);
             }
 
             Map<String, Object> effectivePayload = applySafeOverrides(latest, request);
             String traceId = MDC.get(TraceHeaders.MDC_KEY);
+            long startedNanos = System.nanoTime();
             try {
                 LearningWriteClient.ExecutionOutcome outcome = writeClient.executeApprovedProposal(
                         latest, effectivePayload, authorizationHeader, traceId);
@@ -152,6 +186,8 @@ public class HitlProposalService {
                         approved,
                         "学生已确认执行「" + approved.actionType().label() + "：" + approved.title() + "」，执行结果：" + outcome.resultSummary()
                 );
+                long durationMs = Math.max(0L, (System.nanoTime() - startedNanos) / 1_000_000L);
+                recordHitlDecisionObs(traceId, studentId, approved, latest.status().name(), "APPROVED", durationMs);
                 return new HitlDecisionResponse(HitlProposalModels.toView(approved, decidedAt), false, recorded);
             } catch (RuntimeException ex) {
                 long failedAt = clock.instant().toEpochMilli();
@@ -165,6 +201,8 @@ public class HitlProposalService {
                         failed,
                         "学生确认执行「" + failed.actionType().label() + "：" + failed.title() + "」时未能完成：" + failureMsg
                 );
+                long durationMs = Math.max(0L, (System.nanoTime() - startedNanos) / 1_000_000L);
+                recordHitlDecisionObs(traceId, studentId, failed, latest.status().name(), "FAILED", durationMs);
                 throw ex;
             }
         } finally {
@@ -185,6 +223,7 @@ public class HitlProposalService {
         if (proposal.status() == HitlProposalStatus.EXPIRED || now > proposal.expiresAt()) {
             if (proposal.status() != HitlProposalStatus.EXPIRED) {
                 proposalStore.save(proposal.withExpired());
+                recordHitlDecisionObs(null, studentId, proposal, proposal.status().name(), "EXPIRED", 0L);
             }
             throw new AiFailure(HttpStatus.GONE, "HITL_PROPOSAL_EXPIRED", "该学习行动建议已超过有效期。", true);
         }
@@ -205,6 +244,7 @@ public class HitlProposalService {
             }
             if (latest.status() == HitlProposalStatus.EXPIRED || checkTime > latest.expiresAt()) {
                 proposalStore.save(latest.withExpired());
+                recordHitlDecisionObs(null, studentId, latest, latest.status().name(), "EXPIRED", 0L);
                 throw new AiFailure(HttpStatus.GONE, "HITL_PROPOSAL_EXPIRED", "该学习行动建议已超过有效期。", true);
             }
 
@@ -219,10 +259,35 @@ public class HitlProposalService {
                     rejected,
                     "学生已拒绝行动建议「" + rejected.actionType().label() + "：" + rejected.title() + "」（原因：" + cleanReason + "）。"
             );
+            recordHitlDecisionObs(MDC.get(TraceHeaders.MDC_KEY), studentId, rejected, latest.status().name(), "REJECTED", 0L);
             return new HitlDecisionResponse(HitlProposalModels.toView(rejected, decidedAt), false, recorded);
         } finally {
             proposalStore.releaseExecutionLock(proposal.proposalId(), lockToken);
         }
+    }
+
+    private void recordHitlDecisionObs(
+            String traceId,
+            String studentId,
+            HitlProposal proposal,
+            String previousStatus,
+            String finalStatus,
+            long durationMs
+    ) {
+        if (observabilityStore == null || proposal == null) {
+            return;
+        }
+        String actionName = proposal.actionType() == null ? "" : proposal.actionType().name();
+        String effectiveTrace = traceId != null ? traceId : MDC.get(TraceHeaders.MDC_KEY);
+        observabilityStore.recordHitlDecision(
+                effectiveTrace,
+                studentId,
+                proposal.sessionId(),
+                actionName,
+                previousStatus,
+                finalStatus,
+                durationMs
+        );
     }
 
     private HitlProposal loadOwnedProposal(String studentId, String proposalId) {

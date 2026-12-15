@@ -1,0 +1,766 @@
+package edu.wfust.learning.ai.agent;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.HitlMetrics;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.OverviewResponse;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.RecentTraceItem;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.RuntimeHealth;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.SubAgentStat;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.SummaryMetrics;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.ToolStat;
+import edu.wfust.learning.ai.agent.HitlProposalModels.HitlActionType;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Service;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * 原生管理端「智能体观测台」聚合记录与脱敏存储：
+ * - 所有采集仅包含去标识化会话标签、traceId、智能体/工具名、耗时、Token 与 HITL 终态分布；
+ * - 可选通过严格 ACL 安全的 GET / SET EX 将脱敏聚合快照镜像到 Redis（键 slp:as:obs:overview）；
+ * - 任何统计与 Redis 异常均安全隔离，绝不阻断学生问答、费曼评测或 HITL 审批主流程。
+ */
+@Service
+public class AgentObservabilityStore {
+    private static final Logger log = LoggerFactory.getLogger(AgentObservabilityStore.class);
+    private static final int DURATION_WINDOW_SIZE = 512;
+    private static final int TOOL_DURATION_WINDOW_SIZE = 256;
+    private static final String COMPLIANCE_NOTICE =
+            "仅展示去标识化运行摘要、工具耗时与审批计数；不含后台约束模板文本、学生对话原文、附件载荷与题库答案。";
+
+    private static final Map<String, String> SUBAGENT_LABELS = Map.of(
+            "LearnerContextAnalyst", "学情诊断专员",
+            "GraphEvidenceCoach", "图谱核查专员",
+            "FeynmanDialogueAgent", "多轮费曼教练"
+    );
+
+    private static final Map<String, String> TOOL_DISPLAY_LABELS = Map.ofEntries(
+            Map.entry("retrieve_course_knowledge_graph", "检索课程知识图谱"),
+            Map.entry("get_prerequisite_path", "查询先修依赖路径"),
+            Map.entry("get_published_micro_lesson", "读取已发布微课"),
+            Map.entry("get_student_mastery_map", "读取时间衰减掌握度"),
+            Map.entry("get_cognitive_learning_pathway", "读取认知诊断路径"),
+            Map.entry("get_wrong_book_summary", "读取错题薄弱摘要"),
+            Map.entry("get_due_spaced_reviews", "读取到期复习队列"),
+            Map.entry("get_today_study_plan", "读取今日学习计划"),
+            Map.entry("get_learning_recommendations", "读取规则推荐列表"),
+            Map.entry(HitlActionType.CREATE_LEARNING_NOTE.toolName(), "提议保存学习笔记"),
+            Map.entry(HitlActionType.CREATE_FLASHCARD.toolName(), "提议加入记忆闪卡"),
+            Map.entry(HitlActionType.ADD_STUDY_PLAN_ITEM.toolName(), "提议追加学习计划"),
+            Map.entry(HitlActionType.SCHEDULE_WRONG_REVIEW.toolName(), "提议优先错题复习")
+    );
+
+    private final AgentScopeProperties properties;
+    private final StringRedisTemplate redisTemplate;
+    private final SanitizedStudioBridge studioBridge;
+    private final Clock clock;
+    private final ObjectMapper jsonMapper = new ObjectMapper();
+    private final Object lock = new Object();
+    private final AtomicBoolean snapshotLoaded = new AtomicBoolean(false);
+
+    private long totalRuns;
+    private long successRuns;
+    private long failedRuns;
+    private long degradedRuns;
+    private long durationSumMs;
+    private long totalEstimatedTokens;
+    private long socraticRuns;
+    private long feynmanRuns;
+    private long feynmanConvergedCount;
+    private final Deque<Long> durationSamples = new ArrayDeque<>();
+
+    private long totalProposals;
+    private long pendingCount;
+    private long approvedCount;
+    private long rejectedCount;
+    private long expiredCount;
+    private long failedCount;
+
+    private final Map<String, Long> subAgentInvocations = new LinkedHashMap<>();
+    private final Map<String, ToolAccumulator> toolAccumulators = new LinkedHashMap<>();
+    private final Deque<RecentTraceItem> recentTraces = new ArrayDeque<>();
+
+    @Autowired
+    public AgentObservabilityStore(
+            AgentScopeProperties properties,
+            ObjectProvider<StringRedisTemplate> redisProvider,
+            SanitizedStudioBridge studioBridge
+    ) {
+        this(
+                properties,
+                redisProvider == null ? null : redisProvider.getIfAvailable(),
+                studioBridge,
+                Clock.systemUTC()
+        );
+    }
+
+    public AgentObservabilityStore() {
+        this(new AgentScopeProperties(), (StringRedisTemplate) null, null, Clock.systemUTC());
+    }
+
+    AgentObservabilityStore(
+            AgentScopeProperties properties,
+            StringRedisTemplate redisTemplate,
+            SanitizedStudioBridge studioBridge,
+            Clock clock
+    ) {
+        this.properties = properties == null ? new AgentScopeProperties() : properties;
+        this.redisTemplate = redisTemplate;
+        this.studioBridge = studioBridge == null
+                ? new SanitizedStudioBridge(this.properties)
+                : studioBridge;
+        this.clock = clock == null ? Clock.systemUTC() : clock;
+    }
+
+    /**
+     * 记录一次多智能体自由问答 / 苏格拉底引导执行结果（异常全隔离）。
+     */
+    public void recordTutorRun(
+            String traceId,
+            String userId,
+            String sessionId,
+            String activityType,
+            String engine,
+            boolean socraticMode,
+            long durationMs,
+            long estimatedTokens,
+            String outcomeStatus,
+            List<AgentTraceStep> steps,
+            List<HitlProposalModels.HitlProposalView> proposalsCreated
+    ) {
+        try {
+            ensureSnapshotLoaded();
+            long cleanDuration = Math.max(0L, durationMs);
+            long cleanTokens = Math.max(0L, estimatedTokens);
+            String cleanStatus = normalizeStatus(outcomeStatus);
+            String cleanEngine = SanitizedStudioBridge.scrubLine(
+                    engine == null || engine.isBlank() ? TutorAgentOrchestrator.ENGINE_NAME : engine, 32);
+            String cleanActivity = SanitizedStudioBridge.scrubLine(
+                    activityType == null || activityType.isBlank() ? "TUTOR_STREAM" : activityType, 32);
+            String anonTag = anonymizeSessionTag(userId, sessionId);
+            String cleanTraceId = SanitizedStudioBridge.scrubLine(traceId, 64);
+
+            Set<String> delegated = new LinkedHashSet<>();
+            int toolCount = 0;
+
+            PersistedSnapshot snapshotToPersist;
+            RecentTraceItem traceItem;
+
+            synchronized (lock) {
+                totalRuns++;
+                if ("SUCCESS".equals(cleanStatus)) {
+                    successRuns++;
+                } else if ("DEGRADED".equals(cleanStatus)) {
+                    degradedRuns++;
+                } else {
+                    failedRuns++;
+                }
+                if (socraticMode) {
+                    socraticRuns++;
+                }
+                durationSumMs += cleanDuration;
+                totalEstimatedTokens += cleanTokens;
+                appendBoundedSample(durationSamples, cleanDuration, DURATION_WINDOW_SIZE);
+
+                if (steps != null) {
+                    for (AgentTraceStep step : steps) {
+                        if (step == null || step.toolName() == null || step.toolName().isBlank()) {
+                            continue;
+                        }
+                        if ("agent".equalsIgnoreCase(step.kind())) {
+                            String subAgent = mapDelegatedSubAgent(step.toolName());
+                            if (subAgent != null) {
+                                delegated.add(subAgent);
+                                subAgentInvocations.merge(subAgent, 1L, Long::sum);
+                            }
+                        } else if ("tool".equalsIgnoreCase(step.kind())) {
+                            toolCount++;
+                            ToolAccumulator acc = toolAccumulators.computeIfAbsent(
+                                    step.toolName().trim(), ToolAccumulator::new);
+                            acc.record(step.status(), step.durationMs());
+                        }
+                    }
+                }
+
+                int createdSize = proposalsCreated == null ? 0 : proposalsCreated.size();
+                if (createdSize > 0) {
+                    pendingCount += createdSize;
+                    totalProposals += createdSize;
+                }
+
+                String firstAction = createdSize > 0 ? proposalsCreated.getFirst().actionType() : null;
+                String firstOutcome = createdSize > 0 ? proposalsCreated.getFirst().status() : null;
+                traceItem = new RecentTraceItem(
+                        cleanTraceId,
+                        anonTag,
+                        cleanActivity,
+                        cleanEngine,
+                        socraticMode,
+                        List.copyOf(delegated),
+                        toolCount,
+                        cleanDuration,
+                        cleanTokens,
+                        cleanStatus,
+                        firstAction,
+                        firstOutcome,
+                        Instant.ofEpochMilli(clock.millis()).toString()
+                );
+                addRecentTraceLocked(traceItem);
+                snapshotToPersist = toPersistedSnapshotLocked();
+            }
+
+            persistSnapshotQuietly(snapshotToPersist);
+            studioBridge.publishAsync(traceItem);
+        } catch (Throwable ex) {
+            log.debug("Ignored observability recordTutorRun error: {}", ex.getMessage());
+        }
+    }
+
+    /**
+     * 记录一次多轮费曼自检评测（仅脱敏计数与收敛状态，绝不保存讲解文本）。
+     */
+    public void recordFeynmanRound(
+            String traceId,
+            String userId,
+            String sessionId,
+            int round,
+            long durationMs,
+            boolean converged,
+            boolean degraded,
+            boolean failed
+    ) {
+        try {
+            ensureSnapshotLoaded();
+            long cleanDuration = Math.max(0L, durationMs);
+            String cleanStatus = failed ? "ERROR" : (degraded ? "DEGRADED" : "SUCCESS");
+            String anonTag = anonymizeSessionTag(userId, sessionId);
+            String cleanTraceId = SanitizedStudioBridge.scrubLine(traceId, 64);
+
+            PersistedSnapshot snapshotToPersist;
+            RecentTraceItem traceItem;
+
+            synchronized (lock) {
+                totalRuns++;
+                feynmanRuns++;
+                if (converged) {
+                    feynmanConvergedCount++;
+                }
+                if ("SUCCESS".equals(cleanStatus)) {
+                    successRuns++;
+                } else if ("DEGRADED".equals(cleanStatus)) {
+                    degradedRuns++;
+                } else {
+                    failedRuns++;
+                }
+                durationSumMs += cleanDuration;
+                appendBoundedSample(durationSamples, cleanDuration, DURATION_WINDOW_SIZE);
+                subAgentInvocations.merge("FeynmanDialogueAgent", 1L, Long::sum);
+
+                traceItem = new RecentTraceItem(
+                        cleanTraceId,
+                        anonTag,
+                        "FEYNMAN_R" + Math.max(1, round),
+                        TutorAgentOrchestrator.ENGINE_NAME,
+                        false,
+                        List.of("FeynmanDialogueAgent"),
+                        1,
+                        cleanDuration,
+                        0L,
+                        cleanStatus,
+                        null,
+                        converged ? "CONVERGED" : "CONTINUE",
+                        Instant.ofEpochMilli(clock.millis()).toString()
+                );
+                addRecentTraceLocked(traceItem);
+                snapshotToPersist = toPersistedSnapshotLocked();
+            }
+
+            persistSnapshotQuietly(snapshotToPersist);
+            studioBridge.publishAsync(traceItem);
+        } catch (Throwable ex) {
+            log.debug("Ignored observability recordFeynmanRound error: {}", ex.getMessage());
+        }
+    }
+
+    /**
+     * 记录 HITL 审批状态流转（维持提案桶总数守恒，仅含动作类型与状态，不含正文参数）。
+     */
+    public void recordHitlDecision(
+            String traceId,
+            String userId,
+            String sessionId,
+            String actionType,
+            String previousStatus,
+            String finalStatus,
+            long durationMs
+    ) {
+        try {
+            ensureSnapshotLoaded();
+            String cleanPrev = previousStatus == null ? "" : previousStatus.trim().toUpperCase();
+            String cleanFinal = finalStatus == null ? "FAILED" : finalStatus.trim().toUpperCase();
+            String cleanAction = SanitizedStudioBridge.scrubLine(actionType, 40);
+            String anonTag = anonymizeSessionTag(userId, sessionId);
+            String cleanTraceId = SanitizedStudioBridge.scrubLine(traceId, 64);
+            long cleanDuration = Math.max(0L, durationMs);
+
+            PersistedSnapshot snapshotToPersist;
+            RecentTraceItem traceItem;
+
+            synchronized (lock) {
+                decrementBucketLocked(cleanPrev);
+                incrementBucketLocked(cleanFinal);
+                long bucketSum = pendingCount + approvedCount + rejectedCount + expiredCount + failedCount;
+                if (totalProposals < bucketSum) {
+                    totalProposals = bucketSum;
+                }
+
+                String traceStatus = switch (cleanFinal) {
+                    case "FAILED" -> "ERROR";
+                    case "EXPIRED" -> "DEGRADED";
+                    default -> "SUCCESS";
+                };
+                traceItem = new RecentTraceItem(
+                        cleanTraceId,
+                        anonTag,
+                        "HITL_DECISION",
+                        TutorAgentOrchestrator.ENGINE_NAME,
+                        false,
+                        List.of(),
+                        0,
+                        cleanDuration,
+                        0L,
+                        traceStatus,
+                        cleanAction,
+                        cleanFinal,
+                        Instant.ofEpochMilli(clock.millis()).toString()
+                );
+                addRecentTraceLocked(traceItem);
+                snapshotToPersist = toPersistedSnapshotLocked();
+            }
+
+            persistSnapshotQuietly(snapshotToPersist);
+            studioBridge.publishAsync(traceItem);
+        } catch (Throwable ex) {
+            log.debug("Ignored observability recordHitlDecision error: {}", ex.getMessage());
+        }
+    }
+
+    public OverviewResponse getOverview(int limit) {
+        ensureSnapshotLoaded();
+        int effectiveLimit = Math.max(1, Math.min(100, limit));
+        SanitizedStudioBridge.StudioHealthSnapshot studioHealth = studioBridge.healthSnapshot();
+        RuntimeHealth runtime = new RuntimeHealth(
+                properties.isEnabled(),
+                useRedis() ? "redis" : "memory",
+                studioHealth.enabled(),
+                studioHealth.status(),
+                studioHealth.urlConfigured(),
+                studioHealth.project(),
+                studioHealth.droppedReports(),
+                studioHealth.lastReportAt(),
+                studioHealth.lastErrorSummary()
+        );
+
+        synchronized (lock) {
+            long avgDuration = totalRuns == 0 ? 0L : Math.round((double) durationSumMs / totalRuns);
+            long p95Duration = computeP95(durationSamples);
+            double socraticRatio = totalRuns == 0 ? 0.0 : roundOneDecimal((socraticRuns * 100.0) / totalRuns);
+            SummaryMetrics summary = new SummaryMetrics(
+                    totalRuns,
+                    successRuns,
+                    failedRuns,
+                    degradedRuns,
+                    avgDuration,
+                    p95Duration,
+                    totalEstimatedTokens,
+                    socraticRuns,
+                    socraticRatio,
+                    feynmanRuns,
+                    feynmanConvergedCount
+            );
+
+            List<SubAgentStat> subAgents = subAgentInvocations.entrySet().stream()
+                    .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+                    .map(e -> new SubAgentStat(
+                            e.getKey(),
+                            SUBAGENT_LABELS.getOrDefault(e.getKey(), e.getKey()),
+                            e.getValue()))
+                    .toList();
+
+            List<ToolStat> tools = toolAccumulators.values().stream()
+                    .sorted(Comparator.comparingLong((ToolAccumulator a) -> a.calls).reversed())
+                    .map(ToolAccumulator::toStat)
+                    .toList();
+
+            long decided = approvedCount + rejectedCount;
+            double approvalRate = decided == 0 ? 0.0 : roundOneDecimal((approvedCount * 100.0) / decided);
+            HitlMetrics hitl = new HitlMetrics(
+                    totalProposals,
+                    pendingCount,
+                    approvedCount,
+                    rejectedCount,
+                    expiredCount,
+                    failedCount,
+                    approvalRate
+            );
+
+            List<RecentTraceItem> traces = recentTraces.stream()
+                    .limit(effectiveLimit)
+                    .toList();
+
+            return new OverviewResponse(
+                    runtime,
+                    summary,
+                    subAgents,
+                    tools,
+                    hitl,
+                    traces,
+                    COMPLIANCE_NOTICE,
+                    Instant.ofEpochMilli(clock.millis()).toString()
+            );
+        }
+    }
+
+    static String anonymizeSessionTag(String userId, String sessionId) {
+        String rawUser = userId == null ? "" : userId.trim();
+        String rawSession = sessionId == null ? "" : sessionId.trim();
+        if (rawUser.isEmpty() && rawSession.isEmpty()) {
+            return "STU-ANON";
+        }
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest((rawUser + "|" + rawSession).getBytes(StandardCharsets.UTF_8));
+            String hex = HexFormat.of().formatHex(digest);
+            return "STU-" + hex.substring(0, 6).toUpperCase();
+        } catch (NoSuchAlgorithmException impossible) {
+            return "STU-ANON";
+        }
+    }
+
+    private static String mapDelegatedSubAgent(String toolName) {
+        if ("call_learner_context_analyst".equals(toolName)) {
+            return "LearnerContextAnalyst";
+        }
+        if ("call_graph_evidence_coach".equals(toolName)) {
+            return "GraphEvidenceCoach";
+        }
+        return null;
+    }
+
+    private static String normalizeStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return "SUCCESS";
+        }
+        return switch (status.trim().toUpperCase()) {
+            case "DEGRADED" -> "DEGRADED";
+            case "ERROR", "FAILED" -> "ERROR";
+            default -> "SUCCESS";
+        };
+    }
+
+    private void decrementBucketLocked(String status) {
+        switch (status) {
+            case "PENDING" -> pendingCount = Math.max(0L, pendingCount - 1);
+            case "FAILED" -> failedCount = Math.max(0L, failedCount - 1);
+            case "APPROVED" -> approvedCount = Math.max(0L, approvedCount - 1);
+            case "REJECTED" -> rejectedCount = Math.max(0L, rejectedCount - 1);
+            case "EXPIRED" -> expiredCount = Math.max(0L, expiredCount - 1);
+            default -> {
+                // 未事前登记的提案直接计新桶
+            }
+        }
+    }
+
+    private void incrementBucketLocked(String status) {
+        switch (status) {
+            case "PENDING" -> pendingCount++;
+            case "APPROVED" -> approvedCount++;
+            case "REJECTED" -> rejectedCount++;
+            case "EXPIRED" -> expiredCount++;
+            default -> failedCount++;
+        }
+    }
+
+    private void addRecentTraceLocked(RecentTraceItem item) {
+        recentTraces.addFirst(item);
+        int cap = properties.getObservability().getMaxRecentTraces();
+        while (recentTraces.size() > cap) {
+            recentTraces.removeLast();
+        }
+    }
+
+    private boolean useRedis() {
+        return redisTemplate != null
+                && properties.getSession() != null
+                && "redis".equalsIgnoreCase(properties.getSession().getStore());
+    }
+
+    private String redisOverviewKey() {
+        String prefix = properties.getSession() != null ? properties.getSession().getKeyPrefix() : "slp:as:";
+        return prefix + "obs:overview";
+    }
+
+    private void ensureSnapshotLoaded() {
+        if (!snapshotLoaded.compareAndSet(false, true) || !useRedis()) {
+            return;
+        }
+        try {
+            String raw = redisTemplate.opsForValue().get(redisOverviewKey());
+            if (raw == null || raw.isBlank()) {
+                return;
+            }
+            PersistedSnapshot loaded = jsonMapper.readValue(raw, PersistedSnapshot.class);
+            if (loaded == null) {
+                return;
+            }
+            synchronized (lock) {
+                if (this.totalRuns > 0 || this.totalProposals > 0) {
+                    return;
+                }
+                this.totalRuns = Math.max(0L, loaded.totalRuns());
+                this.successRuns = Math.max(0L, loaded.successRuns());
+                this.failedRuns = Math.max(0L, loaded.failedRuns());
+                this.degradedRuns = Math.max(0L, loaded.degradedRuns());
+                this.durationSumMs = Math.max(0L, loaded.durationSumMs());
+                this.totalEstimatedTokens = Math.max(0L, loaded.totalEstimatedTokens());
+                this.socraticRuns = Math.max(0L, loaded.socraticRuns());
+                this.feynmanRuns = Math.max(0L, loaded.feynmanRuns());
+                this.feynmanConvergedCount = Math.max(0L, loaded.feynmanConvergedCount());
+                if (loaded.durationSamples() != null) {
+                    for (Long sample : loaded.durationSamples()) {
+                        if (sample != null && sample >= 0) {
+                            appendBoundedSample(durationSamples, sample, DURATION_WINDOW_SIZE);
+                        }
+                    }
+                }
+                this.totalProposals = Math.max(0L, loaded.totalProposals());
+                this.pendingCount = Math.max(0L, loaded.pendingCount());
+                this.approvedCount = Math.max(0L, loaded.approvedCount());
+                this.rejectedCount = Math.max(0L, loaded.rejectedCount());
+                this.expiredCount = Math.max(0L, loaded.expiredCount());
+                this.failedCount = Math.max(0L, loaded.failedCount());
+                if (loaded.subAgentInvocations() != null) {
+                    this.subAgentInvocations.putAll(loaded.subAgentInvocations());
+                }
+                if (loaded.tools() != null) {
+                    for (PersistedTool tool : loaded.tools()) {
+                        if (tool != null && tool.toolName() != null && !tool.toolName().isBlank()) {
+                            ToolAccumulator acc = new ToolAccumulator(tool.toolName());
+                            acc.restore(tool);
+                            this.toolAccumulators.put(tool.toolName(), acc);
+                        }
+                    }
+                }
+                if (loaded.recentTraces() != null) {
+                    int cap = properties.getObservability().getMaxRecentTraces();
+                    for (RecentTraceItem item : loaded.recentTraces()) {
+                        if (item != null && recentTraces.size() < cap) {
+                            recentTraces.addLast(item);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Failed to load observability snapshot from Redis, keeping in-memory metrics: {}", ex.getMessage());
+        }
+    }
+
+    private void persistSnapshotQuietly(PersistedSnapshot snapshot) {
+        if (!useRedis() || snapshot == null) {
+            return;
+        }
+        try {
+            String json = jsonMapper.writeValueAsString(snapshot);
+            redisTemplate.opsForValue().set(
+                    redisOverviewKey(),
+                    json,
+                    properties.getObservability().retentionDuration()
+            );
+        } catch (Exception ex) {
+            log.warn("Failed to persist observability snapshot to Redis (ignored): {}", ex.getMessage());
+        }
+    }
+
+    private PersistedSnapshot toPersistedSnapshotLocked() {
+        List<PersistedTool> toolList = toolAccumulators.values().stream()
+                .map(ToolAccumulator::toPersisted)
+                .toList();
+        return new PersistedSnapshot(
+                totalRuns,
+                successRuns,
+                failedRuns,
+                degradedRuns,
+                durationSumMs,
+                totalEstimatedTokens,
+                socraticRuns,
+                feynmanRuns,
+                feynmanConvergedCount,
+                List.copyOf(durationSamples),
+                totalProposals,
+                pendingCount,
+                approvedCount,
+                rejectedCount,
+                expiredCount,
+                failedCount,
+                Map.copyOf(subAgentInvocations),
+                toolList,
+                List.copyOf(recentTraces)
+        );
+    }
+
+    private static void appendBoundedSample(Deque<Long> target, long value, int maxLen) {
+        target.addLast(Math.max(0L, value));
+        while (target.size() > maxLen) {
+            target.removeFirst();
+        }
+    }
+
+    private static long computeP95(Deque<Long> samples) {
+        if (samples == null || samples.isEmpty()) {
+            return 0L;
+        }
+        long[] sorted = new long[samples.size()];
+        int i = 0;
+        for (Long v : samples) {
+            sorted[i++] = v == null ? 0L : v;
+        }
+        Arrays.sort(sorted);
+        int idx = Math.max(0, Math.min(sorted.length - 1, (int) Math.ceil(0.95 * sorted.length) - 1));
+        return sorted[idx];
+    }
+
+    private static double roundOneDecimal(double val) {
+        return Math.round(val * 10.0) / 10.0;
+    }
+
+    private static final class ToolAccumulator {
+        private final String toolName;
+        private long calls;
+        private long successCalls;
+        private long errorCalls;
+        private long blockedCalls;
+        private long askingCalls;
+        private long durationSumMs;
+        private final Deque<Long> samples = new ArrayDeque<>();
+
+        ToolAccumulator(String toolName) {
+            this.toolName = SanitizedStudioBridge.scrubLine(toolName, 64);
+        }
+
+        void record(String status, Long durationMs) {
+            calls++;
+            String normalized = status == null ? "success" : status.trim().toLowerCase();
+            switch (normalized) {
+                case "error" -> errorCalls++;
+                case "blocked" -> blockedCalls++;
+                case "asking" -> askingCalls++;
+                default -> successCalls++;
+            }
+            if (durationMs != null && durationMs >= 0L) {
+                durationSumMs += durationMs;
+                appendBoundedSample(samples, durationMs, TOOL_DURATION_WINDOW_SIZE);
+            }
+        }
+
+        void restore(PersistedTool saved) {
+            this.calls = Math.max(0L, saved.calls());
+            this.successCalls = Math.max(0L, saved.successCalls());
+            this.errorCalls = Math.max(0L, saved.errorCalls());
+            this.blockedCalls = Math.max(0L, saved.blockedCalls());
+            this.askingCalls = Math.max(0L, saved.askingCalls());
+            this.durationSumMs = Math.max(0L, saved.durationSumMs());
+            if (saved.samples() != null) {
+                for (Long v : saved.samples()) {
+                    if (v != null && v >= 0L) {
+                        appendBoundedSample(samples, v, TOOL_DURATION_WINDOW_SIZE);
+                    }
+                }
+            }
+        }
+
+        ToolStat toStat() {
+            long okDenominator = calls;
+            long nonFailed = successCalls + askingCalls;
+            double rate = okDenominator == 0 ? 0.0 : roundOneDecimal((nonFailed * 100.0) / okDenominator);
+            long avg = calls == 0 ? 0L : Math.round((double) durationSumMs / calls);
+            long p95 = computeP95(samples);
+            return new ToolStat(
+                    toolName,
+                    TOOL_DISPLAY_LABELS.getOrDefault(toolName, toolName),
+                    calls,
+                    successCalls,
+                    errorCalls,
+                    blockedCalls,
+                    askingCalls,
+                    rate,
+                    avg,
+                    p95
+            );
+        }
+
+        PersistedTool toPersisted() {
+            return new PersistedTool(
+                    toolName, calls, successCalls, errorCalls, blockedCalls, askingCalls, durationSumMs, List.copyOf(samples)
+            );
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PersistedTool(
+            String toolName,
+            long calls,
+            long successCalls,
+            long errorCalls,
+            long blockedCalls,
+            long askingCalls,
+            long durationSumMs,
+            List<Long> samples
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PersistedSnapshot(
+            long totalRuns,
+            long successRuns,
+            long failedRuns,
+            long degradedRuns,
+            long durationSumMs,
+            long totalEstimatedTokens,
+            long socraticRuns,
+            long feynmanRuns,
+            long feynmanConvergedCount,
+            List<Long> durationSamples,
+            long totalProposals,
+            long pendingCount,
+            long approvedCount,
+            long rejectedCount,
+            long expiredCount,
+            long failedCount,
+            Map<String, Long> subAgentInvocations,
+            List<PersistedTool> tools,
+            List<RecentTraceItem> recentTraces
+    ) {
+    }
+}

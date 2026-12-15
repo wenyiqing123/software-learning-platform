@@ -1,0 +1,147 @@
+package edu.wfust.learning.ai.agent;
+
+import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.OverviewResponse;
+import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalView;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+class AgentObservabilityStoreTest {
+
+    @Test
+    void aggregatesRunsSubAgentsToolsP95AndHitlConservationWithoutSensitiveLeaks() {
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getSession().setStore("memory");
+        props.getObservability().setMaxRecentTraces(20);
+        Clock fixed = Clock.fixed(Instant.parse("2026-12-15T06:00:00Z"), ZoneOffset.UTC);
+
+        AgentObservabilityStore store = new AgentObservabilityStore(
+                props, null, new SanitizedStudioBridge(props), fixed);
+
+        HitlProposalView p1 = new HitlProposalView(
+                "hitl_101", "8", "CREATE_LEARNING_NOTE", "保存学习笔记", "propose_create_learning_note",
+                "总结数据流图", "整理易错点", Map.of(), List.of("title"),
+                "PENDING", "2026-12-15T06:00:00Z", "2026-12-15T06:15:00Z", 900L, "/notes",
+                null, null, null, null);
+        HitlProposalView p2 = new HitlProposalView(
+                "hitl_102", "8", "ADD_STUDY_PLAN_ITEM", "追加今日学习计划", "propose_add_study_plan_item",
+                "复习数据流图", "安排15分钟", Map.of(), List.of("minutes"),
+                "PENDING", "2026-12-15T06:00:00Z", "2026-12-15T06:15:00Z", 900L, "/study-plan",
+                null, null, null, null);
+
+        List<AgentTraceStep> steps1 = List.of(
+                new AgentTraceStep("c1", "agent", "TutorCoordinator", "call_learner_context_analyst", "delegated", "success", "学情", 120L),
+                new AgentTraceStep("c2", "agent", "TutorCoordinator", "call_graph_evidence_coach", "delegated", "success", "图谱", 160L),
+                new AgentTraceStep("t1", "tool", "LearnerContextAnalyst", "get_student_mastery_map", "completed", "success", "掌握度", 30L),
+                new AgentTraceStep("t2", "tool", "GraphEvidenceCoach", "retrieve_course_knowledge_graph", "completed", "success", "图谱", 80L),
+                new AgentTraceStep("t3", "tool", "TutorCoordinator", "propose_create_learning_note", "asking", "asking", "待确认", 12L)
+        );
+        store.recordTutorRun("trace-1", "9", "sess-1", "TUTOR_STREAM", "agentscope-v3",
+                true, 400L, 650L, "SUCCESS", steps1, List.of(p1, p2));
+
+        store.recordTutorRun("trace-2", "9", "sess-1", "TUTOR_ASK", "agentscope-v3",
+                false, 200L, 320L, "DEGRADED",
+                List.of(new AgentTraceStep("t4", "tool", "GraphEvidenceCoach", "retrieve_course_knowledge_graph", "completed", "error", "离线", 150L)),
+                List.of());
+
+        store.recordFeynmanRound("trace-3", "11", "feyn-1", 1, 300L, false, false, false);
+        store.recordFeynmanRound("trace-4", "11", "feyn-1", 2, 100L, true, false, false);
+
+        // 2 个提案中 1 个批准、1 个拒绝，检查状态桶守恒与通过率
+        store.recordHitlDecision("trace-5", "9", "sess-1", "CREATE_LEARNING_NOTE", "PENDING", "APPROVED", 45L);
+        store.recordHitlDecision("trace-6", "9", "sess-1", "ADD_STUDY_PLAN_ITEM", "PENDING", "REJECTED", 20L);
+
+        OverviewResponse overview = store.getOverview(10);
+        assertThat(overview.runtime().agentscopeEnabled()).isTrue();
+        assertThat(overview.runtime().sessionStoreMode()).isEqualTo("memory");
+        assertThat(overview.runtime().studioEnabled()).isFalse();
+        assertThat(overview.runtime().studioStatus()).isEqualTo("DISABLED");
+
+        assertThat(overview.summary().totalRuns()).isEqualTo(4L);
+        assertThat(overview.summary().successRuns()).isEqualTo(3L);
+        assertThat(overview.summary().degradedRuns()).isEqualTo(1L);
+        assertThat(overview.summary().failedRuns()).isZero();
+        assertThat(overview.summary().avgDurationMs()).isEqualTo(250L);
+        assertThat(overview.summary().p95DurationMs()).isEqualTo(400L);
+        assertThat(overview.summary().totalEstimatedTokens()).isEqualTo(970L);
+        assertThat(overview.summary().socraticRuns()).isEqualTo(1L);
+        assertThat(overview.summary().socraticRatio()).isEqualTo(25.0);
+        assertThat(overview.summary().feynmanRuns()).isEqualTo(2L);
+        assertThat(overview.summary().feynmanConvergedCount()).isEqualTo(1L);
+
+        assertThat(overview.subAgents()).extracting(AgentObservabilityModels.SubAgentStat::agentName)
+                .contains("LearnerContextAnalyst", "GraphEvidenceCoach", "FeynmanDialogueAgent");
+
+        assertThat(overview.hitl().totalProposals()).isEqualTo(2L);
+        assertThat(overview.hitl().pendingCount()).isZero();
+        assertThat(overview.hitl().approvedCount()).isEqualTo(1L);
+        assertThat(overview.hitl().rejectedCount()).isEqualTo(1L);
+        assertThat(overview.hitl().approvalRate()).isEqualTo(50.0);
+
+        assertThat(overview.recentTraces()).hasSize(6);
+        assertThat(overview.recentTraces().getFirst().traceId()).isEqualTo("trace-6");
+        assertThat(overview.recentTraces().getFirst().anonSessionTag()).startsWith("STU-").doesNotContain("9");
+        assertThat(overview.complianceNotice()).doesNotContain("系统提示词");
+    }
+
+    @Test
+    void enforcesBoundedRecentTracesAndAclSafeRedisGetSetOnlyWithGracefulFallback() {
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getSession().setStore("redis");
+        props.getObservability().setMaxRecentTraces(20);
+        props.getObservability().setRetentionSeconds(3600);
+
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get("slp:as:obs:overview")).thenReturn(null);
+
+        AgentObservabilityStore store = new AgentObservabilityStore(
+                props, redis, new SanitizedStudioBridge(props), Clock.systemUTC());
+
+        for (int i = 0; i < 25; i++) {
+            store.recordTutorRun("trace-" + i, "user-" + i, "s-" + i, "TUTOR_ASK", "agentscope-v3",
+                    false, 50L + i, 100L, "SUCCESS", List.of(), List.of());
+        }
+
+        OverviewResponse bounded = store.getOverview(100);
+        assertThat(bounded.recentTraces()).hasSize(20);
+        assertThat(bounded.recentTraces().getFirst().traceId()).isEqualTo("trace-24");
+
+        verify(valueOps).get("slp:as:obs:overview");
+        verify(valueOps, atLeastOnce()).set(eq("slp:as:obs:overview"), anyString(), eq(Duration.ofSeconds(3600)));
+        verifyNoMoreInteractions(valueOps);
+
+        // Redis 临时异常绝不影响读取与写入
+        StringRedisTemplate brokenRedis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> brokenOps = mock(ValueOperations.class);
+        when(brokenRedis.opsForValue()).thenReturn(brokenOps);
+        when(brokenOps.get(any())).thenThrow(new RuntimeException("NOPERM simulated"));
+
+        AgentObservabilityStore fallbackStore = new AgentObservabilityStore(
+                props, brokenRedis, new SanitizedStudioBridge(props), Clock.systemUTC());
+        fallbackStore.recordTutorRun("trace-ok", "u1", "s1", "TUTOR_ASK", "agentscope-v3",
+                false, 80L, 120L, "SUCCESS", List.of(), List.of());
+        assertThat(fallbackStore.getOverview(10).summary().totalRuns()).isEqualTo(1L);
+    }
+}

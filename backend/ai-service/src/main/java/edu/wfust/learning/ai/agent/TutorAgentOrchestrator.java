@@ -35,6 +35,7 @@ import io.agentscope.core.tool.Toolkit;
 import io.agentscope.core.tool.subagent.SubAgentConfig;
 import io.agentscope.core.tool.subagent.SubAgentProvider;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import reactor.core.Disposable;
@@ -109,6 +110,7 @@ public class TutorAgentOrchestrator {
     private final ModelSettings modelSettings;
     private final AgentStateStore agentStateStore;
     private final HitlProposalStore hitlProposalStore;
+    private final AgentObservabilityStore observabilityStore;
 
     public TutorAgentOrchestrator(
             AgentScopeProperties properties,
@@ -153,7 +155,6 @@ public class TutorAgentOrchestrator {
         );
     }
 
-    @Autowired
     public TutorAgentOrchestrator(
             AgentScopeProperties properties,
             AgentScopeModelFactory modelFactory,
@@ -165,6 +166,59 @@ public class TutorAgentOrchestrator {
             AgentStateStore agentStateStore,
             HitlProposalStore hitlProposalStore
     ) {
+        this(
+                properties,
+                modelFactory,
+                retrievalEnhancer,
+                learnerContextTools,
+                graphEvidenceTools,
+                writeProposalTools,
+                modelSettings,
+                agentStateStore,
+                hitlProposalStore,
+                (AgentObservabilityStore) null
+        );
+    }
+
+    @Autowired
+    public TutorAgentOrchestrator(
+            AgentScopeProperties properties,
+            AgentScopeModelFactory modelFactory,
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            LearnerContextTools learnerContextTools,
+            GraphEvidenceTools graphEvidenceTools,
+            TutorWriteProposalTools writeProposalTools,
+            ModelSettings modelSettings,
+            AgentStateStore agentStateStore,
+            HitlProposalStore hitlProposalStore,
+            ObjectProvider<AgentObservabilityStore> observabilityProvider
+    ) {
+        this(
+                properties,
+                modelFactory,
+                retrievalEnhancer,
+                learnerContextTools,
+                graphEvidenceTools,
+                writeProposalTools,
+                modelSettings,
+                agentStateStore,
+                hitlProposalStore,
+                observabilityProvider == null ? null : observabilityProvider.getIfAvailable()
+        );
+    }
+
+    TutorAgentOrchestrator(
+            AgentScopeProperties properties,
+            AgentScopeModelFactory modelFactory,
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            LearnerContextTools learnerContextTools,
+            GraphEvidenceTools graphEvidenceTools,
+            TutorWriteProposalTools writeProposalTools,
+            ModelSettings modelSettings,
+            AgentStateStore agentStateStore,
+            HitlProposalStore hitlProposalStore,
+            AgentObservabilityStore observabilityStore
+    ) {
         this.properties = properties;
         this.modelFactory = modelFactory;
         this.retrievalEnhancer = retrievalEnhancer;
@@ -174,6 +228,7 @@ public class TutorAgentOrchestrator {
         this.modelSettings = modelSettings;
         this.agentStateStore = agentStateStore;
         this.hitlProposalStore = hitlProposalStore == null ? new BoundedInMemoryHitlProposalStore() : hitlProposalStore;
+        this.observabilityStore = observabilityStore;
     }
 
     public boolean isEnabled() {
@@ -214,43 +269,53 @@ public class TutorAgentOrchestrator {
         AttachmentPromptSupport.AgentAttachmentBundle attachmentBundle = request.hasAttachments()
                 ? AttachmentPromptSupport.prepareForAgent(request)
                 : null;
-        long retrievalStart = System.nanoTime();
-        PythonKnowledgeResponse initialKnowledge = probeInitialKnowledge(request);
-        long retrievalMs = elapsedMs(retrievalStart);
-        if (initialKnowledge != null) {
-            reqCtx.recordKnowledge(initialKnowledge);
-        }
-
-        long genStart = System.nanoTime();
-        String scopedSessionId = resolveScopedSessionId(request, userId);
-        settleStalePendingConfirmationsIfPresent(userId, scopedSessionId);
-        boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
-        ReActAgent coordinator = buildCoordinator(
-                false,
-                properties.getMaxIters(),
-                scopedSessionId != null ? agentStateStore : null
-        );
-        RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx, scopedSessionId);
-        Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, hasPersistedHistory);
-
-        StringBuilder streamedText = new StringBuilder();
-        StringBuilder resultText = new StringBuilder();
         UsageAccumulator usageAcc = new UsageAccumulator();
+        try {
+            long retrievalStart = System.nanoTime();
+            PythonKnowledgeResponse initialKnowledge = probeInitialKnowledge(request);
+            long retrievalMs = elapsedMs(retrievalStart);
+            if (initialKnowledge != null) {
+                reqCtx.recordKnowledge(initialKnowledge);
+            }
 
-        coordinator.streamEvents(userMsg, runtimeContext)
-                .doOnNext(event -> handleAgentEvent(event, streamedText, resultText, usageAcc, null))
-                .blockLast(reqCtx.remainingTimeout());
+            long genStart = System.nanoTime();
+            String scopedSessionId = resolveScopedSessionId(request, userId);
+            settleStalePendingConfirmationsIfPresent(userId, scopedSessionId);
+            boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
+            ReActAgent coordinator = buildCoordinator(
+                    false,
+                    properties.getMaxIters(),
+                    scopedSessionId != null ? agentStateStore : null
+            );
+            RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx, scopedSessionId);
+            Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, hasPersistedHistory);
 
-        if (reqCtx.knowledgeUnavailable() != null) {
-            throw reqCtx.knowledgeUnavailable();
+            StringBuilder streamedText = new StringBuilder();
+            StringBuilder resultText = new StringBuilder();
+
+            coordinator.streamEvents(userMsg, runtimeContext)
+                    .doOnNext(event -> handleAgentEvent(event, streamedText, resultText, usageAcc, null))
+                    .blockLast(reqCtx.remainingTimeout());
+
+            if (reqCtx.knowledgeUnavailable() != null) {
+                throw reqCtx.knowledgeUnavailable();
+            }
+            String rawAnswer = !resultText.isEmpty() ? resultText.toString() : streamedText.toString();
+            if (rawAnswer == null || rawAnswer.isBlank()) {
+                throw AiFailure.modelEmpty();
+            }
+            long totalMs = elapsedMs(startedAt);
+            long generationMs = elapsedMs(genStart);
+            AnswerResponse response = buildAnswerResponse(
+                    request, reqCtx, rawAnswer, totalMs, retrievalMs, generationMs, usageAcc.toTokenUsage());
+            recordObservability(reqCtx, "TUTOR_ASK", totalMs, usageAcc.toTokenUsage(), "SUCCESS");
+            return response;
+        } catch (RuntimeException ex) {
+            boolean degraded = ex instanceof KnowledgeServiceUnavailableException || reqCtx.knowledgeUnavailable() != null;
+            recordObservability(reqCtx, "TUTOR_ASK", elapsedMs(startedAt), usageAcc.toTokenUsage(),
+                    degraded ? "DEGRADED" : "ERROR");
+            throw ex;
         }
-        String rawAnswer = !resultText.isEmpty() ? resultText.toString() : streamedText.toString();
-        if (rawAnswer == null || rawAnswer.isBlank()) {
-            throw AiFailure.modelEmpty();
-        }
-        long totalMs = elapsedMs(startedAt);
-        long generationMs = elapsedMs(genStart);
-        return buildAnswerResponse(request, reqCtx, rawAnswer, totalMs, retrievalMs, generationMs, usageAcc.toTokenUsage());
     }
 
     /**
@@ -318,9 +383,13 @@ public class TutorAgentOrchestrator {
                                 return;
                             }
                             if (reqCtx.knowledgeUnavailable() != null) {
+                                recordObservability(reqCtx, "TUTOR_STREAM", elapsedMs(startedAt), usageAcc.toTokenUsage(), "DEGRADED");
                                 errorConsumer.accept(reqCtx.knowledgeUnavailable());
                                 return;
                             }
+                            boolean degraded = err instanceof KnowledgeServiceUnavailableException;
+                            recordObservability(reqCtx, "TUTOR_STREAM", elapsedMs(startedAt), usageAcc.toTokenUsage(),
+                                    degraded ? "DEGRADED" : "ERROR");
                             errorConsumer.accept(err);
                         },
                         () -> {
@@ -328,11 +397,13 @@ public class TutorAgentOrchestrator {
                                 return;
                             }
                             if (reqCtx.knowledgeUnavailable() != null) {
+                                recordObservability(reqCtx, "TUTOR_STREAM", elapsedMs(startedAt), usageAcc.toTokenUsage(), "DEGRADED");
                                 errorConsumer.accept(reqCtx.knowledgeUnavailable());
                                 return;
                             }
                             String rawAnswer = !resultText.isEmpty() ? resultText.toString() : streamedText.toString();
                             if (rawAnswer == null || rawAnswer.isBlank()) {
+                                recordObservability(reqCtx, "TUTOR_STREAM", elapsedMs(startedAt), usageAcc.toTokenUsage(), "ERROR");
                                 errorConsumer.accept(AiFailure.modelEmpty());
                                 return;
                             }
@@ -341,8 +412,10 @@ public class TutorAgentOrchestrator {
                             }
                             long totalMs = elapsedMs(startedAt);
                             long generationMs = elapsedMs(generationStart);
+                            AnswerResponse.TokenUsage tokenUsage = usageAcc.toTokenUsage();
                             AnswerResponse response = buildAnswerResponse(
-                                    request, reqCtx, rawAnswer, totalMs, retrievalMs, generationMs, usageAcc.toTokenUsage());
+                                    request, reqCtx, rawAnswer, totalMs, retrievalMs, generationMs, tokenUsage);
+                            recordObservability(reqCtx, "TUTOR_STREAM", totalMs, tokenUsage, "SUCCESS");
                             completeConsumer.accept(response);
                         }
                 );
@@ -687,6 +760,32 @@ public class TutorAgentOrchestrator {
             payload.put("knowledgeMatched", false);
         }
         return payload;
+    }
+
+    private void recordObservability(
+            StudentRequestContext reqCtx,
+            String activityType,
+            long durationMs,
+            AnswerResponse.TokenUsage usage,
+            String status
+    ) {
+        if (observabilityStore == null || reqCtx == null) {
+            return;
+        }
+        long tokens = usage == null || usage.totalTokens() == null ? 0L : Math.max(0L, usage.totalTokens());
+        observabilityStore.recordTutorRun(
+                reqCtx.traceId(),
+                reqCtx.userId(),
+                reqCtx.rawSessionId(),
+                activityType,
+                ENGINE_NAME,
+                reqCtx.socraticMode(),
+                durationMs,
+                tokens,
+                status,
+                reqCtx.traceSteps(),
+                reqCtx.hitlProposals()
+        );
     }
 
     private Duration resolveBudget(Duration override) {
