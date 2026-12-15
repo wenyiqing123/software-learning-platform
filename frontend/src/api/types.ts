@@ -211,7 +211,13 @@ export interface TutorAgentTraceStep {
   durationMs?: number
 }
 export interface FeynmanTripleEvidence { subject: string; predicate: string; object: string; score: number }
-export interface FeynmanEvaluateRequest { knowledgePoint: string; studentExplanation: string; courseId?: number }
+export interface FeynmanEvaluateRequest {
+  knowledgePoint: string
+  studentExplanation: string
+  courseId?: number
+  sessionId?: string
+  resetSession?: boolean
+}
 export interface FeynmanEvaluateResponse {
   knowledgePoint: string
   coveredPoints: string[]
@@ -219,6 +225,16 @@ export interface FeynmanEvaluateResponse {
   misconceptions: string[]
   followUpQuestion: string
   evidenceTriples: FeynmanTripleEvidence[]
+  sessionId?: string
+  round?: number
+  newlyCoveredPoints?: string[]
+  cumulativeCoveredPoints?: string[]
+  remainingMissingCount?: number
+  sessionCompleted?: boolean
+}
+export interface FeynmanSessionResetResponse {
+  sessionId: string
+  reset: boolean
 }
 export interface FixedExperimentCase { caseId: string; question: string; sourceSection: string; knowledgePoint: string }
 export interface FixedExperimentSuite { suiteVersion: string; cases: FixedExperimentCase[] }

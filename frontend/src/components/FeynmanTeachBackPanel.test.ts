@@ -7,6 +7,7 @@ const learning = vi.hoisted(() => ({
   knowledgePoints: vi.fn(),
   evaluateFeynmanExplanation: vi.fn(),
   recordFeynmanDiagnosis: vi.fn(),
+  resetFeynmanSession: vi.fn(),
 }))
 
 vi.mock('../api/client', () => ({
@@ -35,12 +36,15 @@ async function mountPanel(props: { initialKnowledgePoint?: string; courseId?: nu
   return { wrapper, router }
 }
 
-beforeEach(() => {
+  beforeEach(() => {
   vi.clearAllMocks()
+  localStorage.clear()
+  sessionStorage.clear()
   learning.knowledgePoints.mockResolvedValue([
     { id: 11, courseId: 3, chapterId: 1, name: '需求分析', graphEntity: '需求分析', sortOrder: 1, mastery: 75 },
     { id: 12, courseId: 3, chapterId: 1, name: '数据流图 DFD', graphEntity: '数据流图DFD', sortOrder: 2, mastery: 45 },
   ])
+  learning.resetFeynmanSession.mockResolvedValue({ sessionId: 'feyn-reset', reset: true })
 })
 
 afterEach(() => vi.restoreAllMocks())
@@ -189,5 +193,136 @@ describe('FeynmanTeachBackPanel', () => {
     wrapper.unmount()
     localStorage.clear()
     sessionStorage.clear()
+  })
+
+  it('tracks multi-turn convergence, resets session on button or topic switch, and clears sessionId on logout', async () => {
+    localStorage.setItem('slp-access-token', 'token-stu-9')
+    localStorage.setItem('slp-user-id', '9')
+    learning.evaluateFeynmanExplanation
+      .mockResolvedValueOnce({
+        knowledgePoint: '需求分析',
+        coveredPoints: ['说明了需求分析梳理业务边界的核心目标'],
+        missingTriples: [{ subject: '需求分析', predicate: '输出', object: '软件需求规格说明书', score: 0.92 }],
+        misconceptions: [],
+        followUpQuestion: '需求分析最终通过哪份规范化文档冻结？',
+        evidenceTriples: [
+          { subject: '需求分析', predicate: '输出', object: '软件需求规格说明书', score: 0.92 },
+          { subject: '需求分析', predicate: '使用', object: '数据流图DFD', score: 0.85 },
+        ],
+        sessionId: 'feyn-multi-88',
+        round: 1,
+        newlyCoveredPoints: ['说明了需求分析梳理业务边界的核心目标'],
+        cumulativeCoveredPoints: ['说明了需求分析梳理业务边界的核心目标'],
+        remainingMissingCount: 1,
+        sessionCompleted: false,
+      })
+      .mockResolvedValueOnce({
+        knowledgePoint: '需求分析',
+        coveredPoints: ['说明了需求分析梳理业务边界的核心目标', '补充了软件需求规格说明书用于正式评审与验收'],
+        missingTriples: [],
+        misconceptions: [],
+        followUpQuestion: '请举例说明非功能需求如何纳入规格说明书评审？',
+        evidenceTriples: [
+          { subject: '需求分析', predicate: '输出', object: '软件需求规格说明书', score: 0.92 },
+          { subject: '需求分析', predicate: '使用', object: '数据流图DFD', score: 0.85 },
+        ],
+        sessionId: 'feyn-multi-88',
+        round: 2,
+        newlyCoveredPoints: ['补充了软件需求规格说明书用于正式评审与验收'],
+        cumulativeCoveredPoints: ['说明了需求分析梳理业务边界的核心目标', '补充了软件需求规格说明书用于正式评审与验收'],
+        remainingMissingCount: 0,
+        sessionCompleted: true,
+      })
+      .mockResolvedValueOnce({
+        knowledgePoint: '数据流图DFD',
+        coveredPoints: ['解释了加工处理与数据流'],
+        missingTriples: [{ subject: '数据流图DFD', predicate: '包含', object: '数据存储', score: 0.9 }],
+        misconceptions: [],
+        followUpQuestion: '静态数据存储用什么图符表示？',
+        evidenceTriples: [{ subject: '数据流图DFD', predicate: '包含', object: '数据存储', score: 0.9 }],
+        sessionId: 'feyn-new-topic-1',
+        round: 1,
+        newlyCoveredPoints: ['解释了加工处理与数据流'],
+        cumulativeCoveredPoints: ['解释了加工处理与数据流'],
+        remainingMissingCount: 1,
+        sessionCompleted: false,
+      })
+
+    const { wrapper } = await mountPanel({ initialKnowledgePoint: '需求分析', courseId: 3 })
+    await wrapper.get('[data-testid="feynman-explanation-input"]').setValue('需求分析用于界定软件业务目标和系统约束条件。')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="feynman-round-badge"]').text()).toContain('第 1 轮对照')
+    expect(wrapper.find('[data-testid="feynman-converged-badge"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="feynman-convergence-summary"]').text()).toContain('剩余遗漏图谱关联 1 项')
+
+    // 基于追问继续完善讲解 -> 第 2 轮自动携带 sessionId
+    await wrapper.get('[data-testid="feynman-refine-btn"]').trigger('click')
+    await wrapper.get('[data-testid="feynman-explanation-input"]').setValue(
+      '需求分析用于界定软件业务目标和系统约束条件，并最终产出软件需求规格说明书供各方验收。',
+    )
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(learning.evaluateFeynmanExplanation).toHaveBeenNthCalledWith(2, {
+      knowledgePoint: '需求分析',
+      studentExplanation: '需求分析用于界定软件业务目标和系统约束条件，并最终产出软件需求规格说明书供各方验收。',
+      courseId: 3,
+      sessionId: 'feyn-multi-88',
+    })
+    expect(wrapper.get('[data-testid="feynman-round-badge"]').text()).toContain('第 2 轮对照')
+    expect(wrapper.get('[data-testid="feynman-converged-badge"]').text()).toContain('已达成收敛')
+    expect(wrapper.get('[data-testid="feynman-convergence-summary"]').text()).toContain('本轮新补齐 +1')
+    expect(wrapper.findAll('[data-testid="feynman-new-point-badge"]')).toHaveLength(1)
+    expect(wrapper.findAll('[data-testid="feynman-round-item"]')).toHaveLength(2)
+
+    // 切换知识点时自动清空旧 sessionId 并从第 1 轮开始，不携带 feyn-multi-88
+    await wrapper.get('[data-testid="feynman-topic-input"]').setValue('数据流图DFD')
+    await wrapper.get('[data-testid="feynman-explanation-input"]').setValue('数据流图DFD用来表示加工处理过程与输入输出数据流。')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(learning.evaluateFeynmanExplanation).toHaveBeenNthCalledWith(3, {
+      knowledgePoint: '数据流图DFD',
+      studentExplanation: '数据流图DFD用来表示加工处理过程与输入输出数据流。',
+      courseId: 3,
+    })
+    expect(wrapper.get('[data-testid="feynman-round-badge"]').text()).toContain('第 1 轮对照')
+
+    // 点击「重新开始本概念自检」调用后端 reset 并清空当前结果
+    await wrapper.get('[data-testid="feynman-reset-session-btn"]').trigger('click')
+    await flushPromises()
+    expect(learning.resetFeynmanSession).toHaveBeenCalledWith('feyn-new-topic-1')
+    expect(wrapper.find('[data-testid="feynman-result"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="feynman-rounds-history"]').exists()).toBe(false)
+
+    // 登出清理：再完成一轮后触发 session:changed 应彻底清除会话态
+    learning.evaluateFeynmanExplanation.mockResolvedValueOnce({
+      knowledgePoint: '数据流图DFD',
+      coveredPoints: ['解释了加工'],
+      missingTriples: [],
+      misconceptions: [],
+      followUpQuestion: '如何分层细化？',
+      evidenceTriples: [{ subject: '数据流图DFD', predicate: '包含', object: '加工', score: 0.9 }],
+      sessionId: 'feyn-temp-logout',
+      round: 1,
+      newlyCoveredPoints: ['解释了加工'],
+      cumulativeCoveredPoints: ['解释了加工'],
+      remainingMissingCount: 0,
+      sessionCompleted: true,
+    })
+    await wrapper.get('[data-testid="feynman-explanation-input"]').setValue('数据流图DFD里的加工表示对输入数据流进行的转换处理。')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="feynman-result"]').exists()).toBe(true)
+
+    localStorage.removeItem('slp-access-token')
+    window.dispatchEvent(new Event('session:changed'))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="feynman-result"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="feynman-rounds-history"]').exists()).toBe(false)
+
+    wrapper.unmount()
   })
 })

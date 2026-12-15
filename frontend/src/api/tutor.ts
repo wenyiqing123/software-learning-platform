@@ -3,6 +3,7 @@ import { SseDecoder } from '../domain/sse'
 import type {
   FeynmanEvaluateRequest,
   FeynmanEvaluateResponse,
+  FeynmanSessionResetResponse,
   StudentUnresolvedQuestion,
   SubmitUnresolvedQuestionRequest,
   TeacherQaFlashcardSeedResult,
@@ -20,6 +21,8 @@ export const ask = (question: string, mode: string) =>
   api.post('/ai/ask', { question, mode }, { timeout: AI_REQUEST_TIMEOUT_MS }).then((r) => r.data)
 export const evaluateFeynmanExplanation = (payload: FeynmanEvaluateRequest) =>
   api.post<FeynmanEvaluateResponse>('/ai/feynman/evaluate', payload, { timeout: AI_REQUEST_TIMEOUT_MS }).then((r) => r.data)
+export const resetFeynmanSession = (sessionId: string) =>
+  api.delete<FeynmanSessionResetResponse>(`/ai/feynman/sessions/${encodeURIComponent(sessionId)}`).then((r) => r.data)
 export const tutorHint = (
   question: string,
   level: number,

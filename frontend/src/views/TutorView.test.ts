@@ -12,6 +12,7 @@ const learning = vi.hoisted(() => ({
   sessionMessages: vi.fn(),
   tutorHint: vi.fn(),
   evaluateFeynmanExplanation: vi.fn(),
+  resetFeynmanSession: vi.fn(),
   deleteSession: vi.fn(),
   knowledgePoints: vi.fn(),
   submitUnresolvedQuestion: vi.fn(),

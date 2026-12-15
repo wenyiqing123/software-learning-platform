@@ -89,7 +89,7 @@ async function onSubmit() {
     try {
       for (let i = sessionStorage.length - 1; i >= 0; i--) {
         const key = sessionStorage.key(i)
-        if (key && key.startsWith('slp:feynman-draft')) {
+        if (key && key.startsWith('slp:feynman-')) {
           sessionStorage.removeItem(key)
         }
       }

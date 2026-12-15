@@ -579,17 +579,67 @@ function apiResponse(url, role, scenario, method, body = null) {
   if (path.startsWith('/api/learning/notes')) return json(scenario === 'course-notes' ? [{ id: 1, sectionId: 32, title: '先画系统边界', content: '先列出外部实体，再检查每条输入和输出。', tags: ['数据流图'] }] : [])
   if (path === '/api/learning/bookmarks/list') return json([{ targetType: 'SECTION', targetId: 32, title: '数据流图', courseId: 3, courseName: '软件工程', knowledgePointId: 12, knowledgePointName: '数据流图', graphEntity: '数据流图' }])
   if (path.startsWith('/api/learning/bookmarks')) return json({ bookmarked: method === 'PUT' })
-  if (path === '/api/ai/feynman/evaluate') return json({
-    knowledgePoint: '需求分析',
-    coveredPoints: ['明确说明了需求分析旨在确定系统边界与业务目标'],
-    missingTriples: [{ subject: '需求分析', predicate: '输出', object: '软件需求规格说明书', score: 0.92 }],
-    misconceptions: ['注意区分 **需求分析** 与系统概要设计阶段。'],
-    followUpQuestion: '需求分析完成后会输出哪份核心文档用于约定验收条件？',
-    evidenceTriples: [
-      { subject: '需求分析', predicate: '输出', object: '软件需求规格说明书', score: 0.92 },
-      { subject: '需求分析', predicate: '使用', object: '数据流图DFD', score: 0.85 },
-    ],
-  })
+  if (path.startsWith('/api/ai/feynman/sessions/') && method === 'DELETE') {
+    const sid = path.split('/').pop() || 'feyn-smoke'
+    return json({ sessionId: sid, reset: true })
+  }
+  if (path === '/api/ai/feynman/evaluate') {
+    if (scenario === 'feynman-multiturn') {
+      if (body?.sessionId === 'feyn-smoke-multi-01') {
+        return json({
+          knowledgePoint: '数据流图DFD',
+          coveredPoints: [
+            '说明了数据流图刻画数据在系统内的流动路径',
+            '补充了加工使用动宾短语命名且父子图需保持数据流平衡',
+          ],
+          missingTriples: [],
+          misconceptions: [],
+          followUpQuestion: '请举例说明 0 层图与 1 层图分解时如何校核平衡？',
+          evidenceTriples: [
+            { subject: '数据流图DFD', predicate: '组成', object: '加工', score: 0.93 },
+            { subject: '数据流图DFD', predicate: '遵循', object: '父子图平衡', score: 0.9 },
+          ],
+          sessionId: 'feyn-smoke-multi-01',
+          round: 2,
+          newlyCoveredPoints: ['补充了加工使用动宾短语命名且父子图需保持数据流平衡'],
+          cumulativeCoveredPoints: [
+            '说明了数据流图刻画数据在系统内的流动路径',
+            '补充了加工使用动宾短语命名且父子图需保持数据流平衡',
+          ],
+          remainingMissingCount: 0,
+          sessionCompleted: true,
+        })
+      }
+      return json({
+        knowledgePoint: '数据流图DFD',
+        coveredPoints: ['说明了数据流图刻画数据在系统内的流动路径'],
+        missingTriples: [{ subject: '数据流图DFD', predicate: '遵循', object: '父子图平衡', score: 0.9 }],
+        misconceptions: [],
+        followUpQuestion: '父子图逐层分解时输入输出数据流应当遵守什么约束？',
+        evidenceTriples: [
+          { subject: '数据流图DFD', predicate: '组成', object: '加工', score: 0.93 },
+          { subject: '数据流图DFD', predicate: '遵循', object: '父子图平衡', score: 0.9 },
+        ],
+        sessionId: 'feyn-smoke-multi-01',
+        round: 1,
+        newlyCoveredPoints: ['说明了数据流图刻画数据在系统内的流动路径'],
+        cumulativeCoveredPoints: ['说明了数据流图刻画数据在系统内的流动路径'],
+        remainingMissingCount: 1,
+        sessionCompleted: false,
+      })
+    }
+    return json({
+      knowledgePoint: '需求分析',
+      coveredPoints: ['明确说明了需求分析旨在确定系统边界与业务目标'],
+      missingTriples: [{ subject: '需求分析', predicate: '输出', object: '软件需求规格说明书', score: 0.92 }],
+      misconceptions: ['注意区分 **需求分析** 与系统概要设计阶段。'],
+      followUpQuestion: '需求分析完成后会输出哪份核心文档用于约定验收条件？',
+      evidenceTriples: [
+        { subject: '需求分析', predicate: '输出', object: '软件需求规格说明书', score: 0.92 },
+        { subject: '需求分析', predicate: '使用', object: '数据流图DFD', score: 0.85 },
+      ],
+    })
+  }
   if (path === '/api/ai/dependencies') return json({ configured: true, pythonKnowledgeStatus: 'UP', rankedModelEnabled: false, rankedModelConfigured: false, rankedModelStatus: 'DISABLED' })
   if (path === '/api/system/status') return json({ checkedAt: new Date().toISOString(), dependencies: [{ key: 'mysql', label: 'MySQL', status: 'UP', impact: '' }, { key: 'python', label: 'Python Bridge', status: 'UP', impact: '' }] })
   if (path.startsWith('/api/ai/')) return json({ answer: '演示回答', mode: 'DIRECT', hasEvidence: true, triples: [], entities: [], error: null })
@@ -837,6 +887,28 @@ const visualScenarios = {
       await page.getByTestId('feynman-disclaimer').waitFor()
       const details = page.getByTestId('feynman-evidence-details')
       if (await details.evaluate(el => el.open)) throw new Error('Feynman evidence details should be collapsed by default')
+    } },
+    { route: '/tutor?activity=feynman&courseId=3&entity=%E6%95%B0%E6%8D%AE%E6%B5%81%E5%9B%BEDFD', name: 'feynman-multiturn', async check(page) {
+      await page.getByTestId('feynman-panel').waitFor()
+      await page.getByTestId('feynman-topic-input').fill('数据流图DFD')
+      await page.getByTestId('feynman-explanation-input').fill('数据流图用于刻画系统内部输入、加工与数据流的流动过程。')
+      await page.getByTestId('feynman-submit-btn').click()
+      await page.getByTestId('feynman-result').waitFor()
+      const r1Text = await page.getByTestId('feynman-round-badge').textContent()
+      if (!r1Text?.includes('第 1 轮')) throw new Error(`Expected round 1 badge, got: ${r1Text}`)
+      await page.getByTestId('feynman-refine-btn').click()
+      await page.getByTestId('feynman-explanation-input').fill('数据流图不仅表示数据流向，还要求加工采用动宾短语命名并严格遵守父子图数据流平衡。')
+      await page.getByTestId('feynman-submit-btn').click()
+      await page.waitForFunction(() => {
+        const badge = document.querySelector('[data-testid="feynman-round-badge"]')
+        return Boolean(badge && badge.textContent && badge.textContent.includes('第 2 轮'))
+      })
+      await page.getByTestId('feynman-converged-badge').waitFor({ state: 'visible' })
+      await page.getByTestId('feynman-new-point-badge').first().waitFor({ state: 'visible' })
+      await page.getByTestId('feynman-reset-session-btn').waitFor({ state: 'visible' })
+      const roundsDetails = page.getByTestId('feynman-rounds-history')
+      await roundsDetails.locator('summary').click()
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid="feynman-round-item"]').length === 2)
     } },
     { route: '/dashboard', name: 'student-guide-topbar', async check(page) {
       const orderOk = await page.evaluate(() => {

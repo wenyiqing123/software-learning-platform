@@ -1,5 +1,6 @@
 import { readonly, ref } from 'vue'
 import { learningApi } from '../api/client'
+import { clearFeynmanDraftStorage } from '../api/http'
 
 export interface SessionUser { id: number; username: string; displayName: string; role: string }
 export interface RefreshSessionOptions {
@@ -25,6 +26,7 @@ export function resetSession() {
   user.value = null
   localStorage.removeItem('slp-user-role')
   localStorage.removeItem('slp-user-id')
+  clearFeynmanDraftStorage()
   loading.value = false
   error.value = ''
 }

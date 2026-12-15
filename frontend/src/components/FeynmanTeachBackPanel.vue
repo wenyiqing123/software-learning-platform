@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import {
   ArrowRight,
@@ -56,17 +56,23 @@ function resolveFeynmanDraftKey(scope = resolveFeynmanDraftScope()): string {
 interface FeynmanDraftCache {
   topic: string
   explanation: string
+  sessionId?: string
+  sessionTopic?: string
 }
 interface FeynmanRoundSnapshot {
   round: number
   topic: string
   coveredCount: number
+  newlyCoveredCount: number
   missingCount: number
   misconceptionCount: number
+  sessionCompleted: boolean
+  followUpQuestion: string
   time: string
 }
 
 let activeFeynmanScope = resolveFeynmanDraftScope()
+let hadFeynmanToken = typeof localStorage !== 'undefined' && Boolean(localStorage.getItem('slp-access-token'))
 
 function readDraftCache(scope = activeFeynmanScope): FeynmanDraftCache | null {
   try {
@@ -74,7 +80,12 @@ function readDraftCache(scope = activeFeynmanScope): FeynmanDraftCache | null {
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<FeynmanDraftCache>
     if (typeof parsed.topic !== 'string' || typeof parsed.explanation !== 'string') return null
-    return { topic: parsed.topic, explanation: parsed.explanation }
+    return {
+      topic: parsed.topic,
+      explanation: parsed.explanation,
+      ...(typeof parsed.sessionId === 'string' && parsed.sessionId.trim() ? { sessionId: parsed.sessionId.trim() } : {}),
+      ...(typeof parsed.sessionTopic === 'string' && parsed.sessionTopic.trim() ? { sessionTopic: parsed.sessionTopic.trim() } : {}),
+    }
   } catch {
     return null
   }
@@ -82,33 +93,37 @@ function readDraftCache(scope = activeFeynmanScope): FeynmanDraftCache | null {
 
 const savedDraft = readDraftCache()
 const initialTopicTrimmed = props.initialKnowledgePoint.trim()
+const sameSavedTopic = Boolean(savedDraft && (!initialTopicTrimmed || savedDraft.topic.trim() === initialTopicTrimmed))
 const knowledgePoint = ref(initialTopicTrimmed || savedDraft?.topic || '')
-const studentExplanation = ref(
-  savedDraft && (!initialTopicTrimmed || savedDraft.topic.trim() === initialTopicTrimmed)
-    ? savedDraft.explanation
-    : '',
-)
+const studentExplanation = ref(sameSavedTopic && savedDraft ? savedDraft.explanation : '')
+const feynmanSessionId = ref(sameSavedTopic && savedDraft?.sessionId ? savedDraft.sessionId : '')
+const sessionTopic = ref(sameSavedTopic && savedDraft?.sessionTopic ? savedDraft.sessionTopic : '')
 const isComposing = ref(false)
 const points = ref<KnowledgePoint[]>([])
 const pointsLoading = ref(false)
 
 const loading = ref(false)
+const resettingSession = ref(false)
 const error = ref('')
 const result = ref<FeynmanEvaluateResponse | null>(null)
 const diagnosisSynced = ref<{ knowledgePointName: string; comprehensionScore: number } | null>(null)
 const rounds = ref<FeynmanRoundSnapshot[]>([])
 const explanationRef = ref<HTMLTextAreaElement | null>(null)
 
-watch([knowledgePoint, studentExplanation], ([nextTopic, nextExplanation]) => {
+watch([knowledgePoint, studentExplanation, feynmanSessionId, sessionTopic], ([nextTopic, nextExplanation, nextSid, nextSessionTopic]) => {
   const key = resolveFeynmanDraftKey(activeFeynmanScope)
   try {
-    if (!nextTopic.trim() && !nextExplanation.trim()) {
+    if (!nextTopic.trim() && !nextExplanation.trim() && !nextSid) {
       window.sessionStorage?.removeItem(key)
       return
     }
     window.sessionStorage?.setItem(
       key,
-      JSON.stringify({ topic: nextTopic, explanation: nextExplanation }),
+      JSON.stringify({
+        topic: nextTopic,
+        explanation: nextExplanation,
+        ...(nextSid ? { sessionId: nextSid, sessionTopic: nextSessionTopic } : {}),
+      }),
     )
   } catch {
     // 忽略隐私模式或配额导致的存储异常
@@ -131,11 +146,21 @@ const trimmedLength = computed(() => trimmedExplanation.value.length)
 const canSubmit = computed(
   () =>
     !loading.value
+    && !resettingSession.value
     && trimmedTopic.value.length > 0
     && trimmedTopic.value.length <= 100
     && trimmedLength.value >= 10
     && studentExplanation.value.length <= 2000,
 )
+
+watch(trimmedTopic, (next) => {
+  if (sessionTopic.value && next !== sessionTopic.value) {
+    feynmanSessionId.value = ''
+    sessionTopic.value = ''
+    result.value = null
+    diagnosisSynced.value = null
+  }
+})
 
 const topicOptions = computed(() => points.value.slice(0, 8))
 
@@ -151,49 +176,71 @@ async function loadCoursePoints() {
   }
 }
 
-function syncFeynmanSessionBoundary() {
+function syncFeynmanSessionBoundary(forceWhenAnonymous = true) {
   const token = typeof localStorage !== 'undefined' ? localStorage.getItem('slp-access-token') : null
+  const hasToken = Boolean(token)
   const nextScope = resolveFeynmanDraftScope()
-  if (!token || nextScope !== activeFeynmanScope) {
-    activeFeynmanScope = nextScope
-    if (!token) {
-      knowledgePoint.value = props.initialKnowledgePoint.trim()
-      studentExplanation.value = ''
-      error.value = ''
-      result.value = null
-      diagnosisSynced.value = null
-      rounds.value = []
-      return
-    }
-    const restored = readDraftCache(nextScope)
-    const initialTrimmed = props.initialKnowledgePoint.trim()
-    knowledgePoint.value = initialTrimmed || restored?.topic || ''
-    studentExplanation.value = restored && (!initialTrimmed || restored.topic.trim() === initialTrimmed)
-      ? restored.explanation
-      : ''
+  const loggedOutFromSession = hadFeynmanToken && !hasToken
+  const scopeChanged = nextScope !== activeFeynmanScope
+  const shouldSync = forceWhenAnonymous
+    ? (!hasToken || scopeChanged)
+    : (loggedOutFromSession || scopeChanged)
+
+  hadFeynmanToken = hasToken
+  if (!shouldSync) {
+    return
+  }
+
+  activeFeynmanScope = nextScope
+  if (!hasToken) {
+    knowledgePoint.value = props.initialKnowledgePoint.trim()
+    studentExplanation.value = ''
+    feynmanSessionId.value = ''
+    sessionTopic.value = ''
     error.value = ''
     result.value = null
     diagnosisSynced.value = null
+    rounds.value = []
+    return
   }
+  const restored = readDraftCache(nextScope)
+  const initialTrimmed = props.initialKnowledgePoint.trim()
+  const matchesInitial = Boolean(restored && (!initialTrimmed || restored.topic.trim() === initialTrimmed))
+  knowledgePoint.value = initialTrimmed || restored?.topic || ''
+  studentExplanation.value = matchesInitial && restored ? restored.explanation : ''
+  feynmanSessionId.value = matchesInitial && restored?.sessionId ? restored.sessionId : ''
+  sessionTopic.value = matchesInitial && restored?.sessionTopic ? restored.sessionTopic : ''
+  error.value = ''
+  result.value = null
+  diagnosisSynced.value = null
+  rounds.value = []
+}
+
+function onFeynmanSessionEvent() {
+  syncFeynmanSessionBoundary(true)
 }
 
 function onFeynmanStorageSync(event: StorageEvent) {
   if (event.key === null || event.key === 'slp-access-token' || event.key === 'slp-user-id' || event.key === 'slp-user-name') {
-    syncFeynmanSessionBoundary()
+    syncFeynmanSessionBoundary(true)
   }
 }
 
 onMounted(() => {
   void loadCoursePoints()
   if (typeof window !== 'undefined') {
-    window.addEventListener('session:changed', syncFeynmanSessionBoundary)
+    window.addEventListener('session:changed', onFeynmanSessionEvent)
     window.addEventListener('storage', onFeynmanStorageSync)
   }
 })
 
+onActivated(() => {
+  syncFeynmanSessionBoundary(false)
+})
+
 onBeforeUnmount(() => {
   if (typeof window !== 'undefined') {
-    window.removeEventListener('session:changed', syncFeynmanSessionBoundary)
+    window.removeEventListener('session:changed', onFeynmanSessionEvent)
     window.removeEventListener('storage', onFeynmanStorageSync)
   }
 })
@@ -206,16 +253,42 @@ function selectQuickTopic(point: KnowledgePoint) {
   knowledgePoint.value = (point.graphEntity || point.name || '').trim()
 }
 
-function clearForm() {
-  studentExplanation.value = ''
-  error.value = ''
-  result.value = null
-  diagnosisSynced.value = null
+async function resetCurrentSession(clearTopicRounds = true) {
+  if (resettingSession.value || loading.value) return
+  const targetSessionId = feynmanSessionId.value
+  const topicKey = sessionTopic.value || trimmedTopic.value
+  resettingSession.value = true
   try {
-    window.sessionStorage?.removeItem(resolveFeynmanDraftKey(activeFeynmanScope))
-  } catch {
-    // 忽略存储清理异常
+    if (targetSessionId && typeof learningApi?.resetFeynmanSession === 'function') {
+      try {
+        await learningApi.resetFeynmanSession(targetSessionId)
+      } catch {
+        // 后端会话重置异常时仍安全清理本地状态，确保用户可重新发起第 1 轮自检
+      }
+    }
+    feynmanSessionId.value = ''
+    sessionTopic.value = ''
+    studentExplanation.value = ''
+    error.value = ''
+    result.value = null
+    diagnosisSynced.value = null
+    if (clearTopicRounds) {
+      rounds.value = rounds.value.filter(item => item.topic !== topicKey)
+    }
+    try {
+      window.sessionStorage?.removeItem(resolveFeynmanDraftKey(activeFeynmanScope))
+    } catch {
+      // 忽略存储清理异常
+    }
+    await nextTick()
+    explanationRef.value?.focus()
+  } finally {
+    resettingSession.value = false
   }
+}
+
+function clearForm() {
+  void resetCurrentSession(true)
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -229,6 +302,40 @@ const currentTopicRounds = computed(() => {
   const key = result.value?.knowledgePoint || trimmedTopic.value
   return rounds.value.filter(item => item.topic === key)
 })
+
+const currentRoundNumber = computed(() => {
+  if (typeof result.value?.round === 'number' && result.value.round > 0) {
+    return result.value.round
+  }
+  const last = currentTopicRounds.value[currentTopicRounds.value.length - 1]
+  return last ? last.round : 1
+})
+
+const displayCoveredPoints = computed(() => {
+  if (!result.value) return []
+  if (Array.isArray(result.value.cumulativeCoveredPoints) && result.value.cumulativeCoveredPoints.length > 0) {
+    return result.value.cumulativeCoveredPoints
+  }
+  return result.value.coveredPoints ?? []
+})
+
+const newlyCoveredLookup = computed(() => new Set(
+  (result.value?.newlyCoveredPoints ?? []).map(item => item.trim()).filter(Boolean),
+))
+
+const newlyCoveredCount = computed(() => (
+  Array.isArray(result.value?.newlyCoveredPoints) ? result.value.newlyCoveredPoints.length : 0
+))
+
+const displayMissingCount = computed(() => (
+  typeof result.value?.remainingMissingCount === 'number'
+    ? result.value.remainingMissingCount
+    : (result.value?.missingTriples.length ?? 0)
+))
+
+const isConverged = computed(() => Boolean(
+  result.value?.sessionCompleted && (result.value?.evidenceTriples.length ?? 0) > 0,
+))
 
 const roundDelta = computed(() => {
   const list = currentTopicRounds.value
@@ -261,13 +368,19 @@ async function syncDiagnosisRecord(response: FeynmanEvaluateResponse, topicKey: 
   const matchedPoint = points.value.find(
     p => p.graphEntity === topicKey || p.name === topicKey || p.name.includes(topicKey) || topicKey.includes(p.name),
   )
+  const cumulativeCount = Array.isArray(response.cumulativeCoveredPoints) && response.cumulativeCoveredPoints.length > 0
+    ? response.cumulativeCoveredPoints.length
+    : (response.coveredPoints?.length ?? 0)
+  const missingCount = typeof response.remainingMissingCount === 'number'
+    ? response.remainingMissingCount
+    : (response.missingTriples?.length ?? 0)
   try {
     const saved = await learningApi.recordFeynmanDiagnosis({
       ...(matchedPoint?.id ? { knowledgePointId: matchedPoint.id } : {}),
       knowledgePointName: topicKey,
       ...(props.courseId ? { courseId: props.courseId } : {}),
-      coveredCount: response.coveredPoints?.length ?? 0,
-      missingCount: response.missingTriples?.length ?? 0,
+      coveredCount: cumulativeCount,
+      missingCount,
       misconceptionCount: response.misconceptions?.length ?? 0,
     })
     if (saved && typeof saved.comprehensionScore === 'number') {
@@ -286,21 +399,42 @@ async function submit() {
   loading.value = true
   error.value = ''
   diagnosisSynced.value = null
+  const activeSessionId = feynmanSessionId.value && sessionTopic.value === trimmedTopic.value
+    ? feynmanSessionId.value
+    : ''
   try {
     const response = await learningApi.evaluateFeynmanExplanation({
       knowledgePoint: trimmedTopic.value,
       studentExplanation: trimmedExplanation.value,
       ...(props.courseId ? { courseId: props.courseId } : {}),
+      ...(activeSessionId ? { sessionId: activeSessionId } : {}),
     })
     result.value = response
     const topicKey = response.knowledgePoint || trimmedTopic.value
+    if (response.sessionId) {
+      feynmanSessionId.value = response.sessionId
+      sessionTopic.value = topicKey
+    }
     const sameTopicCount = rounds.value.filter(item => item.topic === topicKey).length
+    const resolvedRound = typeof response.round === 'number' && response.round > 0 ? response.round : sameTopicCount + 1
+    const coveredTotal = Array.isArray(response.cumulativeCoveredPoints) && response.cumulativeCoveredPoints.length > 0
+      ? response.cumulativeCoveredPoints.length
+      : response.coveredPoints.length
+    const newlyCount = Array.isArray(response.newlyCoveredPoints)
+      ? response.newlyCoveredPoints.length
+      : response.coveredPoints.length
+    const missingTotal = typeof response.remainingMissingCount === 'number'
+      ? response.remainingMissingCount
+      : response.missingTriples.length
     rounds.value.push({
-      round: sameTopicCount + 1,
+      round: resolvedRound,
       topic: topicKey,
-      coveredCount: response.coveredPoints.length,
-      missingCount: response.missingTriples.length,
+      coveredCount: coveredTotal,
+      newlyCoveredCount: newlyCount,
+      missingCount: missingTotal,
       misconceptionCount: response.misconceptions.length,
+      sessionCompleted: Boolean(response.sessionCompleted),
+      followUpQuestion: response.followUpQuestion || '',
       time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
     })
     void syncDiagnosisRecord(response, topicKey)
@@ -453,36 +587,81 @@ function jumpToGraph(entity: string) {
 
       <section v-if="result" class="feynman-report" aria-label="费曼自检诊断结果" data-testid="feynman-result">
         <div class="feynman-report-head">
-          <h2>图谱对照自检反馈 · {{ result.knowledgePoint }}</h2>
-          <button
-            type="button"
-            class="text-button"
-            @click="jumpToGraph(result.knowledgePoint)"
-          >
-            <Network :size="14" aria-hidden="true" />
-            <span>在图谱中查看</span>
-          </button>
+          <div class="feynman-report-title-group">
+            <h2>图谱对照自检反馈 · {{ result.knowledgePoint }}</h2>
+            <span class="feynman-round-badge" data-testid="feynman-round-badge">
+              第 {{ currentRoundNumber }} 轮对照
+            </span>
+            <span v-if="isConverged" class="feynman-converged-badge" data-testid="feynman-converged-badge">
+              已达成收敛
+            </span>
+          </div>
+          <div class="feynman-report-actions">
+            <button
+              type="button"
+              class="text-button"
+              data-testid="feynman-reset-session-btn"
+              :disabled="loading || resettingSession"
+              @click="resetCurrentSession(true)"
+            >
+              <RotateCcw :size="14" aria-hidden="true" />
+              <span>{{ resettingSession ? '正在重置…' : '重新开始本概念自检' }}</span>
+            </button>
+            <button
+              type="button"
+              class="text-button"
+              @click="jumpToGraph(result.knowledgePoint)"
+            >
+              <Network :size="14" aria-hidden="true" />
+              <span>在图谱中查看</span>
+            </button>
+          </div>
         </div>
 
-        <div
+        <div class="feynman-convergence-bar" data-testid="feynman-convergence-summary">
+          <span>累计已覆盖要点 {{ displayCoveredPoints.length }} 项</span>
+          <span>剩余遗漏图谱关联 {{ displayMissingCount }} 项</span>
+          <span v-if="currentRoundNumber > 1 && newlyCoveredCount > 0" class="feynman-delta-pill">
+            本轮新补齐 +{{ newlyCoveredCount }}
+          </span>
+          <span v-else-if="isConverged" class="feynman-delta-pill">
+            当前图谱关联已全部覆盖
+          </span>
+        </div>
+
+        <details
           v-if="currentTopicRounds.length"
           class="feynman-rounds-bar"
           data-testid="feynman-rounds-history"
         >
-          <span class="feynman-rounds-label">自检迭代记录（{{ currentTopicRounds.length }} 轮）</span>
-          <div class="feynman-rounds-chips">
-            <span
+          <summary class="feynman-rounds-summary">
+            <span class="feynman-rounds-label">历史轮次演进记录（{{ currentTopicRounds.length }} 轮）</span>
+            <span v-if="roundDelta" class="feynman-round-delta">
+              较第 {{ roundDelta.prevRound }} 轮：累计覆盖 {{ roundDelta.coveredDiff >= 0 ? `+${roundDelta.coveredDiff}` : roundDelta.coveredDiff }} · 遗漏 {{ roundDelta.missingDiff >= 0 ? `+${roundDelta.missingDiff}` : roundDelta.missingDiff }}
+            </span>
+            <ChevronDown :size="14" class="feynman-rounds-chevron" aria-hidden="true" />
+          </summary>
+          <div class="feynman-rounds-timeline">
+            <div
               v-for="item in currentTopicRounds"
               :key="item.round"
-              class="feynman-round-chip"
+              class="feynman-round-item"
+              data-testid="feynman-round-item"
             >
-              第 {{ item.round }} 轮（{{ item.time }}）：覆盖 {{ item.coveredCount }} · 遗漏 {{ item.missingCount }}
-            </span>
+              <div class="feynman-round-item-head">
+                <span class="feynman-round-chip">
+                  第 {{ item.round }} 轮（{{ item.time }}）：累计覆盖 {{ item.coveredCount }} · 遗漏 {{ item.missingCount }}
+                </span>
+                <span v-if="item.round > 1 && item.newlyCoveredCount > 0" class="feynman-new-badge">
+                  本轮新增 +{{ item.newlyCoveredCount }}
+                </span>
+              </div>
+              <p v-if="item.followUpQuestion" class="feynman-round-followup">
+                追问焦点：{{ item.followUpQuestion }}
+              </p>
+            </div>
           </div>
-          <span v-if="roundDelta" class="feynman-round-delta">
-            较第 {{ roundDelta.prevRound }} 轮：已覆盖 {{ roundDelta.coveredDiff >= 0 ? `+${roundDelta.coveredDiff}` : roundDelta.coveredDiff }} · 遗漏 {{ roundDelta.missingDiff >= 0 ? `+${roundDelta.missingDiff}` : roundDelta.missingDiff }}
-          </span>
-        </div>
+        </details>
 
         <div class="feynman-grid">
           <article class="feynman-section-card" data-testid="feynman-covered">
@@ -490,8 +669,17 @@ function jumpToGraph(entity: string) {
               <CircleCheck :size="15" aria-hidden="true" />
               <span>已覆盖要点</span>
             </h3>
-            <ul v-if="result.coveredPoints.length" class="feynman-bullet-list">
-              <li v-for="(point, idx) in result.coveredPoints" :key="idx">{{ point }}</li>
+            <ul v-if="displayCoveredPoints.length" class="feynman-bullet-list">
+              <li v-for="(point, idx) in displayCoveredPoints" :key="idx">
+                <span>{{ point }}</span>
+                <span
+                  v-if="currentRoundNumber > 1 && newlyCoveredLookup.has(point.trim())"
+                  class="feynman-new-badge"
+                  data-testid="feynman-new-point-badge"
+                >
+                  本轮新增
+                </span>
+              </li>
             </ul>
             <p v-else class="feynman-empty-note">暂无明确匹配到图谱三元组的要点，建议结合核心定义再梳理一遍。</p>
           </article>
@@ -812,6 +1000,13 @@ function jumpToGraph(entity: string) {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.feynman-report-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -819,6 +1014,59 @@ function jumpToGraph(entity: string) {
   margin: 0;
   font-size: 16px;
   color: var(--text);
+}
+
+.feynman-report-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.feynman-round-badge,
+.feynman-converged-badge,
+.feynman-delta-pill,
+.feynman-new-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.feynman-round-badge {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.feynman-converged-badge,
+.feynman-delta-pill {
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.feynman-new-badge {
+  margin-left: 6px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.feynman-convergence-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-width: 0;
+  padding: 10px 12px;
+  color: var(--text);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .feynman-grid {
@@ -1078,10 +1326,33 @@ function jumpToGraph(entity: string) {
   display: grid;
   gap: 8px;
   min-width: 0;
-  padding: 12px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
+}
+
+.feynman-rounds-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.feynman-rounds-summary::-webkit-details-marker {
+  display: none;
+}
+
+.feynman-rounds-chevron {
+  margin-left: auto;
+  color: var(--text-muted);
+  transition: transform var(--motion);
+}
+
+.feynman-rounds-bar[open] .feynman-rounds-chevron {
+  transform: rotate(180deg);
 }
 
 .feynman-rounds-label {
@@ -1091,8 +1362,24 @@ function jumpToGraph(entity: string) {
   font-variant-numeric: tabular-nums;
 }
 
-.feynman-rounds-chips {
+.feynman-rounds-timeline {
+  display: grid;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.feynman-round-item {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-xs);
+}
+
+.feynman-round-item-head {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 6px;
 }
@@ -1100,11 +1387,19 @@ function jumpToGraph(entity: string) {
 .feynman-round-chip {
   padding: 2px 8px;
   color: var(--text-muted);
-  background: var(--surface);
+  background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.feynman-round-followup {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .feynman-round-delta {

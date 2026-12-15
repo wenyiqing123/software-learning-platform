@@ -12,6 +12,7 @@ describe('thesis compliance guards', () => {
       'src/components/TutorAgentTracePanel.vue',
       'src/components/TutorComposer.vue',
       'src/components/TutorMessageList.vue',
+      'src/components/FeynmanTeachBackPanel.vue',
       'src/components/ExperimentResultGrid.vue',
       'src/views/ExperimentsView.vue',
     ].map(source).join('\n')
@@ -33,6 +34,7 @@ describe('thesis compliance guards', () => {
       'src/views/LearningReportView.vue',
       'src/components/StudyPortfolioHandoutPanel.vue',
       'src/components/TutorAgentTracePanel.vue',
+      'src/components/FeynmanTeachBackPanel.vue',
       'src/domain/reviewHandout.ts',
       'src/views/AdminContentCenterView.vue',
       'src/views/AdminExperimentCenterView.vue',
