@@ -1,6 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { BookmarkPlus, CheckCircle2, Download, FileCode2, FileSpreadsheet, FileText, FolderKanban, GitCompareArrows, RefreshCw, X } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  BookmarkPlus,
+  CheckCircle2,
+  Download,
+  FileCode2,
+  FileSpreadsheet,
+  FileText,
+  FolderKanban,
+  GitCompareArrows,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  X,
+} from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import MermaidDiagram from './MermaidDiagram.vue'
 import type {
@@ -11,6 +24,15 @@ import type {
   WorkspaceFileItem,
   WorkspaceFileListResponse,
 } from '../api/types'
+
+const DEFAULT_DRAWER_WIDTH = 740
+const MIN_DRAWER_WIDTH = 360
+const DRAWER_CLOSE_THRESHOLD = 260
+const DEFAULT_LIST_WIDTH = 228
+const MIN_LIST_WIDTH = 160
+const MAX_LIST_WIDTH = 360
+const LIST_COLLAPSE_THRESHOLD = 96
+const MIN_CONTENT_WIDTH = 260
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -46,8 +68,10 @@ const emit = defineEmits<{
   download: [filename: string]
   'save-note': [payload: { filename: string; request: SaveWorkspaceNotePayload }]
   'open-note-target': [targetPath: string]
+  'width-change': [widthPx: number]
 }>()
 
+const drawerRef = ref<HTMLElement | null>(null)
 const selectedFilename = ref('')
 const viewTab = ref<'preview' | 'diff'>('preview')
 const selectedRevisionNum = ref<number | null>(null)
@@ -57,6 +81,17 @@ const chosenCourseId = ref<number | undefined>(props.defaultCourseId)
 const chosenPointId = ref<number | undefined>(props.defaultKnowledgePointId)
 const noteTitleInput = ref('')
 const noteTagsInput = ref('工作区产物')
+
+const drawerWidth = ref(DEFAULT_DRAWER_WIDTH)
+const hasManualDrawerWidth = ref(false)
+const listWidth = ref(DEFAULT_LIST_WIDTH)
+const lastExpandedListWidth = ref(DEFAULT_LIST_WIDTH)
+const listCollapsed = ref(false)
+const resizingMode = ref<'none' | 'drawer' | 'split'>('none')
+const pendingDrawerClose = ref(false)
+const pendingListCollapse = ref(false)
+
+let activeDragCleanup: (() => void) | null = null
 
 const files = computed(() => props.workspace?.files || [])
 
@@ -134,6 +169,266 @@ const quotaSummary = computed(() => {
   const kb = (props.workspace.totalBytes / 1024).toFixed(1)
   return `${props.workspace.fileCount}/${props.workspace.maxFiles} 文件 · ${kb} KB`
 })
+
+const maxDrawerWidth = computed(() => {
+  const hostW = resolveHostWidth()
+  return Math.max(MIN_DRAWER_WIDTH, hostW - 40)
+})
+
+const effectiveListWidth = computed(() => (listCollapsed.value ? 0 : listWidth.value))
+
+const maxListWidth = computed(() => {
+  const rawMax = drawerWidth.value - MIN_CONTENT_WIDTH
+  return Math.max(MIN_LIST_WIDTH, Math.min(MAX_LIST_WIDTH, rawMax))
+})
+
+const drawerInlineStyle = computed<Record<string, string>>(() => ({
+  '--ws-drawer-width': `${drawerWidth.value}px`,
+  '--ws-list-width': `${effectiveListWidth.value}px`,
+}))
+
+function clampNumber(val: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, val))
+}
+
+function resolveHostWidth(): number {
+  const parentW = drawerRef.value?.parentElement?.clientWidth || 0
+  if (parentW > 0) return parentW
+  if (typeof window !== 'undefined' && window.innerWidth > 0) return window.innerWidth
+  return 1280
+}
+
+function computeDefaultDrawerWidth(hostW: number): number {
+  const target = Math.round(Math.min(820, Math.max(540, hostW * 0.66)))
+  const maxW = Math.max(MIN_DRAWER_WIDTH, hostW - 40)
+  return clampNumber(target, MIN_DRAWER_WIDTH, maxW)
+}
+
+function syncBoundsOnResize() {
+  if (!props.open) return
+  const hostW = resolveHostWidth()
+  const maxW = Math.max(MIN_DRAWER_WIDTH, hostW - 40)
+  if (!hasManualDrawerWidth.value) {
+    drawerWidth.value = computeDefaultDrawerWidth(hostW)
+  } else {
+    drawerWidth.value = clampNumber(drawerWidth.value, MIN_DRAWER_WIDTH, maxW)
+  }
+  if (!listCollapsed.value) {
+    const allowedListMax = Math.max(MIN_LIST_WIDTH, Math.min(MAX_LIST_WIDTH, drawerWidth.value - MIN_CONTENT_WIDTH))
+    listWidth.value = clampNumber(listWidth.value, MIN_LIST_WIDTH, allowedListMax)
+  }
+  emit('width-change', drawerWidth.value)
+}
+
+function stopActiveDrag() {
+  if (activeDragCleanup) {
+    activeDragCleanup()
+    activeDragCleanup = null
+  }
+  resizingMode.value = 'none'
+  pendingDrawerClose.value = false
+  pendingListCollapse.value = false
+}
+
+function clearNativeSelection() {
+  if (typeof window !== 'undefined') {
+    window.getSelection?.()?.removeAllRanges?.()
+  }
+}
+
+function setExpandedListWidth(next: number) {
+  listWidth.value = next
+  if (next >= MIN_LIST_WIDTH) {
+    lastExpandedListWidth.value = next
+  }
+}
+
+function startEdgeDrag(event: PointerEvent) {
+  if (event.button !== 0 && event.pointerType !== 'touch') return
+  event.preventDefault()
+  stopActiveDrag()
+
+  const startX = event.clientX
+  const startWidth = drawerWidth.value
+  const hostW = resolveHostWidth()
+  const maxW = Math.max(MIN_DRAWER_WIDTH, hostW - 40)
+  resizingMode.value = 'drawer'
+  pendingDrawerClose.value = false
+
+  const onMove = (moveEvent: PointerEvent) => {
+    const deltaX = moveEvent.clientX - startX
+    const rawNext = Math.round(startWidth - deltaX)
+    hasManualDrawerWidth.value = true
+    if (rawNext < DRAWER_CLOSE_THRESHOLD) {
+      pendingDrawerClose.value = true
+      drawerWidth.value = MIN_DRAWER_WIDTH
+    } else {
+      pendingDrawerClose.value = false
+      drawerWidth.value = clampNumber(rawNext, MIN_DRAWER_WIDTH, maxW)
+    }
+    if (!listCollapsed.value) {
+      const allowedListMax = Math.max(MIN_LIST_WIDTH, Math.min(MAX_LIST_WIDTH, drawerWidth.value - MIN_CONTENT_WIDTH))
+      if (listWidth.value > allowedListMax) {
+        listWidth.value = allowedListMax
+      }
+    }
+    emit('width-change', drawerWidth.value)
+  }
+
+  const onEnd = () => {
+    const shouldClose = pendingDrawerClose.value
+    stopActiveDrag()
+    if (shouldClose) {
+      emit('close')
+    }
+  }
+
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onEnd)
+  window.addEventListener('pointercancel', onEnd)
+  activeDragCleanup = () => {
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onEnd)
+    window.removeEventListener('pointercancel', onEnd)
+  }
+}
+
+function startSplitDrag(event: PointerEvent) {
+  if (event.button !== 0 && event.pointerType !== 'touch') return
+  event.preventDefault()
+  stopActiveDrag()
+
+  const startX = event.clientX
+  const startWidth = listCollapsed.value ? 0 : listWidth.value
+  const currentDrawerW = drawerRef.value?.clientWidth || drawerWidth.value
+  const maxAllowed = Math.max(MIN_LIST_WIDTH, Math.min(MAX_LIST_WIDTH, currentDrawerW - MIN_CONTENT_WIDTH))
+  resizingMode.value = 'split'
+  pendingListCollapse.value = false
+
+  const onMove = (moveEvent: PointerEvent) => {
+    const deltaX = moveEvent.clientX - startX
+    const rawNext = Math.round(startWidth + deltaX)
+    if (rawNext < LIST_COLLAPSE_THRESHOLD) {
+      pendingListCollapse.value = true
+      listCollapsed.value = false
+      listWidth.value = clampNumber(rawNext, 48, maxAllowed)
+    } else {
+      pendingListCollapse.value = false
+      listCollapsed.value = false
+      setExpandedListWidth(clampNumber(rawNext, 48, maxAllowed))
+    }
+  }
+
+  const onEnd = () => {
+    const shouldCollapse = pendingListCollapse.value || listWidth.value < LIST_COLLAPSE_THRESHOLD
+    stopActiveDrag()
+    if (shouldCollapse) {
+      listCollapsed.value = true
+      listWidth.value = clampNumber(lastExpandedListWidth.value, MIN_LIST_WIDTH, maxListWidth.value)
+    } else if (listWidth.value < MIN_LIST_WIDTH) {
+      setExpandedListWidth(MIN_LIST_WIDTH)
+    }
+  }
+
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onEnd)
+  window.addEventListener('pointercancel', onEnd)
+  activeDragCleanup = () => {
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onEnd)
+    window.removeEventListener('pointercancel', onEnd)
+  }
+}
+
+function resetDrawerWidth() {
+  clearNativeSelection()
+  hasManualDrawerWidth.value = false
+  drawerWidth.value = computeDefaultDrawerWidth(resolveHostWidth())
+  emit('width-change', drawerWidth.value)
+}
+
+function resetListWidth() {
+  clearNativeSelection()
+  listCollapsed.value = false
+  setExpandedListWidth(clampNumber(DEFAULT_LIST_WIDTH, MIN_LIST_WIDTH, maxListWidth.value))
+}
+
+function toggleListPane() {
+  if (listCollapsed.value) {
+    listCollapsed.value = false
+    setExpandedListWidth(clampNumber(lastExpandedListWidth.value || DEFAULT_LIST_WIDTH, MIN_LIST_WIDTH, maxListWidth.value))
+  } else {
+    lastExpandedListWidth.value = clampNumber(listWidth.value || DEFAULT_LIST_WIDTH, MIN_LIST_WIDTH, maxListWidth.value)
+    listCollapsed.value = true
+  }
+}
+
+function handleEdgeKeydown(event: KeyboardEvent) {
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    hasManualDrawerWidth.value = true
+    drawerWidth.value = clampNumber(drawerWidth.value + 24, MIN_DRAWER_WIDTH, maxDrawerWidth.value)
+    emit('width-change', drawerWidth.value)
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault()
+    hasManualDrawerWidth.value = true
+    drawerWidth.value = clampNumber(drawerWidth.value - 24, MIN_DRAWER_WIDTH, maxDrawerWidth.value)
+    emit('width-change', drawerWidth.value)
+  } else if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    resetDrawerWidth()
+  }
+}
+
+function handleSplitKeydown(event: KeyboardEvent) {
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    if (listCollapsed.value) return
+    const next = listWidth.value - 16
+    if (next < LIST_COLLAPSE_THRESHOLD) {
+      lastExpandedListWidth.value = clampNumber(listWidth.value || DEFAULT_LIST_WIDTH, MIN_LIST_WIDTH, maxListWidth.value)
+      listCollapsed.value = true
+    } else {
+      setExpandedListWidth(clampNumber(next, MIN_LIST_WIDTH, maxListWidth.value))
+    }
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault()
+    if (listCollapsed.value) {
+      listCollapsed.value = false
+      setExpandedListWidth(MIN_LIST_WIDTH)
+    } else {
+      setExpandedListWidth(clampNumber(listWidth.value + 16, MIN_LIST_WIDTH, maxListWidth.value))
+    }
+  } else if (event.key === 'Home') {
+    event.preventDefault()
+    lastExpandedListWidth.value = clampNumber(listWidth.value || DEFAULT_LIST_WIDTH, MIN_LIST_WIDTH, maxListWidth.value)
+    listCollapsed.value = true
+  } else if (event.key === 'End') {
+    event.preventDefault()
+    listCollapsed.value = false
+    setExpandedListWidth(maxListWidth.value)
+  } else if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    toggleListPane()
+  }
+}
+
+watch(
+  () => props.open,
+  async (isOpen) => {
+    if (!isOpen) {
+      stopActiveDrag()
+      emit('width-change', 0)
+      return
+    }
+    await nextTick()
+    if (!hasManualDrawerWidth.value) {
+      drawerWidth.value = computeDefaultDrawerWidth(resolveHostWidth())
+    }
+    syncBoundsOnResize()
+  },
+  { immediate: true },
+)
 
 watch(
   () => props.highlightFilename,
@@ -220,20 +515,71 @@ function submitSaveToNote() {
     },
   })
 }
+
+onMounted(() => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', syncBoundsOnResize, { passive: true })
+  }
+})
+
+onBeforeUnmount(() => {
+  stopActiveDrag()
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', syncBoundsOnResize)
+  }
+})
 </script>
 
 <template>
   <aside
     v-if="open"
+    ref="drawerRef"
     class="tutor-workspace-drawer"
+    :class="{
+      'is-resizing': resizingMode !== 'none',
+      'is-closing-hint': pendingDrawerClose,
+    }"
+    :style="drawerInlineStyle"
     data-testid="tutor-workspace-drawer"
     aria-label="学习产物工作区"
   >
+    <div
+      class="ws-drawer-edge-resizer"
+      :class="{ 'is-active': resizingMode === 'drawer' }"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="左右推拉调整工作区抽屉宽度"
+      :aria-valuenow="drawerWidth"
+      :aria-valuemin="MIN_DRAWER_WIDTH"
+      :aria-valuemax="maxDrawerWidth"
+      tabindex="0"
+      data-testid="tutor-workspace-edge-resizer"
+      @pointerdown="startEdgeDrag"
+      @dblclick="resetDrawerWidth"
+      @keydown="handleEdgeKeydown"
+    >
+      <span class="ws-edge-grip" aria-hidden="true" />
+    </div>
+
     <header class="ws-drawer-head">
       <div class="ws-drawer-title">
+        <button
+          v-if="files.length"
+          type="button"
+          class="icon-button ws-list-toggle-btn"
+          :title="listCollapsed ? '展开产物列表' : '收起产物列表'"
+          :aria-label="listCollapsed ? '展开产物列表' : '收起产物列表'"
+          :aria-expanded="!listCollapsed"
+          data-testid="tutor-workspace-list-toggle"
+          @click="toggleListPane"
+        >
+          <PanelLeftOpen v-if="listCollapsed" :size="15" />
+          <PanelLeftClose v-else :size="15" />
+        </button>
         <FolderKanban :size="15" aria-hidden="true" />
         <strong>学习产物工作区</strong>
         <span v-if="quotaSummary" class="ws-quota-pill">{{ quotaSummary }}</span>
+        <span v-if="pendingDrawerClose" class="ws-close-hint-pill">松手收起抽屉</span>
       </div>
       <div class="ws-drawer-head-actions">
         <button
@@ -275,205 +621,335 @@ function submitSaveToNote() {
         <p>可让助教为您「整理 Markdown 复习讲义」「绘制 Mermaid 架构图」或「生成错题复习清单 CSV」，产出后可在此预览渲染、对比修订 Diff 与转存笔记。</p>
       </div>
 
-      <template v-else-if="activeFile">
-        <div class="ws-file-tabs" role="tablist" aria-label="会话工作区文件列表">
-          <button
-            v-for="file in files"
-            :key="file.filename"
-            type="button"
-            role="tab"
-            class="ws-file-tab"
-            :class="{ active: file.filename === activeFile.filename }"
-            :aria-selected="file.filename === activeFile.filename"
-            :data-testid="`tutor-workspace-file-${file.filename}`"
-            @click="selectedFilename = file.filename; saveFormOpen = false"
-          >
-            <FileCode2 v-if="file.extension === '.mmd'" :size="13" aria-hidden="true" />
-            <FileSpreadsheet v-else-if="file.extension === '.csv'" :size="13" aria-hidden="true" />
-            <FileText v-else :size="13" aria-hidden="true" />
-            <span class="ws-file-tab-name">{{ file.filename }}</span>
-            <em class="ws-rev-badge">v{{ file.revision }}</em>
-          </button>
-        </div>
-
-        <div class="ws-file-meta-card">
-          <div class="ws-file-meta-top">
-            <span class="ws-file-ext-chip">{{ activeFile.extension }}</span>
-            <span class="ws-file-size">{{ formatFileSize(activeFile.sizeBytes) }}</span>
-            <span v-if="activeFile.addedLines || activeFile.removedLines" class="ws-diff-stats">
-              +{{ activeFile.addedLines }} / -{{ activeFile.removedLines }}
-            </span>
-          </div>
-          <p class="ws-file-summary">{{ activeFile.summary }}</p>
-
-          <div class="ws-mode-switch" role="tablist" aria-label="文件视图切换">
-            <button
-              type="button"
-              role="tab"
-              class="ws-mode-btn"
-              :class="{ active: viewTab === 'preview' }"
-              :aria-selected="viewTab === 'preview'"
-              data-testid="tutor-workspace-tab-preview"
-              @click="viewTab = 'preview'"
-            >
-              内容预览
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="ws-mode-btn"
-              :class="{ active: viewTab === 'diff' }"
-              :aria-selected="viewTab === 'diff'"
-              data-testid="tutor-workspace-tab-diff"
-              @click="viewTab = 'diff'"
-            >
-              <GitCompareArrows :size="13" aria-hidden="true" />
-              <span>修订对比 ({{ activeFile.revisions.length }})</span>
-            </button>
-          </div>
-        </div>
-
-        <div v-if="viewTab === 'preview'" class="ws-preview-surface" data-testid="tutor-workspace-preview">
-          <MarkdownContent v-if="activeFile.extension === '.md'" :content="activeFile.content" />
-          <MermaidDiagram v-else-if="activeFile.extension === '.mmd'" :code="activeFile.content" />
-          <div v-else-if="activeFile.extension === '.csv'" class="ws-csv-wrap">
-            <table class="ws-csv-table">
-              <thead>
-                <tr>
-                  <th v-for="(header, idx) in csvGrid.headers" :key="idx" scope="col">{{ header }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(row, rIdx) in csvGrid.rows" :key="rIdx">
-                  <td v-for="(cell, cIdx) in row" :key="cIdx">{{ cell }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <pre v-else class="ws-text-preview"><code>{{ activeFile.content }}</code></pre>
-        </div>
-
-        <div v-else class="ws-diff-surface" data-testid="tutor-workspace-diff">
-          <div v-if="activeFile.revisions.length > 1" class="ws-revision-pills">
-            <button
-              v-for="rev in activeFile.revisions"
-              :key="rev.revision"
-              type="button"
-              class="ws-rev-pill"
-              :class="{ active: activeRevision?.revision === rev.revision }"
-              @click="selectedRevisionNum = rev.revision"
-            >
-              v{{ rev.revision }} · {{ rev.action === 'PATCHED' ? '局部修订' : rev.action === 'UPDATED' ? '全量更新' : '初始创建' }}
-            </button>
-          </div>
-          <p v-if="activeRevision?.summary" class="ws-rev-note">
-            v{{ activeRevision.revision }} 说明：{{ activeRevision.summary }}
-          </p>
-          <div v-if="activeDiffLines.length" class="ws-diff-lines">
+      <div v-else-if="activeFile" class="ws-ide-split" data-testid="tutor-workspace-split">
+        <aside
+          class="ws-list-pane"
+          :class="{ 'is-collapsed': listCollapsed }"
+          data-testid="tutor-workspace-list-pane"
+          aria-label="学习产物文件目录"
+        >
+          <div class="ws-list-inner">
+            <div class="ws-list-subheader">
+              <span>产物目录</span>
+              <em class="ws-list-count">{{ files.length }}</em>
+            </div>
             <div
-              v-for="line in activeDiffLines"
-              :key="line.id"
-              class="ws-diff-line"
-              :class="`is-${line.kind}`"
+              class="ws-file-list"
+              role="tablist"
+              aria-orientation="vertical"
+              aria-label="会话工作区文件列表"
             >
-              {{ line.text }}
+              <button
+                v-for="file in files"
+                :key="file.filename"
+                type="button"
+                role="tab"
+                class="ws-file-row"
+                :class="{ active: file.filename === activeFile.filename }"
+                :aria-selected="file.filename === activeFile.filename"
+                :title="file.filename"
+                :data-testid="`tutor-workspace-file-${file.filename}`"
+                @click="selectedFilename = file.filename; saveFormOpen = false"
+              >
+                <span class="ws-file-icon" :class="{ 'is-code': file.extension === '.mmd', 'is-csv': file.extension === '.csv' }">
+                  <FileCode2 v-if="file.extension === '.mmd'" :size="14" aria-hidden="true" />
+                  <FileSpreadsheet v-else-if="file.extension === '.csv'" :size="14" aria-hidden="true" />
+                  <FileText v-else :size="14" aria-hidden="true" />
+                </span>
+                <span class="ws-file-row-body">
+                  <span class="ws-file-row-top">
+                    <span class="ws-file-row-name">{{ file.filename }}</span>
+                    <em class="ws-rev-badge">v{{ file.revision }}</em>
+                  </span>
+                  <span class="ws-file-row-meta">
+                    <span>{{ formatFileSize(file.sizeBytes) }}</span>
+                    <span v-if="file.addedLines || file.removedLines" class="ws-diff-stats">
+                      +{{ file.addedLines }}/-{{ file.removedLines }}
+                    </span>
+                  </span>
+                  <span v-if="file.summary" class="ws-file-row-summary">{{ file.summary }}</span>
+                </span>
+              </button>
             </div>
           </div>
-          <p v-else class="ws-diff-empty">当前版本暂无行级变化记录。</p>
+        </aside>
+
+        <div
+          class="ws-pane-resizer"
+          :class="{
+            'is-active': resizingMode === 'split',
+            'is-collapse-ready': pendingListCollapse,
+            'is-collapsed': listCollapsed,
+          }"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="左右推拉调整文件列表与内容预览比例"
+          :aria-valuenow="effectiveListWidth"
+          :aria-valuemin="0"
+          :aria-valuemax="maxListWidth"
+          tabindex="0"
+          data-testid="tutor-workspace-pane-resizer"
+          @pointerdown="startSplitDrag"
+          @dblclick="resetListWidth"
+          @keydown="handleSplitKeydown"
+        >
+          <span class="ws-resizer-bar" aria-hidden="true" />
         </div>
 
-        <div class="ws-actions-bar">
-          <button
-            type="button"
-            class="button button-outline button-small"
-            :disabled="downloading"
-            data-testid="tutor-workspace-download"
-            @click="emit('download', activeFile.filename)"
-          >
-            <Download :size="13" aria-hidden="true" />
-            <span>{{ downloading ? '下载中...' : '下载文件' }}</span>
-          </button>
-          <button
-            type="button"
-            class="button button-dark button-small"
-            data-testid="tutor-workspace-save-note-toggle"
-            @click="saveFormOpen = !saveFormOpen"
-          >
-            <BookmarkPlus :size="13" aria-hidden="true" />
-            <span>{{ saveFormOpen ? '收起转存' : '一键转存到笔记' }}</span>
-          </button>
-        </div>
+        <section
+          class="ws-content-pane"
+          data-testid="tutor-workspace-content-pane"
+          aria-label="学习产物内容预览"
+        >
+          <div class="ws-editor-toolbar">
+            <div class="ws-editor-head">
+              <div class="ws-editor-file-info">
+                <span class="ws-file-ext-chip">{{ activeFile.extension }}</span>
+                <strong class="ws-editor-filename" :title="activeFile.filename">{{ activeFile.filename }}</strong>
+                <span class="ws-file-size">v{{ activeFile.revision }} · {{ formatFileSize(activeFile.sizeBytes) }}</span>
+                <span v-if="activeFile.addedLines || activeFile.removedLines" class="ws-diff-stats">
+                  +{{ activeFile.addedLines }} / -{{ activeFile.removedLines }}
+                </span>
+              </div>
 
-        <div v-if="saveFormOpen" class="ws-save-note-card" data-testid="tutor-workspace-save-note-form">
-          <label class="ws-field">
-            <span>所属课程（必选）</span>
-            <select v-model="chosenCourseId" data-testid="tutor-workspace-note-course">
-              <option v-if="!courses.length" :value="undefined">暂无可选课程</option>
-              <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}</option>
-            </select>
-          </label>
-          <label class="ws-field">
-            <span>关联知识点（必选）</span>
-            <select v-model="chosenPointId" data-testid="tutor-workspace-note-point">
-              <option v-if="!filteredPoints.length" :value="undefined">当前课程暂无知识点</option>
-              <option v-for="kp in filteredPoints" :key="kp.id" :value="kp.id">{{ kp.name }}</option>
-            </select>
-          </label>
-          <label class="ws-field">
-            <span>笔记标题</span>
-            <input v-model="noteTitleInput" type="text" maxlength="160" data-testid="tutor-workspace-note-title">
-          </label>
-          <label class="ws-field">
-            <span>标签（逗号分隔）</span>
-            <input v-model="noteTagsInput" type="text" maxlength="120" placeholder="工作区产物, 复习总结">
-          </label>
-          <p v-if="saveNoteError" class="ws-inline-error" role="alert" data-testid="tutor-workspace-note-error">
-            {{ saveNoteError }}
-          </p>
-          <div v-if="saveNoteResult" class="ws-save-success" data-testid="tutor-workspace-note-success">
-            <CheckCircle2 :size="14" aria-hidden="true" />
-            <span>{{ saveNoteResult.summary }}</span>
-            <button
-              v-if="saveNoteResult.targetPath"
-              type="button"
-              class="ws-link-btn"
-              @click="emit('open-note-target', saveNoteResult.targetPath)"
-            >
-              前往笔记查看
-            </button>
+              <div class="ws-editor-controls">
+                <div class="ws-mode-switch" role="tablist" aria-label="文件视图切换">
+                  <button
+                    type="button"
+                    role="tab"
+                    class="ws-mode-btn"
+                    :class="{ active: viewTab === 'preview' }"
+                    :aria-selected="viewTab === 'preview'"
+                    data-testid="tutor-workspace-tab-preview"
+                    @click="viewTab = 'preview'"
+                  >
+                    内容预览
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="ws-mode-btn"
+                    :class="{ active: viewTab === 'diff' }"
+                    :aria-selected="viewTab === 'diff'"
+                    data-testid="tutor-workspace-tab-diff"
+                    @click="viewTab = 'diff'"
+                  >
+                    <GitCompareArrows :size="13" aria-hidden="true" />
+                    <span>修订对比 ({{ activeFile.revisions.length }})</span>
+                  </button>
+                </div>
+
+                <div class="ws-actions-bar">
+                  <button
+                    type="button"
+                    class="button button-outline button-small"
+                    :disabled="downloading"
+                    data-testid="tutor-workspace-download"
+                    @click="emit('download', activeFile.filename)"
+                  >
+                    <Download :size="13" aria-hidden="true" />
+                    <span>{{ downloading ? '下载中...' : '下载文件' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="button button-dark button-small"
+                    data-testid="tutor-workspace-save-note-toggle"
+                    @click="saveFormOpen = !saveFormOpen"
+                  >
+                    <BookmarkPlus :size="13" aria-hidden="true" />
+                    <span>{{ saveFormOpen ? '收起转存' : '一键转存到笔记' }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p v-if="activeFile.summary" class="ws-file-summary">{{ activeFile.summary }}</p>
           </div>
-          <button
-            type="button"
-            class="button button-dark button-small"
-            :disabled="savingNote || !chosenCourseId || !chosenPointId"
-            data-testid="tutor-workspace-save-note-submit"
-            @click="submitSaveToNote"
-          >
-            {{ savingNote ? '正在转存...' : '确认转存为个人笔记' }}
-          </button>
-        </div>
-      </template>
+
+          <div v-if="saveFormOpen" class="ws-save-note-card" data-testid="tutor-workspace-save-note-form">
+            <div class="ws-save-grid">
+              <label class="ws-field">
+                <span>所属课程（必选）</span>
+                <select v-model="chosenCourseId" data-testid="tutor-workspace-note-course">
+                  <option v-if="!courses.length" :value="undefined">暂无可选课程</option>
+                  <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}</option>
+                </select>
+              </label>
+              <label class="ws-field">
+                <span>关联知识点（必选）</span>
+                <select v-model="chosenPointId" data-testid="tutor-workspace-note-point">
+                  <option v-if="!filteredPoints.length" :value="undefined">当前课程暂无知识点</option>
+                  <option v-for="kp in filteredPoints" :key="kp.id" :value="kp.id">{{ kp.name }}</option>
+                </select>
+              </label>
+              <label class="ws-field">
+                <span>笔记标题</span>
+                <input v-model="noteTitleInput" type="text" maxlength="160" data-testid="tutor-workspace-note-title">
+              </label>
+              <label class="ws-field">
+                <span>标签（逗号分隔）</span>
+                <input v-model="noteTagsInput" type="text" maxlength="120" placeholder="工作区产物, 复习总结">
+              </label>
+            </div>
+            <p v-if="saveNoteError" class="ws-inline-error" role="alert" data-testid="tutor-workspace-note-error">
+              {{ saveNoteError }}
+            </p>
+            <div v-if="saveNoteResult" class="ws-save-success" data-testid="tutor-workspace-note-success">
+              <CheckCircle2 :size="14" aria-hidden="true" />
+              <span>{{ saveNoteResult.summary }}</span>
+              <button
+                v-if="saveNoteResult.targetPath"
+                type="button"
+                class="ws-link-btn"
+                @click="emit('open-note-target', saveNoteResult.targetPath)"
+              >
+                前往笔记查看
+              </button>
+            </div>
+            <div class="ws-save-footer">
+              <button
+                type="button"
+                class="button button-dark button-small"
+                :disabled="savingNote || !chosenCourseId || !chosenPointId"
+                data-testid="tutor-workspace-save-note-submit"
+                @click="submitSaveToNote"
+              >
+                {{ savingNote ? '正在转存...' : '确认转存为个人笔记' }}
+              </button>
+            </div>
+          </div>
+
+          <div class="ws-editor-scroll">
+            <div
+              v-if="viewTab === 'preview'"
+              class="ws-preview-surface"
+              data-testid="tutor-workspace-preview"
+            >
+              <div class="ws-preview-doc">
+                <MarkdownContent v-if="activeFile.extension === '.md'" :content="activeFile.content" />
+                <MermaidDiagram v-else-if="activeFile.extension === '.mmd'" :code="activeFile.content" />
+                <div v-else-if="activeFile.extension === '.csv'" class="ws-csv-wrap">
+                  <table class="ws-csv-table">
+                    <thead>
+                      <tr>
+                        <th v-for="(header, idx) in csvGrid.headers" :key="idx" scope="col">{{ header }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="(row, rIdx) in csvGrid.rows" :key="rIdx">
+                        <td v-for="(cell, cIdx) in row" :key="cIdx">{{ cell }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <pre v-else class="ws-text-preview"><code>{{ activeFile.content }}</code></pre>
+              </div>
+            </div>
+
+            <div v-else class="ws-diff-surface" data-testid="tutor-workspace-diff">
+              <div v-if="activeFile.revisions.length > 1" class="ws-revision-pills">
+                <button
+                  v-for="rev in activeFile.revisions"
+                  :key="rev.revision"
+                  type="button"
+                  class="ws-rev-pill"
+                  :class="{ active: activeRevision?.revision === rev.revision }"
+                  @click="selectedRevisionNum = rev.revision"
+                >
+                  v{{ rev.revision }} · {{ rev.action === 'PATCHED' ? '局部修订' : rev.action === 'UPDATED' ? '全量更新' : '初始创建' }}
+                </button>
+              </div>
+              <p v-if="activeRevision?.summary" class="ws-rev-note">
+                v{{ activeRevision.revision }} 说明：{{ activeRevision.summary }}
+              </p>
+              <div v-if="activeDiffLines.length" class="ws-diff-lines">
+                <div
+                  v-for="line in activeDiffLines"
+                  :key="line.id"
+                  class="ws-diff-line"
+                  :class="`is-${line.kind}`"
+                >
+                  {{ line.text }}
+                </div>
+              </div>
+              <p v-else class="ws-diff-empty">当前版本暂无行级变化记录。</p>
+            </div>
+          </div>
+        </section>
+      </div>
     </div>
   </aside>
 </template>
 
 <style scoped>
 .tutor-workspace-drawer {
-  width: 348px;
-  flex-shrink: 0;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  width: var(--ws-drawer-width, 740px);
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--surface-soft);
+  background: var(--surface);
   border-left: 1px solid var(--border-default);
+  box-shadow: -10px 0 28px rgb(23 43 39 / .12), var(--shadow-md);
+  transition: width 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.tutor-workspace-drawer.is-resizing {
+  user-select: none;
+  transition: none;
+}
+
+.tutor-workspace-drawer.is-closing-hint {
+  border-left-color: var(--danger-border);
+}
+
+.ws-drawer-edge-resizer {
+  position: absolute;
+  top: 0;
+  left: -6px;
+  bottom: 0;
+  width: 12px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.ws-edge-grip {
+  width: 4px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  opacity: 0.45;
+  transition: opacity var(--motion-fast), background-color var(--motion-fast), height var(--motion-fast);
+}
+
+.ws-drawer-edge-resizer:hover .ws-edge-grip,
+.ws-drawer-edge-resizer:focus-visible .ws-edge-grip,
+.ws-drawer-edge-resizer.is-active .ws-edge-grip {
+  opacity: 1;
+  height: 64px;
+  background: var(--accent);
+}
+
+.ws-drawer-edge-resizer:focus-visible {
+  outline: none;
 }
 
 .ws-drawer-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 16px;
+  padding: 10px 14px;
+  flex-shrink: 0;
+  background: var(--surface);
   border-bottom: 1px solid var(--border-soft);
 }
 
@@ -481,7 +957,7 @@ function submitSaveToNote() {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px 7px;
+  gap: 6px 8px;
   min-width: 0;
   color: var(--text);
   font-size: 14px;
@@ -491,21 +967,37 @@ function submitSaveToNote() {
   white-space: nowrap;
 }
 
-.ws-drawer-title svg {
+.ws-drawer-title > svg {
   color: var(--accent);
   flex-shrink: 0;
 }
 
-.ws-quota-pill {
+.ws-list-toggle-btn {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+
+.ws-quota-pill,
+.ws-close-hint-pill {
   padding: 1px 8px;
   border-radius: var(--radius-pill);
-  background: var(--surface);
-  border: 1px solid var(--border-soft);
-  color: var(--text-muted);
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.ws-quota-pill {
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  color: var(--text-muted);
+}
+
+.ws-close-hint-pill {
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
 }
 
 .ws-drawer-head-actions {
@@ -518,16 +1010,13 @@ function submitSaveToNote() {
 .ws-drawer-body {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  overflow: hidden;
 }
 
 .ws-inline-error {
-  margin: 0;
+  margin: 10px 14px 0;
   padding: 8px 10px;
   border-radius: var(--radius-xs);
   background: var(--danger-soft);
@@ -538,14 +1027,15 @@ function submitSaveToNote() {
 }
 
 .ws-empty-state {
+  margin: 20px;
   display: grid;
   justify-items: center;
   text-align: center;
   gap: 8px;
-  padding: 24px 14px;
+  padding: 28px 18px;
   border: 1px dashed var(--border-default);
   border-radius: var(--radius-sm);
-  background: var(--surface);
+  background: var(--surface-soft);
   color: var(--text-muted);
 }
 
@@ -556,68 +1046,282 @@ function submitSaveToNote() {
 
 .ws-empty-state p {
   margin: 0;
+  max-width: 46ch;
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1.65;
 }
 
-.ws-file-tabs {
+.ws-ide-split {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: row;
+  overflow: hidden;
+  isolation: isolate;
 }
 
-.ws-file-tab {
-  display: inline-flex;
+.ws-list-pane {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  width: var(--ws-list-width, 228px);
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface-soft);
+  transition: width 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.tutor-workspace-drawer.is-resizing .ws-list-pane {
+  transition: none;
+}
+
+.ws-list-pane.is-collapsed {
+  width: 0;
+}
+
+.ws-list-inner {
+  width: 100%;
+  min-width: 160px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ws-list-subheader {
+  display: flex;
   align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  min-height: 28px;
-  padding: 3px 9px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  justify-content: space-between;
+  padding: 9px 12px 7px;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border-soft);
+  flex-shrink: 0;
+}
+
+.ws-list-count {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-tint);
   color: var(--text-muted);
   font-size: 12px;
-  cursor: pointer;
-  transition: color var(--motion), border-color var(--motion), background-color var(--motion);
 }
 
-.ws-file-tab.active {
-  color: var(--accent-strong);
+.ws-file-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ws-file-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--motion-fast), background-color var(--motion-fast), border-color var(--motion-fast);
+}
+
+.ws-file-row:hover {
+  background: var(--surface);
+  border-color: var(--border-soft);
+  color: var(--text);
+}
+
+.ws-file-row.active {
   background: var(--accent-soft);
   border-color: var(--border-focus);
-  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--accent);
+  color: var(--accent-strong);
 }
 
-.ws-file-tab-name {
+.ws-file-icon {
+  margin-top: 2px;
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.ws-file-icon.is-code {
+  color: var(--info);
+}
+
+.ws-file-icon.is-csv {
+  color: var(--warning);
+}
+
+.ws-file-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ws-file-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ws-file-row-name {
+  min-width: 0;
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 170px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ws-file-row.active .ws-file-row-name {
+  color: var(--accent-strong);
 }
 
 .ws-rev-badge {
+  flex-shrink: 0;
   font-style: normal;
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-subtle);
 }
 
-.ws-file-meta-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-}
-
-.ws-file-meta-top {
+.ws-file-row-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   font-size: 12px;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-file-row-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ws-pane-resizer {
+  position: relative;
+  z-index: 3;
+  width: 10px;
+  margin: 0 -5px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.ws-resizer-bar {
+  width: 3px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  opacity: 0.4;
+  transition: opacity var(--motion-fast), background-color var(--motion-fast), height var(--motion-fast);
+}
+
+.ws-pane-resizer:hover .ws-resizer-bar,
+.ws-pane-resizer:focus-visible .ws-resizer-bar,
+.ws-pane-resizer.is-active .ws-resizer-bar {
+  opacity: 1;
+  height: 56px;
+  background: var(--accent);
+}
+
+.ws-pane-resizer.is-collapse-ready .ws-resizer-bar {
+  background: var(--danger);
+}
+
+.ws-pane-resizer.is-collapsed {
+  margin-left: 0;
+}
+
+.ws-pane-resizer:focus-visible {
+  outline: none;
+}
+
+.ws-content-pane {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-left: 1px solid var(--border-default);
+  box-shadow: -8px 0 22px rgb(23 43 39 / .07);
+  container-type: inline-size;
+  container-name: ws-content;
+}
+
+.ws-editor-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 16px;
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.ws-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.ws-editor-file-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.ws-editor-filename {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.ws-editor-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .ws-file-ext-chip {
@@ -639,15 +1343,14 @@ function submitSaveToNote() {
 
 .ws-file-summary {
   margin: 0;
-  color: var(--text);
-  font-size: 13px;
+  color: var(--text-muted);
+  font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .ws-mode-switch {
   display: inline-flex;
-  align-self: flex-start;
   gap: 2px;
   padding: 2px;
   background: var(--surface-tint);
@@ -658,7 +1361,7 @@ function submitSaveToNote() {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 26px;
+  min-height: 28px;
   padding: 2px 10px;
   border: 0;
   border-radius: var(--radius-xs);
@@ -666,6 +1369,7 @@ function submitSaveToNote() {
   color: var(--text-muted);
   font-size: 12px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .ws-mode-btn.active {
@@ -675,133 +1379,41 @@ function submitSaveToNote() {
   box-shadow: var(--shadow-xs);
 }
 
-.ws-preview-surface,
-.ws-diff-surface {
-  padding: 12px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  min-width: 0;
-  overflow-x: auto;
-}
-
-.ws-csv-wrap {
-  overflow-x: auto;
-}
-
-.ws-csv-table {
-  width: 100%;
-  border-collapse: collapse;
-  border: 1px solid var(--border-soft);
-  font-size: 12px;
-}
-
-.ws-csv-table th,
-.ws-csv-table td {
-  padding: 7px 10px;
-  border: 1px solid var(--border-soft);
-  text-align: left;
-  color: var(--text);
-}
-
-.ws-csv-table th {
-  background: var(--surface-soft);
-  font-weight: 600;
-}
-
-.ws-text-preview {
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--text);
-}
-
-.ws-revision-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-bottom: 8px;
-}
-
-.ws-rev-pill {
-  padding: 2px 7px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-soft);
-  background: var(--surface-soft);
-  color: var(--text-muted);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.ws-rev-pill.active {
-  border-color: var(--border-focus);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  font-weight: 600;
-}
-
-.ws-rev-note,
-.ws-diff-empty {
-  margin: 0 0 8px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.ws-diff-lines {
-  display: grid;
-  gap: 2px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.ws-diff-line {
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-  white-space: pre-wrap;
-  word-break: break-word;
-  color: var(--text);
-}
-
-.ws-diff-line.is-meta,
-.ws-diff-line.is-hunk {
-  color: var(--info-strong);
-  background: var(--info-soft);
-}
-
-.ws-diff-line.is-add {
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-}
-
-.ws-diff-line.is-del {
-  color: var(--danger);
-  background: var(--danger-soft);
-}
-
 .ws-actions-bar {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .ws-save-note-card {
+  flex-shrink: 0;
+  max-height: 46%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-default);
+  background: var(--surface-soft);
+}
+
+.ws-save-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px 12px;
+}
+
+.ws-save-footer {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .ws-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 }
 
 .ws-field span {
@@ -816,7 +1428,7 @@ function submitSaveToNote() {
   padding: 4px 8px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
-  background: var(--surface-soft);
+  background: var(--surface);
   color: var(--text);
   font-size: 13px;
 }
@@ -844,21 +1456,314 @@ function submitSaveToNote() {
   cursor: pointer;
 }
 
-@media (max-width: 1120px) {
-  .tutor-workspace-drawer {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 25;
-    width: min(348px, 90%);
-    box-shadow: var(--shadow-md);
+.ws-editor-scroll {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  background: var(--surface);
+}
+
+.ws-preview-surface,
+.ws-diff-surface {
+  min-width: 0;
+  width: 100%;
+}
+
+.ws-preview-doc {
+  width: 100%;
+  min-width: 0;
+  margin: 0 auto;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.ws-preview-doc :deep(h1),
+.ws-preview-doc :deep(h2) {
+  margin: 0.9em 0 0.45em;
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+.ws-preview-doc :deep(h3),
+.ws-preview-doc :deep(h4) {
+  margin: 0.85em 0 0.4em;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.ws-preview-doc :deep(p),
+.ws-preview-doc :deep(ul),
+.ws-preview-doc :deep(ol) {
+  margin: 0.5em 0;
+}
+
+.ws-preview-doc :deep(ul),
+.ws-preview-doc :deep(ol) {
+  padding-left: 20px;
+}
+
+.ws-csv-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+
+.ws-csv-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.ws-csv-table th,
+.ws-csv-table td {
+  padding: 7px 10px;
+  border: 1px solid var(--border-soft);
+  text-align: left;
+  color: var(--text);
+}
+
+.ws-csv-table th {
+  background: var(--surface-soft);
+  font-weight: 600;
+}
+
+.ws-text-preview {
+  margin: 0;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.ws-revision-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.ws-rev-pill {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-soft);
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ws-rev-pill.active {
+  border-color: var(--border-focus);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.ws-rev-note,
+.ws-diff-empty {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.ws-diff-lines {
+  display: grid;
+  gap: 2px;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.ws-diff-line {
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+}
+
+.ws-diff-line.is-meta,
+.ws-diff-line.is-hunk {
+  color: var(--info-strong);
+  background: var(--info-soft);
+}
+
+.ws-diff-line.is-add {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.ws-diff-line.is-del {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+/* 右侧内容栏容器查询：随中间分界线或抽屉外缘推拉宽度实时自适应重排 */
+@container ws-content (max-width: 399px) {
+  .ws-editor-toolbar {
+    padding: 8px 12px;
+  }
+
+  .ws-editor-scroll {
+    padding: 12px;
+  }
+
+  .ws-preview-doc {
+    font-size: 13px;
+    line-height: 1.65;
+  }
+
+  .ws-preview-doc :deep(h1),
+  .ws-preview-doc :deep(h2) {
+    font-size: 16px;
+  }
+
+  .ws-preview-doc :deep(h3),
+  .ws-preview-doc :deep(h4) {
+    font-size: 14px;
   }
 }
 
-@media (max-width: 620px) {
+@container ws-content (min-width: 480px) {
+  .ws-save-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ws-editor-scroll {
+    padding: 20px 26px;
+  }
+
+  .ws-preview-doc {
+    font-size: 14px;
+    line-height: 1.75;
+  }
+
+  .ws-csv-table {
+    font-size: 13px;
+  }
+}
+
+@container ws-content (min-width: 600px) {
+  .ws-editor-toolbar {
+    padding: 12px 24px;
+  }
+
+  .ws-editor-scroll {
+    padding: 26px 36px;
+  }
+
+  .ws-preview-doc {
+    max-width: 72ch;
+    font-size: 15px;
+    line-height: 1.8;
+  }
+
+  .ws-preview-doc :deep(h1),
+  .ws-preview-doc :deep(h2) {
+    font-size: 20px;
+  }
+
+  .ws-preview-doc :deep(h3),
+  .ws-preview-doc :deep(h4) {
+    font-size: 16px;
+  }
+}
+
+:global(html[data-theme="dark"]) .ws-content-pane {
+  box-shadow: -8px 0 24px rgb(0 0 0 / .28);
+}
+
+:global(html[data-theme="dark"]) .tutor-workspace-drawer {
+  box-shadow: -12px 0 32px rgb(0 0 0 / .36), var(--shadow-md);
+}
+
+/* 抽屉整体右侧推拉进入/退出动效 */
+:global(.ws-drawer-slide-enter-active) {
+  transition: transform 320ms cubic-bezier(0.2, 0, 0, 1), opacity 220ms ease-out;
+}
+
+:global(.ws-drawer-slide-leave-active) {
+  transition: transform 180ms ease-out, opacity 150ms ease-out;
+}
+
+:global(.ws-drawer-slide-enter-from),
+:global(.ws-drawer-slide-leave-to) {
+  transform: translate3d(100%, 0, 0);
+  opacity: 0.92;
+}
+
+@media (max-width: 760px) {
   .tutor-workspace-drawer {
     width: 100%;
+  }
+
+  .ws-drawer-edge-resizer,
+  .ws-pane-resizer,
+  .ws-list-toggle-btn {
+    display: none;
+  }
+
+  .ws-ide-split {
+    flex-direction: column;
+  }
+
+  .ws-list-pane,
+  .ws-list-pane.is-collapsed {
+    width: 100%;
+    max-height: 148px;
+    border-bottom: 1px solid var(--border-default);
+  }
+
+  .ws-list-inner {
+    min-width: 0;
+  }
+
+  .ws-file-list {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 6px 10px;
+  }
+
+  .ws-file-row {
+    width: auto;
+    min-width: 176px;
+    max-width: 240px;
+    flex-shrink: 0;
+  }
+
+  .ws-content-pane {
+    border-left: 0;
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tutor-workspace-drawer,
+  .ws-list-pane,
+  .ws-edge-grip,
+  .ws-resizer-bar {
+    transition: none;
+  }
+
+  :global(.ws-drawer-slide-enter-active),
+  :global(.ws-drawer-slide-leave-active) {
+    transition: none;
   }
 }
 </style>

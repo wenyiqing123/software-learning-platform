@@ -1490,6 +1490,31 @@ const visualScenarios = {
       await page.getByTestId('tutor-workspace-toggle').click()
       const drawer = page.getByTestId('tutor-workspace-drawer')
       await drawer.waitFor({ state: 'visible' })
+      await drawer.getByTestId('tutor-workspace-split').waitFor({ state: 'visible' })
+      const zOrder = await page.evaluate(() => {
+        const list = document.querySelector('[data-testid="tutor-workspace-list-pane"]')
+        const content = document.querySelector('[data-testid="tutor-workspace-content-pane"]')
+        return {
+          listZ: list ? Number(getComputedStyle(list).zIndex) || 0 : 0,
+          contentZ: content ? Number(getComputedStyle(content).zIndex) || 0 : 0,
+          beforeContentW: content ? Math.round(content.getBoundingClientRect().width) : 0,
+        }
+      })
+      if (zOrder.contentZ <= zOrder.listZ) {
+        throw new Error(`Workspace content z-index (${zOrder.contentZ}) must exceed list z-index (${zOrder.listZ})`)
+      }
+      const resizerBox = await drawer.getByTestId('tutor-workspace-pane-resizer').boundingBox()
+      if (!resizerBox) throw new Error('Missing workspace pane resizer')
+      await page.mouse.move(resizerBox.x + resizerBox.width / 2, resizerBox.y + resizerBox.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(resizerBox.x - 60, resizerBox.y + resizerBox.height / 2, { steps: 6 })
+      await page.mouse.up()
+      await page.waitForTimeout(150)
+      const afterContentW = await drawer.getByTestId('tutor-workspace-content-pane').evaluate(el => Math.round(el.getBoundingClientRect().width))
+      if (afterContentW <= zOrder.beforeContentW + 15) {
+        throw new Error(`Dragging workspace split left should widen content pane (${zOrder.beforeContentW} -> ${afterContentW})`)
+      }
+      await drawer.getByTestId('tutor-workspace-pane-resizer').dblclick()
       await drawer.getByTestId('tutor-workspace-preview').waitFor({ state: 'visible' })
       await drawer.getByTestId('tutor-workspace-tab-diff').click()
       await drawer.getByTestId('tutor-workspace-diff').waitFor({ state: 'visible' })

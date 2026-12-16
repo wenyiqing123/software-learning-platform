@@ -253,12 +253,13 @@ const workspaceSaveNoteResult = ref<SaveWorkspaceNoteResponse | null>(null)
 const workspaceSaveNoteError = ref('')
 const workspaceCourses = ref<Course[]>([])
 const workspacePoints = ref<KnowledgePoint[]>([])
+const workspaceDrawerWidth = ref(720)
 let workspaceLoadSeq = 0
 
 const workspaceFileCount = computed(() => workspaceData.value?.fileCount ?? 0)
 const activeRightDrawerWidth = computed(() => {
   if (activeActivity.value !== 'chat') return 0
-  if (workspaceDrawerOpen.value) return 364
+  if (workspaceDrawerOpen.value) return workspaceDrawerWidth.value
   if (inspectedCitation.value) return 328
   return 0
 })
@@ -1986,27 +1987,30 @@ function toggleSidebarDesktop() {
         </div>
       </aside>
 
-      <TutorWorkspaceDrawer
-        v-if="activeActivity === 'chat' && workspaceDrawerOpen"
-        :open="workspaceDrawerOpen"
-        :workspace="workspaceData"
-        :loading="workspaceLoading"
-        :error="workspaceError"
-        :highlight-filename="workspaceHighlightFilename"
-        :courses="workspaceCourses"
-        :knowledge-points="workspacePoints"
-        :default-course-id="resolvedCourseId"
-        :default-knowledge-point-id="defaultWorkspacePointId"
-        :downloading="workspaceDownloading"
-        :saving-note="workspaceSavingNote"
-        :save-note-result="workspaceSaveNoteResult"
-        :save-note-error="workspaceSaveNoteError"
-        @close="workspaceDrawerOpen = false"
-        @refresh="loadWorkspaceFiles(sessionId)"
-        @download="handleWorkspaceDownload"
-        @save-note="handleWorkspaceSaveNote"
-        @open-note-target="openWorkspaceNoteTarget"
-      />
+      <Transition name="ws-drawer-slide">
+        <TutorWorkspaceDrawer
+          v-if="activeActivity === 'chat' && workspaceDrawerOpen"
+          :open="workspaceDrawerOpen"
+          :workspace="workspaceData"
+          :loading="workspaceLoading"
+          :error="workspaceError"
+          :highlight-filename="workspaceHighlightFilename"
+          :courses="workspaceCourses"
+          :knowledge-points="workspacePoints"
+          :default-course-id="resolvedCourseId"
+          :default-knowledge-point-id="defaultWorkspacePointId"
+          :downloading="workspaceDownloading"
+          :saving-note="workspaceSavingNote"
+          :save-note-result="workspaceSaveNoteResult"
+          :save-note-error="workspaceSaveNoteError"
+          @close="workspaceDrawerOpen = false"
+          @refresh="loadWorkspaceFiles(sessionId)"
+          @download="handleWorkspaceDownload"
+          @save-note="handleWorkspaceSaveNote"
+          @open-note-target="openWorkspaceNoteTarget"
+          @width-change="workspaceDrawerWidth = $event"
+        />
+      </Transition>
     </section>
 
     <TutorAvatarStage
@@ -2025,7 +2029,7 @@ function toggleSidebarDesktop() {
       :position="avatarPrefs.position.value"
       :collapsed="!avatarPrefs.visible.value"
       :right-obstruction-px="activeRightDrawerWidth"
-      :bottom-obstruction-px="activeRightDrawerWidth > 0 ? 156 : 0"
+      :bottom-obstruction-px="inspectedCitation ? 156 : (workspaceDrawerOpen ? 16 : 0)"
       @update:position="avatarPrefs.setPosition"
       @manifest-loaded="handleManifestLoaded"
     />

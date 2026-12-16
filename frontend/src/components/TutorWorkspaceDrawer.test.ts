@@ -127,4 +127,75 @@ describe('TutorWorkspaceDrawer', () => {
     })
     expect(wrapper.get('[data-testid="tutor-workspace-empty"]').text()).toContain('当前会话尚无工作区产物')
   })
+
+  it('supports IDEA split pane resizing, list collapse/restore memory, keyboard adjustment, and outer drawer pull-to-close', async () => {
+    const dispatchPointer = (target: EventTarget, type: string, clientX: number) => {
+      const ev = new MouseEvent(type, { clientX, button: 0, bubbles: true, cancelable: true })
+      target.dispatchEvent(ev)
+    }
+
+    const wrapper = mount(TutorWorkspaceDrawer, {
+      props: {
+        open: true,
+        workspace: sampleWorkspace,
+        courses,
+        knowledgePoints: points,
+        defaultCourseId: 3,
+      },
+      attachTo: document.body,
+    })
+
+    const drawerEl = wrapper.get('[data-testid="tutor-workspace-drawer"]').element as HTMLElement
+    const listPane = wrapper.get('[data-testid="tutor-workspace-list-pane"]')
+    const paneResizer = wrapper.get('[data-testid="tutor-workspace-pane-resizer"]')
+    const edgeResizer = wrapper.get('[data-testid="tutor-workspace-edge-resizer"]')
+
+    expect(wrapper.find('[data-testid="tutor-workspace-split"]').exists()).toBe(true)
+    expect(wrapper.get('.ws-file-list').attributes('aria-orientation')).toBe('vertical')
+    expect(drawerEl.style.getPropertyValue('--ws-list-width')).toBe('228px')
+
+    // 向右拖拽中间分界线 60px，应加宽列表至 288px
+    dispatchPointer(paneResizer.element, 'pointerdown', 300)
+    dispatchPointer(window, 'pointermove', 360)
+    dispatchPointer(window, 'pointerup', 360)
+    await wrapper.vm.$nextTick()
+    expect(drawerEl.style.getPropertyValue('--ws-list-width')).toBe('288px')
+
+    // 键盘 ← 微调减小 16px，再拖动越过折叠阈值收起列表，展开时记忆恢复原宽
+    await paneResizer.trigger('keydown', { key: 'ArrowLeft' })
+    expect(drawerEl.style.getPropertyValue('--ws-list-width')).toBe('272px')
+
+    dispatchPointer(paneResizer.element, 'pointerdown', 350)
+    dispatchPointer(window, 'pointermove', 120)
+    dispatchPointer(window, 'pointerup', 120)
+    await wrapper.vm.$nextTick()
+    expect(listPane.classes()).toContain('is-collapsed')
+    expect(drawerEl.style.getPropertyValue('--ws-list-width')).toBe('0px')
+
+    await wrapper.get('[data-testid="tutor-workspace-list-toggle"]').trigger('click')
+    expect(listPane.classes()).not.toContain('is-collapsed')
+    expect(drawerEl.style.getPropertyValue('--ws-list-width')).toBe('272px')
+
+    await paneResizer.trigger('dblclick')
+    expect(drawerEl.style.getPropertyValue('--ws-list-width')).toBe('228px')
+
+    // 外缘向左拉宽抽屉 +80px，向外向右推过关闭阈值触发关闭事件
+    const beforeW = Number.parseInt(drawerEl.style.getPropertyValue('--ws-drawer-width'), 10)
+    dispatchPointer(edgeResizer.element, 'pointerdown', 500)
+    dispatchPointer(window, 'pointermove', 420)
+    dispatchPointer(window, 'pointerup', 420)
+    await wrapper.vm.$nextTick()
+    const widenedW = Number.parseInt(drawerEl.style.getPropertyValue('--ws-drawer-width'), 10)
+    expect(widenedW).toBeGreaterThan(beforeW)
+    expect(wrapper.emitted('width-change')?.some(([w]) => w === widenedW)).toBe(true)
+
+    dispatchPointer(edgeResizer.element, 'pointerdown', 420)
+    dispatchPointer(window, 'pointermove', 1100)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('松手收起抽屉')
+    dispatchPointer(window, 'pointerup', 1100)
+    expect(wrapper.emitted('close')).toBeTruthy()
+
+    wrapper.unmount()
+  })
 })
