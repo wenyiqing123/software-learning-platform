@@ -10,6 +10,7 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "agentscope")
 public class AgentScopeProperties {
     private boolean enabled = true;
+    private boolean fallbackToToollessOnUnsupportedTools = true;
     private int maxIters = 6;
     private int toolOutputMaxChars = 2400;
     private Session session = new Session();
@@ -27,6 +28,14 @@ public class AgentScopeProperties {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public boolean isFallbackToToollessOnUnsupportedTools() {
+        return fallbackToToollessOnUnsupportedTools;
+    }
+
+    public void setFallbackToToollessOnUnsupportedTools(boolean fallbackToToollessOnUnsupportedTools) {
+        this.fallbackToToollessOnUnsupportedTools = fallbackToToollessOnUnsupportedTools;
     }
 
     public int getMaxIters() {

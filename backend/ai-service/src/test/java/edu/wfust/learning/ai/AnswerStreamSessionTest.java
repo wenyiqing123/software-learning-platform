@@ -452,6 +452,160 @@ class AnswerStreamSessionTest {
         assertThat(dropped).isEmpty();
     }
 
+    @Test void agentScopeModelBadRequestDoesNotMisclassifyAsKnowledgeUnavailable() throws Exception {
+        when(python.retrieve(anyString(), anyList(), anyList())).thenReturn(singleFactEvidence());
+        var settings = new ModelSettings("https://provider.example/v1", "test-key", "deepseek-chat", 0.2, 512, Duration.ofSeconds(5));
+        var props = new edu.wfust.learning.ai.agent.AgentScopeProperties();
+        props.setEnabled(true);
+        io.agentscope.core.model.Model badRequestModel = new io.agentscope.core.model.Model() {
+            @Override
+            public Flux<io.agentscope.core.model.ChatResponse> stream(
+                    List<io.agentscope.core.message.Msg> messages,
+                    List<io.agentscope.core.model.ToolSchema> tools,
+                    io.agentscope.core.model.GenerateOptions options) {
+                return Flux.error(new IllegalStateException("400 invalid_request_error: unsupported parameter temperature"));
+            }
+            @Override public String getModelName() { return "deepseek-chat"; }
+        };
+
+        var enhancer = new KnowledgeRetrievalEnhancer(python);
+        var ctxClient = mock(edu.wfust.learning.ai.agent.LearningContextClient.class);
+        var modelFactory = edu.wfust.learning.ai.agent.AgentScopeModelFactory.forTesting(settings, badRequestModel);
+        var orchestrator = new edu.wfust.learning.ai.agent.TutorAgentOrchestrator(
+                props, modelFactory, enhancer,
+                new edu.wfust.learning.ai.agent.LearnerContextTools(ctxClient),
+                new edu.wfust.learning.ai.agent.GraphEvidenceTools(enhancer, ctxClient),
+                settings
+        );
+        service.setTutorAgentOrchestrator(orchestrator);
+
+        new AnswerStreamSession(service, new AnswerRequest("question", QaMode.RANKED),
+                emitter, workers, deadlines, Duration.ofSeconds(4), () -> { }, "42", "Bearer stu").start();
+        await(emitter.finished);
+
+        assertThat(emitter.names()).startsWith("status", "knowledge").endsWith("error");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> errorPayload = (Map<String, Object>) emitter.events.getLast().payload();
+        assertThat(errorPayload.get("code")).isEqualTo("MODEL_REQUEST_INVALID");
+        assertThat(String.valueOf(errorPayload.get("message"))).doesNotContain("知识检索服务暂不可用");
+    }
+
+    @Test void agentScopeFallsBackToToollessStreamForAttachmentWhenModelRejectsTools() throws Exception {
+        when(python.retrieve(anyString(), anyList(), anyList()))
+                .thenThrow(new KnowledgeServiceUnavailableException("optional enrichment offline", null));
+        when(python.retrieve(anyString(), anyList(), anyList(), anyList()))
+                .thenThrow(new KnowledgeServiceUnavailableException("optional enrichment offline", null));
+        when(model.stream(any(Prompt.class)))
+                .thenReturn(Flux.just(text("已将 test.txt 改写为 MySQL 面试题：\n1. B+ 树索引原理。")));
+
+        var settings = new ModelSettings("http://127.0.0.1:8998/v1", "local-key", "qwen35-base", 0.2, 1024, Duration.ofSeconds(5));
+        var props = new edu.wfust.learning.ai.agent.AgentScopeProperties();
+        props.setEnabled(true);
+        props.setFallbackToToollessOnUnsupportedTools(true);
+        var agentCalls = new java.util.concurrent.atomic.AtomicInteger();
+        io.agentscope.core.model.Model toolRejectingModel = new io.agentscope.core.model.Model() {
+            @Override
+            public Flux<io.agentscope.core.model.ChatResponse> stream(
+                    List<io.agentscope.core.message.Msg> messages,
+                    List<io.agentscope.core.model.ToolSchema> tools,
+                    io.agentscope.core.model.GenerateOptions options) {
+                agentCalls.incrementAndGet();
+                return Flux.error(new IllegalStateException(
+                        "400 invalid_request_error: only one text completion without tools is supported"));
+            }
+            @Override public String getModelName() { return "qwen35-base"; }
+        };
+
+        var enhancer = new KnowledgeRetrievalEnhancer(python);
+        var ctxClient = mock(edu.wfust.learning.ai.agent.LearningContextClient.class);
+        var modelFactory = edu.wfust.learning.ai.agent.AgentScopeModelFactory.forTesting(settings, toolRejectingModel);
+        var orchestrator = new edu.wfust.learning.ai.agent.TutorAgentOrchestrator(
+                props, modelFactory, enhancer,
+                new edu.wfust.learning.ai.agent.LearnerContextTools(ctxClient),
+                new edu.wfust.learning.ai.agent.GraphEvidenceTools(enhancer, ctxClient),
+                settings
+        );
+        service.setTutorAgentOrchestrator(orchestrator);
+
+        var attachment = new AnswerRequest.AttachmentInput(
+                "att-txt", "test.txt", "text", "txt", "text/plain", "原文档：索引与事务整理", null);
+        AnswerRequest req = new AnswerRequest(
+                "将文档内容修改成mysql相关的面试题",
+                QaMode.RANKED,
+                List.of(),
+                List.of(),
+                List.of("上一轮问题"),
+                List.of(attachment),
+                "sess-att-1",
+                true
+        );
+
+        new AnswerStreamSession(service, req, emitter, workers, deadlines, Duration.ofSeconds(4),
+                () -> { }, "42", "Bearer stu").start();
+        await(emitter.finished);
+
+        assertThat(emitter.names()).contains("status", "knowledge", "agent_step", "delta", "done");
+        assertThat(emitter.names()).doesNotContain("error");
+        AnswerResponse donePayload = (AnswerResponse) emitter.events.getLast().payload();
+        assertThat(donePayload.engine()).isEqualTo("agentscope-v3-toolless-fallback");
+        assertThat(donePayload.prompt()).isNull();
+        assertThat(donePayload.socraticMode()).isTrue();
+        assertThat(donePayload.answer()).contains("MySQL 面试题");
+        assertThat(donePayload.agentTrace()).singleElement()
+                .satisfies(step -> assertThat(step.agentName()).isEqualTo("TutorFallback"));
+        assertThat(agentCalls.get()).isEqualTo(1);
+
+        // 第 2 次请求直接命中实例级能力缓存，跳过 AgentScope 工具调用
+        var secondEmitter = new RecordingEmitter();
+        new AnswerStreamSession(service, req, secondEmitter, workers, deadlines, Duration.ofSeconds(4),
+                () -> { }, "42", "Bearer stu").start();
+        await(secondEmitter.finished);
+
+        assertThat(secondEmitter.names()).contains("status", "agent_step", "knowledge", "delta", "done");
+        assertThat(secondEmitter.names()).doesNotContain("error");
+        assertThat(agentCalls.get()).isEqualTo(1);
+    }
+
+    @Test void agentScopeStillReportsKnowledgeUnavailableWhenGraphBridgeIsDown() throws Exception {
+        when(python.retrieve(anyString(), anyList(), anyList()))
+                .thenThrow(new KnowledgeServiceUnavailableException("Bridge down", null));
+        when(python.retrieve(anyString(), anyList(), anyList(), anyList()))
+                .thenThrow(new KnowledgeServiceUnavailableException("Bridge down", null));
+        var settings = new ModelSettings("https://provider.example/v1", "test-key", "deepseek-chat", 0.2, 512, Duration.ofSeconds(5));
+        var props = new edu.wfust.learning.ai.agent.AgentScopeProperties();
+        props.setEnabled(true);
+        io.agentscope.core.model.Model unusedModel = new io.agentscope.core.model.Model() {
+            @Override
+            public Flux<io.agentscope.core.model.ChatResponse> stream(
+                    List<io.agentscope.core.message.Msg> messages,
+                    List<io.agentscope.core.model.ToolSchema> tools,
+                    io.agentscope.core.model.GenerateOptions options) {
+                return Flux.empty();
+            }
+            @Override public String getModelName() { return "deepseek-chat"; }
+        };
+
+        var enhancer = new KnowledgeRetrievalEnhancer(python);
+        var ctxClient = mock(edu.wfust.learning.ai.agent.LearningContextClient.class);
+        var modelFactory = edu.wfust.learning.ai.agent.AgentScopeModelFactory.forTesting(settings, unusedModel);
+        var orchestrator = new edu.wfust.learning.ai.agent.TutorAgentOrchestrator(
+                props, modelFactory, enhancer,
+                new edu.wfust.learning.ai.agent.LearnerContextTools(ctxClient),
+                new edu.wfust.learning.ai.agent.GraphEvidenceTools(enhancer, ctxClient),
+                settings
+        );
+        service.setTutorAgentOrchestrator(orchestrator);
+
+        new AnswerStreamSession(service, new AnswerRequest("什么是边界值分析", QaMode.RANKED),
+                emitter, workers, deadlines, Duration.ofSeconds(4), () -> { }, "42", "Bearer stu").start();
+        await(emitter.finished);
+
+        assertThat(emitter.names()).containsExactly("status", "error");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> errorPayload = (Map<String, Object>) emitter.events.getLast().payload();
+        assertThat(errorPayload.get("code")).isEqualTo("KNOWLEDGE_UNAVAILABLE");
+    }
+
     private static class RecordingEmitter extends SseEmitter {
         record Event(String name, Object payload) { }
         final List<Event> events = new CopyOnWriteArrayList<>();

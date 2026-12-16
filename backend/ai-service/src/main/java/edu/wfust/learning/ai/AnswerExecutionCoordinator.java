@@ -16,6 +16,10 @@ final class AnswerExecutionCoordinator {
             3. 面对“只要……就可以……吗？”“通过……就可以……任何……吗？”等以偏概全或全称概括提问时，只要证据中存在额外限定条件，必须明确回答“不能”或“不可以”，并指出被遗漏的限制条件（不要误答成“未说明具体处理方式”，也不要把前置条件错说成“充分条件”）。
             4. 仅当问题追问“未满足条件时系统会怎样处理/报错/跳转”等具体处理流程、且证据确实未记载时，直接回答“现有课程证据未说明具体处理方式”，严禁反推或编造“拒绝请求”“跳转登录”“无法订票”等原文未提及的结论。""".strip();
 
+    private static final String SOCRATIC_FALLBACK_INSTRUCTION = """
+
+            补充教学要求（苏格拉底启发模式）：先给出不超过两句的简要思路引导与 1 个关键追问，不要直接一次性抛出完整标准答案；若学生在附件中明确要求改写或整理文档，可先给出核心结构示例并追问其想强化的重点。""";
+
     private final AiModelClient modelClient;
     private final PromptStrategy promptStrategy;
     private final GroundedRankedAnswer groundedRanked;
@@ -99,7 +103,43 @@ final class AnswerExecutionCoordinator {
         }
     }
 
+    private record FallbackPromptPayload(String prompt, String system) { }
+
+    AnswerResponse executeInteractiveFallback(AnswerService.PreparedAnswer prepared,
+                                            String historyPrefix, boolean socraticMode) {
+        long startedAt = System.nanoTime();
+        try {
+            if (isInteractiveZeroEvidence(prepared)) {
+                return zeroEvidenceResponse(prepared);
+            }
+            if (usesDedicatedRankedModel(prepared)) {
+                return execute(prepared, false);
+            }
+            FallbackPromptPayload payload = buildFallbackPayload(prepared, historyPrefix, socraticMode);
+            QaExecutionStrategy.Outcome outcome = QaExecutionStrategy.Outcome.from(
+                    modelClient.callWithMedia(payload.prompt(), payload.system(),
+                            prepared == null ? List.of() : prepared.media()));
+            long generationMs = AnswerService.elapsedMs(startedAt);
+            return response(prepared, outcome.answer(), prepared.retrievalMs() + generationMs,
+                    generationMs, outcome.usage(), outcome.failure(), outcome.grounding());
+        } catch (RuntimeException exception) {
+            throw exception instanceof AiFailure known ? known : AiFailure.model(exception);
+        }
+    }
+
     Flux<ChatResponse> stream(AnswerService.PreparedAnswer prepared) {
+        return streamInteractiveFallback(prepared, null, false);
+    }
+
+    Flux<ChatResponse> streamInteractiveFallback(AnswerService.PreparedAnswer prepared,
+                                               String historyPrefix, boolean socraticMode) {
+        FallbackPromptPayload payload = buildFallbackPayload(prepared, historyPrefix, socraticMode);
+        return modelClient.streamWithMedia(payload.prompt(), payload.system(),
+                prepared == null ? List.of() : prepared.media());
+    }
+
+    private FallbackPromptPayload buildFallbackPayload(AnswerService.PreparedAnswer prepared,
+                                                       String historyPrefix, boolean socraticMode) {
         boolean hasAttachments = prepared != null && prepared.request().hasAttachments();
         boolean useBoundaryPrompt = prepared != null && prepared.provenance().comparisonId() == null
                 && prepared.request().mode() == QaMode.RANKED && !hasAttachments
@@ -107,8 +147,17 @@ final class AnswerExecutionCoordinator {
         String system = hasAttachments
                 ? AttachmentPromptSupport.ATTACHMENT_SYSTEM_PROMPT
                 : (useBoundaryPrompt ? INTERACTIVE_BOUNDARY_SYSTEM : null);
-        String prompt = useBoundaryPrompt ? buildInteractivePrompt(prepared) : prepared.prompt();
-        return modelClient.streamWithMedia(prompt, system, prepared.media());
+        if (socraticMode) {
+            system = system == null || system.isBlank()
+                    ? SOCRATIC_FALLBACK_INSTRUCTION.strip()
+                    : system + SOCRATIC_FALLBACK_INSTRUCTION;
+        }
+        String basePrompt = useBoundaryPrompt ? buildInteractivePrompt(prepared)
+                : (prepared == null ? "" : prepared.prompt());
+        String prompt = historyPrefix != null && !historyPrefix.isBlank()
+                ? historyPrefix + "\n\n" + basePrompt
+                : basePrompt;
+        return new FallbackPromptPayload(prompt, system);
     }
 
     static String buildInteractivePrompt(AnswerService.PreparedAnswer prepared) {

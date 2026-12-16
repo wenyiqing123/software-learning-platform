@@ -33,6 +33,13 @@ final class AnswerStreamSession {
     private volatile Thread workerThread;
     private boolean terminal;
     private boolean generatingNotified;
+    private boolean usingAgentScope;
+    private boolean knowledgeEventSent;
+    private boolean anyDeltaEmitted;
+    private edu.wfust.learning.ai.client.PythonKnowledgeResponse probedKnowledge;
+    private long probedRetrievalMs;
+    private String fallbackReason;
+    private volatile Future<?> fallbackWork;
     private AnswerService.PreparedAnswer prepared;
     private long generationStartedAt;
     private AnswerResponse.TokenUsage usage;
@@ -100,6 +107,7 @@ final class AnswerStreamSession {
     private void run() {
         workerThread = Thread.currentThread();
         if (service.shouldUseAgentScope(request)) {
+            usingAgentScope = true;
             runAgentScopeStream();
             return;
         }
@@ -180,6 +188,11 @@ final class AnswerStreamSession {
         if (response == null || response.getResult() == null || response.getResult().getOutput() == null) return;
         String text = response.getResult().getOutput().getText();
         if (text != null && !text.isEmpty()) {
+            if (usingAgentScope && !generatingNotified) {
+                generatingNotified = true;
+                if (!send("status", Map.of("stage", "generating"))) return;
+            }
+            anyDeltaEmitted = true;
             answer.append(text);
             send("delta", Map.of("content", text));
         }
@@ -191,8 +204,11 @@ final class AnswerStreamSession {
             fail(AiFailure.modelEmpty());
             return;
         }
-        AnswerResponse result = service.completed(prepared, answer.toString(), AnswerService.elapsedMs(startedAt),
-                AnswerService.elapsedMs(generationStartedAt), usage);
+        long totalMs = AnswerService.elapsedMs(startedAt);
+        long genMs = AnswerService.elapsedMs(generationStartedAt);
+        AnswerResponse result = usingAgentScope
+                ? service.completedToollessFallback(prepared, answer.toString(), totalMs, genMs, usage, fallbackReason)
+                : service.completed(prepared, answer.toString(), totalMs, genMs, usage);
         if (!send("done", result)) return;
         terminal = true;
         cleanup(false);
@@ -205,9 +221,16 @@ final class AnswerStreamSession {
             service.requireInteractive(request);
             edu.wfust.learning.ai.client.PythonKnowledgeResponse initial = service.probeAgentKnowledge(request);
             long retrievalMs = AnswerService.elapsedMs(startedAt);
+            probedKnowledge = initial;
+            probedRetrievalMs = retrievalMs;
+            if (!service.shouldAttemptAgentScope(request)) {
+                runToollessFallbackStream("当前本地模型不支持工具调用，已自动切换为知识与附件直答模式。");
+                return;
+            }
             if (!send("knowledge", edu.wfust.learning.ai.agent.TutorAgentOrchestrator.buildKnowledgeEventPayload(initial, null))) {
                 return;
             }
+            knowledgeEventSent = true;
             generationStartedAt = System.nanoTime();
             subscription.update(service.streamWithAgentScope(
                     request,
@@ -220,11 +243,148 @@ final class AnswerStreamSession {
                     this::sendAgentTraceEvent,
                     this::nextAgentDelta,
                     this::completeAgentResponse,
-                    this::fail
+                    this::handleAgentScopeError
             ));
+        } catch (RuntimeException exception) {
+            handleAgentScopeError(exception);
+        }
+    }
+
+    private void handleAgentScopeError(Throwable exception) {
+        String reason = null;
+        synchronized (this) {
+            if (terminal) return;
+            if (!anyDeltaEmitted && service.isToollessFallbackEnabled()
+                    && AiFailure.isToolCallingUnsupported(exception)) {
+                service.markEndpointToolUnsupported();
+                reason = "检测到当前模型端点不支持工具调用，已自动切换为知识与附件直答模式。";
+            }
+        }
+        if (reason == null) {
+            fail(exception);
+            return;
+        }
+        final String resolvedReason = reason;
+        if (Thread.currentThread() == workerThread) {
+            runToollessFallbackStream(resolvedReason);
+            return;
+        }
+        try {
+            fallbackWork = workers.submit(() -> runWithTraceMdc(() -> {
+                workerThread = Thread.currentThread();
+                runToollessFallbackStream(resolvedReason);
+            }));
+        } catch (RejectedExecutionException rejected) {
+            fail(exception);
+        }
+    }
+
+    private void runToollessFallbackStream(String reason) {
+        synchronized (this) {
+            if (terminal) return;
+            fallbackReason = reason;
+        }
+        emitToollessFallbackStep(reason);
+        try {
+            AnswerService.PreparedAnswer result = service.prepareToollessFallback(
+                    request, probedKnowledge, probedRetrievalMs);
+            synchronized (this) {
+                if (terminal) return;
+                prepared = result;
+                if (!knowledgeEventSent) {
+                    var evidence = prepared.knowledge();
+                    boolean matched = evidence != null && evidence.hasEvidence() && !evidence.triples().isEmpty();
+                    if (!send("knowledge", Map.of(
+                            "entities", evidence == null ? List.of() : evidence.entities(),
+                            "triples", evidence == null ? List.of() : evidence.triples(),
+                            "hasEvidence", evidence != null && evidence.hasEvidence(),
+                            "knowledgeMatched", matched,
+                            "provenance", prepared.provenance()))) {
+                        return;
+                    }
+                    knowledgeEventSent = true;
+                }
+                generationStartedAt = System.nanoTime();
+            }
+            if (service.isInteractiveZeroEvidence(result)) {
+                AnswerResponse zeroResponse = service.sanitizeFallbackResponse(
+                        service.zeroEvidenceResponse(result), result, reason);
+                synchronized (this) {
+                    if (terminal) return;
+                    if (!generatingNotified) {
+                        generatingNotified = true;
+                        if (!send("status", Map.of("stage", "generating"))) return;
+                    }
+                    if (!send("delta", Map.of("content", zeroResponse.answer()))) return;
+                    if (!send("done", zeroResponse)) return;
+                    terminal = true;
+                    cleanup(false);
+                    emitter.complete();
+                }
+                return;
+            }
+            if (service.usesDedicatedRankedModel(result)) {
+                AnswerResponse validated = service.executePrepared(result);
+                synchronized (this) {
+                    if (terminal) return;
+                    if ("KNOWLEDGE_INSUFFICIENT".equals(validated.errorCode())
+                            || "KNOWLEDGE_CONFLICT".equals(validated.errorCode())) {
+                        String fallback = validated.error() != null && !validated.error().isBlank()
+                                ? validated.error()
+                                : "当前课程图谱检索证据不足，无法可靠回答该问题，请结合教材原文核对。";
+                        AnswerResponse honest = new AnswerResponse(validated.question(), validated.mode(), fallback,
+                                validated.entities(), validated.triples(), validated.hasEvidence(),
+                                validated.latencyMs(), validated.prompt(), null, validated.provenance(),
+                                validated.timings(), validated.usage(), null, validated.grounding(),
+                                validated.experimentType(), validated.modelVariant(), validated.resultKey(),
+                                validated.knowledgeMatched());
+                        AnswerResponse sanitized = service.sanitizeFallbackResponse(honest, result, reason);
+                        if (!generatingNotified) {
+                            generatingNotified = true;
+                            if (!send("status", Map.of("stage", "generating"))) return;
+                        }
+                        if (!send("delta", Map.of("content", sanitized.answer()))) return;
+                        if (!send("done", sanitized)) return;
+                        terminal = true;
+                        cleanup(false);
+                        emitter.complete();
+                        return;
+                    }
+                    if (validated.errorCode() != null || validated.answer().isBlank()) {
+                        fail(new AiFailure(HttpStatus.SERVICE_UNAVAILABLE,
+                                validated.errorCode() == null ? "ANSWER_EVIDENCE_MISMATCH" : validated.errorCode(),
+                                validated.error() == null ? "模型回答未通过证据校验。" : validated.error(), true));
+                        return;
+                    }
+                    AnswerResponse sanitized = service.sanitizeFallbackResponse(validated, result, reason);
+                    if (!generatingNotified) {
+                        generatingNotified = true;
+                        if (!send("status", Map.of("stage", "generating"))) return;
+                    }
+                    if (!send("delta", Map.of("content", sanitized.answer()))) return;
+                    if (!send("done", sanitized)) return;
+                    terminal = true;
+                    cleanup(false);
+                    emitter.complete();
+                }
+                return;
+            }
+            subscription.update(service.streamToollessFallback(result).subscribe(this::next, this::fail, this::complete));
         } catch (RuntimeException exception) {
             fail(exception);
         }
+    }
+
+    private void emitToollessFallbackStep(String summary) {
+        Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("stepId", "fallback-toolless");
+        payload.put("kind", "agent");
+        payload.put("agentName", "TutorFallback");
+        payload.put("phase", "completed");
+        payload.put("status", "degraded");
+        payload.put("summary", summary);
+        payload.put("durationMs", 0L);
+        sendAgentTraceEvent("agent_step", payload);
     }
 
     private synchronized void sendAgentTraceEvent(String eventName, Map<String, Object> payload) {
@@ -238,6 +398,7 @@ final class AnswerStreamSession {
             generatingNotified = true;
             if (!send("status", Map.of("stage", "generating"))) return;
         }
+        anyDeltaEmitted = true;
         answer.append(chunk);
         send("delta", Map.of("content", chunk));
     }
@@ -256,8 +417,16 @@ final class AnswerStreamSession {
 
     private synchronized void fail(Throwable exception) {
         if (terminal) return;
-        AiFailure failure = exception instanceof AiFailure known ? known
-                : prepared == null && request.mode() != QaMode.DIRECT ? AiFailure.knowledge(exception) : AiFailure.model(exception);
+        AiFailure failure;
+        if (exception instanceof AiFailure known) {
+            failure = known;
+        } else if (AiFailure.hasCauseType(exception,
+                edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException.class)
+                || (!usingAgentScope && prepared == null && request.mode() != QaMode.DIRECT)) {
+            failure = AiFailure.knowledge(exception);
+        } else {
+            failure = AiFailure.model(exception);
+        }
         java.util.Map<String, Object> errorPayload = new java.util.LinkedHashMap<>();
         errorPayload.put("code", failure.code());
         errorPayload.put("message", failure.getMessage());
@@ -297,7 +466,12 @@ final class AnswerStreamSession {
     private void cleanup(boolean cancelWork) {
         subscription.dispose();
         if (deadline != null) deadline.cancel(false);
-        if (cancelWork) work.cancel(Thread.currentThread() != workerThread);
+        if (cancelWork) {
+            boolean interrupt = Thread.currentThread() != workerThread;
+            work.cancel(interrupt);
+            Future<?> extra = fallbackWork;
+            if (extra != null) extra.cancel(interrupt);
+        }
         onRelease.run();
     }
 }

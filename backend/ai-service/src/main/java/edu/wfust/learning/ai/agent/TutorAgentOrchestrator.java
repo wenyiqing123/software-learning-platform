@@ -34,6 +34,7 @@ import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.message.UserMessage;
 import io.agentscope.core.middleware.MiddlewareBase;
 import io.agentscope.core.model.ChatUsage;
+import io.agentscope.core.model.ExecutionConfig;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.tool.Toolkit;
@@ -267,6 +268,10 @@ public class TutorAgentOrchestrator {
         return properties != null && properties.isEnabled();
     }
 
+    public boolean isFallbackToToollessEnabled() {
+        return properties != null && properties.isFallbackToToollessOnUnsupportedTools();
+    }
+
     /**
      * 前置知识图谱探针：在调用协调者大模型前快速核验 Bridge/Nebula 可用性并预热初始真实证据。
      * 若 Bridge/Nebula 离线，立即抛出 KnowledgeServiceUnavailableException（503）。
@@ -370,7 +375,9 @@ public class TutorAgentOrchestrator {
             recordObservability(reqCtx, "TUTOR_ASK", totalMs, usageAcc.toTokenUsage(), "SUCCESS");
             return response;
         } catch (RuntimeException ex) {
-            boolean degraded = ex instanceof KnowledgeServiceUnavailableException || reqCtx.knowledgeUnavailable() != null;
+            boolean degraded = ex instanceof KnowledgeServiceUnavailableException
+                    || reqCtx.knowledgeUnavailable() != null
+                    || AiFailure.isToolCallingUnsupported(ex);
             recordObservability(reqCtx, "TUTOR_ASK", elapsedMs(startedAt), usageAcc.toTokenUsage(),
                     degraded ? "DEGRADED" : "ERROR");
             throw ex;
@@ -484,7 +491,8 @@ public class TutorAgentOrchestrator {
                                 errorConsumer.accept(reqCtx.knowledgeUnavailable());
                                 return;
                             }
-                            boolean degraded = err instanceof KnowledgeServiceUnavailableException;
+                            boolean degraded = err instanceof KnowledgeServiceUnavailableException
+                                    || AiFailure.isToolCallingUnsupported(err);
                             recordObservability(reqCtx, "TUTOR_STREAM", elapsedMs(startedAt), usageAcc.toTokenUsage(),
                                     degraded ? "DEGRADED" : "ERROR");
                             errorConsumer.accept(err);
@@ -569,11 +577,13 @@ public class TutorAgentOrchestrator {
     ) {
         Toolkit toolkit = new Toolkit(parallelToolkitConfig());
         toolkit.registerTool(learnerContextTools);
+        ExecutionConfig modelExecConfig = buildModelExecutionConfig();
         return ReActAgent.builder()
                 .name("LearnerContextAnalyst")
                 .description("读取学生个人掌握度、认知诊断、错题摘要、间隔复习与今日学习计划的只读专员")
                 .sysPrompt(LEARNER_ANALYST_PROMPT)
                 .model(subAgentModel)
+                .modelExecutionConfig(modelExecConfig)
                 .toolkit(toolkit)
                 .maxIters(3)
                 .middlewares(middlewares)
@@ -588,15 +598,28 @@ public class TutorAgentOrchestrator {
     ) {
         Toolkit toolkit = new Toolkit(parallelToolkitConfig());
         toolkit.registerTool(graphEvidenceTools);
+        ExecutionConfig modelExecConfig = buildModelExecutionConfig();
         return ReActAgent.builder()
                 .name("GraphEvidenceCoach")
                 .description("检索九学科课程知识图谱三元组、先修依赖与已发布微课的只读专员")
                 .sysPrompt(GRAPH_COACH_PROMPT)
                 .model(subAgentModel)
+                .modelExecutionConfig(modelExecConfig)
                 .toolkit(toolkit)
                 .maxIters(3)
                 .middlewares(middlewares)
                 .permissionContext(permissionMiddleware.readOnlyPermissionContextState())
+                .build();
+    }
+
+    private ExecutionConfig buildModelExecutionConfig() {
+        Duration timeout = modelSettings != null && modelSettings.httpTimeout() != null
+                ? modelSettings.httpTimeout()
+                : Duration.ofSeconds(60);
+        return ExecutionConfig.builder()
+                .timeout(timeout)
+                .maxAttempts(1)
+                .retryOn(err -> !AiFailure.isToolCallingUnsupported(err))
                 .build();
     }
 
@@ -648,6 +671,7 @@ public class TutorAgentOrchestrator {
                 .description("智能化学习平台多智能体总控助教")
                 .sysPrompt(COORDINATOR_BASE_PROMPT)
                 .model(coordinatorModel)
+                .modelExecutionConfig(buildModelExecutionConfig())
                 .toolkit(coordinatorToolkit)
                 .maxIters(Math.max(1, maxIters))
                 .middlewares(middlewares)

@@ -145,7 +145,7 @@ public class FeynmanEvaluationService {
             String safeExplanation = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(explanation);
             String systemPrompt = buildEvaluationSystemPrompt();
             String userPrompt = buildEvaluationUserPrompt(topic, safeExplanation, evidenceTriples, previousState, currentRound);
-            var modelResponse = model.call(userPrompt, systemPrompt, FEYNMAN_EVALUATE_MAX_TOKENS);
+            var modelResponse = callModelWithTokenFallback(userPrompt, systemPrompt);
             String rawText = modelResponse.getResult().getOutput().getText();
 
             FeynmanEvaluateResponse evaluated = parseAndGroundResponse(
@@ -161,6 +161,24 @@ public class FeynmanEvaluationService {
             int round = previousState == null ? 1 : previousState.round() + 1;
             recordFeynmanObs(normUser, resolvedSessionId, round, startedAt, false, degraded, !degraded);
             throw ex;
+        }
+    }
+
+    /** 兼容本地服务对最大生成长度的限制：当 4096 被拒时自动退回配置的 maxTokens 重试一次。 */
+    private org.springframework.ai.chat.model.ChatResponse callModelWithTokenFallback(
+            String userPrompt,
+            String systemPrompt
+    ) {
+        try {
+            return model.call(userPrompt, systemPrompt, FEYNMAN_EVALUATE_MAX_TOKENS);
+        } catch (AiFailure failure) {
+            int fallbackMaxTokens = model.settings() == null ? 0 : model.settings().maxTokens();
+            if ("MODEL_REQUEST_INVALID".equals(failure.code())
+                    && fallbackMaxTokens > 0
+                    && fallbackMaxTokens < FEYNMAN_EVALUATE_MAX_TOKENS) {
+                return model.call(userPrompt, systemPrompt, fallbackMaxTokens);
+            }
+            throw failure;
         }
     }
 

@@ -49,6 +49,7 @@ public class AgentScopeModelFactory {
                 .executionConfig(ExecutionConfig.builder()
                         .timeout(settings.httpTimeout())
                         .maxAttempts(1)
+                        .retryOn(err -> !edu.wfust.learning.ai.AiFailure.isToolCallingUnsupported(err))
                         .build())
                 .build();
         OpenAIChatModel.Builder builder = OpenAIChatModel.builder()

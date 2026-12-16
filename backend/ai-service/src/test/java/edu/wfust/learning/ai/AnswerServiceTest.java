@@ -478,4 +478,103 @@ class AnswerServiceTest {
         assertThat(mapped413.code()).isEqualTo("AI_PROMPT_TOO_LONG");
         assertThat(mapped413.getMessage()).contains("超出模型单次处理上限");
     }
+
+    @Test
+    void agentScopeSyncFallsBackToToollessForAttachmentWhenToolsUnsupported() {
+        when(knowledge.retrieve(anyString(), anyList(), anyList(), anyList()))
+                .thenThrow(new KnowledgeServiceUnavailableException("bridge temporarily offline", null));
+        var settings = new ModelSettings("http://127.0.0.1:8998/v1", "local-key", "qwen35-base",
+                0.2, 1024, java.time.Duration.ofSeconds(5));
+        var props = new edu.wfust.learning.ai.agent.AgentScopeProperties();
+        props.setEnabled(true);
+        props.setFallbackToToollessOnUnsupportedTools(true);
+        var agentCalls = new java.util.concurrent.atomic.AtomicInteger();
+        io.agentscope.core.model.Model toolRejectingModel = new io.agentscope.core.model.Model() {
+            @Override
+            public reactor.core.publisher.Flux<io.agentscope.core.model.ChatResponse> stream(
+                    List<io.agentscope.core.message.Msg> messages,
+                    List<io.agentscope.core.model.ToolSchema> tools,
+                    io.agentscope.core.model.GenerateOptions options) {
+                agentCalls.incrementAndGet();
+                return reactor.core.publisher.Flux.error(new IllegalStateException(
+                        "400 invalid_request_error: only one text completion without tools is supported"));
+            }
+            @Override public String getModelName() { return "qwen35-base"; }
+        };
+
+        var enhancer = new KnowledgeRetrievalEnhancer(knowledge);
+        var ctxClient = mock(edu.wfust.learning.ai.agent.LearningContextClient.class);
+        var orchestrator = new edu.wfust.learning.ai.agent.TutorAgentOrchestrator(
+                props,
+                edu.wfust.learning.ai.agent.AgentScopeModelFactory.forTesting(settings, toolRejectingModel),
+                enhancer,
+                new edu.wfust.learning.ai.agent.LearnerContextTools(ctxClient),
+                new edu.wfust.learning.ai.agent.GraphEvidenceTools(enhancer, ctxClient),
+                settings
+        );
+        service.setTutorAgentOrchestrator(orchestrator);
+
+        var attachment = new AnswerRequest.AttachmentInput(
+                "att-1", "test.txt", "text", "txt", "text/plain", "原文档：索引优化说明", null);
+        AnswerRequest request = new AnswerRequest(
+                "将文档内容修改成mysql相关的面试题",
+                QaMode.RANKED,
+                List.of(),
+                List.of(),
+                List.of("上一轮讨论过索引"),
+                List.of(attachment),
+                "sync-sess-1",
+                true
+        );
+
+        AnswerResponse first = service.answer(request, "42", "Bearer stu");
+        assertThat(first.answer()).isEqualTo("answer");
+        assertThat(first.prompt()).isNull();
+        assertThat(first.engine()).isEqualTo("agentscope-v3-toolless-fallback");
+        assertThat(first.socraticMode()).isTrue();
+        assertThat(first.agentTrace()).singleElement()
+                .satisfies(step -> assertThat(step.agentName()).isEqualTo("TutorFallback"));
+        assertThat(agentCalls.get()).isEqualTo(1);
+
+        AnswerResponse second = service.answer(request, "42", "Bearer stu");
+        assertThat(second.answer()).isEqualTo("answer");
+        assertThat(second.prompt()).isNull();
+        assertThat(agentCalls.get()).isEqualTo(1);
+    }
+
+    @Test
+    void agentScopeSyncWrapsUnexpectedModelErrorAsModelFailure() {
+        when(knowledge.retrieve(anyString(), anyList(), anyList(), anyList())).thenReturn(evidence);
+        var settings = new ModelSettings("https://provider.example/v1", "test-key", "deepseek-chat",
+                0.2, 512, java.time.Duration.ofSeconds(5));
+        var props = new edu.wfust.learning.ai.agent.AgentScopeProperties();
+        props.setEnabled(true);
+        io.agentscope.core.model.Model badRequestModel = new io.agentscope.core.model.Model() {
+            @Override
+            public reactor.core.publisher.Flux<io.agentscope.core.model.ChatResponse> stream(
+                    List<io.agentscope.core.message.Msg> messages,
+                    List<io.agentscope.core.model.ToolSchema> tools,
+                    io.agentscope.core.model.GenerateOptions options) {
+                return reactor.core.publisher.Flux.error(new IllegalStateException(
+                        "400 invalid_request_error: bad parameter top_p"));
+            }
+            @Override public String getModelName() { return "deepseek-chat"; }
+        };
+
+        var enhancer = new KnowledgeRetrievalEnhancer(knowledge);
+        var ctxClient = mock(edu.wfust.learning.ai.agent.LearningContextClient.class);
+        var orchestrator = new edu.wfust.learning.ai.agent.TutorAgentOrchestrator(
+                props,
+                edu.wfust.learning.ai.agent.AgentScopeModelFactory.forTesting(settings, badRequestModel),
+                enhancer,
+                new edu.wfust.learning.ai.agent.LearnerContextTools(ctxClient),
+                new edu.wfust.learning.ai.agent.GraphEvidenceTools(enhancer, ctxClient),
+                settings
+        );
+        service.setTutorAgentOrchestrator(orchestrator);
+
+        assertThatThrownBy(() -> service.answer(new AnswerRequest("question", QaMode.RANKED), "42", "Bearer stu"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(err -> assertThat(((AiFailure) err).code()).isEqualTo("MODEL_REQUEST_INVALID"));
+    }
 }

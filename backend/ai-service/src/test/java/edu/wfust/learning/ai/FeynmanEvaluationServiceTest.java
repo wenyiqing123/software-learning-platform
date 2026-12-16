@@ -356,4 +356,52 @@ class FeynmanEvaluationServiceTest {
                 false
         ), "9")).isInstanceOf(KnowledgeServiceUnavailableException.class);
     }
+
+    @Test
+    void retriesWithConfiguredMaxTokensWhenLocalServerRejectsOversizedLimit() {
+        PythonKnowledgeClient knowledge = mock(PythonKnowledgeClient.class);
+        PythonTriple realOne = new PythonTriple("需求分析", "交付文档", "软件需求规格说明书", 0.90);
+        when(knowledge.retrieve(anyString(), anyList(), anyList(), anyList()))
+                .thenReturn(new PythonKnowledgeResponse(
+                        "需求分析",
+                        List.of(new PythonEntity("需求分析", "需求分析", "DICT", 1.0)),
+                        List.of(realOne),
+                        "raw-prompt",
+                        true,
+                        "template"
+                ));
+
+        ChatModel chatModel = mock(ChatModel.class);
+        when(chatModel.call(any(Prompt.class))).thenAnswer(invocation -> {
+            Prompt prompt = invocation.getArgument(0);
+            OpenAiChatOptions options = (OpenAiChatOptions) prompt.getOptions();
+            if (options != null && options.getMaxTokens() != null && options.getMaxTokens() > 1024) {
+                throw new IllegalStateException(
+                        "400 invalid_request_error: max_tokens is outside the configured generation limit");
+            }
+            return new ChatResponse(List.of(new Generation(new AssistantMessage("""
+                    {
+                      "coveredPoints": ["说明了需求分析形成软件需求规格说明书。"],
+                      "missingTriples": [],
+                      "misconceptions": [],
+                      "followUpQuestion": "规格说明书中非功能需求通常涵盖哪些维度？"
+                    }
+                    """))));
+        });
+
+        ModelSettings settings = new ModelSettings(
+                "http://127.0.0.1:8998/v1", "local-key", "qwen35-base", 0.2, 1024, Duration.ofSeconds(5));
+        FeynmanEvaluationService service = new FeynmanEvaluationService(
+                knowledge, new AiModelClient(settings, chatModel), json);
+
+        FeynmanEvaluateResponse result = service.evaluate(new FeynmanEvaluateRequest(
+                "需求分析",
+                "需求分析旨在明确需求并产出软件需求规格说明书。",
+                1L
+        ));
+
+        verify(chatModel, times(2)).call(any(Prompt.class));
+        assertThat(result.coveredPoints()).containsExactly("说明了需求分析形成软件需求规格说明书。");
+        assertThat(result.missingTriples()).isEmpty();
+    }
 }

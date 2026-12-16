@@ -29,11 +29,55 @@ public class AiFailure extends RuntimeException {
             return new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "MODEL_AUTH_FAILED",
                     "本地或上游模型鉴权失败，请检查模型 API 密钥配置。", false, cause);
         }
+        if (isToolCallingUnsupported(cause)) {
+            return new AiFailure(HttpStatus.BAD_REQUEST, "MODEL_TOOLS_UNSUPPORTED",
+                    "当前配置的模型服务端点不支持工具调用，请切换支持函数调用的模型或启用直连模式。", true, cause);
+        }
+        if (isModelRequestInvalid(cause)) {
+            return new AiFailure(HttpStatus.BAD_REQUEST, "MODEL_REQUEST_INVALID",
+                    "模型请求参数超出当前服务端点限制，请检查模型配置或精简输入内容后重试。", true, cause);
+        }
         return new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "MODEL_UNAVAILABLE",
                 "模型服务暂不可用，请检查模型配置后重试。", true, cause);
     }
 
-    private static boolean hasCauseKeyword(Throwable cause, String... keywords) {
+    public static boolean isToolCallingUnsupported(Throwable cause) {
+        if (hasCauseKeyword(cause,
+                "without tools is supported",
+                "tools is not supported",
+                "does not support tools",
+                "tool calling is not supported",
+                "function calling is not supported")) {
+            return true;
+        }
+        return hasCauseKeyword(cause, "without tools", "tool_choice")
+                && hasCauseKeyword(cause, "400", "invalid_request_error", "unsupported", "badrequest");
+    }
+
+    public static boolean isModelRequestInvalid(Throwable cause) {
+        return hasCauseKeyword(cause,
+                "status 400",
+                "badrequest",
+                "invalid_request_error",
+                "outside the configured generation limit");
+    }
+
+    public static boolean hasCauseType(Throwable cause, Class<? extends Throwable> targetType) {
+        if (cause == null || targetType == null) {
+            return false;
+        }
+        Throwable cursor = cause;
+        int depth = 0;
+        while (cursor != null && depth++ < 12) {
+            if (targetType.isInstance(cursor)) {
+                return true;
+            }
+            cursor = cursor.getCause();
+        }
+        return false;
+    }
+
+    public static boolean hasCauseKeyword(Throwable cause, String... keywords) {
         Throwable cursor = cause;
         int depth = 0;
         while (cursor != null && depth++ < 12) {

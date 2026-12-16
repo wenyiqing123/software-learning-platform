@@ -54,6 +54,7 @@ learning:
 
 agentscope:
   enabled: ${AGENTSCOPE_ENABLED:true}
+  fallback-to-toolless-on-unsupported-tools: ${AGENTSCOPE_FALLBACK_TO_TOOLLESS:true}
   max-iters: ${AGENTSCOPE_MAX_ITERS:6}
   tool-output-max-chars: ${AGENTSCOPE_TOOL_OUTPUT_MAX_CHARS:2400}
   session:

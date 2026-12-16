@@ -11,6 +11,8 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Compatibility facade for interactive answers, comparisons and SSE callers. */
 @Service
@@ -29,6 +31,10 @@ public class AnswerService {
     private GroundedRankedAnswer matrixBaseGroundedAnswer;
     private GroundedRankedAnswer matrixAdapterGroundedAnswer;
     private volatile edu.wfust.learning.ai.agent.TutorAgentOrchestrator tutorAgentOrchestrator;
+    private static final int MAX_CAPABILITY_CACHE_ENTRIES = 32;
+    private static final int FALLBACK_HISTORY_LIMIT = 4;
+    private static final int FALLBACK_HISTORY_ITEM_MAX_CHARS = 260;
+    private final ConcurrentHashMap<String, Boolean> toolCallingUnsupportedEndpoints = new ConcurrentHashMap<>();
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setTutorAgentOrchestrator(edu.wfust.learning.ai.agent.TutorAgentOrchestrator tutorAgentOrchestrator) {
@@ -41,6 +47,32 @@ public class AnswerService {
 
     boolean shouldUseAgentScope(AnswerRequest request) {
         return request != null && isAgentScopeEnabled();
+    }
+
+    boolean isToollessFallbackEnabled() {
+        return tutorAgentOrchestrator != null && tutorAgentOrchestrator.isFallbackToToollessEnabled();
+    }
+
+    boolean shouldAttemptAgentScope(AnswerRequest request) {
+        return shouldUseAgentScope(request) && !(isToollessFallbackEnabled() && isEndpointMarkedToolUnsupported());
+    }
+
+    boolean isEndpointMarkedToolUnsupported() {
+        return Boolean.TRUE.equals(toolCallingUnsupportedEndpoints.get(currentModelEndpointKey()));
+    }
+
+    void markEndpointToolUnsupported() {
+        if (toolCallingUnsupportedEndpoints.size() >= MAX_CAPABILITY_CACHE_ENTRIES) {
+            toolCallingUnsupportedEndpoints.clear();
+        }
+        toolCallingUnsupportedEndpoints.put(currentModelEndpointKey(), Boolean.TRUE);
+    }
+
+    private String currentModelEndpointKey() {
+        ModelSettings settings = modelClient == null ? null : modelClient.settings();
+        String baseUrl = settings == null || settings.baseUrl() == null ? "" : settings.baseUrl().trim();
+        String model = settings == null || settings.model() == null ? "" : settings.model().trim();
+        return baseUrl + "|" + model;
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -132,9 +164,167 @@ public class AnswerService {
     public AnswerResponse answer(AnswerRequest request, String userId, String authorizationHeader) {
         requireInteractive(request);
         if (shouldUseAgentScope(request)) {
-            return tutorAgentOrchestrator.executeSync(request, userId, authorizationHeader);
+            if (!shouldAttemptAgentScope(request)) {
+                return executeToollessFallbackSync(request, null, 0L,
+                        "当前本地模型不支持工具调用，已自动切换为知识与附件直答模式。");
+            }
+            try {
+                return tutorAgentOrchestrator.executeSync(request, userId, authorizationHeader);
+            } catch (RuntimeException exception) {
+                if (isToollessFallbackEnabled() && AiFailure.isToolCallingUnsupported(exception)) {
+                    markEndpointToolUnsupported();
+                    return executeToollessFallbackSync(request, null, 0L,
+                            "检测到当前模型端点不支持工具调用，已自动切换为知识与附件直答模式。");
+                }
+                if (exception instanceof AiFailure known) {
+                    throw known;
+                }
+                if (AiFailure.hasCauseType(exception,
+                        edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException.class)) {
+                    throw AiFailure.knowledge(exception);
+                }
+                throw AiFailure.model(exception);
+            }
         }
         return execution().execute(prepare(request), false);
+    }
+
+    PreparedAnswer prepareToollessFallback(
+            AnswerRequest request,
+            edu.wfust.learning.ai.client.PythonKnowledgeResponse alreadyProbed,
+            long alreadyElapsedMs
+    ) {
+        requireInteractive(request);
+        AnswerSnapshot snapshot;
+        if (alreadyProbed != null) {
+            String id = UUID.randomUUID().toString();
+            snapshot = new AnswerSnapshot(
+                    alreadyProbed, id, UUID.randomUUID().toString(),
+                    Math.max(0L, alreadyElapsedMs), null, 20, false);
+        } else {
+            boolean skipKnowledgeLookup = request.mode() == QaMode.DIRECT
+                    || (request.hasAttachments() && request.question().isBlank());
+            snapshot = skipKnowledgeLookup ? AnswerSnapshot.direct()
+                    : preparation().retrieveSnapshot(request, false);
+            if (snapshot.failure() != null) {
+                if (request.hasAttachments()) {
+                    snapshot = AnswerSnapshot.direct();
+                } else {
+                    throw snapshot.failure();
+                }
+            }
+        }
+        return preparation().prepare(request, snapshot, null);
+    }
+
+    Flux<ChatResponse> streamToollessFallback(PreparedAnswer prepared) {
+        AnswerRequest request = prepared.request();
+        return execution().streamInteractiveFallback(
+                prepared,
+                buildFallbackHistoryPrefix(request),
+                Boolean.TRUE.equals(request.socraticMode())
+        );
+    }
+
+    AnswerResponse completedToollessFallback(
+            PreparedAnswer prepared,
+            String rawAnswer,
+            long totalMs,
+            long generationMs,
+            AnswerResponse.TokenUsage usage,
+            String fallbackReason
+    ) {
+        AnswerResponse base = execution().completed(prepared, rawAnswer, totalMs, generationMs, usage);
+        return sanitizeFallbackResponse(base, prepared, fallbackReason);
+    }
+
+    AnswerResponse sanitizeFallbackResponse(
+            AnswerResponse base,
+            PreparedAnswer prepared,
+            String fallbackReason
+    ) {
+        int tripleCount = base.triples() == null ? 0 : base.triples().size();
+        String scrubbed = edu.wfust.learning.ai.agent.EvidenceAndAntiCheatMiddleware.scrubModelOutput(base.answer());
+        String cleanAnswer = edu.wfust.learning.ai.agent.TutorAgentOrchestrator
+                .sanitizeOutOfRangeCitations(scrubbed, tripleCount);
+        long generationMs = base.timings() == null ? 0L : Math.max(0L, base.timings().generationMs());
+        String summary = fallbackReason == null || fallbackReason.isBlank()
+                ? "当前本地模型不支持工具调用，已自动切换为知识与附件直答模式。"
+                : fallbackReason;
+        var fallbackStep = new edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep(
+                "fallback-toolless",
+                "agent",
+                "TutorFallback",
+                null,
+                "completed",
+                "degraded",
+                summary,
+                generationMs
+        );
+        return new AnswerResponse(
+                base.question(),
+                base.mode(),
+                cleanAnswer,
+                base.entities(),
+                base.triples(),
+                base.hasEvidence(),
+                base.latencyMs(),
+                null,
+                base.error(),
+                base.provenance(),
+                base.timings(),
+                base.usage(),
+                base.errorCode(),
+                base.grounding(),
+                base.experimentType(),
+                base.modelVariant(),
+                base.resultKey(),
+                base.knowledgeMatched(),
+                "agentscope-v3-toolless-fallback",
+                prepared != null && Boolean.TRUE.equals(prepared.request().socraticMode()),
+                List.of(fallbackStep),
+                List.of()
+        );
+    }
+
+    private AnswerResponse executeToollessFallbackSync(
+            AnswerRequest request,
+            edu.wfust.learning.ai.client.PythonKnowledgeResponse alreadyProbed,
+            long alreadyElapsedMs,
+            String fallbackReason
+    ) {
+        PreparedAnswer prepared = prepareToollessFallback(request, alreadyProbed, alreadyElapsedMs);
+        AnswerResponse base = execution().executeInteractiveFallback(
+                prepared,
+                buildFallbackHistoryPrefix(request),
+                Boolean.TRUE.equals(request.socraticMode())
+        );
+        return sanitizeFallbackResponse(base, prepared, fallbackReason);
+    }
+
+    private String buildFallbackHistoryPrefix(AnswerRequest request) {
+        if (request == null || request.historyMessages() == null || request.historyMessages().isEmpty()) {
+            return null;
+        }
+        List<String> items = request.historyMessages();
+        int from = Math.max(0, items.size() - FALLBACK_HISTORY_LIMIT);
+        StringBuilder sb = new StringBuilder();
+        for (int i = from; i < items.size(); i++) {
+            String raw = items.get(i);
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            String clean = edu.wfust.learning.ai.agent.InputGuardAndBudgetMiddleware
+                    .neutralizeClosingDelimiters(raw.strip().replaceAll("\\s+", " "));
+            if (clean.length() > FALLBACK_HISTORY_ITEM_MAX_CHARS) {
+                clean = clean.substring(0, FALLBACK_HISTORY_ITEM_MAX_CHARS) + "...";
+            }
+            if (sb.isEmpty()) {
+                sb.append("近期对话上下文（仅供参考，请结合当前问题与附件作答）：");
+            }
+            sb.append("\n- ").append(clean);
+        }
+        return sb.isEmpty() ? null : sb.toString();
     }
 
     edu.wfust.learning.ai.client.PythonKnowledgeResponse probeAgentKnowledge(AnswerRequest request) {
