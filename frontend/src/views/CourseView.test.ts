@@ -166,8 +166,8 @@ describe('CourseView', () => {
       await flushPromises()
       expect(http.put).toHaveBeenCalledTimes(1)
 
-      // 用户在底部手动撤销已读
-      await wrapper.find('.study-footer button.button-outline').trigger('click')
+      // 用户在右侧悬浮操作栏手动撤销已读
+      await wrapper.find('[data-testid="course-section-mark-read"]').trigger('click')
       await flushPromises()
       expect(http.put).toHaveBeenNthCalledWith(2, '/courses/1/study/sections/102/progress', { completed: false })
 
@@ -255,41 +255,48 @@ describe('CourseView', () => {
     })
 
     const { wrapper } = await mountCourseView({ courseId: '1', sectionId: '101' })
-    const topBtn = wrapper.get('[data-testid="course-section-bookmark"]')
-    const footerBtn = wrapper.get('[data-testid="course-footer-bookmark"]')
-    expect(topBtn.text()).toContain('收藏本节')
-    expect(footerBtn.text()).toContain('收藏本节')
+    const floatingDock = wrapper.get('[data-testid="course-floating-actions"]')
+    expect(wrapper.find('.reading-header-actions').exists()).toBe(false)
+    expect(wrapper.find('.study-footer-actions').exists()).toBe(false)
+    expect(floatingDock.find('[data-testid="course-section-mark-read"]').exists()).toBe(true)
+    expect(floatingDock.find('[data-testid="course-section-micro-lesson"]').exists()).toBe(true)
+    expect(floatingDock.text()).toContain('查看图谱关系')
+    expect(floatingDock.text()).toContain('向助教提问')
+    expect(floatingDock.text()).toContain('费曼自检')
+    expect(floatingDock.text()).toContain('练习本节题目')
 
-    await topBtn.trigger('click')
+    const bookmarkBtn = floatingDock.get('[data-testid="course-section-bookmark"]')
+    expect(bookmarkBtn.text()).toContain('收藏本节')
+
+    await bookmarkBtn.trigger('click')
     await flushPromises()
 
     expect(http.put).toHaveBeenCalledWith('/learning/bookmarks', { sectionId: 101, bookmarked: true })
-    expect(topBtn.text()).toContain('已收藏')
-    expect(footerBtn.text()).toContain('已收藏本节')
+    expect(bookmarkBtn.text()).toContain('已收藏本节')
     expect(wrapper.get('[data-testid="course-bookmark-notice"]').text()).toContain('已收藏本节')
     expect(wrapper.get('.notes-bookmark').classes()).toContain('active')
 
-    await footerBtn.trigger('click')
+    await bookmarkBtn.trigger('click')
     await flushPromises()
 
     expect(http.put).toHaveBeenLastCalledWith('/learning/bookmarks', { sectionId: 101, bookmarked: false })
-    expect(topBtn.text()).toContain('收藏本节')
+    expect(bookmarkBtn.text()).toContain('收藏本节')
     expect(wrapper.get('.notes-bookmark').classes()).not.toContain('active')
     wrapper.unmount()
   })
 
-  it('exposes top and footer note buttons that reflect count and open the teleported note dialog', async () => {
+  it('exposes floating note button that reflects count and opens the teleported note dialog', async () => {
     const emptyMount = await mountCourseView({ courseId: '1', sectionId: '101' })
     expect(document.body.querySelector('[data-testid="note-composer-dialog"]')).toBeNull()
-    expect(emptyMount.wrapper.get('[data-testid="course-section-note"]').text()).toContain('记笔记')
-    expect(emptyMount.wrapper.get('[data-testid="course-footer-note"]').text()).toContain('记一条笔记')
+    const emptyNoteBtn = emptyMount.wrapper.get('[data-testid="course-floating-actions"] [data-testid="course-section-note"]')
+    expect(emptyNoteBtn.text()).toContain('记笔记')
 
-    await emptyMount.wrapper.get('[data-testid="course-footer-note"]').trigger('click')
+    await emptyNoteBtn.trigger('click')
     await flushPromises()
-    const footerDialog = document.body.querySelector('[data-testid="note-composer-dialog"]')
-    expect(footerDialog).not.toBeNull()
-    expect(footerDialog!.textContent).toContain('用例建模基础')
-    expect(footerDialog!.querySelector('[aria-label="笔记内容"]')).not.toBeNull()
+    const emptyDialog = document.body.querySelector('[data-testid="note-composer-dialog"]')
+    expect(emptyDialog).not.toBeNull()
+    expect(emptyDialog!.textContent).toContain('用例建模基础')
+    expect(emptyDialog!.querySelector('[aria-label="笔记内容"]')).not.toBeNull()
     ;(document.body.querySelector('[data-testid="note-composer-close"]') as HTMLButtonElement).click()
     await flushPromises()
     emptyMount.wrapper.unmount()
@@ -308,10 +315,10 @@ describe('CourseView', () => {
 
     const { wrapper } = await mountCourseView({ courseId: '1', sectionId: '101' })
     expect(document.body.querySelector('[data-testid="note-composer-dialog"]')).toBeNull()
-    expect(wrapper.get('[data-testid="course-section-note"]').text()).toContain('记笔记 (1)')
-    expect(wrapper.get('[data-testid="course-footer-note"]').text()).toContain('记笔记 (1)')
+    const noteBtn = wrapper.get('[data-testid="course-floating-actions"] [data-testid="course-section-note"]')
+    expect(noteBtn.text()).toContain('记笔记 (1)')
 
-    await wrapper.get('[data-testid="course-section-note"]').trigger('click')
+    await noteBtn.trigger('click')
     await flushPromises()
     const topDialog = document.body.querySelector('[data-testid="note-composer-dialog"]')
     expect(topDialog).not.toBeNull()

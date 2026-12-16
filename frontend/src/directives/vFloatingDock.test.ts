@@ -544,4 +544,117 @@ describe('vFloatingDock directive', () => {
       wrapper.unmount()
     }
   })
+
+  it('prevents rightmost pill hover expansion from overflowing tight horizontal dock bounds', async () => {
+    const raf = createManualRafDriver()
+
+    const TightRowDock = defineComponent({
+      directives: { floatingDock: vFloatingDock },
+      template: `
+        <nav class="tight-toc" v-floating-dock="{ itemSelector: '.toc-item', variant: 'pill' }">
+          <button type="button" class="toc-item"><span class="dock-label">学习目标</span></button>
+          <button type="button" class="toc-item"><span class="dock-label">为什么穷尽测试不可行且需要风险驱动</span></button>
+          <button type="button" class="toc-item"><span class="dock-label">杀虫剂悖论与独立测试思维</span></button>
+          <button type="button" class="toc-item"><span class="dock-label">实战反思</span></button>
+          <button type="button" class="toc-item"><span class="dock-label">延伸阅读</span></button>
+        </nav>
+      `,
+    })
+
+    const wrapper = mount(TightRowDock, { attachTo: document.body })
+    const navEl = wrapper.element as HTMLElement
+
+    try {
+      // 模拟紧致容器：总宽 677，5 个胶囊右缘停在 666（仅剩 11px 缓冲）
+      Object.defineProperty(navEl, 'clientWidth', { value: 677, configurable: true })
+      mockDockGeometry(navEl, [
+        { left: 20, top: 12, width: 74, height: 34 },
+        { left: 100, top: 12, width: 230, height: 34 },
+        { left: 336, top: 12, width: 170, height: 34 },
+        { left: 512, top: 12, width: 74, height: 34 },
+        { left: 592, top: 12, width: 74, height: 34 },
+      ])
+      navEl.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 677, height: 54, right: 677, bottom: 54, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+
+      const items = wrapper.findAll('.toc-item').map((w) => w.element as HTMLElement)
+      const lastEl = items[items.length - 1]!
+
+      // 悬停到最右侧「延伸阅读」（center = 629）
+      navEl.dispatchEvent(new MouseEvent('mousemove', { clientX: 629, clientY: 28, bubbles: true }))
+      raf.stepFrames(24)
+
+      const scaleMatch = /scale\(([0-9.]+)\)/.exec(lastEl.style.transform)
+      expect(scaleMatch).toBeTruthy()
+      const appliedScale = Number.parseFloat(scaleMatch![1]!)
+      expect(appliedScale).toBeGreaterThan(1.1)
+
+      let pushBeforeLastRight = 0
+      for (let i = 0; i < items.length - 1; i++) {
+        pushBeforeLastRight += Number.parseFloat(items[i]!.style.marginLeft || '0')
+        pushBeforeLastRight += Number.parseFloat(items[i]!.style.marginRight || '0')
+      }
+      pushBeforeLastRight += Number.parseFloat(lastEl.style.marginLeft || '0')
+
+      const shiftMatch = /translate3d\((-?[0-9.]+)px/.exec(lastEl.style.transform)
+      const shiftX = shiftMatch ? Number.parseFloat(shiftMatch[1]!) : 0
+      const overhang = (appliedScale - 1) * 74 * 0.5
+      const visualRight = 666 + pushBeforeLastRight + shiftX + overhang
+      expect(visualRight).toBeLessThanOrEqual(675.1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('reveals overflowing rightmost pill cleanly via bounded scrollLeft without right-edge clipping', async () => {
+    const raf = createManualRafDriver()
+
+    const ScrollableRowDock = defineComponent({
+      directives: { floatingDock: vFloatingDock },
+      template: `
+        <nav class="scroll-toc" v-floating-dock="{ itemSelector: '.toc-item', variant: 'pill' }">
+          <button type="button" class="toc-item"><span class="dock-label">学习目标</span></button>
+          <button type="button" class="toc-item"><span class="dock-label">实战反思</span></button>
+          <button type="button" class="toc-item"><span class="dock-label">延伸阅读</span></button>
+        </nav>
+      `,
+    })
+
+    const wrapper = mount(ScrollableRowDock, { attachTo: document.body })
+    const navEl = wrapper.element as HTMLElement
+
+    try {
+      let currentScrollLeft = 100
+      Object.defineProperty(navEl, 'clientWidth', { value: 500, configurable: true })
+      Object.defineProperty(navEl, 'scrollLeft', {
+        get: () => currentScrollLeft,
+        set: (v: number) => { currentScrollLeft = v },
+        configurable: true,
+      })
+      Object.defineProperty(navEl, 'scrollWidth', {
+        get: () => 620 + Array.from(navEl.querySelectorAll<HTMLElement>('.toc-item')).reduce(
+          (sum, el) => sum + Number.parseFloat(el.style.marginLeft || '0') + Number.parseFloat(el.style.marginRight || '0'),
+          0,
+        ),
+        configurable: true,
+      })
+
+      mockDockGeometry(navEl, [
+        { left: -80, top: 12, width: 74, height: 34 },
+        { left: 410, top: 12, width: 74, height: 34 },
+        { left: 490, top: 12, width: 74, height: 34 },
+      ])
+      navEl.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 500, height: 54, right: 500, bottom: 54, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+
+      // 悬停最右侧「延伸阅读」（在可见区域 490..564 中，contentX ≈ 627）
+      navEl.dispatchEvent(new MouseEvent('mousemove', { clientX: 527, clientY: 28, bubbles: true }))
+      raf.stepFrames(24)
+
+      expect(currentScrollLeft).toBeGreaterThan(100)
+      expect(currentScrollLeft).toBeLessThanOrEqual(navEl.scrollWidth - 500)
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })

@@ -1240,6 +1240,25 @@ const server = await preview({ root, configFile: path.join(root, 'vite.config.ts
 const visualScenarios = {
   STUDENT: [
     { route: '/courses?courseId=3&sectionId=32', name: 'course-notes', async check(page) {
+      const floatingDock = page.getByTestId('course-floating-actions')
+      await floatingDock.waitFor({ state: 'visible' })
+      const readingBox = await page.locator('article.study-reading').boundingBox()
+      const floatBox = await floatingDock.boundingBox()
+      if (!readingBox || !floatBox || floatBox.x < readingBox.x + readingBox.width - 1) {
+        throw new Error('Course floating action dock must sit cleanly to the right of reading article without overlap')
+      }
+      const tocLast = page.locator('[data-testid="section-toc"] .section-toc-item').last()
+      await tocLast.hover()
+      await page.waitForTimeout(350)
+      const tocOverflowRight = await page.evaluate(() => {
+        const toc = document.querySelector('[data-testid="section-toc"]')
+        const last = toc?.querySelector('.section-toc-item:last-of-type')
+        if (!toc || !last) return 0
+        return last.getBoundingClientRect().right - toc.getBoundingClientRect().right
+      })
+      if (tocOverflowRight > 1) {
+        throw new Error(`Rightmost section-toc pill clipped by ${tocOverflowRight.toFixed(2)}px on hover`)
+      }
       await page.getByTestId('course-section-bookmark').click()
       await page.getByTestId('course-bookmark-notice').waitFor()
       await page.getByTestId('course-section-note').click()
@@ -1254,7 +1273,7 @@ const visualScenarios = {
       await page.getByText('先画系统边界').waitFor()
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })
-      await page.getByTestId('course-footer-note').click()
+      await page.getByTestId('course-section-note').click()
       await dialog.waitFor({ state: 'visible' })
       await page.getByTestId('note-quick-tags').waitFor({ state: 'visible' })
       const presetTag = page.getByTestId('note-preset-tag-核心概念')

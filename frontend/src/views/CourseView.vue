@@ -491,33 +491,7 @@ onBeforeUnmount(() => {
               <p class="eyebrow">小节 {{ position + 1 }} / {{ sections.length }} · {{ active.knowledgePointName }}</p>
               <h2 :id="'section-title-' + active.id">{{ active.title }}</h2>
             </div>
-            <div class="reading-header-actions no-print">
-              <button
-                type="button"
-                class="section-bookmark-btn"
-                aria-label="展开当前小节笔记并写笔记"
-                data-testid="course-section-note"
-                @click="openSectionNotes"
-              >
-                <Pencil :size="15" aria-hidden="true" />
-                <span>{{ sectionNotesCount ? `记笔记 (${sectionNotesCount})` : '记笔记' }}</span>
-              </button>
-              <button
-                type="button"
-                class="section-bookmark-btn"
-                :class="{ active: sectionBookmarked }"
-                :disabled="bookmarkSaving"
-                :aria-pressed="sectionBookmarked"
-                :aria-label="sectionBookmarked ? '取消收藏当前小节' : '收藏当前小节'"
-                data-testid="course-section-bookmark"
-                @click="toggleSectionBookmark"
-              >
-                <Bookmark :size="15" :fill="sectionBookmarked ? 'currentColor' : 'none'" aria-hidden="true" />
-                <span>{{ sectionBookmarked ? '已收藏' : '收藏本节' }}</span>
-              </button>
-            </div>
           </div>
-          <p v-if="bookmarkNotice" class="bookmark-feedback-status no-print" role="status" data-testid="course-bookmark-notice">{{ bookmarkNotice }}</p>
           <nav v-if="sectionAnchors.length > 1" v-squash-track="{ itemSelector: '.section-toc-item', variant: 'accent-soft-bordered' }" v-floating-dock="{ itemSelector: '.section-toc-item', variant: 'pill' }" class="section-toc no-print" aria-label="本节段落目录" data-testid="section-toc">
             <button
               v-for="anchor in sectionAnchors"
@@ -533,9 +507,67 @@ onBeforeUnmount(() => {
           <section id="anchor-objectives" class="study-objectives"><h3>本节学习目标</h3><ul><li v-for="objective in active.objectives" :key="objective">{{ objective }}</li></ul></section>
           <section v-for="(block, blockIdx) in active.content" :id="'anchor-block-' + blockIdx" :key="block.heading" class="reading-block"><h3>{{ block.heading }}</h3><MarkdownContent v-for="paragraph in block.paragraphs" :key="paragraph" :content="paragraph" /></section>
            <section v-if="active.resources.length" id="anchor-resources" class="study-resources"><h3>延伸阅读</h3><div v-for="resource in active.resources" :key="resource.url"><a v-if="safeUrl(resource.url)" :href="safeUrl(resource.url)" target="_blank" rel="noopener noreferrer">{{ resource.title }} ↗</a><strong v-else>{{ resource.title }}</strong><p>{{ resource.description }}</p></div></section>
-          <LearningContextActions :context="{ courseId: courseId ?? undefined, sectionId: active.id, knowledgePointId: active.knowledgePointId, entity: active.graphEntity }" />
-           <footer class="study-footer"><div><div class="study-footer-actions"><button class="button button-outline" :disabled="saving" @click="markRead">{{ saving ? '正在保存…' : active.completed ? '✓ 已读 · 撤销标记' : '标记本节已读' }}</button><button type="button" class="section-bookmark-btn no-print" :class="{ active: sectionBookmarked }" :disabled="bookmarkSaving" :aria-pressed="sectionBookmarked" data-testid="course-footer-bookmark" @click="toggleSectionBookmark"><Bookmark :size="14" :fill="sectionBookmarked ? 'currentColor' : 'none'" aria-hidden="true" /><span>{{ sectionBookmarked ? '已收藏本节' : '收藏本节' }}</span></button><button type="button" class="section-bookmark-btn no-print" data-testid="course-footer-note" @click="openSectionNotes"><Pencil :size="14" aria-hidden="true" /><span>{{ sectionNotesCount ? `记笔记 (${sectionNotesCount})` : '记一条笔记' }}</span></button><button type="button" class="section-bookmark-btn no-print" data-testid="course-footer-micro-lesson" @click="router.push({ path: '/micro-lessons', query: { ...(courseId ? { courseId: String(courseId) } : {}), sectionId: String(active.id) } })"><GraduationCap :size="14" aria-hidden="true" /><span>查看证据微课</span></button></div><p>滚动至页面底部自动标记本节已读；阅读记录与练习掌握度分别统计。</p><span v-if="autoReadNotice" class="auto-read-status" role="status">{{ autoReadNotice }}</span><span v-if="progressError" role="alert">{{ progressError }}</span></div><div class="section-paging"><button class="text-button" :disabled="position <= 0" @click="sections[position - 1] && chooseSection(sections[position - 1]!)">上一节</button><button class="text-button" :disabled="position >= sections.length - 1" @click="sections[position + 1] && chooseSection(sections[position + 1]!)">下一节 →</button></div></footer>
+           <footer class="study-footer"><div><p>滚动至页面底部自动标记本节已读；阅读记录与练习掌握度分别统计。</p><span v-if="autoReadNotice" class="auto-read-status" role="status">{{ autoReadNotice }}</span></div><div class="section-paging"><button class="text-button" :disabled="position <= 0" @click="sections[position - 1] && chooseSection(sections[position - 1]!)">上一节</button><button class="text-button" :disabled="position >= sections.length - 1" @click="sections[position + 1] && chooseSection(sections[position + 1]!)">下一节 →</button></div></footer>
         </article>
+        <aside
+          v-if="active"
+          class="study-floating-actions no-print"
+          aria-label="本节快捷学习操作"
+          data-testid="course-floating-actions"
+        >
+          <div class="study-floating-group">
+            <p class="eyebrow study-floating-title">学习操作</p>
+            <div class="study-floating-buttons">
+              <button
+                type="button"
+                class="button button-outline study-floating-action-btn study-floating-read-btn"
+                :disabled="saving"
+                data-testid="course-section-mark-read"
+                @click="markRead"
+              >
+                {{ saving ? '正在保存…' : active.completed ? '✓ 已读 · 撤销标记' : '标记本节已读' }}
+              </button>
+              <button
+                type="button"
+                class="section-bookmark-btn study-floating-action-btn"
+                :class="{ active: sectionBookmarked }"
+                :disabled="bookmarkSaving"
+                :aria-pressed="sectionBookmarked"
+                :aria-label="sectionBookmarked ? '取消收藏当前小节' : '收藏当前小节'"
+                data-testid="course-section-bookmark"
+                @click="toggleSectionBookmark"
+              >
+                <Bookmark :size="15" :fill="sectionBookmarked ? 'currentColor' : 'none'" aria-hidden="true" />
+                <span>{{ sectionBookmarked ? '已收藏本节' : '收藏本节' }}</span>
+              </button>
+              <button
+                type="button"
+                class="section-bookmark-btn study-floating-action-btn"
+                aria-label="展开当前小节笔记并写笔记"
+                data-testid="course-section-note"
+                @click="openSectionNotes"
+              >
+                <Pencil :size="15" aria-hidden="true" />
+                <span>{{ sectionNotesCount ? `记笔记 (${sectionNotesCount})` : '记笔记' }}</span>
+              </button>
+              <button
+                type="button"
+                class="section-bookmark-btn study-floating-action-btn"
+                data-testid="course-section-micro-lesson"
+                @click="router.push({ path: '/micro-lessons', query: { ...(courseId ? { courseId: String(courseId) } : {}), sectionId: String(active.id) } })"
+              >
+                <GraduationCap :size="15" aria-hidden="true" />
+                <span>查看证据微课</span>
+              </button>
+            </div>
+            <p v-if="bookmarkNotice" class="bookmark-feedback-status" role="status" data-testid="course-bookmark-notice">{{ bookmarkNotice }}</p>
+            <p v-if="progressError" class="study-floating-error" role="alert">{{ progressError }}</p>
+          </div>
+          <LearningContextActions
+            class="study-floating-context"
+            :context="{ courseId: courseId ?? undefined, sectionId: active.id, knowledgePointId: active.knowledgePointId, entity: active.graphEntity }"
+          />
+        </aside>
       </div>
       </template>
     </SkeletonCrossfade>
@@ -562,7 +594,7 @@ onBeforeUnmount(() => {
 .reading-progress-track{flex:1;height:5px;overflow:hidden;border-radius:var(--radius-pill);background:var(--surface-tint)}
 .reading-progress-fill{display:block;height:100%;background:var(--accent);border-radius:inherit;transition:width 140ms ease}
 .reading-progress-text{color:var(--text-subtle);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.section-toc{display:flex;flex-wrap:nowrap;gap:6px;padding:12px 6px 8px;margin:-12px -6px 12px;overflow-x:auto;scrollbar-width:none}
+.section-toc,.section-toc.dock-track[data-dock-variant="pill"][data-dock-layout="row"]{display:flex;flex-wrap:nowrap;gap:6px;width:calc(100% + 40px);max-width:none;padding:12px 20px 8px;margin:-12px -20px 12px;overflow-x:auto;scrollbar-width:none}
 .section-toc-item{padding:4px 12px;border:1px solid var(--border-soft);border-radius:var(--radius-pill);background:var(--surface-soft);color:var(--text-muted);font-size:12px;cursor:pointer;transition:color var(--motion),border-color var(--motion),background var(--motion)}
 .section-toc-item:hover,.section-toc-item.active{color:var(--dock-selected-text);background:var(--dock-selected-bg);border-color:var(--dock-selected-border);font-weight:600}
 .floating-selection-toolbar{position:fixed;z-index:1600;display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:calc(100vw - 24px);padding:4px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);box-shadow:var(--shadow-md)}
@@ -571,13 +603,22 @@ onBeforeUnmount(() => {
 .reading-section-header{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px 16px;margin-bottom:16px}
 .reading-section-header>div:first-child{min-width:0;flex:1 1 240px}
 .reading-section-header .eyebrow{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.reading-header-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .reading-section-header h2{margin:0;font-size:24px;line-height:1.35;overflow-wrap:anywhere}
 .section-bookmark-btn{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:6px 12px;border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--surface-soft);color:var(--text-muted);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;white-space:nowrap;transition:color var(--motion),border-color var(--motion),background var(--motion)}
 .section-bookmark-btn:hover:not(:disabled),.section-bookmark-btn.active{color:var(--accent-strong);border-color:var(--border-focus);background:var(--accent-soft)}
 .section-bookmark-btn:disabled{opacity:.6;cursor:not-allowed}
-.bookmark-feedback-status{margin:-6px 0 12px;color:var(--accent-strong);font-size:13px;font-weight:600}
-.study-footer-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.bookmark-feedback-status{margin:2px 0 0;color:var(--accent-strong);font-size:12px;font-weight:600;line-height:1.45}
+.study-floating-error{margin:2px 0 0;color:var(--danger);font-size:12px;line-height:1.45}
+.study-floating-actions{display:grid;gap:12px;min-width:0;padding:14px;background:color-mix(in srgb,var(--surface) 94%,transparent);border:1px solid var(--border-default);border-radius:var(--card-radius);box-shadow:var(--shadow-sm);backdrop-filter:blur(8px);transition:border-color var(--motion),box-shadow var(--motion)}
+.study-floating-group{display:grid;gap:8px;min-width:0}
+.study-floating-title{margin:0}
+.study-floating-buttons{display:grid;gap:8px;min-width:0}
+.study-floating-action-btn{width:100%;justify-content:flex-start}
+.study-floating-read-btn{justify-content:center}
+.study-floating-context{margin-top:0;padding:12px;border-radius:var(--radius-sm)}
+.study-floating-context :deep(.context-breadcrumbs){gap:6px}
+.study-floating-context :deep(.context-links){flex-direction:column;align-items:stretch;gap:6px}
+.study-floating-context :deep(.context-action){width:100%;justify-content:flex-start}
 .course-picker{display:grid;gap:6px;color:var(--text-muted);font-size:12px;min-width:0}
 .study-summary{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px 24px;border-radius:var(--radius-md);background:var(--surface-tint);font-variant-numeric:tabular-nums}
 .study-summary>div:first-child{min-width:0}
@@ -608,7 +649,7 @@ onBeforeUnmount(() => {
 .outline-item small,.outline-status{font-size:12px;color:var(--text-muted)}
 .outline-item small{display:block;margin-top:2px}
 .outline-status{flex:0 0 16px;color:var(--accent);text-align:center}
-.study-reading{padding:24px clamp(20px,3vw,40px);font-size:15px;line-height:1.7}
+.study-reading{padding:24px clamp(20px,2.4vw,34px);font-size:15px;line-height:1.7}
 .study-reading.reading-flow{max-width:var(--reading-width)}
 .study-reading>h2{margin:0 0 20px;font-size:24px;line-height:1.35;overflow-wrap:anywhere}
 .study-reading h3{margin:0 0 8px;font-size:16px;line-height:1.55;overflow-wrap:anywhere}
@@ -622,9 +663,8 @@ onBeforeUnmount(() => {
 .study-resources p{color:var(--text-muted);font-size:13px}
 .study-footer,.section-paging{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px}
 .study-footer{margin-top:20px;padding-top:16px;border-top:1px solid var(--border-soft)}
-.study-footer p{margin:8px 0 0;color:var(--text-muted);font-size:12px}
+.study-footer p{margin:0;color:var(--text-muted);font-size:12px}
 .auto-read-status{display:block;margin-top:6px;color:var(--accent-strong);font-size:12px;font-weight:600}
-.study-footer [role=alert]{display:block;margin-top:6px;color:var(--danger);font-size:13px}
 .study-notice,.study-empty{padding:var(--card-padding);border-radius:var(--card-radius)}
 .study-notice{color:var(--danger);background:var(--danger-soft)}
 .study-empty{color:var(--text-muted);text-align:center;background:var(--surface);border:1px solid var(--border-default);box-shadow:var(--shadow-xs)}
@@ -633,15 +673,43 @@ onBeforeUnmount(() => {
   .study-outline{max-height:none;overflow:visible}
   .study-outline summary{cursor:default;pointer-events:none}
 }
+@media(min-width:761px) and (max-width:1119px){
+  .study-rail{grid-row:1 / span 2}
+  .study-floating-actions{grid-column:2}
+  .study-floating-buttons{display:flex;flex-wrap:wrap}
+  .study-floating-action-btn{width:auto}
+  .study-floating-context :deep(.context-links){flex-direction:row;flex-wrap:wrap}
+  .study-floating-context :deep(.context-action){width:auto}
+}
+@media(min-width:1120px){
+  .study-layout{grid-template-columns:190px minmax(0,1fr) 188px;gap:14px}
+  .study-floating-actions{position:sticky;top:calc(var(--topbar-height) + 16px);max-height:calc(100dvh - var(--topbar-height) - 32px);overflow-y:auto;overscroll-behavior:contain}
+}
+@media(min-width:1360px){
+  .study-layout{grid-template-columns:202px minmax(0,1fr) 196px;gap:16px}
+  .study-reading.reading-flow{width:100%;max-width:var(--reading-width)}
+}
+@media(min-width:1500px){
+  .study-layout{grid-template-columns:minmax(212px,226px) minmax(0,1fr) minmax(204px,216px);gap:18px}
+}
 @media(max-width:760px){
   .study-layout{grid-template-columns:1fr}
+  .study-floating-buttons{display:flex;flex-wrap:wrap}
+  .study-floating-action-btn{width:auto}
+  .study-floating-context :deep(.context-links){flex-direction:row;flex-wrap:wrap}
+  .study-floating-context :deep(.context-action){width:auto}
   .study-summary{align-items:flex-start;flex-direction:column}
   .study-outline{max-height:none}
   .study-reading{padding:20px 16px}
+  .section-toc,.section-toc.dock-track[data-dock-variant="pill"][data-dock-layout="row"]{width:calc(100% + 32px);padding:12px 16px 8px;margin:-12px -16px 12px}
 }
 @media(max-width:620px){
   .study-summary,.study-reading{padding:var(--card-padding)}
+  .section-toc,.section-toc.dock-track[data-dock-variant="pill"][data-dock-layout="row"]{width:calc(100% + 40px);padding:12px 20px 8px;margin:-12px -20px 12px}
   .study-summary{gap:16px}
   .reading-section-header h2,.study-reading>h2{font-size:20px}
+}
+@media(prefers-reduced-motion:reduce){
+  .study-floating-actions,.section-bookmark-btn,.reading-progress-fill{transition:none}
 }
 </style>

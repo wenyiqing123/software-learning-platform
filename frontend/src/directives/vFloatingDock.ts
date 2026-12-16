@@ -71,6 +71,16 @@ interface DockItemPose {
   origin: 'center bottom' | 'center center'
 }
 
+interface DockFrameEntry {
+  el: HTMLElement
+  metric: DockItemBaseMetric
+  renderScale: number
+  renderLift: number
+  marginLeft: number
+  marginRight: number
+  shiftX: number
+}
+
 interface FloatingDockRuntime {
   opts: NormalizedDockOptions
   resolvedAxis: FloatingDockAxis
@@ -473,6 +483,7 @@ function tickDockFrame(trackEl: HTMLElement, nowMs: number) {
   const damping = isHovering ? motion.hoverDamping : motion.exitDamping
 
   let allSettled = !isHovering
+  const frameEntries: DockFrameEntry[] = []
 
   for (let idx = 0; idx < runtime.items.length; idx++) {
     const el = runtime.items[idx]!
@@ -514,21 +525,104 @@ function tickDockFrame(trackEl: HTMLElement, nowMs: number) {
     const renderLift = state.liftPx.value
     const renderMargin = state.marginPx
 
+    frameEntries.push({
+      el,
+      metric,
+      renderScale,
+      renderLift,
+      marginLeft: renderMargin,
+      marginRight: renderMargin,
+      shiftX: 0,
+    })
+  }
+
+  const clientWidth = axis === 'x' ? (trackEl.clientWidth || 0) : 0
+  const rightSafety = 2
+  let isScrollableOverflowDock = false
+  let primaryHoveredIdx = -1
+  let primaryHoveredVisLeft = 0
+  let primaryHoveredVisRight = 0
+
+  if (axis === 'x' && clientWidth > 0 && frameEntries.length > 0) {
+    const lastEntry = frameEntries[frameEntries.length - 1]!
+    const lastRestRight = lastEntry.metric.centerOffsetX + lastEntry.metric.baseWidth * 0.5
+    const lastScaleOverhang = Math.max(0, (lastEntry.renderScale - 1) * lastEntry.metric.baseWidth * 0.5)
+    isScrollableOverflowDock = lastRestRight > clientWidth - rightSafety || (trackEl.scrollLeft || 0) > 1
+
+    if (!isScrollableOverflowDock) {
+      let pushBeforeLastRight = 0
+      for (let idx = 0; idx < frameEntries.length - 1; idx++) {
+        pushBeforeLastRight += frameEntries[idx]!.marginLeft + frameEntries[idx]!.marginRight
+      }
+      pushBeforeLastRight += lastEntry.marginLeft
+
+      const availableRightRoom = Math.max(0, clientWidth - rightSafety - lastRestRight)
+      if (lastEntry.marginRight > 0 && pushBeforeLastRight + lastEntry.marginRight > availableRightRoom) {
+        lastEntry.marginRight = Math.min(lastEntry.marginRight, Math.max(0, availableRightRoom - pushBeforeLastRight))
+      }
+
+      const totalMarginImpact = pushBeforeLastRight + lastEntry.marginRight
+      const requiredVisualRightRoom = pushBeforeLastRight + lastScaleOverhang
+      if (Math.max(totalMarginImpact, requiredVisualRightRoom) > availableRightRoom) {
+        const marginRoom = Math.max(0, availableRightRoom - lastScaleOverhang)
+        const marginFactor = totalMarginImpact > 0.001
+          ? Math.min(1, marginRoom / Math.max(totalMarginImpact, pushBeforeLastRight))
+          : 1
+        for (const entry of frameEntries) {
+          entry.marginLeft *= marginFactor
+          entry.marginRight *= marginFactor
+        }
+      }
+
+      let accumMargin = 0
+      for (const entry of frameEntries) {
+        const overhang = Math.max(0, (entry.renderScale - 1) * entry.metric.baseWidth * 0.5)
+        const visRight = entry.metric.centerOffsetX + entry.metric.baseWidth * 0.5 + accumMargin + entry.marginLeft + overhang
+        if (visRight > clientWidth - rightSafety) {
+          entry.shiftX = (clientWidth - rightSafety) - visRight
+        }
+        accumMargin += entry.marginLeft + entry.marginRight
+      }
+    } else if (lastEntry.renderScale > 1.005) {
+      lastEntry.marginRight = Math.max(lastEntry.marginRight, lastScaleOverhang + 4)
+    }
+
+    let accum = 0
+    let maxHoverScale = 1.005
+    for (let idx = 0; idx < frameEntries.length; idx++) {
+      const entry = frameEntries[idx]!
+      const overhang = Math.max(0, (entry.renderScale - 1) * entry.metric.baseWidth * 0.5)
+      const visLeft = entry.metric.centerOffsetX - entry.metric.baseWidth * 0.5 + accum + entry.marginLeft - overhang
+      const visRight = entry.metric.centerOffsetX + entry.metric.baseWidth * 0.5 + accum + entry.marginLeft + overhang
+      if (entry.renderScale > maxHoverScale) {
+        maxHoverScale = entry.renderScale
+        primaryHoveredIdx = idx
+        primaryHoveredVisLeft = visLeft
+        primaryHoveredVisRight = visRight
+      }
+      accum += entry.marginLeft + entry.marginRight
+    }
+  }
+
+  for (const entry of frameEntries) {
+    const { el, renderScale, renderLift, marginLeft, marginRight, shiftX } = entry
+
     runtime.poses.set(el, { scale: renderScale, liftPx: renderLift, origin: itemOrigin })
 
     el.style.transformOrigin = itemOrigin
     el.style.willChange = ''
-    el.style.transform = `translate3d(0, ${(-renderLift).toFixed(2)}px, 0) scale(${renderScale.toFixed(4)})`
+    const shiftStr = Math.abs(shiftX) < 0.01 ? '0' : `${shiftX.toFixed(2)}px`
+    el.style.transform = `translate3d(${shiftStr}, ${(-renderLift).toFixed(2)}px, 0) scale(${renderScale.toFixed(4)})`
 
-    const marginStr = renderMargin > 0.02 ? `${renderMargin.toFixed(2)}px` : ''
     if (axis === 'y') {
+      const marginStr = marginLeft > 0.02 ? `${marginLeft.toFixed(2)}px` : ''
       el.style.marginTop = marginStr
       el.style.marginBottom = marginStr
       el.style.marginLeft = ''
       el.style.marginRight = ''
     } else {
-      el.style.marginLeft = marginStr
-      el.style.marginRight = marginStr
+      el.style.marginLeft = marginLeft > 0.02 ? `${marginLeft.toFixed(2)}px` : ''
+      el.style.marginRight = marginRight > 0.02 ? `${marginRight.toFixed(2)}px` : ''
       el.style.marginTop = ''
       el.style.marginBottom = ''
     }
@@ -542,6 +636,30 @@ function tickDockFrame(trackEl: HTMLElement, nowMs: number) {
     for (const label of resolveLabelElements(el, runtime.opts.labelSelector)) {
       label.style.transformOrigin = labelOrigin
       label.style.transform = Math.abs(inverseScale - 1) < 0.0005 ? '' : `scale(${inverseScale.toFixed(4)})`
+    }
+  }
+
+  if (axis === 'x' && clientWidth > 0 && isHovering && isScrollableOverflowDock && primaryHoveredIdx >= 0) {
+    const primaryEntry = frameEntries[primaryHoveredIdx]!
+    const curScrollLeft = trackEl.scrollLeft || 0
+    const maxScrollLeft = Math.max(0, (trackEl.scrollWidth || 0) - clientWidth)
+    let nextScrollLeft = curScrollLeft
+    if (primaryHoveredVisRight > curScrollLeft + clientWidth - rightSafety) {
+      nextScrollLeft = Math.min(maxScrollLeft, Math.ceil(primaryHoveredVisRight + 4 - clientWidth))
+    } else if (primaryHoveredVisLeft < curScrollLeft + rightSafety && curScrollLeft > 0) {
+      nextScrollLeft = Math.max(0, Math.floor(primaryHoveredVisLeft - 4))
+    }
+    nextScrollLeft = Math.min(maxScrollLeft, nextScrollLeft)
+    if (Math.abs(nextScrollLeft - curScrollLeft) > 0.5 || curScrollLeft > maxScrollLeft) {
+      trackEl.scrollLeft = nextScrollLeft
+      if (runtime.lastClientX !== null && runtime.lastClientY !== null) {
+        runtime.pointerContentCoord = computePointerContentCoord(trackEl, axis, runtime.lastClientX, runtime.lastClientY)
+      }
+    }
+    const finalVisibleRight = (trackEl.scrollLeft || 0) + clientWidth - rightSafety
+    if (primaryHoveredVisRight > finalVisibleRight) {
+      const clampShiftX = finalVisibleRight - primaryHoveredVisRight
+      primaryEntry.el.style.transform = `translate3d(${clampShiftX.toFixed(2)}px, ${(-primaryEntry.renderLift).toFixed(2)}px, 0) scale(${primaryEntry.renderScale.toFixed(4)})`
     }
   }
 
