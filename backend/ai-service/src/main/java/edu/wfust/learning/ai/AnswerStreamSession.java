@@ -207,7 +207,8 @@ final class AnswerStreamSession {
         long totalMs = AnswerService.elapsedMs(startedAt);
         long genMs = AnswerService.elapsedMs(generationStartedAt);
         AnswerResponse result = usingAgentScope
-                ? service.completedToollessFallback(prepared, answer.toString(), totalMs, genMs, usage, fallbackReason)
+                ? service.completedToollessFallback(prepared, userId, answer.toString(), totalMs, genMs,
+                        usage, fallbackReason, this::sendAgentTraceEvent)
                 : service.completed(prepared, answer.toString(), totalMs, genMs, usage);
         if (!send("done", result)) return;
         terminal = true;

@@ -282,8 +282,9 @@ public class TutorAgentOrchestrator {
                 || request.mode() == QaMode.DIRECT) {
             return null;
         }
+        String retrievalQuery = edu.wfust.learning.ai.WorkspaceArtifactIntent.toRetrievalQuery(request.question());
         return retrievalEnhancer.retrieve(
-                request.question(),
+                retrievalQuery,
                 request.entities(),
                 request.historyMessages(),
                 request.historyEntities(),

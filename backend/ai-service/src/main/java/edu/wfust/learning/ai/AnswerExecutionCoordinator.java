@@ -11,10 +11,26 @@ final class AnswerExecutionCoordinator {
     static final String ZERO_EVIDENCE_ANSWER = "当前内容在课程知识图谱中暂未查询到相关资料，为避免提供未经课程依据验证的信息，系统暂不直接生成解答。";
     static final String INTERACTIVE_BOUNDARY_SYSTEM = """
             你是严谨的高校计算机与软件工程课程助教。请严格仅依据下方按相关性从高到低排列的课程证据作答：
-            1. 优先采用最直接回答问题的核心证据（优先看“说明”“处理逻辑”“定义”“规则”等），忽略编号、表字段明细、数据流平衡等无关背景；先用 1～2 句简明直接作答。
-            2. 若某条证据同时带有主体限定和对象限定（例如“……的旅客，对……的航班进行……”），回答必须同时完整保留两边全部限定条件，严禁只截取一半而遗漏主体或对象前提。
-            3. 面对“只要……就可以……吗？”“通过……就可以……任何……吗？”等以偏概全或全称概括提问时，只要证据中存在额外限定条件，必须明确回答“不能”或“不可以”，并指出被遗漏的限制条件（不要误答成“未说明具体处理方式”，也不要把前置条件错说成“充分条件”）。
-            4. 仅当问题追问“未满足条件时系统会怎样处理/报错/跳转”等具体处理流程、且证据确实未记载时，直接回答“现有课程证据未说明具体处理方式”，严禁反推或编造“拒绝请求”“跳转登录”“无法订票”等原文未提及的结论。""".strip();
+            1. 优先采用最直接回答问题的核心证据（定义、组成、机制、规则、区别与操作示例），忽略目录页码等无关背景；先用 1～2 句简明直接作答。
+            2. 若某条证据同时带有前提条件、适用范围或限定说明，回答必须完整保留全部条件，严禁只截取一半。
+            3. 面对“只要……就可以……吗？”或全称概括提问时，只要证据中存在额外限定条件，必须明确指出前置条件与适用边界，不要把局部条件说成充分条件。
+            4. 仅依据已提供的课程证据回答，并在句末标注对应编号 `[序号]`；若某具体流程在证据中完全未记载，简短说明“现有课程证据未说明具体处理方式”即可，严禁编造原文未提及的结论。""".strip();
+
+    private static final String STUDY_ARTIFACT_SYSTEM_MD = """
+            你是严谨的高校计算机与软件工程课程学习助教。学生正在请求将当前课程知识点整理为结构化 Markdown 学习产物（如高频面试题清单、考前复习讲义或知识梳理）。
+            请严格依据下方课程知识图谱证据，直接输出结构清晰的中文 Markdown 正文：
+            1. 先给出 `#` 一级主题标题，再围绕给定课程证据整理 3～6 条高价值考点或高频面试题（含提问、核心解答要点与注意事项），每条知识点或面试题仅输出 1 次，严禁重复相同条目或重复行；
+            2. 在对应句子末尾标注来源编号 `[序号]`（例如 `[1]`、`[3]`）；
+            3. 只基于给定证据展开阐述，严禁编造未出现的细节，禁止输出无关拒答套话或冗长循环。""".strip();
+
+    private static final String STUDY_ARTIFACT_SYSTEM_MMD = """
+            你是高校计算机与软件工程课程助教。请严格依据下方课程知识图谱证据，直接输出一份清晰的 Mermaid 图表代码（优先使用 `flowchart TD` 或 `mindmap`），节点文案简明不重复并反映真实三元组关系；请用 ```mermaid 代码块包裹输出，不要输出无关客套话。""".strip();
+
+    private static final String STUDY_ARTIFACT_SYSTEM_CSV = """
+            你是高校计算机与软件工程课程助教。请严格依据下方课程知识图谱证据，直接输出标准 UTF-8 CSV 文本（首行为表头：`概念主题,考察维度,核心内容,参考证据编号`），每行对应一条去重后的知识点或复习题要点（严禁重复行），字段中如含逗号请用双引号包裹；请直接输出 CSV 内容或 ```csv 代码块，不要编造证据之外的数据。""".strip();
+
+    private static final String STUDY_ARTIFACT_SYSTEM_TXT = """
+            你是高校计算机与软件工程课程助教。请严格依据下方课程知识图谱证据，直接输出条理清晰的纯文本复习笔记（围绕核心证据整理 3～6 条不重复的考点与自查问题），在句末标注 `[序号]`，严禁重复行与证据外结论。""".strip();
 
     private static final String SOCRATIC_FALLBACK_INSTRUCTION = """
 
@@ -144,15 +160,41 @@ final class AnswerExecutionCoordinator {
         boolean useBoundaryPrompt = prepared != null && prepared.provenance().comparisonId() == null
                 && prepared.request().mode() == QaMode.RANKED && !hasAttachments
                 && !isInteractiveZeroEvidence(prepared) && !usesDedicatedRankedModel(prepared);
-        String system = hasAttachments
-                ? AttachmentPromptSupport.ATTACHMENT_SYSTEM_PROMPT
-                : (useBoundaryPrompt ? INTERACTIVE_BOUNDARY_SYSTEM : null);
+        String question = prepared == null ? "" : prepared.request().question();
+        var entities = prepared == null || prepared.knowledge() == null ? List.<edu.wfust.learning.ai.client.PythonEntity>of() : prepared.knowledge().entities();
+        var artifactIntent = WorkspaceArtifactIntent.detect(question, entities);
+        boolean studySynthesis = artifactIntent.isPresent() || WorkspaceArtifactIntent.isStudySynthesisRequest(question);
+
+        String system;
+        if (hasAttachments) {
+            system = artifactIntent.map(intent -> AttachmentPromptSupport.ATTACHMENT_SYSTEM_PROMPT
+                            + "\n补充输出要求：学生希望将整理结果保存为 " + intent.extension() + " 学习产物，请直接输出结构完整的对应格式正文，不要加入无关拒绝或寒暄语。")
+                    .orElse(AttachmentPromptSupport.ATTACHMENT_SYSTEM_PROMPT);
+        } else if (useBoundaryPrompt) {
+            if (studySynthesis) {
+                String ext = artifactIntent.map(WorkspaceArtifactIntent::extension).orElse(".md");
+                system = switch (ext) {
+                    case ".mmd" -> STUDY_ARTIFACT_SYSTEM_MMD;
+                    case ".csv" -> STUDY_ARTIFACT_SYSTEM_CSV;
+                    case ".txt" -> STUDY_ARTIFACT_SYSTEM_TXT;
+                    default -> STUDY_ARTIFACT_SYSTEM_MD;
+                };
+            } else {
+                system = INTERACTIVE_BOUNDARY_SYSTEM;
+            }
+        } else {
+            system = null;
+        }
         if (socraticMode) {
             system = system == null || system.isBlank()
                     ? SOCRATIC_FALLBACK_INSTRUCTION.strip()
                     : system + SOCRATIC_FALLBACK_INSTRUCTION;
         }
-        String basePrompt = useBoundaryPrompt ? buildInteractivePrompt(prepared)
+        boolean preferPrimarySubject = studySynthesis
+                && !question.contains("对比")
+                && !question.contains("区别");
+        String basePrompt = useBoundaryPrompt
+                ? buildInteractivePrompt(prepared, studySynthesis ? 10 : 8, preferPrimarySubject)
                 : (prepared == null ? "" : prepared.prompt());
         String prompt = historyPrefix != null && !historyPrefix.isBlank()
                 ? historyPrefix + "\n\n" + basePrompt
@@ -161,14 +203,46 @@ final class AnswerExecutionCoordinator {
     }
 
     static String buildInteractivePrompt(AnswerService.PreparedAnswer prepared) {
+        return buildInteractivePrompt(prepared, 8, false);
+    }
+
+    static String buildInteractivePrompt(AnswerService.PreparedAnswer prepared, int maxTriples) {
+        return buildInteractivePrompt(prepared, maxTriples, false);
+    }
+
+    static String buildInteractivePrompt(
+            AnswerService.PreparedAnswer prepared,
+            int maxTriples,
+            boolean preferPrimarySubject
+    ) {
         var triples = prepared.knowledge().triples();
-        int limit = Math.min(8, triples.size());
+        int cap = Math.min(Math.max(1, maxTriples), triples.size());
+        String primarySubject = null;
+        if (preferPrimarySubject && !triples.isEmpty() && triples.getFirst().provenance() != null) {
+            String candidate = triples.getFirst().provenance().subjectName();
+            if (candidate != null && !candidate.isBlank()) {
+                long matchCount = triples.stream()
+                        .filter(t -> t.provenance() != null && candidate.equals(t.provenance().subjectName()))
+                        .count();
+                if (matchCount >= 2) {
+                    primarySubject = candidate;
+                }
+            }
+        }
         StringBuilder sb = new StringBuilder("课程证据（按相关性从高到低）：\n");
-        for (int i = 0; i < limit; i++) {
+        int included = 0;
+        for (int i = 0; i < triples.size() && included < cap; i++) {
             var t = triples.get(i);
+            if (primarySubject != null) {
+                String subj = t.provenance() == null ? null : t.provenance().subjectName();
+                if (!primarySubject.equals(subj)) {
+                    continue;
+                }
+            }
             sb.append('[').append(i + 1).append("] ")
                     .append(t.subject()).append(" -[").append(t.predicate()).append("]-> ")
                     .append(t.object()).append('\n');
+            included++;
         }
         sb.append("\n问题：").append(prepared.request().question());
         return sb.toString();

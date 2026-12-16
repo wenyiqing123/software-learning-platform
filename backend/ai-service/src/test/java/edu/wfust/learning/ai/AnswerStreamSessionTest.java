@@ -606,6 +606,103 @@ class AnswerStreamSessionTest {
         assertThat(errorPayload.get("code")).isEqualTo("KNOWLEDGE_UNAVAILABLE");
     }
 
+    @Test void agentScopeToollessFallbackWritesMarkdownArtifactToWorkspaceAndEmitsEvent(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path wsDir
+    ) throws Exception {
+        PythonKnowledgeResponse mysqlEvidence = new PythonKnowledgeResponse(
+                "MySQL",
+                List.of(new PythonEntity("MySQL", "MySQL", "CONCEPT", 0.96)),
+                List.of(
+                        new PythonTriple("MySQL", "使用索引", "B+树索引", 0.95),
+                        new PythonTriple("InnoDB", "支持特性", "事务ACID与行级锁", 0.92)
+                ),
+                "RAW PROMPT",
+                true,
+                "make_qa4ft.prompt_template"
+        );
+        when(python.retrieve(anyString(), anyList(), anyList())).thenReturn(mysqlEvidence);
+        when(python.retrieve(anyString(), anyList(), anyList(), anyList())).thenReturn(mysqlEvidence);
+
+        List<Prompt> capturedPrompts = new CopyOnWriteArrayList<>();
+        when(model.stream(any(Prompt.class))).thenAnswer(invocation -> {
+            capturedPrompts.add(invocation.getArgument(0));
+            return Flux.just(text("# MySQL高频面试题清单\n\n## 一、索引与存储引擎\n1. 为什么 MySQL 使用 B+ 树作为索引？[1]\n2. InnoDB 支持事务 ACID 与行级锁。[2]\n"));
+        });
+
+        var settings = new ModelSettings("http://127.0.0.1:8998/v1", "local-key", "qwen35-base", 0.2, 1024, Duration.ofSeconds(5));
+        var props = new edu.wfust.learning.ai.agent.AgentScopeProperties();
+        props.setEnabled(true);
+        props.setFallbackToToollessOnUnsupportedTools(true);
+        props.getWorkspace().setBaseDir(wsDir.toString());
+
+        var wsService = new edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService(
+                props, null, java.time.Clock.systemUTC());
+        service.setWorkspaceFileService(wsService);
+        service.setAgentScopeProperties(props);
+
+        io.agentscope.core.model.Model toolRejectingModel = new io.agentscope.core.model.Model() {
+            @Override
+            public Flux<io.agentscope.core.model.ChatResponse> stream(
+                    List<io.agentscope.core.message.Msg> messages,
+                    List<io.agentscope.core.model.ToolSchema> tools,
+                    io.agentscope.core.model.GenerateOptions options) {
+                return Flux.error(new IllegalStateException(
+                        "400 invalid_request_error: only one text completion without tools is supported"));
+            }
+            @Override public String getModelName() { return "qwen35-base"; }
+        };
+
+        var enhancer = new KnowledgeRetrievalEnhancer(python);
+        var ctxClient = mock(edu.wfust.learning.ai.agent.LearningContextClient.class);
+        var modelFactory = edu.wfust.learning.ai.agent.AgentScopeModelFactory.forTesting(settings, toolRejectingModel);
+        var orchestrator = new edu.wfust.learning.ai.agent.TutorAgentOrchestrator(
+                props, modelFactory, enhancer,
+                new edu.wfust.learning.ai.agent.LearnerContextTools(ctxClient),
+                new edu.wfust.learning.ai.agent.GraphEvidenceTools(enhancer, ctxClient),
+                settings
+        );
+        service.setTutorAgentOrchestrator(orchestrator);
+
+        AnswerRequest req = new AnswerRequest(
+                "请把MySQL相关知识点整理成 高频面试题清单，导出为md文件写入工作区",
+                QaMode.RANKED,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                "sess-ws-1",
+                false
+        );
+        new AnswerStreamSession(service, req, emitter, workers, deadlines, Duration.ofSeconds(4),
+                () -> { }, "42", "Bearer stu").start();
+        await(emitter.finished);
+
+        assertThat(capturedPrompts).hasSize(1);
+        String sysPrompt = capturedPrompts.getFirst().getInstructions().getFirst().getText();
+        assertThat(sysPrompt).contains("Markdown 学习产物").doesNotContain("无法订票").doesNotContain("跳转登录");
+
+        assertThat(emitter.names()).contains("status", "knowledge", "agent_step", "delta", "workspace_file_updated", "done");
+        assertThat(emitter.names()).doesNotContain("error");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> wsEvent = (Map<String, Object>) emitter.events.stream()
+                .filter(e -> "workspace_file_updated".equals(e.name()))
+                .findFirst().orElseThrow().payload();
+        assertThat(wsEvent.get("filename")).isEqualTo("MySQL高频面试题清单.md");
+
+        var savedFiles = wsService.listFiles("42", "sess-ws-1").files();
+        assertThat(savedFiles).hasSize(1);
+        assertThat(savedFiles.getFirst().filename()).isEqualTo("MySQL高频面试题清单.md");
+        assertThat(savedFiles.getFirst().content()).contains("B+ 树");
+
+        AnswerResponse donePayload = (AnswerResponse) emitter.events.getLast().payload();
+        assertThat(donePayload.agentTrace())
+                .anySatisfy(step -> {
+                    assertThat(step.toolName()).isEqualTo("workspace_write_file");
+                    assertThat(step.status()).isEqualTo("success");
+                });
+    }
+
     private static class RecordingEmitter extends SseEmitter {
         record Event(String name, Object payload) { }
         final List<Event> events = new CopyOnWriteArrayList<>();

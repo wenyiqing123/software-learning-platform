@@ -132,6 +132,7 @@ describe('design system source contracts', () => {
     for (const file of ['views/EvaluationView.vue', 'views/ExperimentsView.vue', 'styles-design-system.css', 'styles.css']) {
       expect(style(file)).not.toMatch(/transition\s*:\s*all\b/i)
     }
+    expect(style('components/CitationInlinePopover.vue')).toMatch(/\.citation-hover-popover\s*\{[\s\S]*position:\s*fixed;/)
   })
 
   it('validates all template class usages against defined CSS AST rules without genuine missing classes', () => {

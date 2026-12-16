@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MarkdownContent from './MarkdownContent.vue'
+import CitationInlinePopover from './CitationInlinePopover.vue'
 
 const mermaidApi = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -135,5 +136,65 @@ describe('MarkdownContent', () => {
       },
     })
     expect(withoutCitations.findAll('.inline-citation-btn')).toHaveLength(0)
+  })
+
+  it('positions citation popover with fixed viewport clamping and closes on scroll so it never stretches scrollbars', async () => {
+    const innerWidthDescriptor = Object.getOwnPropertyDescriptor(window, 'innerWidth')
+    const innerHeightDescriptor = Object.getOwnPropertyDescriptor(window, 'innerHeight')
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 760 })
+
+    const wrapper = mount(CitationInlinePopover, {
+      props: {
+        index: 14,
+        preview: 'MySQL — 版本类型 — 两种不同的版本',
+        triple: { index: 14, subject: 'MySQL', predicate: '版本类型', object: '两种不同的版本' },
+      },
+    })
+
+    try {
+      const wrapEl = wrapper.get('.citation-ref-wrap').element as HTMLElement
+      const popoverEl = wrapper.get('[data-testid="citation-popover-14"]').element as HTMLElement
+      vi.spyOn(wrapEl, 'getBoundingClientRect').mockReturnValue({
+        top: 720,
+        bottom: 740,
+        left: 1180,
+        right: 1210,
+        width: 30,
+        height: 20,
+        x: 1180,
+        y: 720,
+        toJSON: () => ({}),
+      } as DOMRect)
+      vi.spyOn(popoverEl, 'getBoundingClientRect').mockReturnValue({
+        top: 0,
+        bottom: 180,
+        left: 0,
+        right: 300,
+        width: 300,
+        height: 180,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      } as DOMRect)
+
+      await wrapper.get('[data-testid="inline-citation-14"]').trigger('mouseenter')
+      const popover = wrapper.get('[data-testid="citation-popover-14"]')
+      expect(popover.classes()).toContain('is-open')
+      expect(popover.classes()).not.toContain('side-bottom')
+      const styleAttr = popover.attributes('style') || ''
+      expect(styleAttr).toContain('top: 532px')
+      expect(styleAttr).toContain('left: 968px')
+      expect(styleAttr).toContain('transform: none')
+
+      window.dispatchEvent(new Event('scroll'))
+      await wrapper.vm.$nextTick()
+      expect(popover.classes()).not.toContain('is-open')
+    } finally {
+      wrapper.unmount()
+      vi.restoreAllMocks()
+      if (innerWidthDescriptor) Object.defineProperty(window, 'innerWidth', innerWidthDescriptor)
+      if (innerHeightDescriptor) Object.defineProperty(window, 'innerHeight', innerHeightDescriptor)
+    }
   })
 })

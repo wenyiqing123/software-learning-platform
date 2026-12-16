@@ -31,6 +31,9 @@ public class AnswerService {
     private GroundedRankedAnswer matrixBaseGroundedAnswer;
     private GroundedRankedAnswer matrixAdapterGroundedAnswer;
     private volatile edu.wfust.learning.ai.agent.TutorAgentOrchestrator tutorAgentOrchestrator;
+    private volatile edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService workspaceFileService;
+    private volatile edu.wfust.learning.ai.agent.AgentScopeProperties agentScopeProperties;
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AnswerService.class);
     private static final int MAX_CAPABILITY_CACHE_ENTRIES = 32;
     private static final int FALLBACK_HISTORY_LIMIT = 4;
     private static final int FALLBACK_HISTORY_ITEM_MAX_CHARS = 260;
@@ -39,6 +42,16 @@ public class AnswerService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setTutorAgentOrchestrator(edu.wfust.learning.ai.agent.TutorAgentOrchestrator tutorAgentOrchestrator) {
         this.tutorAgentOrchestrator = tutorAgentOrchestrator;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setWorkspaceFileService(edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService workspaceFileService) {
+        this.workspaceFileService = workspaceFileService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAgentScopeProperties(edu.wfust.learning.ai.agent.AgentScopeProperties agentScopeProperties) {
+        this.agentScopeProperties = agentScopeProperties;
     }
 
     public boolean isAgentScopeEnabled() {
@@ -165,7 +178,7 @@ public class AnswerService {
         requireInteractive(request);
         if (shouldUseAgentScope(request)) {
             if (!shouldAttemptAgentScope(request)) {
-                return executeToollessFallbackSync(request, null, 0L,
+                return executeToollessFallbackSync(request, userId, null, 0L,
                         "当前本地模型不支持工具调用，已自动切换为知识与附件直答模式。");
             }
             try {
@@ -173,7 +186,7 @@ public class AnswerService {
             } catch (RuntimeException exception) {
                 if (isToollessFallbackEnabled() && AiFailure.isToolCallingUnsupported(exception)) {
                     markEndpointToolUnsupported();
-                    return executeToollessFallbackSync(request, null, 0L,
+                    return executeToollessFallbackSync(request, userId, null, 0L,
                             "检测到当前模型端点不支持工具调用，已自动切换为知识与附件直答模式。");
                 }
                 if (exception instanceof AiFailure known) {
@@ -234,8 +247,21 @@ public class AnswerService {
             AnswerResponse.TokenUsage usage,
             String fallbackReason
     ) {
+        return completedToollessFallback(prepared, null, rawAnswer, totalMs, generationMs, usage, fallbackReason, null);
+    }
+
+    AnswerResponse completedToollessFallback(
+            PreparedAnswer prepared,
+            String userId,
+            String rawAnswer,
+            long totalMs,
+            long generationMs,
+            AnswerResponse.TokenUsage usage,
+            String fallbackReason,
+            java.util.function.BiConsumer<String, Map<String, Object>> traceEmitter
+    ) {
         AnswerResponse base = execution().completed(prepared, rawAnswer, totalMs, generationMs, usage);
-        return sanitizeFallbackResponse(base, prepared, fallbackReason);
+        return sanitizeFallbackResponse(base, prepared, userId, fallbackReason, traceEmitter);
     }
 
     AnswerResponse sanitizeFallbackResponse(
@@ -243,15 +269,27 @@ public class AnswerService {
             PreparedAnswer prepared,
             String fallbackReason
     ) {
+        return sanitizeFallbackResponse(base, prepared, null, fallbackReason, null);
+    }
+
+    AnswerResponse sanitizeFallbackResponse(
+            AnswerResponse base,
+            PreparedAnswer prepared,
+            String userId,
+            String fallbackReason,
+            java.util.function.BiConsumer<String, Map<String, Object>> traceEmitter
+    ) {
         int tripleCount = base.triples() == null ? 0 : base.triples().size();
         String scrubbed = edu.wfust.learning.ai.agent.EvidenceAndAntiCheatMiddleware.scrubModelOutput(base.answer());
-        String cleanAnswer = edu.wfust.learning.ai.agent.TutorAgentOrchestrator
+        String cited = edu.wfust.learning.ai.agent.TutorAgentOrchestrator
                 .sanitizeOutOfRangeCitations(scrubbed, tripleCount);
+        String cleanAnswer = WorkspaceArtifactIntent.collapseRepetitiveLines(cited);
         long generationMs = base.timings() == null ? 0L : Math.max(0L, base.timings().generationMs());
         String summary = fallbackReason == null || fallbackReason.isBlank()
                 ? "当前本地模型不支持工具调用，已自动切换为知识与附件直答模式。"
                 : fallbackReason;
-        var fallbackStep = new edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep(
+        var traceSteps = new java.util.ArrayList<edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep>();
+        traceSteps.add(new edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep(
                 "fallback-toolless",
                 "agent",
                 "TutorFallback",
@@ -260,7 +298,25 @@ public class AnswerService {
                 "degraded",
                 summary,
                 generationMs
-        );
+        ));
+        var writeResult = persistFallbackWorkspaceArtifactIfRequested(
+                prepared == null ? null : prepared.request(), userId, cleanAnswer, base.entities());
+        if (writeResult != null) {
+            traceSteps.add(new edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep(
+                    "fallback-workspace-write",
+                    "tool",
+                    "TutorFallback",
+                    edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools.TOOL_WRITE_FILE,
+                    "completed",
+                    "success",
+                    "已自动将学习产物写入工作区「" + writeResult.file().filename()
+                            + "」（v" + writeResult.file().revision() + "）",
+                    0L
+            ));
+            if (traceEmitter != null) {
+                traceEmitter.accept("workspace_file_updated", writeResult.sseEvent().toSseMap());
+            }
+        }
         return new AnswerResponse(
                 base.question(),
                 base.mode(),
@@ -282,13 +338,51 @@ public class AnswerService {
                 base.knowledgeMatched(),
                 "agentscope-v3-toolless-fallback",
                 prepared != null && Boolean.TRUE.equals(prepared.request().socraticMode()),
-                List.of(fallbackStep),
+                List.copyOf(traceSteps),
                 List.of()
         );
     }
 
+    private edu.wfust.learning.ai.agent.workspace.WorkspaceModels.WorkspaceWriteResult persistFallbackWorkspaceArtifactIfRequested(
+            AnswerRequest request,
+            String userId,
+            String cleanAnswer,
+            List<edu.wfust.learning.ai.client.PythonEntity> entities
+    ) {
+        if (workspaceFileService == null
+                || userId == null || userId.isBlank() || "anonymous".equals(userId)
+                || request == null || request.sessionId() == null || request.sessionId().isBlank()
+                || cleanAnswer == null || cleanAnswer.isBlank()
+                || AnswerExecutionCoordinator.ZERO_EVIDENCE_ANSWER.equals(cleanAnswer.strip())) {
+            return null;
+        }
+        if (agentScopeProperties != null
+                && (!agentScopeProperties.getWorkspace().isEnabled()
+                || agentScopeProperties.getWorkspace().isAskBeforeWrite())) {
+            return null;
+        }
+        var intentOpt = WorkspaceArtifactIntent.detect(request.question(), entities);
+        if (intentOpt.isEmpty()) {
+            return null;
+        }
+        WorkspaceArtifactIntent intent = intentOpt.get();
+        String normalizedContent = WorkspaceArtifactIntent.normalizeArtifactContent(cleanAnswer, intent.extension());
+        if (normalizedContent.isBlank()) {
+            return null;
+        }
+        try {
+            return workspaceFileService.writeFile(
+                    userId, request.sessionId(), intent.filename(), normalizedContent, intent.summary());
+        } catch (RuntimeException ex) {
+            log.warn("Fallback workspace artifact write skipped (user={}, session={}, file={}): {}",
+                    userId, request.sessionId(), intent.filename(), ex.getMessage());
+            return null;
+        }
+    }
+
     private AnswerResponse executeToollessFallbackSync(
             AnswerRequest request,
+            String userId,
             edu.wfust.learning.ai.client.PythonKnowledgeResponse alreadyProbed,
             long alreadyElapsedMs,
             String fallbackReason
@@ -299,7 +393,7 @@ public class AnswerService {
                 buildFallbackHistoryPrefix(request),
                 Boolean.TRUE.equals(request.socraticMode())
         );
-        return sanitizeFallbackResponse(base, prepared, fallbackReason);
+        return sanitizeFallbackResponse(base, prepared, userId, fallbackReason, null);
     }
 
     private String buildFallbackHistoryPrefix(AnswerRequest request) {

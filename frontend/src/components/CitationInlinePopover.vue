@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, type CSSProperties } from 'vue'
 import { Network } from '@lucide/vue'
 import {
   formatQualifierKindLabel,
@@ -22,9 +22,10 @@ const emit = defineEmits<{
 const tooltipId = useId()
 const wrapRef = ref<HTMLElement | null>(null)
 const triggerRef = ref<HTMLButtonElement | null>(null)
+const popoverRef = ref<HTMLElement | null>(null)
 const popoverOpen = ref(false)
-const align = ref<'center' | 'start' | 'end'>('center')
 const vertical = ref<'top' | 'bottom'>('top')
+const popoverStyle = ref<CSSProperties>({})
 const provenanceSubject = computed(() => formatTripleProvenanceSubject(props.triple?.provenance))
 const provenanceSource = computed(() => formatTripleProvenanceSource(props.triple?.provenance))
 const hasProvenancePreview = computed(() => Boolean(
@@ -35,6 +36,7 @@ const hasProvenancePreview = computed(() => Boolean(
 ))
 
 let closeTimer: ReturnType<typeof setTimeout> | null = null
+let listenersBound = false
 
 function clearCloseTimer() {
   if (closeTimer) {
@@ -43,47 +45,96 @@ function clearCloseTimer() {
   }
 }
 
+function handleViewportScroll(event: Event) {
+  const target = event.target
+  if (typeof Node !== 'undefined' && target instanceof Node && popoverRef.value?.contains(target)) return
+  closePopover(false)
+}
+
+function handleViewportResize() {
+  if (!popoverOpen.value) return
+  updatePlacement()
+}
+
+function bindViewportListeners() {
+  if (listenersBound || typeof window === 'undefined') return
+  listenersBound = true
+  window.addEventListener('scroll', handleViewportScroll, true)
+  window.addEventListener('resize', handleViewportResize)
+}
+
+function unbindViewportListeners() {
+  if (!listenersBound || typeof window === 'undefined') return
+  listenersBound = false
+  window.removeEventListener('scroll', handleViewportScroll, true)
+  window.removeEventListener('resize', handleViewportResize)
+}
+
 function updatePlacement() {
   if (typeof window === 'undefined' || !wrapRef.value) return
-  const rect = wrapRef.value.getBoundingClientRect()
-  if (rect.width === 0 && rect.height === 0) {
-    align.value = 'center'
+  const triggerRect = wrapRef.value.getBoundingClientRect()
+  if (triggerRect.width === 0 && triggerRect.height === 0) {
     vertical.value = 'top'
+    popoverStyle.value = {}
     return
   }
-  const container = wrapRef.value.closest('.tutor-message-scroll, .tutor-answer-card, main')
-  const bounds = container?.getBoundingClientRect()
-  const leftEdge = bounds ? bounds.left : 0
-  const rightEdge = bounds ? bounds.right : window.innerWidth
-  const topEdge = bounds ? bounds.top : 0
 
-  if (rect.left - leftEdge < 150) {
-    align.value = 'start'
-  } else if (rightEdge - rect.right < 150) {
-    align.value = 'end'
-  } else {
-    align.value = 'center'
+  const pad = 12
+  const gap = 8
+  const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 1280
+  const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 800
+  const measuredRect = popoverRef.value?.getBoundingClientRect()
+  const popWidth = measuredRect && measuredRect.width > 0
+    ? measuredRect.width
+    : Math.min(320, Math.round(viewportWidth * 0.82))
+  const popHeight = measuredRect && measuredRect.height > 0 ? measuredRect.height : 196
+
+  const spaceAbove = triggerRect.top - pad
+  const spaceBelow = viewportHeight - triggerRect.bottom - pad
+  vertical.value = (spaceAbove >= popHeight + gap || spaceAbove >= spaceBelow) ? 'top' : 'bottom'
+
+  const rawTop = vertical.value === 'top'
+    ? triggerRect.top - popHeight - gap
+    : triggerRect.bottom + gap
+  const maxTop = Math.max(pad, viewportHeight - popHeight - pad)
+  const top = Math.max(pad, Math.min(maxTop, rawTop))
+
+  const idealLeft = triggerRect.left + triggerRect.width / 2 - popWidth / 2
+  const maxLeft = Math.max(pad, viewportWidth - popWidth - pad)
+  const left = Math.max(pad, Math.min(maxLeft, idealLeft))
+
+  popoverStyle.value = {
+    top: `${Math.round(top)}px`,
+    left: `${Math.round(left)}px`,
+    bottom: 'auto',
+    right: 'auto',
+    transform: 'none',
   }
-
-  vertical.value = rect.top - topEdge < 120 ? 'bottom' : 'top'
 }
 
 function openPopover() {
   clearCloseTimer()
-  updatePlacement()
   popoverOpen.value = true
+  updatePlacement()
+  bindViewportListeners()
+  void nextTick(() => {
+    if (popoverOpen.value) {
+      updatePlacement()
+    }
+  })
 }
 
 function scheduleClose() {
   clearCloseTimer()
   closeTimer = setTimeout(() => {
-    popoverOpen.value = false
+    closePopover(false)
   }, 110)
 }
 
 function closePopover(restoreFocus = false) {
   clearCloseTimer()
   popoverOpen.value = false
+  unbindViewportListeners()
   if (restoreFocus && wrapRef.value?.contains(document.activeElement)) {
     triggerRef.value?.focus()
   }
@@ -92,7 +143,7 @@ function closePopover(restoreFocus = false) {
 function handleFocusOut(event: FocusEvent) {
   const nextTarget = event.relatedTarget as Node | null
   if (nextTarget && wrapRef.value?.contains(nextTarget)) return
-  popoverOpen.value = false
+  closePopover(false)
 }
 
 function openGraphNode(entity: string) {
@@ -102,6 +153,7 @@ function openGraphNode(entity: string) {
 
 onBeforeUnmount(() => {
   clearCloseTimer()
+  unbindViewportListeners()
 })
 </script>
 
@@ -127,14 +179,14 @@ onBeforeUnmount(() => {
       @click="emit('select-citation', index)"
     >[{{ index }}]</button>
     <span
+      ref="popoverRef"
       :id="tooltipId"
       class="citation-hover-preview citation-hover-popover"
       :class="{
         'is-open': popoverOpen,
-        'align-start': align === 'start',
-        'align-end': align === 'end',
         'side-bottom': vertical === 'bottom',
       }"
+      :style="popoverStyle"
       role="tooltip"
       :data-testid="`citation-popover-${index}`"
       @mouseenter="clearCloseTimer"
@@ -220,11 +272,10 @@ onBeforeUnmount(() => {
 
 .citation-hover-preview,
 .citation-hover-popover {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 6px);
-  transform: translateX(-50%);
-  z-index: 40;
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  z-index: 80;
   display: none;
   gap: 6px;
   width: max-content;
@@ -251,28 +302,12 @@ onBeforeUnmount(() => {
   left: 0;
   right: 0;
   top: 100%;
-  height: 10px;
-}
-
-.citation-hover-popover.side-bottom {
-  bottom: auto;
-  top: calc(100% + 6px);
+  height: 12px;
 }
 
 .citation-hover-popover.side-bottom::after {
   top: auto;
   bottom: 100%;
-}
-
-.citation-hover-popover.align-start {
-  left: 0;
-  transform: none;
-}
-
-.citation-hover-popover.align-end {
-  left: auto;
-  right: 0;
-  transform: none;
 }
 
 .citation-hover-popover.is-open {

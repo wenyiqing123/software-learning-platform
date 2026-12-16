@@ -50,6 +50,9 @@ final class AnswerPreparationCoordinator {
 
     private AnswerSnapshot retrieveSnapshot(AnswerRequest request, boolean rawOrder, boolean enhanceInteractive) {
         String question = request.question();
+        String query = !rawOrder && enhanceInteractive && !request.hasAttachments()
+                ? WorkspaceArtifactIntent.toRetrievalQuery(question)
+                : question;
         long startedAt = System.nanoTime();
         String retrievalId = UUID.randomUUID().toString();
         try {
@@ -58,11 +61,11 @@ final class AnswerPreparationCoordinator {
                 knowledge = knowledgeClient.retrieveUntruncated(question);
             } else if (enhanceInteractive) {
                 knowledge = retrievalEnhancer.retrieve(
-                        question, request.entities(), request.historyMessages(), request.historyEntities(), false);
+                        query, request.entities(), request.historyMessages(), request.historyEntities(), false);
             } else {
                 knowledge = request.historyMessages().isEmpty() && request.historyEntities().isEmpty() && request.entities().isEmpty()
-                        ? knowledgeClient.retrieve(question, List.of(), List.of())
-                        : knowledgeClient.retrieve(question, request.entities(), request.historyMessages(), request.historyEntities());
+                        ? knowledgeClient.retrieve(query, List.of(), List.of())
+                        : knowledgeClient.retrieve(query, request.entities(), request.historyMessages(), request.historyEntities());
             }
             if (knowledge == null) throw AiFailure.knowledge(null);
             return new AnswerSnapshot(knowledge, UUID.randomUUID().toString(), retrievalId,
