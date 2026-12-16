@@ -203,27 +203,6 @@ describe('CourseView', () => {
     await toc.findAll('.section-toc-item')[1].trigger('click')
     expect(toc.findAll('.section-toc-item')[1].classes()).toContain('active')
 
-    // 窄屏横向溢出时展示左右滚动箭头，点击「向右」平滑滚入右侧目录
-    const tocEl = toc.element as HTMLElement
-    let tocScrollLeft = 0
-    Object.defineProperty(tocEl, 'clientWidth', { value: 240, configurable: true })
-    Object.defineProperty(tocEl, 'scrollWidth', { value: 480, configurable: true })
-    Object.defineProperty(tocEl, 'scrollLeft', {
-      get: () => tocScrollLeft,
-      set: (v: number) => { tocScrollLeft = v },
-      configurable: true,
-    })
-    tocEl.scrollBy = ((opts?: ScrollToOptions) => {
-      tocScrollLeft += opts?.left ?? 0
-    }) as typeof tocEl.scrollBy
-    tocEl.dispatchEvent(new Event('scroll'))
-    await flushPromises()
-    const nextArrow = wrapper.get('[data-testid="section-toc-next"]')
-    await nextArrow.trigger('click')
-    expect(tocScrollLeft).toBeGreaterThan(0)
-    await flushPromises()
-    expect(wrapper.find('[data-testid="section-toc-prev"]').exists()).toBe(true)
-
     // 模拟在阅读区划词选中
     const article = wrapper.get('article.study-reading').element
     const textNode = article.querySelector('.reading-block')!.firstChild || article
@@ -267,6 +246,108 @@ describe('CourseView', () => {
 
     vi.restoreAllMocks()
     wrapper.unmount()
+  })
+
+  it('章节目录横向溢出时悬停右侧自动右滚露出目标按钮及下一按钮大部，移回左侧回滚归零', async () => {
+    const richStudyData = structuredClone(mockStudyData)
+    richStudyData.chapters[0]!.sections[0]!.content = [
+      { heading: '核心概念', paragraphs: ['定义与边界说明。'] },
+      { heading: '常见误区', paragraphs: ['常见理解偏差分析。'] },
+      { heading: '工程实践', paragraphs: ['落地规范与检查清单。'] },
+    ]
+    http.get.mockImplementation(async (path: string) => {
+      if (path === '/courses') return { data: [{ id: 1, name: '软件工程导论', term: '2026秋', description: '软件工程核心基础' }] }
+      if (path === '/courses/1/study') return { data: structuredClone(richStudyData) }
+      if (path === '/learning/notes') return { data: [] }
+      if (path === '/learning/bookmarks') return { data: { bookmarked: false } }
+      throw new Error('unexpected path: ' + path)
+    })
+
+    const originalMatchMedia = window.matchMedia
+    const { wrapper, router } = await mountCourseView({ courseId: '1', sectionId: '101' })
+    try {
+      const toc = wrapper.get('[data-testid="section-toc"]')
+      const tocEl = toc.element as HTMLElement
+      const tocItems = toc.findAll('.section-toc-item').map(w => w.element as HTMLElement)
+      expect(tocItems).toHaveLength(4)
+
+      let tocScrollLeft = 0
+      Object.defineProperty(tocEl, 'clientWidth', { value: 300, configurable: true })
+      Object.defineProperty(tocEl, 'scrollWidth', { value: 520, configurable: true })
+      Object.defineProperty(tocEl, 'scrollLeft', {
+        get: () => tocScrollLeft,
+        set: (v: number) => { tocScrollLeft = v },
+        configurable: true,
+      })
+      tocEl.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 300, height: 50, right: 300, bottom: 50, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+
+      const rects = [
+        { left: 16, width: 72 },
+        { left: 96, width: 180 },
+        { left: 284, width: 100 },
+        { left: 392, width: 112 },
+      ]
+      tocItems.forEach((btn, idx) => {
+        const box = rects[idx]!
+        Object.defineProperty(btn, 'offsetLeft', { value: box.left, configurable: true })
+        Object.defineProperty(btn, 'offsetWidth', { value: box.width, configurable: true })
+        btn.getBoundingClientRect = () => ({
+          left: box.left - tocScrollLeft,
+          top: 12,
+          width: box.width,
+          height: 28,
+          right: box.left + box.width - tocScrollLeft,
+          bottom: 40,
+          x: box.left - tocScrollLeft,
+          y: 12,
+          toJSON: () => ({}),
+        }) as DOMRect
+      })
+      Object.defineProperty(window, 'matchMedia', {
+        value: vi.fn().mockReturnValue({ matches: true } as MediaQueryList),
+        configurable: true,
+        writable: true,
+      })
+
+      tocEl.dispatchEvent(new Event('scroll'))
+      await flushPromises()
+      expect(wrapper.find('[data-testid="section-toc-cue-left"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="section-toc-cue-right"]').exists()).toBe(true)
+
+      // 悬停右侧临边按钮 item[1]（right=276 > 274）：自动右滚露出 item[1] 完整内容及 item[2] 大部分
+      tocItems[1]!.dispatchEvent(new MouseEvent('mousemove', { clientX: 255, bubbles: true }))
+      await flushPromises()
+      expect(tocScrollLeft).toBeGreaterThanOrEqual(60)
+      expect(tocItems[1]!.getBoundingClientRect().right).toBeLessThanOrEqual(300)
+      const revealedNextPx = 300 - tocItems[2]!.getBoundingClientRect().left
+      expect(revealedNextPx).toBeGreaterThanOrEqual(tocItems[2]!.offsetWidth * 0.75)
+      expect(wrapper.find('[data-testid="section-toc-cue-left"]').exists()).toBe(true)
+
+      // 继续向右悬停 item[2]：链式推进到露出末尾 item[3]
+      tocItems[2]!.dispatchEvent(new MouseEvent('mousemove', { clientX: 280, bubbles: true }))
+      await flushPromises()
+      expect(tocScrollLeft).toBeGreaterThan(150)
+
+      // 移回左边缘：desiredLeft<=48 贴合归零，重新完整露出首项
+      tocEl.dispatchEvent(new MouseEvent('mousemove', { clientX: 24, bubbles: true }))
+      await flushPromises()
+      expect(tocScrollLeft).toBe(0)
+
+      // 切换小节时清理水平滚动偏移
+      tocScrollLeft = 88
+      await router.push({ path: '/courses', query: { courseId: '1', sectionId: '102' } })
+      await flushPromises()
+      expect(tocScrollLeft).toBe(0)
+    } finally {
+      Object.defineProperty(window, 'matchMedia', {
+        value: originalMatchMedia,
+        configurable: true,
+        writable: true,
+      })
+      vi.restoreAllMocks()
+      wrapper.unmount()
+    }
   })
 
   it('exposes prominent top and footer section bookmark buttons synced with learning notes panel', async () => {
