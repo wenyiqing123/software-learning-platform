@@ -606,7 +606,7 @@ describe('vFloatingDock directive', () => {
     }
   })
 
-  it('reveals overflowing rightmost pill cleanly via bounded scrollLeft without right-edge clipping', async () => {
+  it('keeps overflowing rightmost edge pill free of scrollLeft auto-scroll flicker and clips margins when edge items extend past viewport', async () => {
     const raf = createManualRafDriver()
 
     const ScrollableRowDock = defineComponent({
@@ -624,35 +624,32 @@ describe('vFloatingDock directive', () => {
     const navEl = wrapper.element as HTMLElement
 
     try {
-      let currentScrollLeft = 100
+      let currentScrollLeft = 0
       Object.defineProperty(navEl, 'clientWidth', { value: 500, configurable: true })
       Object.defineProperty(navEl, 'scrollLeft', {
         get: () => currentScrollLeft,
         set: (v: number) => { currentScrollLeft = v },
         configurable: true,
       })
-      Object.defineProperty(navEl, 'scrollWidth', {
-        get: () => 620 + Array.from(navEl.querySelectorAll<HTMLElement>('.toc-item')).reduce(
-          (sum, el) => sum + Number.parseFloat(el.style.marginLeft || '0') + Number.parseFloat(el.style.marginRight || '0'),
-          0,
-        ),
-        configurable: true,
-      })
 
       mockDockGeometry(navEl, [
-        { left: -80, top: 12, width: 74, height: 34 },
-        { left: 410, top: 12, width: 74, height: 34 },
-        { left: 490, top: 12, width: 74, height: 34 },
+        { left: 16, top: 12, width: 74, height: 34 },
+        { left: 400, top: 12, width: 74, height: 34 },
+        { left: 480, top: 12, width: 74, height: 34 },
       ])
       navEl.getBoundingClientRect = () =>
         ({ left: 0, top: 0, width: 500, height: 54, right: 500, bottom: 54, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
 
-      // 悬停最右侧「延伸阅读」（在可见区域 490..564 中，contentX ≈ 627）
-      navEl.dispatchEvent(new MouseEvent('mousemove', { clientX: 527, clientY: 28, bubbles: true }))
+      const items = wrapper.findAll('.toc-item').map((w) => w.element as HTMLElement)
+      // 悬停右侧被部分遮挡的边缘按钮「延伸阅读」（left=480..554 vs clientWidth=500）
+      navEl.dispatchEvent(new MouseEvent('mousemove', { clientX: 490, clientY: 28, bubbles: true }))
       raf.stepFrames(24)
 
-      expect(currentScrollLeft).toBeGreaterThan(100)
-      expect(currentScrollLeft).toBeLessThanOrEqual(navEl.scrollWidth - 500)
+      // 绝不改写 scrollLeft，也不增加横向布局外边距推走指针下的按钮
+      expect(currentScrollLeft).toBe(0)
+      expect(items[1]!.style.marginLeft).toBe('')
+      expect(items[2]!.style.marginLeft).toBe('')
+      expect(items[2]!.style.transform).toContain('scale(')
     } finally {
       wrapper.unmount()
     }

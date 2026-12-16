@@ -203,6 +203,27 @@ describe('CourseView', () => {
     await toc.findAll('.section-toc-item')[1].trigger('click')
     expect(toc.findAll('.section-toc-item')[1].classes()).toContain('active')
 
+    // 窄屏横向溢出时展示左右滚动箭头，点击「向右」平滑滚入右侧目录
+    const tocEl = toc.element as HTMLElement
+    let tocScrollLeft = 0
+    Object.defineProperty(tocEl, 'clientWidth', { value: 240, configurable: true })
+    Object.defineProperty(tocEl, 'scrollWidth', { value: 480, configurable: true })
+    Object.defineProperty(tocEl, 'scrollLeft', {
+      get: () => tocScrollLeft,
+      set: (v: number) => { tocScrollLeft = v },
+      configurable: true,
+    })
+    tocEl.scrollBy = ((opts?: ScrollToOptions) => {
+      tocScrollLeft += opts?.left ?? 0
+    }) as typeof tocEl.scrollBy
+    tocEl.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    const nextArrow = wrapper.get('[data-testid="section-toc-next"]')
+    await nextArrow.trigger('click')
+    expect(tocScrollLeft).toBeGreaterThan(0)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="section-toc-prev"]').exists()).toBe(true)
+
     // 模拟在阅读区划词选中
     const article = wrapper.get('article.study-reading').element
     const textNode = article.querySelector('.reading-block')!.firstChild || article

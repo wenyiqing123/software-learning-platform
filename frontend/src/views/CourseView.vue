@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Bookmark, BookmarkPlus, GraduationCap, MessageSquarePlus, Pencil } from '@lucide/vue'
+import { Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, GraduationCap, MessageSquarePlus, Pencil } from '@lucide/vue'
 import { api } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
@@ -35,6 +35,9 @@ const autoReadNotice = ref('')
 const readingProgressPct = ref(0)
 const activeAnchorId = ref('anchor-objectives')
 const readingArticleRef = ref<HTMLElement | null>(null)
+const sectionTocRef = ref<HTMLElement | null>(null)
+const tocCanScrollLeft = ref(false)
+const tocCanScrollRight = ref(false)
 const notesPanelRef = ref<{
   prefillExcerpt: (payload: { text: string; title?: string }) => Promise<void> | void
   toggleBookmark: () => Promise<boolean>
@@ -194,10 +197,58 @@ function updateReadingScrollIndicators(metrics: { viewportHeight: number; scroll
   }
   activeAnchorId.value = current
 }
-function jumpToAnchor(id: string) {
+function syncTocScrollState() {
+  const el = sectionTocRef.value
+  if (!el) {
+    tocCanScrollLeft.value = false
+    tocCanScrollRight.value = false
+    return
+  }
+  const items = el.querySelectorAll<HTMLElement>('.section-toc-item')
+  const first = items[0]
+  const last = items[items.length - 1]
+  const rect = el.getBoundingClientRect()
+  if (first && last && rect.width > 0) {
+    tocCanScrollLeft.value = first.getBoundingClientRect().left < rect.left - 1
+    tocCanScrollRight.value = last.getBoundingClientRect().right > rect.right + 1
+    return
+  }
+  const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth)
+  tocCanScrollLeft.value = el.scrollLeft > 2
+  tocCanScrollRight.value = maxScroll > 2 && el.scrollLeft < maxScroll - 2
+}
+
+function scrollTocBy(direction: -1 | 1) {
+  const el = sectionTocRef.value
+  if (!el) return
+  const step = Math.max(140, Math.round(el.clientWidth * 0.55))
+  if (typeof el.scrollBy === 'function') {
+    el.scrollBy({ left: direction * step, behavior: 'smooth' })
+  } else {
+    el.scrollLeft += direction * step
+  }
+  syncTocScrollState()
+}
+
+function onTocWheel(event: WheelEvent) {
+  const el = sectionTocRef.value
+  if (!el || el.scrollWidth <= el.clientWidth + 2) return
+  if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
+  const maxScroll = el.scrollWidth - el.clientWidth
+  const next = Math.min(maxScroll, Math.max(0, el.scrollLeft + event.deltaY))
+  if (Math.abs(next - el.scrollLeft) > 0.5) {
+    event.preventDefault()
+    el.scrollLeft = next
+    syncTocScrollState()
+  }
+}
+
+function jumpToAnchor(id: string, event?: MouseEvent) {
   lockedAnchorId = id
   anchorJumpLockUntil = Date.now() + 800
   activeAnchorId.value = id
+  const target = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  target?.scrollIntoView?.({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
   const el = typeof document !== 'undefined' ? document.getElementById(id) : null
   el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
 }
@@ -413,9 +464,18 @@ watch(
     if (el && typeof ResizeObserver === 'function') {
       articleResizeObserver = new ResizeObserver(() => {
         updateReadingScrollIndicators(getWindowScrollMetrics())
+        syncTocScrollState()
       })
       articleResizeObserver.observe(el)
     }
+    void nextTick(syncTocScrollState)
+  },
+  { flush: 'post' },
+)
+watch(
+  sectionAnchors,
+  () => {
+    void nextTick(syncTocScrollState)
   },
   { flush: 'post' },
 )
@@ -492,18 +552,53 @@ onBeforeUnmount(() => {
               <h2 :id="'section-title-' + active.id">{{ active.title }}</h2>
             </div>
           </div>
-          <nav v-if="sectionAnchors.length > 1" v-squash-track="{ itemSelector: '.section-toc-item', variant: 'accent-soft-bordered' }" v-floating-dock="{ itemSelector: '.section-toc-item', variant: 'pill' }" class="section-toc no-print" aria-label="本节段落目录" data-testid="section-toc">
+          <div
+            v-if="sectionAnchors.length > 1"
+            class="section-toc-shell no-print"
+            :class="{ 'has-scroll-left': tocCanScrollLeft, 'has-scroll-right': tocCanScrollRight }"
+          >
             <button
-              v-for="anchor in sectionAnchors"
-              :key="anchor.id"
+              v-if="tocCanScrollLeft"
               type="button"
-              class="section-toc-item"
-              :class="{ active: activeAnchorId === anchor.id }"
-              @click="jumpToAnchor(anchor.id)"
+              class="section-toc-arrow is-left"
+              aria-label="向左滚动段落目录"
+              data-testid="section-toc-prev"
+              @click="scrollTocBy(-1)"
             >
-              <span class="dock-label">{{ anchor.label }}</span>
+              <ChevronLeft :size="14" aria-hidden="true" />
             </button>
-          </nav>
+            <nav
+              ref="sectionTocRef"
+              v-squash-track="{ itemSelector: '.section-toc-item', variant: 'accent-soft-bordered' }"
+              v-floating-dock="{ itemSelector: '.section-toc-item', variant: 'pill' }"
+              class="section-toc"
+              aria-label="本节段落目录"
+              data-testid="section-toc"
+              @scroll="syncTocScrollState"
+              @wheel="onTocWheel"
+            >
+              <button
+                v-for="anchor in sectionAnchors"
+                :key="anchor.id"
+                type="button"
+                class="section-toc-item"
+                :class="{ active: activeAnchorId === anchor.id }"
+                @click="jumpToAnchor(anchor.id, $event)"
+              >
+                <span class="dock-label">{{ anchor.label }}</span>
+              </button>
+            </nav>
+            <button
+              v-if="tocCanScrollRight"
+              type="button"
+              class="section-toc-arrow is-right"
+              aria-label="向右滚动段落目录"
+              data-testid="section-toc-next"
+              @click="scrollTocBy(1)"
+            >
+              <ChevronRight :size="14" aria-hidden="true" />
+            </button>
+          </div>
           <section id="anchor-objectives" class="study-objectives"><h3>本节学习目标</h3><ul><li v-for="objective in active.objectives" :key="objective">{{ objective }}</li></ul></section>
           <section v-for="(block, blockIdx) in active.content" :id="'anchor-block-' + blockIdx" :key="block.heading" class="reading-block"><h3>{{ block.heading }}</h3><MarkdownContent v-for="paragraph in block.paragraphs" :key="paragraph" :content="paragraph" /></section>
            <section v-if="active.resources.length" id="anchor-resources" class="study-resources"><h3>延伸阅读</h3><div v-for="resource in active.resources" :key="resource.url"><a v-if="safeUrl(resource.url)" :href="safeUrl(resource.url)" target="_blank" rel="noopener noreferrer">{{ resource.title }} ↗</a><strong v-else>{{ resource.title }}</strong><p>{{ resource.description }}</p></div></section>
@@ -594,8 +689,16 @@ onBeforeUnmount(() => {
 .reading-progress-track{flex:1;height:5px;overflow:hidden;border-radius:var(--radius-pill);background:var(--surface-tint)}
 .reading-progress-fill{display:block;height:100%;background:var(--accent);border-radius:inherit;transition:width 140ms ease}
 .reading-progress-text{color:var(--text-subtle);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.section-toc,.section-toc.dock-track[data-dock-variant="pill"][data-dock-layout="row"]{display:flex;flex-wrap:nowrap;gap:6px;width:calc(100% + 40px);max-width:none;padding:12px 20px 8px;margin:-12px -20px 12px;overflow-x:auto;scrollbar-width:none}
-.section-toc-item{padding:4px 12px;border:1px solid var(--border-soft);border-radius:var(--radius-pill);background:var(--surface-soft);color:var(--text-muted);font-size:12px;cursor:pointer;transition:color var(--motion),border-color var(--motion),background var(--motion)}
+.section-toc-shell{position:relative;width:calc(100% + 32px);max-width:none;margin:-12px -16px 12px}
+.section-toc,.section-toc.dock-track[data-dock-variant="pill"][data-dock-layout="row"]{display:flex;flex-wrap:nowrap;gap:5px;width:100%;max-width:100%;padding:12px 16px 8px;margin:0;overflow-x:auto;scrollbar-width:none}
+.section-toc-shell.has-scroll-left:not(.has-scroll-right) .section-toc{mask-image:linear-gradient(to right,transparent,var(--text) 24px)}
+.section-toc-shell.has-scroll-right:not(.has-scroll-left) .section-toc{mask-image:linear-gradient(to left,transparent,var(--text) 24px)}
+.section-toc-shell.has-scroll-left.has-scroll-right .section-toc{mask-image:linear-gradient(to right,transparent,var(--text) 24px,var(--text) calc(100% - 24px),transparent)}
+.section-toc-arrow{position:absolute;top:50%;z-index:18;width:24px;height:24px;min-height:24px;padding:0;transform:translateY(-46%);display:grid;place-items:center;border:1px solid var(--border-default);border-radius:var(--radius-pill);background:color-mix(in srgb,var(--surface) 94%,transparent);color:var(--text-muted);box-shadow:var(--shadow-sm);cursor:pointer;transition:color var(--motion-fast),border-color var(--motion-fast),background-color var(--motion-fast)}
+.section-toc-arrow:hover{color:var(--accent-strong);border-color:var(--border-focus);background:var(--surface)}
+.section-toc-arrow.is-left{left:4px}
+.section-toc-arrow.is-right{right:4px}
+.section-toc-item{padding:4px 11px;border:1px solid var(--border-soft);border-radius:var(--radius-pill);background:var(--surface-soft);color:var(--text-muted);font-size:12px;cursor:pointer;transition:color var(--motion),border-color var(--motion),background var(--motion)}
 .section-toc-item:hover,.section-toc-item.active{color:var(--dock-selected-text);background:var(--dock-selected-bg);border-color:var(--dock-selected-border);font-weight:600}
 .floating-selection-toolbar{position:fixed;z-index:1600;display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;max-width:calc(100vw - 24px);padding:4px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);box-shadow:var(--shadow-md)}
 .selection-tool-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--text);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
@@ -649,7 +752,7 @@ onBeforeUnmount(() => {
 .outline-item small,.outline-status{font-size:12px;color:var(--text-muted)}
 .outline-item small{display:block;margin-top:2px}
 .outline-status{flex:0 0 16px;color:var(--accent);text-align:center}
-.study-reading{padding:24px clamp(20px,2.4vw,34px);font-size:15px;line-height:1.7}
+.study-reading{padding:24px clamp(20px,2vw,28px);font-size:15px;line-height:1.7}
 .study-reading.reading-flow{max-width:var(--reading-width)}
 .study-reading>h2{margin:0 0 20px;font-size:24px;line-height:1.35;overflow-wrap:anywhere}
 .study-reading h3{margin:0 0 8px;font-size:16px;line-height:1.55;overflow-wrap:anywhere}
@@ -683,14 +786,16 @@ onBeforeUnmount(() => {
 }
 @media(min-width:1120px){
   .study-layout{grid-template-columns:190px minmax(0,1fr) 188px;gap:14px}
+  .study-reading{padding:24px 22px}
   .study-floating-actions{position:sticky;top:calc(var(--topbar-height) + 16px);max-height:calc(100dvh - var(--topbar-height) - 32px);overflow-y:auto;overscroll-behavior:contain}
 }
 @media(min-width:1360px){
-  .study-layout{grid-template-columns:202px minmax(0,1fr) 196px;gap:16px}
+  .study-layout{grid-template-columns:192px minmax(0,1fr) 188px;gap:14px}
   .study-reading.reading-flow{width:100%;max-width:var(--reading-width)}
 }
 @media(min-width:1500px){
   .study-layout{grid-template-columns:minmax(212px,226px) minmax(0,1fr) minmax(204px,216px);gap:18px}
+  .study-reading{padding:24px 32px}
 }
 @media(max-width:760px){
   .study-layout{grid-template-columns:1fr}
@@ -701,11 +806,13 @@ onBeforeUnmount(() => {
   .study-summary{align-items:flex-start;flex-direction:column}
   .study-outline{max-height:none}
   .study-reading{padding:20px 16px}
-  .section-toc,.section-toc.dock-track[data-dock-variant="pill"][data-dock-layout="row"]{width:calc(100% + 32px);padding:12px 16px 8px;margin:-12px -16px 12px}
+  .section-toc-shell{width:calc(100% + 32px);margin:-12px -16px 12px}
+  .section-toc,.section-toc.dock-track[data-dock-variant="pill"][data-dock-layout="row"]{width:100%;padding:12px 16px 8px;margin:0}
 }
 @media(max-width:620px){
   .study-summary,.study-reading{padding:var(--card-padding)}
-  .section-toc,.section-toc.dock-track[data-dock-variant="pill"][data-dock-layout="row"]{width:calc(100% + 40px);padding:12px 20px 8px;margin:-12px -20px 12px}
+  .section-toc-shell{width:calc(100% + 40px);margin:-12px -20px 12px}
+  .section-toc,.section-toc.dock-track[data-dock-variant="pill"][data-dock-layout="row"]{width:100%;padding:12px 20px 8px;margin:0}
   .study-summary{gap:16px}
   .reading-section-header h2,.study-reading>h2{font-size:20px}
 }
