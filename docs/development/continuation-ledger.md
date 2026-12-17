@@ -710,3 +710,19 @@
   - 静态样式与构建：`scan-vue-classes.mjs --check` **95 Vue 文件 / 4,400 处类名 / 429 全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**；**0 `!important`**；`npm run build` **0 error / 0 chunk warning**；
   - Playwright 双视口 UI 冒烟：**228/228 场景 passed**（0 横向溢出，抽检清理 `.ui-visual-review`）；
   - 容器编排与仓库：`compose.server.yml` & `compose.intranet.yml` `config --quiet` 均 `exit 0`；Flyway 维持 **24** 脚本（**V24**）；`git diff --check` 退出码 **0**。
+
+### AgentScope 混合意图路由、Plan-and-Execute 与本机学习目录直连协作（M1–M2，V24，2026-12-17）
+
+- **设计与基线边界**：基于 `master`（`9d35cf7` V24）切出独立分支 `feat/agentscope-intent-plan-localfs`，先行沉淀 [agentscope-intent-plan-localfs-design.md](file:///d:/develop/PythonProject/pythonallwork/毕设/software-learning-platform/docs/superpowers/specs/agentscope-intent-plan-localfs-design.md)（`856899f`），明确 `localFiles[]` 与 `attachments[]` 解耦保 V19/503、每请求精简 `Toolkit` + 运行期 `DENY` 屏障、单流式 `TutorCoordinator` 融合 Plan-and-Execute、以及观测台向后兼容扩展，严格保持 **0 新增 Flyway 迁移（维持 24 脚本 / V24）** 与 **`/api/ai/compare*` 实验 100% 物理隔离**。
+- **M1–M2 语义化提交链**：
+  1. `7c20635` & `6792438`（M1 `feat(ai-service)`）：落地 `HybridTutorIntentRouter`（`/` 显式 → L1 确定性规则 → L2 轻量模型可配 `l2MaxTokens=512` / `l2Timeout=4s` → `FALLBACK` 保底）、6 类教学意图与每请求动态工具裁剪 + 运行期 `DENY` 二次校验、`TutorPlanAndExecuteService`（可配 `maxSteps=4` / `plannerMaxTokens=1024` / `plannerTimeout=5s` 兼 `done`/异常强收敛步骤终态）、`AnswerRequest.localFiles[]`（复用 `AttachmentPromptSupport` 随机 `nonce` 防注入并保留 V19 0-三元组转交与 `503` 降级）、`AgentStateSanitizer` 剥离完整本机正文防落 Redis，以及 `AgentObservabilityStore` 兼容扩展 `routedRuns`/`prunedToolCallsTotal`/`planRuns`/`intents[]`；补充集成与单测使四模块后端升至 **547/547 passed**（`ai-service` **234/234**）。
+  2. `dce37fc`（M2 `feat(tutor)`）：新建 [localDiff.ts](file:///d:/develop/PythonProject/pythonallwork/毕设/software-learning-platform/frontend/src/domain/localDiff.ts)（LCS Unified Diff 与大文本前缀/后缀降级、敏感标记检测）、[useLocalDirectoryWorkspace.ts](file:///d:/develop/PythonProject/pythonallwork/毕设/software-learning-platform/frontend/src/composables/useLocalDirectoryWorkspace.ts)（`File System Access API` 顶层目录绑定、`.md`/`.mmd`/`.csv`/`.txt` 与 `<= 256 KB` / `14,500` 字保护、`markRaw`/`shallowRef` 守护、`prepareLocalWritePreview` 写前 ZERO 写盘 + `confirmWriteToLocalDirectory` 权限复检与防双击锁、`session:changed` 句柄清零）、[TutorExecutionPlanCard.vue](file:///d:/develop/PythonProject/pythonallwork/毕设/software-learning-platform/frontend/src/components/TutorExecutionPlanCard.vue)；升级 `TutorComposer.vue`（`/` `role="listbox"` 技能菜单 + 本机引用胶囊）、`TutorAgentTracePanel.vue`（意图徽标 + 裁剪统计 + 切换意图重跑）、`TutorWorkspaceDrawer.vue`（融入本机目录挂载与 HITL Diff 直写卡片，无第二抽屉）、`TutorView.vue`（桌面端右侧抽屉动态让位宽度与数字人 `bottomObstructionPx` 避让，杜绝遮挡发送按钮）及 `AdminAgentObservabilityView.vue`（混合意图与规划分布面板及追踪标签）；扩充 Vitest 与 Playwright 双视口场景。
+  3. `b820af7`（M2 `chore(deploy)`）：对齐 `deploy/compose.server.yml`、`deploy/compose.intranet.yml`、`.env.server.example` 与 `.env.intranet.example` 的 10 项 `AGENTSCOPE_INTENT_ROUTER_*` 与 `AGENTSCOPE_PLANNER_*` 环境变量并通过 `docker compose config --quiet`。
+  4. Commit 3（M2 `docs`）：全仓同步 7 份核心技术、测试、验收、答辩与台账文档至终版基线。
+- **终版全量硬门禁实测结果（JDK 21 `21.0.13+9`）**：
+  - 后端四模块：`learning-common` **5/5**、`learning-service` **295/295**、`ai-service` **234/234**、`learning-gateway` **13/13**，合计 **547/547 passed**（0 失败 / 0 错误 / 0 跳过）；
+  - Python Knowledge Bridge（`.venv` `unittest discover`）：**40/40 passed**（`6.586s` `OK`）；
+  - 前端 Vitest（`--maxWorkers=2`）：**129 文件 / 561 用例 passed**；
+  - 静态样式与构建：`scan-vue-classes.mjs --check` **96 Vue 文件 / 4,562 处类名 / 429 全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**；全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**；
+  - Playwright 双视口 UI 冒烟：**230/230 场景 passed**（`1440×900` & `1280×800`，0 横向溢出，抽检截图确认后彻底删除 `.ui-visual-review`）；
+  - 部署与仓库：`compose.server.yml` & `compose.intranet.yml` `config --quiet` 均 `exit 0`；Flyway 维持 **24** 脚本（**V24**）；7 份核心文档严守可解释规则口径且遗忘算法禁用词扫描 **0 命中**；`git diff --check` 退出码 **0**。

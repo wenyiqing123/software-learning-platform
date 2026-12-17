@@ -248,3 +248,16 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
   - `GET /api/ai/admin/ppt-pipeline/jobs` / `GET /api/ai/admin/ppt-pipeline/jobs/{jobId}` / `GET /api/ai/admin/ppt-pipeline/jobs/{jobId}/stream`（SSE `X-Accel-Buffering: no` 实时分阶段进度）/ `DELETE /api/ai/admin/ppt-pipeline/jobs/{jobId}`。
   - `POST /api/ai/admin/ppt-pipeline/jobs/{jobId}/commit`（`ai-service`）：接收管理员在 HITL 审校台修订后的课程结构、选定三元组与草案题目，透传管理员 JWT + `X-Request-Id` + `X-Idempotency-Key` 调用 `learning-service` `POST /api/admin/ppt-pipeline/import-course`：先在 `@Transactional` 短事务内校验 `QuestionPayloadValidator` 并落库 V24 `course` / `teaching_dashboard_config` / `course_chapter` / `knowledge_point` / `course_study_section` / `question_bank_version(DRAFT)` / `quiz_question(enabled=false)`，在 `afterCommit` 失效目录缓存；随后于事务外调用受控图谱写入 Space 3，图谱不可用时诚实返回 `graphSyncStatus=DEGRADED_EXPORT_PENDING` 与 `pendingExportTriples`。
   - `GET /api/ai/admin/ppt-pipeline/jobs/{jobId}/pending-triples/export?format=json|csv`：下载 `DEGRADED_EXPORT_PENDING` 场景下的待补录三元组 JSON 或 UTF-8 BOM CSV 导出包。
+
+### 6. 混合意图路由、Plan-and-Execute 与本机目录上下文隔离契约（2026-12-17）
+
+- **混合意图路由与动态工具裁剪（`POST /api/ai/ask`、`POST /api/ai/ask/stream`）**：
+  - `AnswerRequest`（向后兼容保留全部既有构造与字段）增量支持可选字段 `intentHint`（仅接收 `/qa`/`/doc`/`/diff`/`/diag`/`/plan`/`/action`/`/socratic`/`/feynman` 或别名，严禁接收实验模式词）与 `localFiles: List<LocalFileContextInput>`（前端最多附带 3 份且与 `attachments` 合计 `<= 5`，单份正文限长 `<= 15000` 字符、白名单扩展名 `.md`/`.mmd`/`.csv`/`.txt`、`sha256` 校验与安全文件名）。
+  - `HybridTutorIntentRouter` 执行 3 层路由（`EXPLICIT` `'/'` 指令 → `RULE` 确定性规则及 `l1ConfidenceThreshold` → `LLM` 超时 `4s`/`512 tokens` 轻量分类 → `FALLBACK` 保底），产出 6 类教学意图（`CONCEPT_QA`、`DOC_AUTHORING`、`LOCAL_FILE_INSPECT`、`DIAGNOSIS_AND_PLAN`、`STUDY_ACTION_HITL`、`SOCRATIC_OR_FEYNMAN`），按请求动态构建精简 `Toolkit`（裁剪其余无关工具并通过运行期 `DENY` 屏障二次校验，对 `localFiles` 非空请求保障 `WORKSPACE_FILE` 工具就绪）。
+- **Plan-and-Execute 多步规划器与 SSE 增量事件**：
+  - 对 `DIAGNOSIS_AND_PLAN`、显式 `/plan` 及复合意图请求激活 `TutorPlanAndExecuteService`（可配置 `AGENTSCOPE_PLANNER_MAX_STEPS=4`、`AGENTSCOPE_PLANNER_TIMEOUT=5s`、`AGENTSCOPE_PLANNER_MAX_TOKENS=1024`，模型超时自动回退确定性分步模板），通过 `/api/ai/ask/stream` 增量推送 `intent_routed`、`plan_created` 与 `plan_step_updated` SSE 事件，并在 `done` 与 `AnswerResponse`（`@JsonInclude(NON_NULL)`）附带 `intentRoute`（含 `prunedToolCount`/`totalToolCount`）与终态收敛后的 `executionPlan`（隐藏内部 `objective`）。
+- **本机文件上下文防注入与零落盘红线**：
+  - Java 后端**绝不访问学生本机目录**；所有本地磁盘扫描、读取及 HITL Unified Diff 确认写入均在前端 Chromium `File System Access API` 内存句柄中完成（`session:changed` 即时清零，不支持浏览器静默降级）。
+  - 发往后端的 `localFiles[]` 独立于 `attachments[]`（保留 V19 在线 0-三元组转交与 `503` 降级语义不变），注入提示时沿用 `AttachmentPromptSupport` 随机 `nonce` 不可信数据定界符包装，同时 `AgentStateSanitizer` 显式剥离完整本机文件正文、禁止写入 Redis。
+- **管理端观测台扩展（`GET /api/ai/admin/agent-observability/overview`）**：
+  - 在严守 `@PreAuthorize("hasRole('ADMIN')")`、`STU-xxxxxx` 脱敏与零后台提示词正文前提下，向后兼容追加 `summary.routedRuns`、`summary.prunedToolCallsTotal`、`summary.planRuns`、`intents: List<IntentStat>` 及最近追踪行 `routedIntent`/`routeSource`/`prunedToolCount`/`planStatus`（兼容反序列化既有 Redis `slp:as:obs:overview` 快照）。

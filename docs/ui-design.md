@@ -298,3 +298,17 @@
    - 作为第 7 标签页（`?tab=ppt-pipeline`）挂载进「内容与题库中心」（`AdminContentCenterView.vue` + `navigation.ts`），**保持管理员 3 大顶层工作台导航结构不变**，兼容浅色/暗黑双主题与 `1440×900` / `1280×800` 零横向溢出；
    - **四段式闭环体验**：① 上传配置区（`.pptx` / `<=15MB` 拖拽前置校验、`CREATE_NEW` vs `ATTACH_EXISTING` 模式、显式 `Space 3` 目标锁提示）；② 异步分步进度与任务队列（复用 `RealProgressBar.vue` 与受 `AbortController` 控制的 Bearer `fetch` SSE 流式订阅，断流自动退避轮询）；③ HITL 审校编辑器（分栏在线编辑课程/章节/知识点大纲、行内增删改与全选/勾选 `iter2` 抽取三元组、筛选与删减标注为 `DRAFT` 的自测题库草案，并接入 `useUnsavedChanges` + `ConfirmDialog` 未保存防丢离开确认及提交防重入锁）；④ 结果与诚实降级卡片（`COMPLETED` 展示入库明细与快捷入口；图谱离线触发 `DEGRADED_EXPORT_PENDING` 时清晰提示课程结构已创建并提供一键 JSON / UTF-8 BOM CSV 待补录三元组导出）。
 4. **终版前端静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **95 个 Vue 文件 / 4,400 处模板类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS（`styles-design-system.css` 58,044 B、`styles.css` 29,094 B、`styles-learning.css` 12,246 B、`styles-graph.css` 4,630 B）合计 **104,014 B**，全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**；Playwright 双视口（`1440×900` & `1280×800`）**228/228 场景 passed**（新增 `tutor-workspace` 与 `admin-ppt-pipeline` 场景，0 横向溢出，抽检双视口截图后彻底清空 `.ui-visual-review`）。
+
+## 意图识别、多步规划与本机学习目录直连协作界面规范（2026-12-17）
+
+1. **`/` 斜杠技能指令菜单与本地引用胶囊（`TutorComposer.vue`）**：
+   - 输入首字符为 `/` 时于胶囊顶部弹出标准 `role="listbox"` 技能选择列表（`/doc` `/diff` `/diag` `/plan` `/action` `/socratic`），支持 `↑`/`↓` 高亮、`Enter` 应用与 `Esc` 关闭（严谨兼容 IME 中文输入法），选中后转化为可点击移除的 `已选指令` 圆角胶囊并交由用户补充上下文发送；同时在输入区上方按单行胶囊呈现已引用本机文件及 `节选` 标记，支持空正文直接提交，严禁引入任何 `DIRECT`/`TRIPLES`/`RANKED` 选项。
+2. **意图路由徽标、切换意图重跑与多步规划进度条（`TutorAgentTracePanel.vue` + `TutorExecutionPlanCard.vue`）**：
+   - 折叠轨迹栏新增意图分类徽标、路由来源标记（`'/' 指令`/`规则路由`/`轻量模型`/`兜底`）及 `已裁剪 N/M 工具` 提示，展开详情支持点击「切换意图重跑」按指定意图复用问题重跑；
+   - 新增共享进度组件 `TutorExecutionPlanCard.vue`，实时流式阶段自动展开展示 `PENDING`/`RUNNING`/`COMPLETED`/`SKIPPED`/`FAILED` 各步目标与毫秒耗时，历史加载自动保持默认折叠，严格遵守设计系统离散字号与无紫蓝渐变规范。
+3. **本机学习目录挂载与 HITL Unified Diff 确认直写（`TutorWorkspaceDrawer.vue` + `TutorView.vue`）**：
+   - 直接融入既有唯一右侧抽屉 `TutorWorkspaceDrawer.vue` 顶部操作带（不新增第二个右侧抽屉；桌面端展开抽屉时 `.tutor-main-pane` 同步动态预留右侧宽距且上移 `TutorAvatarStage` 避让输入框，彻底防止遮挡发送按钮）；
+   - 通过纯前端 `useLocalDirectoryWorkspace`（基于 `markRaw`/`shallowRef` 规避代理宿主句柄调用异常）支持绑定顶层目录（过滤 `.env`、`..`、越权后缀与 `>256 KB` 文件）、`引用到提问`（`14,500` 字保护）、以及「对比并写入本机」后内联展示 `本机原版 -> AI 工作区建议版` LCS Unified Diff（`localDiff.ts`）与防重入锁「确认写入本机」闭环；不支持 `showDirectoryPicker` 的浏览器静默提示并回退标准工作区下载，`session:changed` 事件即时清零内存目录句柄。
+4. **管理端原生观测台意图与规划扩展（`AdminAgentObservabilityView.vue`）**：
+   - 在 KPI 与工具明细之间增设「混合意图路由与多步规划分布」面板，展示路由调用数、累计/平均裁剪无关工具数、多步规划触发占比与 6 类意图横向分布柱条，并在近期脱敏追踪行增补意图来源/裁剪数量/规划终态标签（完全向后兼容空数组或旧版汇总结构）。
+5. **最新全仓静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **96 个 Vue 文件 / 4,562 处类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**，全仓 **0 `!important`**、**0 `.vue <style>` `#hex`**；`npm run build` **0 error / 0 chunk warning**；Playwright 双视口（`1440×900` & `1280×800`）**230/230 场景 passed**（0 横向溢出，抽检截图确认后彻底删除 `.ui-visual-review`）。

@@ -552,3 +552,23 @@ git diff --check:  pass
 | **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | **0 error / 0 chunk warning** | **100% 通过** |
 | **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`，新增 `tutor-workspace` 与 `admin-ppt-pipeline` 双视口与完成态检验并彻底清理 `.ui-visual-review`） | **228/228 场景 passed**（0 横向溢出、0 按钮挤压） | **100% 通过** |
 | **部署编排与 Nginx 对齐** | `docker compose --env-file deploy/.env.server.example -f deploy/compose.server.yml config --quiet` 与 `deploy/compose.intranet.yml` | **均返回 exit 0**（对齐 `PYTHON_BRIDGE_INTERNAL_TOKEN`、`AI_INTERNAL_SERVICE_TOKEN`、`AGENTSCOPE_WORKSPACE_*` / `FANOUT_*` / `PPT_*`、`-Xmx256m`/`MaxMetaspaceSize=144m` 与 `frontend.nginx.conf` `client_max_body_size 25m;`） | **100% 通过** |
+
+---
+
+## V24 混合意图路由、Plan-and-Execute 与本机学习目录协作增量验收报告（2026-12-17）
+
+> 在分支 `feat/agentscope-intent-plan-localfs`（基于基线 V24）严格遵循 **规范设计（`856899f`）→ M1 后端路由、规划器与本机上下文防注入底座（`7c20635`、`6792438`）→ M2 前端 `/` 指令、Plan 进度条、浏览器 File System Access API 本机目录 HITL Diff 直写、观测台、部署配置与全仓文档收口（`dce37fc`、`b820af7`、`docs`）** 执行，继续保持 **Flyway V24（24 脚本）零新增迁移**、**/api/ai/compare* 实验 100% 物理隔离** 及 **外部 Mecha-QA / edc / NebulaGraph 只读不改**。
+
+| 验收维度 | 运行环境与执行命令 | 实测通过结果 | 结论 |
+| --- | --- | ---: | --- |
+| **Java 后端四模块全量回归** | Temurin JDK `21.0.13+9`；`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"` | **547/547 passed** | **100% 通过** |
+| ├─ `learning-common` | `AuthRevocationKeysTest`、`TraceHeadersTest` | **5/5 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `learning-service` | 含 `AdminPptImportIntegrationTest`、`RoleBoundaryMvcTest`、`MultiSubjectSpace3MigrationTest` 等全部用例 | **295/295 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `ai-service` | 新增 `HybridTutorIntentRouterTest`、`TutorPlanAndExecuteServiceTest`、`TutorIntentPlanAndLocalFilesIntegrationTest`，验证 `/` 与规则/L2 路由、工具裁剪、Plan 终态收敛、`localFiles[]` `nonce` 防注入与 Redis 折叠剥离及 `ComplianceGuardTest` | **234/234 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| └─ `learning-gateway` | `GatewayFiltersTest` + `GatewayRouteConfigurationTest` | **13/13 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| **Python Knowledge Bridge** | `python-knowledge-bridge/.venv`；`.\.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v` | **40/40 passed**（`OK`） | **100% 通过** |
+| **前端单元与集成测试** | `cd frontend; npx vitest run --maxWorkers=2`（新增 `localDiff.test.ts`、`useLocalDirectoryWorkspace.test.ts`、`TutorExecutionPlanCard.test.ts` 并扩充 `TutorComposer`、`TutorAgentTracePanel`、`TutorWorkspaceDrawer`、`AdminAgentObservabilityView`、`TutorView` 及 `compliance-guard`、`design-system-contract`） | **129 文件 / 561 项 passed** | **100% 通过** |
+| **AST 类名与 CSS 合规扫描** | `node scripts/scan-vue-classes.mjs --check` & `git grep -n "!important" frontend/src/` | **96** Vue 文件 / **4,562** 类用法 / **429** 全局类 / **0 missing classes**；4 份 CSS **104,014 B**；**0 `!important`** | **100% 合规** |
+| **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | **0 error / 0 chunk warning** | **100% 通过** |
+| **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`，覆盖 `tutor-intent-plan-localfs` 全链路及 `admin-agent-observability` 意图分布面板，目视抽检截图后清空 `.ui-visual-review`） | **230/230 场景 passed**（0 横向溢出、0 按钮挤压） | **100% 通过** |
+| **部署配置与仓库卫生** | `docker compose --env-file ... config --quiet`、`git diff --check`、Flyway 与学术口径扫描 | Compose 双环境均 **exit 0**；Flyway 严格 **24** 脚本；7 份核心文档严守可解释规则口径且遗忘算法禁用词 **0 命中**；`git diff --check` 退出码 **0** | **100% 通过** |
