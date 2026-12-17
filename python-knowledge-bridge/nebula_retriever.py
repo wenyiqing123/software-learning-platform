@@ -159,6 +159,154 @@ class NebulaRetriever:
         except Exception:
             return str(self._murmur64_fallback(encoded))
 
+    _ENTITY_RANGE_BOUNDS: Tuple[str | None, ...] = (
+        "", "A", "a", "一", "中", "分", "在", "数", "测", "系", "软", None
+    )
+
+    @staticmethod
+    def _is_storage_memory_error(message: str | None) -> bool:
+        text = str(message or "").lower()
+        return "storagememoryexceeded" in text or "-3600" in text
+
+    def _search_via_go(
+        self, database: Any, entity_name: str, relation: str | None
+    ) -> List[List[str]]:
+        vid = self._escape_nql_literal(self.entity_vid(entity_name))
+        where_clause = ""
+        if relation is not None:
+            escaped_rel = self._escape_nql_literal(relation)
+            where_clause = f" WHERE properties(edge).name == '{escaped_rel}'"
+        queries = [
+            (
+                f"GO FROM '{vid}' OVER relation{where_clause} "
+                f"YIELD $^.entity.name AS head, properties(edge).name AS rel, $$.entity.name AS tail;"
+            ),
+            (
+                f"GO FROM '{vid}' OVER relation REVERSELY{where_clause} "
+                f"YIELD $$.entity.name AS head, properties(edge).name AS rel, $^.entity.name AS tail;"
+            ),
+        ]
+        collected: List[List[Any]] = []
+        for nql in queries:
+            res = database.session.execute(nql)
+            if not res.is_succeeded():
+                raise RuntimeError(f"NebulaGraph 邻居检索失败: {res.error_msg()}")
+            if self._parse_result:
+                collected.extend(self._parse_result(res))
+        return collected
+
+    def _lookup_entity_range(
+        self, database: Any, lo: str | None, hi: str | None, depth: int = 0
+    ) -> List[List[Any]]:
+        if lo == "":
+            cond = f"entity.name < '{self._escape_nql_literal(hi or '')}'"
+        elif hi is None:
+            cond = f"entity.name >= '{self._escape_nql_literal(lo or '')}'"
+        else:
+            cond = (
+                f"entity.name >= '{self._escape_nql_literal(lo or '')}' "
+                f"AND entity.name < '{self._escape_nql_literal(hi)}'"
+            )
+        res = database.session.execute(
+            f"LOOKUP ON entity WHERE {cond} YIELD entity.name AS name;"
+        )
+        if res.is_succeeded():
+            return list(self._parse_result(res) if self._parse_result else [])
+
+        err_msg = res.error_msg()
+        if (
+            self._is_storage_memory_error(err_msg)
+            and depth < 4
+            and lo
+            and hi
+            and len(lo) == 1
+            and len(hi) == 1
+            and ord(hi) - ord(lo) > 1
+        ):
+            mid = chr((ord(lo) + ord(hi)) // 2)
+            return self._lookup_entity_range(database, lo, mid, depth + 1) + self._lookup_entity_range(
+                database, mid, hi, depth + 1
+            )
+        raise RuntimeError(f"NebulaGraph 实体目录查询失败: {err_msg}")
+
+    def _list_entities_via_lookup(self, database: Any, space_id: int) -> List[str]:
+        rows: List[List[Any]] = []
+        bounds = self._ENTITY_RANGE_BOUNDS
+        for idx in range(len(bounds) - 1):
+            rows.extend(self._lookup_entity_range(database, bounds[idx], bounds[idx + 1]))
+        names: List[str] = []
+        seen: set[str] = set()
+        for row in rows:
+            if not row:
+                continue
+            name = str(row[0]).strip()
+            if name and name not in seen:
+                seen.add(name)
+                names.append(name)
+        logger.info("NebulaGraph 实体目录分桶回退查询成功: space_id=%s count=%s", space_id, len(names))
+        return names
+
+    def _list_entities_op(self, database: Any, space_id: int) -> List[str]:
+        space_name = self._resolve_space_name(space_id)
+        self._use_space_checked(database, space_id, space_name)
+        result = database.session.execute(
+            "MATCH (v:entity) RETURN v.entity.name AS name"
+        )
+        if not result.is_succeeded():
+            err_msg = result.error_msg()
+            if self._is_storage_memory_error(err_msg):
+                logger.warning("NebulaGraph 实体全表扫描触发内存保护(%s)，切换索引分桶查询: space_id=%s", err_msg, space_id)
+                return self._list_entities_via_lookup(database, space_id)
+            raise RuntimeError(f"NebulaGraph 实体目录查询失败: {err_msg}")
+
+        rows = self._parse_result(result) if self._parse_result else []
+        names = []
+        seen = set()
+        for row in rows:
+            if not row:
+                continue
+            name = str(row[0]).strip()
+            if name and name not in seen:
+                seen.add(name)
+                names.append(name)
+        return names
+
+    def _list_triples_via_go(self, database: Any, space_id: int, limit: int) -> List[List[str]]:
+        names = self._list_entities_op(database, space_id)
+        vids = list(dict.fromkeys(self.entity_vid(name) for name in names if name))
+        triples: List[List[str]] = []
+        seen: set[Tuple[str, str, str]] = set()
+        idx = 0
+        batch_size = 120
+        while idx < len(vids) and (limit <= 0 or len(triples) < limit):
+            chunk = vids[idx : idx + batch_size]
+            vid_list = ", ".join(f"'{self._escape_nql_literal(v)}'" for v in chunk)
+            nql = (
+                f"GO FROM {vid_list} OVER relation "
+                f"YIELD $^.entity.name AS s, properties(edge).name AS p, $$.entity.name AS o;"
+            )
+            res = database.session.execute(nql)
+            if not res.is_succeeded():
+                err_msg = res.error_msg()
+                if self._is_storage_memory_error(err_msg) and batch_size > 30:
+                    batch_size = max(30, batch_size // 2)
+                    continue
+                raise RuntimeError(f"NebulaGraph 三元组目录查询失败: {err_msg}")
+            rows = self._parse_result(res) if self._parse_result else []
+            for row in rows:
+                cleaned = self._clean_row(row)
+                if len(cleaned) >= 3:
+                    item = cleaned[:3]
+                    key = (item[0], item[1], item[2])
+                    if key not in seen:
+                        seen.add(key)
+                        triples.append(item)
+                        if limit > 0 and len(triples) >= limit:
+                            break
+            idx += len(chunk)
+        logger.info("NebulaGraph 三元组分批 GO 查询成功: space_id=%s count=%s", space_id, len(triples))
+        return triples
+
     def search(self, entity_name: str, relation: str | None, space_id: int) -> List[List[str]]:
         space_name = self._resolve_space_name(space_id)
 
@@ -185,9 +333,15 @@ class NebulaRetriever:
 
             result = database.session.execute(ngql)
             if not result.is_succeeded():
-                raise RuntimeError(f"NebulaGraph 邻居检索失败: {result.error_msg()}")
+                err_msg = result.error_msg()
+                if self._is_storage_memory_error(err_msg):
+                    logger.warning("NebulaGraph 邻居 MATCH 触发内存保护(%s)，切换 GO 查询: entity=%s", err_msg, entity_name)
+                    rows = self._search_via_go(database, entity_name, relation)
+                else:
+                    raise RuntimeError(f"NebulaGraph 邻居检索失败: {err_msg}")
+            else:
+                rows = self._parse_result(result) if self._parse_result else []
 
-            rows = self._parse_result(result) if self._parse_result else []
             unique_rows: List[List[str]] = []
             seen = set()
             for row in rows:
@@ -201,29 +355,8 @@ class NebulaRetriever:
         return self._run_with_reconnect(_op)
 
     def list_entities(self, space_id: int) -> List[str]:
-        space_name = self._resolve_space_name(space_id)
-
-        def _op(database: Any) -> List[str]:
-            self._use_space_checked(database, space_id, space_name)
-            result = database.session.execute(
-                "MATCH (v:entity) RETURN v.entity.name AS name"
-            )
-            if not result.is_succeeded():
-                raise RuntimeError(f"NebulaGraph 实体目录查询失败: {result.error_msg()}")
-
-            rows = self._parse_result(result) if self._parse_result else []
-            names = []
-            seen = set()
-            for row in rows:
-                if not row:
-                    continue
-                name = str(row[0]).strip()
-                if name and name not in seen:
-                    seen.add(name)
-                    names.append(name)
-            return names
-
-        return self._run_with_reconnect(_op)
+        self._resolve_space_name(space_id)
+        return self._run_with_reconnect(lambda database: self._list_entities_op(database, space_id))
 
     def list_triples(self, space_id: int, limit: int = 5000) -> List[List[str]]:
         space_name = self._resolve_space_name(space_id)
@@ -235,7 +368,11 @@ class NebulaRetriever:
                 f"RETURN v1.entity.name AS s, e.name AS p, v2.entity.name AS o LIMIT {int(limit)}"
             )
             if not result.is_succeeded():
-                raise RuntimeError(f"NebulaGraph 三元组目录查询失败: {result.error_msg()}")
+                err_msg = result.error_msg()
+                if self._is_storage_memory_error(err_msg):
+                    logger.warning("NebulaGraph 三元组全表扫描触发内存保护(%s)，切换分批 GO 查询: space_id=%s", err_msg, space_id)
+                    return self._list_triples_via_go(database, space_id, int(limit))
+                raise RuntimeError(f"NebulaGraph 三元组目录查询失败: {err_msg}")
 
             rows = self._parse_result(result) if self._parse_result else []
             triples: List[List[str]] = []

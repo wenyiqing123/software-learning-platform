@@ -31,6 +31,11 @@ class SemanticScorer:
         self._ensure_model()
         triple_texts = [" ".join(str(item) for item in triple) for triple in triples]
         sentences = [question] + triple_texts
-        embeddings = self._model.encode(sentences, convert_to_tensor=True)
+        embeddings = self._model.encode(
+            sentences,
+            convert_to_tensor=True,
+            batch_size=16,
+            show_progress_bar=False,
+        )
         scores = self._util.cos_sim(embeddings, embeddings)[0, 1:]
         return [float(score.detach().cpu().item()) for score in scores]

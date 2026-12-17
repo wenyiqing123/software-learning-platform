@@ -208,6 +208,65 @@ class NebulaRetrieverTests(unittest.TestCase):
         self.assertIn("NebulaGraph 未连接", str(ctx.exception))
         self.assertEqual(ensure_calls, 1)
 
+    def test_storage_memory_exceeded_falls_back_to_bucketed_lookup_and_go_from(self):
+        retriever = make_retriever()
+        retriever._space_dict = {3: "multi_subject_kg"}
+
+        def handler(nql: str) -> FakeResultSet:
+            if nql.startswith("USE "):
+                return FakeResultSet(succeeded=True)
+            if nql.startswith("MATCH (v:entity) RETURN v.entity.name"):
+                return FakeResultSet(succeeded=False, error_msg="StorageMemoryExceeded: (-3600)")
+            if "LOOKUP ON entity WHERE entity.name < 'A'" in nql:
+                return FakeResultSet(succeeded=True, rows=[["0-1规划"]])
+            if "LOOKUP ON entity WHERE entity.name >= '软'" in nql:
+                return FakeResultSet(succeeded=True, rows=[["软件测试"], ["软件工程"]])
+            if nql.startswith("LOOKUP ON entity"):
+                return FakeResultSet(succeeded=True, rows=[])
+            if nql.startswith("MATCH (v1:entity)-[e:relation]->(v2:entity)"):
+                return FakeResultSet(succeeded=False, error_msg="StorageMemoryExceeded: (-3600)")
+            if nql.startswith("GO FROM ") and "OVER relation YIELD $^.entity.name AS s" in nql:
+                return FakeResultSet(
+                    succeeded=True,
+                    rows=[
+                        ["软件测试", "包含", "等价类划分"],
+                        ["软件工程", "前置", "需求分析"],
+                        ["软件测试", "包含", "等价类划分"],
+                    ],
+                )
+            if nql.startswith("MATCH (v1:entity{name:"):
+                return FakeResultSet(succeeded=False, error_msg="StorageMemoryExceeded: (-3600)")
+            if "OVER relation REVERSELY WHERE properties(edge).name == '包含'" in nql:
+                return FakeResultSet(succeeded=True, rows=[["测试方法", "包含", "等价类划分"]])
+            if "OVER relation WHERE properties(edge).name == '包含'" in nql:
+                return FakeResultSet(succeeded=True, rows=[["等价类划分", "包含", "边界值分析"]])
+            return FakeResultSet(succeeded=True, rows=[])
+
+        db = FakeDatabase(handler)
+        ensure_calls = 0
+
+        def ensure_once():
+            nonlocal ensure_calls
+            if retriever._database is None:
+                ensure_calls += 1
+                retriever._database = db
+            return retriever._database
+
+        retriever._ensure_database = ensure_once  # type: ignore[method-assign]
+
+        entities = retriever.list_entities(space_id=3)
+        self.assertEqual(entities, ["0-1规划", "软件测试", "软件工程"])
+
+        triples = retriever.list_triples(space_id=3, limit=10)
+        self.assertEqual(triples, [["软件测试", "包含", "等价类划分"], ["软件工程", "前置", "需求分析"]])
+
+        neighbors = retriever.search(entity_name="等价类划分", relation="包含", space_id=3)
+        self.assertEqual(
+            neighbors,
+            [["等价类划分", "包含", "边界值分析"], ["测试方法", "包含", "等价类划分"]],
+        )
+        self.assertEqual(ensure_calls, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
