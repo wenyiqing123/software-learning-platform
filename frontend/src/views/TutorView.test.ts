@@ -1199,4 +1199,209 @@ describe('TutorView', () => {
     expect(wrapper.find('[data-testid="tutor-workspace-badge"]').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('handles slash /plan intent routing, live Plan-and-Execute progress, local directory attach, HITL diff write, and session cleanup', async () => {
+    const writtenChunks: string[] = []
+    const localFileHandle = {
+      kind: 'file' as const,
+      name: '需求笔记.md',
+      async getFile() {
+        return {
+          name: '需求笔记.md',
+          size: 36,
+          lastModified: 1700000000000,
+          async text() {
+            return '# 需求分析原版\n- 待完善条目'
+          },
+        } as unknown as File
+      },
+      async createWritable() {
+        return {
+          async write(data: string | Blob | ArrayBuffer | ArrayBufferView) {
+            writtenChunks.push(typeof data === 'string' ? data : '')
+          },
+          async close() {},
+        }
+      },
+    }
+    const targetWriteHandle = {
+      kind: 'file' as const,
+      name: '复习计划.md',
+      async getFile() {
+        return { name: '复习计划.md', size: 0, lastModified: 0, async text() { return '' } } as unknown as File
+      },
+      async createWritable() {
+        return {
+          async write(data: string | Blob | ArrayBuffer | ArrayBufferView) {
+            writtenChunks.push(typeof data === 'string' ? data : '')
+          },
+          async close() {},
+        }
+      },
+    }
+    const fakeDirHandle = {
+      kind: 'directory' as const,
+      name: '软工复习目录',
+      async *entries() {
+        yield ['需求笔记.md', localFileHandle] as [string, typeof localFileHandle]
+      },
+      async getFileHandle(name: string) {
+        return name === '需求笔记.md' ? localFileHandle : targetWriteHandle
+      },
+      async queryPermission() {
+        return 'granted' as const
+      },
+    }
+    ;(window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker = vi.fn().mockResolvedValue(fakeDirHandle)
+
+    learning.listWorkspaceFiles.mockResolvedValue({
+      sessionId: '1',
+      totalBytes: 64,
+      fileCount: 1,
+      maxFiles: 10,
+      maxSessionBytes: 1048576,
+      files: [
+        {
+          filename: '复习计划.md',
+          extension: '.md',
+          content: '# 三日复习计划\n- 第一天：需求分析',
+          sizeBytes: 64,
+          revision: 1,
+          summary: '生成三日复习计划',
+          addedLines: 2,
+          removedLines: 0,
+          revisions: [{ revision: 1, action: 'CREATED', summary: '初始创建', diff: '+ # 三日复习计划', addedLines: 2, removedLines: 0, updatedAt: '2026-12-17T08:00:00Z' }],
+          updatedAt: '2026-12-17T08:00:00Z',
+        },
+      ],
+    })
+    learning.saveMessage.mockResolvedValue({ id: 301, role: 'ASSISTANT', content: 'done', mode: 'RANKED' })
+    learning.streamAsk.mockImplementationOnce(async (_q: string, _m: string, onEvent: (name: string, payload: any) => void) => {
+      onEvent('intent_routed', {
+        intent: 'DIAGNOSIS_AND_PLAN',
+        label: '学情诊断与学习规划',
+        source: 'EXPLICIT',
+        confidence: 0.99,
+        reason: "显式命中 '/' 指令",
+        activeToolGroups: ['LEARNER_CONTEXT', 'GRAPH_EVIDENCE'],
+        prunedToolCount: 8,
+        totalToolCount: 10,
+        parallelFanout: true,
+        requiresPlan: true,
+      })
+      onEvent('plan_created', {
+        planId: 'plan-live-1',
+        goal: '结合本机笔记制定需求分析复习计划',
+        strategy: 'PLAN_AND_EXECUTE',
+        plannerSource: 'TEMPLATE',
+        status: 'RUNNING',
+        steps: [
+          { stepId: 'p1', order: 1, title: '并行诊断与图谱检索', targetGroup: 'FANOUT_DUAL', status: 'RUNNING' },
+          { stepId: 'p2', order: 2, title: '整理学习计划回答', targetGroup: 'SYNTHESIZE', status: 'PENDING' },
+        ],
+      })
+      onEvent('plan_step_updated', {
+        planId: 'plan-live-1',
+        stepId: 'p1',
+        order: 1,
+        status: 'COMPLETED',
+        durationMs: 160,
+        summary: '识别薄弱点：数据流图',
+      })
+      onEvent('workspace_file_updated', {
+        sessionId: '1',
+        filename: '复习计划.md',
+        action: 'CREATED',
+        revision: 1,
+        sizeBytes: 64,
+        summary: '生成三日复习计划',
+        addedLines: 2,
+        removedLines: 0,
+        updatedAt: '2026-12-17T08:00:00Z',
+      })
+      onEvent('delta', { content: '已为你制定需求分析复习计划。' })
+      return {
+        mode: 'RANKED',
+        engine: 'agentscope-v3',
+        answer: '已为你制定需求分析复习计划。',
+        triples: [{ subject: '需求分析', predicate: '包含', object: '数据流图' }],
+        intentRoute: {
+          intent: 'DIAGNOSIS_AND_PLAN',
+          label: '学情诊断与学习规划',
+          source: 'EXPLICIT',
+          confidence: 0.99,
+          reason: "显式命中 '/' 指令",
+          activeToolGroups: ['LEARNER_CONTEXT', 'GRAPH_EVIDENCE'],
+          prunedToolCount: 8,
+          totalToolCount: 10,
+          parallelFanout: true,
+          requiresPlan: true,
+        },
+        executionPlan: {
+          planId: 'plan-live-1',
+          goal: '结合本机笔记制定需求分析复习计划',
+          strategy: 'PLAN_AND_EXECUTE',
+          plannerSource: 'TEMPLATE',
+          status: 'COMPLETED',
+          totalDurationMs: 420,
+          steps: [
+            { stepId: 'p1', order: 1, title: '并行诊断与图谱检索', targetGroup: 'FANOUT_DUAL', status: 'COMPLETED', durationMs: 160 },
+            { stepId: 'p2', order: 2, title: '整理学习计划回答', targetGroup: 'SYNTHESIZE', status: 'COMPLETED', durationMs: 220 },
+          ],
+        },
+      }
+    })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    // 打开产物工作区挂载本机目录并引用文件到提问
+    await wrapper.get('[data-testid="tutor-workspace-toggle"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="tutor-local-dir-mount"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="tutor-local-dir-name"]').text()).toBe('软工复习目录')
+
+    await wrapper.get('[data-testid="tutor-local-chip-需求笔记.md"]').trigger('click')
+    await vi.waitFor(() => {
+      expect(wrapper.get('[data-testid="tutor-local-file-pill"]').text()).toContain('需求笔记.md')
+    })
+
+    // 输入 /plan 选择指令后发送提问
+    await wrapper.get('#question-input').setValue('/plan')
+    await wrapper.get('[data-testid="tutor-slash-option-plan"]').trigger('mousedown')
+    await wrapper.get('#question-input').setValue('结合这份笔记给我出复习计划')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.streamAsk).toHaveBeenCalledWith(
+      '结合这份笔记给我出复习计划',
+      'RANKED',
+      expect.any(Function),
+      expect.any(AbortSignal),
+      expect.objectContaining({
+        intentHint: 'plan',
+        localFiles: [expect.objectContaining({ filename: '需求笔记.md' })],
+      }),
+    )
+    expect(wrapper.get('[data-testid="tutor-trace-intent-badge"]').text()).toContain('学情诊断与学习规划')
+    expect(wrapper.get('[data-testid="tutor-execution-plan-count"]').text()).toBe('2/2 步')
+    expect(wrapper.get('[data-testid="tutor-execution-plan-status"]').text()).toBe('规划已完成')
+
+    // 预览本地 Diff 并人工确认写入本机硬盘
+    await wrapper.get('[data-testid="tutor-workspace-preview-local-write"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="tutor-local-diff-card"]').text()).toContain('复习计划.md')
+    expect(writtenChunks).toHaveLength(0)
+
+    await wrapper.get('[data-testid="tutor-local-write-confirm"]').trigger('click')
+    await flushPromises()
+    expect(writtenChunks).toEqual(['# 三日复习计划\n- 第一天：需求分析'])
+
+    // 切号事件清空本机目录状态
+    window.dispatchEvent(new Event('session:changed'))
+    await flushPromises()
+    delete (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker
+    wrapper.unmount()
+  })
 })

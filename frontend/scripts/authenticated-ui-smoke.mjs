@@ -848,6 +848,83 @@ function apiResponse(url, role, scenario, method, body = null) {
         ].join(''),
       }
     }
+    if (scenario === 'tutor-intent-plan-localfs') {
+      const intentRoute = {
+        intent: 'DIAGNOSIS_AND_PLAN',
+        label: '学情诊断与学习规划',
+        source: 'EXPLICIT',
+        confidence: 0.99,
+        reason: "显式命中 '/' 指令并附加本机学习文件",
+        activeToolGroups: ['LEARNER_CONTEXT', 'GRAPH_EVIDENCE', 'WORKSPACE_FILE'],
+        prunedToolCount: 8,
+        totalToolCount: 10,
+        parallelFanout: true,
+        requiresPlan: true,
+      }
+      const planSteps = [
+        { stepId: 'p1', order: 1, title: '并行诊断薄弱点与图谱依据', targetGroup: 'FANOUT_DUAL', status: 'PENDING' },
+        { stepId: 'p2', order: 2, title: '整理数据流图复习讲义与建议', targetGroup: 'SYNTHESIZE', status: 'PENDING' },
+      ]
+      const settledSteps = [
+        { stepId: 'p1', order: 1, title: '并行诊断薄弱点与图谱依据', targetGroup: 'FANOUT_DUAL', status: 'COMPLETED', durationMs: 140, summary: '已定位薄弱点：父子图平衡' },
+        { stepId: 'p2', order: 2, title: '整理数据流图复习讲义与建议', targetGroup: 'SYNTHESIZE', status: 'COMPLETED', durationMs: 180, summary: '已生成分步复习计划与讲义' },
+      ]
+      const planCreated = {
+        planId: 'plan-smoke-1',
+        goal: '结合本机复习提纲制定数据流图三步规划',
+        strategy: 'PLAN_AND_EXECUTE',
+        plannerSource: 'TEMPLATE',
+        status: 'RUNNING',
+        steps: planSteps,
+      }
+      const settledPlan = {
+        ...planCreated,
+        status: 'COMPLETED',
+        totalDurationMs: 360,
+        steps: settledSteps,
+      }
+      const trace = [
+        { id: 'plan-coord-1', kind: 'agent', agentName: 'TutorCoordinator', phase: 'completed', status: 'success', summary: '按 Plan-and-Execute 完成规划与讲义产出', durationMs: 360 },
+      ]
+      const wsEvent = {
+        sessionId: '1',
+        filename: '数据流图复习讲义.md',
+        action: 'PATCHED',
+        revision: 2,
+        sizeBytes: 342,
+        summary: '结合本机提纲补充父子图平衡检查清单',
+        diffPreview: '+ - 父子图输入输出必须平衡',
+        addedLines: 1,
+        removedLines: 0,
+        updatedAt: '2026-12-17T08:00:00Z',
+      }
+      const donePayload = {
+        mode: 'RANKED',
+        engine: 'agentscope-v3',
+        answer: '已读取你的本机提纲并结合课程图谱[1]完成三步规划，同时在工作区生成了更新版讲义供对比写入本机。',
+        triples: [evidence[1]],
+        entities: [{ canonicalName: '数据流图' }],
+        hasEvidence: true,
+        knowledgeMatched: true,
+        agentTrace: trace,
+        intentRoute,
+        executionPlan: settledPlan,
+      }
+      return {
+        status: 200,
+        contentType: 'text/event-stream',
+        body: [
+          'event: status\ndata: {"stage":"orchestrating"}\n\n',
+          `event: intent_routed\ndata: ${JSON.stringify(intentRoute)}\n\n`,
+          `event: plan_created\ndata: ${JSON.stringify(planCreated)}\n\n`,
+          `event: plan_step_updated\ndata: ${JSON.stringify({ planId: 'plan-smoke-1', ...settledSteps[0] })}\n\n`,
+          `event: workspace_file_updated\ndata: ${JSON.stringify(wsEvent)}\n\n`,
+          `event: plan_step_updated\ndata: ${JSON.stringify({ planId: 'plan-smoke-1', ...settledSteps[1] })}\n\n`,
+          `event: delta\ndata: ${JSON.stringify({ content: donePayload.answer })}\n\n`,
+          `event: done\ndata: ${JSON.stringify(donePayload)}\n\n`,
+        ].join(''),
+      }
+    }
     return {
       status: 200,
       contentType: 'text/event-stream',
@@ -1083,6 +1160,10 @@ function apiResponse(url, role, scenario, method, body = null) {
         status: 'SUCCESS',
         hitlActionType: 'CREATE_LEARNING_NOTE',
         hitlOutcome: 'APPROVED',
+        routedIntent: 'DIAGNOSIS_AND_PLAN',
+        routeSource: 'EXPLICIT',
+        prunedToolCount: 8,
+        planStatus: 'COMPLETED',
         timestamp: '2026-12-15T06:00:00Z',
       },
       {
@@ -1098,6 +1179,10 @@ function apiResponse(url, role, scenario, method, body = null) {
         status: 'SUCCESS',
         hitlActionType: null,
         hitlOutcome: 'CONVERGED',
+        routedIntent: 'SOCRATIC_OR_FEYNMAN',
+        routeSource: 'RULE',
+        prunedToolCount: 8,
+        planStatus: null,
         timestamp: '2026-12-15T05:56:00Z',
       },
     ]
@@ -1125,7 +1210,16 @@ function apiResponse(url, role, scenario, method, body = null) {
         socraticRatio: 33.3,
         feynmanRuns: 5,
         feynmanConvergedCount: 4,
+        routedRuns: 15,
+        prunedToolCallsTotal: 112,
+        planRuns: 4,
       },
+      intents: [
+        { intent: 'CONCEPT_QA', displayLabel: '概念辨析与图谱溯源', invocations: 7 },
+        { intent: 'DIAGNOSIS_AND_PLAN', displayLabel: '学情诊断与学习规划', invocations: 4 },
+        { intent: 'LOCAL_FILE_INSPECT', displayLabel: '本机文档审阅与修订', invocations: 2 },
+        { intent: 'DOC_AUTHORING', displayLabel: '学习文档生成与修订', invocations: 2 },
+      ],
       subAgents: [
         { agentName: 'LearnerContextAnalyst', displayLabel: '学情诊断专员', invocations: 11 },
         { agentName: 'GraphEvidenceCoach', displayLabel: '图谱核查专员', invocations: 13 },
@@ -1422,6 +1516,8 @@ const visualScenarios = {
       const evidenceDetails = page.locator('.tutor-assistant-body details.evidence-block')
       if (await evidenceDetails.evaluate(el => el.open)) throw new Error('Tutor graph evidence should be collapsed by default')
       const firstCite = page.getByTestId('inline-citation-1').first()
+      await firstCite.scrollIntoViewIfNeeded()
+      await page.waitForTimeout(120)
       await firstCite.hover()
       const popover = page.getByTestId('citation-popover-1').first()
       await popover.waitFor({ state: 'visible' })
@@ -1491,6 +1587,11 @@ const visualScenarios = {
       const drawer = page.getByTestId('tutor-workspace-drawer')
       await drawer.waitFor({ state: 'visible' })
       await drawer.getByTestId('tutor-workspace-split').waitFor({ state: 'visible' })
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-testid="tutor-workspace-drawer"]')
+        return Boolean(el && !el.classList.contains('ws-drawer-slide-enter-active') && el.getBoundingClientRect().width >= 360)
+      })
+      await page.waitForTimeout(200)
       const zOrder = await page.evaluate(() => {
         const list = document.querySelector('[data-testid="tutor-workspace-list-pane"]')
         const content = document.querySelector('[data-testid="tutor-workspace-content-pane"]')
@@ -1525,6 +1626,39 @@ const visualScenarios = {
       await drawer.getByTestId('tutor-workspace-save-note-toggle').click()
       await drawer.getByTestId('tutor-workspace-save-note-submit').click()
       await drawer.getByTestId('tutor-workspace-note-success').waitFor({ state: 'visible' })
+    } },
+    { route: '/tutor?courseId=3&sectionId=32&entity=数据流图', name: 'tutor-intent-plan-localfs', async check(page) {
+      await page.getByTestId('tutor-workspace-toggle').click()
+      const drawer = page.getByTestId('tutor-workspace-drawer')
+      await drawer.waitFor({ state: 'visible' })
+      await drawer.getByTestId('tutor-local-dir-mount').click()
+      await drawer.getByTestId('tutor-local-dir-name').getByText('软工本机笔记').waitFor({ state: 'visible' })
+      await drawer.getByTestId('tutor-local-chip-本地复习提纲.md').click()
+      await page.getByTestId('tutor-local-file-pill').waitFor({ state: 'visible' })
+
+      const input = page.locator('#question-input')
+      await input.fill('/')
+      await page.getByTestId('tutor-slash-menu').waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-slash-option-plan').dispatchEvent('mousedown')
+      await page.getByTestId('tutor-intent-hint-chip').getByText('/plan').waitFor({ state: 'visible' })
+
+      await input.fill('结合我的本地提纲制定数据流图三步复习计划')
+      await page.getByTestId('tutor-send').click()
+
+      await page.getByTestId('tutor-trace-intent-badge').first().waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-trace-pruned-badge').first().getByText('已裁剪 8/10 工具').waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-execution-plan-count').first().getByText('2/2 步').waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-execution-plan-status').first().getByText('规划已完成').waitFor({ state: 'visible' })
+
+      await drawer.getByTestId('tutor-workspace-preview-local-write').click()
+      await drawer.getByTestId('tutor-local-diff-card').waitFor({ state: 'visible' })
+      const preWrites = await page.evaluate(() => (window).__smokeLocalFsWrites?.length ?? 0)
+      if (preWrites !== 0) throw new Error('Local FS write occurred before HITL confirmation')
+      await page.screenshot({ path: path.join(auditDir, `tutor-intent-plan-localfs-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
+      await drawer.getByTestId('tutor-local-write-confirm').click()
+      await drawer.getByTestId('tutor-local-success').waitFor({ state: 'visible' })
+      const postWrites = await page.evaluate(() => (window).__smokeLocalFsWrites?.length ?? 0)
+      if (postWrites !== 1) throw new Error(`Expected 1 local FS write after confirm, got ${postWrites}`)
     } },
     { route: '/flashcards', name: 'flashcards-recall', async check(page) {
       await page.getByTestId('flashcard-front').waitFor()
@@ -1911,6 +2045,9 @@ const visualScenarios = {
         throw new Error('Agent observability tools table overflows at desktop width')
       }
       await page.getByTestId('agent-obs-hitl-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-intent-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-intent-CONCEPT_QA').waitFor({ state: 'visible' })
+      await page.screenshot({ path: path.join(auditDir, `admin-agent-observability-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
       await page.getByTestId('agent-obs-traces-panel').getByText('STU-7F2A91').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-copy-trace').first().click()
       await page.getByTestId('agent-obs-refresh').click()
@@ -1980,6 +2117,50 @@ try {
       localStorage.setItem('slp-access-token', 'ui-smoke-access-token')
       localStorage.setItem('slp-user-name', '封版巡检')
       localStorage.setItem('slp-user-role', role)
+      const w = window
+      w.__smokeLocalFsWrites = []
+      const files = new Map([
+        ['本地复习提纲.md', '# 数据流图本机笔记\n- 加工规范待补充'],
+        ['数据流图复习讲义.md', '### 数据流图复习讲义\n- 数据流图分解'],
+      ])
+      const makeHandle = (name) => ({
+        kind: 'file',
+        name,
+        async getFile() {
+          const text = files.get(name) || ''
+          return {
+            name,
+            size: new Blob([text]).size,
+            lastModified: 1700000000000,
+            async text() { return text },
+          }
+        },
+        async createWritable() {
+          return {
+            async write(data) {
+              const txt = typeof data === 'string' ? data : ''
+              files.set(name, txt)
+              w.__smokeLocalFsWrites.push({ name, length: txt.length })
+            },
+            async close() {},
+          }
+        },
+      })
+      w.showDirectoryPicker = async () => ({
+        kind: 'directory',
+        name: '软工本机笔记',
+        async *entries() {
+          for (const key of files.keys()) {
+            yield [key, makeHandle(key)]
+          }
+        },
+        async getFileHandle(name) {
+          if (!files.has(name)) files.set(name, '')
+          return makeHandle(name)
+        },
+        async queryPermission() { return 'granted' },
+        async requestPermission() { return 'granted' },
+      })
     }, role)
     const visits = (role === 'GUEST' ? ['/login'] : routes).map(route => ({ route, name: '', check: null }))
     const scenariosOnly = process.env.UI_REVIEW_SCENARIOS_ONLY === '1'

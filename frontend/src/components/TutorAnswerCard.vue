@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Info, Lightbulb, Network, RotateCcw, Send, Sparkles, Square, Volume2, VolumeX } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import TutorAgentTracePanel from './TutorAgentTracePanel.vue'
+import TutorExecutionPlanCard from './TutorExecutionPlanCard.vue'
 import TutorHitlProposalCard from './TutorHitlProposalCard.vue'
 import type { HitlProposalItem, StudentUnresolvedQuestion, UnresolvedTriageResult } from '../api/types'
 import {
@@ -62,6 +63,7 @@ const emit = defineEmits<{
   'approve-hitl': [payload: { proposalId: string; overrides?: Record<string, unknown> }]
   'reject-hitl': [payload: { proposalId: string; reason?: string }]
   'open-hitl-target': [path: string]
+  'rerun-intent': [intentHint: string]
 }>()
 
 const copied = ref(false)
@@ -164,9 +166,12 @@ onBeforeUnmount(() => {
     </div>
 
     <TutorAgentTracePanel
-      v-if="item.agentTrace?.length && !item.error"
-      :steps="item.agentTrace"
+      v-if="(item.agentTrace?.length || item.intentRoute) && !item.error"
+      :steps="item.agentTrace || []"
       :socratic-mode="Boolean(item.socraticMode)"
+      :intent-route="item.intentRoute || null"
+      :can-rerun-intent="canRegenerate"
+      @rerun-intent="emit('rerun-intent', $event)"
     />
     <div
       v-else-if="item.socraticMode && !item.error"
@@ -176,6 +181,11 @@ onBeforeUnmount(() => {
       <Sparkles :size="13" aria-hidden="true" />
       <span>苏格拉底引导</span>
     </div>
+
+    <TutorExecutionPlanCard
+      v-if="item.executionPlan && !item.error"
+      :plan="item.executionPlan"
+    />
 
     <!-- 知识图谱证据收纳为低调“引用来源胶囊”（默认折叠，点击正文 [k] 时联动展开高亮） -->
     <details

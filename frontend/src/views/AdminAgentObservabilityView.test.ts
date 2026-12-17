@@ -173,4 +173,63 @@ describe('AdminAgentObservabilityView', () => {
     expect(errWrapper.get('[role="alert"]').text()).toContain('服务暂无权限')
     errWrapper.unmount()
   })
+
+  it('renders hybrid intent routing distribution, tool pruning averages, and plan trace badges cleanly', async () => {
+    learning.fetchAgentObservabilityOverview.mockResolvedValueOnce(sampleOverview({
+      summary: {
+        totalRuns: 20,
+        successRuns: 18,
+        failedRuns: 0,
+        degradedRuns: 2,
+        avgDurationMs: 610,
+        p95DurationMs: 920,
+        totalEstimatedTokens: 9600,
+        socraticRuns: 4,
+        socraticRatio: 20,
+        feynmanRuns: 3,
+        feynmanConvergedCount: 2,
+        routedRuns: 16,
+        prunedToolCallsTotal: 96,
+        planRuns: 5,
+      },
+      intents: [
+        { intent: 'CONCEPT_QA', displayLabel: '概念辨析与图谱溯源', invocations: 8 },
+        { intent: 'DIAGNOSIS_AND_PLAN', displayLabel: '学情诊断与学习规划', invocations: 5 },
+        { intent: 'LOCAL_FILE_INSPECT', displayLabel: '本机文档审阅与修订', invocations: 3 },
+      ],
+      recentTraces: [
+        {
+          traceId: 'trace-plan-1',
+          anonSessionTag: 'STU-77B201',
+          activityType: 'TUTOR_STREAM',
+          engine: 'agentscope-v3',
+          socraticMode: false,
+          delegatedAgents: ['LearnerContextAnalyst', 'GraphEvidenceCoach'],
+          toolCount: 4,
+          durationMs: 740,
+          estimatedTokens: 920,
+          status: 'SUCCESS',
+          routedIntent: 'DIAGNOSIS_AND_PLAN',
+          routeSource: 'EXPLICIT',
+          prunedToolCount: 8,
+          planStatus: 'COMPLETED',
+          timestamp: '2026-12-17T08:00:00Z',
+        },
+      ],
+    }))
+
+    const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+
+    const intentPanel = wrapper.get('[data-testid="agent-obs-intent-panel"]')
+    expect(intentPanel.text()).toContain('16 次')
+    expect(intentPanel.text()).toContain('96 次')
+    expect(intentPanel.text()).toContain('6 个')
+    expect(intentPanel.text()).toContain('5 次')
+    expect(wrapper.get('[data-testid="agent-obs-intent-CONCEPT_QA"]').text()).toContain('8 次 (50%)')
+    expect(wrapper.get('[data-testid="agent-obs-trace-row"]').text()).toContain("'/' 指令")
+    expect(wrapper.get('[data-testid="agent-obs-trace-row"]').text()).toContain('已裁剪 8 工具')
+    expect(wrapper.get('[data-testid="agent-obs-trace-row"]').text()).toContain('多步规划·已完成')
+    wrapper.unmount()
+  })
 })

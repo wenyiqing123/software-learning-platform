@@ -20,6 +20,29 @@ const ACTIVITY_LABELS: Record<string, string> = {
   HITL_DECISION: 'HITL 审批',
 }
 
+const INTENT_LABELS: Record<string, string> = {
+  CONCEPT_QA: '概念辨析与图谱溯源',
+  DOC_AUTHORING: '学习文档生成与修订',
+  LOCAL_FILE_INSPECT: '本机文档审阅与修订',
+  DIAGNOSIS_AND_PLAN: '学情诊断与学习规划',
+  STUDY_ACTION_HITL: '学习闭环行动确认',
+  SOCRATIC_OR_FEYNMAN: '苏格拉底启发与费曼引导',
+}
+
+const ROUTE_SOURCE_LABELS: Record<string, string> = {
+  EXPLICIT: "'/' 指令",
+  RULE: '规则路由',
+  LLM: '轻量模型',
+  FALLBACK: '兜底',
+}
+
+const PLAN_STATUS_LABELS: Record<string, string> = {
+  COMPLETED: '已完成',
+  RUNNING: '执行中',
+  FAILED: '部分降级',
+  PENDING: '待执行',
+}
+
 const HITL_ACTION_LABELS: Record<string, string> = {
   CREATE_LEARNING_NOTE: '保存学习笔记',
   CREATE_FLASHCARD: '加入概念闪卡',
@@ -100,6 +123,32 @@ const hasAnySample = computed(() => {
   const data = overview.value
   if (!data) return false
   return data.summary.totalRuns > 0 || data.hitl.totalProposals > 0 || data.recentTraces.length > 0
+})
+
+const intentMetrics = computed(() => {
+  const summary = overview.value?.summary
+  const routedRuns = summary?.routedRuns ?? 0
+  const prunedTotal = summary?.prunedToolCallsTotal ?? 0
+  const planRuns = summary?.planRuns ?? 0
+  const avgPruned = routedRuns === 0 ? 0 : Math.round((prunedTotal * 10) / routedRuns) / 10
+  const planRatio = routedRuns === 0 ? 0 : Math.round((planRuns * 1000) / routedRuns) / 10
+  const rawList = overview.value?.intents ?? []
+  const intentTotal = rawList.reduce((sum, item) => sum + item.invocations, 0)
+  const bars = rawList.map(item => ({
+    ...item,
+    label: item.displayLabel || INTENT_LABELS[item.intent] || item.intent,
+    pct: intentTotal === 0 ? 0 : Math.round((item.invocations * 1000) / intentTotal) / 10,
+  }))
+  return {
+    routedRuns,
+    prunedTotal,
+    avgPruned,
+    planRuns,
+    planRatio,
+    intentTotal,
+    bars,
+    hasData: routedRuns > 0 || prunedTotal > 0 || planRuns > 0 || bars.length > 0,
+  }
 })
 
 const hitlSegments = computed(() => {
@@ -254,6 +303,58 @@ onBeforeUnmount(() => {
       />
 
       <template v-else>
+        <section class="obs-panel" aria-label="意图路由与多步规划分布" data-testid="agent-obs-intent-panel">
+          <header class="obs-panel-head">
+            <div>
+              <h2>混合意图路由与多步规划分布</h2>
+              <p>汇总 6 类意图识别、动态工具裁剪与 Plan-and-Execute 多步规划执行统计。</p>
+            </div>
+            <span class="obs-feynman-badge">
+              多步规划 {{ intentMetrics.planRuns }} 次 · 占比 {{ intentMetrics.planRatio }}%
+            </span>
+          </header>
+
+          <div class="obs-intent-summary-row">
+            <span class="obs-subagent-chip">
+              <strong>路由执行次数</strong>
+              <span>{{ intentMetrics.routedRuns }} 次</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>累计裁剪无关工具</strong>
+              <span>{{ intentMetrics.prunedTotal }} 次</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>平均每次裁剪工具</strong>
+              <span>{{ intentMetrics.avgPruned }} 个</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>多步规划触发</strong>
+              <span>{{ intentMetrics.planRuns }} 次</span>
+            </span>
+          </div>
+
+          <div v-if="intentMetrics.bars.length" class="obs-intent-bars">
+            <div
+              v-for="row in intentMetrics.bars"
+              :key="row.intent"
+              class="obs-intent-bar-row"
+              :data-testid="`agent-obs-intent-${row.intent}`"
+            >
+              <div class="obs-intent-bar-label">
+                <span>{{ row.label }}</span>
+                <span class="obs-intent-bar-count">{{ row.invocations }} 次 ({{ row.pct }}%)</span>
+              </div>
+              <div class="obs-intent-track">
+                <span
+                  class="obs-intent-fill"
+                  :style="{ width: `${row.invocations > 0 ? Math.max(4, row.pct) : 0}%` }"
+                ></span>
+              </div>
+            </div>
+          </div>
+          <p v-else class="obs-empty-inline">暂未产生混合意图路由统计样本。</p>
+        </section>
+
         <section class="obs-panel" aria-label="SubAgent 与工具性能明细" data-testid="agent-obs-tools-panel">
           <header class="obs-panel-head">
             <div>
@@ -351,6 +452,16 @@ onBeforeUnmount(() => {
                 <div class="obs-trace-badges">
                   <span class="obs-status-badge" :class="statusClass(item.status)">{{ statusLabel(item.status) }}</span>
                   <span class="obs-activity-tag">{{ activityLabel(item.activityType) }}</span>
+                  <span v-if="item.routedIntent" class="obs-intent-tag" data-testid="agent-obs-trace-intent">
+                    {{ INTENT_LABELS[item.routedIntent] || item.routedIntent }}
+                    <template v-if="item.routeSource"> · {{ ROUTE_SOURCE_LABELS[item.routeSource] || item.routeSource }}</template>
+                  </span>
+                  <span v-if="item.prunedToolCount && item.prunedToolCount > 0" class="obs-pruned-tag">
+                    已裁剪 {{ item.prunedToolCount }} 工具
+                  </span>
+                  <span v-if="item.planStatus" class="obs-plan-tag">
+                    多步规划·{{ PLAN_STATUS_LABELS[item.planStatus] || item.planStatus }}
+                  </span>
                   <span v-if="item.socraticMode" class="obs-socratic-tag">苏格拉底引导</span>
                   <span v-if="item.hitlActionType" class="obs-hitl-tag">
                     {{ HITL_ACTION_LABELS[item.hitlActionType] || item.hitlActionType }}
@@ -841,6 +952,77 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.5;
+}
+
+.obs-intent-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.obs-intent-bars {
+  display: grid;
+  gap: 8px;
+}
+
+.obs-intent-bar-row {
+  display: grid;
+  gap: 4px;
+}
+
+.obs-intent-bar-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.obs-intent-bar-count {
+  color: var(--text-muted);
+}
+
+.obs-intent-track {
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+
+.obs-intent-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  transition: width var(--motion);
+}
+
+.obs-intent-tag,
+.obs-pruned-tag,
+.obs-plan-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.obs-intent-tag {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.obs-pruned-tag {
+  color: var(--text-muted);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+}
+
+.obs-plan-tag {
+  color: var(--info-strong);
+  background: var(--info-soft);
 }
 
 @media (max-width: 1100px) {

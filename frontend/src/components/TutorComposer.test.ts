@@ -128,4 +128,51 @@ describe('TutorComposer', () => {
     expect(socraticSwitch.attributes('aria-checked')).toBe('true')
     expect(socraticSwitch.classes()).toContain('is-active')
   })
+
+  it('opens slash skill listbox on / input, supports ArrowDown/Enter selection, intent chip clear, and local file pills', async () => {
+    const wrapper = mount(TutorComposer, { props: { ...baseProps, question: '' } })
+    const textarea = wrapper.get('#question-input')
+
+    await textarea.setValue('/')
+    await wrapper.setProps({ question: '/' })
+    const menu = wrapper.get('[data-testid="tutor-slash-menu"]')
+    expect(menu.attributes('role')).toBe('listbox')
+    expect(menu.text()).toContain('/doc')
+    expect(menu.text()).toContain('/diff')
+    expect(menu.text()).toContain('/diag')
+    expect(menu.text()).toContain('/plan')
+    expect(menu.text()).toContain('/action')
+    expect(menu.text()).toContain('/socratic')
+
+    // 向下选中 /plan（初始 index=0 为 /doc，按 3 次到 /plan）并按 Enter 应用
+    await textarea.trigger('keydown', { key: 'ArrowDown' })
+    await textarea.trigger('keydown', { key: 'ArrowDown' })
+    await textarea.trigger('keydown', { key: 'ArrowDown' })
+    await textarea.trigger('keydown.enter')
+
+    expect(wrapper.emitted('update:intentHint')?.at(-1)).toEqual(['plan'])
+    expect(wrapper.emitted('update:question')?.at(-1)).toEqual([''])
+    expect(wrapper.emitted('submit')).toBeUndefined()
+
+    await wrapper.setProps({
+      question: '',
+      intentHint: 'plan',
+      localFiles: [
+        { filename: 'notes.md', extension: '.md', content: '# 笔记', sha256: 'abc', sizeBytes: 12, truncated: true },
+      ],
+    })
+    expect(wrapper.get('[data-testid="tutor-intent-hint-chip"]').text()).toContain('/plan')
+    const localPill = wrapper.get('[data-testid="tutor-local-file-pill"]')
+    expect(localPill.text()).toContain('notes.md')
+    expect(localPill.text()).toContain('节选')
+
+    // 引用本机文件时即使输入框为空也可直接发送
+    expect(wrapper.get('[data-testid="tutor-send"]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('[data-testid="tutor-intent-hint-clear"]').trigger('click')
+    expect(wrapper.emitted('update:intentHint')?.at(-1)).toEqual([''])
+
+    await wrapper.get('[data-testid="tutor-local-file-remove"]').trigger('click')
+    expect(wrapper.emitted('remove-local-file')?.[0]).toEqual(['notes.md'])
+  })
 })

@@ -7,6 +7,7 @@ import type {
   FeynmanSessionResetResponse,
   HitlDecisionResponse,
   HitlProposalItem,
+  LocalFileContextPayload,
   RejectHitlPayload,
   SaveWorkspaceNotePayload,
   SaveWorkspaceNoteResponse,
@@ -72,6 +73,8 @@ export async function streamAsk(
     attachments?: StreamAskAttachmentPayload[]
     sessionId?: string
     socraticMode?: boolean
+    intentHint?: string
+    localFiles?: LocalFileContextPayload[]
   }
 ) {
   const request = () => fetch('/api/ai/ask/stream', {

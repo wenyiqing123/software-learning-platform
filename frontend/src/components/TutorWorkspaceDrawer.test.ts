@@ -198,4 +198,87 @@ describe('TutorWorkspaceDrawer', () => {
 
     wrapper.unmount()
   })
+
+  it('supports local learning directory mount controls, silent fallback, file attach, and HITL local diff confirmation', async () => {
+    const unsupportedWrapper = mount(TutorWorkspaceDrawer, {
+      props: {
+        open: true,
+        workspace: sampleWorkspace,
+        localSupported: false,
+      },
+    })
+    expect(unsupportedWrapper.get('[data-testid="tutor-local-dir-band"]').text()).toContain('暂不支持目录直连')
+    expect(unsupportedWrapper.find('[data-testid="tutor-local-dir-mount"]').exists()).toBe(false)
+    expect(unsupportedWrapper.find('[data-testid="tutor-workspace-preview-local-write"]').exists()).toBe(false)
+
+    const mountedWrapper = mount(TutorWorkspaceDrawer, {
+      props: {
+        open: true,
+        workspace: sampleWorkspace,
+        localSupported: true,
+        localMounted: true,
+        localDirectoryName: '软工复习笔记本',
+        localWritable: true,
+        localFiles: [
+          {
+            name: '需求分析笔记.md',
+            extension: '.md',
+            sizeBytes: 340,
+            lastModified: 1700000000000,
+            oversized: false,
+            handle: {} as never,
+          },
+          {
+            name: '超大资料.txt',
+            extension: '.txt',
+            sizeBytes: 300_000,
+            lastModified: 1700000000000,
+            oversized: true,
+            handle: {} as never,
+          },
+        ],
+        attachedLocalFilenames: [],
+        pendingLocalWrite: {
+          filename: '需求分析讲义.md',
+          directoryName: '软工复习笔记本',
+          mode: 'OVERWRITE',
+          beforeText: '旧',
+          afterText: '新',
+          diff: {
+            changed: true,
+            addedLines: 1,
+            removedLines: 1,
+            diffText: '--- a\n+++ b\n@@ -1,1 +1,1 @@\n- 旧\n+ 新',
+            lines: [
+              { id: 0, kind: 'del', text: '- 旧' },
+              { id: 1, kind: 'add', text: '+ 新' },
+            ],
+            degraded: false,
+          },
+          confirming: false,
+          error: '',
+        },
+      },
+    })
+
+    expect(mountedWrapper.get('[data-testid="tutor-local-dir-name"]').text()).toBe('软工复习笔记本')
+    expect(mountedWrapper.get('[data-testid="tutor-local-file-list"]').text()).toContain('超 256 KB')
+
+    await mountedWrapper.get('[data-testid="tutor-local-chip-需求分析笔记.md"]').trigger('click')
+    expect(mountedWrapper.emitted('attach-local-file')?.[0]).toEqual(['需求分析笔记.md'])
+
+    await mountedWrapper.get('[data-testid="tutor-workspace-preview-local-write"]').trigger('click')
+    expect(mountedWrapper.emitted('preview-local-write')?.[0]).toMatchObject([{ filename: '需求分析讲义.md' }])
+
+    const diffCard = mountedWrapper.get('[data-testid="tutor-local-diff-card"]')
+    expect(diffCard.text()).toContain('覆盖更新')
+    expect(diffCard.text()).toContain('+1 / -1')
+    expect(diffCard.text()).toContain('本机原版 -> AI 工作区建议版')
+
+    await mountedWrapper.get('[data-testid="tutor-local-write-confirm"]').trigger('click')
+    expect(mountedWrapper.emitted('confirm-local-write')).toHaveLength(1)
+
+    await mountedWrapper.get('[data-testid="tutor-local-write-cancel"]').trigger('click')
+    expect(mountedWrapper.emitted('cancel-local-write')).toHaveLength(1)
+  })
 })

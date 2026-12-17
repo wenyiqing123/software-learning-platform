@@ -1,4 +1,11 @@
-import type { HitlProposalItem, TripleProvenance, TutorAgentTraceStep, TutorHintResult } from '../api/types'
+import type {
+  HitlProposalItem,
+  TripleProvenance,
+  TutorAgentTraceStep,
+  TutorExecutionPlan,
+  TutorHintResult,
+  TutorIntentRoute,
+} from '../api/types'
 
 /** 助教页面在后台静默锁定的知识图谱增强模式 */
 export const LOCKED_TUTOR_MODE = 'RANKED' as const
@@ -24,6 +31,14 @@ export interface TutorAnswerResult {
   socraticMode?: boolean
   agentTrace?: TutorAgentTraceStep[]
   hitlProposals?: HitlProposalItem[]
+  intentRoute?: TutorIntentRoute | null
+  executionPlan?: TutorExecutionPlan | null
+}
+
+export interface TutorLocalFileSummary {
+  filename: string
+  extension?: string
+  truncated?: boolean
 }
 
 export interface TutorAttachmentSummary {
@@ -43,6 +58,7 @@ export interface TutorChatMessage {
     results?: TutorAnswerResult[]
     hint?: TutorHintResult
     attachments?: TutorAttachmentSummary[]
+    localFiles?: TutorLocalFileSummary[]
     incomplete?: boolean
     [key: string]: unknown
   }

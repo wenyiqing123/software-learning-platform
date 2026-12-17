@@ -1,16 +1,56 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { CheckCircle2, ChevronDown, CircleAlert, Clock3, Lightbulb, Sparkles } from '@lucide/vue'
-import type { TutorAgentTraceStep } from '../api/types'
+import { computed, ref } from 'vue'
+import { CheckCircle2, ChevronDown, CircleAlert, Clock3, Compass, Lightbulb, RefreshCw, Scissors, Sparkles } from '@lucide/vue'
+import type { TutorAgentTraceStep, TutorIntentRoute } from '../api/types'
 
 const props = withDefaults(defineProps<{
   steps: TutorAgentTraceStep[]
   streaming?: boolean
   socraticMode?: boolean
+  intentRoute?: TutorIntentRoute | null
+  canRerunIntent?: boolean
 }>(), {
   streaming: false,
   socraticMode: false,
+  intentRoute: null,
+  canRerunIntent: false,
 })
+
+const emit = defineEmits<{
+  'rerun-intent': [intentHint: string]
+}>()
+
+const rerunOpen = ref(false)
+
+const RERUN_INTENT_OPTIONS = [
+  { hint: 'qa', intent: 'CONCEPT_QA', label: '概念辨析' },
+  { hint: 'doc', intent: 'DOC_AUTHORING', label: '生成讲义' },
+  { hint: 'diff', intent: 'LOCAL_FILE_INSPECT', label: '审阅本机' },
+  { hint: 'diag', intent: 'DIAGNOSIS_AND_PLAN', label: '学情诊断' },
+  { hint: 'plan', intent: 'DIAGNOSIS_AND_PLAN', label: '多步规划' },
+  { hint: 'action', intent: 'STUDY_ACTION_HITL', label: '行动提案' },
+  { hint: 'socratic', intent: 'SOCRATIC_OR_FEYNMAN', label: '苏格拉底' },
+]
+
+function routeSourceLabel(source?: string): string {
+  switch ((source || '').toUpperCase()) {
+    case 'EXPLICIT':
+      return "'/' 指令"
+    case 'RULE':
+      return '规则路由'
+    case 'LLM':
+      return '轻量模型'
+    case 'FALLBACK':
+      return '兜底'
+    default:
+      return ''
+  }
+}
+
+function selectRerunIntent(hint: string) {
+  rerunOpen.value = false
+  emit('rerun-intent', hint)
+}
 
 const AGENT_LABELS: Record<string, string> = {
   TutorCoordinator: '总控助教',
@@ -137,14 +177,34 @@ const parallelMetrics = computed(() => {
 
 <template>
   <details
-    v-if="steps.length"
+    v-if="steps.length || intentRoute"
     class="agent-trace-panel"
     data-testid="tutor-agent-trace"
   >
     <summary class="agent-trace-summary">
       <Sparkles :size="14" class="agent-trace-icon" aria-hidden="true" />
       <span class="agent-trace-title">
-        {{ streaming ? '多智能体协作查证中' : '智能体协作轨迹' }} · {{ steps.length }} 步
+        {{ streaming ? '多智能体协作查证中' : '智能体协作轨迹' }}<template v-if="steps.length"> · {{ steps.length }} 步</template>
+      </span>
+      <span
+        v-if="intentRoute"
+        class="agent-trace-intent-badge"
+        data-testid="tutor-trace-intent-badge"
+      >
+        <Compass :size="12" aria-hidden="true" />
+        <span>{{ intentRoute.label }}</span>
+        <span v-if="routeSourceLabel(intentRoute.source)" class="agent-trace-source-tag">
+          {{ routeSourceLabel(intentRoute.source) }}
+        </span>
+      </span>
+      <span
+        v-if="intentRoute && intentRoute.prunedToolCount > 0"
+        class="agent-trace-pruned-badge"
+        data-testid="tutor-trace-pruned-badge"
+        :title="`已动态裁剪 ${intentRoute.prunedToolCount} 个无关工具，仅保留所需能力组`"
+      >
+        <Scissors :size="12" aria-hidden="true" />
+        <span>已裁剪 {{ intentRoute.prunedToolCount }}/{{ intentRoute.totalToolCount }} 工具</span>
       </span>
       <span
         v-if="parallelMetrics.active"
@@ -172,7 +232,46 @@ const parallelMetrics = computed(() => {
     </summary>
 
     <div class="agent-trace-body">
-      <ul class="agent-trace-list">
+      <div
+        v-if="intentRoute || canRerunIntent"
+        class="agent-trace-intent-bar"
+        data-testid="tutor-trace-intent-bar"
+      >
+        <span v-if="intentRoute?.reason" class="agent-trace-intent-reason">
+          路由依据：{{ intentRoute.reason }}
+        </span>
+        <button
+          v-if="canRerunIntent && !streaming"
+          type="button"
+          class="agent-trace-rerun-toggle"
+          data-testid="tutor-trace-rerun-toggle"
+          @click="rerunOpen = !rerunOpen"
+        >
+          <RefreshCw :size="12" aria-hidden="true" />
+          <span>{{ rerunOpen ? '收起意图选项' : '切换意图重跑' }}</span>
+        </button>
+      </div>
+
+      <div
+        v-if="rerunOpen && canRerunIntent && !streaming"
+        class="agent-trace-rerun-grid"
+        data-testid="tutor-trace-rerun-grid"
+      >
+        <button
+          v-for="opt in RERUN_INTENT_OPTIONS"
+          :key="opt.hint"
+          type="button"
+          class="agent-trace-rerun-chip"
+          :class="{ 'is-current': intentRoute?.intent === opt.intent }"
+          :data-testid="`tutor-trace-rerun-${opt.hint}`"
+          @click="selectRerunIntent(opt.hint)"
+        >
+          <span>/{{ opt.hint }}</span>
+          <span>{{ opt.label }}</span>
+        </button>
+      </div>
+
+      <ul v-if="steps.length" class="agent-trace-list">
         <li
           v-for="step in steps"
           :key="step.id"
@@ -400,6 +499,102 @@ const parallelMetrics = computed(() => {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.agent-trace-intent-badge,
+.agent-trace-pruned-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.agent-trace-intent-badge {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.agent-trace-source-tag {
+  padding: 0 5px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.agent-trace-pruned-badge {
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+}
+
+.agent-trace-intent-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 12px;
+}
+
+.agent-trace-intent-reason {
+  color: var(--text-muted);
+}
+
+.agent-trace-rerun-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: color var(--motion), border-color var(--motion), background-color var(--motion);
+}
+
+.agent-trace-rerun-toggle:hover {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--border-default);
+}
+
+.agent-trace-rerun-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.agent-trace-rerun-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color var(--motion), background-color var(--motion);
+}
+
+.agent-trace-rerun-chip:hover,
+.agent-trace-rerun-chip.is-current {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--border-default);
 }
 
 @media (max-width: 720px) {

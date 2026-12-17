@@ -126,4 +126,41 @@ describe('TutorAgentTracePanel', () => {
     await wrapper.get('[data-testid="tutor-agent-trace"] summary').trigger('click')
     expect(wrapper.findAll('[data-testid="tutor-trace-step-parallel"]')).toHaveLength(2)
   })
+
+  it('displays intent route badge, pruned tool count, and supports switching intent rerun without leaking restricted modes', async () => {
+    const wrapper = mount(TutorAgentTracePanel, {
+      props: {
+        steps: sampleSteps,
+        canRerunIntent: true,
+        intentRoute: {
+          intent: 'DIAGNOSIS_AND_PLAN',
+          label: '学情诊断与学习规划',
+          source: 'EXPLICIT',
+          confidence: 0.99,
+          reason: "显式命中 '/' 指令",
+          activeToolGroups: ['LEARNER_CONTEXT', 'GRAPH_EVIDENCE'],
+          prunedToolCount: 8,
+          totalToolCount: 10,
+          parallelFanout: true,
+          requiresPlan: true,
+        },
+      },
+    })
+
+    expect(wrapper.get('[data-testid="tutor-trace-intent-badge"]').text()).toContain('学情诊断与学习规划')
+    expect(wrapper.get('[data-testid="tutor-trace-intent-badge"]').text()).toContain("'/' 指令")
+    expect(wrapper.get('[data-testid="tutor-trace-pruned-badge"]').text()).toContain('已裁剪 8/10 工具')
+
+    await wrapper.get('[data-testid="tutor-agent-trace"] summary').trigger('click')
+    expect(wrapper.get('[data-testid="tutor-trace-intent-bar"]').text()).toContain("显式命中 '/' 指令")
+
+    await wrapper.get('[data-testid="tutor-trace-rerun-toggle"]').trigger('click')
+    const grid = wrapper.get('[data-testid="tutor-trace-rerun-grid"]')
+    expect(grid.text()).not.toContain('RANKED')
+    expect(grid.text()).not.toContain('DIRECT')
+    expect(grid.text()).not.toContain('TRIPLES')
+
+    await wrapper.get('[data-testid="tutor-trace-rerun-doc"]').trigger('click')
+    expect(wrapper.emitted('rerun-intent')).toEqual([['doc']])
+  })
 })

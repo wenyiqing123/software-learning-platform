@@ -3,12 +3,15 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   BookmarkPlus,
   CheckCircle2,
+  CircleAlert,
   Download,
   FileCode2,
   FileSpreadsheet,
   FileText,
   FolderKanban,
+  FolderOpen,
   GitCompareArrows,
+  Paperclip,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
@@ -16,6 +19,10 @@ import {
 } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import MermaidDiagram from './MermaidDiagram.vue'
+import type {
+  LocalDirectoryFileEntry,
+  PendingLocalWritePreview,
+} from '../composables/useLocalDirectoryWorkspace'
 import type {
   Course,
   KnowledgePoint,
@@ -48,6 +55,16 @@ const props = withDefaults(defineProps<{
   savingNote?: boolean
   saveNoteResult?: SaveWorkspaceNoteResponse | null
   saveNoteError?: string
+  localSupported?: boolean
+  localMounted?: boolean
+  localDirectoryName?: string
+  localWritable?: boolean
+  localScanning?: boolean
+  localFiles?: LocalDirectoryFileEntry[]
+  attachedLocalFilenames?: string[]
+  pendingLocalWrite?: PendingLocalWritePreview | null
+  localError?: string
+  localSuccessMessage?: string
 }>(), {
   loading: false,
   error: '',
@@ -60,6 +77,16 @@ const props = withDefaults(defineProps<{
   savingNote: false,
   saveNoteResult: null,
   saveNoteError: '',
+  localSupported: false,
+  localMounted: false,
+  localDirectoryName: '',
+  localWritable: true,
+  localScanning: false,
+  localFiles: () => [],
+  attachedLocalFilenames: () => [],
+  pendingLocalWrite: null,
+  localError: '',
+  localSuccessMessage: '',
 })
 
 const emit = defineEmits<{
@@ -69,6 +96,14 @@ const emit = defineEmits<{
   'save-note': [payload: { filename: string; request: SaveWorkspaceNotePayload }]
   'open-note-target': [targetPath: string]
   'width-change': [widthPx: number]
+  'mount-local-dir': []
+  'refresh-local-dir': []
+  'unmount-local-dir': []
+  'attach-local-file': [filename: string]
+  'detach-local-file': [filename: string]
+  'preview-local-write': [payload: { filename: string; content: string }]
+  'confirm-local-write': []
+  'cancel-local-write': []
 }>()
 
 const drawerRef = ref<HTMLElement | null>(null)
@@ -172,7 +207,8 @@ const quotaSummary = computed(() => {
 
 const maxDrawerWidth = computed(() => {
   const hostW = resolveHostWidth()
-  return Math.max(MIN_DRAWER_WIDTH, hostW - 40)
+  const reserveLeft = hostW >= 1120 ? 460 : hostW >= 980 ? 420 : 40
+  return Math.max(MIN_DRAWER_WIDTH, hostW - reserveLeft)
 })
 
 const effectiveListWidth = computed(() => (listCollapsed.value ? 0 : listWidth.value))
@@ -199,15 +235,17 @@ function resolveHostWidth(): number {
 }
 
 function computeDefaultDrawerWidth(hostW: number): number {
-  const target = Math.round(Math.min(820, Math.max(540, hostW * 0.66)))
-  const maxW = Math.max(MIN_DRAWER_WIDTH, hostW - 40)
+  const reserveLeft = hostW >= 1120 ? 460 : hostW >= 980 ? 420 : 40
+  const maxW = Math.max(MIN_DRAWER_WIDTH, hostW - reserveLeft)
+  const target = Math.round(Math.min(720, Math.max(480, hostW * 0.54)))
   return clampNumber(target, MIN_DRAWER_WIDTH, maxW)
 }
 
 function syncBoundsOnResize() {
   if (!props.open) return
   const hostW = resolveHostWidth()
-  const maxW = Math.max(MIN_DRAWER_WIDTH, hostW - 40)
+  const reserveLeft = hostW >= 1120 ? 460 : hostW >= 980 ? 420 : 40
+  const maxW = Math.max(MIN_DRAWER_WIDTH, hostW - reserveLeft)
   if (!hasManualDrawerWidth.value) {
     drawerWidth.value = computeDefaultDrawerWidth(hostW)
   } else {
@@ -251,7 +289,8 @@ function startEdgeDrag(event: PointerEvent) {
   const startX = event.clientX
   const startWidth = drawerWidth.value
   const hostW = resolveHostWidth()
-  const maxW = Math.max(MIN_DRAWER_WIDTH, hostW - 40)
+  const reserveLeft = hostW >= 1120 ? 460 : hostW >= 980 ? 420 : 40
+  const maxW = Math.max(MIN_DRAWER_WIDTH, hostW - reserveLeft)
   resizingMode.value = 'drawer'
   pendingDrawerClose.value = false
 
@@ -420,6 +459,9 @@ watch(
       stopActiveDrag()
       emit('width-change', 0)
       return
+    }
+    if (!hasManualDrawerWidth.value && typeof window !== 'undefined' && window.innerWidth >= 1120) {
+      drawerWidth.value = computeDefaultDrawerWidth(window.innerWidth - 64)
     }
     await nextTick()
     if (!hasManualDrawerWidth.value) {
@@ -607,6 +649,166 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="ws-drawer-body">
+      <section class="ws-local-dir-band" data-testid="tutor-local-dir-band" aria-label="本机学习目录挂载">
+        <div class="ws-local-dir-head">
+          <div class="ws-local-dir-meta">
+            <FolderOpen :size="14" class="ws-local-dir-icon" aria-hidden="true" />
+            <strong>本机学习目录</strong>
+            <span v-if="localMounted" class="ws-local-dir-name" data-testid="tutor-local-dir-name">
+              {{ localDirectoryName || '已授权目录' }}
+            </span>
+            <span v-if="localMounted && !localWritable" class="ws-local-ro-pill">仅只读</span>
+            <span v-else-if="!localSupported" class="ws-local-muted-note">
+              当前浏览器暂不支持目录直连，可使用下方下载/转存笔记
+            </span>
+            <span v-else-if="!localMounted" class="ws-local-muted-note">
+              支持本地 .md / .mmd / .csv / .txt 协同读写
+            </span>
+          </div>
+
+          <div class="ws-local-dir-actions">
+            <button
+              v-if="localSupported && !localMounted"
+              type="button"
+              class="button button-outline button-small"
+              data-testid="tutor-local-dir-mount"
+              @click="emit('mount-local-dir')"
+            >
+              绑定本机文件夹
+            </button>
+            <template v-else-if="localMounted">
+              <button
+                type="button"
+                class="ws-local-mini-btn"
+                :disabled="localScanning"
+                data-testid="tutor-local-dir-refresh"
+                @click="emit('refresh-local-dir')"
+              >
+                <RefreshCw :size="12" aria-hidden="true" />
+                <span>{{ localScanning ? '扫描中' : '刷新' }}</span>
+              </button>
+              <button
+                type="button"
+                class="ws-local-mini-btn"
+                data-testid="tutor-local-dir-unmount"
+                @click="emit('unmount-local-dir')"
+              >
+                解绑
+              </button>
+            </template>
+          </div>
+        </div>
+
+        <div
+          v-if="localMounted && localFiles.length"
+          class="ws-local-file-chips"
+          data-testid="tutor-local-file-list"
+        >
+          <span
+            v-for="lf in localFiles"
+            :key="lf.name"
+            class="ws-local-file-item"
+          >
+            <span class="ws-local-file-name" :title="lf.name">{{ lf.name }}</span>
+            <button
+              v-if="attachedLocalFilenames.includes(lf.name)"
+              type="button"
+              class="ws-local-chip-btn is-attached"
+              :data-testid="`tutor-local-chip-${lf.name}`"
+              @click="emit('detach-local-file', lf.name)"
+            >
+              <span>已引用</span>
+              <X :size="11" aria-hidden="true" />
+            </button>
+            <button
+              v-else-if="!lf.oversized"
+              type="button"
+              class="ws-local-chip-btn"
+              :data-testid="`tutor-local-chip-${lf.name}`"
+              @click="emit('attach-local-file', lf.name)"
+            >
+              <Paperclip :size="11" aria-hidden="true" />
+              <span>引用到提问</span>
+            </button>
+            <span v-else class="ws-local-oversized-tag">超 256 KB</span>
+          </span>
+        </div>
+        <p v-else-if="localMounted && !localScanning" class="ws-local-empty-note">
+          当前目录顶层暂无 .md / .mmd / .csv / .txt 文件，AI 生成产物后可一键比对写入此目录。
+        </p>
+
+        <p v-if="localError" class="ws-local-feedback is-error" role="alert" data-testid="tutor-local-error">
+          <CircleAlert :size="13" aria-hidden="true" />
+          <span>{{ localError }}</span>
+        </p>
+        <p v-else-if="localSuccessMessage" class="ws-local-feedback is-success" data-testid="tutor-local-success">
+          <CheckCircle2 :size="13" aria-hidden="true" />
+          <span>{{ localSuccessMessage }}</span>
+        </p>
+      </section>
+
+      <div
+        v-if="pendingLocalWrite"
+        class="ws-local-diff-card"
+        data-testid="tutor-local-diff-card"
+      >
+        <div class="ws-local-diff-head">
+          <div class="ws-local-diff-title">
+            <span class="ws-local-mode-badge" :class="pendingLocalWrite.mode === 'NEW' ? 'is-new' : 'is-overwrite'">
+              {{ pendingLocalWrite.mode === 'NEW' ? '新建写入' : '覆盖更新' }}
+            </span>
+            <strong>{{ pendingLocalWrite.directoryName }} / {{ pendingLocalWrite.filename }}</strong>
+            <span class="ws-diff-stats">
+              +{{ pendingLocalWrite.diff.addedLines }} / -{{ pendingLocalWrite.diff.removedLines }}
+            </span>
+          </div>
+          <span class="ws-local-hitl-tag">人工审核确认</span>
+        </div>
+
+        <p class="ws-local-diff-subtitle">
+          对比方向：本机原版 -&gt; AI 工作区建议版（未经确认绝不自动改写硬盘文件）
+        </p>
+
+        <div class="ws-diff-lines ws-local-diff-scroll">
+          <template v-if="pendingLocalWrite.diff.changed && pendingLocalWrite.diff.lines.length">
+            <div
+              v-for="line in pendingLocalWrite.diff.lines"
+              :key="line.id"
+              class="ws-diff-line"
+              :class="`is-${line.kind}`"
+            >
+              {{ line.text }}
+            </div>
+          </template>
+          <p v-else class="ws-diff-empty">内容与本机版本一致，确认后将保持并刷新时间戳。</p>
+        </div>
+
+        <p v-if="pendingLocalWrite.error" class="ws-inline-error" role="alert" data-testid="tutor-local-write-error">
+          {{ pendingLocalWrite.error }}
+        </p>
+
+        <div class="ws-local-diff-actions">
+          <button
+            type="button"
+            class="button button-outline button-small"
+            :disabled="pendingLocalWrite.confirming"
+            data-testid="tutor-local-write-cancel"
+            @click="emit('cancel-local-write')"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="button button-dark button-small"
+            :disabled="pendingLocalWrite.confirming"
+            data-testid="tutor-local-write-confirm"
+            @click="emit('confirm-local-write')"
+          >
+            {{ pendingLocalWrite.confirming ? '正在写入本机...' : '确认写入本机' }}
+          </button>
+        </div>
+      </div>
+
       <p v-if="error" class="ws-inline-error" role="alert" data-testid="tutor-workspace-error">
         {{ error }}
       </p>
@@ -749,6 +951,16 @@ onBeforeUnmount(() => {
                   >
                     <Download :size="13" aria-hidden="true" />
                     <span>{{ downloading ? '下载中...' : '下载文件' }}</span>
+                  </button>
+                  <button
+                    v-if="localSupported && localMounted && localWritable"
+                    type="button"
+                    class="button button-outline button-small"
+                    data-testid="tutor-workspace-preview-local-write"
+                    @click="emit('preview-local-write', { filename: activeFile.filename, content: activeFile.content })"
+                  >
+                    <GitCompareArrows :size="13" aria-hidden="true" />
+                    <span>对比并写入本机</span>
                   </button>
                   <button
                     type="button"
@@ -1013,6 +1225,229 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.ws-local-dir-band {
+  flex-shrink: 0;
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.ws-local-dir-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ws-local-dir-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+  min-width: 0;
+}
+
+.ws-local-dir-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.ws-local-dir-name {
+  padding: 1px 8px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ws-local-ro-pill {
+  padding: 1px 7px;
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ws-local-muted-note,
+.ws-local-empty-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.ws-local-dir-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ws-local-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ws-local-mini-btn:hover:not(:disabled) {
+  color: var(--accent-strong);
+  border-color: var(--border-focus);
+}
+
+.ws-local-file-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 76px;
+  overflow-y: auto;
+}
+
+.ws-local-file-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+}
+
+.ws-local-file-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.ws-local-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 0;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.ws-local-chip-btn.is-attached {
+  color: var(--info-strong);
+  background: var(--info-soft);
+}
+
+.ws-local-oversized-tag {
+  padding: 1px 7px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.ws-local-feedback {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.ws-local-feedback.is-error {
+  color: var(--danger);
+}
+
+.ws-local-feedback.is-success {
+  color: var(--accent-strong);
+}
+
+.ws-local-diff-card {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 44%;
+  padding: 10px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.ws-local-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ws-local-diff-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.ws-local-mode-badge {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ws-local-mode-badge.is-new {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.ws-local-mode-badge.is-overwrite {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+}
+
+.ws-local-hitl-tag {
+  padding: 1px 8px;
+  color: var(--info-strong);
+  background: var(--info-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ws-local-diff-subtitle {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.ws-local-diff-scroll {
+  flex: 1;
+  min-height: 0;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.ws-local-diff-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .ws-inline-error {

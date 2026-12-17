@@ -1,9 +1,26 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { ArrowUp, Lightbulb, Paperclip, Sparkles, Square, X } from '@lucide/vue'
+import { ArrowUp, Command, FileText, Lightbulb, Paperclip, Sparkles, Square, X } from '@lucide/vue'
 import type { TutorUploadedAttachment } from '../api/files'
+import type { AttachedLocalFile } from '../composables/useLocalDirectoryWorkspace'
 import type { TutorContextChip } from '../domain/tutorChat'
 import { animateSquashThumb, type SquashAnimationHandle } from '../domain/squashStretchMotion'
+
+interface SlashSkillItem {
+  command: string
+  hint: string
+  label: string
+  description: string
+}
+
+const SLASH_SKILLS: SlashSkillItem[] = [
+  { command: '/doc', hint: 'doc', label: '生成讲义', description: '整理结构化笔记、流程图或复习清单写入工作区' },
+  { command: '/diff', hint: 'diff', label: '审阅修订本机文件', description: '对照已挂载本机目录文件生成 Diff 修订建议' },
+  { command: '/diag', hint: 'diag', label: '学情薄弱点诊断', description: '读取掌握度、错题原因与复习计划定位薄弱项' },
+  { command: '/plan', hint: 'plan', label: '多步学习规划', description: '触发 Plan-and-Execute 拆解多步学习协同任务' },
+  { command: '/action', hint: 'action', label: '笔记 / 闪卡 / 计划提案', description: '生成待确认写操作提案（经人工确认后才落库）' },
+  { command: '/socratic', hint: 'socratic', label: '苏格拉底启发', description: '先肯定思考方向，再循序提出启发式反问' },
+]
 
 const ACCEPTED_FILE_TYPES = '.docx,.pdf,.pptx,.xlsx,.xlsm,.csv,.tsv,.txt,.md,.markdown,.json,.yaml,.yml,.xml,.sql,.java,.py,.ts,.tsx,.js,.jsx,.vue,.html,.css,.c,.cpp,.h,.png,.jpg,.jpeg,.webp,.bmp,.gif'
 
@@ -14,16 +31,20 @@ const props = withDefaults(defineProps<{
   uploadingFiles?: boolean
   stepHintEnabled?: boolean
   socraticMode?: boolean
+  intentHint?: string
   context?: TutorContextChip[]
   attachments?: TutorUploadedAttachment[]
+  localFiles?: AttachedLocalFile[]
   uploadError?: string
 }>(), {
   hintLoading: false,
   uploadingFiles: false,
   stepHintEnabled: false,
   socraticMode: false,
+  intentHint: '',
   context: () => [],
   attachments: () => [],
+  localFiles: () => [],
   uploadError: '',
 })
 
@@ -31,11 +52,13 @@ const emit = defineEmits<{
   'update:question': [value: string]
   'update:stepHintEnabled': [value: boolean]
   'update:socraticMode': [value: boolean]
+  'update:intentHint': [value: string]
   submit: []
   stop: []
   'dismiss-context': []
   'add-files': [files: File[]]
   'remove-attachment': [id: string]
+  'remove-local-file': [filename: string]
 }>()
 
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
@@ -65,10 +88,37 @@ onBeforeUnmount(() => {
 })
 const isComposing = ref(false)
 const isDragOver = ref(false)
+const slashDismissed = ref(false)
+const activeSlashIndex = ref(0)
 const isBusy = computed(() => props.loading || props.hintLoading)
 const readyAttachments = computed(() => props.attachments.filter(item => item.status !== 'parsing' && item.status !== 'error'))
 const hasParsingAttachments = computed(() => props.uploadingFiles || props.attachments.some(item => item.status === 'parsing'))
-const canSubmit = computed(() => !isBusy.value && !hasParsingAttachments.value && (Boolean(props.question.trim()) || readyAttachments.value.length > 0))
+const canSubmit = computed(
+  () =>
+    !isBusy.value &&
+    !hasParsingAttachments.value &&
+    (Boolean(props.question.trim()) || readyAttachments.value.length > 0 || props.localFiles.length > 0),
+)
+
+const activeSlashSkill = computed(() => {
+  const hint = String(props.intentHint || '').trim().toLowerCase()
+  if (!hint) return null
+  return SLASH_SKILLS.find(item => item.hint === hint) || { command: `/${hint}`, hint, label: hint.toUpperCase(), description: '' }
+})
+
+const filteredSlashSkills = computed(() => {
+  const raw = props.question
+  if (!raw.startsWith('/') || /\s/.test(raw)) return []
+  const keyword = raw.toLowerCase()
+  if (keyword === '/') return SLASH_SKILLS
+  return SLASH_SKILLS.filter(
+    item => item.command.startsWith(keyword) || item.label.toLowerCase().includes(keyword.slice(1)),
+  )
+})
+
+const slashMenuVisible = computed(
+  () => !isBusy.value && !slashDismissed.value && props.question.startsWith('/') && !/\s/.test(props.question) && filteredSlashSkills.value.length > 0,
+)
 
 const CATEGORY_BADGE: Record<string, string> = {
   word: 'W',
@@ -141,8 +191,45 @@ function adjustHeight() {
 }
 
 function onInput(event: Event) {
+  slashDismissed.value = false
+  activeSlashIndex.value = 0
   emit('update:question', (event.target as HTMLTextAreaElement).value)
   adjustHeight()
+}
+
+function applySlashSkill(skill: SlashSkillItem) {
+  emit('update:intentHint', skill.hint)
+  if (skill.hint === 'socratic' && !props.socraticMode) {
+    emit('update:socraticMode', true)
+  }
+  const remainder = props.question.replace(/^\/\S*\s*/, '')
+  emit('update:question', remainder)
+  slashDismissed.value = true
+  activeSlashIndex.value = 0
+  nextTick(() => {
+    textareaRef.value?.focus()
+    adjustHeight()
+  })
+}
+
+function clearIntentHint() {
+  emit('update:intentHint', '')
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (!slashMenuVisible.value) return
+  const count = filteredSlashSkills.value.length
+  if (!count) return
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    activeSlashIndex.value = (activeSlashIndex.value + 1) % count
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    activeSlashIndex.value = (activeSlashIndex.value - 1 + count) % count
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    slashDismissed.value = true
+  }
 }
 
 function onEnterKey(event: KeyboardEvent) {
@@ -150,6 +237,13 @@ function onEnterKey(event: KeyboardEvent) {
     return
   }
   event.preventDefault()
+  if (slashMenuVisible.value && filteredSlashSkills.value.length > 0) {
+    const picked = filteredSlashSkills.value[activeSlashIndex.value] || filteredSlashSkills.value[0]
+    if (picked) {
+      applySlashSkill(picked)
+    }
+    return
+  }
   if (canSubmit.value) {
     emit('submit')
   }
@@ -178,6 +272,35 @@ defineExpose({
       @dragleave.self="isDragOver = false"
       @drop.prevent="onDropFiles"
     >
+      <div
+        v-if="slashMenuVisible"
+        class="tutor-slash-menu"
+        role="listbox"
+        aria-label="学习助手斜杠技能菜单"
+        data-testid="tutor-slash-menu"
+      >
+        <div class="tutor-slash-header">
+          <span>选择快捷学习技能</span>
+          <span class="tutor-slash-kbd">↑↓ 选择 · Enter 应用 · Esc 关闭</span>
+        </div>
+        <button
+          v-for="(skill, idx) in filteredSlashSkills"
+          :key="skill.command"
+          type="button"
+          role="option"
+          class="tutor-slash-item"
+          :class="{ 'is-active': idx === activeSlashIndex }"
+          :aria-selected="idx === activeSlashIndex"
+          :data-testid="`tutor-slash-option-${skill.hint}`"
+          @mouseenter="activeSlashIndex = idx"
+          @mousedown.prevent="applySlashSkill(skill)"
+        >
+          <span class="tutor-slash-cmd">{{ skill.command }}</span>
+          <span class="tutor-slash-label">{{ skill.label }}</span>
+          <span class="tutor-slash-desc">{{ skill.description }}</span>
+        </button>
+      </div>
+
       <input
         ref="fileInputRef"
         type="file"
@@ -238,6 +361,53 @@ defineExpose({
 
       <p v-if="uploadError" class="tutor-upload-error" role="alert">{{ uploadError }}</p>
 
+      <div
+        v-if="activeSlashSkill || localFiles.length"
+        class="tutor-active-pills-row"
+        data-testid="tutor-composer-skill-and-local-row"
+      >
+        <span
+          v-if="activeSlashSkill"
+          class="tutor-intent-hint-chip"
+          data-testid="tutor-intent-hint-chip"
+        >
+          <Command :size="12" aria-hidden="true" />
+          <span>{{ activeSlashSkill.command }} · {{ activeSlashSkill.label }}</span>
+          <button
+            type="button"
+            class="tutor-pill-close"
+            data-testid="tutor-intent-hint-clear"
+            aria-label="清除当前斜杠意图指令"
+            :disabled="isBusy"
+            @click="clearIntentHint"
+          >
+            <X :size="12" />
+          </button>
+        </span>
+
+        <span
+          v-for="lf in localFiles"
+          :key="lf.filename"
+          class="tutor-local-file-pill"
+          data-testid="tutor-local-file-pill"
+          :title="lf.truncated ? `${lf.filename}（已截断前 14,500 字）` : lf.filename"
+        >
+          <FileText :size="12" aria-hidden="true" />
+          <span>本机 · {{ lf.filename }}</span>
+          <span v-if="lf.truncated" class="tutor-local-trunc-tag">节选</span>
+          <button
+            type="button"
+            class="tutor-pill-close"
+            data-testid="tutor-local-file-remove"
+            :aria-label="`取消引用本机文件 ${lf.filename}`"
+            :disabled="isBusy"
+            @click="emit('remove-local-file', lf.filename)"
+          >
+            <X :size="12" />
+          </button>
+        </span>
+      </div>
+
       <label class="tutor-sr-label" for="question-input">输入你的学习问题</label>
       <textarea
         ref="textareaRef"
@@ -252,6 +422,7 @@ defineExpose({
         @paste="onPaste"
         @compositionstart="isComposing = true"
         @compositionend="isComposing = false"
+        @keydown="onKeydown"
         @keydown.enter="onEnterKey"
       />
 
@@ -365,6 +536,7 @@ defineExpose({
 }
 
 .tutor-composer-capsule {
+  position: relative;
   display: grid;
   gap: 6px;
   min-width: 0;
@@ -798,6 +970,139 @@ defineExpose({
 .tutor-upload-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.tutor-slash-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  background: var(--surface-elevated, var(--surface));
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.tutor-slash-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px 6px;
+  color: var(--text-subtle);
+  font-size: 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.tutor-slash-kbd {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.tutor-slash-item {
+  display: grid;
+  grid-template-columns: 76px auto 1fr;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color var(--motion), border-color var(--motion);
+}
+
+.tutor-slash-item:hover,
+.tutor-slash-item.is-active {
+  background: var(--accent-soft);
+  border-color: var(--border-default);
+}
+
+.tutor-slash-cmd {
+  color: var(--accent-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tutor-slash-label {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tutor-slash-desc {
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tutor-active-pills-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tutor-intent-hint-chip,
+.tutor-local-file-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.tutor-intent-hint-chip {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid var(--border-default);
+}
+
+.tutor-local-file-pill {
+  color: var(--text);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+}
+
+.tutor-local-trunc-tag {
+  padding: 0 5px;
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+}
+
+.tutor-pill-close {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.tutor-pill-close:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 
 @media (max-width: 620px) {

@@ -9,15 +9,20 @@ import type {
   Course,
   HitlProposalItem,
   KnowledgePoint,
+  LocalFileContextPayload,
   SaveWorkspaceNotePayload,
   SaveWorkspaceNoteResponse,
   StudentUnresolvedQuestion,
   TutorAgentTraceStep,
+  TutorExecutionPlan,
+  TutorExecutionPlanStep,
   TutorHintResult,
+  TutorIntentRoute,
   UnresolvedTriageResult,
   WorkspaceFileListResponse,
   WorkspaceSseUpdate,
 } from '../api/types'
+import { useLocalDirectoryWorkspace, type AttachedLocalFile } from '../composables/useLocalDirectoryWorkspace'
 import { useTeacherReplyNotifications } from '../composables/useTeacherReplyNotifications'
 import { useTutorAvatarPrefs } from '../composables/useTutorAvatarPrefs'
 import { useTutorSpeechQueue } from '../composables/useTutorSpeechQueue'
@@ -35,6 +40,7 @@ import {
   type TutorAttachmentSummary,
   type TutorChatMessage,
   type TutorContextChip,
+  type TutorLocalFileSummary,
   type TutorQuickPrompt,
 } from '../domain/tutorChat'
 import { contextFromQuery, graphHref, type LearningContext } from '../domain/learningContext'
@@ -112,16 +118,25 @@ const streamingAnswer = ref('')
 const streamingEvidence = ref<{ triples?: unknown[] } | null>(null)
 const streamingStage = ref<'idle' | 'connecting' | 'orchestrating' | 'knowledge' | 'streaming' | 'done'>('idle')
 const streamingAgentTrace = ref<TutorAgentTraceStep[]>([])
+const streamingIntentRoute = ref<TutorIntentRoute | null>(null)
+const streamingExecutionPlan = ref<TutorExecutionPlan | null>(null)
 const streamingHitlProposals = ref<HitlProposalItem[]>([])
 const hitlProposalOverrides = ref<Record<string, HitlProposalItem>>({})
 const hitlBusyIds = ref<Record<string, boolean>>({})
 const hitlErrorById = ref<Record<string, string>>({})
+const intentHint = ref('')
 const error = ref('')
 const failedQuestion = ref('')
 const pendingAttachments = ref<TutorUploadedAttachment[]>([])
 const failedAttachments = ref<TutorUploadedAttachment[]>([])
+const failedLocalFiles = ref<AttachedLocalFile[]>([])
 const uploadingFiles = ref(false)
 const uploadError = ref('')
+
+const localDirectory = useLocalDirectoryWorkspace()
+const attachedLocalFilenames = computed(() =>
+  localDirectory.attachedLocalFiles.value.map(item => item.filename),
+)
 
 const MAX_UPLOAD_ATTACHMENTS = 5
 
@@ -157,9 +172,10 @@ async function handleAddFiles(files: File[]) {
   uploadError.value = ''
 
   const activeCount = pendingAttachments.value.filter(item => item.status !== 'error').length
-  const availableSlots = MAX_UPLOAD_ATTACHMENTS - activeCount
+  const localCount = localDirectory.attachedLocalFiles.value.length
+  const availableSlots = MAX_UPLOAD_ATTACHMENTS - activeCount - localCount
   if (availableSlots <= 0) {
-    uploadError.value = `单次最多上传 ${MAX_UPLOAD_ATTACHMENTS} 个文件，请先移除部分附件。`
+    uploadError.value = `上传附件与本机引用文件合计最多支持 ${MAX_UPLOAD_ATTACHMENTS} 个，请先移除部分条目。`
     return
   }
 
@@ -381,6 +397,15 @@ async function handleWorkspaceSaveNote(payload: { filename: string; request: Sav
   }
 }
 
+function handleAttachLocalFile(filename: string) {
+  const activeUploadCount = pendingAttachments.value.filter(item => item.status !== 'error').length
+  void localDirectory.attachLocalFileToPrompt(filename, activeUploadCount)
+}
+
+function handlePreviewLocalWrite(payload: { filename: string; content: string }) {
+  void localDirectory.prepareLocalWritePreview(payload.filename, payload.content)
+}
+
 function openWorkspaceNoteTarget(targetPath: string) {
   const safePath = String(targetPath || '').trim()
   if (!safePath.startsWith('/') || safePath.startsWith('//')) return
@@ -485,6 +510,60 @@ function upsertStreamingTraceStep(step: TutorAgentTraceStep) {
     streamingAgentTrace.value = next
   } else {
     streamingAgentTrace.value = [...streamingAgentTrace.value, step]
+  }
+}
+
+function applyPlanStepUpdate(payload: Record<string, unknown>) {
+  const current = streamingExecutionPlan.value
+  if (!current) return
+  const targetId = payload.stepId ? String(payload.stepId) : ''
+  const targetOrder = typeof payload.order === 'number' ? payload.order : Number.NaN
+  let matched = false
+  const nextSteps: TutorExecutionPlanStep[] = current.steps.map((step) => {
+    const isHit = (targetId && step.stepId === targetId) || (!Number.isNaN(targetOrder) && step.order === targetOrder)
+    if (!isHit) return step
+    matched = true
+    return {
+      ...step,
+      ...(payload.status ? { status: String(payload.status) } : {}),
+      ...(typeof payload.durationMs === 'number' ? { durationMs: payload.durationMs } : {}),
+      ...(payload.summary ? { summary: String(payload.summary) } : {}),
+    }
+  })
+  if (!matched && targetId) {
+    nextSteps.push({
+      stepId: targetId,
+      order: typeof payload.order === 'number' ? payload.order : nextSteps.length + 1,
+      title: String(payload.title || '协同步骤'),
+      targetGroup: String(payload.targetGroup || 'SYNTHESIZE'),
+      status: String(payload.status || 'RUNNING'),
+      ...(typeof payload.durationMs === 'number' ? { durationMs: payload.durationMs } : {}),
+      ...(payload.summary ? { summary: String(payload.summary) } : {}),
+    })
+  }
+  const anyRunning = nextSteps.some(s => s.status === 'RUNNING')
+  const anyFailed = nextSteps.some(s => s.status === 'FAILED')
+  const allDone = nextSteps.length > 0 && nextSteps.every(s => ['COMPLETED', 'SKIPPED', 'FAILED'].includes(s.status))
+  const nextStatus = anyRunning ? 'RUNNING' : allDone ? (anyFailed ? 'FAILED' : 'COMPLETED') : current.status
+  streamingExecutionPlan.value = {
+    ...current,
+    status: nextStatus,
+    steps: nextSteps,
+  }
+}
+
+function settleStreamingPlanTerminally(plan: TutorExecutionPlan | null): TutorExecutionPlan | null {
+  if (!plan) return null
+  const settledSteps = plan.steps.map(step =>
+    step.status === 'RUNNING' || step.status === 'PENDING'
+      ? { ...step, status: 'COMPLETED', summary: step.summary || '步骤已收敛完成' }
+      : step,
+  )
+  const anyFailed = settledSteps.some(step => step.status === 'FAILED')
+  return {
+    ...plan,
+    status: plan.status === 'RUNNING' ? (anyFailed ? 'FAILED' : 'COMPLETED') : plan.status,
+    steps: settledSteps,
   }
 }
 
@@ -920,7 +999,12 @@ function handleSessionChanged() {
   stopGenerating()
   clearHitlState()
   clearWorkspaceState()
+  localDirectory.resetAll()
+  intentHint.value = ''
+  failedLocalFiles.value = []
   streamingAgentTrace.value = []
+  streamingIntentRoute.value = null
+  streamingExecutionPlan.value = null
   messages.value = []
   sessions.value = []
   sessionId.value = null
@@ -1056,11 +1140,17 @@ async function selectSession() {
   historyError.value = ''
   failedQuestion.value = ''
   failedAttachments.value = []
+  failedLocalFiles.value = []
   clearPendingAttachments()
+  localDirectory.clearAttachedLocalFiles()
+  localDirectory.cancelPendingWrite()
+  intentHint.value = ''
   failedAsHint.value = false
   streamingAnswer.value = ''
   streamingEvidence.value = null
   streamingAgentTrace.value = []
+  streamingIntentRoute.value = null
+  streamingExecutionPlan.value = null
   clearHitlState()
   workspaceLoadSeq++
   workspaceError.value = ''
@@ -1116,12 +1206,18 @@ function newSession() {
   messages.value = []
   failedQuestion.value = ''
   failedAttachments.value = []
+  failedLocalFiles.value = []
   clearPendingAttachments()
+  localDirectory.clearAttachedLocalFiles()
+  localDirectory.cancelPendingWrite()
+  intentHint.value = ''
   failedAsHint.value = false
   error.value = ''
   streamingAnswer.value = ''
   streamingEvidence.value = null
   streamingAgentTrace.value = []
+  streamingIntentRoute.value = null
+  streamingExecutionPlan.value = null
   clearHitlState()
   clearWorkspaceState()
   historyError.value = ''
@@ -1206,9 +1302,13 @@ async function appendUserPrompt(
   activeSessionId: number,
   prompt: string,
   clearComposerInput: boolean,
-  attachments?: TutorAttachmentSummary[]
+  attachments?: TutorAttachmentSummary[],
+  localFiles?: TutorLocalFileSummary[],
 ) {
-  const metadata = attachments?.length ? { attachments } : undefined
+  const metadataPayload: Record<string, unknown> = {}
+  if (attachments?.length) metadataPayload.attachments = attachments
+  if (localFiles?.length) metadataPayload.localFiles = localFiles
+  const metadata = Object.keys(metadataPayload).length ? metadataPayload : undefined
   const saved = await learningApi.saveMessage(activeSessionId, {
     role: 'USER',
     content: prompt,
@@ -1354,21 +1454,29 @@ async function submitStepHint(prompt: string, retrying: boolean, fromExplicitPro
   }
 }
 
-async function submit(options: { retry?: boolean; prompt?: string; forceHint?: boolean } = {}) {
+async function submit(
+  options: { retry?: boolean; prompt?: string; forceHint?: boolean; intentHintOverride?: string } = {},
+) {
   const prompt = (options.prompt ?? question.value).trim()
   const retrying = Boolean(options.retry)
   const attachmentsToSend = retrying
     ? failedAttachments.value
     : (!options.prompt ? pendingAttachments.value.filter(item => item.status !== 'parsing' && item.status !== 'error') : [])
+  const localFilesToSend = retrying
+    ? failedLocalFiles.value
+    : (!options.prompt ? [...localDirectory.attachedLocalFiles.value] : [])
+  const activeIntentHint = options.intentHintOverride !== undefined
+    ? options.intentHintOverride.trim()
+    : intentHint.value.trim()
 
-  if ((!prompt && !attachmentsToSend.length) || loading.value || hintLoading.value || uploadingFiles.value) return
+  if ((!prompt && !attachmentsToSend.length && !localFilesToSend.length) || loading.value || hintLoading.value || uploadingFiles.value) return
   speech.unlockAudio()
   greetingActive.value = false
   happyActive.value = false
   pendingHappyAfterSpeech.value = false
   speech.stop()
 
-  const useStepHint = attachmentsToSend.length
+  const useStepHint = (attachmentsToSend.length || localFilesToSend.length)
     ? false
     : options.forceHint !== undefined
       ? options.forceHint
@@ -1383,10 +1491,13 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
   error.value = ''
   failedQuestion.value = ''
   failedAttachments.value = []
+  failedLocalFiles.value = []
   failedAsHint.value = false
   streamingAnswer.value = ''
   streamingEvidence.value = null
   streamingAgentTrace.value = []
+  streamingIntentRoute.value = null
+  streamingExecutionPlan.value = null
   streamingHitlProposals.value = []
   streamingStage.value = 'connecting'
   abortController = new AbortController()
@@ -1400,6 +1511,12 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
     category: item.category,
     summaryHint: item.summaryHint,
   }))
+  const localFileSummaries: TutorLocalFileSummary[] = localFilesToSend.map(item => ({
+    filename: item.filename,
+    extension: item.extension,
+    sizeBytes: item.sizeBytes,
+    truncated: item.truncated,
+  }))
   const askAttachments: StreamAskAttachmentPayload[] = attachmentsToSend.map(item => ({
     id: item.id,
     name: item.name,
@@ -1409,14 +1526,30 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
     extractedText: item.extractedText,
     ...(item.imageDataUrl ? { imageDataUrl: item.imageDataUrl } : {}),
   }))
-  const displayPrompt = prompt || `请解析并总结我上传的文件：${attachmentsToSend.map(item => item.name).join('、').slice(0, 180)}`
+  const askLocalFiles: LocalFileContextPayload[] = localFilesToSend.map(item => ({
+    filename: item.filename,
+    extension: item.extension,
+    content: item.content,
+    ...(item.sha256 ? { sha256: item.sha256 } : {}),
+  }))
+  const displayPrompt = prompt || (
+    attachmentsToSend.length
+      ? `请解析并总结我上传的文件：${attachmentsToSend.map(item => item.name).join('、').slice(0, 180)}`
+      : `请审阅并分析我引用的本机文件：${localFilesToSend.map(item => item.filename).join('、').slice(0, 180)}`
+  )
 
   try {
     const activeSessionId = await ensureActiveSession(displayPrompt)
     if (!retrying) {
-      await appendUserPrompt(activeSessionId, displayPrompt, !options.prompt, attachmentSummaries)
+      await appendUserPrompt(activeSessionId, displayPrompt, !options.prompt, attachmentSummaries, localFileSummaries)
       if (attachmentsToSend.length) {
         clearPendingAttachments()
+      }
+      if (localFilesToSend.length) {
+        localDirectory.clearAttachedLocalFiles()
+      }
+      if (options.intentHintOverride === undefined && intentHint.value) {
+        intentHint.value = ''
       }
     }
 
@@ -1428,6 +1561,15 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
       (name, payload) => {
         if (name === 'status' && payload?.stage === 'orchestrating') {
           streamingStage.value = 'orchestrating'
+        }
+        if (name === 'intent_routed' && payload && typeof payload === 'object') {
+          streamingIntentRoute.value = payload as TutorIntentRoute
+        }
+        if (name === 'plan_created' && payload && typeof payload === 'object') {
+          streamingExecutionPlan.value = payload as TutorExecutionPlan
+        }
+        if (name === 'plan_step_updated' && payload && typeof payload === 'object') {
+          applyPlanStepUpdate(payload as Record<string, unknown>)
         }
         if (name === 'agent_step' && payload) {
           upsertStreamingTraceStep({
@@ -1500,8 +1642,10 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
         historyEntities,
         sessionId: String(activeSessionId),
         ...(socraticMode.value ? { socraticMode: true } : {}),
+        ...(activeIntentHint ? { intentHint: activeIntentHint } : {}),
         ...(focusEntities.value.length ? { entities: focusEntities.value } : {}),
         ...(askAttachments.length ? { attachments: askAttachments } : {}),
+        ...(askLocalFiles.length ? { localFiles: askLocalFiles } : {}),
       }
     )
     streamingStage.value = 'done'
@@ -1510,6 +1654,10 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
     const mergedTrace = Array.isArray(data.agentTrace) && data.agentTrace.length
       ? data.agentTrace
       : [...streamingAgentTrace.value]
+    const mergedIntentRoute = (data.intentRoute as TutorIntentRoute | undefined) || streamingIntentRoute.value
+    const mergedPlan = settleStreamingPlanTerminally(
+      (data.executionPlan as TutorExecutionPlan | undefined) || streamingExecutionPlan.value,
+    )
     const doneProposals = Array.isArray(data.hitlProposals) ? (data.hitlProposals as HitlProposalItem[]) : []
     const mergedHitlProposals = doneProposals.length
       ? doneProposals.map((item: HitlProposalItem) => hitlProposalOverrides.value[item.proposalId] || item)
@@ -1518,6 +1666,8 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
     const enrichedData: TutorAnswerResult = {
       ...data,
       ...(mergedTrace.length ? { agentTrace: mergedTrace } : {}),
+      ...(mergedIntentRoute ? { intentRoute: mergedIntentRoute } : {}),
+      ...(mergedPlan ? { executionPlan: mergedPlan } : {}),
       ...(mergedHitlProposals.length ? { hitlProposals: mergedHitlProposals } : {}),
       ...(finalSocratic ? { socraticMode: true } : {}),
     }
@@ -1586,12 +1736,15 @@ async function submit(options: { retry?: boolean; prompt?: string; forceHint?: b
     }
     failedQuestion.value = prompt
     failedAttachments.value = attachmentsToSend
+    failedLocalFiles.value = localFilesToSend
   } finally {
     loading.value = false
     streamingStage.value = 'idle'
     streamingAnswer.value = ''
     streamingEvidence.value = null
     streamingAgentTrace.value = []
+    streamingIntentRoute.value = null
+    streamingExecutionPlan.value = null
     streamingHitlProposals.value = []
     abortController = null
   }
@@ -1604,6 +1757,11 @@ function retryQuestion(prompt: string) {
 function regenerateQuestion(prompt: string) {
   if (!prompt.trim() || loading.value || hintLoading.value) return
   void submit({ retry: true, prompt, forceHint: false })
+}
+
+function rerunWithIntent(prompt: string, nextHint: string) {
+  if (!prompt.trim() || loading.value || hintLoading.value) return
+  void submit({ retry: true, prompt, forceHint: false, intentHintOverride: nextHint })
 }
 
 function selectQuickPrompt(prompt: string) {
@@ -1626,7 +1784,12 @@ function toggleSidebarDesktop() {
 
 <template>
   <div class="tutor-page">
-    <section class="tutor-workspace" aria-label="AI 学习助教工作台">
+    <section
+      class="tutor-workspace"
+      :class="{ 'is-workspace-open': activeActivity === 'chat' && workspaceDrawerOpen }"
+      :style="activeActivity === 'chat' && workspaceDrawerOpen ? { '--ws-reserve-px': `${workspaceDrawerWidth}px` } : undefined"
+      aria-label="AI 学习助教工作台"
+    >
       <div
         v-if="mobileDrawerOpen"
         class="tutor-drawer-backdrop"
@@ -1800,6 +1963,8 @@ function toggleSidebarDesktop() {
             :streaming-evidence="streamingEvidence"
             :streaming-stage="streamingStage"
             :streaming-agent-trace="streamingAgentTrace"
+            :streaming-intent-route="streamingIntentRoute"
+            :streaming-execution-plan="streamingExecutionPlan"
             :streaming-socratic-mode="socraticMode"
             :streaming-hitl-proposals="streamingHitlProposals"
             :hitl-proposal-overrides="hitlProposalOverrides"
@@ -1808,7 +1973,7 @@ function toggleSidebarDesktop() {
             :loading="loading"
             :error="error"
             :retry-question="failedQuestion"
-            :can-retry="Boolean(failedQuestion.trim() || failedAttachments.length)"
+            :can-retry="Boolean(failedQuestion.trim() || failedAttachments.length || failedLocalFiles.length)"
             :quick-prompts="quickPrompts"
             :hint-loading="hintLoading"
             :unresolved-by-key="unresolvedByKey"
@@ -1826,6 +1991,7 @@ function toggleSidebarDesktop() {
             @retry="retryQuestion"
             @copy="copyAnswer"
             @regenerate="regenerateQuestion"
+            @rerun-intent="rerunWithIntent"
             @request-hint="requestHint"
             @open-graph="openGraph"
             @quick-prompt="selectQuickPrompt"
@@ -1850,14 +2016,18 @@ function toggleSidebarDesktop() {
               :uploading-files="uploadingFiles"
               :step-hint-enabled="stepHintEnabled"
               :socratic-mode="socraticMode"
+              :intent-hint="intentHint"
               :context="context"
               :attachments="pendingAttachments"
+              :local-files="localDirectory.attachedLocalFiles.value"
               :upload-error="uploadError"
               @update:question="question = $event"
               @update:step-hint-enabled="toggleStepHintEnabled"
               @update:socratic-mode="toggleSocraticMode"
+              @update:intent-hint="intentHint = $event"
               @add-files="handleAddFiles"
               @remove-attachment="handleRemoveAttachment"
+              @remove-local-file="localDirectory.detachLocalFile"
               @submit="submit()"
               @stop="stopGenerating"
               @dismiss-context="contextDismissed = true"
@@ -2003,12 +2173,30 @@ function toggleSidebarDesktop() {
           :saving-note="workspaceSavingNote"
           :save-note-result="workspaceSaveNoteResult"
           :save-note-error="workspaceSaveNoteError"
+          :local-supported="localDirectory.supported.value"
+          :local-mounted="localDirectory.isMounted.value"
+          :local-directory-name="localDirectory.directoryName.value"
+          :local-writable="localDirectory.writable.value"
+          :local-scanning="localDirectory.scanning.value"
+          :local-files="localDirectory.localFiles.value"
+          :attached-local-filenames="attachedLocalFilenames"
+          :pending-local-write="localDirectory.pendingWrite.value"
+          :local-error="localDirectory.localError.value"
+          :local-success-message="localDirectory.lastSuccessMessage.value"
           @close="workspaceDrawerOpen = false"
           @refresh="loadWorkspaceFiles(sessionId)"
           @download="handleWorkspaceDownload"
           @save-note="handleWorkspaceSaveNote"
           @open-note-target="openWorkspaceNoteTarget"
           @width-change="workspaceDrawerWidth = $event"
+          @mount-local-dir="localDirectory.mountLocalDirectory()"
+          @refresh-local-dir="localDirectory.refreshLocalFiles()"
+          @unmount-local-dir="localDirectory.unmountLocalDirectory()"
+          @attach-local-file="handleAttachLocalFile"
+          @detach-local-file="localDirectory.detachLocalFile"
+          @preview-local-write="handlePreviewLocalWrite"
+          @confirm-local-write="localDirectory.confirmWriteToLocalDirectory()"
+          @cancel-local-write="localDirectory.cancelPendingWrite()"
         />
       </Transition>
     </section>
@@ -2029,7 +2217,7 @@ function toggleSidebarDesktop() {
       :position="avatarPrefs.position.value"
       :collapsed="!avatarPrefs.visible.value"
       :right-obstruction-px="activeRightDrawerWidth"
-      :bottom-obstruction-px="inspectedCitation ? 156 : (workspaceDrawerOpen ? 16 : 0)"
+      :bottom-obstruction-px="(inspectedCitation || workspaceDrawerOpen) ? 168 : 0"
       @update:position="avatarPrefs.setPosition"
       @manifest-loaded="handleManifestLoaded"
     />
@@ -2115,6 +2303,13 @@ function toggleSidebarDesktop() {
   min-width: 0;
   min-height: 0;
   background: var(--surface);
+}
+
+@media (min-width: 980px) {
+  .tutor-workspace.is-workspace-open .tutor-main-pane {
+    margin-right: var(--ws-reserve-px, 0px);
+    transition: margin-right 160ms cubic-bezier(0.2, 0, 0, 1);
+  }
 }
 
 .tutor-canvas-header {

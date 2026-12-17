@@ -200,6 +200,55 @@ export interface ConfiguredQuizDiagnosis { id: number; optionKey: string; option
 export interface EvaluationSession { id: number; conditionKey: string; taskKey: string; taskOrder?: string; assignmentId?: number; consentVersion: string; startedAt: string; completedAt?: string; elapsedSeconds?: number; psychologicalEffort?: number; feedback?: string; completedPhases?: string[] }
 export interface EvaluationSummary { conditionKey: string; sampleCount: number; meanPreScore?: number; medianPreScore?: number; stddevPreScore?: number; iqrPreScore?: number; meanPostScore?: number; medianPostScore?: number; stddevPostScore?: number; iqrPostScore?: number; meanDelayedScore?: number; medianDelayedScore?: number; stddevDelayedScore?: number; iqrDelayedScore?: number; meanGain?: number; meanEffort?: number; medianEffort?: number; stddevEffort?: number; iqrEffort?: number; meanElapsedSeconds?: number; medianElapsedSeconds?: number; stddevElapsedSeconds?: number; iqrElapsedSeconds?: number; feedbackCount: number }
 export interface TutorHintEvidence { subject: string; predicate: string; object: string; score: number }
+export type TutorIntentCode =
+  | 'CONCEPT_QA'
+  | 'DOC_AUTHORING'
+  | 'LOCAL_FILE_INSPECT'
+  | 'DIAGNOSIS_AND_PLAN'
+  | 'STUDY_ACTION_HITL'
+  | 'SOCRATIC_OR_FEYNMAN'
+
+export interface TutorIntentRoute {
+  intent: TutorIntentCode | string
+  label: string
+  source: 'EXPLICIT' | 'RULE' | 'LLM' | 'FALLBACK' | string
+  confidence: number
+  reason: string
+  activeToolGroups: string[]
+  prunedToolCount: number
+  totalToolCount: number
+  parallelFanout: boolean
+  requiresPlan: boolean
+  suggestFeynmanTab?: boolean
+}
+
+export interface TutorExecutionPlanStep {
+  stepId: string
+  order: number
+  title: string
+  targetGroup: string
+  status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'SKIPPED' | 'FAILED' | string
+  durationMs?: number | null
+  summary?: string | null
+}
+
+export interface TutorExecutionPlan {
+  planId: string
+  goal: string
+  strategy: string
+  plannerSource: 'RULE' | 'LLM' | 'FALLBACK' | string
+  status: 'RUNNING' | 'COMPLETED' | 'FAILED' | string
+  totalDurationMs?: number | null
+  steps: TutorExecutionPlanStep[]
+}
+
+export interface LocalFileContextPayload {
+  filename: string
+  extension?: string
+  content: string
+  sha256?: string
+}
+
 export interface TutorAgentTraceStep {
   id: string
   kind: 'agent' | 'tool' | string
@@ -872,6 +921,15 @@ export interface AgentObservabilitySummary {
   parallelFanoutRuns?: number
   avgFanoutWallClockMs?: number
   workspaceFileOperations?: number
+  routedRuns?: number
+  prunedToolCallsTotal?: number
+  planRuns?: number
+}
+
+export interface AgentIntentStat {
+  intent: string
+  displayLabel: string
+  invocations: number
 }
 
 export interface AgentSubAgentStat {
@@ -917,6 +975,10 @@ export interface AgentRecentTraceItem {
   hitlActionType?: string | null
   hitlOutcome?: string | null
   timestamp: string
+  routedIntent?: string | null
+  routeSource?: string | null
+  prunedToolCount?: number | null
+  planStatus?: string | null
 }
 
 export interface AgentObservabilityOverview {
@@ -928,6 +990,7 @@ export interface AgentObservabilityOverview {
   recentTraces: AgentRecentTraceItem[]
   complianceNotice: string
   generatedAt: string
+  intents?: AgentIntentStat[]
 }
 
 export type PptPipelineJobStatus =

@@ -4,11 +4,19 @@ import { ArrowDown, ArrowRight, BookOpen, CircleAlert, Copy, Database, FileText,
 import MarkdownContent from './MarkdownContent.vue'
 import TutorAnswerCard from './TutorAnswerCard.vue'
 import TutorAgentTracePanel from './TutorAgentTracePanel.vue'
+import TutorExecutionPlanCard from './TutorExecutionPlanCard.vue'
 import HintEvidenceTable from './HintEvidenceTable.vue'
 import TutorStepHintCard from './TutorStepHintCard.vue'
 import RealProgressBar from './RealProgressBar.vue'
 import type { ProgressStepMilestone } from '../composables/useObservableProgress'
-import type { HitlProposalItem, StudentUnresolvedQuestion, TutorAgentTraceStep, UnresolvedTriageResult } from '../api/types'
+import type {
+  HitlProposalItem,
+  StudentUnresolvedQuestion,
+  TutorAgentTraceStep,
+  TutorExecutionPlan,
+  TutorIntentRoute,
+  UnresolvedTriageResult,
+} from '../api/types'
 import type { NormalizedCitationTriple } from '../domain/citationAlignment'
 import { expandedHintLevelsInTurn, stripLegacyModePrefix, type TutorAnswerResult, type TutorChatMessage, type TutorQuickPrompt } from '../domain/tutorChat'
 import TutorHitlProposalCard from './TutorHitlProposalCard.vue'
@@ -26,6 +34,8 @@ const props = withDefaults(defineProps<{
   streamingEvidence: { triples?: unknown[] } | null
   streamingStage?: 'idle' | 'connecting' | 'orchestrating' | 'knowledge' | 'streaming' | 'done'
   streamingAgentTrace?: TutorAgentTraceStep[]
+  streamingIntentRoute?: TutorIntentRoute | null
+  streamingExecutionPlan?: TutorExecutionPlan | null
   streamingSocraticMode?: boolean
   streamingHitlProposals?: HitlProposalItem[]
   hitlProposalOverrides?: Record<string, HitlProposalItem>
@@ -53,6 +63,8 @@ const props = withDefaults(defineProps<{
 }>(), {
   streamingStage: 'idle',
   streamingAgentTrace: () => [],
+  streamingIntentRoute: null,
+  streamingExecutionPlan: null,
   streamingSocraticMode: false,
   streamingHitlProposals: () => [],
   hitlProposalOverrides: () => ({}),
@@ -91,6 +103,7 @@ const emit = defineEmits<{
   'approve-hitl': [payload: { proposalId: string; overrides?: Record<string, unknown> }]
   'reject-hitl': [payload: { proposalId: string; reason?: string }]
   'open-hitl-target': [path: string]
+  'rerun-intent': [question: string, intentHint: string]
 }>()
 
 const streamingDisplayedAnswer = computed(() => {
@@ -255,18 +268,27 @@ defineExpose({ scrollToBottom })
           <template v-if="message.role === 'USER'">
             <div class="tutor-user-bubble">
               <div
-                v-if="message.metadata?.attachments?.length"
+                v-if="message.metadata?.attachments?.length || message.metadata?.localFiles?.length"
                 class="tutor-user-attachments"
                 data-testid="tutor-user-attachments"
               >
                 <span
-                  v-for="att in message.metadata.attachments"
+                  v-for="att in message.metadata?.attachments || []"
                   :key="att.id || att.name"
                   class="tutor-user-att-chip"
                 >
                   <ImageIcon v-if="att.category === 'image'" :size="13" aria-hidden="true" />
                   <FileText v-else :size="13" aria-hidden="true" />
                   <span class="tutor-user-att-name">{{ att.name }}</span>
+                </span>
+                <span
+                  v-for="lf in message.metadata?.localFiles || []"
+                  :key="`local-${lf.filename}`"
+                  class="tutor-user-att-chip"
+                  data-testid="tutor-user-local-file-chip"
+                >
+                  <FileText :size="13" aria-hidden="true" />
+                  <span class="tutor-user-att-name">本机 · {{ lf.filename }}</span>
                 </span>
               </div>
               <p v-if="message.content" class="tutor-user-content">{{ message.content }}</p>
@@ -430,6 +452,7 @@ defineExpose({ scrollToBottom })
                   @approve-hitl="emit('approve-hitl', $event)"
                   @reject-hitl="emit('reject-hitl', $event)"
                   @open-hitl-target="emit('open-hitl-target', $event)"
+                  @rerun-intent="emit('rerun-intent', questionForMessage(index), $event)"
                 />
               </template>
 
@@ -521,10 +544,16 @@ defineExpose({ scrollToBottom })
               aria-label="AI 助教实时回答阶段"
             />
             <TutorAgentTracePanel
-              v-if="streamingAgentTrace?.length"
-              :steps="streamingAgentTrace"
+              v-if="streamingAgentTrace?.length || streamingIntentRoute"
+              :steps="streamingAgentTrace || []"
               streaming
               :socratic-mode="streamingSocraticMode"
+              :intent-route="streamingIntentRoute || null"
+            />
+            <TutorExecutionPlanCard
+              v-if="streamingExecutionPlan"
+              :plan="streamingExecutionPlan"
+              streaming
             />
             <div v-if="streamingDisplayedAnswer" class="tutor-streaming-prose">
               <MarkdownContent :content="streamingDisplayedAnswer" />
