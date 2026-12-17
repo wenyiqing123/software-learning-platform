@@ -94,8 +94,8 @@ fi
 docker exec "$rabbit_container" rabbitmqctl set_permissions -p "$RABBITMQ_VHOST" \
     "$RABBITMQ_USERNAME" \
     '^slp\.learning\.events(\.dlx)?$|^slp\.learning\.events\.(quiz|dead)$' \
-    '^slp\.learning\.events$|^slp\.learning\.events\.dlx$' \
-    '^slp\.learning\.events\.(quiz|dead)$' >/dev/null
+    '^slp\.learning\.events(\.dlx)?$|^slp\.learning\.events\.(quiz|dead)$' \
+    '^slp\.learning\.events(\.dlx)?$|^slp\.learning\.events\.(quiz|dead)$' >/dev/null
 
 existing_redis_user=$(redis_cli --raw ACL GETUSER "$REDIS_USERNAME" 2>/dev/null || true)
 if [[ -n "$existing_redis_user" ]] && ! printf '%s\n' "$existing_redis_user" | grep -Fq '~slp:*'; then
