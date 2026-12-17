@@ -30,9 +30,22 @@ final class AnswerPreparationCoordinator {
         if (request.mode().requiresRawOrder() && !snapshot.rawOrder()) throw AiFailure.ablationLimit();
         if (request.hasAttachments()) {
             String prompt = AttachmentPromptSupport.buildPrompt(request, snapshot.knowledge());
+            if (request.hasLocalFiles()) {
+                String localPrompt = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
+                if (!localPrompt.isBlank()) {
+                    prompt = prompt + "\n\n" + localPrompt;
+                }
+            }
             return prepared(request, prompt, snapshot, comparisonId, AttachmentPromptSupport.extractMedia(request));
         }
-        return prepared(request, promptStrategy.build(request.mode(), request.question(), snapshot.knowledge()), snapshot, comparisonId, List.of());
+        String basePrompt = promptStrategy.build(request.mode(), request.effectiveQuestion(), snapshot.knowledge());
+        if (request.hasLocalFiles()) {
+            String localPrompt = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
+            if (!localPrompt.isBlank()) {
+                basePrompt = basePrompt + "\n\n" + localPrompt;
+            }
+        }
+        return prepared(request, basePrompt, snapshot, comparisonId, List.of());
     }
 
     AnswerService.PreparedAnswer failurePrepared(AnswerRequest request, AnswerSnapshot snapshot, String comparisonId) {
@@ -49,7 +62,7 @@ final class AnswerPreparationCoordinator {
     }
 
     private AnswerSnapshot retrieveSnapshot(AnswerRequest request, boolean rawOrder, boolean enhanceInteractive) {
-        String question = request.question();
+        String question = request.effectiveQuestion();
         String query = !rawOrder && enhanceInteractive && !request.hasAttachments()
                 ? WorkspaceArtifactIntent.toRetrievalQuery(question)
                 : question;

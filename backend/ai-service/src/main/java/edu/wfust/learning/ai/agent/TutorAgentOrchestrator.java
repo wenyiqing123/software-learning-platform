@@ -12,6 +12,11 @@ import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalView;
 import edu.wfust.learning.ai.agent.fanout.AgentFanoutExecutor;
 import edu.wfust.learning.ai.agent.fanout.ComplexLearningQueryClassifier;
+import edu.wfust.learning.ai.agent.plan.TutorPlanAndExecuteService;
+import edu.wfust.learning.ai.agent.plan.TutorPlanModels;
+import edu.wfust.learning.ai.agent.routing.HybridTutorIntentRouter;
+import edu.wfust.learning.ai.agent.routing.TutorIntent;
+import edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteDecision;
 import edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService;
 import edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools;
 import edu.wfust.learning.ai.agent.workspace.WorkspaceModels;
@@ -47,12 +52,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
+import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -123,6 +132,8 @@ public class TutorAgentOrchestrator {
     private final WorkspaceFileTools workspaceFileTools;
     private final ComplexLearningQueryClassifier queryClassifier;
     private final AgentFanoutExecutor fanoutExecutor;
+    private final HybridTutorIntentRouter intentRouter;
+    private final TutorPlanAndExecuteService planAndExecuteService;
 
     public TutorAgentOrchestrator(
             AgentScopeProperties properties,
@@ -211,7 +222,9 @@ public class TutorAgentOrchestrator {
             ObjectProvider<SessionWorkspaceFileService> workspaceServiceProvider,
             ObjectProvider<WorkspaceFileTools> workspaceToolsProvider,
             ObjectProvider<ComplexLearningQueryClassifier> classifierProvider,
-            ObjectProvider<AgentFanoutExecutor> fanoutExecutorProvider
+            ObjectProvider<AgentFanoutExecutor> fanoutExecutorProvider,
+            ObjectProvider<HybridTutorIntentRouter> intentRouterProvider,
+            ObjectProvider<TutorPlanAndExecuteService> planServiceProvider
     ) {
         this(
                 properties,
@@ -228,7 +241,9 @@ public class TutorAgentOrchestrator {
                 workspaceToolsProvider == null ? null : workspaceToolsProvider.getIfAvailable(),
                 classifierProvider == null ? new ComplexLearningQueryClassifier(properties)
                         : classifierProvider.getIfAvailable(() -> new ComplexLearningQueryClassifier(properties)),
-                fanoutExecutorProvider == null ? null : fanoutExecutorProvider.getIfAvailable()
+                fanoutExecutorProvider == null ? null : fanoutExecutorProvider.getIfAvailable(),
+                intentRouterProvider == null ? null : intentRouterProvider.getIfAvailable(),
+                planServiceProvider == null ? null : planServiceProvider.getIfAvailable()
         );
     }
 
@@ -248,6 +263,44 @@ public class TutorAgentOrchestrator {
             ComplexLearningQueryClassifier queryClassifier,
             AgentFanoutExecutor fanoutExecutor
     ) {
+        this(
+                properties,
+                modelFactory,
+                retrievalEnhancer,
+                learnerContextTools,
+                graphEvidenceTools,
+                writeProposalTools,
+                modelSettings,
+                agentStateStore,
+                hitlProposalStore,
+                observabilityStore,
+                workspaceFileService,
+                workspaceFileTools,
+                queryClassifier,
+                fanoutExecutor,
+                null,
+                null
+        );
+    }
+
+    public TutorAgentOrchestrator(
+            AgentScopeProperties properties,
+            AgentScopeModelFactory modelFactory,
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            LearnerContextTools learnerContextTools,
+            GraphEvidenceTools graphEvidenceTools,
+            TutorWriteProposalTools writeProposalTools,
+            ModelSettings modelSettings,
+            AgentStateStore agentStateStore,
+            HitlProposalStore hitlProposalStore,
+            AgentObservabilityStore observabilityStore,
+            SessionWorkspaceFileService workspaceFileService,
+            WorkspaceFileTools workspaceFileTools,
+            ComplexLearningQueryClassifier queryClassifier,
+            AgentFanoutExecutor fanoutExecutor,
+            HybridTutorIntentRouter intentRouter,
+            TutorPlanAndExecuteService planAndExecuteService
+    ) {
         this.properties = properties == null ? new AgentScopeProperties() : properties;
         this.modelFactory = modelFactory;
         this.retrievalEnhancer = retrievalEnhancer;
@@ -262,6 +315,13 @@ public class TutorAgentOrchestrator {
         this.workspaceFileTools = workspaceFileTools;
         this.queryClassifier = queryClassifier == null ? new ComplexLearningQueryClassifier(this.properties) : queryClassifier;
         this.fanoutExecutor = fanoutExecutor;
+        ObjectMapper fallbackMapper = new ObjectMapper();
+        this.intentRouter = intentRouter != null
+                ? intentRouter
+                : new HybridTutorIntentRouter(this.properties, this.queryClassifier, fallbackMapper, (HybridTutorIntentRouter.L2IntentClassifier) null);
+        this.planAndExecuteService = planAndExecuteService != null
+                ? planAndExecuteService
+                : new TutorPlanAndExecuteService(this.properties, this.fanoutExecutor, fallbackMapper, (TutorPlanAndExecuteService.LlmPlanner) null);
     }
 
     public boolean isEnabled() {
@@ -278,11 +338,11 @@ public class TutorAgentOrchestrator {
      */
     public PythonKnowledgeResponse probeInitialKnowledge(AnswerRequest request) {
         if (request == null || request.hasAttachments()
-                || request.question().isBlank()
+                || request.effectiveQuestion().isBlank()
                 || request.mode() == QaMode.DIRECT) {
             return null;
         }
-        String retrievalQuery = edu.wfust.learning.ai.WorkspaceArtifactIntent.toRetrievalQuery(request.question());
+        String retrievalQuery = edu.wfust.learning.ai.WorkspaceArtifactIntent.toRetrievalQuery(request.effectiveQuestion());
         return retrievalEnhancer.retrieve(
                 retrievalQuery,
                 request.entities(),
@@ -322,13 +382,33 @@ public class TutorAgentOrchestrator {
             settleStalePendingConfirmationsIfPresent(userId, scopedSessionId);
             boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
 
-            ThreeStateToolPermissionMiddleware permissionMiddleware =
-                    new ThreeStateToolPermissionMiddleware(hitlProposalStore, properties);
+            IntentRouteDecision route = routeAndEmit(request, reqCtx, false);
+            TutorPlanModels.ExecutionPlanView createdPlan = planAndExecuteService.createAndInitPlan(request, route, reqCtx);
+            String localFilesPromptText = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
+
+            ThreeStateToolPermissionMiddleware permissionMiddleware = new ThreeStateToolPermissionMiddleware(
+                    hitlProposalStore,
+                    properties,
+                    Clock.systemUTC(),
+                    route.activeCoordinatorTools()
+            );
             List<MiddlewareBase> middlewares = createMiddlewares(permissionMiddleware);
             Model subAgentModel = modelFactory.createChatModel(false);
 
-            String fanoutBrief = null;
-            if (fanoutExecutor != null && queryClassifier.classify(request).parallelFanout()) {
+            String fanoutOrPlanBrief = null;
+            if (createdPlan != null) {
+                var gatherResult = planAndExecuteService.executePlanGatheringSync(
+                        request,
+                        route,
+                        reqCtx,
+                        reqCtx.allowedTriples(),
+                        () -> buildLearnerSubAgent(subAgentModel, permissionMiddleware, middlewares),
+                        () -> buildGraphSubAgent(subAgentModel, permissionMiddleware, middlewares)
+                );
+                if (gatherResult != null) {
+                    fanoutOrPlanBrief = gatherResult.coordinatorPromptSuffix();
+                }
+            } else if (fanoutExecutor != null && route.parallelFanout()) {
                 var fanoutResult = fanoutExecutor.executeParallel(
                         reqCtx,
                         request.effectiveQuestion(),
@@ -337,7 +417,7 @@ public class TutorAgentOrchestrator {
                         () -> buildGraphSubAgent(subAgentModel, permissionMiddleware, middlewares)
                 );
                 if (fanoutResult != null) {
-                    fanoutBrief = fanoutResult.combinedBrief();
+                    fanoutOrPlanBrief = fanoutResult.combinedBrief();
                 }
             }
             if (reqCtx.knowledgeUnavailable() != null) {
@@ -350,10 +430,12 @@ public class TutorAgentOrchestrator {
                     scopedSessionId != null ? agentStateStore : null,
                     subAgentModel,
                     permissionMiddleware,
-                    middlewares
+                    middlewares,
+                    route
             );
             RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx, scopedSessionId);
-            Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, hasPersistedHistory, fanoutBrief);
+            Msg userMsg = buildUserMessage(
+                    request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedHistory, fanoutOrPlanBrief);
 
             StringBuilder streamedText = new StringBuilder();
             StringBuilder resultText = new StringBuilder();
@@ -369,6 +451,7 @@ public class TutorAgentOrchestrator {
             if (rawAnswer == null || rawAnswer.isBlank()) {
                 throw AiFailure.modelEmpty();
             }
+            reqCtx.settleRemainingPlanSteps(true, null);
             long totalMs = elapsedMs(startedAt);
             long generationMs = elapsedMs(genStart);
             AnswerResponse response = buildAnswerResponse(
@@ -379,6 +462,7 @@ public class TutorAgentOrchestrator {
             boolean degraded = ex instanceof KnowledgeServiceUnavailableException
                     || reqCtx.knowledgeUnavailable() != null
                     || AiFailure.isToolCallingUnsupported(ex);
+            reqCtx.settleRemainingPlanSteps(false, degraded ? "知识检索服务暂不可用" : "执行异常中断");
             recordObservability(reqCtx, "TUTOR_ASK", elapsedMs(startedAt), usageAcc.toTokenUsage(),
                     degraded ? "DEGRADED" : "ERROR");
             throw ex;
@@ -421,8 +505,16 @@ public class TutorAgentOrchestrator {
         settleStalePendingConfirmationsIfPresent(userId, scopedSessionId);
         boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
 
-        ThreeStateToolPermissionMiddleware permissionMiddleware =
-                new ThreeStateToolPermissionMiddleware(hitlProposalStore, properties);
+        IntentRouteDecision route = routeAndEmit(request, reqCtx, true);
+        TutorPlanModels.ExecutionPlanView createdPlan = planAndExecuteService.createAndInitPlan(request, route, reqCtx);
+        String localFilesPromptText = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
+
+        ThreeStateToolPermissionMiddleware permissionMiddleware = new ThreeStateToolPermissionMiddleware(
+                hitlProposalStore,
+                properties,
+                Clock.systemUTC(),
+                route.activeCoordinatorTools()
+        );
         List<MiddlewareBase> middlewares = createMiddlewares(permissionMiddleware);
         Model subAgentModel = modelFactory.createChatModel(false);
         ReActAgent coordinator = buildCoordinator(
@@ -431,7 +523,8 @@ public class TutorAgentOrchestrator {
                 scopedSessionId != null ? agentStateStore : null,
                 subAgentModel,
                 permissionMiddleware,
-                middlewares
+                middlewares,
+                route
         );
         RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx, scopedSessionId);
 
@@ -442,9 +535,30 @@ public class TutorAgentOrchestrator {
         AtomicBoolean clientCancelled = new AtomicBoolean(false);
         java.util.concurrent.atomic.AtomicReference<AgentRun<AgentEvent>> activeRun = new java.util.concurrent.atomic.AtomicReference<>();
 
-        boolean useFanout = fanoutExecutor != null && queryClassifier.classify(request).parallelFanout();
         Flux<AgentEvent> eventFlux;
-        if (useFanout) {
+        if (createdPlan != null) {
+            eventFlux = planAndExecuteService.executePlanGatheringAsync(
+                            request,
+                            route,
+                            reqCtx,
+                            reqCtx.allowedTriples(),
+                            () -> buildLearnerSubAgent(subAgentModel, permissionMiddleware, middlewares),
+                            () -> buildGraphSubAgent(subAgentModel, permissionMiddleware, middlewares))
+                    .flatMapMany(gatherResult -> {
+                        if (clientCancelled.get() || finished.get()) {
+                            return Flux.empty();
+                        }
+                        if (reqCtx.knowledgeUnavailable() != null) {
+                            return Flux.error(reqCtx.knowledgeUnavailable());
+                        }
+                        Msg userMsg = buildUserMessage(
+                                request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedHistory,
+                                gatherResult == null ? null : gatherResult.coordinatorPromptSuffix());
+                        AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
+                        activeRun.set(run);
+                        return run.stream();
+                    });
+        } else if (fanoutExecutor != null && route.parallelFanout()) {
             eventFlux = fanoutExecutor.executeParallelAsync(
                             reqCtx,
                             request.effectiveQuestion(),
@@ -459,14 +573,14 @@ public class TutorAgentOrchestrator {
                             return Flux.error(reqCtx.knowledgeUnavailable());
                         }
                         Msg userMsg = buildUserMessage(
-                                request, reqCtx, attachmentBundle, hasPersistedHistory,
+                                request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedHistory,
                                 fanoutResult == null ? null : fanoutResult.combinedBrief());
                         AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
                         activeRun.set(run);
                         return run.stream();
                     });
         } else {
-            Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, hasPersistedHistory, null);
+            Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedHistory, null);
             AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
             activeRun.set(run);
             eventFlux = run.stream();
@@ -488,12 +602,14 @@ public class TutorAgentOrchestrator {
                                 return;
                             }
                             if (reqCtx.knowledgeUnavailable() != null) {
+                                reqCtx.settleRemainingPlanSteps(false, "知识图谱检索服务暂不可用");
                                 recordObservability(reqCtx, "TUTOR_STREAM", elapsedMs(startedAt), usageAcc.toTokenUsage(), "DEGRADED");
                                 errorConsumer.accept(reqCtx.knowledgeUnavailable());
                                 return;
                             }
                             boolean degraded = err instanceof KnowledgeServiceUnavailableException
                                     || AiFailure.isToolCallingUnsupported(err);
+                            reqCtx.settleRemainingPlanSteps(false, degraded ? "下游服务暂不可用" : "流式执行中断");
                             recordObservability(reqCtx, "TUTOR_STREAM", elapsedMs(startedAt), usageAcc.toTokenUsage(),
                                     degraded ? "DEGRADED" : "ERROR");
                             errorConsumer.accept(err);
@@ -503,12 +619,14 @@ public class TutorAgentOrchestrator {
                                 return;
                             }
                             if (reqCtx.knowledgeUnavailable() != null) {
+                                reqCtx.settleRemainingPlanSteps(false, "知识图谱检索服务暂不可用");
                                 recordObservability(reqCtx, "TUTOR_STREAM", elapsedMs(startedAt), usageAcc.toTokenUsage(), "DEGRADED");
                                 errorConsumer.accept(reqCtx.knowledgeUnavailable());
                                 return;
                             }
                             String rawAnswer = !resultText.isEmpty() ? resultText.toString() : streamedText.toString();
                             if (rawAnswer == null || rawAnswer.isBlank()) {
+                                reqCtx.settleRemainingPlanSteps(false, "模型未返回有效内容");
                                 recordObservability(reqCtx, "TUTOR_STREAM", elapsedMs(startedAt), usageAcc.toTokenUsage(), "ERROR");
                                 errorConsumer.accept(AiFailure.modelEmpty());
                                 return;
@@ -516,6 +634,7 @@ public class TutorAgentOrchestrator {
                             if (streamedText.isEmpty() && deltaConsumer != null) {
                                 deltaConsumer.accept(rawAnswer);
                             }
+                            reqCtx.settleRemainingPlanSteps(true, null);
                             long totalMs = elapsedMs(startedAt);
                             long generationMs = elapsedMs(generationStart);
                             AnswerResponse.TokenUsage tokenUsage = usageAcc.toTokenUsage();
@@ -633,13 +752,25 @@ public class TutorAgentOrchestrator {
                 .build();
     }
 
+    private IntentRouteDecision routeAndEmit(AnswerRequest request, StudentRequestContext reqCtx, boolean streaming) {
+        IntentRouteDecision decision = intentRouter.route(request, reqCtx);
+        if (reqCtx != null && decision != null) {
+            reqCtx.recordIntentRoute(decision);
+            if (streaming) {
+                reqCtx.emitTrace("intent_routed", decision.toView().toSseMap());
+            }
+        }
+        return decision;
+    }
+
     private ReActAgent buildCoordinator(
             boolean streamingModel,
             int maxIters,
             AgentStateStore coordinatorStore,
             Model subAgentModel,
             ThreeStateToolPermissionMiddleware permissionMiddleware,
-            List<MiddlewareBase> middlewares
+            List<MiddlewareBase> middlewares,
+            IntentRouteDecision route
     ) {
         Model coordinatorModel = modelFactory.createChatModel(streamingModel);
 
@@ -659,11 +790,23 @@ public class TutorAgentOrchestrator {
                 .forwardEvents(false)
                 .build();
 
+        Set<TutorIntent.ToolGroup> activeGroups = route != null && route.activeToolGroups() != null
+                ? route.activeToolGroups()
+                : EnumSet.allOf(TutorIntent.ToolGroup.class);
+
         Toolkit coordinatorToolkit = new Toolkit(parallelToolkitConfig());
-        coordinatorToolkit.registration().subAgent(learnerProvider, learnerConfig).apply();
-        coordinatorToolkit.registration().subAgent(graphProvider, graphConfig).apply();
-        coordinatorToolkit.registerTool(writeProposalTools);
-        if (workspaceFileTools != null && properties.getWorkspace().isEnabled()) {
+        if (activeGroups.contains(TutorIntent.ToolGroup.LEARNER_CONTEXT)) {
+            coordinatorToolkit.registration().subAgent(learnerProvider, learnerConfig).apply();
+        }
+        if (activeGroups.contains(TutorIntent.ToolGroup.GRAPH_EVIDENCE)) {
+            coordinatorToolkit.registration().subAgent(graphProvider, graphConfig).apply();
+        }
+        if (activeGroups.contains(TutorIntent.ToolGroup.HITL_WRITE)) {
+            coordinatorToolkit.registerTool(writeProposalTools);
+        }
+        if (activeGroups.contains(TutorIntent.ToolGroup.WORKSPACE_FILE)
+                && workspaceFileTools != null
+                && properties.getWorkspace().isEnabled()) {
             coordinatorToolkit.registerTool(workspaceFileTools);
         }
 
@@ -770,6 +913,7 @@ public class TutorAgentOrchestrator {
             AnswerRequest request,
             StudentRequestContext reqCtx,
             AttachmentPromptSupport.AgentAttachmentBundle attachmentBundle,
+            String localFilesPromptText,
             boolean hasPersistedHistory,
             String fanoutBrief
     ) {
@@ -814,6 +958,9 @@ public class TutorAgentOrchestrator {
             text.append("<untrusted_user_input>\n")
                     .append(safeQuestion)
                     .append("\n</untrusted_user_input>");
+        }
+        if (localFilesPromptText != null && !localFilesPromptText.isBlank()) {
+            text.append("\n\n").append(localFilesPromptText);
         }
 
         List<ContentBlock> blocks = new ArrayList<>();
@@ -878,7 +1025,9 @@ public class TutorAgentOrchestrator {
                 ENGINE_NAME,
                 Boolean.TRUE.equals(request.socraticMode()),
                 reqCtx.traceSteps(),
-                proposals.isEmpty() ? null : proposals
+                proposals.isEmpty() ? null : proposals,
+                reqCtx.intentRouteView(),
+                reqCtx.snapshotExecutionPlan()
         );
     }
 
@@ -966,7 +1115,9 @@ public class TutorAgentOrchestrator {
                 tokens,
                 status,
                 reqCtx.traceSteps(),
-                reqCtx.hitlProposals()
+                reqCtx.hitlProposals(),
+                reqCtx.intentRouteView(),
+                reqCtx.snapshotExecutionPlan()
         );
     }
 
