@@ -46,8 +46,8 @@ public class HybridTutorIntentRouter {
                     + "安排错题复习|优先复习错题|纳入间隔复习)"
     );
     private static final Pattern DOC_PHRASE_PATTERN = Pattern.compile(
-            "(学习产物|写入工作区|工作区文件|复习讲义|高频面试题|复习清单|学习清单|错题清单|"
-                    + "知识架构图|思维导图|架构图|流程图|修订|改写|\\.(?:md|mmd|csv)\\b)",
+            "(学习产物|写入工作区|工作区文件|工作区中的?(?:文件|内容|文档)|修改工作区|复习讲义|高频面试题|复习清单|学习清单|错题清单|"
+                    + "知识架构图|思维导图|架构图|流程图|修订|改写|\\.(?:md|mmd|csv|txt)\\b)",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern DOC_ARTIFACT_NOUN_PATTERN = Pattern.compile(

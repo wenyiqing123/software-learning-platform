@@ -220,7 +220,7 @@ public record WorkspaceArtifactIntent(String extension, String filename, String 
         return detect(question, List.of()).isPresent() || SYNTHESIS_PHRASE_PATTERN.matcher(question).find();
     }
 
-    static String normalizeArtifactContent(String rawAnswer, String extension) {
+    public static String normalizeArtifactContent(String rawAnswer, String extension) {
         if (rawAnswer == null) {
             return "";
         }

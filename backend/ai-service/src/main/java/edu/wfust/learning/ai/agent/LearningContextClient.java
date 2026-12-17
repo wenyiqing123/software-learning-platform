@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -42,7 +43,7 @@ public class LearningContextClient {
     public LearningContextClient(
             @Value("${learning.service.base-url:http://127.0.0.1:8081}") String baseUrl,
             @Value("${learning.service.connect-timeout:3s}") Duration connectTimeout,
-            @Value("${learning.service.read-timeout:8s}") Duration readTimeout,
+            @Value("${learning.service.read-timeout:20s}") Duration readTimeout,
             ObjectMapper json
     ) {
         this(buildDefaultRestClient(baseUrl, connectTimeout, readTimeout), json);
@@ -291,10 +292,39 @@ public class LearningContextClient {
             Map<String, Object> projected = projector.apply(tree);
             sanitizeMapInPlace(projected);
             return json.writeValueAsString(projected);
+        } catch (RestClientResponseException httpEx) {
+            int statusCode = httpEx.getStatusCode().value();
+            log.warn("读取 {} 失败（uri={}, status={}）: {}", label, uri, statusCode, httpEx.getMessage());
+            if (statusCode >= 400 && statusCode < 500 && statusCode != 408 && statusCode != 429) {
+                String detail = extractClientErrorMessage(httpEx.getResponseBodyAsString());
+                if (uri.contains("courseId=")) {
+                    return label + "未查询到指定课程（" + detail + "）。请立即省略 course_id 参数（传 null）重新调用以查询全部启用课程，切勿猜测 1 等数字 ID。";
+                }
+                if (uri.contains("targetId=") || uri.contains("/sections/")) {
+                    return label + "未查询到指定记录（" + detail + "）。未知真实数字 ID 时切勿猜测 1、2 等 ID，请改用按概念名称检索。";
+                }
+                return label + "暂无对应记录（" + detail + "），请如实说明当前尚无有效数据。";
+            }
+            return label + "当前读取失败（下游学情服务暂不可达），请基于已有图谱或提示继续。";
         } catch (Exception ex) {
             log.warn("读取 {} 失败（uri={}）: {}", label, uri, ex.getMessage());
             return label + "当前读取失败（下游学情服务暂不可达），请基于已有图谱或提示继续。";
         }
+    }
+
+    private String extractClientErrorMessage(String rawBody) {
+        if (rawBody == null || rawBody.isBlank()) {
+            return "未找到目标记录";
+        }
+        try {
+            String msg = textOrNull(json.readTree(rawBody), "message");
+            if (msg != null) {
+                return truncate(msg, 80);
+            }
+        } catch (Exception ignored) {
+            // 非 JSON 错误体忽略
+        }
+        return "未找到目标记录";
     }
 
     @SuppressWarnings("unchecked")

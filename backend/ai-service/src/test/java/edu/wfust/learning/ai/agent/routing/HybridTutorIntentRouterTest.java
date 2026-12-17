@@ -106,6 +106,11 @@ class HybridTutorIntentRouterTest {
         assertThat(docRoute.activeToolGroups()).containsExactlyInAnyOrder(
                 ToolGroup.GRAPH_EVIDENCE, ToolGroup.WORKSPACE_FILE);
 
+        IntentRouteDecision txtEditRoute = router.route(new AnswerRequest("将工作区中 test.txt 内容修改为123", QaMode.RANKED), null);
+        assertThat(txtEditRoute.intent()).isEqualTo(TutorIntent.DOC_AUTHORING);
+        assertThat(txtEditRoute.source()).isEqualTo(RouteSource.RULE);
+        assertThat(txtEditRoute.activeToolGroups()).contains(ToolGroup.WORKSPACE_FILE);
+
         IntentRouteDecision hitlRoute = router.route(new AnswerRequest("请把等价类划分要点保存成笔记", QaMode.RANKED), null);
         assertThat(hitlRoute.intent()).isEqualTo(TutorIntent.STUDY_ACTION_HITL);
         assertThat(hitlRoute.activeToolGroups()).contains(ToolGroup.HITL_WRITE, ToolGroup.LEARNER_CONTEXT);

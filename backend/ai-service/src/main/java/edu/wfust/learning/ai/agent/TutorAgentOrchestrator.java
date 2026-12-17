@@ -52,6 +52,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
@@ -64,10 +66,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -95,7 +101,7 @@ public class TutorAgentOrchestrator {
             行动提案与人机共审（HITL）与会话沙箱工具：
             - 当学生希望整理笔记（propose_create_learning_note）、加概念闪卡（propose_create_flashcard）、追加今日计划（propose_add_study_plan_item）或优先复习某道错题（propose_schedule_wrong_review）时，可先向 call_learner_context_analyst 查证真实 ID（严禁编造数字 ID），再调用对应提案工具。
             - 提案工具只会生成“待确认卡片”，绝不会自动落库；绝不可声称“已保存/已加入”，必须引导学生在下方卡片点击确认或拒绝。
-            - 当学生希望生成可下载/对比修订的复习讲义（.md）、Mermaid 架构图（.mmd）或复习清单（.csv/.txt）时，可调用工作区沙箱工具 workspace_write_file、workspace_patch_file、workspace_read_file 与 workspace_list_files（严禁把标准答案或系统模板写入工作区）。
+            - 当学生希望创建、读取、改写、替换、精简或局部修订工作区文件或已引用的本机文件（支持 .md / .mmd / .csv / .txt 后缀，涵盖学习讲义、架构图、复习清单以及按要求修改/替换的任意笔记或文本内容）时，均属于明确授权操作，请直接调用 workspace_write_file、workspace_patch_file、workspace_read_file 与 workspace_list_files 执行（严禁把标准答案或系统模板写入工作区；对本机文件改写后需写入工作区，并提示学生在右侧「学习产物工作区」点击「对比并写入本机」确认落盘）。
 
             输出要求：
             - 请始终使用清晰、结构化、适合学生阅读与语音朗读的中文作答；支持标准 Markdown、Mermaid 流程图（关键关系建议辅以简洁列表）。
@@ -117,6 +123,29 @@ public class TutorAgentOrchestrator {
             重要规则：
             - 严格以工具返回的三元组（带 [序号] 标注）和微课内容为依据，严禁凭记忆补充未检索到的图谱三元组；
             - 若图谱未检索到相关证据或服务不可用，请明确向总控报告空结果或服务状态。""";
+
+    private static final String HITL_ACTION_TAIL_DIRECTIVE =
+            "[系统操作指引 · 单跳 HITL 提案] 本轮已预拉取学生真实学情与计划上下文，并仅挂载 4 个待确认写提案工具"
+                    + "（propose_add_study_plan_item / propose_create_learning_note / propose_create_flashcard / propose_schedule_wrong_review）。"
+                    + "严禁用纯文本或 Markdown 引用块模拟“待确认卡片”。请直接从上文预拉取的真实数据中选择最匹配的正整数 ID"
+                    + "（追加计划时若错题本为空请用 task_type=\"READING\" 或 \"PRACTICE\" 并填 knowledge_point_id=上文knowledgePointId 或 target_id=上文targetId/sectionId，勿用 \"REVIEW\"；"
+                    + "笔记/闪卡填 knowledge_point_id 或 section_id；错题复习填 wrong_question_id；严禁编造不存在的 ID），"
+                    + "立即调用对应 propose_* 工具生成系统待确认卡片。若上文确实无任何可用正整数 ID，再如实说明原因。";
+
+    private static final String HITL_ZERO_PROPOSAL_RETRY_PROMPT =
+            "【纠偏指令】上一轮未调用任何提案工具。严禁用纯文本或 Markdown 模拟“待确认卡片”。"
+                    + "请立即从上文预拉取的真实学情/计划数据中选取一个有效正整数 ID"
+                    + "（knowledge_point_id / section_id / target_id / wrong_question_id），"
+                    + "立刻调用最匹配的 propose_* 工具（如 propose_add_study_plan_item、"
+                    + "propose_create_learning_note、propose_create_flashcard 或 propose_schedule_wrong_review）"
+                    + "生成系统待确认卡片。若上文确实没有任何可用正整数 ID，仅用一句话如实说明并结束。";
+
+    private static final String SOCRATIC_TAIL_CONSTRAINT =
+            "[本轮回复硬约束 · 苏格拉底引导]\n"
+                    + "- 禁止直接给出完整答案或终局结论；\n"
+                    + "- 禁止输出“学习产物工作区”标题、Markdown 文件模板或 ``` 代码块，本轮仅用纯中文对话回复；\n"
+                    + "- 忽略前序对话中生成讲义或文件的排版风格；\n"
+                    + "- 全文严格控制在 250 字以内，先用 1 句话点出思考切入点，最后必须以 1~2 个启发式反问（以“？”结尾）收束。";
 
     private final AgentScopeProperties properties;
     private final AgentScopeModelFactory modelFactory;
@@ -385,6 +414,7 @@ public class TutorAgentOrchestrator {
             IntentRouteDecision route = routeAndEmit(request, reqCtx, false);
             TutorPlanModels.ExecutionPlanView createdPlan = planAndExecuteService.createAndInitPlan(request, route, reqCtx);
             String localFilesPromptText = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
+            boolean oneHopHitl = isOneHopHitlTurn(reqCtx) && createdPlan == null;
 
             ThreeStateToolPermissionMiddleware permissionMiddleware = new ThreeStateToolPermissionMiddleware(
                     hitlProposalStore,
@@ -408,6 +438,8 @@ public class TutorAgentOrchestrator {
                 if (gatherResult != null) {
                     fanoutOrPlanBrief = gatherResult.coordinatorPromptSuffix();
                 }
+            } else if (oneHopHitl) {
+                fanoutOrPlanBrief = prefetchActionLearnerContext(reqCtx);
             } else if (fanoutExecutor != null && route.parallelFanout()) {
                 var fanoutResult = fanoutExecutor.executeParallel(
                         reqCtx,
@@ -424,16 +456,21 @@ public class TutorAgentOrchestrator {
                 throw reqCtx.knowledgeUnavailable();
             }
 
+            AgentStateStore effectiveStore = scopedSessionId != null
+                    ? agentStateStore
+                    : (oneHopHitl ? new BoundedInMemoryAgentStateStore() : null);
+            String runtimeSessionId = resolveRuntimeSessionId(request, scopedSessionId);
+
             ReActAgent coordinator = buildCoordinator(
                     false,
                     properties.getMaxIters(),
-                    scopedSessionId != null ? agentStateStore : null,
+                    effectiveStore,
                     subAgentModel,
                     permissionMiddleware,
                     middlewares,
                     route
             );
-            RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx, scopedSessionId);
+            RuntimeContext runtimeContext = buildRuntimeContext(reqCtx, runtimeSessionId);
             Msg userMsg = buildUserMessage(
                     request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedHistory, fanoutOrPlanBrief);
 
@@ -447,15 +484,69 @@ public class TutorAgentOrchestrator {
             if (reqCtx.knowledgeUnavailable() != null) {
                 throw reqCtx.knowledgeUnavailable();
             }
+            String attempt1Backup = !resultText.isEmpty() ? resultText.toString() : streamedText.toString();
+            if (shouldRetryOneHopHitl(oneHopHitl, reqCtx)) {
+                streamedText.setLength(0);
+                resultText.setLength(0);
+                long retryStart = System.nanoTime();
+                AgentTraceStep retryRunning = new AgentTraceStep(
+                        "hitl-retry-1", "agent", "TutorCoordinator", null,
+                        "retrying", "running", "首轮未触发提案工具，正在执行单次纠偏重试", null);
+                reqCtx.addOrUpdateStep(retryRunning);
+                reqCtx.emitTrace("agent_step", TraceAndMetricsMiddleware.stepPayload(retryRunning, reqCtx.traceId()));
+                try {
+                    ReActAgent retryCoordinator = buildCoordinator(
+                            false,
+                            properties.getMaxIters(),
+                            effectiveStore,
+                            subAgentModel,
+                            permissionMiddleware,
+                            middlewares,
+                            route
+                    );
+                    RuntimeContext retryRuntimeCtx = buildRuntimeContext(reqCtx, runtimeSessionId);
+                    Msg retryMsg = new UserMessage(List.of(TextBlock.builder().text(HITL_ZERO_PROPOSAL_RETRY_PROMPT).build()));
+                    retryCoordinator.streamEvents(retryMsg, retryRuntimeCtx)
+                            .doOnNext(event -> handleAgentEvent(event, streamedText, resultText, usageAcc, null))
+                            .blockLast(reqCtx.remainingTimeout());
+                    AgentTraceStep retryDone = new AgentTraceStep(
+                            "hitl-retry-1", "agent", "TutorCoordinator", null,
+                            "completed", "success", "单次纠偏重试已完成", elapsedMs(retryStart));
+                    reqCtx.addOrUpdateStep(retryDone);
+                    reqCtx.emitTrace("agent_step", TraceAndMetricsMiddleware.stepPayload(retryDone, reqCtx.traceId()));
+                } catch (RuntimeException retryEx) {
+                    if (retryEx instanceof KnowledgeServiceUnavailableException
+                            || reqCtx.knowledgeUnavailable() != null
+                            || AiFailure.isToolCallingUnsupported(retryEx)) {
+                        throw retryEx;
+                    }
+                    AgentTraceStep retryDegraded = new AgentTraceStep(
+                            "hitl-retry-1", "agent", "TutorCoordinator", null,
+                            "skipped", "degraded", "纠偏重试异常，已保留首轮回复", elapsedMs(retryStart));
+                    reqCtx.addOrUpdateStep(retryDegraded);
+                    reqCtx.emitTrace("agent_step", TraceAndMetricsMiddleware.stepPayload(retryDegraded, reqCtx.traceId()));
+                    if (!attempt1Backup.isBlank() && resultText.isEmpty() && streamedText.isEmpty()) {
+                        resultText.append(attempt1Backup);
+                    }
+                }
+            }
+            if (reqCtx.knowledgeUnavailable() != null) {
+                throw reqCtx.knowledgeUnavailable();
+            }
             String rawAnswer = !resultText.isEmpty() ? resultText.toString() : streamedText.toString();
+            if ((rawAnswer == null || rawAnswer.isBlank()) && !attempt1Backup.isBlank()) {
+                rawAnswer = attempt1Backup;
+            }
             if (rawAnswer == null || rawAnswer.isBlank()) {
                 throw AiFailure.modelEmpty();
             }
+            String verifiedAnswer = normalizeAndVerifyAnswer(rawAnswer, reqCtx);
+            planAndExecuteService.archiveWorkspaceStepIfNeeded(request, reqCtx, workspaceFileService, verifiedAnswer);
             reqCtx.settleRemainingPlanSteps(true, null);
             long totalMs = elapsedMs(startedAt);
             long generationMs = elapsedMs(genStart);
-            AnswerResponse response = buildAnswerResponse(
-                    request, reqCtx, rawAnswer, totalMs, retrievalMs, generationMs, usageAcc.toTokenUsage());
+            AnswerResponse response = buildAnswerResponseWithVerified(
+                    request, reqCtx, verifiedAnswer, totalMs, retrievalMs, generationMs, usageAcc.toTokenUsage());
             recordObservability(reqCtx, "TUTOR_ASK", totalMs, usageAcc.toTokenUsage(), "SUCCESS");
             return response;
         } catch (RuntimeException ex) {
@@ -508,6 +599,7 @@ public class TutorAgentOrchestrator {
         IntentRouteDecision route = routeAndEmit(request, reqCtx, true);
         TutorPlanModels.ExecutionPlanView createdPlan = planAndExecuteService.createAndInitPlan(request, route, reqCtx);
         String localFilesPromptText = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
+        boolean oneHopHitl = isOneHopHitlTurn(reqCtx) && createdPlan == null;
 
         ThreeStateToolPermissionMiddleware permissionMiddleware = new ThreeStateToolPermissionMiddleware(
                 hitlProposalStore,
@@ -517,23 +609,37 @@ public class TutorAgentOrchestrator {
         );
         List<MiddlewareBase> middlewares = createMiddlewares(permissionMiddleware);
         Model subAgentModel = modelFactory.createChatModel(false);
+        AgentStateStore effectiveStore = scopedSessionId != null
+                ? agentStateStore
+                : (oneHopHitl ? new BoundedInMemoryAgentStateStore() : null);
+        String runtimeSessionId = resolveRuntimeSessionId(request, scopedSessionId);
         ReActAgent coordinator = buildCoordinator(
                 true,
                 properties.getMaxIters(),
-                scopedSessionId != null ? agentStateStore : null,
+                effectiveStore,
                 subAgentModel,
                 permissionMiddleware,
                 middlewares,
                 route
         );
-        RuntimeContext runtimeContext = buildRuntimeContext(request, reqCtx, scopedSessionId);
+        RuntimeContext runtimeContext = buildRuntimeContext(reqCtx, runtimeSessionId);
 
         StringBuilder streamedText = new StringBuilder();
         StringBuilder resultText = new StringBuilder();
         UsageAccumulator usageAcc = new UsageAccumulator();
         AtomicBoolean finished = new AtomicBoolean(false);
         AtomicBoolean clientCancelled = new AtomicBoolean(false);
-        java.util.concurrent.atomic.AtomicReference<AgentRun<AgentEvent>> activeRun = new java.util.concurrent.atomic.AtomicReference<>();
+        AtomicBoolean emitDeltasLive = new AtomicBoolean(!oneHopHitl);
+        AtomicBoolean anyDeltaForwarded = new AtomicBoolean(false);
+        Consumer<String> gatedDeltaConsumer = deltaConsumer == null
+                ? null
+                : chunk -> {
+                    if (emitDeltasLive.get() && chunk != null && !chunk.isEmpty()) {
+                        anyDeltaForwarded.set(true);
+                        deltaConsumer.accept(chunk);
+                    }
+                };
+        AtomicReference<AgentRun<AgentEvent>> activeRun = new AtomicReference<>();
 
         Flux<AgentEvent> eventFlux;
         if (createdPlan != null) {
@@ -557,6 +663,78 @@ public class TutorAgentOrchestrator {
                         AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
                         activeRun.set(run);
                         return run.stream();
+                    });
+        } else if (oneHopHitl) {
+            eventFlux = Mono.fromCallable(() -> prefetchActionLearnerContext(reqCtx))
+                    .subscribeOn(Schedulers.boundedElastic())
+                    .flatMapMany(prefetchBrief -> {
+                        if (clientCancelled.get() || finished.get()) {
+                            return Flux.empty();
+                        }
+                        Msg userMsg = buildUserMessage(
+                                request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedHistory, prefetchBrief);
+                        AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
+                        activeRun.set(run);
+                        AtomicReference<String> attempt1BackupRef = new AtomicReference<>("");
+                        return run.stream()
+                                .concatWith(Flux.defer(() -> {
+                                    if (clientCancelled.get() || finished.get() || !shouldRetryOneHopHitl(true, reqCtx)) {
+                                        return Flux.empty();
+                                    }
+                                    String backup = !resultText.isEmpty() ? resultText.toString() : streamedText.toString();
+                                    attempt1BackupRef.set(backup);
+                                    streamedText.setLength(0);
+                                    resultText.setLength(0);
+                                    emitDeltasLive.set(true);
+                                    long retryStart = System.nanoTime();
+                                    AgentTraceStep retryRunning = new AgentTraceStep(
+                                            "hitl-retry-1", "agent", "TutorCoordinator", null,
+                                            "retrying", "running", "首轮未触发提案工具，正在执行单次纠偏重试", null);
+                                    reqCtx.addOrUpdateStep(retryRunning);
+                                    reqCtx.emitTrace("agent_step", TraceAndMetricsMiddleware.stepPayload(retryRunning, reqCtx.traceId()));
+                                    ReActAgent retryCoordinator = buildCoordinator(
+                                            true,
+                                            properties.getMaxIters(),
+                                            effectiveStore,
+                                            subAgentModel,
+                                            permissionMiddleware,
+                                            middlewares,
+                                            route
+                                    );
+                                    RuntimeContext retryRuntimeCtx = buildRuntimeContext(reqCtx, runtimeSessionId);
+                                    AgentRun<AgentEvent> retryRun = retryCoordinator.prepareRun(
+                                            List.of(new UserMessage(List.of(TextBlock.builder().text(HITL_ZERO_PROPOSAL_RETRY_PROMPT).build()))),
+                                            retryRuntimeCtx
+                                    );
+                                    activeRun.set(retryRun);
+                                    return retryRun.stream()
+                                            .doOnComplete(() -> {
+                                                AgentTraceStep retryDone = new AgentTraceStep(
+                                                        "hitl-retry-1", "agent", "TutorCoordinator", null,
+                                                        "completed", "success", "单次纠偏重试已完成", elapsedMs(retryStart));
+                                                reqCtx.addOrUpdateStep(retryDone);
+                                                reqCtx.emitTrace("agent_step", TraceAndMetricsMiddleware.stepPayload(retryDone, reqCtx.traceId()));
+                                            })
+                                            .onErrorResume(retryErr -> {
+                                                if (clientCancelled.get()
+                                                        || retryErr instanceof KnowledgeServiceUnavailableException
+                                                        || reqCtx.knowledgeUnavailable() != null
+                                                        || AiFailure.isToolCallingUnsupported(retryErr)) {
+                                                    return Flux.error(retryErr);
+                                                }
+                                                AgentTraceStep retryDegraded = new AgentTraceStep(
+                                                        "hitl-retry-1", "agent", "TutorCoordinator", null,
+                                                        "skipped", "degraded", "纠偏重试异常，已保留首轮回复", elapsedMs(retryStart));
+                                                reqCtx.addOrUpdateStep(retryDegraded);
+                                                reqCtx.emitTrace("agent_step", TraceAndMetricsMiddleware.stepPayload(retryDegraded, reqCtx.traceId()));
+                                                String fallbackText = attempt1BackupRef.get();
+                                                if (fallbackText != null && !fallbackText.isBlank()
+                                                        && resultText.isEmpty() && streamedText.isEmpty()) {
+                                                    resultText.append(fallbackText);
+                                                }
+                                                return Flux.empty();
+                                            });
+                                }));
                     });
         } else if (fanoutExecutor != null && route.parallelFanout()) {
             eventFlux = fanoutExecutor.executeParallelAsync(
@@ -595,7 +773,7 @@ public class TutorAgentOrchestrator {
                             if (clientCancelled.get() || finished.get()) {
                                 return;
                             }
-                            handleAgentEvent(event, streamedText, resultText, usageAcc, deltaConsumer);
+                            handleAgentEvent(event, streamedText, resultText, usageAcc, gatedDeltaConsumer);
                         },
                         err -> {
                             if (clientCancelled.get() || !finished.compareAndSet(false, true)) {
@@ -631,15 +809,18 @@ public class TutorAgentOrchestrator {
                                 errorConsumer.accept(AiFailure.modelEmpty());
                                 return;
                             }
-                            if (streamedText.isEmpty() && deltaConsumer != null) {
-                                deltaConsumer.accept(rawAnswer);
+                            String verifiedAnswer = normalizeAndVerifyAnswer(rawAnswer, reqCtx);
+                            planAndExecuteService.archiveWorkspaceStepIfNeeded(
+                                    request, reqCtx, workspaceFileService, verifiedAnswer);
+                            if (!anyDeltaForwarded.get() && deltaConsumer != null && !verifiedAnswer.isBlank()) {
+                                deltaConsumer.accept(verifiedAnswer);
                             }
                             reqCtx.settleRemainingPlanSteps(true, null);
                             long totalMs = elapsedMs(startedAt);
                             long generationMs = elapsedMs(generationStart);
                             AnswerResponse.TokenUsage tokenUsage = usageAcc.toTokenUsage();
-                            AnswerResponse response = buildAnswerResponse(
-                                    request, reqCtx, rawAnswer, totalMs, retrievalMs, generationMs, tokenUsage);
+                            AnswerResponse response = buildAnswerResponseWithVerified(
+                                    request, reqCtx, verifiedAnswer, totalMs, retrievalMs, generationMs, tokenUsage);
                             recordObservability(reqCtx, "TUTOR_STREAM", totalMs, tokenUsage, "SUCCESS");
                             completeConsumer.accept(response);
                         }
@@ -754,6 +935,9 @@ public class TutorAgentOrchestrator {
 
     private IntentRouteDecision routeAndEmit(AnswerRequest request, StudentRequestContext reqCtx, boolean streaming) {
         IntentRouteDecision decision = intentRouter.route(request, reqCtx);
+        if (decision != null && decision.intent() == TutorIntent.STUDY_ACTION_HITL && !decision.requiresPlan()) {
+            decision = narrowRouteForOneHopHitl(decision);
+        }
         if (reqCtx != null && decision != null) {
             reqCtx.recordIntentRoute(decision);
             if (streaming) {
@@ -761,6 +945,131 @@ public class TutorAgentOrchestrator {
             }
         }
         return decision;
+    }
+
+    private static IntentRouteDecision narrowRouteForOneHopHitl(IntentRouteDecision decision) {
+        Set<TutorIntent.ToolGroup> groups = Set.of(TutorIntent.ToolGroup.HITL_WRITE);
+        Set<String> activeTools = TutorIntent.expandTools(groups);
+        Set<String> prunedTools = TutorIntent.computePrunedTools(activeTools);
+        return new IntentRouteDecision(
+                decision.intent(),
+                decision.source(),
+                decision.confidence(),
+                decision.reason(),
+                groups,
+                activeTools,
+                prunedTools,
+                prunedTools.size(),
+                TutorIntent.ALL_COORDINATOR_TOOLS.size(),
+                false,
+                false,
+                false,
+                false
+        );
+    }
+
+    private static boolean isOneHopHitlTurn(StudentRequestContext reqCtx) {
+        IntentRouteDecision route = reqCtx == null ? null : reqCtx.intentRoute();
+        return route != null
+                && route.intent() == TutorIntent.STUDY_ACTION_HITL
+                && !route.requiresPlan();
+    }
+
+    private static boolean isSocraticGuidanceTurn(AnswerRequest request, StudentRequestContext reqCtx) {
+        if (request != null && Boolean.TRUE.equals(request.socraticMode())) {
+            return true;
+        }
+        IntentRouteDecision route = reqCtx == null ? null : reqCtx.intentRoute();
+        return route != null
+                && route.intent() == TutorIntent.SOCRATIC_OR_FEYNMAN
+                && !route.suggestFeynmanTab();
+    }
+
+    private static boolean shouldRetryOneHopHitl(boolean oneHopHitl, StudentRequestContext reqCtx) {
+        if (!oneHopHitl || reqCtx == null || !reqCtx.hitlProposals().isEmpty() || reqCtx.knowledgeUnavailable() != null) {
+            return false;
+        }
+        if (reqCtx.authorizationHeader() == null || reqCtx.authorizationHeader().isBlank()
+                || "anonymous".equalsIgnoreCase(reqCtx.userId())) {
+            return false;
+        }
+        return reqCtx.remainingTimeout().toMillis() > 3_000L;
+    }
+
+    private String prefetchActionLearnerContext(StudentRequestContext reqCtx) {
+        if (learnerContextTools == null
+                || reqCtx == null
+                || reqCtx.authorizationHeader() == null
+                || reqCtx.authorizationHeader().isBlank()
+                || "anonymous".equalsIgnoreCase(reqCtx.userId())) {
+            return "";
+        }
+        long startedAt = System.nanoTime();
+        CompletableFuture<String> planFuture = launchPrefetch(() -> learnerContextTools.getTodayStudyPlan(reqCtx));
+        CompletableFuture<String> recFuture = launchPrefetch(() -> learnerContextTools.getLearningRecommendations(reqCtx));
+        CompletableFuture<String> masteryFuture = launchPrefetch(() -> learnerContextTools.getStudentMasteryMap(null, reqCtx));
+        CompletableFuture<String> wrongFuture = launchPrefetch(() -> learnerContextTools.getWrongBookSummary(null, 6, reqCtx));
+
+        long waitBudgetMs = Math.min(4_000L, Math.max(500L, reqCtx.remainingTimeout().toMillis() / 3));
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitBudgetMs);
+
+        String todayPlan = awaitPrefetch(planFuture, deadlineNanos, 550);
+        String recommendations = awaitPrefetch(recFuture, deadlineNanos, 650);
+        String mastery = awaitPrefetch(masteryFuture, deadlineNanos, 500);
+        String wrongBook = awaitPrefetch(wrongFuture, deadlineNanos, 500);
+
+        StringBuilder sb = new StringBuilder();
+        appendPrefetchItem(sb, "今日学习计划", todayPlan);
+        appendPrefetchItem(sb, "个性化规则推荐", recommendations);
+        appendPrefetchItem(sb, "个人掌握图谱", mastery);
+        appendPrefetchItem(sb, "个人错题本", wrongBook);
+        if (sb.isEmpty()) {
+            return "";
+        }
+        long durationMs = elapsedMs(startedAt);
+        AgentTraceStep prefetchStep = new AgentTraceStep(
+                "prefetch-hitl-context", "agent", "TutorCoordinator", null,
+                "prefetch", "success", "已预拉取学情与学习计划上下文摘要", durationMs);
+        reqCtx.addOrUpdateStep(prefetchStep);
+        reqCtx.emitTrace("agent_step", TraceAndMetricsMiddleware.stepPayload(prefetchStep, reqCtx.traceId()));
+        return "【预拉取学生关键上下文摘要（已脱敏，严禁编造此范围之外的数字 ID）】\n" + sb.toString().trim();
+    }
+
+    private static CompletableFuture<String> launchPrefetch(Supplier<String> supplier) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return supplier.get();
+            } catch (RuntimeException ex) {
+                return null;
+            }
+        }, runnable -> Schedulers.boundedElastic().schedule(runnable));
+    }
+
+    private static String awaitPrefetch(CompletableFuture<String> future, long deadlineNanos, int maxChars) {
+        long remainingMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
+        String raw = null;
+        try {
+            raw = future.get(remainingMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            future.cancel(true);
+            return "";
+        } catch (Exception ex) {
+            future.cancel(true);
+            return "";
+        }
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String scrubbed = EvidenceAndAntiCheatMiddleware.scrubToolAnswers(
+                EvidenceAndAntiCheatMiddleware.scrubModelOutput(raw)).trim();
+        return scrubbed.isEmpty() ? "" : truncate(scrubbed, maxChars);
+    }
+
+    private static void appendPrefetchItem(StringBuilder sb, String label, String content) {
+        if (content != null && !content.isBlank()) {
+            sb.append("- ").append(label).append("：").append(content).append('\n');
+        }
     }
 
     private ReActAgent buildCoordinator(
@@ -896,15 +1205,20 @@ public class TutorAgentOrchestrator {
         }
     }
 
-    private RuntimeContext buildRuntimeContext(AnswerRequest request, StudentRequestContext reqCtx, String scopedSessionId) {
-        String sessionId = scopedSessionId != null
-                ? scopedSessionId
-                : (request.sessionId() != null && !request.sessionId().isBlank()
-                ? request.sessionId().trim()
-                : UUID.randomUUID().toString());
+    private static String resolveRuntimeSessionId(AnswerRequest request, String scopedSessionId) {
+        if (scopedSessionId != null) {
+            return scopedSessionId;
+        }
+        if (request != null && request.sessionId() != null && !request.sessionId().isBlank()) {
+            return request.sessionId().trim();
+        }
+        return UUID.randomUUID().toString();
+    }
+
+    private RuntimeContext buildRuntimeContext(StudentRequestContext reqCtx, String runtimeSessionId) {
         return RuntimeContext.builder()
                 .userId(reqCtx.userId())
-                .sessionId(sessionId)
+                .sessionId(runtimeSessionId)
                 .put(StudentRequestContext.class, reqCtx)
                 .build();
     }
@@ -917,6 +1231,8 @@ public class TutorAgentOrchestrator {
             boolean hasPersistedHistory,
             String fanoutBrief
     ) {
+        boolean oneHopHitl = isOneHopHitlTurn(reqCtx);
+        boolean socraticTurn = isSocraticGuidanceTurn(request, reqCtx);
         StringBuilder text = new StringBuilder();
         if (!hasPersistedHistory && !request.historyMessages().isEmpty()) {
             text.append("近期对话上下文：\n");
@@ -930,7 +1246,7 @@ public class TutorAgentOrchestrator {
         if (fanoutBrief != null && !fanoutBrief.isBlank()) {
             text.append(EvidenceAndAntiCheatMiddleware.scrubModelOutput(fanoutBrief)).append("\n\n");
         }
-        if (!reqCtx.workspaceFileSummaries().isEmpty()) {
+        if (!oneHopHitl && !(socraticTurn && !request.hasLocalFiles()) && !reqCtx.workspaceFileSummaries().isEmpty()) {
             text.append("当前会话沙箱工作区已有学习产物：")
                     .append(String.join("、", reqCtx.workspaceFileSummaries()))
                     .append("\n\n");
@@ -946,11 +1262,12 @@ public class TutorAgentOrchestrator {
                         .append('\n');
             }
             text.append('\n');
-        } else if (!request.hasAttachments() && request.mode() != QaMode.DIRECT) {
+        } else if (!request.hasAttachments() && !request.hasLocalFiles() && !oneHopHitl && request.mode() != QaMode.DIRECT) {
             text.append("初始课程知识图谱检索暂未命中三元组证据；如需核查细化概念，可委派 call_graph_evidence_coach。")
                     .append("若属于个人掌握度、错题或复习计划询问，请委派 call_learner_context_analyst。\n\n");
         }
 
+        appendWorkspaceModeDirective(text, request, reqCtx);
         if (attachmentBundle != null) {
             text.append(attachmentBundle.promptText());
         } else {
@@ -961,6 +1278,11 @@ public class TutorAgentOrchestrator {
         }
         if (localFilesPromptText != null && !localFilesPromptText.isBlank()) {
             text.append("\n\n").append(localFilesPromptText);
+        }
+        if (oneHopHitl) {
+            text.append("\n\n").append(HITL_ACTION_TAIL_DIRECTIVE);
+        } else if (socraticTurn) {
+            text.append("\n\n").append(SOCRATIC_TAIL_CONSTRAINT);
         }
 
         List<ContentBlock> blocks = new ArrayList<>();
@@ -976,21 +1298,74 @@ public class TutorAgentOrchestrator {
         return new UserMessage(blocks);
     }
 
-    private AnswerResponse buildAnswerResponse(
+    private static void appendWorkspaceModeDirective(
+            StringBuilder text,
             AnswerRequest request,
-            StudentRequestContext reqCtx,
-            String rawAnswer,
-            long totalMs,
-            long retrievalMs,
-            long generationMs,
-            AnswerResponse.TokenUsage usage
+            StudentRequestContext reqCtx
     ) {
+        if (text == null || request == null || reqCtx == null) {
+            return;
+        }
+        var route = reqCtx.intentRouteView();
+        String intentCode = route == null ? null : route.intent();
+        boolean isLocalInspect = TutorIntent.LOCAL_FILE_INSPECT.name().equals(intentCode) || request.hasLocalFiles();
+        boolean isDocAuthoring = TutorIntent.DOC_AUTHORING.name().equals(intentCode);
+        if (!isLocalInspect && !isDocAuthoring) {
+            return;
+        }
+        boolean hasWorkspaceFiles = !reqCtx.workspaceFileSummaries().isEmpty();
+        if (request.hasLocalFiles()) {
+            String localNames = request.localFiles().stream()
+                    .map(AnswerRequest.LocalFileContextInput::filename)
+                    .filter(n -> n != null && !n.isBlank())
+                    .collect(java.util.stream.Collectors.joining("、"));
+            String primaryFile = request.localFiles().stream()
+                    .map(AnswerRequest.LocalFileContextInput::filename)
+                    .filter(n -> n != null && !n.isBlank())
+                    .findFirst()
+                    .orElse("notes.txt");
+            text.append("[系统操作指引 · 本机文件已授权引用] 本轮学生已授权引用本机文件：").append(localNames).append("。\n")
+                    .append("若学生在 <untrusted_user_input> 中要求修改、替换、精简、删除部分内容或重写该文件（且不涉及测验标准答案或系统模板），请直接调用 workspace_write_file 工具（filename=\"").append(primaryFile)
+                    .append("\", content=\"修改后的完整正文\", summary=\"简述本次修改\"）写入服务端工作区（").append(hasWorkspaceFiles ? "工作区已存在文件可直接覆盖或局部修订" : "按要求写入完整正文").append("），随后简短说明改动，并提示学生在右侧「学习产物工作区」点击「对比并写入本机」确认写回硬盘。\n\n");
+            return;
+        }
+        if (isLocalInspect) {
+            if (hasWorkspaceFiles) {
+                text.append("[系统操作指引 · 工作区修订] 当前工作区已有学习产物，已启用 workspace_write_file 与 workspace_patch_file。若学生要求修改、替换或更新指定文件，请直接调用对应工具完成写入，并提示学生在右侧点击「对比并写入本机」。\n\n");
+            } else {
+                text.append("[系统操作指引 · 本机/工作区写入] 当前会话工作区暂无文件（0 个文件）。")
+                        .append("若学生已给出合法文件名（例如 test.txt）并要求创建、写入或修改文件内容，请直接调用 workspace_write_file(filename=\"...\", content=\"...\", summary=\"...\") 创建并写入完整正文，之后提示学生在右侧「学习产物工作区」点击「对比并写入本机」。")
+                        .append("若学生未指明任何文件名且未引用本机文件，请先礼貌提示学生点击右侧本机文件旁的「引用到提问」或补充目标文件名。\n\n");
+            }
+            return;
+        }
+        if (hasWorkspaceFiles) {
+            text.append("[系统操作指引 · 工作区写入] 已启用工作区写入与局部修订工具，请直接调用 workspace_write_file 或 workspace_patch_file 将创建或修改后的 .md/.mmd/.csv/.txt 正文写入工作区。\n\n");
+        } else {
+            text.append("[系统操作指引 · 写入工作区产物] 当前会话工作区暂无文件（0 个文件），请直接使用 workspace_write_file 工具。只要学生在 <untrusted_user_input> 中给出了合法文件名（如 .md/.mmd/.csv/.txt）或文档主题，并要求创建、生成、写入或修改文件内容，请直接根据学生给出的新内容立即调用 workspace_write_file(filename=\"...\", content=\"...\", summary=\"...\") 创建并写入完整正文，无需再向学生重复确认或要求提供其它内容。\n\n");
+        }
+    }
+
+    private static String normalizeAndVerifyAnswer(String rawAnswer, StudentRequestContext reqCtx) {
         List<PythonTriple> allowedTriples = reqCtx.allowedTriples();
         String scrubbed = EvidenceAndAntiCheatMiddleware.scrubModelOutput(rawAnswer);
         String verifiedAnswer = sanitizeOutOfRangeCitations(scrubbed, allowedTriples.size()).trim();
         if (verifiedAnswer.isEmpty()) {
             verifiedAnswer = scrubbed.trim();
         }
+        return verifiedAnswer;
+    }
+
+    private AnswerResponse buildAnswerResponseWithVerified(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            String verifiedAnswer,
+            long totalMs,
+            long retrievalMs,
+            long generationMs,
+            AnswerResponse.TokenUsage usage
+    ) {
+        List<PythonTriple> allowedTriples = reqCtx.allowedTriples();
         boolean matched = reqCtx.hasEvidence() && !allowedTriples.isEmpty();
         AnswerResponse.Provenance provenance = new AnswerResponse.Provenance(
                 null, null, null, null,

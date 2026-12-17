@@ -50,7 +50,7 @@ learning:
   service:
     base-url: ${LEARNING_SERVICE_URL:http://127.0.0.1:8081}
     connect-timeout: ${LEARNING_SERVICE_CONNECT_TIMEOUT:3s}
-    read-timeout: ${LEARNING_SERVICE_READ_TIMEOUT:8s}
+    read-timeout: ${LEARNING_SERVICE_READ_TIMEOUT:20s}
 
 agentscope:
   enabled: ${AGENTSCOPE_ENABLED:true}

@@ -624,6 +624,329 @@ class TutorAgentOrchestratorTest {
         }
     }
 
+    @Test
+    void localFileRewriteModeInjectsWorkspaceDirectiveAndOverwritesTxtCleanly() throws Exception {
+        java.nio.file.Path tempDir = java.nio.file.Files.createTempDirectory("ws-rewrite-test-");
+        ModelSettings settings = new ModelSettings(
+                "https://provider.example/v1", "sk-test", "deepseek-chat", 0.2, 1024, Duration.ofSeconds(15));
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.setEnabled(true);
+        props.getWorkspace().setBaseDir(tempDir.toString());
+
+        edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService workspaceService =
+                new edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService(props, null, java.time.Clock.systemUTC());
+        edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools workspaceTools =
+                new edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools(workspaceService, props);
+
+        List<String> capturedUserPrompts = new CopyOnWriteArrayList<>();
+        Model rewriteModel = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                for (Msg m : messages) {
+                    if (m.getRole() == MsgRole.USER) {
+                        capturedUserPrompts.add(flattenMsgText(m));
+                    }
+                }
+                boolean hasToolResult = messages.stream().anyMatch(m -> m.getRole() == MsgRole.TOOL);
+                if (!hasToolResult) {
+                    return Flux.just(ChatResponse.builder()
+                            .content(List.of(ToolUseBlock.builder()
+                                    .id("ws-rewrite-1")
+                                    .name("workspace_write_file")
+                                    .input(Map.of(
+                                            "filename", "test.txt",
+                                            "content", "123",
+                                            "summary", "将 test.txt 修改为 123"
+                                    ))
+                                    .build()))
+                            .build());
+                }
+                return Flux.just(ChatResponse.builder()
+                        .content(List.of(TextBlock.builder().text("已调用工作区工具将 test.txt 更新为 123，请点击右侧「对比并写入本机」。").build()))
+                        .build());
+            }
+
+            @Override
+            public String getModelName() {
+                return "mock-rewrite";
+            }
+        };
+
+        KnowledgeRetrievalEnhancer enhancer = mock(KnowledgeRetrievalEnhancer.class);
+        when(enhancer.retrieve(anyString(), anyList(), anyList(), anyList(), anyBoolean()))
+                .thenReturn(new PythonKnowledgeResponse("q", List.of(), List.of(), "prompt", false, "none"));
+
+        TutorAgentOrchestrator orchestrator = new TutorAgentOrchestrator(
+                props,
+                new AgentScopeModelFactory(settings, rewriteModel),
+                enhancer,
+                new LearnerContextTools(mock(LearningContextClient.class)),
+                new GraphEvidenceTools(enhancer, mock(LearningContextClient.class)),
+                new TutorWriteProposalTools(),
+                settings,
+                new BoundedInMemoryAgentStateStore(),
+                new BoundedInMemoryHitlProposalStore(),
+                null,
+                workspaceService,
+                workspaceTools,
+                new edu.wfust.learning.ai.agent.fanout.ComplexLearningQueryClassifier(props),
+                null
+        );
+
+        AnswerRequest req = new AnswerRequest(
+                "将 test.txt 内容修改为 123", QaMode.RANKED,
+                List.of(), List.of(), List.of(), List.of(),
+                "ws-rewrite-1", false, "diff",
+                List.of(new AnswerRequest.LocalFileContextInput("test.txt", ".txt", "原始广告内容", "sha1"))
+        );
+        AnswerResponse resp = orchestrator.executeSync(req, "42", "Bearer stu");
+        assertThat(resp.answer()).contains("对比并写入本机");
+        assertThat(String.join("\n", capturedUserPrompts)).contains("本机文件已授权引用");
+        assertThat(String.join("\n", capturedUserPrompts)).contains("workspace_write_file");
+        assertThat(workspaceService.readFile("42", "ws-rewrite-1", "test.txt")).isEqualTo("123");
+    }
+
+    @Test
+    void oneHopHitlPrefetchesContextNarrowsToolsAndRetriesOnceWithoutLeakingFakeDraftDeltas() throws Exception {
+        ModelSettings settings = new ModelSettings(
+                "https://provider.example/v1", "sk-test", "deepseek-chat", 0.2, 1024, Duration.ofSeconds(15));
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.setEnabled(true);
+
+        LearningContextClient ctxClient = mock(LearningContextClient.class);
+        when(ctxClient.getTodayStudyPlan(any())).thenReturn(
+                "{\"date\":\"2026-12-18\",\"tasks\":[{\"id\":9,\"type\":\"READING\",\"title\":\"理解软件测试的定义与边界\",\"minutes\":15}]}");
+        when(ctxClient.getLearningRecommendations(any())).thenReturn(
+                "{\"recommendations\":[{\"knowledgePointId\":12,\"knowledgePointName\":\"等价类划分\",\"sectionId\":9}]}");
+        when(ctxClient.getMasteryMap(any(), any())).thenReturn("{\"points\":[]}");
+        when(ctxClient.getWrongBookSummary(any(), any(), any())).thenReturn("{\"wrongQuestions\":[]}");
+
+        KnowledgeRetrievalEnhancer enhancer = mock(KnowledgeRetrievalEnhancer.class);
+        when(enhancer.retrieve(anyString(), anyList(), anyList(), anyList(), anyBoolean()))
+                .thenReturn(new PythonKnowledgeResponse("等价类划分", List.of(), List.of(), "prompt", true, "enhanced"));
+
+        List<List<String>> seenToolNames = new CopyOnWriteArrayList<>();
+        List<String> seenPromptsPerCall = new CopyOnWriteArrayList<>();
+        AtomicInteger callCount = new AtomicInteger(0);
+        Model retryOnceModel = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                seenToolNames.add(tools == null ? List.of() : tools.stream().map(ToolSchema::getName).toList());
+                seenPromptsPerCall.add(messages.stream().map(TutorAgentOrchestratorTest::flattenMsgText)
+                        .collect(java.util.stream.Collectors.joining("\n---\n")));
+                int call = callCount.incrementAndGet();
+                if (call == 1) {
+                    return Flux.just(ChatResponse.builder()
+                            .content(List.of(TextBlock.builder().text("伪造待确认卡片：建议今日阅读").build()))
+                            .build());
+                }
+                if (call == 2) {
+                    return Flux.just(ChatResponse.builder()
+                            .content(List.of(ToolUseBlock.builder()
+                                    .id("retry-hitl-1")
+                                    .name("propose_add_study_plan_item")
+                                    .input(Map.of(
+                                            "task_type", "READING",
+                                            "target_id", 9L,
+                                            "knowledge_point_id", 12L,
+                                            "target_title", "复习等价类划分",
+                                            "minutes", 20
+                                    ))
+                                    .build()))
+                            .build());
+                }
+                return Flux.just(ChatResponse.builder()
+                        .content(List.of(TextBlock.builder().text("已为你生成「复习等价类划分」待确认卡片，请点击确认执行。").build()))
+                        .build());
+            }
+
+            @Override
+            public String getModelName() {
+                return "mock-hitl-retry";
+            }
+        };
+
+        BoundedInMemoryAgentStateStore stateStore = new BoundedInMemoryAgentStateStore();
+        BoundedInMemoryHitlProposalStore proposalStore = new BoundedInMemoryHitlProposalStore();
+        TutorAgentOrchestrator orchestrator = new TutorAgentOrchestrator(
+                props,
+                new AgentScopeModelFactory(settings, retryOnceModel),
+                enhancer,
+                new LearnerContextTools(ctxClient),
+                new GraphEvidenceTools(enhancer, ctxClient),
+                new TutorWriteProposalTools(),
+                settings,
+                stateStore,
+                proposalStore
+        );
+
+        List<Map<String, Object>> sseEvents = new CopyOnWriteArrayList<>();
+        List<String> emittedDeltas = new CopyOnWriteArrayList<>();
+        List<AnswerResponse> doneHolder = new CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicReference<Throwable> errRef = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+
+        AnswerRequest actionReq = new AnswerRequest(
+                "帮我把等价类划分加入今日学习计划", QaMode.RANKED,
+                List.of(), List.of(), List.of(), List.of(),
+                "hitl-retry-sess", false, "action", List.of()
+        );
+        orchestrator.executeStream(
+                actionReq, "42", "Bearer stu-jwt",
+                enhancer.retrieve("等价类划分", List.of(), List.of(), List.of(), false),
+                System.nanoTime(), 4L, Duration.ofSeconds(15),
+                (ev, payload) -> sseEvents.add(Map.of("event", ev, "payload", payload)),
+                emittedDeltas::add,
+                resp -> { doneHolder.add(resp); latch.countDown(); },
+                err -> { errRef.set(err); latch.countDown(); }
+        );
+        assertThat(latch.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(errRef.get()).isNull();
+        assertThat(doneHolder).hasSize(1);
+
+        AnswerResponse streamResp = doneHolder.getFirst();
+        assertThat(callCount.get()).isEqualTo(3);
+        assertThat(String.join("", emittedDeltas))
+                .doesNotContain("伪造待确认卡片")
+                .contains("已为你生成");
+        assertThat(sseEvents).anyMatch(ev -> "hitl_proposal".equals(ev.get("event")));
+        assertThat(streamResp.intentRoute().activeToolGroups()).containsExactly("HITL_WRITE");
+        assertThat(streamResp.intentRoute().prunedToolCount()).isEqualTo(6);
+        assertThat(streamResp.hitlProposals()).singleElement().satisfies(p -> {
+            assertThat(p.status()).isEqualTo("PENDING");
+            assertThat(p.actionType()).isEqualTo("ADD_STUDY_PLAN_ITEM");
+            assertThat(p.title()).isEqualTo("复习等价类划分");
+        });
+        assertThat(seenToolNames).allSatisfy(names -> assertThat(names)
+                .containsExactlyInAnyOrder(
+                        "propose_create_learning_note",
+                        "propose_create_flashcard",
+                        "propose_add_study_plan_item",
+                        "propose_schedule_wrong_review"
+                )
+                .doesNotContain("call_learner_context_analyst", "call_graph_evidence_coach", "workspace_write_file"));
+        assertThat(seenPromptsPerCall.get(0)).contains("单跳 HITL 提案", "12", "9");
+        assertThat(seenPromptsPerCall.get(1)).contains("【纠偏指令】", "12", "9");
+
+        // executeSync 下即使模型连续两轮都不调用任何提案工具，也最多只纠偏重试 1 次（绝不死循环）
+        AtomicInteger syncCalls = new AtomicInteger(0);
+        Model stubbornNoToolModel = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                syncCalls.incrementAndGet();
+                return Flux.just(ChatResponse.builder()
+                        .content(List.of(TextBlock.builder().text("暂时仅给你纯文本建议。").build()))
+                        .build());
+            }
+
+            @Override
+            public String getModelName() {
+                return "mock-stubborn";
+            }
+        };
+        TutorAgentOrchestrator syncOrchestrator = new TutorAgentOrchestrator(
+                props,
+                new AgentScopeModelFactory(settings, stubbornNoToolModel),
+                enhancer,
+                new LearnerContextTools(ctxClient),
+                new GraphEvidenceTools(enhancer, ctxClient),
+                new TutorWriteProposalTools(),
+                settings,
+                null,
+                new BoundedInMemoryHitlProposalStore()
+        );
+        AnswerResponse syncResp = syncOrchestrator.executeSync(
+                new AnswerRequest("帮我加入学习计划", QaMode.RANKED, List.of(), List.of(), List.of(), List.of(), null, false, "action", List.of()),
+                "42",
+                "Bearer stu-jwt"
+        );
+        assertThat(syncCalls.get()).isEqualTo(2);
+        assertThat(syncResp.hitlProposals()).isNull();
+        assertThat(syncResp.answer()).contains("纯文本建议");
+    }
+
+    @Test
+    void socraticIntentInjectsTailConstraintAfterUserInputAndExcludesFeynmanTab(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir) {
+        ModelSettings settings = new ModelSettings(
+                "https://provider.example/v1", "sk-test", "deepseek-chat", 0.2, 1024, Duration.ofSeconds(15));
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.setEnabled(true);
+        props.getWorkspace().setBaseDir(tempDir.toString());
+
+        edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService workspaceService =
+                new edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService(props, null, java.time.Clock.systemUTC());
+        workspaceService.writeFile("42", "soc-sess-1", "旧讲义.md", "# 旧讲义\n这是前序遗留文件正文内容。", "旧讲义");
+        edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools workspaceTools =
+                new edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools(workspaceService, props);
+
+        List<String> capturedSystemPrompts = new CopyOnWriteArrayList<>();
+        List<String> capturedUserPrompts = new CopyOnWriteArrayList<>();
+        Model captureModel = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                for (Msg m : messages) {
+                    if (m.getRole() == MsgRole.SYSTEM) {
+                        capturedSystemPrompts.add(flattenMsgText(m));
+                    } else if (m.getRole() == MsgRole.USER) {
+                        capturedUserPrompts.add(flattenMsgText(m));
+                    }
+                }
+                return Flux.just(ChatResponse.builder()
+                        .content(List.of(TextBlock.builder().text("你先想想：如果输入域是无限的，枚举所有组合会发生什么？").build()))
+                        .build());
+            }
+
+            @Override
+            public String getModelName() {
+                return "mock-socratic";
+            }
+        };
+
+        KnowledgeRetrievalEnhancer enhancer = mock(KnowledgeRetrievalEnhancer.class);
+        when(enhancer.retrieve(anyString(), anyList(), anyList(), anyList(), anyBoolean()))
+                .thenReturn(new PythonKnowledgeResponse("黑盒测试", List.of(), List.of(), "prompt", true, "enhanced"));
+
+        TutorAgentOrchestrator orchestrator = new TutorAgentOrchestrator(
+                props,
+                new AgentScopeModelFactory(settings, captureModel),
+                enhancer,
+                new LearnerContextTools(mock(LearningContextClient.class)),
+                new GraphEvidenceTools(enhancer, mock(LearningContextClient.class)),
+                new TutorWriteProposalTools(),
+                settings,
+                null,
+                new BoundedInMemoryHitlProposalStore(),
+                null,
+                workspaceService,
+                workspaceTools,
+                new edu.wfust.learning.ai.agent.fanout.ComplexLearningQueryClassifier(props),
+                null
+        );
+
+        AnswerRequest socraticReq = new AnswerRequest(
+                "为什么黑盒测试不能穷举所有输入？", QaMode.RANKED,
+                List.of(), List.of(), List.of(), List.of(),
+                "soc-sess-1", false, "socratic", List.of()
+        );
+        orchestrator.executeSync(socraticReq, "42", "Bearer stu-jwt");
+
+        assertThat(capturedSystemPrompts.getLast()).contains("苏格拉底引导模式");
+        String socraticUserPrompt = capturedUserPrompts.getLast();
+        assertThat(socraticUserPrompt).contains("[本轮回复硬约束 · 苏格拉底引导]");
+        assertThat(socraticUserPrompt.indexOf("[本轮回复硬约束 · 苏格拉底引导]"))
+                .isGreaterThan(socraticUserPrompt.indexOf("</untrusted_user_input>"));
+        assertThat(socraticUserPrompt).doesNotContain("旧讲义.md");
+
+        capturedUserPrompts.clear();
+        AnswerRequest feynmanReq = new AnswerRequest(
+                "/feynman 我想讲解边界值", QaMode.RANKED,
+                List.of(), List.of(), List.of(), List.of(),
+                "soc-sess-1", false, null, List.of()
+        );
+        orchestrator.executeSync(feynmanReq, "42", "Bearer stu-jwt");
+        assertThat(capturedUserPrompts.getLast()).doesNotContain("[本轮回复硬约束 · 苏格拉底引导]");
+    }
+
     private static String flattenMsgText(Msg msg) {
         if (msg == null || msg.getContent() == null) {
             return "";

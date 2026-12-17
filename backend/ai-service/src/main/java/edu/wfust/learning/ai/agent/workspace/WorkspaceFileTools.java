@@ -33,11 +33,11 @@ public class WorkspaceFileTools {
 
     @Tool(
             name = TOOL_WRITE_FILE,
-            description = "在当前学生的隔离会话工作区创建或覆盖一份可下载、可渲染的学习产物（仅允许 .md/.mmd/.csv/.txt，单文件上限 256KB，适合整理考前讲义、Mermaid 架构图或错题复习清单）。"
+            description = "在当前学生的隔离会话工作区创建、覆盖或改写指定文件名（仅允许 .md/.mmd/.csv/.txt，单文件上限 256KB）的 UTF-8 文本内容（包括复习讲义、架构图、复习清单以及按学生要求修改/替换的文档正文）。"
     )
     public String workspaceWriteFile(
-            @ToolParam(name = "filename", description = "安全文件名（含后缀 .md / .mmd / .csv / .txt），例如 需求分析讲义.md") String filename,
-            @ToolParam(name = "content", description = "完整 UTF-8 学习产物正文（严禁包含任何测验标准答案或系统模板文字）") String content,
+            @ToolParam(name = "filename", description = "安全文件名（含后缀 .md / .mmd / .csv / .txt），例如 需求分析讲义.md 或 test.txt") String filename,
+            @ToolParam(name = "content", description = "修改或生成的完整 UTF-8 文本正文（严禁包含任何测验标准答案或系统模板文字）") String content,
             @ToolParam(name = "summary", required = false, description = "一句话说明本次生成或更新的内容重点") String summary,
             StudentRequestContext ctx
     ) {
@@ -53,6 +53,7 @@ public class WorkspaceFileTools {
         }
         try {
             WorkspaceWriteResult result = fileService.writeFile(ctx.userId(), ctx.rawSessionId(), filename, content, summary);
+            ctx.markWorkspaceWriteCalled();
             ctx.recordWorkspaceFileSummary(result.file().filename(), result.file().summary());
             ctx.emitTrace("workspace_file_updated", result.sseEvent().toSseMap());
             return "已写入学习产物「" + result.file().filename() + "」（版本 v" + result.file().revision()
@@ -86,12 +87,16 @@ public class WorkspaceFileTools {
         try {
             WorkspaceWriteResult result = fileService.patchFile(
                     ctx.userId(), ctx.rawSessionId(), filename, targetSnippet, replacementSnippet, reason);
+            ctx.markWorkspaceWriteCalled();
             ctx.recordWorkspaceFileSummary(result.file().filename(), result.file().summary());
             ctx.emitTrace("workspace_file_updated", result.sseEvent().toSseMap());
             return "已精确修订「" + result.file().filename() + "」（版本 v" + result.file().revision()
                     + "，+" + result.file().addedLines() + "/-" + result.file().removedLines()
                     + " 行，" + result.file().summary() + "）。";
         } catch (AiFailure ex) {
+            if ("WORKSPACE_FILE_NOT_FOUND".equals(ex.code())) {
+                return "当前工作区尚未创建「" + filename + "」，无法使用局部修订；请立即改用 workspace_write_file 工具创建并写入「" + filename + "」的完整修改后内容。";
+            }
             return "工作区局部修订未通过校验：" + ex.getMessage();
         }
     }
@@ -129,7 +134,7 @@ public class WorkspaceFileTools {
         try {
             WorkspaceFileListResponse list = fileService.listFiles(ctx.userId(), ctx.rawSessionId());
             if (list.files().isEmpty()) {
-                return "当前会话沙箱工作区暂无学习产物文件（上限 " + list.maxFiles() + " 个）。";
+                return "当前会话沙箱工作区暂无学习产物文件（0 个文件，上限 " + list.maxFiles() + " 个）。若需按学生要求新建、写入或覆盖指定文件名，请直接调用 workspace_write_file(filename, content, summary) 创建并写入完整正文。";
             }
             StringBuilder sb = new StringBuilder("当前会话沙箱工作区共 ")
                     .append(list.fileCount()).append(" 个文件（已用 ")

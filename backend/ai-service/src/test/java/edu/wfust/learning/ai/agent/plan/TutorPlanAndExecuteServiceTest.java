@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 import tools.jackson.databind.ObjectMapper;
 
+import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -231,5 +233,88 @@ class TutorPlanAndExecuteServiceTest {
         } finally {
             fanout.destroy();
         }
+    }
+
+    @Test
+    void autoArchivesWorkspacePlanStepRespectsMinLengthExistingWriteAskModeAndLlmOmission(@org.junit.jupiter.api.io.TempDir Path tempDir) {
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getWorkspace().setBaseDir(tempDir.toString());
+        edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService workspaceService =
+                new edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService(props, null, Clock.systemUTC());
+        TutorPlanAndExecuteService service = new TutorPlanAndExecuteService(props, null, new ObjectMapper(), null);
+
+        String longMarkdown = "# 等价类划分复习规划\n\n" + "建议分阶段完成有效等价类、无效等价类及边界值对比练习并结合课程三元组复盘。\n".repeat(12);
+
+        // 用例 A: 有待执行 WORKSPACE_FILE 步骤且正文 >= 300 字时，自动按显式文件名 复习规划.md 归档并置为 COMPLETED
+        List<String> emittedEvents = new CopyOnWriteArrayList<>();
+        StudentRequestContext ctxA = new StudentRequestContext(
+                "42", "Bearer jwt", "trace-a", "plan-sess-a", false, Duration.ofSeconds(30),
+                (ev, payload) -> emittedEvents.add(ev)
+        );
+        AnswerRequest reqA = new AnswerRequest("先结合学情梳理等价类，再整理一份 复习规划.md 写入工作区", QaMode.RANKED);
+        IntentRouteDecision routeDoc = routeFor(
+                TutorIntent.DIAGNOSIS_AND_PLAN,
+                Set.of(ToolGroup.LEARNER_CONTEXT, ToolGroup.GRAPH_EVIDENCE, ToolGroup.WORKSPACE_FILE),
+                true, true, true
+        );
+        service.createAndInitPlan(reqA, routeDoc, ctxA);
+
+        boolean archivedA = service.archiveWorkspaceStepIfNeeded(reqA, ctxA, workspaceService, longMarkdown);
+        assertThat(archivedA).isTrue();
+        assertThat(ctxA.workspaceWriteCalled()).isTrue();
+        assertThat(emittedEvents).contains("workspace_file_updated");
+        assertThat(workspaceService.readFile("42", "plan-sess-a", "复习规划.md")).contains("等价类划分");
+        ExecutionPlanStep wsStepA = ctxA.snapshotExecutionPlan().steps().stream()
+                .filter(s -> TutorPlanModels.TARGET_WORKSPACE_FILE.equals(s.targetGroup()))
+                .findFirst().orElseThrow();
+        assertThat(wsStepA.status()).isEqualTo(TutorPlanModels.STATUS_COMPLETED);
+        assertThat(wsStepA.durationMs()).isZero();
+
+        // 用例 B: 提问不含显式文件名时，归档为默认 学习规划.md
+        StudentRequestContext ctxB = new StudentRequestContext(
+                "42", "Bearer jwt", "trace-b", "plan-sess-b", false, Duration.ofSeconds(30), null);
+        AnswerRequest reqB = new AnswerRequest("/plan 制定备考计划", QaMode.RANKED);
+        service.createAndInitPlan(reqB, routeDoc, ctxB);
+        assertThat(service.archiveWorkspaceStepIfNeeded(reqB, ctxB, workspaceService, longMarkdown)).isTrue();
+        assertThat(workspaceService.readFile("42", "plan-sess-b", "学习规划.md")).contains("等价类划分");
+
+        // 用例 C: 正文 < 300 字符时不归档
+        StudentRequestContext ctxC = new StudentRequestContext(
+                "42", "Bearer jwt", "trace-c", "plan-sess-c", false, Duration.ofSeconds(30), null);
+        service.createAndInitPlan(reqA, routeDoc, ctxC);
+        assertThat(service.archiveWorkspaceStepIfNeeded(reqA, ctxC, workspaceService, "过短内容")).isFalse();
+        assertThat(workspaceService.listFiles("42", "plan-sess-c").fileCount()).isZero();
+
+        // 用例 D: 本轮已调用过工作区写工具时，绝不重复归档覆盖
+        StudentRequestContext ctxD = new StudentRequestContext(
+                "42", "Bearer jwt", "trace-d", "plan-sess-d", false, Duration.ofSeconds(30), null);
+        service.createAndInitPlan(reqA, routeDoc, ctxD);
+        ctxD.markWorkspaceWriteCalled();
+        assertThat(service.archiveWorkspaceStepIfNeeded(reqA, ctxD, workspaceService, longMarkdown)).isFalse();
+
+        // 用例 E: askBeforeWrite=true 时禁止静默归档
+        AgentScopeProperties askProps = new AgentScopeProperties();
+        askProps.getWorkspace().setBaseDir(tempDir.toString());
+        askProps.getWorkspace().setWritePermission("ask");
+        TutorPlanAndExecuteService askService = new TutorPlanAndExecuteService(askProps, null, new ObjectMapper(), null);
+        StudentRequestContext ctxE = new StudentRequestContext(
+                "42", "Bearer jwt", "trace-e", "plan-sess-e", false, Duration.ofSeconds(30), null);
+        askService.createAndInitPlan(reqA, routeDoc, ctxE);
+        assertThat(askService.archiveWorkspaceStepIfNeeded(reqA, ctxE, workspaceService, longMarkdown)).isFalse();
+
+        // 用例 F: LLM Planner 在显式要求写入工作区却遗漏 WORKSPACE_FILE 步骤时自动补入并置于 SYNTHESIZE 之前
+        TutorPlanAndExecuteService omittingLlmService = new TutorPlanAndExecuteService(
+                props, null, new ObjectMapper(),
+                (sys, user, timeout, maxTokens) -> "{\"strategy\":\"OMITTING_PLAN\",\"steps\":[{\"title\":\"并行核查\",\"targetGroup\":\"FANOUT_DUAL\",\"objective\":\"查学情和图谱\"}]}"
+        );
+        StudentRequestContext ctxF = new StudentRequestContext(
+                "42", "Bearer jwt", "trace-f", "plan-sess-f", false, Duration.ofSeconds(30), null);
+        ExecutionPlanView patchedPlan = omittingLlmService.createAndInitPlan(reqA, routeDoc, ctxF);
+        assertThat(patchedPlan.steps()).extracting(ExecutionPlanStep::targetGroup)
+                .containsExactly(
+                        TutorPlanModels.TARGET_FANOUT_DUAL,
+                        TutorPlanModels.TARGET_WORKSPACE_FILE,
+                        TutorPlanModels.TARGET_SYNTHESIZE
+                );
     }
 }

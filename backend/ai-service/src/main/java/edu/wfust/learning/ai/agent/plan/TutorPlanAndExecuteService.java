@@ -2,10 +2,13 @@ package edu.wfust.learning.ai.agent.plan;
 
 import edu.wfust.learning.ai.AnswerRequest;
 import edu.wfust.learning.ai.ModelSettings;
+import edu.wfust.learning.ai.WorkspaceArtifactIntent;
+import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
 import edu.wfust.learning.ai.agent.AgentJsonHelper;
 import edu.wfust.learning.ai.agent.AgentScopeModelFactory;
 import edu.wfust.learning.ai.agent.AgentScopeProperties;
+import edu.wfust.learning.ai.agent.EvidenceAndAntiCheatMiddleware;
 import edu.wfust.learning.ai.agent.fanout.AgentFanoutExecutor;
 import edu.wfust.learning.ai.agent.fanout.AgentFanoutExecutor.FanoutExecutionResult;
 import edu.wfust.learning.ai.agent.plan.TutorPlanModels.ExecutionPlanStep;
@@ -13,6 +16,9 @@ import edu.wfust.learning.ai.agent.plan.TutorPlanModels.ExecutionPlanView;
 import edu.wfust.learning.ai.agent.routing.TutorIntent;
 import edu.wfust.learning.ai.agent.routing.TutorIntent.ToolGroup;
 import edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteDecision;
+import edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService;
+import edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools;
+import edu.wfust.learning.ai.agent.workspace.WorkspaceModels.WorkspaceWriteResult;
 import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
 import edu.wfust.learning.ai.client.PythonTriple;
 import io.agentscope.core.ReActAgent;
@@ -43,6 +49,8 @@ import java.util.function.Supplier;
 @Component
 public class TutorPlanAndExecuteService {
     private static final Logger log = LoggerFactory.getLogger(TutorPlanAndExecuteService.class);
+    public static final int AUTO_ARCHIVE_MIN_CHARS = 300;
+    private static final String DEFAULT_PLAN_ARCHIVE_FILENAME = "学习规划.md";
 
     private static final Set<String> VALID_TARGETS = Set.of(
             TutorPlanModels.TARGET_FANOUT_DUAL,
@@ -231,6 +239,89 @@ public class TutorPlanAndExecuteService {
         return Mono.just(new GatheringResult(null, buildCoordinatorPromptSuffix(reqCtx, null)));
     }
 
+    /**
+     * 若规划包含待执行的 WORKSPACE_FILE 步骤且本轮未显式写入工作区，在满足长度及安全条件时零耗时自动归档正文。
+     */
+    public boolean archiveWorkspaceStepIfNeeded(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            SessionWorkspaceFileService workspaceFileService,
+            String verifiedAnswer
+    ) {
+        if (reqCtx == null
+                || reqCtx.workspaceWriteCalled()
+                || reqCtx.knowledgeUnavailable() != null
+                || reqCtx.userId() == null
+                || reqCtx.userId().isBlank()
+                || "anonymous".equalsIgnoreCase(reqCtx.userId())
+                || reqCtx.rawSessionId() == null
+                || reqCtx.rawSessionId().isBlank()
+                || workspaceFileService == null
+                || !properties.getWorkspace().isEnabled()
+                || properties.getWorkspace().isAskBeforeWrite()
+                || verifiedAnswer == null) {
+            return false;
+        }
+        String cleaned = EvidenceAndAntiCheatMiddleware.scrubModelOutput(verifiedAnswer).strip();
+        if (cleaned.length() < AUTO_ARCHIVE_MIN_CHARS) {
+            return false;
+        }
+        ExecutionPlanView plan = reqCtx.snapshotExecutionPlan();
+        if (plan == null || plan.steps().isEmpty()) {
+            return false;
+        }
+        ExecutionPlanStep wsStep = plan.steps().stream()
+                .filter(step -> TutorPlanModels.TARGET_WORKSPACE_FILE.equals(step.targetGroup())
+                        && (TutorPlanModels.STATUS_PENDING.equals(step.status())
+                        || TutorPlanModels.STATUS_RUNNING.equals(step.status())))
+                .findFirst()
+                .orElse(null);
+        if (wsStep == null) {
+            return false;
+        }
+        var detectedOpt = WorkspaceArtifactIntent.detect(
+                request == null ? "" : request.effectiveQuestion(),
+                reqCtx.entities()
+        );
+        String filename = detectedOpt.map(WorkspaceArtifactIntent::filename).orElse(DEFAULT_PLAN_ARCHIVE_FILENAME);
+        String extension = detectedOpt.map(WorkspaceArtifactIntent::extension).orElse(".md");
+        String summary = detectedOpt.isPresent()
+                ? "规划收敛自动归档学习产物「" + filename + "」"
+                : "规划收敛自动归档学习规划文档";
+        String normalized = WorkspaceArtifactIntent.normalizeArtifactContent(cleaned, extension);
+        if (normalized.isBlank()) {
+            return false;
+        }
+        try {
+            WorkspaceWriteResult result = workspaceFileService.writeFile(
+                    reqCtx.userId(), reqCtx.rawSessionId(), filename, normalized, summary);
+            reqCtx.markWorkspaceWriteCalled();
+            reqCtx.recordWorkspaceFileSummary(result.file().filename(), result.file().summary());
+            reqCtx.addOrUpdateStep(new AgentTraceStep(
+                    "plan-auto-archive-" + wsStep.stepId(),
+                    "tool",
+                    "TutorCoordinator",
+                    WorkspaceFileTools.TOOL_WRITE_FILE,
+                    "completed",
+                    "success",
+                    "已自动归档学习产物「" + result.file().filename() + "」（v" + result.file().revision() + "）",
+                    0L
+            ));
+            reqCtx.emitTrace("workspace_file_updated", result.sseEvent().toSseMap());
+            reqCtx.transitionPlanStep(
+                    wsStep.stepId(),
+                    TutorPlanModels.STATUS_COMPLETED,
+                    0L,
+                    "已自动归档正文至工作区「" + result.file().filename() + "」（v" + result.file().revision() + "）"
+            );
+            return true;
+        } catch (RuntimeException ex) {
+            log.warn("Plan workspace auto-archive skipped (user={}, session={}, file={}): {}",
+                    reqCtx.userId(), reqCtx.rawSessionId(), filename, ex.getMessage());
+            return false;
+        }
+    }
+
     public GatheringResult executePlanGatheringSync(
             AnswerRequest request,
             IntentRouteDecision route,
@@ -379,6 +470,22 @@ public class TutorPlanAndExecuteService {
             }
             if (parsedSteps.isEmpty()) {
                 return null;
+            }
+            if (allowedGroups.contains(ToolGroup.WORKSPACE_FILE)
+                    && !seenTargets.contains(TutorPlanModels.TARGET_WORKSPACE_FILE)
+                    && parsedSteps.size() < maxSteps - 1
+                    && WorkspaceArtifactIntent.detect(request == null ? "" : request.effectiveQuestion(), List.of()).isPresent()) {
+                parsedSteps.add(new ExecutionPlanStep(
+                        "step-" + (parsedSteps.size() + 1),
+                        parsedSteps.size() + 1,
+                        defaultTitleForTarget(TutorPlanModels.TARGET_WORKSPACE_FILE),
+                        TutorPlanModels.TARGET_WORKSPACE_FILE,
+                        "基于前述查证结论生成并写入工作区学习产物",
+                        TutorPlanModels.STATUS_PENDING,
+                        null,
+                        null
+                ));
+                seenTargets.add(TutorPlanModels.TARGET_WORKSPACE_FILE);
             }
             parsedSteps.add(new ExecutionPlanStep(
                     "step-" + (parsedSteps.size() + 1),

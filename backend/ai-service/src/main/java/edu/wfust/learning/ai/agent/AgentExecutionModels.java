@@ -87,6 +87,7 @@ public final class AgentExecutionModels {
         private final AtomicBoolean graphToolCalled = new AtomicBoolean(false);
         private final AtomicBoolean parallelFanoutUsed = new AtomicBoolean(false);
         private final AtomicLong fanoutWallClockMs = new AtomicLong(0L);
+        private final AtomicBoolean workspaceWriteCalled = new AtomicBoolean(false);
         private final CopyOnWriteArrayList<String> workspaceFileSummaries = new CopyOnWriteArrayList<>();
         private final AtomicReference<KnowledgeServiceUnavailableException> knowledgeUnavailable = new AtomicReference<>();
         private final AtomicReference<IntentRouteDecision> intentRoute = new AtomicReference<>();
@@ -293,6 +294,14 @@ public final class AgentExecutionModels {
 
         public long fanoutWallClockMs() {
             return fanoutWallClockMs.get();
+        }
+
+        public void markWorkspaceWriteCalled() {
+            workspaceWriteCalled.set(true);
+        }
+
+        public boolean workspaceWriteCalled() {
+            return workspaceWriteCalled.get();
         }
 
         public void setWorkspaceFileSummaries(List<String> summaries) {

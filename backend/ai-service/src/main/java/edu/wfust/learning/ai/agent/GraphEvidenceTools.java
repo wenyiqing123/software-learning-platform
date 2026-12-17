@@ -102,10 +102,10 @@ public class GraphEvidenceTools {
 
     @Tool(
             name = "get_prerequisite_path",
-            description = "根据知识点 ID 查询学生在当前课程拓扑中的先修依赖链路与阻断状态。"
+            description = "根据已核实的知识点正整数 ID 查询学生在当前课程拓扑中的先修依赖链路。未知真实 ID 时切勿猜测 1、2 等数字，请优先使用 retrieve_course_knowledge_graph 按概念名称检索。"
     )
     public String getPrerequisitePath(
-            @ToolParam(name = "knowledge_point_id", description = "目标知识点 ID") Long knowledgePointId,
+            @ToolParam(name = "knowledge_point_id", description = "已知真实目标知识点 ID（切勿自行猜测 1、2 等数字）") Long knowledgePointId,
             StudentRequestContext ctx
     ) {
         return learningClient.getPrerequisitePath(ctx, knowledgePointId);
@@ -113,11 +113,11 @@ public class GraphEvidenceTools {
 
     @Tool(
             name = "get_published_micro_lesson",
-            description = "按课程 ID 与小节 ID 获取教师审核已发布的课程微课要点内容。"
+            description = "按已核实的课程 ID 与小节 ID 获取教师审核已发布的课程微课要点内容。未知真实 ID 时切勿猜测 1。"
     )
     public String getPublishedMicroLesson(
-            @ToolParam(name = "course_id", description = "课程 ID") Long courseId,
-            @ToolParam(name = "section_id", description = "课程小节 ID") Long sectionId,
+            @ToolParam(name = "course_id", description = "已知真实课程 ID") Long courseId,
+            @ToolParam(name = "section_id", description = "已知真实课程小节 ID") Long sectionId,
             StudentRequestContext ctx
     ) {
         return learningClient.getPublishedMicroLesson(ctx, courseId, sectionId);
