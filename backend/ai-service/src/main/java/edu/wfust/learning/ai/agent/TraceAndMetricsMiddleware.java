@@ -3,6 +3,9 @@ package edu.wfust.learning.ai.agent;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlActionType;
+import edu.wfust.learning.ai.agent.plan.TutorPlanModels;
+import edu.wfust.learning.ai.agent.routing.TutorIntent;
+import edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools;
 import edu.wfust.learning.common.TraceHeaders;
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
@@ -140,6 +143,7 @@ public final class TraceAndMetricsMiddleware implements MiddlewareBase {
                             "inputSummary", label
                     ));
                 }
+                updatePlanStepOnToolStart(reqCtx, agentName, toolName, label);
             } else if (event instanceof ToolResultEndEvent end) {
                 String callId = safeId(end.getToolCallId(), end.getToolCallName());
                 Long started = callStarts.remove(callId);
@@ -172,6 +176,7 @@ public final class TraceAndMetricsMiddleware implements MiddlewareBase {
                             "durationMs", durationMs
                     ));
                 }
+                updatePlanStepOnToolEnd(reqCtx, agentName, toolName, status, summary, durationMs);
             }
         }));
     }
@@ -216,6 +221,102 @@ public final class TraceAndMetricsMiddleware implements MiddlewareBase {
         } else {
             MDC.put(TraceHeaders.MDC_KEY, previous);
         }
+    }
+
+    private static void updatePlanStepOnToolStart(
+            StudentRequestContext reqCtx,
+            String agentName,
+            String toolName,
+            String label
+    ) {
+        if (reqCtx == null || !reqCtx.hasExecutionPlan() || !isTopCoordinator(agentName)) {
+            return;
+        }
+        String targetGroup = resolvePlanTargetForToolStart(toolName);
+        if (targetGroup != null) {
+            reqCtx.transitionFirstActiveStepByTarget(targetGroup, TutorPlanModels.STATUS_RUNNING, null, label);
+        }
+    }
+
+    private static void updatePlanStepOnToolEnd(
+            StudentRequestContext reqCtx,
+            String agentName,
+            String toolName,
+            String status,
+            String summary,
+            long durationMs
+    ) {
+        if (reqCtx == null || !reqCtx.hasExecutionPlan() || !isTopCoordinator(agentName)) {
+            return;
+        }
+        String targetGroup = resolvePlanTargetForToolCompletion(toolName);
+        if (targetGroup == null) {
+            return;
+        }
+        boolean failed = "blocked".equals(status) || "error".equals(status);
+        String nextStatus = failed ? TutorPlanModels.STATUS_FAILED : TutorPlanModels.STATUS_COMPLETED;
+        String nextSummary = "asking".equals(status)
+                ? TOOL_LABELS.getOrDefault(toolName, "学习闭环提案") + "（待确认卡片已生成）"
+                : summary;
+        reqCtx.transitionFirstActiveStepByTarget(targetGroup, nextStatus, durationMs, nextSummary);
+
+        TutorPlanModels.ExecutionPlanView plan = reqCtx.snapshotExecutionPlan();
+        if (plan != null && !failed) {
+            boolean pendingGatheringOrWrite = plan.steps().stream()
+                    .anyMatch(step -> !TutorPlanModels.TARGET_SYNTHESIZE.equals(step.targetGroup())
+                            && (TutorPlanModels.STATUS_PENDING.equals(step.status())
+                            || TutorPlanModels.STATUS_RUNNING.equals(step.status())));
+            if (!pendingGatheringOrWrite) {
+                reqCtx.transitionFirstActiveStepByTarget(
+                        TutorPlanModels.TARGET_SYNTHESIZE,
+                        TutorPlanModels.STATUS_RUNNING,
+                        null,
+                        "正在综合各步依据并组织最终回答"
+                );
+            }
+        }
+    }
+
+    private static String resolvePlanTargetForToolStart(String toolName) {
+        if (toolName == null || toolName.isBlank()) {
+            return null;
+        }
+        if (TutorIntent.TOOL_CALL_LEARNER.equals(toolName)) {
+            return TutorPlanModels.TARGET_LEARNER_CONTEXT;
+        }
+        if (TutorIntent.TOOL_CALL_GRAPH.equals(toolName)) {
+            return TutorPlanModels.TARGET_GRAPH_EVIDENCE;
+        }
+        if (WorkspaceFileTools.TOOL_WRITE_FILE.equals(toolName)
+                || WorkspaceFileTools.TOOL_PATCH_FILE.equals(toolName)
+                || WorkspaceFileTools.TOOL_READ_FILE.equals(toolName)
+                || WorkspaceFileTools.TOOL_LIST_FILES.equals(toolName)) {
+            return TutorPlanModels.TARGET_WORKSPACE_FILE;
+        }
+        if (HitlActionType.fromToolName(toolName) != null) {
+            return TutorPlanModels.TARGET_HITL_WRITE;
+        }
+        return null;
+    }
+
+    private static String resolvePlanTargetForToolCompletion(String toolName) {
+        if (toolName == null || toolName.isBlank()) {
+            return null;
+        }
+        if (TutorIntent.TOOL_CALL_LEARNER.equals(toolName)) {
+            return TutorPlanModels.TARGET_LEARNER_CONTEXT;
+        }
+        if (TutorIntent.TOOL_CALL_GRAPH.equals(toolName)) {
+            return TutorPlanModels.TARGET_GRAPH_EVIDENCE;
+        }
+        if (WorkspaceFileTools.TOOL_WRITE_FILE.equals(toolName)
+                || WorkspaceFileTools.TOOL_PATCH_FILE.equals(toolName)) {
+            return TutorPlanModels.TARGET_WORKSPACE_FILE;
+        }
+        if (HitlActionType.fromToolName(toolName) != null) {
+            return TutorPlanModels.TARGET_HITL_WRITE;
+        }
+        return null;
     }
 
     private static boolean isTopCoordinator(String agentName) {

@@ -21,6 +21,8 @@ public class AgentScopeProperties {
     private Workspace workspace = new Workspace();
     private Fanout fanout = new Fanout();
     private PptPipeline pptPipeline = new PptPipeline();
+    private IntentRouter intentRouter = new IntentRouter();
+    private Planner planner = new Planner();
 
     public boolean isEnabled() {
         return enabled;
@@ -116,6 +118,22 @@ public class AgentScopeProperties {
 
     public void setPptPipeline(PptPipeline pptPipeline) {
         this.pptPipeline = pptPipeline == null ? new PptPipeline() : pptPipeline;
+    }
+
+    public IntentRouter getIntentRouter() {
+        return intentRouter;
+    }
+
+    public void setIntentRouter(IntentRouter intentRouter) {
+        this.intentRouter = intentRouter == null ? new IntentRouter() : intentRouter;
+    }
+
+    public Planner getPlanner() {
+        return planner;
+    }
+
+    public void setPlanner(Planner planner) {
+        this.planner = planner == null ? new Planner() : planner;
     }
 
     /** 分布式会话持久化配置（适配生产 Redis ACL ~slp:* 约束）。 */
@@ -637,6 +655,80 @@ public class AgentScopeProperties {
             } else {
                 this.commitReadTimeout = commitReadTimeout;
             }
+        }
+    }
+
+    /** 混合意图识别与动态工具裁剪配置（兼容 DeepSeek 等思考模型的 Token 余量）。 */
+    public static class IntentRouter {
+        private static final Duration MIN_L2_TIMEOUT = Duration.ofSeconds(1);
+        private static final Duration MAX_L2_TIMEOUT = Duration.ofSeconds(15);
+
+        private boolean enabled = true;
+        private boolean llmFallbackEnabled = true;
+        private double l1ConfidenceThreshold = 0.75;
+        private Duration l2Timeout = Duration.ofSeconds(4);
+        private int l2MaxTokens = 512;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public boolean isLlmFallbackEnabled() { return llmFallbackEnabled; }
+        public void setLlmFallbackEnabled(boolean llmFallbackEnabled) { this.llmFallbackEnabled = llmFallbackEnabled; }
+        public double getL1ConfidenceThreshold() { return l1ConfidenceThreshold; }
+        public void setL1ConfidenceThreshold(double l1ConfidenceThreshold) {
+            if (Double.isNaN(l1ConfidenceThreshold) || Double.isInfinite(l1ConfidenceThreshold)) {
+                this.l1ConfidenceThreshold = 0.75;
+                return;
+            }
+            this.l1ConfidenceThreshold = Math.max(0.40, Math.min(0.99, l1ConfidenceThreshold));
+        }
+        public Duration getL2Timeout() { return l2Timeout; }
+        public void setL2Timeout(Duration l2Timeout) {
+            if (l2Timeout == null || l2Timeout.compareTo(MIN_L2_TIMEOUT) < 0) {
+                this.l2Timeout = Duration.ofSeconds(4);
+            } else if (l2Timeout.compareTo(MAX_L2_TIMEOUT) > 0) {
+                this.l2Timeout = MAX_L2_TIMEOUT;
+            } else {
+                this.l2Timeout = l2Timeout;
+            }
+        }
+        public int getL2MaxTokens() { return l2MaxTokens; }
+        public void setL2MaxTokens(int l2MaxTokens) {
+            this.l2MaxTokens = Math.max(128, Math.min(2048, l2MaxTokens));
+        }
+    }
+
+    /** Plan-and-Execute 多步学习规划器配置（支持思考模型合理配额与快速回退）。 */
+    public static class Planner {
+        private static final Duration MIN_PLANNER_TIMEOUT = Duration.ofSeconds(1);
+        private static final Duration MAX_PLANNER_TIMEOUT = Duration.ofSeconds(20);
+
+        private boolean enabled = true;
+        private boolean llmPlannerEnabled = true;
+        private int maxSteps = 4;
+        private Duration plannerTimeout = Duration.ofSeconds(5);
+        private int plannerMaxTokens = 1024;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public boolean isLlmPlannerEnabled() { return llmPlannerEnabled; }
+        public void setLlmPlannerEnabled(boolean llmPlannerEnabled) { this.llmPlannerEnabled = llmPlannerEnabled; }
+        public int getMaxSteps() { return maxSteps; }
+        public void setMaxSteps(int maxSteps) {
+            this.maxSteps = Math.max(2, Math.min(4, maxSteps));
+        }
+        public Duration getPlannerTimeout() { return plannerTimeout; }
+        public void setPlannerTimeout(Duration plannerTimeout) {
+            if (plannerTimeout == null || plannerTimeout.compareTo(MIN_PLANNER_TIMEOUT) < 0) {
+                this.plannerTimeout = Duration.ofSeconds(5);
+            } else if (plannerTimeout.compareTo(MAX_PLANNER_TIMEOUT) > 0) {
+                this.plannerTimeout = MAX_PLANNER_TIMEOUT;
+            } else {
+                this.plannerTimeout = plannerTimeout;
+            }
+        }
+        public int getPlannerMaxTokens() { return plannerMaxTokens; }
+        public void setPlannerMaxTokens(int plannerMaxTokens) {
+            this.plannerMaxTokens = Math.max(256, Math.min(2048, plannerMaxTokens));
         }
     }
 }

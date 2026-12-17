@@ -807,6 +807,22 @@ public class SessionWorkspaceFileService {
         return trimmed;
     }
 
+    public static boolean isSafeWorkspaceFilename(String filename) {
+        if (filename == null || filename.isBlank()) {
+            return false;
+        }
+        String trimmed = filename.trim();
+        if (trimmed.indexOf('\0') >= 0 || trimmed.contains("/") || trimmed.contains("\\")
+                || trimmed.contains("..") || trimmed.startsWith(".")) {
+            return false;
+        }
+        if (!SAFE_FILENAME_PATTERN.matcher(trimmed).matches()) {
+            return false;
+        }
+        String ext = extractExtension(trimmed).toLowerCase(Locale.ROOT);
+        return ALLOWED_EXTENSIONS.contains(ext);
+    }
+
     public static String validateFilename(String filename) {
         if (filename == null || filename.isBlank()) {
             throw new AiFailure(HttpStatus.BAD_REQUEST, "INVALID_WORKSPACE_FILENAME", "文件名不能为空。", true);

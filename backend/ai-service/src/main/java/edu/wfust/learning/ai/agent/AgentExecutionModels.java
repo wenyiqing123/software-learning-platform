@@ -2,6 +2,10 @@ package edu.wfust.learning.ai.agent;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalView;
+import edu.wfust.learning.ai.agent.plan.TutorPlanModels.ExecutionPlanStep;
+import edu.wfust.learning.ai.agent.plan.TutorPlanModels.ExecutionPlanView;
+import edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteDecision;
+import edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteView;
 import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
 import edu.wfust.learning.ai.client.PythonEntity;
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
@@ -85,6 +89,15 @@ public final class AgentExecutionModels {
         private final AtomicLong fanoutWallClockMs = new AtomicLong(0L);
         private final CopyOnWriteArrayList<String> workspaceFileSummaries = new CopyOnWriteArrayList<>();
         private final AtomicReference<KnowledgeServiceUnavailableException> knowledgeUnavailable = new AtomicReference<>();
+        private final AtomicReference<IntentRouteDecision> intentRoute = new AtomicReference<>();
+        private volatile String activePlanId;
+        private volatile String activePlanGoal;
+        private volatile String activePlanStrategy;
+        private volatile String activePlanSource;
+        private volatile String activePlanStatus;
+        private final CopyOnWriteArrayList<ExecutionPlanStep> planSteps = new CopyOnWriteArrayList<>();
+        private final Map<String, Long> planStepStartNanos = new ConcurrentHashMap<>();
+        private volatile long planStartedNanos;
 
         public StudentRequestContext(
                 String userId,
@@ -308,6 +321,143 @@ public final class AgentExecutionModels {
 
         public List<String> workspaceFileSummaries() {
             return List.copyOf(workspaceFileSummaries);
+        }
+
+        public void recordIntentRoute(IntentRouteDecision decision) {
+            intentRoute.set(decision);
+        }
+
+        public IntentRouteDecision intentRoute() {
+            return intentRoute.get();
+        }
+
+        public IntentRouteView intentRouteView() {
+            IntentRouteDecision decision = intentRoute.get();
+            return decision == null ? null : decision.toView();
+        }
+
+        public synchronized void initExecutionPlan(
+                String planId,
+                String goal,
+                String strategy,
+                String plannerSource,
+                List<ExecutionPlanStep> initialSteps
+        ) {
+            this.activePlanId = planId;
+            this.activePlanGoal = goal;
+            this.activePlanStrategy = strategy;
+            this.activePlanSource = plannerSource;
+            this.activePlanStatus = "RUNNING";
+            this.planStartedNanos = System.nanoTime();
+            this.planSteps.clear();
+            this.planStepStartNanos.clear();
+            if (initialSteps != null) {
+                for (ExecutionPlanStep step : initialSteps) {
+                    if (step != null && step.stepId() != null) {
+                        this.planSteps.add(step);
+                    }
+                }
+            }
+        }
+
+        public boolean hasExecutionPlan() {
+            return activePlanId != null && !planSteps.isEmpty();
+        }
+
+        public synchronized ExecutionPlanStep transitionPlanStep(String stepId, String status, Long explicitDurationMs, String summary) {
+            if (stepId == null || !hasExecutionPlan()) {
+                return null;
+            }
+            for (int i = 0; i < planSteps.size(); i++) {
+                ExecutionPlanStep current = planSteps.get(i);
+                if (!stepId.equals(current.stepId())) {
+                    continue;
+                }
+                if ("RUNNING".equals(status)) {
+                    planStepStartNanos.putIfAbsent(stepId, System.nanoTime());
+                    ExecutionPlanStep updated = current.withStatus(status, null, summary);
+                    planSteps.set(i, updated);
+                    emitTrace("plan_step_updated", updated.toStepUpdateSseMap(activePlanId));
+                    return updated;
+                }
+                Long start = planStepStartNanos.remove(stepId);
+                long computedMs = explicitDurationMs != null
+                        ? Math.max(0L, explicitDurationMs)
+                        : (start != null ? Math.max(1L, (System.nanoTime() - start) / 1_000_000L) : 0L);
+                ExecutionPlanStep updated = current.withStatus(status, computedMs, summary);
+                planSteps.set(i, updated);
+                emitTrace("plan_step_updated", updated.toStepUpdateSseMap(activePlanId));
+                return updated;
+            }
+            return null;
+        }
+
+        public synchronized ExecutionPlanStep transitionFirstActiveStepByTarget(String targetGroup, String status, Long durationMs, String summary) {
+            if (targetGroup == null || !hasExecutionPlan()) {
+                return null;
+            }
+            for (ExecutionPlanStep step : planSteps) {
+                if (targetGroup.equals(step.targetGroup())
+                        && ("PENDING".equals(step.status()) || "RUNNING".equals(step.status()))) {
+                    return transitionPlanStep(step.stepId(), status, durationMs, summary);
+                }
+            }
+            return null;
+        }
+
+        public synchronized void settleRemainingPlanSteps(boolean succeeded, String failureSummary) {
+            if (!hasExecutionPlan()) {
+                return;
+            }
+            for (int i = 0; i < planSteps.size(); i++) {
+                ExecutionPlanStep step = planSteps.get(i);
+                if (!"PENDING".equals(step.status()) && !"RUNNING".equals(step.status())) {
+                    continue;
+                }
+                String terminalStatus;
+                String terminalSummary;
+                if (succeeded) {
+                    if ("SYNTHESIZE".equals(step.targetGroup())) {
+                        terminalStatus = "COMPLETED";
+                        terminalSummary = step.summary() != null && !step.summary().isBlank()
+                                ? step.summary()
+                                : "已完成综合回答生成";
+                    } else {
+                        terminalStatus = "SKIPPED";
+                        terminalSummary = step.summary() != null && !step.summary().isBlank()
+                                ? step.summary()
+                                : "本步已按当前问题需要精简跳过";
+                    }
+                } else {
+                    terminalStatus = "FAILED";
+                    terminalSummary = failureSummary == null || failureSummary.isBlank()
+                            ? "执行中断"
+                            : failureSummary;
+                }
+                transitionPlanStep(step.stepId(), terminalStatus, null, terminalSummary);
+            }
+            this.activePlanStatus = succeeded ? "COMPLETED" : "FAILED";
+        }
+
+        public synchronized ExecutionPlanView snapshotExecutionPlan() {
+            if (!hasExecutionPlan()) {
+                return null;
+            }
+            long totalMs = planStartedNanos > 0L
+                    ? Math.max(0L, (System.nanoTime() - planStartedNanos) / 1_000_000L)
+                    : 0L;
+            List<ExecutionPlanStep> publicSteps = planSteps.stream()
+                    .map(ExecutionPlanStep::toPublicView)
+                    .toList();
+            return new ExecutionPlanView(
+                    activePlanId,
+                    activePlanGoal,
+                    activePlanStrategy,
+                    activePlanSource,
+                    activePlanStatus,
+                    totalMs,
+                    publicSteps
+            );
         }
 
         private static String tripleKey(PythonTriple t) {

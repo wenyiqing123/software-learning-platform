@@ -6,6 +6,7 @@ import edu.wfust.learning.ai.agent.HitlProposalModels.HitlActionType;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposal;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalStatus;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalView;
+import edu.wfust.learning.ai.agent.routing.TutorIntent;
 import edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService;
 import edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools;
 import io.agentscope.core.agent.Agent;
@@ -84,13 +85,22 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
             HitlProposalStore proposalStore,
             AgentScopeProperties properties
     ) {
-        this(proposalStore, properties, Clock.systemUTC());
+        this(proposalStore, properties, Clock.systemUTC(), null);
     }
 
     public ThreeStateToolPermissionMiddleware(
             HitlProposalStore proposalStore,
             AgentScopeProperties properties,
             Clock clock
+    ) {
+        this(proposalStore, properties, clock, null);
+    }
+
+    public ThreeStateToolPermissionMiddleware(
+            HitlProposalStore proposalStore,
+            AgentScopeProperties properties,
+            Clock clock,
+            Set<String> activeCoordinatorToolsOverride
     ) {
         AgentScopeProperties.Hitl hitl = properties == null ? new AgentScopeProperties.Hitl() : properties.getHitl();
         AgentScopeProperties.Workspace workspace = properties == null ? new AgentScopeProperties.Workspace() : properties.getWorkspace();
@@ -99,11 +109,22 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
         this.maxProposalsPerTurn = hitl.getMaxProposalsPerTurn();
         this.clock = clock == null ? Clock.systemUTC() : clock;
 
-        Set<String> askTools = new LinkedHashSet<>(ASK_TOOLS);
+        Set<String> scopedTools = activeCoordinatorToolsOverride == null ? null : Set.copyOf(activeCoordinatorToolsOverride);
         boolean wsAsk = workspace.isEnabled() && workspace.isAskBeforeWrite();
+
+        Set<String> askTools = new LinkedHashSet<>();
+        for (String askTool : ASK_TOOLS) {
+            if (isCoordinatorToolActive(askTool, scopedTools)) {
+                askTools.add(askTool);
+            }
+        }
         if (wsAsk) {
-            askTools.add(WorkspaceFileTools.TOOL_WRITE_FILE);
-            askTools.add(WorkspaceFileTools.TOOL_PATCH_FILE);
+            if (isCoordinatorToolActive(WorkspaceFileTools.TOOL_WRITE_FILE, scopedTools)) {
+                askTools.add(WorkspaceFileTools.TOOL_WRITE_FILE);
+            }
+            if (isCoordinatorToolActive(WorkspaceFileTools.TOOL_PATCH_FILE, scopedTools)) {
+                askTools.add(WorkspaceFileTools.TOOL_PATCH_FILE);
+            }
         }
         this.activeAskTools = Set.copyOf(askTools);
 
@@ -118,15 +139,26 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
             coordExecBuilder.addDenyRule(denied, rule);
         }
         for (String allowed : ALLOW_TOOLS) {
-            PermissionRule rule = new PermissionRule(allowed, null, PermissionBehavior.ALLOW, "m3-readonly-allow");
-            policyBuilder.addAllowRule(allowed, rule);
-            readOnlyBuilder.addAllowRule(allowed, rule);
-            coordExecBuilder.addAllowRule(allowed, rule);
+            if (isCoordinatorToolPruned(allowed, scopedTools)) {
+                PermissionRule prunedRule = new PermissionRule(allowed, null, PermissionBehavior.DENY, "intent-pruned");
+                policyBuilder.addDenyRule(allowed, prunedRule);
+                readOnlyBuilder.addDenyRule(allowed, prunedRule);
+                coordExecBuilder.addDenyRule(allowed, prunedRule);
+            } else {
+                PermissionRule rule = new PermissionRule(allowed, null, PermissionBehavior.ALLOW, "m3-readonly-allow");
+                policyBuilder.addAllowRule(allowed, rule);
+                readOnlyBuilder.addAllowRule(allowed, rule);
+                coordExecBuilder.addAllowRule(allowed, rule);
+            }
         }
 
         // 工作区只读工具仅允许总控助教使用，子智能体禁止访问工作区工具
         for (String wsRead : List.of(WorkspaceFileTools.TOOL_LIST_FILES, WorkspaceFileTools.TOOL_READ_FILE)) {
-            if (workspace.isEnabled()) {
+            if (isCoordinatorToolPruned(wsRead, scopedTools)) {
+                PermissionRule prunedRule = new PermissionRule(wsRead, null, PermissionBehavior.DENY, "intent-pruned");
+                policyBuilder.addDenyRule(wsRead, prunedRule);
+                coordExecBuilder.addDenyRule(wsRead, prunedRule);
+            } else if (workspace.isEnabled()) {
                 policyBuilder.addAllowRule(wsRead, new PermissionRule(wsRead, null, PermissionBehavior.ALLOW, "ws-read-allow"));
                 coordExecBuilder.addAllowRule(wsRead, new PermissionRule(wsRead, null, PermissionBehavior.ALLOW, "ws-read-allow"));
             } else {
@@ -138,7 +170,11 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
 
         for (String wsWrite : List.of(WorkspaceFileTools.TOOL_WRITE_FILE, WorkspaceFileTools.TOOL_PATCH_FILE)) {
             readOnlyBuilder.addDenyRule(wsWrite, new PermissionRule(wsWrite, null, PermissionBehavior.DENY, "ws-subagent-deny"));
-            if (!workspace.isEnabled()) {
+            if (isCoordinatorToolPruned(wsWrite, scopedTools)) {
+                PermissionRule prunedRule = new PermissionRule(wsWrite, null, PermissionBehavior.DENY, "intent-pruned");
+                policyBuilder.addDenyRule(wsWrite, prunedRule);
+                coordExecBuilder.addDenyRule(wsWrite, prunedRule);
+            } else if (!workspace.isEnabled()) {
                 PermissionRule disabled = new PermissionRule(wsWrite, null, PermissionBehavior.DENY, "ws-disabled");
                 policyBuilder.addDenyRule(wsWrite, disabled);
                 coordExecBuilder.addDenyRule(wsWrite, disabled);
@@ -146,6 +182,15 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
                 PermissionRule allowRule = new PermissionRule(wsWrite, null, PermissionBehavior.ALLOW, "ws-sandbox-allow");
                 policyBuilder.addAllowRule(wsWrite, allowRule);
                 coordExecBuilder.addAllowRule(wsWrite, allowRule);
+            }
+        }
+
+        for (String askTool : ASK_TOOLS) {
+            if (isCoordinatorToolPruned(askTool, scopedTools)) {
+                PermissionRule prunedRule = new PermissionRule(askTool, null, PermissionBehavior.DENY, "intent-pruned");
+                policyBuilder.addDenyRule(askTool, prunedRule);
+                readOnlyBuilder.addDenyRule(askTool, prunedRule);
+                coordExecBuilder.addDenyRule(askTool, prunedRule);
             }
         }
 
@@ -161,6 +206,19 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
         this.readOnlyExecutionContext = readOnlyBuilder.build();
         this.coordinatorExecutionContext = coordExecBuilder.build();
         this.permissionEngine = new PermissionEngine(this.threeStatePolicyContext);
+    }
+
+    private static boolean isCoordinatorToolActive(String toolName, Set<String> scopedTools) {
+        if (scopedTools == null || !TutorIntent.ALL_COORDINATOR_TOOLS.contains(toolName)) {
+            return true;
+        }
+        return scopedTools.contains(toolName);
+    }
+
+    private static boolean isCoordinatorToolPruned(String toolName, Set<String> scopedTools) {
+        return scopedTools != null
+                && TutorIntent.ALL_COORDINATOR_TOOLS.contains(toolName)
+                && !scopedTools.contains(toolName);
     }
 
     public PermissionContextState permissionContextState() {

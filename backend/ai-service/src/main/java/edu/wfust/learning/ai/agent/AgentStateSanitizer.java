@@ -285,6 +285,15 @@ public final class AgentStateSanitizer {
         while (matcher.find()) {
             String attrs = matcher.group(1) == null ? "" : matcher.group(1);
             String body = matcher.group(2) == null ? "" : matcher.group(2).trim();
+            if (attrs.toLowerCase(java.util.Locale.ROOT).contains("source=\"local_workspace\"")) {
+                String label = extractFilenameAttr(attrs);
+                String desc = label.isEmpty() ? "" : "（" + label + "）";
+                String replacement = "<untrusted_attachment_content" + attrs + ">\n"
+                        + "[已省略历史本机文件上下文" + desc + "（共 " + body.length() + " 字，本机全文不落持久化存储）]\n"
+                        + "</untrusted_attachment_content>";
+                matcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
+                continue;
+            }
             if (body.length() <= ATTACHMENT_FOLD_THRESHOLD) {
                 matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
             } else {
@@ -296,6 +305,14 @@ public final class AgentStateSanitizer {
         }
         matcher.appendTail(sb);
         return sb.toString();
+    }
+
+    private static String extractFilenameAttr(String attrs) {
+        if (attrs == null || attrs.isBlank()) {
+            return "";
+        }
+        Matcher m = Pattern.compile("filename=\"([^\"]{1,120})\"").matcher(attrs);
+        return m.find() ? sanitizeText(m.group(1), false).trim() : "";
     }
 
     private static String sanitizeText(String raw, boolean scrubAnswers) {

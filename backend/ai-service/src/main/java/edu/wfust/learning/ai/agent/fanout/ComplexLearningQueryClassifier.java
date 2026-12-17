@@ -50,22 +50,38 @@ public class ComplexLearningQueryClassifier {
             return new ClassificationResult(false, List.of(), List.of(), "空白提问不触发并行查证");
         }
         String normalized = q.trim();
-        List<String> learnerHits = new ArrayList<>();
-        for (String signal : LEARNER_SIGNALS) {
-            if (normalized.contains(signal)) {
-                learnerHits.add(signal);
-            }
-        }
-        List<String> graphHits = new ArrayList<>();
-        for (String signal : GRAPH_SIGNALS) {
-            if (normalized.contains(signal)) {
-                graphHits.add(signal);
-            }
-        }
+        List<String> learnerHits = matchLearnerSignals(normalized);
+        List<String> graphHits = matchGraphSignals(normalized);
         boolean trigger = !learnerHits.isEmpty() && !graphHits.isEmpty();
         String reason = trigger
                 ? "同时命中个人学情(" + String.join("、", learnerHits) + ")与图谱结构(" + String.join("、", graphHits) + ")"
                 : "单维提问保持常规协调者按需调用";
-        return new ClassificationResult(trigger, List.copyOf(learnerHits), List.copyOf(graphHits), reason);
+        return new ClassificationResult(trigger, learnerHits, graphHits, reason);
+    }
+
+    public static List<String> matchLearnerSignals(String normalizedText) {
+        if (normalizedText == null || normalizedText.isBlank()) {
+            return List.of();
+        }
+        List<String> hits = new ArrayList<>();
+        for (String signal : LEARNER_SIGNALS) {
+            if (normalizedText.contains(signal)) {
+                hits.add(signal);
+            }
+        }
+        return List.copyOf(hits);
+    }
+
+    public static List<String> matchGraphSignals(String normalizedText) {
+        if (normalizedText == null || normalizedText.isBlank()) {
+            return List.of();
+        }
+        List<String> hits = new ArrayList<>();
+        for (String signal : GRAPH_SIGNALS) {
+            if (normalizedText.contains(signal)) {
+                hits.add(signal);
+            }
+        }
+        return List.copyOf(hits);
     }
 }

@@ -62,7 +62,12 @@ class AdminAgentObservabilityControllerTest {
                 true, 210L, 420L, "SUCCESS",
                 List.of(new AgentExecutionModels.AgentTraceStep(
                         "t1", "tool", "LearnerContextAnalyst", "get_student_mastery_map", "completed", "success", "读取", 40L)),
-                List.of());
+                List.of(),
+                new edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteView(
+                        "DIAGNOSIS_AND_PLAN", "学情诊断与学习规划", "RULE", 0.92, "命中诊断与规划规则",
+                        List.of("LEARNER_CONTEXT", "GRAPH_EVIDENCE"), 8, 10, true, true, false),
+                new edu.wfust.learning.ai.agent.plan.TutorPlanModels.ExecutionPlanView(
+                        "plan-1", "目标摘要", "FULL_PLAN", "RULE", "COMPLETED", 210L, List.of()));
         store.recordHitlDecision("trace-obs-2", "8", "sess-8", "CREATE_FLASHCARD", "PENDING", "APPROVED", 35L);
 
         mvc.perform(get("/api/ai/admin/agent-observability/overview"))
@@ -72,14 +77,21 @@ class AdminAgentObservabilityControllerTest {
                         .header("Authorization", "Bearer student-jwt"))
                 .andExpect(status().isForbidden());
 
-        mvc.perform(get("/api/ai/admin/agent-observability/overview?limit=1")
+        mvc.perform(get("/api/ai/admin/agent-observability/overview?limit=2")
                         .header("Authorization", "Bearer admin-jwt"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.runtime.studioEnabled").value(false))
                 .andExpect(jsonPath("$.runtime.studioStatus").value("DISABLED"))
                 .andExpect(jsonPath("$.summary.totalRuns").value(1))
+                .andExpect(jsonPath("$.summary.routedRuns").value(1))
+                .andExpect(jsonPath("$.summary.prunedToolCallsTotal").value(8))
+                .andExpect(jsonPath("$.summary.planRuns").value(1))
+                .andExpect(jsonPath("$.intents[0].intent").value("DIAGNOSIS_AND_PLAN"))
                 .andExpect(jsonPath("$.hitl.approvedCount").value(1))
-                .andExpect(jsonPath("$.recentTraces.length()").value(1))
+                .andExpect(jsonPath("$.recentTraces.length()").value(2))
+                .andExpect(jsonPath("$.recentTraces[1].routedIntent").value("DIAGNOSIS_AND_PLAN"))
+                .andExpect(jsonPath("$.recentTraces[1].prunedToolCount").value(8))
+                .andExpect(jsonPath("$.recentTraces[1].planStatus").value("COMPLETED"))
                 .andExpect(content().string(not(containsString("[GROUNDED_ANSWER_V3]"))))
                 .andExpect(content().string(not(containsString("系统提示词"))))
                 .andExpect(content().string(not(containsString("answer_json"))));

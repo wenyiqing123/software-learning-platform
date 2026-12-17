@@ -1,9 +1,13 @@
 package edu.wfust.learning.ai.agent;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.HitlMetrics;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.IntentStat;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.OverviewResponse;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.RecentTraceItem;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.RuntimeHealth;
@@ -11,6 +15,9 @@ import edu.wfust.learning.ai.agent.AgentObservabilityModels.SubAgentStat;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.SummaryMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.ToolStat;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlActionType;
+import edu.wfust.learning.ai.agent.plan.TutorPlanModels.ExecutionPlanView;
+import edu.wfust.learning.ai.agent.routing.TutorIntent;
+import edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteView;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -58,6 +65,15 @@ public class AgentObservabilityStore {
             "CourseSyllabusPlanner", "课程大纲与草案规划师"
     );
 
+    private static final Map<String, String> INTENT_LABELS = Map.of(
+            TutorIntent.CONCEPT_QA.name(), TutorIntent.CONCEPT_QA.label(),
+            TutorIntent.DOC_AUTHORING.name(), TutorIntent.DOC_AUTHORING.label(),
+            TutorIntent.LOCAL_FILE_INSPECT.name(), TutorIntent.LOCAL_FILE_INSPECT.label(),
+            TutorIntent.DIAGNOSIS_AND_PLAN.name(), TutorIntent.DIAGNOSIS_AND_PLAN.label(),
+            TutorIntent.STUDY_ACTION_HITL.name(), TutorIntent.STUDY_ACTION_HITL.label(),
+            TutorIntent.SOCRATIC_OR_FEYNMAN.name(), TutorIntent.SOCRATIC_OR_FEYNMAN.label()
+    );
+
     private static final Map<String, String> TOOL_DISPLAY_LABELS = Map.ofEntries(
             Map.entry("retrieve_course_knowledge_graph", "检索课程知识图谱"),
             Map.entry("get_prerequisite_path", "查询先修依赖路径"),
@@ -82,7 +98,8 @@ public class AgentObservabilityStore {
     private final StringRedisTemplate redisTemplate;
     private final SanitizedStudioBridge studioBridge;
     private final Clock clock;
-    private final ObjectMapper jsonMapper = new ObjectMapper();
+    private final ObjectMapper jsonMapper = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES, false);
     private final Object lock = new Object();
     private final AtomicBoolean snapshotLoaded = new AtomicBoolean(false);
 
@@ -98,6 +115,9 @@ public class AgentObservabilityStore {
     private long parallelFanoutRuns;
     private long fanoutWallClockSumMs;
     private long workspaceFileOperations;
+    private long routedRuns;
+    private long prunedToolCallsTotal;
+    private long planRuns;
     private final Deque<Long> durationSamples = new ArrayDeque<>();
 
     private long totalProposals;
@@ -108,6 +128,7 @@ public class AgentObservabilityStore {
     private long failedCount;
 
     private final Map<String, Long> subAgentInvocations = new LinkedHashMap<>();
+    private final Map<String, Long> intentDistribution = new LinkedHashMap<>();
     private final Map<String, ToolAccumulator> toolAccumulators = new LinkedHashMap<>();
     private final Deque<RecentTraceItem> recentTraces = new ArrayDeque<>();
 
@@ -159,6 +180,28 @@ public class AgentObservabilityStore {
             List<AgentTraceStep> steps,
             List<HitlProposalModels.HitlProposalView> proposalsCreated
     ) {
+        recordTutorRun(
+                traceId, userId, sessionId, activityType, engine, socraticMode,
+                durationMs, estimatedTokens, outcomeStatus, steps, proposalsCreated,
+                null, null
+        );
+    }
+
+    public void recordTutorRun(
+            String traceId,
+            String userId,
+            String sessionId,
+            String activityType,
+            String engine,
+            boolean socraticMode,
+            long durationMs,
+            long estimatedTokens,
+            String outcomeStatus,
+            List<AgentTraceStep> steps,
+            List<HitlProposalModels.HitlProposalView> proposalsCreated,
+            IntentRouteView intentRoute,
+            ExecutionPlanView executionPlan
+    ) {
         try {
             ensureSnapshotLoaded();
             long cleanDuration = Math.max(0L, durationMs);
@@ -170,6 +213,10 @@ public class AgentObservabilityStore {
                     activityType == null || activityType.isBlank() ? "TUTOR_STREAM" : activityType, 32);
             String anonTag = anonymizeSessionTag(userId, sessionId);
             String cleanTraceId = SanitizedStudioBridge.scrubLine(traceId, 64);
+            String routedIntent = intentRoute == null ? null : SanitizedStudioBridge.scrubLine(intentRoute.intent(), 40);
+            String routeSource = intentRoute == null ? null : SanitizedStudioBridge.scrubLine(intentRoute.source(), 24);
+            Integer prunedCount = intentRoute == null ? null : Math.max(0, intentRoute.prunedToolCount());
+            String planStatus = executionPlan == null ? null : SanitizedStudioBridge.scrubLine(executionPlan.status(), 24);
 
             Set<String> delegated = new LinkedHashSet<>();
             int toolCount = 0;
@@ -192,6 +239,17 @@ public class AgentObservabilityStore {
                 durationSumMs += cleanDuration;
                 totalEstimatedTokens += cleanTokens;
                 appendBoundedSample(durationSamples, cleanDuration, DURATION_WINDOW_SIZE);
+
+                if (intentRoute != null) {
+                    routedRuns++;
+                    prunedToolCallsTotal += Math.max(0, intentRoute.prunedToolCount());
+                    if (routedIntent != null && !routedIntent.isBlank()) {
+                        intentDistribution.merge(routedIntent, 1L, Long::sum);
+                    }
+                }
+                if (executionPlan != null) {
+                    planRuns++;
+                }
 
                 if (steps != null) {
                     boolean runUsedFanout = false;
@@ -249,7 +307,11 @@ public class AgentObservabilityStore {
                         cleanStatus,
                         firstAction,
                         firstOutcome,
-                        Instant.ofEpochMilli(clock.millis()).toString()
+                        Instant.ofEpochMilli(clock.millis()).toString(),
+                        routedIntent,
+                        routeSource,
+                        prunedCount,
+                        planStatus
                 );
                 addRecentTraceLocked(traceItem);
                 snapshotToPersist = toPersistedSnapshotLocked();
@@ -496,8 +558,19 @@ public class AgentObservabilityStore {
                     feynmanConvergedCount,
                     parallelFanoutRuns,
                     avgFanoutWallClock,
-                    workspaceFileOperations
+                    workspaceFileOperations,
+                    routedRuns,
+                    prunedToolCallsTotal,
+                    planRuns
             );
+
+            List<IntentStat> intents = intentDistribution.entrySet().stream()
+                    .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+                    .map(e -> new IntentStat(
+                            e.getKey(),
+                            INTENT_LABELS.getOrDefault(e.getKey(), e.getKey()),
+                            e.getValue()))
+                    .toList();
 
             List<SubAgentStat> subAgents = subAgentInvocations.entrySet().stream()
                     .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
@@ -536,7 +609,8 @@ public class AgentObservabilityStore {
                     hitl,
                     traces,
                     COMPLIANCE_NOTICE,
-                    Instant.ofEpochMilli(clock.millis()).toString()
+                    Instant.ofEpochMilli(clock.millis()).toString(),
+                    intents
             );
         }
     }
@@ -649,6 +723,12 @@ public class AgentObservabilityStore {
                 this.parallelFanoutRuns = Math.max(0L, loaded.parallelFanoutRuns());
                 this.fanoutWallClockSumMs = Math.max(0L, loaded.fanoutWallClockSumMs());
                 this.workspaceFileOperations = Math.max(0L, loaded.workspaceFileOperations());
+                this.routedRuns = Math.max(0L, loaded.routedRuns());
+                this.prunedToolCallsTotal = Math.max(0L, loaded.prunedToolCallsTotal());
+                this.planRuns = Math.max(0L, loaded.planRuns());
+                if (loaded.intentDistribution() != null) {
+                    this.intentDistribution.putAll(loaded.intentDistribution());
+                }
                 if (loaded.durationSamples() != null) {
                     for (Long sample : loaded.durationSamples()) {
                         if (sample != null && sample >= 0) {
@@ -730,7 +810,11 @@ public class AgentObservabilityStore {
                 failedCount,
                 Map.copyOf(subAgentInvocations),
                 toolList,
-                List.copyOf(recentTraces)
+                List.copyOf(recentTraces),
+                routedRuns,
+                prunedToolCallsTotal,
+                planRuns,
+                Map.copyOf(intentDistribution)
         );
     }
 
@@ -867,8 +951,43 @@ public class AgentObservabilityStore {
             long failedCount,
             Map<String, Long> subAgentInvocations,
             List<PersistedTool> tools,
-            List<RecentTraceItem> recentTraces
+            List<RecentTraceItem> recentTraces,
+            long routedRuns,
+            long prunedToolCallsTotal,
+            long planRuns,
+            Map<String, Long> intentDistribution
     ) {
+        public PersistedSnapshot(
+                long totalRuns,
+                long successRuns,
+                long failedRuns,
+                long degradedRuns,
+                long durationSumMs,
+                long totalEstimatedTokens,
+                long socraticRuns,
+                long feynmanRuns,
+                long feynmanConvergedCount,
+                long parallelFanoutRuns,
+                long fanoutWallClockSumMs,
+                long workspaceFileOperations,
+                List<Long> durationSamples,
+                long totalProposals,
+                long pendingCount,
+                long approvedCount,
+                long rejectedCount,
+                long expiredCount,
+                long failedCount,
+                Map<String, Long> subAgentInvocations,
+                List<PersistedTool> tools,
+                List<RecentTraceItem> recentTraces
+        ) {
+            this(totalRuns, successRuns, failedRuns, degradedRuns, durationSumMs, totalEstimatedTokens,
+                    socraticRuns, feynmanRuns, feynmanConvergedCount, parallelFanoutRuns, fanoutWallClockSumMs,
+                    workspaceFileOperations, durationSamples, totalProposals, pendingCount, approvedCount,
+                    rejectedCount, expiredCount, failedCount, subAgentInvocations, tools, recentTraces,
+                    0L, 0L, 0L, Map.of());
+        }
+
         public PersistedSnapshot(
                 long totalRuns,
                 long successRuns,
@@ -893,7 +1012,70 @@ public class AgentObservabilityStore {
             this(totalRuns, successRuns, failedRuns, degradedRuns, durationSumMs, totalEstimatedTokens,
                     socraticRuns, feynmanRuns, feynmanConvergedCount, 0L, 0L, 0L,
                     durationSamples, totalProposals, pendingCount, approvedCount, rejectedCount,
-                    expiredCount, failedCount, subAgentInvocations, tools, recentTraces);
+                    expiredCount, failedCount, subAgentInvocations, tools, recentTraces,
+                    0L, 0L, 0L, Map.of());
+        }
+        @JsonCreator
+        public static PersistedSnapshot fromJson(
+                @JsonProperty("totalRuns") Long totalRuns,
+                @JsonProperty("successRuns") Long successRuns,
+                @JsonProperty("failedRuns") Long failedRuns,
+                @JsonProperty("degradedRuns") Long degradedRuns,
+                @JsonProperty("durationSumMs") Long durationSumMs,
+                @JsonProperty("totalEstimatedTokens") Long totalEstimatedTokens,
+                @JsonProperty("socraticRuns") Long socraticRuns,
+                @JsonProperty("feynmanRuns") Long feynmanRuns,
+                @JsonProperty("feynmanConvergedCount") Long feynmanConvergedCount,
+                @JsonProperty("parallelFanoutRuns") Long parallelFanoutRuns,
+                @JsonProperty("fanoutWallClockSumMs") Long fanoutWallClockSumMs,
+                @JsonProperty("workspaceFileOperations") Long workspaceFileOperations,
+                @JsonProperty("durationSamples") List<Long> durationSamples,
+                @JsonProperty("totalProposals") Long totalProposals,
+                @JsonProperty("pendingCount") Long pendingCount,
+                @JsonProperty("approvedCount") Long approvedCount,
+                @JsonProperty("rejectedCount") Long rejectedCount,
+                @JsonProperty("expiredCount") Long expiredCount,
+                @JsonProperty("failedCount") Long failedCount,
+                @JsonProperty("subAgentInvocations") Map<String, Long> subAgentInvocations,
+                @JsonProperty("tools") List<PersistedTool> tools,
+                @JsonProperty("recentTraces") List<RecentTraceItem> recentTraces,
+                @JsonProperty("routedRuns") Long routedRuns,
+                @JsonProperty("prunedToolCallsTotal") Long prunedToolCallsTotal,
+                @JsonProperty("planRuns") Long planRuns,
+                @JsonProperty("intentDistribution") Map<String, Long> intentDistribution
+        ) {
+            return new PersistedSnapshot(
+                    zeroIfNull(totalRuns),
+                    zeroIfNull(successRuns),
+                    zeroIfNull(failedRuns),
+                    zeroIfNull(degradedRuns),
+                    zeroIfNull(durationSumMs),
+                    zeroIfNull(totalEstimatedTokens),
+                    zeroIfNull(socraticRuns),
+                    zeroIfNull(feynmanRuns),
+                    zeroIfNull(feynmanConvergedCount),
+                    zeroIfNull(parallelFanoutRuns),
+                    zeroIfNull(fanoutWallClockSumMs),
+                    zeroIfNull(workspaceFileOperations),
+                    durationSamples == null ? List.of() : durationSamples,
+                    zeroIfNull(totalProposals),
+                    zeroIfNull(pendingCount),
+                    zeroIfNull(approvedCount),
+                    zeroIfNull(rejectedCount),
+                    zeroIfNull(expiredCount),
+                    zeroIfNull(failedCount),
+                    subAgentInvocations == null ? Map.of() : subAgentInvocations,
+                    tools == null ? List.of() : tools,
+                    recentTraces == null ? List.of() : recentTraces,
+                    zeroIfNull(routedRuns),
+                    zeroIfNull(prunedToolCallsTotal),
+                    zeroIfNull(planRuns),
+                    intentDistribution == null ? Map.of() : intentDistribution
+            );
+        }
+
+        private static long zeroIfNull(Long val) {
+            return val == null ? 0L : val;
         }
     }
 }
