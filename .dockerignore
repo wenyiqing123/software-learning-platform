@@ -5,6 +5,7 @@
 **/.env
 **/.env.*
 **/node_modules
+**/.venv
 **/target
 **/dist
 **/__pycache__

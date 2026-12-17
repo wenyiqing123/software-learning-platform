@@ -13,7 +13,7 @@ services:
       NEBULA_PORT: ${NEBULA_PORT:-9669}
       NEBULA_ACCOUNT: ${NEBULA_ACCOUNT:-root}
       NEBULA_PASSWORD: ${NEBULA_PASSWORD:?Set NEBULA_PASSWORD}
-      NEBULA_SPACE_ID: ${NEBULA_SPACE_ID:-1}
+      NEBULA_SPACE_ID: ${NEBULA_SPACE_ID:-3}
       BRIDGE_GRAPH_ROOT: /opt/bridge-data
       SCORING_MODEL_PATH: /opt/bridge-data/models/scoring-model
       SCORING_DEVICE: cpu
@@ -22,6 +22,7 @@ services:
       MKL_NUM_THREADS: "1"
       TOKENIZERS_PARALLELISM: "false"
       PYTHON_BRIDGE_INTERNAL_TOKEN: ${PYTHON_BRIDGE_INTERNAL_TOKEN:-}
+      PROVENANCE_RUNTIME_SPACE3_PATH: ${PROVENANCE_RUNTIME_SPACE3_PATH:-/opt/bridge-runtime/space3_runtime_provenance.json}
     volumes:
       - type: bind
         source: ${BRIDGE_DATA_ROOT:?Set BRIDGE_DATA_ROOT}/nebula
@@ -31,6 +32,7 @@ services:
         source: ${BRIDGE_DATA_ROOT:?Set BRIDGE_DATA_ROOT}/models/scoring-model
         target: /opt/bridge-data/models/scoring-model
         read_only: true
+      - bridge_runtime:/opt/bridge-runtime
     mem_limit: 640m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8999/health', timeout=2)"]
@@ -77,7 +79,7 @@ services:
       PYTHON_BRIDGE_INTERNAL_TOKEN: ${PYTHON_BRIDGE_INTERNAL_TOKEN:-}
       SLP_REVOCATION_FAIL_CLOSED: ${SLP_REVOCATION_FAIL_CLOSED:-true}
       PYTHON_KNOWLEDGE_URL: ${PYTHON_KNOWLEDGE_URL:-http://python-bridge:8999}
-      PYTHON_KNOWLEDGE_SPACE_ID: ${PYTHON_KNOWLEDGE_SPACE_ID:-1}
+      PYTHON_KNOWLEDGE_SPACE_ID: ${PYTHON_KNOWLEDGE_SPACE_ID:-3}
       LEARNING_SERVICE_URL: ${LEARNING_SERVICE_URL:-http://learning-service:8081}
       AGENTSCOPE_ENABLED: ${AGENTSCOPE_ENABLED:-true}
       PYTHON_GRAPH_CONNECT_TIMEOUT: ${PYTHON_GRAPH_CONNECT_TIMEOUT:-3s}
@@ -134,7 +136,7 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
       SLP_REVOCATION_FAIL_CLOSED: ${SLP_REVOCATION_FAIL_CLOSED:-true}
       PYTHON_KNOWLEDGE_URL: ${PYTHON_KNOWLEDGE_URL:-http://python-bridge:8999}
-      PYTHON_KNOWLEDGE_SPACE_ID: ${PYTHON_KNOWLEDGE_SPACE_ID:-1}
+      PYTHON_KNOWLEDGE_SPACE_ID: ${PYTHON_KNOWLEDGE_SPACE_ID:-3}
       LEARNING_SERVICE_URL: ${LEARNING_SERVICE_URL:-http://learning-service:8081}
       AGENTSCOPE_ENABLED: ${AGENTSCOPE_ENABLED:-true}
       AGENTSCOPE_SESSION_STORE: ${AGENTSCOPE_SESSION_STORE:-redis}
@@ -286,3 +288,6 @@ networks:
     external: true
   cloudchat-data:
     external: true
+
+volumes:
+  bridge_runtime:

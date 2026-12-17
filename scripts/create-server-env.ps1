@@ -9,7 +9,8 @@ param(
 
     [string]$Server = 'root@120.26.186.201',
     [string]$LocalEnvFile = (Join-Path $PSScriptRoot '..\.env.local'),
-    [string]$NebulaPassword = 'nebula'
+    [string]$NebulaPassword = 'nebula',
+    [int]$SpaceId = 3
 )
 
 $ErrorActionPreference = 'Stop'
@@ -75,11 +76,7 @@ if ($LASTEXITCODE -eq 0) {
     foreach ($key in @('MYSQL_USERNAME', 'RABBITMQ_USERNAME', 'REDIS_USERNAME')) {
         if (-not $usernameMap.ContainsKey($key)) { throw "The server environment is missing $key." }
     }
-    $updates = @(
-        "sed -i 's|^IMAGE_TAG=.*|IMAGE_TAG=$ImageTag|' '$remotePath'",
-        "sed -i 's|^BRIDGE_DATA_ROOT=.*|BRIDGE_DATA_ROOT=$RemoteGraphRoot|' '$remotePath'",
-        "sed -i 's|^MECHA_QA_ROOT=.*|MECHA_QA_ROOT=$RemoteGraphRoot|' '$remotePath'"
-    )
+    $updates = @()
     if ($usernameMap['MYSQL_USERNAME'] -eq 'software_learning_app') {
         $updates += "sed -i 's|^MYSQL_USERNAME=.*|MYSQL_USERNAME=$(New-ScopedUsername 'slp_mysql_')|' '$remotePath'"
     }
@@ -89,10 +86,51 @@ if ($LASTEXITCODE -eq 0) {
     if ($usernameMap['REDIS_USERNAME'] -eq 'software_learning') {
         $updates += "sed -i 's|^REDIS_USERNAME=.*|REDIS_USERNAME=$(New-ScopedUsername 'slp_redis_')|' '$remotePath'"
     }
-    $updates += "chmod 0600 '$remotePath'"
-    & ssh -o BatchMode=yes $Server ($updates -join ' && ')
+    $upsertScript = @'
+set -euo pipefail
+ENV_FILE="__REMOTE_PATH__"
+upsert_kv() {
+  local key="$1"
+  local val="$2"
+  if grep -qE "^${key}=" "$ENV_FILE"; then
+    sed -i "s|^${key}=.*|${key}=${val}|" "$ENV_FILE"
+  else
+    [ -s "$ENV_FILE" ] && [ -n "$(tail -c1 "$ENV_FILE")" ] && printf '\n' >> "$ENV_FILE"
+    printf '%s=%s\n' "$key" "$val" >> "$ENV_FILE"
+  fi
+}
+ensure_secret_if_empty() {
+  local key="$1"
+  local cur=""
+  if grep -qE "^${key}=" "$ENV_FILE"; then
+    cur="$(grep -E "^${key}=" "$ENV_FILE" | head -n1 | cut -d= -f2-)"
+  fi
+  if [ -z "$cur" ]; then
+    local tok
+    tok="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    upsert_kv "$key" "$tok"
+  fi
+}
+__UPDATES_CMDS__
+upsert_kv "IMAGE_TAG" "__IMAGE_TAG__"
+upsert_kv "BRIDGE_DATA_ROOT" "__REMOTE_GRAPH_ROOT__"
+upsert_kv "MECHA_QA_ROOT" "__REMOTE_GRAPH_ROOT__"
+upsert_kv "NEBULA_SPACE_ID" "__SPACE_ID__"
+upsert_kv "PYTHON_KNOWLEDGE_SPACE_ID" "__SPACE_ID__"
+upsert_kv "LEARNING_SERVICE_URL" "http://learning-service:8081"
+upsert_kv "AGENTSCOPE_ENABLED" "true"
+upsert_kv "AGENTSCOPE_SESSION_STORE" "redis"
+upsert_kv "AGENTSCOPE_STUDIO_ENABLED" "false"
+upsert_kv "PROVENANCE_RUNTIME_SPACE3_PATH" "/opt/bridge-runtime/space3_runtime_provenance.json"
+ensure_secret_if_empty "AI_INTERNAL_SERVICE_TOKEN"
+ensure_secret_if_empty "PYTHON_BRIDGE_INTERNAL_TOKEN"
+chmod 0600 "$ENV_FILE"
+exit 0
+'@
+    $upsertScript = $upsertScript.Replace('__REMOTE_PATH__', $remotePath).Replace('__IMAGE_TAG__', $ImageTag).Replace('__REMOTE_GRAPH_ROOT__', $RemoteGraphRoot).Replace('__SPACE_ID__', [string]$SpaceId).Replace('__UPDATES_CMDS__', ($updates -join "`n")) -replace "`r`n", "`n"
+    $upsertScript | & ssh -o BatchMode=yes $Server "tr -d '\r' | bash -s"
     if ($LASTEXITCODE -ne 0) { throw 'Could not update non-secret release settings in the server environment.' }
-    Write-Output 'Existing server environment retained; only the image tag and graph release path were updated.'
+    Write-Output 'Existing server environment retained; release tag, Space 3, and internal token settings updated.'
     return
 } elseif ($LASTEXITCODE -ne 1) {
     throw 'Could not check the server environment or connect to the server.'
@@ -127,6 +165,25 @@ $variables = [ordered]@{
     SLP_BOOTSTRAP_ADMIN_USERNAME = $localValues['SLP_BOOTSTRAP_ADMIN_USERNAME']
     SLP_BOOTSTRAP_ADMIN_PASSWORD = $localValues['SLP_BOOTSTRAP_ADMIN_PASSWORD']
     SLP_BOOTSTRAP_ADMIN_DISPLAY_NAME = '课程管理员'
+    NEBULA_SPACE_ID = [string]$SpaceId
+    PYTHON_KNOWLEDGE_SPACE_ID = [string]$SpaceId
+    LEARNING_SERVICE_URL = 'http://learning-service:8081'
+    AGENTSCOPE_ENABLED = 'true'
+    AGENTSCOPE_SESSION_STORE = 'redis'
+    AGENTSCOPE_STUDIO_ENABLED = 'false'
+    PROVENANCE_RUNTIME_SPACE3_PATH = '/opt/bridge-runtime/space3_runtime_provenance.json'
+    AI_INTERNAL_SERVICE_TOKEN = $(
+        $bytes = New-Object byte[] 32
+        $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+        try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+        ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
+    )
+    PYTHON_BRIDGE_INTERNAL_TOKEN = $(
+        $bytes = New-Object byte[] 32
+        $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+        try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+        ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLowerInvariant()
+    )
 }
 foreach ($entry in $variables.GetEnumerator()) {
     if ($entry.Value -match '[\r\n]') { throw "Invalid newline in server configuration variable $($entry.Key)." }
