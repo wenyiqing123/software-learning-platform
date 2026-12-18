@@ -9,6 +9,11 @@ import edu.wfust.learning.ai.agent.EvidenceAndAntiCheatMiddleware;
 import edu.wfust.learning.ai.agent.runtime.AgentRunModels.CheckpointEnvelope;
 import edu.wfust.learning.ai.agent.runtime.AgentRunModels.CheckpointSummary;
 import edu.wfust.learning.ai.agent.runtime.AgentRunModels.RunMetadataEnvelope;
+import io.agentscope.core.message.ContentBlock;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.ToolResultBlock;
+import io.agentscope.core.message.ToolResultMessage;
 import io.agentscope.core.state.AgentState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -284,7 +289,12 @@ public class AclSafeRedisAgentRunCheckpointStore implements AgentRunCheckpointSt
             try {
                 AgentState parsed = AgentState.fromJsonString(sanitizedStateJson);
                 AgentState sanitized = AgentStateSanitizer.sanitizeState(parsed, Math.max(4096, maxEntryBytes - 4096));
-                sanitizedStateJson = sanitized == null ? null : sanitized.toJson();
+                if (sanitized != null) {
+                    scrubStateMessagesInPlace(sanitized);
+                    sanitizedStateJson = sanitized.toJson();
+                } else {
+                    sanitizedStateJson = null;
+                }
             } catch (Exception ex) {
                 log.debug("Failed to sanitize AgentState JSON for checkpoint step={}: {}", raw.stepIndex(), ex.getMessage());
                 sanitizedStateJson = null;
@@ -340,6 +350,68 @@ public class AclSafeRedisAgentRunCheckpointStore implements AgentRunCheckpointSt
                 raw.updatedAt(),
                 exp
         );
+    }
+
+    private static void scrubStateMessagesInPlace(AgentState state) {
+        if (state == null || state.contextMutable() == null) {
+            return;
+        }
+        List<Msg> msgs = state.contextMutable();
+        for (int i = 0; i < msgs.size(); i++) {
+            Msg m = msgs.get(i);
+            if (m == null || m.getContent() == null) {
+                continue;
+            }
+            boolean changed = false;
+            List<ContentBlock> rebuilt = new ArrayList<>(m.getContent().size());
+            for (ContentBlock b : m.getContent()) {
+                if (b instanceof TextBlock tb && tb.getText() != null) {
+                    String clean = scrubMsgText(tb.getText());
+                    if (!clean.equals(tb.getText())) {
+                        changed = true;
+                    }
+                    rebuilt.add(TextBlock.builder().text(clean).build());
+                } else if (b instanceof ToolResultBlock trb && trb.getOutput() != null) {
+                    boolean trbChanged = false;
+                    List<ContentBlock> out = new ArrayList<>(trb.getOutput().size());
+                    for (ContentBlock inner : trb.getOutput()) {
+                        if (inner instanceof TextBlock itb && itb.getText() != null) {
+                            String clean = scrubMsgText(itb.getText());
+                            if (!clean.equals(itb.getText())) {
+                                trbChanged = true;
+                            }
+                            out.add(TextBlock.builder().text(clean).build());
+                        } else {
+                            out.add(inner);
+                        }
+                    }
+                    if (trbChanged) {
+                        changed = true;
+                        rebuilt.add(new ToolResultBlock(trb.getId(), trb.getName(), out, trb.getMetadata(), trb.getState()));
+                    } else {
+                        rebuilt.add(trb);
+                    }
+                } else {
+                    rebuilt.add(b);
+                }
+            }
+            if (changed) {
+                if (m instanceof ToolResultMessage) {
+                    msgs.set(i, new ToolResultMessage(rebuilt.stream().map(ToolResultBlock.class::cast).toList()));
+                } else {
+                    msgs.set(i, m.withContent(rebuilt));
+                }
+            }
+        }
+    }
+
+    private static String scrubMsgText(String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        String scrubbed = EvidenceAndAntiCheatMiddleware.scrubToolAnswers(
+                EvidenceAndAntiCheatMiddleware.scrubModelOutput(raw));
+        return scrubbed == null ? "" : scrubbed;
     }
 
     private static String scrubText(String text, int maxLen) {
