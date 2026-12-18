@@ -6,6 +6,10 @@ import edu.wfust.learning.ai.agent.plan.TutorPlanModels.ExecutionPlanStep;
 import edu.wfust.learning.ai.agent.plan.TutorPlanModels.ExecutionPlanView;
 import edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteDecision;
 import edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteView;
+import edu.wfust.learning.ai.agent.runtime.AgentLoopState;
+import edu.wfust.learning.ai.agent.runtime.AgentLoopStateMachine;
+import edu.wfust.learning.ai.agent.runtime.AgentStopReason;
+import edu.wfust.learning.ai.agent.runtime.ContextOffloadStore;
 import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
 import edu.wfust.learning.ai.client.PythonEntity;
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
@@ -16,10 +20,12 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -100,6 +106,26 @@ public final class AgentExecutionModels {
         private final Map<String, Long> planStepStartNanos = new ConcurrentHashMap<>();
         private volatile long planStartedNanos;
 
+        private final String runId;
+        private final String originalQuestion;
+        private final int initialStepIndex;
+        private final AgentLoopStateMachine stateMachine;
+        private final AtomicBoolean toolGuardEnabled = new AtomicBoolean(false);
+        private final AtomicBoolean loopDetected = new AtomicBoolean(false);
+        private final AtomicBoolean toolCircuitOpen = new AtomicBoolean(false);
+        private final AtomicBoolean steerAbortRequested = new AtomicBoolean(false);
+        private final AtomicBoolean redirectRequested = new AtomicBoolean(false);
+        private final AtomicInteger consecutiveToolFailures = new AtomicInteger(0);
+        private final AtomicInteger estimatedTokens = new AtomicInteger(0);
+        private final AtomicInteger checkpointCount = new AtomicInteger(0);
+        private final ConcurrentHashMap<String, Integer> identicalToolCallCounts = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<String, ContextOffloadStore.OffloadReceipt> offloadedByCallId = new ConcurrentHashMap<>();
+        private final CopyOnWriteArrayList<String> offloadedArtifactIds = new CopyOnWriteArrayList<>();
+        private final CopyOnWriteArrayList<String> steeringInstructions = new CopyOnWriteArrayList<>();
+        private final AtomicReference<String> partialAnswerSnapshot = new AtomicReference<>("");
+        private final AtomicReference<String> loopInterruptionMessage = new AtomicReference<>("");
+        private volatile AgentObservabilityStore observabilityStore;
+
         public StudentRequestContext(
                 String userId,
                 String authorizationHeader,
@@ -120,6 +146,23 @@ public final class AgentExecutionModels {
                 Duration budget,
                 BiConsumer<String, Map<String, Object>> traceConsumer
         ) {
+            this(userId, authorizationHeader, traceId, rawSessionId, socraticMode, budget, traceConsumer,
+                    null, null, AgentLoopState.CREATED, 0);
+        }
+
+        public StudentRequestContext(
+                String userId,
+                String authorizationHeader,
+                String traceId,
+                String rawSessionId,
+                boolean socraticMode,
+                Duration budget,
+                BiConsumer<String, Map<String, Object>> traceConsumer,
+                String runId,
+                String originalQuestion,
+                AgentLoopState initialState,
+                int initialStepIndex
+        ) {
             this.userId = userId == null || userId.isBlank() ? "anonymous" : userId;
             this.authorizationHeader = authorizationHeader;
             this.traceId = traceId == null ? "" : traceId;
@@ -128,6 +171,16 @@ public final class AgentExecutionModels {
             long timeoutMs = budget == null ? 115_000L : Math.max(1_000L, budget.toMillis());
             this.deadlineNanos = System.nanoTime() + Duration.ofMillis(timeoutMs).toNanos();
             this.traceConsumer = traceConsumer;
+            this.runId = (runId == null || runId.isBlank())
+                    ? "run_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16)
+                    : runId.trim();
+            this.originalQuestion = originalQuestion == null ? "" : originalQuestion;
+            this.initialStepIndex = Math.max(0, initialStepIndex);
+            this.stateMachine = new AgentLoopStateMachine(
+                    initialState == null ? AgentLoopState.CREATED : initialState,
+                    this.initialStepIndex,
+                    java.time.Clock.systemUTC()
+            );
         }
 
         public String userId() {
@@ -475,6 +528,220 @@ public final class AgentExecutionModels {
 
         private static String safe(String value) {
             return value == null ? "" : value.trim();
+        }
+
+        public String runId() {
+            return runId;
+        }
+
+        public String originalQuestion() {
+            return originalQuestion;
+        }
+
+        public int initialStepIndex() {
+            return initialStepIndex;
+        }
+
+        public AgentLoopStateMachine stateMachine() {
+            return stateMachine;
+        }
+
+        public AgentLoopStateMachine.AgentLoopTransition transitionLoopState(
+                AgentLoopState nextState,
+                AgentStopReason stopReason,
+                String toolName,
+                long durationMs,
+                String summary,
+                boolean checkpointSaved
+        ) {
+            AgentLoopStateMachine.AgentLoopTransition tr = stateMachine.transition(
+                    nextState, stopReason, toolName, estimatedTokens.get(), durationMs, summary, checkpointSaved);
+            if (tr != null) {
+                emitTrace("loop_state", tr.toSseMap(runId));
+            }
+            return tr;
+        }
+
+        public AgentLoopStateMachine.AgentLoopTransition tryTransitionLoopState(
+                AgentLoopState nextState,
+                AgentStopReason stopReason,
+                String toolName,
+                long durationMs,
+                String summary,
+                boolean checkpointSaved
+        ) {
+            AgentLoopStateMachine.AgentLoopTransition tr = stateMachine.tryTransition(
+                    nextState, stopReason, toolName, estimatedTokens.get(), durationMs, summary, checkpointSaved);
+            if (tr != null) {
+                emitTrace("loop_state", tr.toSseMap(runId));
+            }
+            return tr;
+        }
+
+        public void setToolGuardEnabled(boolean enabled) {
+            this.toolGuardEnabled.set(enabled);
+        }
+
+        public boolean isToolGuardEnabled() {
+            return toolGuardEnabled.get();
+        }
+
+        public int incrementIdenticalToolCallCount(String canonicalSignature) {
+            if (canonicalSignature == null || canonicalSignature.isBlank()) {
+                return 0;
+            }
+            return identicalToolCallCounts.merge(canonicalSignature, 1, Integer::sum);
+        }
+
+        public void markLoopDetected(String toolName) {
+            if (loopDetected.compareAndSet(false, true)) {
+                loopInterruptionMessage.compareAndSet("",
+                        "检测到工具「" + (toolName == null ? "tool" : toolName) + "」重复无进展调用，已触发安全防死循环保护并自动收敛。");
+            }
+        }
+
+        public boolean isLoopDetected() {
+            return loopDetected.get();
+        }
+
+        public void resetConsecutiveToolFailures() {
+            consecutiveToolFailures.set(0);
+        }
+
+        public int recordToolFailureAndCheckCircuit(int threshold, String toolName) {
+            int count = consecutiveToolFailures.incrementAndGet();
+            if (count >= Math.max(2, threshold) && toolCircuitOpen.compareAndSet(false, true)) {
+                loopInterruptionMessage.compareAndSet("",
+                        "连续多次工具调用均未能恢复（触发熔断保护，最后工具="
+                                + (toolName == null ? "tool" : toolName) + "），已安全终止当前循环。");
+                if (observabilityStore != null) {
+                    observabilityStore.recordCircuitBreak();
+                }
+            }
+            return count;
+        }
+
+        public boolean isToolCircuitOpen() {
+            return toolCircuitOpen.get();
+        }
+
+        public void addEstimatedTokens(int deltaTokens) {
+            if (deltaTokens > 0) {
+                estimatedTokens.addAndGet(deltaTokens);
+            }
+        }
+
+        public int estimatedTokens() {
+            return estimatedTokens.get();
+        }
+
+        public void requestSteerAbort() {
+            steerAbortRequested.set(true);
+            loopInterruptionMessage.compareAndSet("", "已响应用户中途暂停指令并保存当前步级快照，随时可继续执行。");
+        }
+
+        public boolean isSteerAbortRequested() {
+            return steerAbortRequested.get();
+        }
+
+        public void requestSteerRedirect() {
+            redirectRequested.set(true);
+        }
+
+        public boolean consumeSteerRedirect() {
+            return redirectRequested.getAndSet(false);
+        }
+
+        public void recordSteeringInstruction(String instruction) {
+            if (instruction != null && !instruction.isBlank()) {
+                steeringInstructions.add(instruction.trim());
+            }
+        }
+
+        public List<String> steeringInstructions() {
+            return List.copyOf(steeringInstructions);
+        }
+
+        public void appendPartialAnswer(String chunk) {
+            if (chunk == null || chunk.isEmpty()) {
+                return;
+            }
+            partialAnswerSnapshot.updateAndGet(prev -> {
+                String next = (prev == null ? "" : prev) + chunk;
+                return next.length() > 4000 ? next.substring(next.length() - 4000) : next;
+            });
+        }
+
+        public void setPartialAnswerSnapshot(String text) {
+            if (text != null) {
+                partialAnswerSnapshot.set(text.length() > 4000 ? text.substring(0, 4000) : text);
+            }
+        }
+
+        public String partialAnswerSnapshot() {
+            return partialAnswerSnapshot.get();
+        }
+
+        public String loopInterruptionMessage() {
+            return loopInterruptionMessage.get();
+        }
+
+        public void setLoopInterruptionMessage(String msg) {
+            if (msg != null && !msg.isBlank()) {
+                loopInterruptionMessage.set(msg);
+            }
+        }
+
+        public ContextOffloadStore.OffloadReceipt getOffloadReceiptByCallId(String callId) {
+            return callId == null ? null : offloadedByCallId.get(callId);
+        }
+
+        public void recordOffloadReceipt(String callId, ContextOffloadStore.OffloadReceipt receipt) {
+            if (receipt == null || receipt.artifactId() == null) {
+                return;
+            }
+            if (callId != null && !callId.isBlank()) {
+                offloadedByCallId.put(callId, receipt);
+            }
+            offloadedArtifactIds.addIfAbsent(receipt.artifactId());
+        }
+
+        public void restoreOffloadedArtifactIds(List<String> artifactIds) {
+            if (artifactIds != null) {
+                for (String id : artifactIds) {
+                    if (id != null && !id.isBlank()) {
+                        offloadedArtifactIds.addIfAbsent(id.trim());
+                    }
+                }
+            }
+        }
+
+        public List<String> offloadedArtifactIds() {
+            return List.copyOf(offloadedArtifactIds);
+        }
+
+        public int incrementCheckpointCount() {
+            return checkpointCount.incrementAndGet();
+        }
+
+        public void setCheckpointCount(int count) {
+            checkpointCount.set(Math.max(0, count));
+        }
+
+        public int checkpointCount() {
+            return checkpointCount.get();
+        }
+
+        public void setObservabilityStore(AgentObservabilityStore store) {
+            this.observabilityStore = store;
+        }
+
+        public AgentObservabilityStore observabilityStore() {
+            return observabilityStore;
+        }
+
+        public static StudentRequestContext from(io.agentscope.core.agent.RuntimeContext ctx) {
+            return ctx == null ? null : ctx.get(StudentRequestContext.class);
         }
     }
 }

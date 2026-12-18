@@ -274,7 +274,7 @@ public final class AclSafeRedisAgentStateStore implements AgentStateStore {
     /**
      * 对 Key 分段做严格字符白名单校验，包含分隔符 `:` 或特殊字符时附带 SHA-256 指纹，彻底阻断键名注入。
      */
-    static String sanitizeSegment(String raw) {
+    public static String sanitizeSegment(String raw) {
         if (raw == null || raw.isBlank()) {
             return "__anon__";
         }

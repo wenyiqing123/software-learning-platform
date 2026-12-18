@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 原生管理端「智能体观测台」脱敏统计模型（严禁包含任何后台系统约束正文、学生原文、附件载荷或答案字段）。
@@ -147,10 +148,36 @@ public final class AgentObservabilityModels {
             @JsonInclude(JsonInclude.Include.NON_NULL) String routedIntent,
             @JsonInclude(JsonInclude.Include.NON_NULL) String routeSource,
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer prunedToolCount,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String planStatus
+            @JsonInclude(JsonInclude.Include.NON_NULL) String planStatus,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String runId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String stopReason
     ) {
         public RecentTraceItem {
             delegatedAgents = delegatedAgents == null ? List.of() : List.copyOf(delegatedAgents);
+        }
+
+        public RecentTraceItem(
+                String traceId,
+                String anonSessionTag,
+                String activityType,
+                String engine,
+                boolean socraticMode,
+                List<String> delegatedAgents,
+                int toolCount,
+                long durationMs,
+                long estimatedTokens,
+                String status,
+                String hitlActionType,
+                String hitlOutcome,
+                String timestamp,
+                String routedIntent,
+                String routeSource,
+                Integer prunedToolCount,
+                String planStatus
+        ) {
+            this(traceId, anonSessionTag, activityType, engine, socraticMode, delegatedAgents,
+                    toolCount, durationMs, estimatedTokens, status, hitlActionType, hitlOutcome, timestamp,
+                    routedIntent, routeSource, prunedToolCount, planStatus, null, null);
         }
 
         public RecentTraceItem(
@@ -170,7 +197,88 @@ public final class AgentObservabilityModels {
         ) {
             this(traceId, anonSessionTag, activityType, engine, socraticMode, delegatedAgents,
                     toolCount, durationMs, estimatedTokens, status, hitlActionType, hitlOutcome, timestamp,
-                    null, null, null, null);
+                    null, null, null, null, null, null);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record BulkheadDomainStat(
+            String domain,
+            String displayLabel,
+            int maxConcurrent,
+            int activeCount,
+            int waiterCount,
+            long acceptedCount,
+            long rejectedCount,
+            long p95WaitMs
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ToolGovernanceMetrics(
+            long preValidationRejects,
+            long transientErrors,
+            long validationErrors,
+            long fatalErrors,
+            long retryAttempts,
+            long retrySuccesses,
+            long loopDetections,
+            long circuitBreaks
+    ) {
+        public static ToolGovernanceMetrics empty() {
+            return new ToolGovernanceMetrics(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ContextOffloadMetrics(
+            long offloadCount,
+            long offloadReadCount,
+            long totalOffloadedChars
+    ) {
+        public static ContextOffloadMetrics empty() {
+            return new ContextOffloadMetrics(0L, 0L, 0L);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record CheckpointSteerMetrics(
+            long checkpointSaves,
+            long steerAppendCount,
+            long steerRedirectCount,
+            long steerAbortCount,
+            long resumeAttempts,
+            long resumeSuccesses
+    ) {
+        public static CheckpointSteerMetrics empty() {
+            return new CheckpointSteerMetrics(0L, 0L, 0L, 0L, 0L, 0L);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record RuntimeResilienceMetrics(
+            List<BulkheadDomainStat> bulkheads,
+            Map<String, Long> stopReasons,
+            ToolGovernanceMetrics toolGovernance,
+            ContextOffloadMetrics contextOffload,
+            CheckpointSteerMetrics checkpointAndSteer
+    ) {
+        public RuntimeResilienceMetrics {
+            bulkheads = bulkheads == null ? List.of() : List.copyOf(bulkheads);
+            stopReasons = stopReasons == null ? Map.of() : Map.copyOf(stopReasons);
+            toolGovernance = toolGovernance == null ? ToolGovernanceMetrics.empty() : toolGovernance;
+            contextOffload = contextOffload == null ? ContextOffloadMetrics.empty() : contextOffload;
+            checkpointAndSteer = checkpointAndSteer == null ? CheckpointSteerMetrics.empty() : checkpointAndSteer;
+        }
+
+        public static RuntimeResilienceMetrics empty() {
+            return new RuntimeResilienceMetrics(
+                    List.of(),
+                    Map.of(),
+                    ToolGovernanceMetrics.empty(),
+                    ContextOffloadMetrics.empty(),
+                    CheckpointSteerMetrics.empty()
+            );
         }
     }
 
@@ -184,7 +292,8 @@ public final class AgentObservabilityModels {
             List<RecentTraceItem> recentTraces,
             String complianceNotice,
             String generatedAt,
-            List<IntentStat> intents
+            List<IntentStat> intents,
+            @JsonInclude(JsonInclude.Include.NON_NULL) RuntimeResilienceMetrics runtimeResilience
     ) {
         public OverviewResponse {
             subAgents = subAgents == null ? List.of() : List.copyOf(subAgents);
@@ -201,9 +310,23 @@ public final class AgentObservabilityModels {
                 HitlMetrics hitl,
                 List<RecentTraceItem> recentTraces,
                 String complianceNotice,
+                String generatedAt,
+                List<IntentStat> intents
+        ) {
+            this(runtime, summary, subAgents, tools, hitl, recentTraces, complianceNotice, generatedAt, intents, null);
+        }
+
+        public OverviewResponse(
+                RuntimeHealth runtime,
+                SummaryMetrics summary,
+                List<SubAgentStat> subAgents,
+                List<ToolStat> tools,
+                HitlMetrics hitl,
+                List<RecentTraceItem> recentTraces,
+                String complianceNotice,
                 String generatedAt
         ) {
-            this(runtime, summary, subAgents, tools, hitl, recentTraces, complianceNotice, generatedAt, List.of());
+            this(runtime, summary, subAgents, tools, hitl, recentTraces, complianceNotice, generatedAt, List.of(), null);
         }
     }
 }

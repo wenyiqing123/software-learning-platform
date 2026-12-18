@@ -23,6 +23,7 @@ public class AgentScopeProperties {
     private PptPipeline pptPipeline = new PptPipeline();
     private IntentRouter intentRouter = new IntentRouter();
     private Planner planner = new Planner();
+    private Runtime runtime = new Runtime();
 
     public boolean isEnabled() {
         return enabled;
@@ -134,6 +135,14 @@ public class AgentScopeProperties {
 
     public void setPlanner(Planner planner) {
         this.planner = planner == null ? new Planner() : planner;
+    }
+
+    public Runtime getRuntime() {
+        return runtime;
+    }
+
+    public void setRuntime(Runtime runtime) {
+        this.runtime = runtime == null ? new Runtime() : runtime;
     }
 
     /** 分布式会话持久化配置（适配生产 Redis ACL ~slp:* 约束）。 */
@@ -729,6 +738,224 @@ public class AgentScopeProperties {
         public int getPlannerMaxTokens() { return plannerMaxTokens; }
         public void setPlannerMaxTokens(int plannerMaxTokens) {
             this.plannerMaxTokens = Math.max(256, Math.min(2048, plannerMaxTokens));
+        }
+    }
+
+    /** 生产级运行时治理：状态机、工具容错重试、三层冷外存、步级快照与四域舱壁配置。 */
+    public static class Runtime {
+        private static final Duration MIN_CKPT_TTL = Duration.ofMinutes(5);
+        private static final Duration MAX_CKPT_TTL = Duration.ofDays(7);
+        private static final Duration MIN_STEER_TTL = Duration.ofMinutes(1);
+        private static final Duration MAX_STEER_TTL = Duration.ofMinutes(60);
+        private static final Duration MIN_LEASE_TTL = Duration.ofSeconds(10);
+        private static final Duration MAX_LEASE_TTL = Duration.ofSeconds(300);
+
+        private boolean enabled = true;
+        private int maxLoopSteps = 8;
+        private int maxTokensPerRun = 16000;
+        private long minRemainingBudgetMs = 1500L;
+        private int toolRetryMaxAttempts = 2;
+        private long toolRetryBaseBackoffMs = 200L;
+        private int maxIdenticalToolCalls = 2;
+        private int circuitBreakerThreshold = 3;
+        private boolean offloadEnabled = true;
+        private int offloadThresholdChars = 2400;
+        private int offloadMaxChars = 65536;
+        private int offloadPreviewChars = 360;
+        private Duration checkpointTtl = Duration.ofHours(24);
+        private int maxCheckpointsPerRun = 16;
+        private int maxMemoryRuns = 256;
+        private Duration steerTtl = Duration.ofMinutes(15);
+        private Duration leaseTtl = Duration.ofSeconds(45);
+        private Duration leaseRenewInterval = Duration.ofSeconds(15);
+        private int maxActiveRunsPerUser = 2;
+        private Bulkhead bulkhead = new Bulkhead();
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+
+        public int getMaxLoopSteps() { return maxLoopSteps; }
+        public void setMaxLoopSteps(int maxLoopSteps) {
+            this.maxLoopSteps = Math.max(2, Math.min(20, maxLoopSteps));
+        }
+
+        public int getMaxTokensPerRun() { return maxTokensPerRun; }
+        public void setMaxTokensPerRun(int maxTokensPerRun) {
+            this.maxTokensPerRun = Math.max(2000, Math.min(128000, maxTokensPerRun));
+        }
+
+        public long getMinRemainingBudgetMs() { return minRemainingBudgetMs; }
+        public void setMinRemainingBudgetMs(long minRemainingBudgetMs) {
+            this.minRemainingBudgetMs = Math.max(300L, Math.min(10000L, minRemainingBudgetMs));
+        }
+
+        public int getToolRetryMaxAttempts() { return toolRetryMaxAttempts; }
+        public void setToolRetryMaxAttempts(int toolRetryMaxAttempts) {
+            this.toolRetryMaxAttempts = Math.max(0, Math.min(3, toolRetryMaxAttempts));
+        }
+
+        public long getToolRetryBaseBackoffMs() { return toolRetryBaseBackoffMs; }
+        public void setToolRetryBaseBackoffMs(long toolRetryBaseBackoffMs) {
+            this.toolRetryBaseBackoffMs = Math.max(50L, Math.min(2000L, toolRetryBaseBackoffMs));
+        }
+
+        public int getMaxIdenticalToolCalls() { return maxIdenticalToolCalls; }
+        public void setMaxIdenticalToolCalls(int maxIdenticalToolCalls) {
+            this.maxIdenticalToolCalls = Math.max(2, Math.min(6, maxIdenticalToolCalls));
+        }
+
+        public int getCircuitBreakerThreshold() { return circuitBreakerThreshold; }
+        public void setCircuitBreakerThreshold(int circuitBreakerThreshold) {
+            this.circuitBreakerThreshold = Math.max(2, Math.min(10, circuitBreakerThreshold));
+        }
+
+        public boolean isOffloadEnabled() { return offloadEnabled; }
+        public void setOffloadEnabled(boolean offloadEnabled) { this.offloadEnabled = offloadEnabled; }
+
+        public int getOffloadThresholdChars() { return offloadThresholdChars; }
+        public void setOffloadThresholdChars(int offloadThresholdChars) {
+            this.offloadThresholdChars = Math.max(200, Math.min(16000, offloadThresholdChars));
+        }
+
+        public int getOffloadMaxChars() { return offloadMaxChars; }
+        public void setOffloadMaxChars(int offloadMaxChars) {
+            this.offloadMaxChars = Math.max(4096, Math.min(262144, offloadMaxChars));
+        }
+
+        public int getOffloadPreviewChars() { return offloadPreviewChars; }
+        public void setOffloadPreviewChars(int offloadPreviewChars) {
+            this.offloadPreviewChars = Math.max(100, Math.min(1000, offloadPreviewChars));
+        }
+
+        public Duration getCheckpointTtl() { return checkpointTtl; }
+        public void setCheckpointTtl(Duration checkpointTtl) {
+            if (checkpointTtl == null || checkpointTtl.compareTo(MIN_CKPT_TTL) < 0) {
+                this.checkpointTtl = Duration.ofHours(24);
+            } else if (checkpointTtl.compareTo(MAX_CKPT_TTL) > 0) {
+                this.checkpointTtl = MAX_CKPT_TTL;
+            } else {
+                this.checkpointTtl = checkpointTtl;
+            }
+        }
+
+        public int getMaxCheckpointsPerRun() { return maxCheckpointsPerRun; }
+        public void setMaxCheckpointsPerRun(int maxCheckpointsPerRun) {
+            this.maxCheckpointsPerRun = Math.max(4, Math.min(64, maxCheckpointsPerRun));
+        }
+
+        public int getMaxMemoryRuns() { return maxMemoryRuns; }
+        public void setMaxMemoryRuns(int maxMemoryRuns) {
+            this.maxMemoryRuns = Math.max(16, Math.min(1024, maxMemoryRuns));
+        }
+
+        public Duration getSteerTtl() { return steerTtl; }
+        public void setSteerTtl(Duration steerTtl) {
+            if (steerTtl == null || steerTtl.compareTo(MIN_STEER_TTL) < 0) {
+                this.steerTtl = Duration.ofMinutes(15);
+            } else if (steerTtl.compareTo(MAX_STEER_TTL) > 0) {
+                this.steerTtl = MAX_STEER_TTL;
+            } else {
+                this.steerTtl = steerTtl;
+            }
+        }
+
+        public Duration getLeaseTtl() { return leaseTtl; }
+        public void setLeaseTtl(Duration leaseTtl) {
+            if (leaseTtl == null || leaseTtl.compareTo(MIN_LEASE_TTL) < 0) {
+                this.leaseTtl = Duration.ofSeconds(45);
+            } else if (leaseTtl.compareTo(MAX_LEASE_TTL) > 0) {
+                this.leaseTtl = MAX_LEASE_TTL;
+            } else {
+                this.leaseTtl = leaseTtl;
+            }
+        }
+
+        public Duration getLeaseRenewInterval() { return leaseRenewInterval; }
+        public void setLeaseRenewInterval(Duration leaseRenewInterval) {
+            if (leaseRenewInterval == null || leaseRenewInterval.compareTo(Duration.ofSeconds(3)) < 0) {
+                this.leaseRenewInterval = Duration.ofSeconds(15);
+            } else if (leaseRenewInterval.compareTo(Duration.ofSeconds(60)) > 0) {
+                this.leaseRenewInterval = Duration.ofSeconds(60);
+            } else {
+                this.leaseRenewInterval = leaseRenewInterval;
+            }
+        }
+
+        public int getMaxActiveRunsPerUser() { return maxActiveRunsPerUser; }
+        public void setMaxActiveRunsPerUser(int maxActiveRunsPerUser) {
+            this.maxActiveRunsPerUser = Math.max(1, Math.min(8, maxActiveRunsPerUser));
+        }
+
+        public Bulkhead getBulkhead() { return bulkhead; }
+        public void setBulkhead(Bulkhead bulkhead) {
+            this.bulkhead = bulkhead == null ? new Bulkhead() : bulkhead;
+        }
+    }
+
+    /** 四域舱壁隔离参数配置。 */
+    public static class Bulkhead {
+        private DomainConfig interactiveQa = new DomainConfig(16, 32, 1500L, 2);
+        private DomainConfig toolFanout = new DomainConfig(24, 48, 1000L, 2);
+        private DomainConfig pptPipeline = new DomainConfig(2, 4, 500L, 5);
+        private DomainConfig compareExperiment = new DomainConfig(2, 4, 1000L, 5);
+
+        public DomainConfig getInteractiveQa() { return interactiveQa; }
+        public void setInteractiveQa(DomainConfig interactiveQa) {
+            this.interactiveQa = interactiveQa == null ? new DomainConfig(16, 32, 1500L, 2) : interactiveQa;
+        }
+
+        public DomainConfig getToolFanout() { return toolFanout; }
+        public void setToolFanout(DomainConfig toolFanout) {
+            this.toolFanout = toolFanout == null ? new DomainConfig(24, 48, 1000L, 2) : toolFanout;
+        }
+
+        public DomainConfig getPptPipeline() { return pptPipeline; }
+        public void setPptPipeline(DomainConfig pptPipeline) {
+            this.pptPipeline = pptPipeline == null ? new DomainConfig(2, 4, 500L, 5) : pptPipeline;
+        }
+
+        public DomainConfig getCompareExperiment() { return compareExperiment; }
+        public void setCompareExperiment(DomainConfig compareExperiment) {
+            this.compareExperiment = compareExperiment == null ? new DomainConfig(2, 4, 1000L, 5) : compareExperiment;
+        }
+    }
+
+    /** 单个舱壁域并发、排队与 Retry-After 参数。 */
+    public static class DomainConfig {
+        private int maxConcurrent;
+        private int maxQueueWaiters;
+        private long acquireTimeoutMs;
+        private int retryAfterSeconds;
+
+        public DomainConfig() {
+            this(8, 16, 1000L, 2);
+        }
+
+        public DomainConfig(int maxConcurrent, int maxQueueWaiters, long acquireTimeoutMs, int retryAfterSeconds) {
+            setMaxConcurrent(maxConcurrent);
+            setMaxQueueWaiters(maxQueueWaiters);
+            setAcquireTimeoutMs(acquireTimeoutMs);
+            setRetryAfterSeconds(retryAfterSeconds);
+        }
+
+        public int getMaxConcurrent() { return maxConcurrent; }
+        public void setMaxConcurrent(int maxConcurrent) {
+            this.maxConcurrent = Math.max(1, Math.min(128, maxConcurrent));
+        }
+
+        public int getMaxQueueWaiters() { return maxQueueWaiters; }
+        public void setMaxQueueWaiters(int maxQueueWaiters) {
+            this.maxQueueWaiters = Math.max(0, Math.min(256, maxQueueWaiters));
+        }
+
+        public long getAcquireTimeoutMs() { return acquireTimeoutMs; }
+        public void setAcquireTimeoutMs(long acquireTimeoutMs) {
+            this.acquireTimeoutMs = Math.max(50L, Math.min(30000L, acquireTimeoutMs));
+        }
+
+        public int getRetryAfterSeconds() { return retryAfterSeconds; }
+        public void setRetryAfterSeconds(int retryAfterSeconds) {
+            this.retryAfterSeconds = Math.max(1, Math.min(60, retryAfterSeconds));
         }
     }
 }

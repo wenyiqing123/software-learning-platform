@@ -6,18 +6,26 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.BulkheadDomainStat;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.CheckpointSteerMetrics;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.ContextOffloadMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.HitlMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.IntentStat;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.OverviewResponse;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.RecentTraceItem;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.RuntimeHealth;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.RuntimeResilienceMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.SubAgentStat;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.SummaryMetrics;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.ToolGovernanceMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.ToolStat;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlActionType;
 import edu.wfust.learning.ai.agent.plan.TutorPlanModels.ExecutionPlanView;
 import edu.wfust.learning.ai.agent.routing.TutorIntent;
 import edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteView;
+import edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher;
+import edu.wfust.learning.ai.agent.runtime.AgentRunModels.SteerAction;
+import edu.wfust.learning.ai.agent.runtime.ToolErrorCategory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -127,10 +135,35 @@ public class AgentObservabilityStore {
     private long expiredCount;
     private long failedCount;
 
+    private long preValidationRejects;
+    private long transientErrors;
+    private long validationErrors;
+    private long fatalErrors;
+    private long toolRetryAttempts;
+    private long toolRetrySuccesses;
+    private long loopDetections;
+    private long circuitBreaks;
+    private long offloadCount;
+    private long offloadReadCount;
+    private long totalOffloadedChars;
+    private long checkpointSaves;
+    private long steerAppendCount;
+    private long steerRedirectCount;
+    private long steerAbortCount;
+    private long resumeAttempts;
+    private long resumeSuccesses;
+    private volatile AgentBulkheadDispatcher bulkheadDispatcher;
+
     private final Map<String, Long> subAgentInvocations = new LinkedHashMap<>();
     private final Map<String, Long> intentDistribution = new LinkedHashMap<>();
+    private final Map<String, Long> stopReasonDistribution = new LinkedHashMap<>();
     private final Map<String, ToolAccumulator> toolAccumulators = new LinkedHashMap<>();
     private final Deque<RecentTraceItem> recentTraces = new ArrayDeque<>();
+
+    @Autowired(required = false)
+    public void setBulkheadDispatcher(AgentBulkheadDispatcher bulkheadDispatcher) {
+        this.bulkheadDispatcher = bulkheadDispatcher;
+    }
 
     @Autowired
     public AgentObservabilityStore(
@@ -202,6 +235,30 @@ public class AgentObservabilityStore {
             IntentRouteView intentRoute,
             ExecutionPlanView executionPlan
     ) {
+        recordTutorRun(
+                traceId, userId, sessionId, activityType, engine, socraticMode,
+                durationMs, estimatedTokens, outcomeStatus, steps, proposalsCreated,
+                intentRoute, executionPlan, null, null
+        );
+    }
+
+    public void recordTutorRun(
+            String traceId,
+            String userId,
+            String sessionId,
+            String activityType,
+            String engine,
+            boolean socraticMode,
+            long durationMs,
+            long estimatedTokens,
+            String outcomeStatus,
+            List<AgentTraceStep> steps,
+            List<HitlProposalModels.HitlProposalView> proposalsCreated,
+            IntentRouteView intentRoute,
+            ExecutionPlanView executionPlan,
+            String runId,
+            String stopReason
+    ) {
         try {
             ensureSnapshotLoaded();
             long cleanDuration = Math.max(0L, durationMs);
@@ -250,6 +307,12 @@ public class AgentObservabilityStore {
                 if (executionPlan != null) {
                     planRuns++;
                 }
+                String cleanStopReason = stopReason == null || stopReason.isBlank()
+                        ? null
+                        : SanitizedStudioBridge.scrubLine(stopReason, 48);
+                if (cleanStopReason != null) {
+                    stopReasonDistribution.merge(cleanStopReason, 1L, Long::sum);
+                }
 
                 if (steps != null) {
                     boolean runUsedFanout = false;
@@ -294,6 +357,8 @@ public class AgentObservabilityStore {
 
                 String firstAction = createdSize > 0 ? proposalsCreated.getFirst().actionType() : null;
                 String firstOutcome = createdSize > 0 ? proposalsCreated.getFirst().status() : null;
+                String cleanRunId = runId == null || runId.isBlank() ? null : SanitizedStudioBridge.scrubLine(runId, 64);
+                String cleanStop = stopReason == null || stopReason.isBlank() ? null : SanitizedStudioBridge.scrubLine(stopReason, 48);
                 traceItem = new RecentTraceItem(
                         cleanTraceId,
                         anonTag,
@@ -311,7 +376,9 @@ public class AgentObservabilityStore {
                         routedIntent,
                         routeSource,
                         prunedCount,
-                        planStatus
+                        planStatus,
+                        cleanRunId,
+                        cleanStop
                 );
                 addRecentTraceLocked(traceItem);
                 snapshotToPersist = toPersistedSnapshotLocked();
@@ -321,6 +388,95 @@ public class AgentObservabilityStore {
             studioBridge.publishAsync(traceItem);
         } catch (Throwable ex) {
             log.debug("Ignored observability recordTutorRun error: {}", ex.getMessage());
+        }
+    }
+
+    public void recordPreValidationReject() {
+        synchronized (lock) {
+            preValidationRejects++;
+        }
+    }
+
+    public void recordToolErrorCategory(ToolErrorCategory category) {
+        if (category == null) {
+            return;
+        }
+        synchronized (lock) {
+            switch (category) {
+                case TRANSIENT -> transientErrors++;
+                case VALIDATION -> validationErrors++;
+                case PERMISSION_OR_FATAL -> fatalErrors++;
+            }
+        }
+    }
+
+    public void recordToolRetryAttempt() {
+        synchronized (lock) {
+            toolRetryAttempts++;
+        }
+    }
+
+    public void recordToolRetrySuccess() {
+        synchronized (lock) {
+            toolRetrySuccesses++;
+        }
+    }
+
+    public void recordLoopDetection() {
+        synchronized (lock) {
+            loopDetections++;
+        }
+    }
+
+    public void recordCircuitBreak() {
+        synchronized (lock) {
+            circuitBreaks++;
+        }
+    }
+
+    public void recordOffloadWrite(int storedChars) {
+        synchronized (lock) {
+            offloadCount++;
+            if (storedChars > 0) {
+                totalOffloadedChars += storedChars;
+            }
+        }
+    }
+
+    public void recordOffloadRead() {
+        synchronized (lock) {
+            offloadReadCount++;
+        }
+    }
+
+    public void recordCheckpointSave() {
+        synchronized (lock) {
+            checkpointSaves++;
+        }
+    }
+
+    public void recordSteer(SteerAction action) {
+        if (action == null) {
+            return;
+        }
+        synchronized (lock) {
+            switch (action) {
+                case APPEND -> steerAppendCount++;
+                case REDIRECT -> steerRedirectCount++;
+                case ABORT -> steerAbortCount++;
+            }
+        }
+    }
+
+    public void recordResumeAttempt() {
+        synchronized (lock) {
+            resumeAttempts++;
+        }
+    }
+
+    public void recordResumeSuccess() {
+        synchronized (lock) {
+            resumeSuccesses++;
         }
     }
 
@@ -601,6 +757,32 @@ public class AgentObservabilityStore {
                     .limit(effectiveLimit)
                     .toList();
 
+            AgentBulkheadDispatcher dispatcher = this.bulkheadDispatcher;
+            List<BulkheadDomainStat> bulkheadStats = dispatcher == null ? List.of() : dispatcher.snapshotStats();
+            RuntimeResilienceMetrics runtimeResilience = new RuntimeResilienceMetrics(
+                    bulkheadStats,
+                    Map.copyOf(stopReasonDistribution),
+                    new ToolGovernanceMetrics(
+                            preValidationRejects,
+                            transientErrors,
+                            validationErrors,
+                            fatalErrors,
+                            toolRetryAttempts,
+                            toolRetrySuccesses,
+                            loopDetections,
+                            circuitBreaks
+                    ),
+                    new ContextOffloadMetrics(offloadCount, offloadReadCount, totalOffloadedChars),
+                    new CheckpointSteerMetrics(
+                            checkpointSaves,
+                            steerAppendCount,
+                            steerRedirectCount,
+                            steerAbortCount,
+                            resumeAttempts,
+                            resumeSuccesses
+                    )
+            );
+
             return new OverviewResponse(
                     runtime,
                     summary,
@@ -610,7 +792,8 @@ public class AgentObservabilityStore {
                     traces,
                     COMPLIANCE_NOTICE,
                     Instant.ofEpochMilli(clock.millis()).toString(),
-                    intents
+                    intents,
+                    runtimeResilience
             );
         }
     }
@@ -729,6 +912,26 @@ public class AgentObservabilityStore {
                 if (loaded.intentDistribution() != null) {
                     this.intentDistribution.putAll(loaded.intentDistribution());
                 }
+                this.preValidationRejects = Math.max(0L, loaded.preValidationRejects());
+                this.transientErrors = Math.max(0L, loaded.transientErrors());
+                this.validationErrors = Math.max(0L, loaded.validationErrors());
+                this.fatalErrors = Math.max(0L, loaded.fatalErrors());
+                this.toolRetryAttempts = Math.max(0L, loaded.toolRetryAttempts());
+                this.toolRetrySuccesses = Math.max(0L, loaded.toolRetrySuccesses());
+                this.loopDetections = Math.max(0L, loaded.loopDetections());
+                this.circuitBreaks = Math.max(0L, loaded.circuitBreaks());
+                this.offloadCount = Math.max(0L, loaded.offloadCount());
+                this.offloadReadCount = Math.max(0L, loaded.offloadReadCount());
+                this.totalOffloadedChars = Math.max(0L, loaded.totalOffloadedChars());
+                this.checkpointSaves = Math.max(0L, loaded.checkpointSaves());
+                this.steerAppendCount = Math.max(0L, loaded.steerAppendCount());
+                this.steerRedirectCount = Math.max(0L, loaded.steerRedirectCount());
+                this.steerAbortCount = Math.max(0L, loaded.steerAbortCount());
+                this.resumeAttempts = Math.max(0L, loaded.resumeAttempts());
+                this.resumeSuccesses = Math.max(0L, loaded.resumeSuccesses());
+                if (loaded.stopReasonDistribution() != null) {
+                    this.stopReasonDistribution.putAll(loaded.stopReasonDistribution());
+                }
                 if (loaded.durationSamples() != null) {
                     for (Long sample : loaded.durationSamples()) {
                         if (sample != null && sample >= 0) {
@@ -814,7 +1017,25 @@ public class AgentObservabilityStore {
                 routedRuns,
                 prunedToolCallsTotal,
                 planRuns,
-                Map.copyOf(intentDistribution)
+                Map.copyOf(intentDistribution),
+                preValidationRejects,
+                transientErrors,
+                validationErrors,
+                fatalErrors,
+                toolRetryAttempts,
+                toolRetrySuccesses,
+                loopDetections,
+                circuitBreaks,
+                offloadCount,
+                offloadReadCount,
+                totalOffloadedChars,
+                checkpointSaves,
+                steerAppendCount,
+                steerRedirectCount,
+                steerAbortCount,
+                resumeAttempts,
+                resumeSuccesses,
+                Map.copyOf(stopReasonDistribution)
         );
     }
 
@@ -955,8 +1176,62 @@ public class AgentObservabilityStore {
             long routedRuns,
             long prunedToolCallsTotal,
             long planRuns,
-            Map<String, Long> intentDistribution
+            Map<String, Long> intentDistribution,
+            long preValidationRejects,
+            long transientErrors,
+            long validationErrors,
+            long fatalErrors,
+            long toolRetryAttempts,
+            long toolRetrySuccesses,
+            long loopDetections,
+            long circuitBreaks,
+            long offloadCount,
+            long offloadReadCount,
+            long totalOffloadedChars,
+            long checkpointSaves,
+            long steerAppendCount,
+            long steerRedirectCount,
+            long steerAbortCount,
+            long resumeAttempts,
+            long resumeSuccesses,
+            Map<String, Long> stopReasonDistribution
     ) {
+        public PersistedSnapshot(
+                long totalRuns,
+                long successRuns,
+                long failedRuns,
+                long degradedRuns,
+                long durationSumMs,
+                long totalEstimatedTokens,
+                long socraticRuns,
+                long feynmanRuns,
+                long feynmanConvergedCount,
+                long parallelFanoutRuns,
+                long fanoutWallClockSumMs,
+                long workspaceFileOperations,
+                List<Long> durationSamples,
+                long totalProposals,
+                long pendingCount,
+                long approvedCount,
+                long rejectedCount,
+                long expiredCount,
+                long failedCount,
+                Map<String, Long> subAgentInvocations,
+                List<PersistedTool> tools,
+                List<RecentTraceItem> recentTraces,
+                long routedRuns,
+                long prunedToolCallsTotal,
+                long planRuns,
+                Map<String, Long> intentDistribution
+        ) {
+            this(totalRuns, successRuns, failedRuns, degradedRuns, durationSumMs, totalEstimatedTokens,
+                    socraticRuns, feynmanRuns, feynmanConvergedCount, parallelFanoutRuns, fanoutWallClockSumMs,
+                    workspaceFileOperations, durationSamples, totalProposals, pendingCount, approvedCount,
+                    rejectedCount, expiredCount, failedCount, subAgentInvocations, tools, recentTraces,
+                    routedRuns, prunedToolCallsTotal, planRuns, intentDistribution,
+                    0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, Map.of());
+        }
+
         public PersistedSnapshot(
                 long totalRuns,
                 long successRuns,
@@ -1042,7 +1317,25 @@ public class AgentObservabilityStore {
                 @JsonProperty("routedRuns") Long routedRuns,
                 @JsonProperty("prunedToolCallsTotal") Long prunedToolCallsTotal,
                 @JsonProperty("planRuns") Long planRuns,
-                @JsonProperty("intentDistribution") Map<String, Long> intentDistribution
+                @JsonProperty("intentDistribution") Map<String, Long> intentDistribution,
+                @JsonProperty("preValidationRejects") Long preValidationRejects,
+                @JsonProperty("transientErrors") Long transientErrors,
+                @JsonProperty("validationErrors") Long validationErrors,
+                @JsonProperty("fatalErrors") Long fatalErrors,
+                @JsonProperty("toolRetryAttempts") Long toolRetryAttempts,
+                @JsonProperty("toolRetrySuccesses") Long toolRetrySuccesses,
+                @JsonProperty("loopDetections") Long loopDetections,
+                @JsonProperty("circuitBreaks") Long circuitBreaks,
+                @JsonProperty("offloadCount") Long offloadCount,
+                @JsonProperty("offloadReadCount") Long offloadReadCount,
+                @JsonProperty("totalOffloadedChars") Long totalOffloadedChars,
+                @JsonProperty("checkpointSaves") Long checkpointSaves,
+                @JsonProperty("steerAppendCount") Long steerAppendCount,
+                @JsonProperty("steerRedirectCount") Long steerRedirectCount,
+                @JsonProperty("steerAbortCount") Long steerAbortCount,
+                @JsonProperty("resumeAttempts") Long resumeAttempts,
+                @JsonProperty("resumeSuccesses") Long resumeSuccesses,
+                @JsonProperty("stopReasonDistribution") Map<String, Long> stopReasonDistribution
         ) {
             return new PersistedSnapshot(
                     zeroIfNull(totalRuns),
@@ -1070,7 +1363,25 @@ public class AgentObservabilityStore {
                     zeroIfNull(routedRuns),
                     zeroIfNull(prunedToolCallsTotal),
                     zeroIfNull(planRuns),
-                    intentDistribution == null ? Map.of() : intentDistribution
+                    intentDistribution == null ? Map.of() : intentDistribution,
+                    zeroIfNull(preValidationRejects),
+                    zeroIfNull(transientErrors),
+                    zeroIfNull(validationErrors),
+                    zeroIfNull(fatalErrors),
+                    zeroIfNull(toolRetryAttempts),
+                    zeroIfNull(toolRetrySuccesses),
+                    zeroIfNull(loopDetections),
+                    zeroIfNull(circuitBreaks),
+                    zeroIfNull(offloadCount),
+                    zeroIfNull(offloadReadCount),
+                    zeroIfNull(totalOffloadedChars),
+                    zeroIfNull(checkpointSaves),
+                    zeroIfNull(steerAppendCount),
+                    zeroIfNull(steerRedirectCount),
+                    zeroIfNull(steerAbortCount),
+                    zeroIfNull(resumeAttempts),
+                    zeroIfNull(resumeSuccesses),
+                    stopReasonDistribution == null ? Map.of() : stopReasonDistribution
             );
         }
 

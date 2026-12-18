@@ -124,6 +124,47 @@ agentscope:
     max-steps: ${AGENTSCOPE_PLANNER_MAX_STEPS:4}
     planner-timeout: ${AGENTSCOPE_PLANNER_TIMEOUT:5s}
     planner-max-tokens: ${AGENTSCOPE_PLANNER_MAX_TOKENS:1024}
+  runtime:
+    enabled: ${AGENTSCOPE_RUNTIME_ENABLED:true}
+    max-loop-steps: ${AGENTSCOPE_RUNTIME_MAX_LOOP_STEPS:8}
+    max-tokens-per-run: ${AGENTSCOPE_RUNTIME_MAX_TOKENS_PER_RUN:16000}
+    min-remaining-budget-ms: ${AGENTSCOPE_RUNTIME_MIN_REMAINING_MS:1500}
+    tool-retry-max-attempts: ${AGENTSCOPE_RUNTIME_TOOL_RETRY_MAX_ATTEMPTS:2}
+    tool-retry-base-backoff-ms: ${AGENTSCOPE_RUNTIME_TOOL_RETRY_BASE_MS:200}
+    max-identical-tool-calls: ${AGENTSCOPE_RUNTIME_MAX_IDENTICAL_TOOL_CALLS:2}
+    circuit-breaker-threshold: ${AGENTSCOPE_RUNTIME_CIRCUIT_BREAKER_THRESHOLD:3}
+    offload-enabled: ${AGENTSCOPE_RUNTIME_OFFLOAD_ENABLED:true}
+    offload-threshold-chars: ${AGENTSCOPE_RUNTIME_OFFLOAD_THRESHOLD_CHARS:2400}
+    offload-max-chars: ${AGENTSCOPE_RUNTIME_OFFLOAD_MAX_CHARS:65536}
+    offload-preview-chars: ${AGENTSCOPE_RUNTIME_OFFLOAD_PREVIEW_CHARS:360}
+    checkpoint-ttl: ${AGENTSCOPE_RUNTIME_CHECKPOINT_TTL:24h}
+    max-checkpoints-per-run: ${AGENTSCOPE_RUNTIME_MAX_CHECKPOINTS_PER_RUN:16}
+    max-memory-runs: ${AGENTSCOPE_RUNTIME_MAX_MEMORY_RUNS:256}
+    steer-ttl: ${AGENTSCOPE_RUNTIME_STEER_TTL:15m}
+    lease-ttl: ${AGENTSCOPE_RUNTIME_LEASE_TTL:45s}
+    lease-renew-interval: ${AGENTSCOPE_RUNTIME_LEASE_RENEW_INTERVAL:15s}
+    max-active-runs-per-user: ${AGENTSCOPE_RUNTIME_MAX_ACTIVE_RUNS_PER_USER:2}
+    bulkhead:
+      interactive-qa:
+        max-concurrent: ${AGENTSCOPE_RUNTIME_BH_QA_CONCURRENT:16}
+        max-queue-waiters: ${AGENTSCOPE_RUNTIME_BH_QA_QUEUE:32}
+        acquire-timeout-ms: ${AGENTSCOPE_RUNTIME_BH_QA_TIMEOUT_MS:1500}
+        retry-after-seconds: 2
+      tool-fanout:
+        max-concurrent: ${AGENTSCOPE_RUNTIME_BH_FANOUT_CONCURRENT:24}
+        max-queue-waiters: ${AGENTSCOPE_RUNTIME_BH_FANOUT_QUEUE:48}
+        acquire-timeout-ms: ${AGENTSCOPE_RUNTIME_BH_FANOUT_TIMEOUT_MS:1000}
+        retry-after-seconds: 2
+      ppt-pipeline:
+        max-concurrent: ${AGENTSCOPE_RUNTIME_BH_PPT_CONCURRENT:2}
+        max-queue-waiters: ${AGENTSCOPE_RUNTIME_BH_PPT_QUEUE:4}
+        acquire-timeout-ms: ${AGENTSCOPE_RUNTIME_BH_PPT_TIMEOUT_MS:500}
+        retry-after-seconds: 5
+      compare-experiment:
+        max-concurrent: ${AGENTSCOPE_RUNTIME_BH_COMPARE_CONCURRENT:2}
+        max-queue-waiters: ${AGENTSCOPE_RUNTIME_BH_COMPARE_QUEUE:4}
+        acquire-timeout-ms: ${AGENTSCOPE_RUNTIME_BH_COMPARE_TIMEOUT_MS:1000}
+        retry-after-seconds: 5
 
 python:
   knowledge:
