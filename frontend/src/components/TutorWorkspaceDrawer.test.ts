@@ -497,5 +497,17 @@ describe('TutorWorkspaceDrawer', () => {
     expect(wrapper.get('[data-testid="tutor-workspace-sync-badge"]').classes()).toContain('is-local-only')
     await wrapper.get('[data-testid="tutor-workspace-delete"]').trigger('click')
     expect(wrapper.get('[data-testid="tutor-workspace-delete-confirm-bar"]').text()).toContain('尚未写入本机目录')
+
+    // 4. 遮罩抽屉无障碍语义与 Escape 渐进关闭（先关行内删除确认，再触发 close）
+    const drawer = wrapper.get('[data-testid="tutor-workspace-drawer"]')
+    expect(drawer.attributes('role')).toBe('dialog')
+    expect(drawer.attributes('aria-modal')).toBe('true')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-testid="tutor-workspace-delete-confirm-bar"]').exists()).toBe(false)
+    expect(wrapper.emitted('close')).toBeUndefined()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.emitted('close')).toHaveLength(1)
   })
 })

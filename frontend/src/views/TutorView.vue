@@ -302,7 +302,6 @@ const workspaceSaveNoteResult = ref<SaveWorkspaceNoteResponse | null>(null)
 const workspaceSaveNoteError = ref('')
 const workspaceCourses = ref<Course[]>([])
 const workspacePoints = ref<KnowledgePoint[]>([])
-const workspaceDrawerWidth = ref(720)
 const workspaceSyncStatuses = ref<Record<string, WorkspaceLocalSyncStatus>>({})
 let workspaceLoadSeq = 0
 let workspaceSyncSeq = 0
@@ -310,7 +309,6 @@ let workspaceSyncSeq = 0
 const workspaceFileCount = computed(() => workspaceData.value?.fileCount ?? 0)
 const activeRightDrawerWidth = computed(() => {
   if (activeActivity.value !== 'chat') return 0
-  if (workspaceDrawerOpen.value) return workspaceDrawerWidth.value
   if (inspectedCitation.value) return 328
   return 0
 })
@@ -2155,8 +2153,6 @@ function toggleSidebarDesktop() {
   <div class="tutor-page">
     <section
       class="tutor-workspace"
-      :class="{ 'is-workspace-open': activeActivity === 'chat' && workspaceDrawerOpen }"
-      :style="activeActivity === 'chat' && workspaceDrawerOpen ? { '--ws-reserve-px': `${workspaceDrawerWidth}px` } : undefined"
       aria-label="AI 学习助教工作台"
     >
       <div
@@ -2546,6 +2542,16 @@ function toggleSidebarDesktop() {
         </div>
       </aside>
 
+      <Transition name="ws-backdrop-fade">
+        <div
+          v-if="activeActivity === 'chat' && workspaceDrawerOpen"
+          class="tutor-workspace-backdrop"
+          data-testid="tutor-workspace-backdrop"
+          aria-hidden="true"
+          @click="workspaceDrawerOpen = false"
+        />
+      </Transition>
+
       <Transition name="ws-drawer-slide">
         <TutorWorkspaceDrawer
           v-if="activeActivity === 'chat' && workspaceDrawerOpen"
@@ -2581,7 +2587,6 @@ function toggleSidebarDesktop() {
           @delete-file="handleWorkspaceDelete"
           @save-note="handleWorkspaceSaveNote"
           @open-note-target="openWorkspaceNoteTarget"
-          @width-change="workspaceDrawerWidth = $event"
           @mount-local-dir="localDirectory.mountLocalDirectory()"
           @restore-local-dir-permission="localDirectory.restoreLocalDirectoryPermission()"
           @refresh-local-dir="localDirectory.refreshLocalFiles()"
@@ -2612,7 +2617,7 @@ function toggleSidebarDesktop() {
       :position="avatarPrefs.position.value"
       :collapsed="!avatarPrefs.visible.value"
       :right-obstruction-px="activeRightDrawerWidth"
-      :bottom-obstruction-px="(inspectedCitation || workspaceDrawerOpen) ? 168 : (loading && activeRunId ? 156 : 0)"
+      :bottom-obstruction-px="inspectedCitation ? 168 : (loading && activeRunId ? 156 : 0)"
       @update:position="avatarPrefs.setPosition"
       @manifest-loaded="handleManifestLoaded"
     />
@@ -2700,10 +2705,31 @@ function toggleSidebarDesktop() {
   background: var(--surface);
 }
 
-@media (min-width: 980px) {
-  .tutor-workspace.is-workspace-open .tutor-main-pane {
-    margin-right: var(--ws-reserve-px, 0px);
-    transition: margin-right 160ms cubic-bezier(0.2, 0, 0, 1);
+.tutor-workspace-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 990;
+  background: var(--surface-overlay);
+  backdrop-filter: blur(2px);
+}
+
+.ws-backdrop-fade-enter-active {
+  transition: opacity 220ms ease-out;
+}
+
+.ws-backdrop-fade-leave-active {
+  transition: opacity 160ms ease-out;
+}
+
+.ws-backdrop-fade-enter-from,
+.ws-backdrop-fade-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-backdrop-fade-enter-active,
+  .ws-backdrop-fade-leave-active {
+    transition: none;
   }
 }
 
@@ -2998,7 +3024,7 @@ function toggleSidebarDesktop() {
   position: fixed;
   right: 24px;
   bottom: 24px;
-  z-index: 95;
+  z-index: 1300;
   pointer-events: none;
   padding: 8px 16px;
   color: var(--accent-strong);

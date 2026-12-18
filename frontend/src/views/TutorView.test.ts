@@ -1184,6 +1184,9 @@ describe('TutorView', () => {
     await wrapper.get('[data-testid="tutor-workspace-toggle"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="tutor-workspace-drawer"]').isVisible()).toBe(true)
+    expect(wrapper.get('[data-testid="tutor-workspace-backdrop"]').isVisible()).toBe(true)
+    expect(wrapper.get('.tutor-workspace').classes()).not.toContain('is-workspace-open')
+    expect((wrapper.get('.tutor-workspace').element as HTMLElement).style.getPropertyValue('--ws-reserve-px')).toBe('')
     expect(wrapper.find('[data-testid="tutor-citation-drawer"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="tutor-workspace-save-note-toggle"]').trigger('click')
@@ -1196,9 +1199,20 @@ describe('TutorView', () => {
     )
     expect(wrapper.get('[data-testid="tutor-workspace-note-success"]').text()).toContain('已保存个人笔记')
 
+    // 点击遮罩层关闭推拉抽屉，再次打开后登出同样清空
+    await wrapper.get('[data-testid="tutor-workspace-backdrop"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="tutor-workspace-drawer"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="tutor-workspace-backdrop"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="tutor-workspace-toggle"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="tutor-workspace-drawer"]').isVisible()).toBe(true)
+
     window.dispatchEvent(new Event('session:changed'))
     await flushPromises()
     expect(wrapper.find('[data-testid="tutor-workspace-drawer"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="tutor-workspace-backdrop"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="tutor-workspace-badge"]').exists()).toBe(false)
     wrapper.unmount()
   })

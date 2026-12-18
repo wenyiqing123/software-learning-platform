@@ -246,7 +246,7 @@ const activeFileSyncStatus = computed(() => {
 
 const maxDrawerWidth = computed(() => {
   const hostW = resolveHostWidth()
-  const reserveLeft = hostW >= 1120 ? 460 : hostW >= 980 ? 420 : 40
+  const reserveLeft = hostW >= 1120 ? 180 : hostW >= 980 ? 140 : 40
   return Math.max(MIN_DRAWER_WIDTH, hostW - reserveLeft)
 })
 
@@ -267,23 +267,21 @@ function clampNumber(val: number, min: number, max: number): number {
 }
 
 function resolveHostWidth(): number {
-  const parentW = drawerRef.value?.parentElement?.clientWidth || 0
-  if (parentW > 0) return parentW
   if (typeof window !== 'undefined' && window.innerWidth > 0) return window.innerWidth
   return 1280
 }
 
 function computeDefaultDrawerWidth(hostW: number): number {
-  const reserveLeft = hostW >= 1120 ? 460 : hostW >= 980 ? 420 : 40
+  const reserveLeft = hostW >= 1120 ? 180 : hostW >= 980 ? 140 : 40
   const maxW = Math.max(MIN_DRAWER_WIDTH, hostW - reserveLeft)
-  const target = Math.round(Math.min(720, Math.max(480, hostW * 0.54)))
+  const target = Math.round(Math.min(820, Math.max(520, hostW * 0.58)))
   return clampNumber(target, MIN_DRAWER_WIDTH, maxW)
 }
 
 function syncBoundsOnResize() {
   if (!props.open) return
   const hostW = resolveHostWidth()
-  const reserveLeft = hostW >= 1120 ? 460 : hostW >= 980 ? 420 : 40
+  const reserveLeft = hostW >= 1120 ? 180 : hostW >= 980 ? 140 : 40
   const maxW = Math.max(MIN_DRAWER_WIDTH, hostW - reserveLeft)
   if (!hasManualDrawerWidth.value) {
     drawerWidth.value = computeDefaultDrawerWidth(hostW)
@@ -328,7 +326,7 @@ function startEdgeDrag(event: PointerEvent) {
   const startX = event.clientX
   const startWidth = drawerWidth.value
   const hostW = resolveHostWidth()
-  const reserveLeft = hostW >= 1120 ? 460 : hostW >= 980 ? 420 : 40
+  const reserveLeft = hostW >= 1120 ? 180 : hostW >= 980 ? 140 : 40
   const maxW = Math.max(MIN_DRAWER_WIDTH, hostW - reserveLeft)
   resizingMode.value = 'drawer'
   pendingDrawerClose.value = false
@@ -500,8 +498,8 @@ watch(
       emit('width-change', 0)
       return
     }
-    if (!hasManualDrawerWidth.value && typeof window !== 'undefined' && window.innerWidth >= 1120) {
-      drawerWidth.value = computeDefaultDrawerWidth(window.innerWidth - 64)
+    if (!hasManualDrawerWidth.value) {
+      drawerWidth.value = computeDefaultDrawerWidth(resolveHostWidth())
     }
     await nextTick()
     if (!hasManualDrawerWidth.value) {
@@ -626,9 +624,24 @@ function submitSaveToNote() {
   })
 }
 
+function handleGlobalKeydown(event: KeyboardEvent) {
+  if (!props.open || event.key !== 'Escape' || event.defaultPrevented) return
+  if (confirmDeleteFilename.value) {
+    event.preventDefault()
+    confirmDeleteFilename.value = ''
+    return
+  }
+  if (props.pendingLocalWrite?.confirming) {
+    return
+  }
+  event.preventDefault()
+  emit('close')
+}
+
 onMounted(() => {
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', syncBoundsOnResize, { passive: true })
+    window.addEventListener('keydown', handleGlobalKeydown)
   }
 })
 
@@ -636,6 +649,7 @@ onBeforeUnmount(() => {
   stopActiveDrag()
   if (typeof window !== 'undefined') {
     window.removeEventListener('resize', syncBoundsOnResize)
+    window.removeEventListener('keydown', handleGlobalKeydown)
   }
 })
 </script>
@@ -650,6 +664,8 @@ onBeforeUnmount(() => {
       'is-closing-hint': pendingDrawerClose,
     }"
     :style="drawerInlineStyle"
+    role="dialog"
+    aria-modal="true"
     data-testid="tutor-workspace-drawer"
     aria-label="学习产物工作区"
   >
@@ -1313,19 +1329,19 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .tutor-workspace-drawer {
-  position: absolute;
+  position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: 30;
+  z-index: 1000;
   width: var(--ws-drawer-width, 740px);
-  max-width: 100%;
+  max-width: 100vw;
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--surface);
   border-left: 1px solid var(--border-default);
-  box-shadow: -10px 0 28px rgb(23 43 39 / .12), var(--shadow-md);
+  box-shadow: -16px 0 40px rgb(23 43 39 / .16), var(--shadow-md);
   transition: width 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 
@@ -2524,7 +2540,7 @@ onBeforeUnmount(() => {
 }
 
 :global(html[data-theme="dark"]) .tutor-workspace-drawer {
-  box-shadow: -12px 0 32px rgb(0 0 0 / .36), var(--shadow-md);
+  box-shadow: -18px 0 44px rgb(0 0 0 / .42), var(--shadow-md);
 }
 
 /* 抽屉整体右侧推拉进入/退出动效 */

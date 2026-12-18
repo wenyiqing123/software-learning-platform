@@ -1749,6 +1749,9 @@ const visualScenarios = {
       await drawer.getByTestId('tutor-local-dir-name').getByText('软工本机笔记').waitFor({ state: 'visible' })
       await drawer.getByTestId('tutor-local-chip-本地复习提纲.md').click()
       await page.getByTestId('tutor-local-file-pill').waitFor({ state: 'visible' })
+      // 遮罩抽屉开启期间点击遮罩收起，再操作底层提问输入框
+      await page.getByTestId('tutor-workspace-backdrop').click({ position: { x: 24, y: 200 } })
+      await drawer.waitFor({ state: 'hidden' })
 
       const input = page.locator('#question-input')
       await input.fill('/')
