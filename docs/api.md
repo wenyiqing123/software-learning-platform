@@ -261,3 +261,17 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
   - 发往后端的 `localFiles[]` 独立于 `attachments[]`（保留 V19 在线 0-三元组转交与 `503` 降级语义不变），注入提示时沿用 `AttachmentPromptSupport` 随机 `nonce` 不可信数据定界符包装，同时 `AgentStateSanitizer` 显式剥离完整本机文件正文、禁止写入 Redis。
 - **管理端观测台扩展（`GET /api/ai/admin/agent-observability/overview`）**：
   - 在严守 `@PreAuthorize("hasRole('ADMIN')")`、`STU-xxxxxx` 脱敏与零后台提示词正文前提下，向后兼容追加 `summary.routedRuns`、`summary.prunedToolCallsTotal`、`summary.planRuns`、`intents: List<IntentStat>` 及最近追踪行 `routedIntent`/`routeSource`/`prunedToolCount`/`planStatus`（兼容反序列化既有 Redis `slp:as:obs:overview` 快照）。
+
+### 7. 显式 Agent Loop 运行时治理、中途改指令、断点续跑与四域舱壁契约（2026-12-18）
+
+- **显式状态机、工具三重守卫与冷外存卸载**：
+  - `AgentLoopStateMachine` 建模 12 个显式状态与 3 类停止条件（`NORMAL_CONVERGED` / `SAFETY_OR_BUDGET_LIMIT` / `EXTERNAL_OR_HUMAN_INTERRUPT` / `SYSTEM_ERROR`），`ToolGuardAndRetryMiddleware` 执行工具参数预校验、`TRANSIENT` 瞬时重试 / `VALIDATION` 纠偏 / `FATAL` 断路分类错误处理及补写 `ToolResultMessage(ERROR)` 保证 `tool_call_id` 严格配对。
+  - `ToolOutputBoundMiddleware` 与 `OffloadedContextStore` 在工具单次输出超过 `2,400` 字符（`AGENTSCOPE_RUNTIME_OFFLOAD_THRESHOLD_CHARS`）时将完整原始文本卸载至受 `userId` 隔离的冷外存并注入预览句柄，供只读内置工具 `read_offloaded_context`（独立于 10 项业务工具动态裁剪基数之外）分段按需回读（跨学生回读一律拒绝）。
+- **中途干预、步级快照与断点续跑接口（`AgentRunController`，类级 `@PreAuthorize("hasRole('STUDENT')")`）**：
+  - `POST /api/ai/runs/{runId}/steer`：接收 `{ action: "APPEND" | "REDIRECT" | "ABORT", instruction? }`，校验 `run.studentId == currentUserId`（跨学生与 `ADMIN` 返回 `403`，匿名 `401`），写入单键 `slp:as:steer:{runId}` 并在下一步前消费（触发 `run_steered` 或 `PAUSED_FOR_STEER` + `USER_STEER_ABORT` 收敛保存快照）。
+  - `GET /api/ai/runs/{runId}/checkpoints`：返回 `{ runId, resumable, finalLoopState, stopReason, checkpointCount, checkpoints[] }`；入库前经 `AgentStateSanitizer` 脱敏，仅暴露步骤、状态、摘要、Token 估算与耗时，严禁包含任何后台约束原文或未作答标准答案。
+  - `POST /api/ai/runs/{runId}/resume`：接收可选 `{ fromStepIndex?, extraInstruction? }`，通过原子租约锁（`slp:as:lease:{runId}`，并发冲突返回 `409 Conflict`）恢复快照并流式推送 `status(resumingRunId)` → `loop_state` → `delta` → `done`/`error`。
+- **流式增量扩展与四域虚拟线程舱壁（`429 Retry-After`）**：
+  - `AnswerResponse`（`@JsonInclude(NON_NULL)`）与 `done` 载荷向后兼容追加 `runId`、`finalLoopState`、`stopReason`、`checkpointCount`、`resumable`；`/api/ai/ask/stream` 增发 `loop_state`、`run_steered`、`checkpoint_saved` SSE 事件。
+  - JDK 21 虚拟线程四域舱壁（`TUTOR_QA` `16`、`FANOUT_SUBAGENT` `24`、`PPT_PIPELINE` `2`、`COMPARE_EXPERIMENT` `2`，其中 `/api/ai/compare*` 仅挂独立隔离槽位）与单用户定长槽位配额（`slp:as:quota:user:{userId}:slot:{0..N-1}`，仅使用 `SET NX EX`/`GET`/`DEL`）在过载拒绝时返回 **`429 Too Many Requests`** 与 `Retry-After` 秒级响应头。
+  - `GET /api/ai/admin/agent-observability/overview` 向后兼容扩展 `runtimeResilience`（`bulkheads` 四域实时统计、`stopReasons` 分布、`toolGovernance`、`contextOffload`、`checkpointAndSteer`）与 `recentTraces[].runId` / `stopReason`。

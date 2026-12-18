@@ -572,3 +572,20 @@ git diff --check:  pass
 | **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | **0 error / 0 chunk warning** | **100% 通过** |
 | **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`，覆盖 `tutor-intent-plan-localfs` 全链路及 `admin-agent-observability` 意图分布面板，目视抽检截图后清空 `.ui-visual-review`） | **230/230 场景 passed**（0 横向溢出、0 按钮挤压） | **100% 通过** |
 | **部署配置与仓库卫生** | `docker compose --env-file ... config --quiet`、`git diff --check`、Flyway 与学术口径扫描 | Compose 双环境均 **exit 0**；Flyway 严格 **24** 脚本；7 份核心文档严守可解释规则口径且遗忘算法禁用词 **0 命中**；`git diff --check` 退出码 **0** | **100% 通过** |
+
+---
+
+## V24 运行时治理、断点续跑与四域舱壁终版验收矩阵（2026-12-18）
+
+> 在分支 `feat/agentscope-runtime-resilience` 严格按 **设计规范（`302f6f8`）→ M1 后端显式状态机、工具三分法守卫、冷外存卸载、Step Checkpoint / Steer / Resume、单键 Redis ACL 槽位配额与四域虚拟线程舱壁（`66efd58`、`e262745`、`dbd03c3`、`85489f2`）→ M2 前端状态机轨迹 / Steer / 续跑 / 观测台监控、双环境 31 项 `AGENTSCOPE_RUNTIME_*` 变量对齐与全仓文档收口（`0b154c5`、`91aea02`、`docs`）** 推进交付，继续严守 **Flyway V24（24 脚本）零新增迁移**、**/api/ai/compare* 实验 100% 物理隔离** 与 **外部 `Mecha-QA` / `edc` / NebulaGraph 只读不改**。
+
+| 验收维度 | 运行环境与执行命令 | 实测通过结果 | 结论 |
+| --- | --- | ---: | --- |
+| **Java 后端四模块全量回归** | Temurin JDK `21.0.13+9`；`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"`（覆盖状态机与三类停止条件、参数预校验与三分法重试、`ToolResultMessage` 配对闭合、冷外存卸载、Steer/Resume 跨生 `403` 与并发 `409`、单键 Redis ACL 禁令断言与虚拟线程舱壁隔离） | **569/569 passed** | **100% 通过** |
+| **200 虚拟线程舱壁并发压测** | `AgentBulkheadConcurrencyTest`（`TUTOR_QA` `120` 并发、`FANOUT_SUBAGENT` `80` 并发与重型域饱和并发交叉压测） | `qa=120/120`、`fanout=80/80`、`fastWallMs=127`、`heavyRejected=24/24`、**`0` 许可泄漏** | **100% 通过** |
+| **Python Knowledge Bridge** | `python-knowledge-bridge/.venv`；`.\.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v` | **40/40 passed**（`OK`） | **100% 通过** |
+| **前端单元与集成测试** | `cd frontend; npx vitest run --maxWorkers=2`（覆盖 `domain/agentRuntime`、`tutor.ts` SSE / steer / resume、`.tutor-steer-bar`、`TutorAgentTracePanel` 状态机流转与懒加载快照、`.tutor-resume-bar`、`TutorView` 切号清态、`AdminAgentObservabilityView` 四域舱壁及全仓合规守卫） | **129 文件 / 568 项 passed** | **100% 通过** |
+| **AST 类名与 CSS 合规扫描** | `node scripts/scan-vue-classes.mjs --check` & `git grep -n "!important" frontend/src/` | **96** Vue 文件 / **4,636** 类用法 / **429** 全局类 / **0 missing classes**；4 份 CSS **104,014 B**；**0 `!important`** | **100% 合规** |
+| **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | **0 error / 0 chunk warning** | **100% 通过** |
+| **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`，覆盖 `tutor-runtime-steer-resume` 运行中追加/暂停、2 步快照时间线、断点续跑与 `admin-agent-observability` 四域舱壁监控，目视核验双视口截图后彻底清空 `.ui-visual-review`） | **232/232 场景 passed**（0 横向溢出、0 按钮挤压） | **100% 通过** |
+| **部署配置与仓库卫生** | `docker compose --env-file ... config --quiet`、`git diff --check`、Flyway 与合规词扫描 | Compose 双环境均 **exit 0**（对齐 31 项 `AGENTSCOPE_RUNTIME_*` 变量）；Flyway 严格 **24** 脚本；禁词 **0 命中**；`git diff --check` 退出码 **0** | **100% 通过** |

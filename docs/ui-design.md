@@ -312,3 +312,15 @@
 4. **管理端原生观测台意图与规划扩展（`AdminAgentObservabilityView.vue`）**：
    - 在 KPI 与工具明细之间增设「混合意图路由与多步规划分布」面板，展示路由调用数、累计/平均裁剪无关工具数、多步规划触发占比与 6 类意图横向分布柱条，并在近期脱敏追踪行增补意图来源/裁剪数量/规划终态标签（完全向后兼容空数组或旧版汇总结构）。
 5. **最新全仓静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **96 个 Vue 文件 / 4,562 处类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**，全仓 **0 `!important`**、**0 `.vue <style>` `#hex`**；`npm run build` **0 error / 0 chunk warning**；Playwright 双视口（`1440×900` & `1280×800`）**230/230 场景 passed**（0 横向溢出，抽检截图确认后彻底删除 `.ui-visual-review`）。
+
+## AgentScope 运行时状态机、中途干预与四域舱壁观测界面规范（2026-12-18）
+
+1. **运行中 Steer 中途控制条（`TutorComposer.vue` + `TutorView.vue`）**：
+   - 当存在活跃 `runId` 且处于流式执行态时，在输入胶囊顶部渲染轻量单行 `.tutor-steer-bar`，展示当前状态点（`推理决策` / `工具执行` 等）与步数，提供补充指令输入框及 **「补充约束（`APPEND`）」**、**「改道重规划（`REDIRECT`）」**、**「暂停并存快照（`ABORT`）」** 三项按钮（禁用重入，收到 `run_steered` 回执后即时回显）；同步将 `TutorAvatarStage` `bottomObstructionPx` 提升至 `156`，严防在 `1440×900` / `1280×800` 下遮挡控制条。
+   - 明确展示 `429 Retry-After` 舱壁/单用户并发限流倒计时提示与 `409 Conflict` 并发续跑锁冲突提示；`session:changed` 切换账号或新建/切换会话时即时中止控制器并清空 `activeRunId` 与快照缓存。
+2. **状态机流转条、三类停止徽章与步级快照时间线（`TutorAgentTracePanel.vue` + `TutorAnswerCard.vue`）**：
+   - 轨迹面板摘要胶囊新增 **停止条件状态徽章**（`正常收敛` / `安全预算停机` / `人工干预暂停` / `异常中断`）与 **快照计数徽章**（`快照 N`）；面板展开区新增紧凑 `状态机流转` 条（含已存快照圆点标记）、`read_offloaded_context` 外存回读步标签及 **按需懒加载的步级执行快照时间线**（支持按单步点击「从此步续跑」）。
+   - `TutorAnswerCard.vue` 在 `!error && resumable && runId` 时于回答末尾展示 **单层学术胶囊 `.tutor-resume-bar`**（严守 0 紫蓝渐变、0 白卡套白卡、0 `!important`），支持可选追加说明与防双击「从第 K 步继续执行」按钮；且 `!data.resumable` 守卫防止人工暂停或预算停机轮次误触发 V19 0-三元组教师转交。
+3. **管理端原生「运行时调度、容错与续跑监控」面板（`AdminAgentObservabilityView.vue`）**：
+   - 在混合意图分布面板与工具明细之间向后兼容增设 `agent-obs-resilience-panel`，以四列响应网格展示 `TUTOR_QA`、`FANOUT_SUBAGENT`、`PPT_PIPELINE`、`COMPARE_EXPERIMENT` 四域虚拟线程舱壁活跃数/上限/排队/通过/限流与 P95 排队耗时，下方展示三类停止条件聚合标签、工具预校验/三分法重试/防循环熔断/冷外存卸载与 Steer/续跑统计芯片，并在近期脱敏追踪行展示 `runId` 与停止原因。
+4. **终版全仓静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **96 个 Vue 文件 / 4,636 处类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS（`styles-design-system.css` 58,044 B、`styles.css` 29,094 B、`styles-learning.css` 12,246 B、`styles-graph.css` 4,630 B）合计 **104,014 B**，全仓 **0 `!important`**、**0 `.vue <style>` `#hex`**；`npm run build` **0 error / 0 chunk warning**；Playwright 双视口（`1440×900` & `1280×800`）**232/232 场景 passed**（新增 `tutor-runtime-steer-resume` 及管理端四域舱壁面板检验，0 横向溢出，抽检双视口截图后彻底清空 `.ui-visual-review`）。
