@@ -3,6 +3,9 @@ package edu.wfust.learning.ai.agent;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.OverviewResponse;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalView;
+import edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher;
+import edu.wfust.learning.ai.agent.runtime.AgentRunModels.SteerAction;
+import edu.wfust.learning.ai.agent.runtime.ToolErrorCategory;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -147,5 +150,92 @@ class AgentObservabilityStoreTest {
         fallbackStore.recordTutorRun("trace-ok", "u1", "s1", "TUTOR_ASK", "agentscope-v3",
                 false, 80L, 120L, "SUCCESS", List.of(), List.of());
         assertThat(fallbackStore.getOverview(10).summary().totalRuns()).isEqualTo(1L);
+    }
+
+    @Test
+    void restoresLegacyOverviewJsonSnapshotWithoutNewFieldsAndTracksRuntimeResilience() {
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getSession().setStore("redis");
+        String legacyJson = """
+                {
+                  "totalRuns": 7,
+                  "successRuns": 6,
+                  "failedRuns": 0,
+                  "degradedRuns": 1,
+                  "durationSumMs": 1400,
+                  "totalEstimatedTokens": 2100,
+                  "socraticRuns": 2,
+                  "feynmanRuns": 1,
+                  "feynmanConvergedCount": 1,
+                  "durationSamples": [180, 220],
+                  "totalProposals": 3,
+                  "pendingCount": 1,
+                  "approvedCount": 2,
+                  "rejectedCount": 0,
+                  "expiredCount": 0,
+                  "failedCount": 0,
+                  "subAgentInvocations": {"GraphEvidenceCoach": 4},
+                  "tools": [],
+                  "recentTraces": []
+                }
+                """;
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get("slp:as:obs:overview")).thenReturn(legacyJson);
+
+        AgentObservabilityStore store = new AgentObservabilityStore(
+                props, redis, new SanitizedStudioBridge(props), Clock.systemUTC());
+        AgentBulkheadDispatcher bulkhead = new AgentBulkheadDispatcher(props);
+        try {
+            store.setBulkheadDispatcher(bulkhead);
+            OverviewResponse restored = store.getOverview(10);
+            assertThat(restored.summary().totalRuns()).isEqualTo(7L);
+            assertThat(restored.summary().socraticRuns()).isEqualTo(2L);
+            assertThat(restored.runtimeResilience()).isNotNull();
+            assertThat(restored.runtimeResilience().bulkheads()).hasSize(4);
+
+            store.recordPreValidationReject();
+            store.recordToolErrorCategory(ToolErrorCategory.TRANSIENT);
+            store.recordToolRetryAttempt();
+            store.recordToolRetrySuccess();
+            store.recordLoopDetection();
+            store.recordCircuitBreak();
+            store.recordOffloadWrite(2048);
+            store.recordOffloadRead();
+            store.recordCheckpointSave();
+            store.recordSteer(SteerAction.APPEND);
+            store.recordSteer(SteerAction.REDIRECT);
+            store.recordSteer(SteerAction.ABORT);
+            store.recordResumeAttempt();
+            store.recordResumeSuccess();
+            store.recordTutorRun("trace-resilience", "9", "sess-r", "TUTOR_ASK", "agentscope-v3",
+                    false, 95L, 210L, "SUCCESS", List.of(), List.of(), null, null,
+                    "run_obs_99", "FINAL_ANSWER");
+
+            OverviewResponse updated = store.getOverview(10);
+            var res = updated.runtimeResilience();
+            assertThat(res.toolGovernance().preValidationRejects()).isEqualTo(1L);
+            assertThat(res.toolGovernance().transientErrors()).isEqualTo(1L);
+            assertThat(res.toolGovernance().retryAttempts()).isEqualTo(1L);
+            assertThat(res.toolGovernance().retrySuccesses()).isEqualTo(1L);
+            assertThat(res.toolGovernance().loopDetections()).isEqualTo(1L);
+            assertThat(res.toolGovernance().circuitBreaks()).isEqualTo(1L);
+            assertThat(res.contextOffload().offloadCount()).isEqualTo(1L);
+            assertThat(res.contextOffload().offloadReadCount()).isEqualTo(1L);
+            assertThat(res.contextOffload().totalOffloadedChars()).isEqualTo(2048L);
+            assertThat(res.checkpointAndSteer().checkpointSaves()).isEqualTo(1L);
+            assertThat(res.checkpointAndSteer().steerAppendCount()).isEqualTo(1L);
+            assertThat(res.checkpointAndSteer().steerRedirectCount()).isEqualTo(1L);
+            assertThat(res.checkpointAndSteer().steerAbortCount()).isEqualTo(1L);
+            assertThat(res.checkpointAndSteer().resumeAttempts()).isEqualTo(1L);
+            assertThat(res.checkpointAndSteer().resumeSuccesses()).isEqualTo(1L);
+            assertThat(res.stopReasons().get("FINAL_ANSWER")).isEqualTo(1L);
+            assertThat(updated.recentTraces().getFirst().runId()).isEqualTo("run_obs_99");
+            assertThat(updated.recentTraces().getFirst().stopReason()).isEqualTo("FINAL_ANSWER");
+        } finally {
+            bulkhead.destroy();
+        }
     }
 }

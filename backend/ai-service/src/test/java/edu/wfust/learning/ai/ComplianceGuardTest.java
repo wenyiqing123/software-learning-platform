@@ -185,4 +185,72 @@ class ComplianceGuardTest {
                 "answer_json"
         );
     }
+
+    @Test
+    void runtimeGovernancePreservesRedisAclNoPinningCompareIsolationAndV24Migrations() throws Exception {
+        java.nio.file.Path aiMainRoot = java.nio.file.Files.exists(java.nio.file.Path.of("src/main/java"))
+                ? java.nio.file.Path.of("src/main/java/edu/wfust/learning/ai")
+                : java.nio.file.Path.of("backend/ai-service/src/main/java/edu/wfust/learning/ai");
+        assertThat(java.nio.file.Files.isDirectory(aiMainRoot)).isTrue();
+
+        List<String> forbiddenRedisTokens = List.of(
+                ".multiGet(", ".opsForList(", ".opsForHash(", ".opsForSet(", ".opsForZSet(",
+                ".increment(", ".decrement(", ".hasKey(", "RedisScript"
+        );
+        java.util.regex.Pattern forbiddenKeyCmdPattern = java.util.regex.Pattern.compile(
+                "\\b(?:redis|redisTemplate|stringRedisTemplate)\\s*\\.\\s*(?:keys|scan)\\s*\\(");
+        try (var stream = java.nio.file.Files.walk(aiMainRoot)) {
+            List<java.nio.file.Path> javaFiles = stream
+                    .filter(p -> p.toString().endsWith(".java"))
+                    .toList();
+            assertThat(javaFiles).isNotEmpty();
+            for (java.nio.file.Path file : javaFiles) {
+                String content = java.nio.file.Files.readString(file);
+                for (String token : forbiddenRedisTokens) {
+                    assertThat(content)
+                            .as("Forbidden Redis ACL token %s in %s", token, file.getFileName())
+                            .doesNotContain(token);
+                }
+                assertThat(forbiddenKeyCmdPattern.matcher(content).find())
+                        .as("Forbidden Redis keys/scan command in %s", file.getFileName())
+                        .isFalse();
+            }
+        }
+
+        // 验证 /api/ai/compare* 与 AgentScope 运行时保持 100% 物理隔离
+        for (String compareFile : List.of("AnswerComparisonCoordinator.java", "ComparisonExecutor.java")) {
+            String src = java.nio.file.Files.readString(aiMainRoot.resolve(compareFile));
+            assertThat(src).doesNotContain(
+                    "TutorAgentOrchestrator",
+                    "AgentRunCheckpointStore",
+                    "ContextOffloadStore",
+                    "AgentStateStore"
+            );
+        }
+
+        // 验证异步/并发关键组件不含真实 synchronized 代码语法（忽略 Javadoc 注释）以避免 JDK 21 虚拟线程 Pinning
+        java.util.regex.Pattern syncKeywordPattern = java.util.regex.Pattern.compile(
+                "(?m)^\\s*(?:(?:public|private|protected|static|final)\\s+)*synchronized\\b|\\bsynchronized\\s*\\(");
+        for (String lockFile : List.of(
+                "agent/runtime/AgentBulkheadDispatcher.java",
+                "agent/runtime/DistributedSessionLeaseManager.java",
+                "agent/runtime/AclSafeRedisContextOffloadStore.java",
+                "agent/runtime/MidRunSteeringCoordinator.java",
+                "agent/runtime/BoundedInMemoryAgentRunCheckpointStore.java")) {
+            String src = java.nio.file.Files.readString(aiMainRoot.resolve(lockFile));
+            assertThat(syncKeywordPattern.matcher(src).find())
+                    .as("No synchronized lock/method in %s", lockFile)
+                    .isFalse();
+        }
+
+        // 验证严格 0 新增 Flyway 迁移（维持 24 个脚本 / V24）
+        java.nio.file.Path migrationsDir = java.nio.file.Files.exists(
+                java.nio.file.Path.of("../learning-service/src/main/resources/db/migration"))
+                ? java.nio.file.Path.of("../learning-service/src/main/resources/db/migration")
+                : java.nio.file.Path.of("backend/learning-service/src/main/resources/db/migration");
+        try (var sqlFiles = java.nio.file.Files.list(migrationsDir)) {
+            long count = sqlFiles.filter(p -> p.getFileName().toString().endsWith(".sql")).count();
+            assertThat(count).isEqualTo(24L);
+        }
+    }
 }

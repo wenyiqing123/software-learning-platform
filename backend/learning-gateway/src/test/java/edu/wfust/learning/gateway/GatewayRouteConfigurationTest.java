@@ -109,6 +109,9 @@ class GatewayRouteConfigurationTest {
         assertThat(matchingRoute(routeDefinitions, "/api/ai/matrix-health").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/admin/agent-observability/overview").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/admin/ppt-pipeline/jobs").getId()).isEqualTo("ai-service");
+        assertThat(matchingRoute(routeDefinitions, "/api/ai/runs/run_abc123/steer").getId()).isEqualTo("ai-service");
+        assertThat(matchingRoute(routeDefinitions, "/api/ai/runs/run_abc123/checkpoints").getId()).isEqualTo("ai-service");
+        assertThat(matchingRoute(routeDefinitions, "/api/ai/runs/run_abc123/resume").getId()).isEqualTo("ai-service");
 
         assertThat(hasMatchingRoute(routeDefinitions, "/internal/files/parse-pptx-slides")).isFalse();
         assertThat(hasMatchingRoute(routeDefinitions, "/internal/knowledge/triples/upsert")).isFalse();

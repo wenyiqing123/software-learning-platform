@@ -133,6 +133,22 @@ class AiSecurityConfigTest {
         mvc.perform(get("/api/ai/workspace/sess-1/files").header("Authorization", "Bearer student-jwt"))
                 .andExpect(status().isOk());
     }
+    @Test void runControlEndpointsRequireStudentRoleAndBlockAdminOrAnonymous() throws Exception {
+        for (String getEndpoint : java.util.List.of("/api/ai/runs/run_test_1/checkpoints")) {
+            mvc.perform(get(getEndpoint)).andExpect(status().isUnauthorized());
+            mvc.perform(get(getEndpoint).header("Authorization", "Bearer admin-jwt"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get(getEndpoint).header("Authorization", "Bearer student-jwt"))
+                    .andExpect(status().isOk());
+        }
+        for (String postEndpoint : java.util.List.of("/api/ai/runs/run_test_1/steer", "/api/ai/runs/run_test_1/resume")) {
+            mvc.perform(post(postEndpoint)).andExpect(status().isUnauthorized());
+            mvc.perform(post(postEndpoint).header("Authorization", "Bearer admin-jwt"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post(postEndpoint).header("Authorization", "Bearer student-jwt"))
+                    .andExpect(status().isOk());
+        }
+    }
     @Test void revokedOrInvalidRoleOrNonNumericSubjectTokenGetsUnauthorized() throws Exception {
         mvc.perform(get("/api/ai/guarded").header("Authorization", "Bearer revoked-jwt"))
                 .andExpect(status().isUnauthorized());
@@ -182,5 +198,8 @@ class AiSecurityConfigTest {
         @GetMapping("/api/ai/admin/agent-observability/overview") String adminObsOverview() { return "{}"; }
         @GetMapping("/api/ai/admin/ppt-pipeline/jobs") String adminPptJobs() { return "[]"; }
         @GetMapping("/api/ai/workspace/{sessionId}/files") String workspaceFiles(@PathVariable String sessionId) { return "{}"; }
+        @PostMapping("/api/ai/runs/{runId}/steer") String runSteer(@PathVariable String runId) { return "{}"; }
+        @GetMapping("/api/ai/runs/{runId}/checkpoints") String runCheckpoints(@PathVariable String runId) { return "{}"; }
+        @PostMapping("/api/ai/runs/{runId}/resume") String runResume(@PathVariable String runId) { return "ok"; }
     }
 }
