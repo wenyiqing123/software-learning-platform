@@ -15,6 +15,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
+  Trash2,
   X,
 } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
@@ -52,6 +53,7 @@ const props = withDefaults(defineProps<{
   defaultCourseId?: number
   defaultKnowledgePointId?: number
   downloading?: boolean
+  deletingFilename?: string
   savingNote?: boolean
   saveNoteResult?: SaveWorkspaceNoteResponse | null
   saveNoteError?: string
@@ -74,6 +76,7 @@ const props = withDefaults(defineProps<{
   defaultCourseId: undefined,
   defaultKnowledgePointId: undefined,
   downloading: false,
+  deletingFilename: '',
   savingNote: false,
   saveNoteResult: null,
   saveNoteError: '',
@@ -93,6 +96,7 @@ const emit = defineEmits<{
   close: []
   refresh: []
   download: [filename: string]
+  'delete-file': [filename: string]
   'save-note': [payload: { filename: string; request: SaveWorkspaceNotePayload }]
   'open-note-target': [targetPath: string]
   'width-change': [widthPx: number]
@@ -111,6 +115,7 @@ const drawerRef = ref<HTMLElement | null>(null)
 const selectedFilename = ref('')
 const viewTab = ref<'preview' | 'diff'>('preview')
 const selectedRevisionNum = ref<number | null>(null)
+const confirmDeleteFilename = ref('')
 
 const saveFormOpen = ref(false)
 const chosenCourseId = ref<number | undefined>(props.defaultCourseId)
@@ -478,6 +483,7 @@ watch(
   () => props.open,
   async (isOpen) => {
     if (!isOpen) {
+      confirmDeleteFilename.value = ''
       stopActiveDrag()
       emit('width-change', 0)
       return
@@ -510,8 +516,12 @@ watch(
   (list) => {
     if (!list.length) {
       selectedFilename.value = ''
+      confirmDeleteFilename.value = ''
       saveFormOpen.value = false
       return
+    }
+    if (confirmDeleteFilename.value && !list.some(f => f.filename === confirmDeleteFilename.value)) {
+      confirmDeleteFilename.value = ''
     }
     if (!list.some(f => f.filename === selectedFilename.value)) {
       selectedFilename.value = list[0].filename
@@ -520,6 +530,12 @@ watch(
   },
   { immediate: true },
 )
+
+watch(selectedFilename, (next) => {
+  if (confirmDeleteFilename.value && confirmDeleteFilename.value !== next) {
+    confirmDeleteFilename.value = ''
+  }
+})
 
 watch(
   activeFile,
@@ -559,6 +575,24 @@ watch(chosenCourseId, (nextCourseId) => {
 function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(bytes))} B`
   return `${(bytes / 1024).toFixed(1)} KB`
+}
+
+function requestDeleteFile(filename: string) {
+  if (!filename || props.deletingFilename) return
+  selectedFilename.value = filename
+  saveFormOpen.value = false
+  confirmDeleteFilename.value = filename
+}
+
+function cancelDeleteConfirm() {
+  if (props.deletingFilename) return
+  confirmDeleteFilename.value = ''
+}
+
+function confirmDeleteActiveFile() {
+  const target = confirmDeleteFilename.value || activeFile.value?.filename || ''
+  if (!target || props.deletingFilename) return
+  emit('delete-file', target)
 }
 
 function submitSaveToNote() {
@@ -903,37 +937,54 @@ onBeforeUnmount(() => {
               aria-orientation="vertical"
               aria-label="会话工作区文件列表"
             >
-              <button
+              <div
                 v-for="file in files"
                 :key="file.filename"
-                type="button"
-                role="tab"
-                class="ws-file-row"
+                role="presentation"
+                class="ws-file-row-wrap"
                 :class="{ active: file.filename === activeFile.filename }"
-                :aria-selected="file.filename === activeFile.filename"
-                :title="file.filename"
-                :data-testid="`tutor-workspace-file-${file.filename}`"
-                @click="selectedFilename = file.filename; saveFormOpen = false"
               >
-                <span class="ws-file-icon" :class="{ 'is-code': file.extension === '.mmd', 'is-csv': file.extension === '.csv' }">
-                  <FileCode2 v-if="file.extension === '.mmd'" :size="14" aria-hidden="true" />
-                  <FileSpreadsheet v-else-if="file.extension === '.csv'" :size="14" aria-hidden="true" />
-                  <FileText v-else :size="14" aria-hidden="true" />
-                </span>
-                <span class="ws-file-row-body">
-                  <span class="ws-file-row-top">
-                    <span class="ws-file-row-name">{{ file.filename }}</span>
-                    <em class="ws-rev-badge">v{{ file.revision }}</em>
+                <button
+                  type="button"
+                  role="tab"
+                  class="ws-file-row"
+                  :class="{ active: file.filename === activeFile.filename }"
+                  :aria-selected="file.filename === activeFile.filename"
+                  :title="file.filename"
+                  :data-testid="`tutor-workspace-file-${file.filename}`"
+                  @click="selectedFilename = file.filename; saveFormOpen = false"
+                >
+                  <span class="ws-file-icon" :class="{ 'is-code': file.extension === '.mmd', 'is-csv': file.extension === '.csv' }">
+                    <FileCode2 v-if="file.extension === '.mmd'" :size="14" aria-hidden="true" />
+                    <FileSpreadsheet v-else-if="file.extension === '.csv'" :size="14" aria-hidden="true" />
+                    <FileText v-else :size="14" aria-hidden="true" />
                   </span>
-                  <span class="ws-file-row-meta">
-                    <span>{{ formatFileSize(file.sizeBytes) }}</span>
-                    <span v-if="file.addedLines || file.removedLines" class="ws-diff-stats">
-                      +{{ file.addedLines }}/-{{ file.removedLines }}
+                  <span class="ws-file-row-body">
+                    <span class="ws-file-row-top">
+                      <span class="ws-file-row-name">{{ file.filename }}</span>
+                      <em class="ws-rev-badge">v{{ file.revision }}</em>
                     </span>
+                    <span class="ws-file-row-meta">
+                      <span>{{ formatFileSize(file.sizeBytes) }}</span>
+                      <span v-if="file.addedLines || file.removedLines" class="ws-diff-stats">
+                        +{{ file.addedLines }}/-{{ file.removedLines }}
+                      </span>
+                    </span>
+                    <span v-if="file.summary" class="ws-file-row-summary">{{ file.summary }}</span>
                   </span>
-                  <span v-if="file.summary" class="ws-file-row-summary">{{ file.summary }}</span>
-                </span>
-              </button>
+                </button>
+                <button
+                  type="button"
+                  class="ws-row-delete-btn"
+                  :disabled="Boolean(deletingFilename)"
+                  :title="`删除 ${file.filename}`"
+                  :aria-label="`删除 ${file.filename}`"
+                  :data-testid="`tutor-workspace-delete-row-${file.filename}`"
+                  @click.stop="requestDeleteFile(file.filename)"
+                >
+                  <Trash2 :size="13" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           </div>
         </aside>
@@ -1033,10 +1084,52 @@ onBeforeUnmount(() => {
                     <BookmarkPlus :size="13" aria-hidden="true" />
                     <span>{{ saveFormOpen ? '收起转存' : '一键转存到笔记' }}</span>
                   </button>
+                  <button
+                    type="button"
+                    class="button button-outline button-small ws-delete-btn"
+                    :disabled="Boolean(deletingFilename)"
+                    data-testid="tutor-workspace-delete"
+                    @click="requestDeleteFile(activeFile.filename)"
+                  >
+                    <Trash2 :size="13" aria-hidden="true" />
+                    <span>{{ deletingFilename === activeFile.filename ? '删除中...' : '删除' }}</span>
+                  </button>
                 </div>
               </div>
             </div>
             <p v-if="activeFile.summary" class="ws-file-summary">{{ activeFile.summary }}</p>
+          </div>
+
+          <div
+            v-if="confirmDeleteFilename === activeFile.filename"
+            class="ws-delete-confirm-bar"
+            role="alertdialog"
+            aria-label="确认删除学习产物"
+            data-testid="tutor-workspace-delete-confirm-bar"
+          >
+            <p class="ws-delete-confirm-text">
+              确认删除学习产物「{{ activeFile.filename }}」？（仅移除会话沙箱副本，不影响本机文件与已转存笔记）
+            </p>
+            <div class="ws-delete-confirm-actions">
+              <button
+                type="button"
+                class="button button-outline button-small"
+                :disabled="Boolean(deletingFilename)"
+                data-testid="tutor-workspace-delete-cancel"
+                @click="cancelDeleteConfirm"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                class="button button-small ws-btn-danger"
+                :disabled="Boolean(deletingFilename)"
+                data-testid="tutor-workspace-delete-confirm"
+                @click="confirmDeleteActiveFile"
+              >
+                {{ deletingFilename === activeFile.filename ? '删除中...' : '确认删除' }}
+              </button>
+            </div>
           </div>
 
           <div v-if="saveFormOpen" class="ws-save-note-card" data-testid="tutor-workspace-save-note-form">
@@ -1662,11 +1755,24 @@ onBeforeUnmount(() => {
   gap: 4px;
 }
 
+.ws-file-row-wrap {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  border-radius: var(--radius-sm);
+}
+
+.ws-file-row-wrap.active {
+  background: var(--accent-soft);
+}
+
 .ws-file-row {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  width: 100%;
+  flex: 1;
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid transparent;
@@ -1676,6 +1782,42 @@ onBeforeUnmount(() => {
   text-align: left;
   cursor: pointer;
   transition: color var(--motion-fast), background-color var(--motion-fast), border-color var(--motion-fast);
+}
+
+.ws-row-delete-btn {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  align-self: center;
+  width: 26px;
+  height: 26px;
+  margin-right: 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-subtle);
+  opacity: 0.68;
+  cursor: pointer;
+  transition: opacity var(--motion-fast), color var(--motion-fast), background-color var(--motion-fast), border-color var(--motion-fast);
+}
+
+.ws-file-row-wrap:hover .ws-row-delete-btn,
+.ws-file-row-wrap:focus-within .ws-row-delete-btn {
+  opacity: 1;
+}
+
+.ws-row-delete-btn:hover:not(:disabled),
+.ws-row-delete-btn:focus-visible:not(:disabled) {
+  opacity: 1;
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  outline: none;
+}
+
+.ws-row-delete-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .ws-file-row:hover {
@@ -1922,6 +2064,54 @@ onBeforeUnmount(() => {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.ws-delete-btn {
+  color: var(--danger);
+  border-color: var(--danger-border);
+}
+
+.ws-delete-btn:hover:not(:disabled) {
+  color: var(--danger-strong);
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+
+.ws-delete-confirm-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 9px 16px;
+  background: var(--danger-soft);
+  border-bottom: 1px solid var(--danger-border);
+}
+
+.ws-delete-confirm-text {
+  margin: 0;
+  flex: 1 1 220px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--danger-strong);
+}
+
+.ws-delete-confirm-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ws-btn-danger {
+  color: var(--surface);
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.ws-btn-danger:hover:not(:disabled) {
+  opacity: 0.9;
 }
 
 .ws-save-note-card {

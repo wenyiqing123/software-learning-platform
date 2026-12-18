@@ -17,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -75,6 +76,17 @@ public class WorkspaceController {
                 .header("X-Content-Type-Options", "nosniff")
                 .contentType(new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8))
                 .body(content);
+    }
+
+    @DeleteMapping("/{sessionId}/files/{filename}")
+    public WorkspaceFileListResponse deleteFile(
+            Authentication authentication,
+            @PathVariable String sessionId,
+            @PathVariable String filename
+    ) {
+        String userId = requireStudentId(authentication);
+        String validFilename = SessionWorkspaceFileService.validateFilename(filename);
+        return fileService.deleteFile(userId, sessionId, validFilename);
     }
 
     @PostMapping("/{sessionId}/files/{filename}/save-note")

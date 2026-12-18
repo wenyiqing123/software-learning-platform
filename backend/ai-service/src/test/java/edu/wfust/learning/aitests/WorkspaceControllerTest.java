@@ -37,6 +37,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -132,6 +133,45 @@ class WorkspaceControllerTest {
 
         verify(writeClient).createNoteFromWorkspace(
                 eq(12L), eq("复习讲义"), anyString(), anyList(), eq("Bearer student42-jwt"), any());
+    }
+
+    @Test
+    void deletesWorkspaceFilesWithRoleAndOwnershipChecksAndSupportsChineseFilenames() throws Exception {
+        // 匿名 401、管理员 403
+        mvc.perform(delete("/api/ai/workspace/sess-del-ctrl-1/files/review.md"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/ai/workspace/sess-del-ctrl-1/files/review.md")
+                        .header("Authorization", "Bearer admin-jwt"))
+                .andExpect(status().isForbidden());
+
+        fileService.writeFile("42", "sess-del-ctrl-1", "review.md", "# 复习讲义\n- 边界值分析", "创建讲义");
+        fileService.writeFile("42", "sess-del-ctrl-1", "数据库复习笔记.txt", "InnoDB 支持事务", "创建文本");
+
+        // 跨学生 88 删除 403；非法后缀 400
+        mvc.perform(delete("/api/ai/workspace/sess-del-ctrl-1/files/review.md")
+                        .header("Authorization", "Bearer student88-jwt"))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/ai/workspace/sess-del-ctrl-1/files/bad.html")
+                        .header("Authorization", "Bearer student42-jwt"))
+                .andExpect(status().isBadRequest());
+
+        // 本人删除中文文件名返回 200 及剩余文件列表
+        mvc.perform(delete("/api/ai/workspace/sess-del-ctrl-1/files/数据库复习笔记.txt")
+                        .header("Authorization", "Bearer student42-jwt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fileCount").value(1))
+                .andExpect(jsonPath("$.files[0].filename").value("review.md"));
+
+        // 删除最后一份文件返回空列表，再次删除返回 404
+        mvc.perform(delete("/api/ai/workspace/sess-del-ctrl-1/files/review.md")
+                        .header("Authorization", "Bearer student42-jwt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fileCount").value(0))
+                .andExpect(jsonPath("$.files").isEmpty());
+
+        mvc.perform(delete("/api/ai/workspace/sess-del-ctrl-1/files/review.md")
+                        .header("Authorization", "Bearer student42-jwt"))
+                .andExpect(status().isNotFound());
     }
 
     @org.springframework.boot.test.context.TestConfiguration

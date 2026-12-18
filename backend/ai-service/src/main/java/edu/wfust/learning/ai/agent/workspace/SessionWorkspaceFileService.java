@@ -294,46 +294,107 @@ public class SessionWorkspaceFileService {
         try {
             Path baseRoot = ensureSafeBaseDir(cfg);
             Path sessionDir = resolveSafeSessionDir(baseRoot, normUser, normSession, false);
+            return buildFileListResponse(normUser, normSession, sessionDir, cfg);
+        } catch (IOException ioEx) {
+            throw new AiFailure(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.AI_INTERNAL_ERROR, "读取沙箱文件列表失败。", true);
+        }
+    }
+
+    public WorkspaceFileListResponse deleteFile(String userId, String rawSessionId, String filename) {
+        requireEnabled();
+        String normUser = normalizeUserId(userId);
+        String normSession = normalizeSessionId(rawSessionId);
+        String validFilename = validateFilename(filename);
+
+        AgentScopeProperties.Workspace cfg = workspaceConfig();
+        ReentrantLock lock = stripeLock(normSession);
+        lock.lock();
+        try {
+            String existingOwner = readSessionOwner(normSession);
+            if (existingOwner != null && !existingOwner.equals(normUser)) {
+                throw new AiFailure(HttpStatus.FORBIDDEN, ErrorCodes.FORBIDDEN, "无权删除其他学生的会话学习产物。", true);
+            }
+            Path baseRoot = ensureSafeBaseDir(cfg);
+            Path sessionDir = resolveSafeSessionDir(baseRoot, normUser, normSession, false);
             if (!Files.exists(sessionDir, LinkOption.NOFOLLOW_LINKS)) {
+                throw new AiFailure(HttpStatus.NOT_FOUND, "WORKSPACE_FILE_NOT_FOUND",
+                        "当前会话尚未创建学习产物「" + validFilename + "」。", true);
+            }
+            Path target = resolveSafeTargetFile(sessionDir, validFilename);
+            if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                throw new AiFailure(HttpStatus.NOT_FOUND, "WORKSPACE_FILE_NOT_FOUND",
+                        "当前会话中不存在文件「" + validFilename + "」。", true);
+            }
+
+            Files.deleteIfExists(target);
+            List<Path> remainingFiles = listSafeFiles(sessionDir);
+            if (remainingFiles.isEmpty()) {
+                deleteSessionMeta(normUser, normSession);
+                deleteDirectoryIfEmpty(sessionDir);
+                deleteDirectoryIfEmpty(sessionDir.getParent());
                 return new WorkspaceFileListResponse(
                         normSession, 0L, 0, cfg.getMaxFilesPerSession(), cfg.getMaxSessionBytes(), List.of());
             }
 
-            List<Path> files = listSafeFiles(sessionDir);
-            SessionMetadata meta = loadSessionMeta(normUser, normSession);
-            Map<String, FileMetadata> fileMetaMap = meta == null ? Map.of() : meta.files();
-
-            List<WorkspaceFileView> views = new ArrayList<>(files.size());
-            long totalBytes = 0L;
-            for (Path file : files) {
-                String name = file.getFileName().toString();
-                long size = Files.size(file);
-                totalBytes += size;
-                String content = Files.readString(file, StandardCharsets.UTF_8);
-                String updatedAt = Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toInstant().toString();
-                FileMetadata fm = fileMetaMap.get(name);
-                List<WorkspaceFileRevision> revisions = fm == null ? List.of() : fm.revisions();
-                WorkspaceFileRevision latest = revisions.isEmpty() ? null : revisions.getLast();
-                views.add(new WorkspaceFileView(
-                        name,
-                        extractExtension(name),
-                        size,
-                        fm != null ? fm.revision() : 1,
-                        latest != null ? latest.summary() : "会话学习产物",
-                        content,
-                        latest != null ? latest.diffPreview() : "",
-                        latest != null ? latest.addedLines() : 0,
-                        latest != null ? latest.removedLines() : 0,
-                        revisions,
-                        latest != null ? latest.updatedAt() : updatedAt
-                ));
+            SessionMetadata existingMeta = loadSessionMeta(normUser, normSession);
+            if (existingMeta != null && existingMeta.files() != null && existingMeta.files().containsKey(validFilename)) {
+                Map<String, FileMetadata> mutableFiles = new LinkedHashMap<>(existingMeta.files());
+                mutableFiles.remove(validFilename);
+                saveSessionMeta(normUser, normSession, new SessionMetadata(mutableFiles));
             }
-            views.sort(Comparator.comparing(WorkspaceFileView::updatedAt).reversed());
-            return new WorkspaceFileListResponse(
-                    normSession, totalBytes, views.size(), cfg.getMaxFilesPerSession(), cfg.getMaxSessionBytes(), views);
+            touchSessionTimestamps(sessionDir, null);
+            return buildFileListResponse(normUser, normSession, sessionDir, cfg);
         } catch (IOException ioEx) {
-            throw new AiFailure(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.AI_INTERNAL_ERROR, "读取沙箱文件列表失败。", true);
+            log.warn("Workspace delete failed (user={}, session={}, file={}): {}", normUser, normSession, validFilename, ioEx.getMessage());
+            throw new AiFailure(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.AI_INTERNAL_ERROR, "删除沙箱文件失败。", true);
+        } finally {
+            lock.unlock();
         }
+    }
+
+    private WorkspaceFileListResponse buildFileListResponse(
+            String normUser,
+            String normSession,
+            Path sessionDir,
+            AgentScopeProperties.Workspace cfg
+    ) throws IOException {
+        if (!Files.exists(sessionDir, LinkOption.NOFOLLOW_LINKS)) {
+            return new WorkspaceFileListResponse(
+                    normSession, 0L, 0, cfg.getMaxFilesPerSession(), cfg.getMaxSessionBytes(), List.of());
+        }
+
+        List<Path> files = listSafeFiles(sessionDir);
+        SessionMetadata meta = loadSessionMeta(normUser, normSession);
+        Map<String, FileMetadata> fileMetaMap = meta == null ? Map.of() : meta.files();
+
+        List<WorkspaceFileView> views = new ArrayList<>(files.size());
+        long totalBytes = 0L;
+        for (Path file : files) {
+            String name = file.getFileName().toString();
+            long size = Files.size(file);
+            totalBytes += size;
+            String content = Files.readString(file, StandardCharsets.UTF_8);
+            String updatedAt = Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toInstant().toString();
+            FileMetadata fm = fileMetaMap.get(name);
+            List<WorkspaceFileRevision> revisions = fm == null ? List.of() : fm.revisions();
+            WorkspaceFileRevision latest = revisions.isEmpty() ? null : revisions.getLast();
+            views.add(new WorkspaceFileView(
+                    name,
+                    extractExtension(name),
+                    size,
+                    fm != null ? fm.revision() : 1,
+                    latest != null ? latest.summary() : "会话学习产物",
+                    content,
+                    latest != null ? latest.diffPreview() : "",
+                    latest != null ? latest.addedLines() : 0,
+                    latest != null ? latest.removedLines() : 0,
+                    revisions,
+                    latest != null ? latest.updatedAt() : updatedAt
+            ));
+        }
+        views.sort(Comparator.comparing(WorkspaceFileView::updatedAt).reversed());
+        return new WorkspaceFileListResponse(
+                normSession, totalBytes, views.size(), cfg.getMaxFilesPerSession(), cfg.getMaxSessionBytes(), views);
     }
 
     /**
@@ -578,6 +639,19 @@ public class SessionWorkspaceFileService {
             redis.opsForValue().set(metaKey(userId, sessionId), raw, workspaceConfig().getTtl());
         } catch (Exception ex) {
             log.debug("Redis workspace meta save fallback to memory only: {}", ex.getMessage());
+        }
+    }
+
+    private void deleteSessionMeta(String userId, String sessionId) {
+        String memKey = userId + ":" + sessionId;
+        memoryMeta.remove(memKey);
+        if (redis == null) {
+            return;
+        }
+        try {
+            redis.delete(metaKey(userId, sessionId));
+        } catch (RuntimeException ex) {
+            log.debug("Redis workspace meta delete fallback to memory only: {}", ex.getMessage());
         }
     }
 

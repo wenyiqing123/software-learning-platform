@@ -342,4 +342,37 @@ describe('TutorWorkspaceDrawer', () => {
     await select.setValue('mysql的存储引擎学习笔记.txt')
     expect(wrapper.emitted('change-local-write-target')?.[0]).toEqual(['mysql的存储引擎学习笔记.txt'])
   })
+
+  it('requires inline confirmation before emitting delete-file from toolbar or list row and locks while deleting', async () => {
+    const wrapper = mount(TutorWorkspaceDrawer, {
+      props: {
+        open: true,
+        workspace: sampleWorkspace,
+        courses,
+        knowledgePoints: points,
+      },
+    })
+
+    // 1. 点击工具栏删除按钮 -> 展开二次确认条，点击取消不触发 delete-file
+    expect(wrapper.find('[data-testid="tutor-workspace-delete-confirm-bar"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="tutor-workspace-delete"]').trigger('click')
+    const bar = wrapper.get('[data-testid="tutor-workspace-delete-confirm-bar"]')
+    expect(bar.text()).toContain('需求分析讲义.md')
+    expect(wrapper.emitted('delete-file')).toBeUndefined()
+
+    await wrapper.get('[data-testid="tutor-workspace-delete-cancel"]').trigger('click')
+    expect(wrapper.find('[data-testid="tutor-workspace-delete-confirm-bar"]').exists()).toBe(false)
+
+    // 2. 点击列表中第二行（复习清单.csv）的删除图标 -> 自动切换激活该文件并弹出确认条，确认后抛出准确文件名
+    await wrapper.get('[data-testid="tutor-workspace-delete-row-复习清单.csv"]').trigger('click')
+    expect(wrapper.get('[data-testid="tutor-workspace-delete-confirm-bar"]').text()).toContain('复习清单.csv')
+    await wrapper.get('[data-testid="tutor-workspace-delete-confirm"]').trigger('click')
+    expect(wrapper.emitted('delete-file')).toEqual([['复习清单.csv']])
+
+    // 3. deletingFilename 匹配时禁用确认/取消与行删除按钮防止重复提交
+    await wrapper.setProps({ deletingFilename: '复习清单.csv' })
+    expect(wrapper.get('[data-testid="tutor-workspace-delete-confirm"]').text()).toContain('删除中')
+    expect((wrapper.get('[data-testid="tutor-workspace-delete-confirm"]').element as HTMLButtonElement).disabled).toBe(true)
+    expect((wrapper.get('[data-testid="tutor-workspace-delete"]').element as HTMLButtonElement).disabled).toBe(true)
+  })
 })

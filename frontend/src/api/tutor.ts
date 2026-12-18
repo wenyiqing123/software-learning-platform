@@ -270,3 +270,8 @@ export const saveWorkspaceFileToNote = (
   payload,
 ).then((r) => r.data)
 
+export const deleteWorkspaceFile = (sessionId: string | number, filename: string) =>
+  api.delete<WorkspaceFileListResponse>(
+    `/ai/workspace/${encodeURIComponent(String(sessionId))}/files/${encodeURIComponent(filename)}`,
+  ).then((r) => r.data)
+

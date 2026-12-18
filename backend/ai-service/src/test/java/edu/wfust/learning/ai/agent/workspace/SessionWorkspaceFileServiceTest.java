@@ -184,4 +184,75 @@ class SessionWorkspaceFileServiceTest {
             Files.deleteIfExists(realOutside);
         }
     }
+
+    @Test
+    void deletesWorkspaceFilesReleasesQuotaCleansEmptyDirsAndUsesSingleKeyDelete() {
+        Map<String, String> redisBacking = new ConcurrentHashMap<>();
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.get(anyString())).thenAnswer(inv -> redisBacking.get(inv.getArgument(0, String.class)));
+        doAnswer(inv -> {
+            redisBacking.put(inv.getArgument(0, String.class), inv.getArgument(1, String.class));
+            return null;
+        }).when(ops).set(anyString(), anyString(), any(Duration.class));
+        when(ops.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenAnswer(inv -> {
+            String k = inv.getArgument(0, String.class);
+            String v = inv.getArgument(1, String.class);
+            return redisBacking.putIfAbsent(k, v) == null;
+        });
+        when(redis.delete(anyString())).thenAnswer(inv -> redisBacking.remove(inv.getArgument(0, String.class)) != null);
+
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getWorkspace().setBaseDir(tempRoot.toString());
+        props.getWorkspace().setMaxFileBytes(4096);
+        props.getWorkspace().setMaxFilesPerSession(3);
+        props.getWorkspace().setMaxSessionBytes(16384);
+
+        SessionWorkspaceFileService service = new SessionWorkspaceFileService(props, redis, Clock.systemUTC());
+        service.writeFile("42", "sess-del", "a.md", "# A", "A");
+        service.writeFile("42", "sess-del", "b.md", "# B", "B");
+        service.writeFile("42", "sess-del", "中文笔记.txt", "MySQL 存储引擎", "文本");
+
+        // 跨学生删除拒绝 403，非法文件名拒绝 400
+        assertThatThrownBy(() -> service.deleteFile("88", "sess-del", "a.md"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.FORBIDDEN));
+        assertThatThrownBy(() -> service.deleteFile("42", "sess-del", "../a.md"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.BAD_REQUEST));
+        assertThatThrownBy(() -> service.deleteFile("42", "sess-del", "bad.html"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.BAD_REQUEST));
+
+        // 删除后释放配额，可继续新建第 3 个文件
+        WorkspaceModels.WorkspaceFileListResponse afterOne = service.deleteFile("42", "sess-del", "b.md");
+        assertThat(afterOne.fileCount()).isEqualTo(2);
+        assertThat(afterOne.files()).extracting(WorkspaceModels.WorkspaceFileView::filename)
+                .containsExactlyInAnyOrder("a.md", "中文笔记.txt");
+        service.writeFile("42", "sess-del", "d.csv", "k,v\n1,2", "CSV");
+
+        // 连续删除至空：释放目录并单键 DEL 元数据，同时保留 ownerKey 防抢占
+        service.deleteFile("42", "sess-del", "a.md");
+        service.deleteFile("42", "sess-del", "中文笔记.txt");
+        WorkspaceModels.WorkspaceFileListResponse afterAll = service.deleteFile("42", "sess-del", "d.csv");
+        assertThat(afterAll.fileCount()).isZero();
+        assertThat(afterAll.totalBytes()).isZero();
+        assertThat(afterAll.files()).isEmpty();
+        assertThat(Files.exists(tempRoot.resolve("42").resolve("sess-del"))).isFalse();
+        assertThat(Files.exists(tempRoot.resolve("42"))).isFalse();
+        assertThat(redisBacking).doesNotContainKey("slp:as:ws:meta:42:sess-del");
+        assertThat(redisBacking).containsEntry("slp:as:ws:owner:sess-del", "42");
+
+        // 重复删除不存在文件抛 404
+        assertThatThrownBy(() -> service.deleteFile("42", "sess-del", "d.csv"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.NOT_FOUND));
+
+        verify(redis).delete("slp:as:ws:meta:42:sess-del");
+        verify(redis, never()).keys(anyString());
+        verify(redis, never()).opsForHash();
+        verify(redis, never()).opsForList();
+    }
 }

@@ -281,6 +281,7 @@ const workspaceError = ref('')
 const workspaceData = ref<WorkspaceFileListResponse | null>(null)
 const workspaceHighlightFilename = ref('')
 const workspaceDownloading = ref(false)
+const workspaceDeletingFilename = ref('')
 const workspaceSavingNote = ref(false)
 const workspaceSaveNoteResult = ref<SaveWorkspaceNoteResponse | null>(null)
 const workspaceSaveNoteError = ref('')
@@ -309,6 +310,7 @@ function clearWorkspaceState() {
   workspaceData.value = null
   workspaceHighlightFilename.value = ''
   workspaceDownloading.value = false
+  workspaceDeletingFilename.value = ''
   workspaceSavingNote.value = false
   workspaceSaveNoteResult.value = null
   workspaceSaveNoteError.value = ''
@@ -395,6 +397,27 @@ async function handleWorkspaceDownload(filename: string) {
     showCopyFeedback('err', apiError(e, '文件下载失败'))
   } finally {
     workspaceDownloading.value = false
+  }
+}
+
+async function handleWorkspaceDelete(filename: string) {
+  if (!sessionId.value || !filename || !learningApi.deleteWorkspaceFile || workspaceDeletingFilename.value) return
+  workspaceDeletingFilename.value = filename
+  try {
+    const updated = await learningApi.deleteWorkspaceFile(String(sessionId.value), filename)
+    workspaceData.value = updated
+    if (workspaceHighlightFilename.value === filename) {
+      workspaceHighlightFilename.value = ''
+    }
+    const pending = localDirectory.pendingWrite.value
+    if (pending && (pending.sourceFilename === filename || pending.filename === filename)) {
+      localDirectory.cancelPendingWrite()
+    }
+    showCopyFeedback('ok', `已删除「${filename}」`)
+  } catch (e) {
+    showCopyFeedback('err', apiError(e, '删除学习产物失败'))
+  } finally {
+    workspaceDeletingFilename.value = ''
   }
 }
 
@@ -2478,6 +2501,7 @@ function toggleSidebarDesktop() {
           :default-course-id="resolvedCourseId"
           :default-knowledge-point-id="defaultWorkspacePointId"
           :downloading="workspaceDownloading"
+          :deleting-filename="workspaceDeletingFilename"
           :saving-note="workspaceSavingNote"
           :save-note-result="workspaceSaveNoteResult"
           :save-note-error="workspaceSaveNoteError"
@@ -2494,6 +2518,7 @@ function toggleSidebarDesktop() {
           @close="workspaceDrawerOpen = false"
           @refresh="loadWorkspaceFiles(sessionId)"
           @download="handleWorkspaceDownload"
+          @delete-file="handleWorkspaceDelete"
           @save-note="handleWorkspaceSaveNote"
           @open-note-target="openWorkspaceNoteTarget"
           @width-change="workspaceDrawerWidth = $event"
