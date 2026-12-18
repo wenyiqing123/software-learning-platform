@@ -111,6 +111,23 @@ class HybridTutorIntentRouterTest {
         assertThat(txtEditRoute.source()).isEqualTo(RouteSource.RULE);
         assertThat(txtEditRoute.activeToolGroups()).contains(ToolGroup.WORKSPACE_FILE);
 
+        IntentRouteDecision naturalTxtEditRoute = router.route(
+                new AnswerRequest("将工作区内文本文件内容修改成mysql的存储引擎", QaMode.RANKED), null);
+        assertThat(naturalTxtEditRoute.intent()).isEqualTo(TutorIntent.DOC_AUTHORING);
+        assertThat(naturalTxtEditRoute.source()).isEqualTo(RouteSource.RULE);
+        assertThat(naturalTxtEditRoute.activeToolGroups()).contains(ToolGroup.WORKSPACE_FILE);
+
+        IntentRouteDecision naturalDocEditRoute = router.route(
+                new AnswerRequest("把工作区里的文档内容改成红黑树", QaMode.RANKED), null);
+        assertThat(naturalDocEditRoute.intent()).isEqualTo(TutorIntent.DOC_AUTHORING);
+        assertThat(naturalDocEditRoute.source()).isEqualTo(RouteSource.RULE);
+        assertThat(naturalDocEditRoute.activeToolGroups()).contains(ToolGroup.WORKSPACE_FILE);
+
+        IntentRouteDecision pureMysqlQa = router.route(
+                new AnswerRequest("MySQL 存储引擎有哪些？", QaMode.RANKED), null);
+        assertThat(pureMysqlQa.intent()).isEqualTo(TutorIntent.CONCEPT_QA);
+        assertThat(pureMysqlQa.source()).isEqualTo(RouteSource.RULE);
+
         IntentRouteDecision hitlRoute = router.route(new AnswerRequest("请把等价类划分要点保存成笔记", QaMode.RANKED), null);
         assertThat(hitlRoute.intent()).isEqualTo(TutorIntent.STUDY_ACTION_HITL);
         assertThat(hitlRoute.activeToolGroups()).contains(ToolGroup.HITL_WRITE, ToolGroup.LEARNER_CONTEXT);

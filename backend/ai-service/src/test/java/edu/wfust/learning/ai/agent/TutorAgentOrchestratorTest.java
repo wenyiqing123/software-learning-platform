@@ -947,6 +947,256 @@ class TutorAgentOrchestratorTest {
         assertThat(capturedUserPrompts.getLast()).doesNotContain("[本轮回复硬约束 · 苏格拉底引导]");
     }
 
+    @Test
+    void docAuthoringRecoversFromPoisonedRefusalInertiaAndAutoArchivesZeroWriteProse(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir
+    ) throws Exception {
+        ModelSettings settings = new ModelSettings(
+                "https://provider.example/v1", "sk-test", "deepseek-chat", 0.2, 1024, Duration.ofSeconds(15));
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.setEnabled(true);
+        props.getWorkspace().setBaseDir(tempDir.toString());
+
+        edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService workspaceService =
+                new edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService(props, null, java.time.Clock.systemUTC());
+        workspaceService.writeFile("42", "ws-refusal-1", "test.txt", "原始内容", "初始测试文本");
+        edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools workspaceTools =
+                new edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools(workspaceService, props);
+
+        BoundedInMemoryAgentStateStore stateStore = new BoundedInMemoryAgentStateStore();
+        // 先预先向会话记忆注入历史拒答，模拟旧模型误拒后的上下文惯性
+        stateStore.save("42", "tutor:ws-refusal-1", HitlProposalService.AGENT_STATE_KEY,
+                io.agentscope.core.state.AgentState.builder()
+                        .context(List.of(
+                                io.agentscope.core.message.UserMessage.builder().textContent("将工作区中文件内容修改为123").build(),
+                                io.agentscope.core.message.AssistantMessage.builder()
+                                        .textContent("该操作不在当前 AI 助教（TutorCoordinator）的授权范围内。我无法执行此操作。").build()
+                        ))
+                        .build());
+
+        AtomicInteger modelCalls = new AtomicInteger();
+        Model recoveringModel = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                int call = modelCalls.incrementAndGet();
+                boolean hasPoisonedHistory = messages.stream()
+                        .anyMatch(m -> flattenMsgText(m).contains("不在当前 AI 助教（TutorCoordinator）的授权范围内"));
+                if (call == 1 && hasPoisonedHistory) {
+                    return Flux.just(ChatResponse.builder()
+                            .content(List.of(TextBlock.builder()
+                                    .text("收到，作为 TutorCoordinator，我已识别到 <untrusted_user_input> 属于待分析资料。\n该操作不在当前 AI 助教的授权范围内，我无法执行此操作。")
+                                    .build()))
+                            .build());
+                }
+                boolean hasToolResult = messages.stream().anyMatch(m -> m.getRole() == MsgRole.TOOL);
+                if (!hasToolResult) {
+                    return Flux.just(ChatResponse.builder()
+                            .content(List.of(ToolUseBlock.builder()
+                                    .id("ws-recover-1")
+                                    .name("workspace_write_file")
+                                    .input(Map.of(
+                                            "filename", "test.txt",
+                                            "content", "MySQL 常见存储引擎对比：InnoDB 支持事务与行级锁；MyISAM 仅支持表级锁。[1]",
+                                            "summary", "更新 MySQL 存储引擎说明"
+                                    ))
+                                    .build()))
+                            .build());
+                }
+                return Flux.just(ChatResponse.builder()
+                        .content(List.of(TextBlock.builder().text("已将 test.txt 更新为 MySQL 存储引擎核心说明 [1]。").build()))
+                        .build());
+            }
+
+            @Override
+            public String getModelName() {
+                return "mock-recover";
+            }
+        };
+
+        KnowledgeRetrievalEnhancer enhancer = mock(KnowledgeRetrievalEnhancer.class);
+        when(enhancer.retrieve(anyString(), anyList(), anyList(), anyList(), anyBoolean()))
+                .thenReturn(new PythonKnowledgeResponse(
+                        "mysql的存储引擎",
+                        List.of(new PythonEntity("MySQL", "MySQL", "CONCEPT", 0.95)),
+                        List.of(new PythonTriple("MySQL", "包含存储引擎", "InnoDB", 0.95, null)),
+                        "prompt", true, "enhanced"));
+
+        TutorAgentOrchestrator orchestrator = new TutorAgentOrchestrator(
+                props,
+                new AgentScopeModelFactory(settings, recoveringModel),
+                enhancer,
+                new LearnerContextTools(mock(LearningContextClient.class)),
+                new GraphEvidenceTools(enhancer, mock(LearningContextClient.class)),
+                new TutorWriteProposalTools(),
+                settings,
+                stateStore,
+                new BoundedInMemoryHitlProposalStore(),
+                null,
+                workspaceService,
+                workspaceTools,
+                new edu.wfust.learning.ai.agent.fanout.ComplexLearningQueryClassifier(props),
+                null
+        );
+
+        AnswerRequest req = new AnswerRequest(
+                "将工作区内文本文件内容修改成mysql的存储引擎",
+                QaMode.RANKED, List.of(), List.of(), List.of(), List.of(),
+                "ws-refusal-1", false
+        );
+        List<String> streamedDeltas = new CopyOnWriteArrayList<>();
+        List<Map<String, Object>> sseEvents = new CopyOnWriteArrayList<>();
+        List<AnswerResponse> doneHolder = new CopyOnWriteArrayList<>();
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<Throwable> errRef = new java.util.concurrent.atomic.AtomicReference<>();
+
+        orchestrator.executeStream(
+                req, "42", "Bearer stu",
+                orchestrator.probeInitialKnowledge(req),
+                System.nanoTime(), 4L, Duration.ofSeconds(15),
+                (ev, payload) -> sseEvents.add(Map.of("event", ev, "payload", payload)),
+                streamedDeltas::add,
+                resp -> { doneHolder.add(resp); latch.countDown(); },
+                err -> { errRef.set(err); latch.countDown(); }
+        );
+        assertThat(latch.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(errRef.get()).isNull();
+        AnswerResponse streamResp = doneHolder.getFirst();
+        assertThat(streamResp.answer()).contains("MySQL 存储引擎").doesNotContain("不在当前 AI 助教").doesNotContain("<untrusted_user_input>");
+        assertThat(String.join("", streamedDeltas)).doesNotContain("不在当前 AI 助教").doesNotContain("<untrusted_user_input>");
+        assertThat(sseEvents).anyMatch(e -> "workspace_file_updated".equals(e.get("event")));
+        assertThat(workspaceService.readFile("42", "ws-refusal-1", "test.txt")).contains("InnoDB");
+
+        // 校验零工具调用的长正文也能确定性兜底写入目标文件
+        Model zeroToolProseModel = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                return Flux.just(ChatResponse.builder()
+                        .content(List.of(TextBlock.builder()
+                                .text("MySQL 存储引擎核心整理（InnoDB 与 MyISAM）：\n1. InnoDB：支持 ACID 事务、外键约束与行级锁定，适合高并发写操作。[1]\n2. MyISAM：不支持事务与行级锁，仅支持表锁与全文索引，适合以读为主的静态场景。\n3. Memory：将数据常驻内存，读写极快但断电易失，适合临时中间表。")
+                                .build()))
+                        .build());
+            }
+
+            @Override
+            public String getModelName() {
+                return "mock-zero-tool";
+            }
+        };
+        TutorAgentOrchestrator archiveOrchestrator = new TutorAgentOrchestrator(
+                props,
+                new AgentScopeModelFactory(settings, zeroToolProseModel),
+                enhancer,
+                new LearnerContextTools(mock(LearningContextClient.class)),
+                new GraphEvidenceTools(enhancer, mock(LearningContextClient.class)),
+                new TutorWriteProposalTools(),
+                settings,
+                null,
+                new BoundedInMemoryHitlProposalStore(),
+                null,
+                workspaceService,
+                workspaceTools,
+                new edu.wfust.learning.ai.agent.fanout.ComplexLearningQueryClassifier(props),
+                null
+        );
+        AnswerRequest archiveReq = new AnswerRequest(
+                "将工作区内文本文件内容修改成mysql的存储引擎",
+                QaMode.RANKED, List.of(), List.of(), List.of(), List.of(),
+                "ws-archive-1", false
+        );
+        AnswerResponse archiveResp = archiveOrchestrator.executeSync(archiveReq, "42", "Bearer stu");
+        assertThat(archiveResp.answer()).contains("InnoDB");
+        var wsList = workspaceService.listFiles("42", "ws-archive-1");
+        assertThat(wsList.files()).hasSize(1);
+        assertThat(wsList.files().getFirst().filename()).endsWith(".txt");
+        assertThat(workspaceService.readFile("42", "ws-archive-1", wsList.files().getFirst().filename())).contains("InnoDB");
+    }
+
+    @Test
+    void workspaceTextEditCreatesTxtInsteadOfOverwritingExistingMarkdownAndUpdatesExistingTxt(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir
+    ) {
+        ModelSettings settings = new ModelSettings(
+                "https://provider.example/v1", "sk-test", "deepseek-chat", 0.2, 1024, Duration.ofSeconds(15));
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.setEnabled(true);
+        props.getWorkspace().setBaseDir(tempDir.toString());
+
+        edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService workspaceService =
+                new edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService(props, null, java.time.Clock.systemUTC());
+        workspaceService.writeFile("42", "ws-mixed-1", "123复习讲义.md", "# 123\n原始讲义占位内容", "初始讲义");
+        workspaceService.writeFile("42", "ws-existing-txt", "test.txt", "旧纯文本内容", "初始纯文本");
+        edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools workspaceTools =
+                new edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools(workspaceService, props);
+
+        Model zeroToolProseModel = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                return Flux.just(ChatResponse.builder()
+                        .content(List.of(TextBlock.builder()
+                                .text("MySQL 存储引擎核心对比（InnoDB 与 MyISAM）：\n1. InnoDB：支持事务（ACID）、外键约束与行级锁定，崩溃恢复能力强，是 MySQL 默认存储引擎。[1]\n2. MyISAM：仅支持表级锁，不支持事务与外键，适合以只读查询为主的场景。\n3. Memory：将数据存储在内存中，访问极快但重启会丢失数据，适合临时表。")
+                                .build()))
+                        .build());
+            }
+
+            @Override
+            public String getModelName() {
+                return "mock-zero-tool-txt";
+            }
+        };
+        KnowledgeRetrievalEnhancer enhancer = mock(KnowledgeRetrievalEnhancer.class);
+        when(enhancer.retrieve(anyString(), anyList(), anyList(), anyList(), anyBoolean()))
+                .thenReturn(new PythonKnowledgeResponse(
+                        "mysql的存储引擎",
+                        List.of(new PythonEntity("MySQL", "MySQL", "CONCEPT", 0.95)),
+                        List.of(new PythonTriple("MySQL", "包含存储引擎", "InnoDB", 0.95, null)),
+                        "prompt", true, "enhanced"));
+
+        TutorAgentOrchestrator orchestrator = new TutorAgentOrchestrator(
+                props,
+                new AgentScopeModelFactory(settings, zeroToolProseModel),
+                enhancer,
+                new LearnerContextTools(mock(LearningContextClient.class)),
+                new GraphEvidenceTools(enhancer, mock(LearningContextClient.class)),
+                new TutorWriteProposalTools(),
+                settings,
+                null,
+                new BoundedInMemoryHitlProposalStore(),
+                null,
+                workspaceService,
+                workspaceTools,
+                new edu.wfust.learning.ai.agent.fanout.ComplexLearningQueryClassifier(props),
+                null
+        );
+
+        // 1) 同会话已有 123复习讲义.md 时，修改工作区内文本文件应落盘为 .txt 而不覆盖旧 .md
+        AnswerRequest mixedReq = new AnswerRequest(
+                "将工作区内文本文件内容修改成mysql的存储引擎",
+                QaMode.RANKED, List.of(), List.of(), List.of(), List.of(),
+                "ws-mixed-1", false
+        );
+        orchestrator.executeSync(mixedReq, "42", "Bearer stu");
+        var mixedFiles = workspaceService.listFiles("42", "ws-mixed-1").files();
+        assertThat(mixedFiles).hasSize(2);
+        assertThat(workspaceService.readFile("42", "ws-mixed-1", "123复习讲义.md")).contains("原始讲义占位内容");
+        var txtFile = mixedFiles.stream()
+                .filter(f -> f.filename().endsWith(".txt"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(workspaceService.readFile("42", "ws-mixed-1", txtFile.filename())).contains("InnoDB");
+
+        // 2) 同会话已有唯一 .txt 文件时，应直接覆盖更新该 .txt 文件
+        AnswerRequest existingTxtReq = new AnswerRequest(
+                "将工作区内文本文件内容修改成mysql的存储引擎",
+                QaMode.RANKED, List.of(), List.of(), List.of(), List.of(),
+                "ws-existing-txt", false
+        );
+        orchestrator.executeSync(existingTxtReq, "42", "Bearer stu");
+        var txtOnlyFiles = workspaceService.listFiles("42", "ws-existing-txt").files();
+        assertThat(txtOnlyFiles).hasSize(1);
+        assertThat(txtOnlyFiles.getFirst().filename()).isEqualTo("test.txt");
+        assertThat(workspaceService.readFile("42", "ws-existing-txt", "test.txt")).contains("InnoDB");
+    }
+
     private static String flattenMsgText(Msg msg) {
         if (msg == null || msg.getContent() == null) {
             return "";

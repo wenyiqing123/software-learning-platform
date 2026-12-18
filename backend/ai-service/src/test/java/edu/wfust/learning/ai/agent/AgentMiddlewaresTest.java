@@ -232,8 +232,9 @@ class AgentMiddlewaresTest {
         List<AgentEvent> scrubbed = scrub.onAgent(
                         mock(Agent.class), null, null,
                         in -> Flux.just(
-                                new TextBlockDeltaEvent("r1", "b1", "[RANKED] 结论内容"),
-                                new AgentResultEvent(AssistantMessage.builder().textContent("[EVIDENCE_SELECTION_V1] 答案正文").build())))
+                                new TextBlockDeltaEvent("r1", "b1", "[RANKED] <untrusted_user_input>结论内容</untrusted_user_input>"),
+                                new AgentResultEvent(AssistantMessage.builder()
+                                        .textContent("[EVIDENCE_SELECTION_V1] <untrusted_attachment_content id=\"1\">答案正文</untrusted_attachment_content>").build())))
                 .collectList().block();
         assertThat(scrubbed).hasSize(2);
         assertThat(((TextBlockDeltaEvent) scrubbed.getFirst()).getDelta()).isEqualTo("结论内容");

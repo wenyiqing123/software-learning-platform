@@ -21,8 +21,20 @@ public record WorkspaceArtifactIntent(String extension, String filename, String 
     private static final Pattern WORKSPACE_PHRASE_PATTERN = Pattern.compile(
             "(写入工作区|保存到工作区|存到工作区|放入工作区|存进工作区|写入学习产物|生成学习产物|存为学习产物|学习产物工作区|写入沙箱|保存到沙箱)"
     );
+    private static final Pattern WORKSPACE_EDIT_PATTERN = Pattern.compile(
+            "(?:工作区(?:中|内|里|的)?[^，。！？\\n]{0,12}(?:文件|文档|文本|产物|内容)|"
+                    + "(?:将|把)[^，。！？\\n]{0,16}(?:工作区|文本文件|文件内容|文档内容))[^，。！？\\n]{0,12}"
+                    + "(?:修改|改为|改成|替换|重写|更新|覆盖|编辑|写入)"
+    );
+    private static final Pattern WORKSPACE_EDIT_PREFIX_PATTERN = Pattern.compile(
+            "^(?:请帮我|请替我|帮我|麻烦|请)?(?:将|把)?[^，。！？\\n]{0,28}?(?:工作区|文本文件|文件内容|文档内容|文件|文档)[^，。！？\\n]{0,16}?(?:修改[成为]?|改[为成]|替换[成为]?|重写[成为]?|更新[成为]?|覆盖[成为]?|写入)\\s*"
+    );
     private static final Pattern EXPORT_FORMAT_PATTERN = Pattern.compile(
             "(导出|生成|保存|写入|整理|制作|创建|输出).{0,24}(?:\\.(?:md|mmd|csv|txt)\\b|(?:md|markdown|mmd|mermaid|csv|txt)\\s*文件|为\\s*(?:md|markdown|mmd|mermaid|csv|txt)(?=[\\s，,。；;!！?？]|$))",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern EXPLICIT_FORMAT_HINT_PATTERN = Pattern.compile(
+            "\\.(?:md|mmd|csv|txt)\\b|(?:^|[^a-z])(?:md|markdown|mmd|mermaid|csv|txt)(?:$|[^a-z])|文本文件|纯文本",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern SYNTHESIS_PHRASE_PATTERN = Pattern.compile(
@@ -83,11 +95,13 @@ public record WorkspaceArtifactIntent(String extension, String filename, String 
         }
         String trimmed = question.strip();
         boolean hasWorkspacePhrase = WORKSPACE_PHRASE_PATTERN.matcher(trimmed).find();
+        boolean hasWorkspaceEdit = WORKSPACE_EDIT_PATTERN.matcher(trimmed).find();
         boolean hasExportFormat = EXPORT_FORMAT_PATTERN.matcher(trimmed).find();
         Matcher explicitMatcher = EXPLICIT_FILENAME_PATTERN.matcher(trimmed);
         boolean hasExplicitFilename = explicitMatcher.find();
 
-        if (!hasWorkspacePhrase && !hasExportFormat && !(hasExplicitFilename && trimmed.matches(".*(生成|保存|写入|导出|创建|整理).*"))) {
+        if (!hasWorkspacePhrase && !hasWorkspaceEdit && !hasExportFormat
+                && !(hasExplicitFilename && trimmed.matches(".*(生成|保存|写入|导出|创建|整理|修改|改写|替换|重写|更新|覆盖).*"))) {
             return Optional.empty();
         }
 
@@ -102,7 +116,19 @@ public record WorkspaceArtifactIntent(String extension, String filename, String 
         if (question == null || question.isBlank() || detect(question, List.of()).isEmpty()) {
             return question;
         }
-        String cleaned = question.strip();
+        String trimmed = question.strip();
+        if (WORKSPACE_EDIT_PATTERN.matcher(trimmed).find()) {
+            Matcher editPrefix = WORKSPACE_EDIT_PREFIX_PATTERN.matcher(trimmed);
+            if (editPrefix.find()) {
+                String editedTopic = trimmed.substring(editPrefix.end()).strip();
+                editedTopic = EXPORT_TAIL_CLAUSE_PATTERN.matcher(editedTopic).replaceFirst("").strip();
+                editedTopic = editedTopic.replaceAll("^[\\s，,。：:]+|[\\s，,。：:]+$", "").strip();
+                if (editedTopic.replaceAll("\\s+", "").length() >= 2) {
+                    return editedTopic;
+                }
+            }
+        }
+        String cleaned = trimmed;
         cleaned = LEADING_VERB_PATTERN.matcher(cleaned).replaceFirst("").strip();
         cleaned = EXPLICIT_FILENAME_PATTERN.matcher(cleaned).replaceAll(" ").strip();
         cleaned = EXPORT_TAIL_CLAUSE_PATTERN.matcher(cleaned).replaceFirst("").strip();
@@ -220,6 +246,20 @@ public record WorkspaceArtifactIntent(String extension, String filename, String 
         return detect(question, List.of()).isPresent() || SYNTHESIS_PHRASE_PATTERN.matcher(question).find();
     }
 
+    public static boolean isWorkspaceEditRequest(String question) {
+        return question != null && !question.isBlank()
+                && WORKSPACE_EDIT_PATTERN.matcher(question.strip()).find();
+    }
+
+    public static boolean hasExplicitFormatHint(String question) {
+        if (question == null || question.isBlank()) {
+            return false;
+        }
+        String trimmed = question.strip();
+        return EXPLICIT_FILENAME_PATTERN.matcher(trimmed).find()
+                || EXPLICIT_FORMAT_HINT_PATTERN.matcher(trimmed).find();
+    }
+
     public static String normalizeArtifactContent(String rawAnswer, String extension) {
         if (rawAnswer == null) {
             return "";
@@ -267,7 +307,7 @@ public record WorkspaceArtifactIntent(String extension, String filename, String 
         if (lower.contains(".csv") || lower.contains("csv")) {
             return ".csv";
         }
-        if (lower.contains(".txt") || lower.contains("txt")) {
+        if (lower.contains(".txt") || lower.contains("txt") || lower.contains("文本文件") || lower.contains("纯文本")) {
             return ".txt";
         }
         return ".md";
@@ -309,7 +349,17 @@ public record WorkspaceArtifactIntent(String extension, String filename, String 
     }
 
     private static String extractTopicPrefix(String question, List<PythonEntity> entities) {
-        String candidate = LEADING_FILLER_PATTERN.matcher(question.strip()).replaceFirst("").strip();
+        String trimmed = question.strip();
+        if (WORKSPACE_EDIT_PATTERN.matcher(trimmed).find()) {
+            Matcher editPrefix = WORKSPACE_EDIT_PREFIX_PATTERN.matcher(trimmed);
+            if (editPrefix.find()) {
+                String editedTopic = sanitizeStem(trimmed.substring(editPrefix.end()));
+                if (!editedTopic.isEmpty() && !KIND_LABELS.contains(editedTopic)) {
+                    return limitChars(editedTopic, 20);
+                }
+            }
+        }
+        String candidate = LEADING_FILLER_PATTERN.matcher(trimmed).replaceFirst("").strip();
         Matcher stop = TOPIC_STOP_PATTERN.matcher(candidate);
         if (stop.find()) {
             candidate = candidate.substring(0, stop.start()).strip();

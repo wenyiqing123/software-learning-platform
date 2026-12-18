@@ -39,6 +39,14 @@ public final class EvidenceAndAntiCheatMiddleware implements MiddlewareBase {
             "\\[(?:EVIDENCE_SELECTION_V\\d+|GROUNDED_ANSWER_V\\d+|DIRECT|TRIPLES|RANKED|COMPARE)\\]\\s*",
             Pattern.CASE_INSENSITIVE
     );
+    private static final Pattern USER_INPUT_TAG_PATTERN = Pattern.compile(
+            "</?\\s*untrusted_user_input\\b[^>]*>\\s*",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern ATTACHMENT_TAG_PATTERN = Pattern.compile(
+            "</?\\s*untrusted_attachment_content\\b[^>]*>\\s*",
+            Pattern.CASE_INSENSITIVE
+    );
 
     @Override
     public int order() {
@@ -117,14 +125,14 @@ public final class EvidenceAndAntiCheatMiddleware implements MiddlewareBase {
 
     private AgentEvent scrubModelEvent(AgentEvent event) {
         if (event instanceof TextBlockDeltaEvent delta) {
-            String clean = scrubModelOutput(delta.getDelta());
+            String clean = scrubAssistantOutput(delta.getDelta());
             if (!clean.equals(delta.getDelta())) {
                 return new TextBlockDeltaEvent(
                         delta.getId(), delta.getCreatedAt(), delta.getReplyId(), delta.getBlockId(), clean);
             }
         } else if (event instanceof AgentResultEvent result && result.getResult() != null) {
             String raw = result.getResult().getTextContent();
-            String clean = scrubModelOutput(raw);
+            String clean = scrubAssistantOutput(raw);
             if (!clean.equals(raw)) {
                 Msg rebuilt = AssistantMessage.builder()
                         .name(result.getResult().getName())
@@ -174,10 +182,24 @@ public final class EvidenceAndAntiCheatMiddleware implements MiddlewareBase {
         return ANSWER_FIELD_PATTERN.matcher(raw).replaceAll("\"$1\":\"[已屏蔽敏感答案字段]\"");
     }
 
+    /**
+     * 剥离模型对外回复中的后台标记以及输入/附件定界符标签。
+     * 与 {@link #scrubModelOutput(String)} 拆分，确保 {@link AgentStateSanitizer}
+     * 仍可依据 {@code <untrusted_attachment_content>} 定界符完成附件原文折叠脱敏。
+     */
+    public static String scrubAssistantOutput(String raw) {
+        String scrubbed = scrubModelOutput(raw);
+        if (scrubbed.isEmpty()) {
+            return "";
+        }
+        return ATTACHMENT_TAG_PATTERN.matcher(scrubbed).replaceAll("");
+    }
+
     public static String scrubModelOutput(String raw) {
         if (raw == null || raw.isEmpty()) {
             return "";
         }
-        return BACKEND_MARKER_PATTERN.matcher(raw).replaceAll("");
+        String scrubbed = BACKEND_MARKER_PATTERN.matcher(raw).replaceAll("");
+        return USER_INPUT_TAG_PATTERN.matcher(scrubbed).replaceAll("");
     }
 }

@@ -56,6 +56,21 @@ class WorkspaceArtifactIntentTest {
     }
 
     @Test
+    void detectsNaturalWorkspaceTextEditAndExtractsCleanTopicQuery() {
+        var intent = WorkspaceArtifactIntent.detect(
+                "将工作区内文本文件内容修改成mysql的存储引擎",
+                List.of(new PythonEntity("MySQL", "MySQL", "CONCEPT", 0.95))
+        ).orElseThrow();
+
+        assertThat(intent.extension()).isEqualTo(".txt");
+        assertThat(intent.filename()).endsWith(".txt");
+        assertThat(intent.filename()).contains("mysql");
+        assertThat(SessionWorkspaceFileService.validateFilename(intent.filename())).isEqualTo(intent.filename());
+        assertThat(WorkspaceArtifactIntent.toRetrievalQuery("将工作区内文本文件内容修改成mysql的存储引擎"))
+                .isEqualTo("mysql的存储引擎");
+    }
+
+    @Test
     void stripsExportBoilerplateForRetrievalAndCollapsesGreedyRepetitionWithoutHarmingCode() {
         assertThat(WorkspaceArtifactIntent.toRetrievalQuery(
                 "请把MySQL相关知识点整理成 高频面试题清单，导出为md文件写入工作区"))
@@ -85,5 +100,16 @@ class WorkspaceArtifactIntentTest {
         assertThat(collapsed).contains("SELECT 1;\nSELECT 1;");
         assertThat(collapsed.split("mysql 命令", -1)).hasSize(2);
         assertThat(collapsed.split("cp 命令", -1)).hasSize(2);
+    }
+
+    @Test
+    void distinguishesWorkspaceEditsAndExplicitFormatHints() {
+        assertThat(WorkspaceArtifactIntent.isWorkspaceEditRequest("将工作区内文本文件内容修改成mysql的存储引擎")).isTrue();
+        assertThat(WorkspaceArtifactIntent.isWorkspaceEditRequest("将工作区中文件内容修改为123")).isTrue();
+        assertThat(WorkspaceArtifactIntent.isWorkspaceEditRequest("请把MySQL相关知识点整理成高频面试题清单写入工作区")).isFalse();
+
+        assertThat(WorkspaceArtifactIntent.hasExplicitFormatHint("将工作区内文本文件内容修改成mysql的存储引擎")).isTrue();
+        assertThat(WorkspaceArtifactIntent.hasExplicitFormatHint("把cmd命令整理成复习讲义写入工作区")).isFalse();
+        assertThat(WorkspaceArtifactIntent.hasExplicitFormatHint("写入工作区 example.csv")).isTrue();
     }
 }
