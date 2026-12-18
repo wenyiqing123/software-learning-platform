@@ -53,10 +53,14 @@ export interface AttachedLocalFile extends LocalFileContextPayload {
   truncated: boolean
 }
 
+export type LocalWriteMatchReason = 'EXACT' | 'RECENT_REFERENCED' | 'UNIQUE_EXTENSION' | 'MANUAL' | 'NEW'
+
 export interface PendingLocalWritePreview {
   filename: string
   directoryName: string
   mode: 'NEW' | 'OVERWRITE'
+  sourceFilename?: string
+  matchedReason?: LocalWriteMatchReason
   beforeText: string
   afterText: string
   diff: LocalDiffResult
@@ -106,6 +110,7 @@ export function useLocalDirectoryWorkspace() {
   const scanning = ref(false)
   const localFiles = shallowRef<LocalDirectoryFileEntry[]>([])
   const attachedLocalFiles = ref<AttachedLocalFile[]>([])
+  const recentLocalFilenames = ref<string[]>([])
   const pendingWrite = ref<PendingLocalWritePreview | null>(null)
   const localError = ref('')
   const lastSuccessMessage = ref('')
@@ -121,6 +126,16 @@ export function useLocalDirectoryWorkspace() {
 
   const isMounted = computed(() => Boolean(directoryHandle.value))
 
+  function rememberRecentLocalFile(filename: string) {
+    const clean = String(filename || '').trim()
+    if (!clean || !isSafeLocalFilename(clean)) return
+    recentLocalFilenames.value = [clean, ...recentLocalFilenames.value.filter(name => name !== clean)].slice(0, 8)
+  }
+
+  function clearRecentLocalFiles() {
+    recentLocalFilenames.value = []
+  }
+
   function resetAll() {
     supported.value = isFileSystemAccessSupported()
     directoryHandle.value = null
@@ -130,6 +145,7 @@ export function useLocalDirectoryWorkspace() {
     scanning.value = false
     localFiles.value = []
     attachedLocalFiles.value = []
+    recentLocalFilenames.value = []
     pendingWrite.value = null
     localError.value = ''
     lastSuccessMessage.value = ''
@@ -196,6 +212,7 @@ export function useLocalDirectoryWorkspace() {
       directoryName.value = String(handle.name || '已授权目录')
       writable.value = canWrite
       attachedLocalFiles.value = []
+      recentLocalFilenames.value = []
       pendingWrite.value = null
       await scanTopLevelFiles(handle)
       return true
@@ -230,6 +247,7 @@ export function useLocalDirectoryWorkspace() {
     localError.value = ''
     const existing = attachedLocalFiles.value.find(item => item.filename === filename)
     if (existing) {
+      rememberRecentLocalFile(existing.filename)
       return existing
     }
     if (attachedLocalFiles.value.length >= MAX_ATTACHED_LOCAL_FILES) {
@@ -271,6 +289,7 @@ export function useLocalDirectoryWorkspace() {
         truncated: bounded.truncated,
       }
       attachedLocalFiles.value = [...attachedLocalFiles.value, attached]
+      rememberRecentLocalFile(target.name)
       return attached
     } catch (err) {
       localError.value = (err as { message?: string })?.message || '读取本机文件失败'
@@ -286,7 +305,79 @@ export function useLocalDirectoryWorkspace() {
     attachedLocalFiles.value = []
   }
 
-  async function prepareLocalWritePreview(filename: string, aiContent: string): Promise<PendingLocalWritePreview | null> {
+  function resolveLocalWriteTarget(
+    cleanSourceName: string,
+    targetFilename?: string,
+  ): {
+    targetName: string
+    existingEntry?: LocalDirectoryFileEntry
+    mode: 'NEW' | 'OVERWRITE'
+    matchedReason: LocalWriteMatchReason
+  } | null {
+    if (targetFilename !== undefined && targetFilename.trim() !== '') {
+      const cleanTarget = targetFilename.trim()
+      if (!isSafeLocalFilename(cleanTarget)) {
+        return null
+      }
+      const manualExisting = localFiles.value.find(item => item.name === cleanTarget)
+      return {
+        targetName: manualExisting ? manualExisting.name : cleanTarget,
+        existingEntry: manualExisting,
+        mode: manualExisting ? 'OVERWRITE' : 'NEW',
+        matchedReason: 'MANUAL',
+      }
+    }
+
+    const exact = localFiles.value.find(item => item.name === cleanSourceName)
+    if (exact) {
+      return {
+        targetName: exact.name,
+        existingEntry: exact,
+        mode: 'OVERWRITE',
+        matchedReason: 'EXACT',
+      }
+    }
+
+    const sourceExt = extractExtension(cleanSourceName)
+    for (const recentName of recentLocalFilenames.value) {
+      const recentEntry = localFiles.value.find(
+        item => item.name === recentName && !item.oversized && item.extension.toLowerCase() === sourceExt,
+      )
+      if (recentEntry) {
+        return {
+          targetName: recentEntry.name,
+          existingEntry: recentEntry,
+          mode: 'OVERWRITE',
+          matchedReason: 'RECENT_REFERENCED',
+        }
+      }
+    }
+
+    const sameExtFiles = localFiles.value.filter(
+      item => !item.oversized && item.extension.toLowerCase() === sourceExt,
+    )
+    if (sameExtFiles.length === 1) {
+      return {
+        targetName: sameExtFiles[0].name,
+        existingEntry: sameExtFiles[0],
+        mode: 'OVERWRITE',
+        matchedReason: 'UNIQUE_EXTENSION',
+      }
+    }
+
+    return {
+      targetName: cleanSourceName,
+      existingEntry: undefined,
+      mode: 'NEW',
+      matchedReason: 'NEW',
+    }
+  }
+
+  async function prepareLocalWritePreview(
+    filename: string,
+    aiContent: string,
+    options?: { targetFilename?: string },
+  ): Promise<PendingLocalWritePreview | null> {
     localError.value = ''
     lastSuccessMessage.value = ''
     const handle = directoryHandle.value
@@ -294,8 +385,13 @@ export function useLocalDirectoryWorkspace() {
       localError.value = '请先绑定本机学习文件夹后再比对写入'
       return null
     }
-    const cleanName = String(filename || '').trim()
-    if (!isSafeLocalFilename(cleanName)) {
+    const cleanSourceName = String(filename || '').trim()
+    if (!isSafeLocalFilename(cleanSourceName)) {
+      localError.value = '目标文件名不合规（仅允许 .md / .mmd / .csv / .txt）'
+      return null
+    }
+    const resolved = resolveLocalWriteTarget(cleanSourceName, options?.targetFilename)
+    if (!resolved) {
       localError.value = '目标文件名不合规（仅允许 .md / .mmd / .csv / .txt）'
       return null
     }
@@ -310,13 +406,11 @@ export function useLocalDirectoryWorkspace() {
       return null
     }
 
-    const existing = localFiles.value.find(item => item.name === cleanName)
+    const targetName = resolved.targetName
     let beforeText = ''
-    let mode: 'NEW' | 'OVERWRITE' = 'NEW'
-    if (existing) {
-      mode = 'OVERWRITE'
+    if (resolved.existingEntry) {
       try {
-        const diskFile = await existing.handle.getFile()
+        const diskFile = await resolved.existingEntry.handle.getFile()
         if (diskFile.size <= MAX_LOCAL_FILE_BYTES) {
           beforeText = await diskFile.text()
         }
@@ -326,14 +420,18 @@ export function useLocalDirectoryWorkspace() {
     }
 
     const diff = computeUnifiedDiff(beforeText, nextContent, {
-      oldLabel: mode === 'OVERWRITE' ? `本机原版 (${cleanName})` : '新建本机文件（空）',
-      newLabel: `AI 工作区建议版 (${cleanName})`,
+      oldLabel: resolved.mode === 'OVERWRITE' ? `本机原版 (${targetName})` : '新建本机文件（空）',
+      newLabel: targetName === cleanSourceName
+        ? `AI 工作区建议版 (${cleanSourceName})`
+        : `AI 工作区建议版 (${cleanSourceName} -> ${targetName})`,
     })
 
     const preview: PendingLocalWritePreview = {
-      filename: cleanName,
+      filename: targetName,
       directoryName: directoryName.value || handle.name || '已授权目录',
-      mode,
+      mode: resolved.mode,
+      sourceFilename: cleanSourceName,
+      matchedReason: resolved.matchedReason,
       beforeText,
       afterText: nextContent,
       diff,
@@ -342,6 +440,13 @@ export function useLocalDirectoryWorkspace() {
     }
     pendingWrite.value = preview
     return preview
+  }
+
+  async function switchPendingWriteTarget(targetFilename: string): Promise<PendingLocalWritePreview | null> {
+    const draft = pendingWrite.value
+    if (!draft || draft.confirming) return null
+    const sourceName = draft.sourceFilename || draft.filename
+    return prepareLocalWritePreview(sourceName, draft.afterText, { targetFilename })
   }
 
   function cancelPendingWrite() {
@@ -388,7 +493,21 @@ export function useLocalDirectoryWorkspace() {
         return false
       }
 
-      const fileHandle = await handle.getFileHandle(draft.filename, { create: true })
+      let fileHandle: LocalFileHandleLike
+      try {
+        fileHandle = await handle.getFileHandle(draft.filename, { create: draft.mode === 'NEW' })
+      } catch (openErr) {
+        const errName = (openErr as { name?: string })?.name
+        if (draft.mode === 'OVERWRITE' && errName === 'NotFoundError') {
+          pendingWrite.value = {
+            ...draft,
+            confirming: false,
+            error: '本机原文件已不存在或被移动，请刷新本机目录后重新选择写入目标。',
+          }
+          return false
+        }
+        throw openErr
+      }
       if (typeof fileHandle.createWritable !== 'function') {
         pendingWrite.value = {
           ...draft,
@@ -403,6 +522,7 @@ export function useLocalDirectoryWorkspace() {
 
       writable.value = true
       permissionDenied.value = false
+      rememberRecentLocalFile(draft.filename)
       lastSuccessMessage.value = `${draft.mode === 'NEW' ? '已新建并写入' : '已覆盖写入'}本机文件「${draft.filename}」`
       pendingWrite.value = null
       await scanTopLevelFiles(handle)
@@ -436,6 +556,7 @@ export function useLocalDirectoryWorkspace() {
     scanning,
     localFiles,
     attachedLocalFiles,
+    recentLocalFilenames,
     pendingWrite,
     localError,
     lastSuccessMessage,
@@ -445,7 +566,9 @@ export function useLocalDirectoryWorkspace() {
     attachLocalFileToPrompt,
     detachLocalFile,
     clearAttachedLocalFiles,
+    clearRecentLocalFiles,
     prepareLocalWritePreview,
+    switchPendingWriteTarget,
     cancelPendingWrite,
     confirmWriteToLocalDirectory,
     resetAll,

@@ -102,6 +102,7 @@ const emit = defineEmits<{
   'attach-local-file': [filename: string]
   'detach-local-file': [filename: string]
   'preview-local-write': [payload: { filename: string; content: string }]
+  'change-local-write-target': [targetFilename: string]
   'confirm-local-write': []
   'cancel-local-write': []
 }>()
@@ -203,6 +204,27 @@ const quotaSummary = computed(() => {
   if (!props.workspace) return ''
   const kb = (props.workspace.totalBytes / 1024).toFixed(1)
   return `${props.workspace.fileCount}/${props.workspace.maxFiles} 文件 · ${kb} KB`
+})
+
+const localWriteSourceFilename = computed(() => {
+  if (!props.pendingLocalWrite) return ''
+  return props.pendingLocalWrite.sourceFilename || props.pendingLocalWrite.filename
+})
+
+const localWriteTargetOptions = computed(() => {
+  const list = (props.localFiles || []).filter(item => !item.oversized)
+  const sourceName = localWriteSourceFilename.value
+  const dotIdx = sourceName.lastIndexOf('.')
+  const sourceExt = dotIdx >= 0 ? sourceName.slice(dotIdx).toLowerCase() : ''
+  const matching = list.filter(item => item.extension.toLowerCase() === sourceExt)
+  const others = list.filter(item => item.extension.toLowerCase() !== sourceExt)
+  return [...matching, ...others]
+})
+
+const canCreateNewLocalTarget = computed(() => {
+  const sourceName = localWriteSourceFilename.value
+  if (!sourceName) return false
+  return !localWriteTargetOptions.value.some(item => item.name === sourceName)
 })
 
 const maxDrawerWidth = computed(() => {
@@ -764,6 +786,46 @@ onBeforeUnmount(() => {
           </div>
           <span class="ws-local-hitl-tag">人工审核确认</span>
         </div>
+
+        <div
+          v-if="localWriteTargetOptions.length"
+          class="ws-local-target-row"
+        >
+          <label class="ws-local-target-label" for="ws-local-write-target-select">
+            写入目标
+          </label>
+          <select
+            id="ws-local-write-target-select"
+            class="ws-local-target-select"
+            data-testid="tutor-local-write-target"
+            :value="pendingLocalWrite.filename"
+            :disabled="pendingLocalWrite.confirming"
+            @change="emit('change-local-write-target', ($event.target as HTMLSelectElement).value)"
+          >
+            <optgroup label="覆盖本机已有文件">
+              <option
+                v-for="lf in localWriteTargetOptions"
+                :key="lf.name"
+                :value="lf.name"
+              >
+                {{ lf.name }}（覆盖本机原文件）
+              </option>
+            </optgroup>
+            <optgroup v-if="canCreateNewLocalTarget" label="新建本机文件">
+              <option :value="localWriteSourceFilename">
+                新建：{{ localWriteSourceFilename }}
+              </option>
+            </optgroup>
+          </select>
+        </div>
+
+        <p
+          v-if="pendingLocalWrite.sourceFilename && pendingLocalWrite.sourceFilename !== pendingLocalWrite.filename"
+          class="ws-local-match-hint"
+          data-testid="tutor-local-match-hint"
+        >
+          来源产物「{{ pendingLocalWrite.sourceFilename }}」将覆盖本机原文件「{{ pendingLocalWrite.filename }}」，可随时在上方切换
+        </p>
 
         <p class="ws-local-diff-subtitle">
           对比方向：本机原版 -&gt; AI 工作区建议版（未经确认绝不自动改写硬盘文件）
@@ -1435,6 +1497,48 @@ onBeforeUnmount(() => {
   margin: 0;
   color: var(--text-muted);
   font-size: 12px;
+}
+
+.ws-local-target-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ws-local-target-label {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ws-local-target-select {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.ws-local-target-select:focus-visible {
+  outline: none;
+  border-color: var(--border-focus);
+}
+
+.ws-local-match-hint {
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-default);
+  color: var(--accent-strong);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .ws-local-diff-scroll {

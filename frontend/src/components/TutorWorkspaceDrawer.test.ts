@@ -281,4 +281,65 @@ describe('TutorWorkspaceDrawer', () => {
     await mountedWrapper.get('[data-testid="tutor-local-write-cancel"]').trigger('click')
     expect(mountedWrapper.emitted('cancel-local-write')).toHaveLength(1)
   })
+
+  it('renders target selector and mapping hint when synced artifact maps to an existing local file', async () => {
+    const wrapper = mount(TutorWorkspaceDrawer, {
+      props: {
+        open: true,
+        workspace: sampleWorkspace,
+        localSupported: true,
+        localMounted: true,
+        localDirectoryName: '软工复习',
+        localWritable: true,
+        localFiles: [
+          {
+            name: 'test.txt',
+            extension: '.txt',
+            sizeBytes: 32,
+            lastModified: 1700000000000,
+            oversized: false,
+            handle: {} as never,
+          },
+          {
+            name: '需求分析笔记.md',
+            extension: '.md',
+            sizeBytes: 340,
+            lastModified: 1700000000000,
+            oversized: false,
+            handle: {} as never,
+          },
+        ],
+        pendingLocalWrite: {
+          filename: 'test.txt',
+          sourceFilename: 'mysql的存储引擎学习笔记.txt',
+          matchedReason: 'UNIQUE_EXTENSION',
+          directoryName: '软工复习',
+          mode: 'OVERWRITE',
+          beforeText: '123',
+          afterText: 'InnoDB',
+          diff: {
+            changed: true,
+            addedLines: 1,
+            removedLines: 1,
+            diffText: '--- a\n+++ b\n@@ -1,1 +1,1 @@\n- 123\n+ InnoDB',
+            lines: [
+              { id: 0, kind: 'del', text: '- 123' },
+              { id: 1, kind: 'add', text: '+ InnoDB' },
+            ],
+            degraded: false,
+          },
+          confirming: false,
+          error: '',
+        },
+      },
+    })
+
+    const select = wrapper.get('[data-testid="tutor-local-write-target"]')
+    expect((select.element as HTMLSelectElement).value).toBe('test.txt')
+    expect(wrapper.get('[data-testid="tutor-local-match-hint"]').text()).toContain('mysql的存储引擎学习笔记.txt')
+    expect(wrapper.get('[data-testid="tutor-local-match-hint"]').text()).toContain('test.txt')
+
+    await select.setValue('mysql的存储引擎学习笔记.txt')
+    expect(wrapper.emitted('change-local-write-target')?.[0]).toEqual(['mysql的存储引擎学习笔记.txt'])
+  })
 })

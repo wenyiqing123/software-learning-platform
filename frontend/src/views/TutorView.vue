@@ -423,6 +423,10 @@ function handlePreviewLocalWrite(payload: { filename: string; content: string })
   void localDirectory.prepareLocalWritePreview(payload.filename, payload.content)
 }
 
+function handleChangeLocalWriteTarget(targetFilename: string) {
+  void localDirectory.switchPendingWriteTarget(targetFilename)
+}
+
 function openWorkspaceNoteTarget(targetPath: string) {
   const safePath = String(targetPath || '').trim()
   if (!safePath.startsWith('/') || safePath.startsWith('//')) return
@@ -1182,6 +1186,7 @@ async function selectSession() {
   failedLocalFiles.value = []
   clearPendingAttachments()
   localDirectory.clearAttachedLocalFiles()
+  localDirectory.clearRecentLocalFiles()
   localDirectory.cancelPendingWrite()
   intentHint.value = ''
   failedAsHint.value = false
@@ -1249,6 +1254,7 @@ function newSession() {
   failedLocalFiles.value = []
   clearPendingAttachments()
   localDirectory.clearAttachedLocalFiles()
+  localDirectory.clearRecentLocalFiles()
   localDirectory.cancelPendingWrite()
   intentHint.value = ''
   failedAsHint.value = false
@@ -2497,6 +2503,7 @@ function toggleSidebarDesktop() {
           @attach-local-file="handleAttachLocalFile"
           @detach-local-file="localDirectory.detachLocalFile"
           @preview-local-write="handlePreviewLocalWrite"
+          @change-local-write-target="handleChangeLocalWriteTarget"
           @confirm-local-write="localDirectory.confirmWriteToLocalDirectory()"
           @cancel-local-write="localDirectory.cancelPendingWrite()"
         />
