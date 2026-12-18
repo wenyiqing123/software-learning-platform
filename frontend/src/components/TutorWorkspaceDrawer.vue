@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
+  ArrowLeft,
   BookmarkPlus,
   CheckCircle2,
   CircleAlert,
+  Columns2,
   Download,
   FileCode2,
   FileSpreadsheet,
@@ -15,6 +17,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
+  Rows2,
   Trash2,
   X,
 } from '@lucide/vue'
@@ -120,6 +123,7 @@ const emit = defineEmits<{
 const drawerRef = ref<HTMLElement | null>(null)
 const selectedFilename = ref('')
 const viewTab = ref<'preview' | 'diff'>('preview')
+const localDiffLayout = ref<'unified' | 'split'>('unified')
 const selectedRevisionNum = ref<number | null>(null)
 const confirmDeleteFilename = ref('')
 
@@ -242,6 +246,99 @@ const activeFileSyncStatus = computed(() => {
   const file = activeFile.value
   if (!file) return null
   return props.workspaceSyncStatuses?.[file.filename] || null
+})
+
+const activeFileSyncLabel = computed(() => {
+  const file = activeFile.value
+  const sync = activeFileSyncStatus.value
+  if (!file || !sync) return ''
+  const mappedOther = Boolean(sync.localFilename && sync.localFilename !== file.filename)
+  if (sync.status === 'SYNCED') {
+    return mappedOther ? `内容同 ${sync.localFilename}` : '已同步本机'
+  }
+  if (sync.status === 'OUTDATED') {
+    return mappedOther ? `待同步至 ${sync.localFilename}` : '待同步本机'
+  }
+  return '仅在工作区'
+})
+
+type LocalSplitDiffRow =
+  | { id: string; kind: 'hunk'; text: string }
+  | {
+      id: string
+      kind: 'pair'
+      leftNo: number | null
+      leftText: string
+      leftKind: 'del' | 'ctx' | 'empty'
+      rightNo: number | null
+      rightText: string
+      rightKind: 'add' | 'ctx' | 'empty'
+    }
+
+const localSplitRows = computed<LocalSplitDiffRow[]>(() => {
+  const lines = props.pendingLocalWrite?.diff.lines || []
+  if (!lines.length) return []
+  const rows: LocalSplitDiffRow[] = []
+  let oldNo = 1
+  let newNo = 1
+  let delBuf: string[] = []
+  let addBuf: string[] = []
+  let pairIdx = 0
+
+  const flushBuffers = () => {
+    const count = Math.max(delBuf.length, addBuf.length)
+    for (let i = 0; i < count; i++) {
+      const hasLeft = i < delBuf.length
+      const hasRight = i < addBuf.length
+      rows.push({
+        id: `p-${pairIdx++}`,
+        kind: 'pair',
+        leftNo: hasLeft ? oldNo++ : null,
+        leftText: hasLeft ? delBuf[i] : '',
+        leftKind: hasLeft ? 'del' : 'empty',
+        rightNo: hasRight ? newNo++ : null,
+        rightText: hasRight ? addBuf[i] : '',
+        rightKind: hasRight ? 'add' : 'empty',
+      })
+    }
+    delBuf = []
+    addBuf = []
+  }
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (line.kind === 'meta') {
+      continue
+    }
+    if (line.kind === 'hunk') {
+      flushBuffers()
+      const m = /@@\s*-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s*@@/.exec(line.text)
+      if (m) {
+        oldNo = Math.max(1, Number(m[1]))
+        newNo = Math.max(1, Number(m[2]))
+      }
+      rows.push({ id: `h-${i}`, kind: 'hunk', text: line.text })
+    } else if (line.kind === 'del') {
+      delBuf.push(line.text.startsWith('-') ? line.text.slice(1) : line.text)
+    } else if (line.kind === 'add') {
+      addBuf.push(line.text.startsWith('+') ? line.text.slice(1) : line.text)
+    } else {
+      flushBuffers()
+      const text = line.text.startsWith(' ') ? line.text.slice(1) : line.text
+      rows.push({
+        id: `p-${pairIdx++}`,
+        kind: 'pair',
+        leftNo: oldNo++,
+        leftText: text,
+        leftKind: 'ctx',
+        rightNo: newNo++,
+        rightText: text,
+        rightKind: 'ctx',
+      })
+    }
+  }
+  flushBuffers()
+  return rows
 })
 
 const maxDrawerWidth = computed(() => {
@@ -634,6 +731,11 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   if (props.pendingLocalWrite?.confirming) {
     return
   }
+  if (props.pendingLocalWrite) {
+    event.preventDefault()
+    emit('cancel-local-write')
+    return
+  }
   event.preventDefault()
   emit('close')
 }
@@ -690,7 +792,7 @@ onBeforeUnmount(() => {
     <header class="ws-drawer-head">
       <div class="ws-drawer-title">
         <button
-          v-if="files.length"
+          v-if="files.length && !pendingLocalWrite"
           type="button"
           class="icon-button ws-list-toggle-btn"
           :title="listCollapsed ? '展开产物列表' : '收起产物列表'"
@@ -733,8 +835,191 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="ws-drawer-body">
+      <section
+        v-if="pendingLocalWrite"
+        class="ws-local-review-view"
+        data-testid="tutor-local-diff-card"
+        aria-label="写入本机差异审核"
+      >
+        <div class="ws-review-topbar">
+          <div class="ws-review-head-row">
+            <div class="ws-local-diff-title">
+              <button
+                type="button"
+                class="ws-review-back-btn"
+                :disabled="pendingLocalWrite.confirming"
+                data-testid="tutor-local-review-back"
+                @click="emit('cancel-local-write')"
+              >
+                <ArrowLeft :size="13" aria-hidden="true" />
+                <span>返回</span>
+              </button>
+              <span class="ws-local-mode-badge" :class="pendingLocalWrite.mode === 'NEW' ? 'is-new' : 'is-overwrite'">
+                {{ pendingLocalWrite.mode === 'NEW' ? '新建写入' : '覆盖更新' }}
+              </span>
+              <strong class="ws-review-path" :title="`${pendingLocalWrite.directoryName} / ${pendingLocalWrite.filename}`">
+                {{ pendingLocalWrite.directoryName }} / {{ pendingLocalWrite.filename }}
+              </strong>
+              <span class="ws-diff-stats">
+                +{{ pendingLocalWrite.diff.addedLines }} / -{{ pendingLocalWrite.diff.removedLines }}
+              </span>
+            </div>
+
+            <div class="ws-review-head-right">
+              <div class="ws-mode-switch" role="tablist" aria-label="差异展示方式">
+                <button
+                  type="button"
+                  role="tab"
+                  class="ws-mode-btn"
+                  :class="{ active: localDiffLayout === 'unified' }"
+                  :aria-selected="localDiffLayout === 'unified'"
+                  data-testid="tutor-local-diff-layout-unified"
+                  @click="localDiffLayout = 'unified'"
+                >
+                  <Rows2 :size="12" aria-hidden="true" />
+                  <span>单栏</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="ws-mode-btn"
+                  :class="{ active: localDiffLayout === 'split' }"
+                  :aria-selected="localDiffLayout === 'split'"
+                  data-testid="tutor-local-diff-layout-split"
+                  @click="localDiffLayout = 'split'"
+                >
+                  <Columns2 :size="12" aria-hidden="true" />
+                  <span>左右对照</span>
+                </button>
+              </div>
+              <span class="ws-local-hitl-tag">人工审核确认</span>
+            </div>
+          </div>
+
+          <div
+            v-if="localWriteTargetOptions.length"
+            class="ws-local-target-row"
+          >
+            <label class="ws-local-target-label" for="ws-local-write-target-select">
+              写入目标
+            </label>
+            <select
+              id="ws-local-write-target-select"
+              class="ws-local-target-select"
+              data-testid="tutor-local-write-target"
+              :value="pendingLocalWrite.filename"
+              :disabled="pendingLocalWrite.confirming"
+              @change="emit('change-local-write-target', ($event.target as HTMLSelectElement).value)"
+            >
+              <optgroup label="覆盖本机已有文件">
+                <option
+                  v-for="lf in localWriteTargetOptions"
+                  :key="lf.name"
+                  :value="lf.name"
+                >
+                  {{ lf.name }}（覆盖本机原文件）
+                </option>
+              </optgroup>
+              <optgroup v-if="canCreateNewLocalTarget" label="新建本机文件">
+                <option :value="localWriteSourceFilename">
+                  新建：{{ localWriteSourceFilename }}
+                </option>
+              </optgroup>
+            </select>
+          </div>
+
+          <p
+            v-if="pendingLocalWrite.sourceFilename && pendingLocalWrite.sourceFilename !== pendingLocalWrite.filename"
+            class="ws-local-match-hint"
+            data-testid="tutor-local-match-hint"
+          >
+            来源产物「{{ pendingLocalWrite.sourceFilename }}」将覆盖本机原文件「{{ pendingLocalWrite.filename }}」，可随时在上方切换
+          </p>
+
+          <p
+            v-if="pendingLocalWrite.unreferencedOverwriteWarning"
+            class="ws-local-overwrite-warn"
+            data-testid="tutor-local-overwrite-warning"
+          >
+            本轮 AI 未读取该本机原文件全文，确认写入将整篇替换原文件内容，请仔细核对下方 Diff
+          </p>
+        </div>
+
+        <div class="ws-review-canvas">
+          <template v-if="pendingLocalWrite.diff.changed && pendingLocalWrite.diff.lines.length">
+            <div v-if="localDiffLayout === 'unified'" class="ws-diff-lines ws-review-unified">
+              <div
+                v-for="line in pendingLocalWrite.diff.lines"
+                :key="line.id"
+                class="ws-diff-line"
+                :class="`is-${line.kind}`"
+              >
+                {{ line.text }}
+              </div>
+            </div>
+
+            <div v-else class="ws-split-diff" data-testid="tutor-local-split-diff">
+              <div class="ws-split-diff-head">
+                <span>{{ pendingLocalWrite.mode === 'OVERWRITE' ? `本机原版 (${pendingLocalWrite.filename})` : '新建本机文件（空）' }}</span>
+                <span>AI 工作区建议版 ({{ pendingLocalWrite.sourceFilename || pendingLocalWrite.filename }})</span>
+              </div>
+              <div
+                v-for="row in localSplitRows"
+                :key="row.id"
+                class="ws-split-diff-row"
+                :class="{ 'is-hunk-row': row.kind === 'hunk' }"
+              >
+                <div v-if="row.kind === 'hunk'" class="ws-split-diff-hunk">{{ row.text }}</div>
+                <template v-else>
+                  <div class="ws-split-diff-cell" :class="`is-${row.leftKind}`">
+                    <span class="ws-diff-ln">{{ row.leftNo ?? '' }}</span>
+                    <span class="ws-diff-code">{{ row.leftText }}</span>
+                  </div>
+                  <div class="ws-split-diff-cell is-right" :class="`is-${row.rightKind}`">
+                    <span class="ws-diff-ln">{{ row.rightNo ?? '' }}</span>
+                    <span class="ws-diff-code">{{ row.rightText }}</span>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
+          <p v-else class="ws-review-empty">内容与本机版本一致，确认后将保持并刷新时间戳。</p>
+        </div>
+
+        <p v-if="pendingLocalWrite.error" class="ws-inline-error ws-review-error" role="alert" data-testid="tutor-local-write-error">
+          {{ pendingLocalWrite.error }}
+        </p>
+
+        <footer class="ws-review-footer">
+          <p class="ws-local-diff-subtitle">
+            对比方向：本机原版 -&gt; AI 工作区建议版（未经确认绝不自动改写硬盘文件）
+          </p>
+          <div class="ws-local-diff-actions">
+            <button
+              type="button"
+              class="button button-outline button-small"
+              :disabled="pendingLocalWrite.confirming"
+              data-testid="tutor-local-write-cancel"
+              @click="emit('cancel-local-write')"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="button button-dark button-small"
+              :disabled="pendingLocalWrite.confirming"
+              data-testid="tutor-local-write-confirm"
+              @click="emit('confirm-local-write')"
+            >
+              {{ pendingLocalWrite.confirming ? '正在写入本机...' : '确认写入本机' }}
+            </button>
+          </div>
+        </footer>
+      </section>
+
+      <template v-else>
       <section class="ws-local-dir-band" data-testid="tutor-local-dir-band" aria-label="本机学习目录挂载">
-        <div class="ws-local-dir-head">
+        <div class="ws-local-dir-row">
           <div class="ws-local-dir-meta">
             <FolderOpen :size="14" class="ws-local-dir-icon" aria-hidden="true" />
             <strong>本会话本机目录</strong>
@@ -748,14 +1033,49 @@ onBeforeUnmount(() => {
             <span v-if="localMounted" class="ws-local-bound-pill">已持久绑定</span>
             <span v-if="localMounted && !localWritable" class="ws-local-ro-pill">仅只读</span>
             <span v-else-if="localNeedsPermissionRestore" class="ws-local-muted-note">
-              页面刷新后需重新确认访问权限
+              刷新后需重新确认权限
             </span>
             <span v-else-if="!localSupported" class="ws-local-muted-note">
-              当前浏览器暂不支持目录直连，可使用下方下载/转存笔记
+              当前浏览器暂不支持目录直连，可使用下载/转存笔记
             </span>
             <span v-else-if="!localMounted" class="ws-local-muted-note">
-              本机文件需先「引用到提问」再做增量修改；AI 产物存于本会话工作区，审核后写回本机
+              先「引用到提问」再改写，审核后写回本机
             </span>
+
+            <div
+              v-if="localMounted && localFiles.length"
+              class="ws-local-file-chips"
+              data-testid="tutor-local-file-list"
+            >
+              <span
+                v-for="lf in localFiles"
+                :key="lf.name"
+                class="ws-local-file-item"
+              >
+                <span class="ws-local-file-name" :title="lf.name">{{ lf.name }}</span>
+                <button
+                  v-if="attachedLocalFilenames.includes(lf.name)"
+                  type="button"
+                  class="ws-local-chip-btn is-attached"
+                  :data-testid="`tutor-local-chip-${lf.name}`"
+                  @click="emit('detach-local-file', lf.name)"
+                >
+                  <span>已引用</span>
+                  <X :size="11" aria-hidden="true" />
+                </button>
+                <button
+                  v-else-if="!lf.oversized"
+                  type="button"
+                  class="ws-local-chip-btn"
+                  :data-testid="`tutor-local-chip-${lf.name}`"
+                  @click="emit('attach-local-file', lf.name)"
+                >
+                  <Paperclip :size="11" aria-hidden="true" />
+                  <span>引用到提问</span>
+                </button>
+                <span v-else class="ws-local-oversized-tag">超 256 KB</span>
+              </span>
+            </div>
           </div>
 
           <div class="ws-local-dir-actions">
@@ -808,42 +1128,7 @@ onBeforeUnmount(() => {
             </template>
           </div>
         </div>
-
-        <div
-          v-if="localMounted && localFiles.length"
-          class="ws-local-file-chips"
-          data-testid="tutor-local-file-list"
-        >
-          <span
-            v-for="lf in localFiles"
-            :key="lf.name"
-            class="ws-local-file-item"
-          >
-            <span class="ws-local-file-name" :title="lf.name">{{ lf.name }}</span>
-            <button
-              v-if="attachedLocalFilenames.includes(lf.name)"
-              type="button"
-              class="ws-local-chip-btn is-attached"
-              :data-testid="`tutor-local-chip-${lf.name}`"
-              @click="emit('detach-local-file', lf.name)"
-            >
-              <span>已引用</span>
-              <X :size="11" aria-hidden="true" />
-            </button>
-            <button
-              v-else-if="!lf.oversized"
-              type="button"
-              class="ws-local-chip-btn"
-              :data-testid="`tutor-local-chip-${lf.name}`"
-              @click="emit('attach-local-file', lf.name)"
-            >
-              <Paperclip :size="11" aria-hidden="true" />
-              <span>引用到提问</span>
-            </button>
-            <span v-else class="ws-local-oversized-tag">超 256 KB</span>
-          </span>
-        </div>
-        <p v-else-if="localMounted && !localScanning" class="ws-local-empty-note">
+        <p v-if="localMounted && !localFiles.length && !localScanning" class="ws-local-empty-note">
           当前目录顶层暂无 .md / .mmd / .csv / .txt 文件，AI 生成产物后可一键比对写入此目录。
         </p>
 
@@ -856,116 +1141,6 @@ onBeforeUnmount(() => {
           <span>{{ localSuccessMessage }}</span>
         </p>
       </section>
-
-      <div
-        v-if="pendingLocalWrite"
-        class="ws-local-diff-card"
-        data-testid="tutor-local-diff-card"
-      >
-        <div class="ws-local-diff-head">
-          <div class="ws-local-diff-title">
-            <span class="ws-local-mode-badge" :class="pendingLocalWrite.mode === 'NEW' ? 'is-new' : 'is-overwrite'">
-              {{ pendingLocalWrite.mode === 'NEW' ? '新建写入' : '覆盖更新' }}
-            </span>
-            <strong>{{ pendingLocalWrite.directoryName }} / {{ pendingLocalWrite.filename }}</strong>
-            <span class="ws-diff-stats">
-              +{{ pendingLocalWrite.diff.addedLines }} / -{{ pendingLocalWrite.diff.removedLines }}
-            </span>
-          </div>
-          <span class="ws-local-hitl-tag">人工审核确认</span>
-        </div>
-
-        <div
-          v-if="localWriteTargetOptions.length"
-          class="ws-local-target-row"
-        >
-          <label class="ws-local-target-label" for="ws-local-write-target-select">
-            写入目标
-          </label>
-          <select
-            id="ws-local-write-target-select"
-            class="ws-local-target-select"
-            data-testid="tutor-local-write-target"
-            :value="pendingLocalWrite.filename"
-            :disabled="pendingLocalWrite.confirming"
-            @change="emit('change-local-write-target', ($event.target as HTMLSelectElement).value)"
-          >
-            <optgroup label="覆盖本机已有文件">
-              <option
-                v-for="lf in localWriteTargetOptions"
-                :key="lf.name"
-                :value="lf.name"
-              >
-                {{ lf.name }}（覆盖本机原文件）
-              </option>
-            </optgroup>
-            <optgroup v-if="canCreateNewLocalTarget" label="新建本机文件">
-              <option :value="localWriteSourceFilename">
-                新建：{{ localWriteSourceFilename }}
-              </option>
-            </optgroup>
-          </select>
-        </div>
-
-        <p
-          v-if="pendingLocalWrite.sourceFilename && pendingLocalWrite.sourceFilename !== pendingLocalWrite.filename"
-          class="ws-local-match-hint"
-          data-testid="tutor-local-match-hint"
-        >
-          来源产物「{{ pendingLocalWrite.sourceFilename }}」将覆盖本机原文件「{{ pendingLocalWrite.filename }}」，可随时在上方切换
-        </p>
-
-        <p
-          v-if="pendingLocalWrite.unreferencedOverwriteWarning"
-          class="ws-local-overwrite-warn"
-          data-testid="tutor-local-overwrite-warning"
-        >
-          本轮 AI 未读取该本机原文件全文，确认写入将整篇替换原文件内容，请仔细核对下方 Diff
-        </p>
-
-        <p class="ws-local-diff-subtitle">
-          对比方向：本机原版 -&gt; AI 工作区建议版（未经确认绝不自动改写硬盘文件）
-        </p>
-
-        <div class="ws-diff-lines ws-local-diff-scroll">
-          <template v-if="pendingLocalWrite.diff.changed && pendingLocalWrite.diff.lines.length">
-            <div
-              v-for="line in pendingLocalWrite.diff.lines"
-              :key="line.id"
-              class="ws-diff-line"
-              :class="`is-${line.kind}`"
-            >
-              {{ line.text }}
-            </div>
-          </template>
-          <p v-else class="ws-diff-empty">内容与本机版本一致，确认后将保持并刷新时间戳。</p>
-        </div>
-
-        <p v-if="pendingLocalWrite.error" class="ws-inline-error" role="alert" data-testid="tutor-local-write-error">
-          {{ pendingLocalWrite.error }}
-        </p>
-
-        <div class="ws-local-diff-actions">
-          <button
-            type="button"
-            class="button button-outline button-small"
-            :disabled="pendingLocalWrite.confirming"
-            data-testid="tutor-local-write-cancel"
-            @click="emit('cancel-local-write')"
-          >
-            取消
-          </button>
-          <button
-            type="button"
-            class="button button-dark button-small"
-            :disabled="pendingLocalWrite.confirming"
-            data-testid="tutor-local-write-confirm"
-            @click="emit('confirm-local-write')"
-          >
-            {{ pendingLocalWrite.confirming ? '正在写入本机...' : '确认写入本机' }}
-          </button>
-        </div>
-      </div>
 
       <p v-if="error" class="ws-inline-error" role="alert" data-testid="tutor-workspace-error">
         {{ error }}
@@ -1097,13 +1272,7 @@ onBeforeUnmount(() => {
                   }"
                   data-testid="tutor-workspace-sync-badge"
                 >
-                  {{
-                    activeFileSyncStatus.status === 'SYNCED'
-                      ? '已同步本机'
-                      : activeFileSyncStatus.status === 'OUTDATED'
-                        ? '待同步本机'
-                        : '仅在工作区'
-                  }}
+                  {{ activeFileSyncLabel }}
                 </span>
               </div>
 
@@ -1323,6 +1492,7 @@ onBeforeUnmount(() => {
           </div>
         </section>
       </div>
+      </template>
     </div>
   </aside>
 </template>
@@ -1465,18 +1635,18 @@ onBeforeUnmount(() => {
 .ws-local-dir-band {
   flex-shrink: 0;
   display: grid;
-  gap: 8px;
-  padding: 10px 14px;
+  gap: 5px;
+  padding: 7px 14px;
   background: var(--surface-soft);
   border-bottom: 1px solid var(--border-soft);
 }
 
-.ws-local-dir-head {
+.ws-local-dir-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 10px;
 }
 
 .ws-local-dir-meta {
@@ -1621,30 +1791,72 @@ onBeforeUnmount(() => {
   color: var(--accent-strong);
 }
 
-.ws-local-diff-card {
+.ws-local-review-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.ws-review-topbar {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 44%;
-  padding: 10px 14px;
-  background: var(--surface);
+  padding: 12px 16px;
+  background: var(--surface-soft);
   border-bottom: 1px solid var(--border-default);
 }
 
-.ws-local-diff-head {
+.ws-review-head-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.ws-review-head-right {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  flex-shrink: 0;
+}
+
+.ws-review-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ws-review-back-btn:hover:not(:disabled) {
+  color: var(--accent-strong);
+  border-color: var(--border-focus);
+}
+
+.ws-review-path {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ws-local-diff-title {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 6px 8px;
+  min-width: 0;
   font-size: 13px;
   color: var(--text);
 }
@@ -1756,15 +1968,139 @@ onBeforeUnmount(() => {
   background: var(--info-soft);
 }
 
-.ws-local-diff-scroll {
+.ws-review-canvas {
   flex: 1;
   min-height: 0;
-  max-height: 180px;
-  overflow-y: auto;
+  overflow: auto;
+  padding: 14px 16px;
+  background: var(--surface);
+}
+
+.ws-review-unified {
+  min-height: 100%;
+  align-content: start;
+}
+
+.ws-review-empty {
+  margin: 0;
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+}
+
+.ws-split-diff {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--surface-soft);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ws-split-diff-head {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border-default);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ws-split-diff-head span {
+  padding: 7px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-split-diff-head span + span {
+  border-left: 1px solid var(--border-default);
+}
+
+.ws-split-diff-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ws-split-diff-row.is-hunk-row {
+  display: block;
+}
+
+.ws-split-diff-hunk {
+  padding: 3px 12px;
+  color: var(--info-strong);
+  background: var(--info-soft);
+  border-top: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.ws-split-diff-cell {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  min-width: 0;
+  background: var(--surface);
+}
+
+.ws-split-diff-cell.is-right {
+  border-left: 1px solid var(--border-soft);
+}
+
+.ws-split-diff-cell.is-del {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.ws-split-diff-cell.is-add {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.ws-split-diff-cell.is-empty {
+  background: var(--surface-soft);
+}
+
+.ws-diff-ln {
+  padding: 2px 6px;
+  text-align: right;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  border-right: 1px solid var(--border-soft);
+}
+
+.ws-diff-code {
+  padding: 2px 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ws-review-error {
+  flex-shrink: 0;
+  margin: 0 16px 8px;
+}
+
+.ws-review-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border-default);
+  background: var(--surface-soft);
 }
 
 .ws-local-diff-actions {
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
 }
@@ -2601,6 +2937,17 @@ onBeforeUnmount(() => {
   .ws-content-pane {
     border-left: 0;
     box-shadow: none;
+  }
+
+  .ws-split-diff-head,
+  .ws-split-diff-row {
+    grid-template-columns: 1fr;
+  }
+
+  .ws-split-diff-head span + span,
+  .ws-split-diff-cell.is-right {
+    border-left: 0;
+    border-top: 1px solid var(--border-soft);
   }
 }
 

@@ -238,26 +238,7 @@ describe('TutorWorkspaceDrawer', () => {
           },
         ],
         attachedLocalFilenames: [],
-        pendingLocalWrite: {
-          filename: '需求分析讲义.md',
-          directoryName: '软工复习笔记本',
-          mode: 'OVERWRITE',
-          beforeText: '旧',
-          afterText: '新',
-          diff: {
-            changed: true,
-            addedLines: 1,
-            removedLines: 1,
-            diffText: '--- a\n+++ b\n@@ -1,1 +1,1 @@\n- 旧\n+ 新',
-            lines: [
-              { id: 0, kind: 'del', text: '- 旧' },
-              { id: 1, kind: 'add', text: '+ 新' },
-            ],
-            degraded: false,
-          },
-          confirming: false,
-          error: '',
-        },
+        pendingLocalWrite: null,
       },
     })
 
@@ -270,16 +251,59 @@ describe('TutorWorkspaceDrawer', () => {
     await mountedWrapper.get('[data-testid="tutor-workspace-preview-local-write"]').trigger('click')
     expect(mountedWrapper.emitted('preview-local-write')?.[0]).toMatchObject([{ filename: '需求分析讲义.md' }])
 
+    // 切入 A1 全高审核视图后，不再与双栏预览和重复 Diff 同屏拥挤堆叠
+    await mountedWrapper.setProps({
+      pendingLocalWrite: {
+        filename: '需求分析讲义.md',
+        directoryName: '软工复习笔记本',
+        mode: 'OVERWRITE',
+        beforeText: '旧',
+        afterText: '新',
+        diff: {
+          changed: true,
+          addedLines: 1,
+          removedLines: 1,
+          diffText: '--- a\n+++ b\n@@ -1,1 +1,1 @@\n- 旧\n+ 新',
+          lines: [
+            { id: 0, kind: 'meta', text: '--- 本机原版' },
+            { id: 1, kind: 'meta', text: '+++ AI 建议版' },
+            { id: 2, kind: 'hunk', text: '@@ -1,1 +1,1 @@' },
+            { id: 3, kind: 'del', text: '- 旧' },
+            { id: 4, kind: 'add', text: '+ 新' },
+          ],
+          degraded: false,
+        },
+        confirming: false,
+        error: '',
+      },
+    })
+
+    expect(mountedWrapper.find('[data-testid="tutor-workspace-split"]').exists()).toBe(false)
+    expect(mountedWrapper.find('[data-testid="tutor-local-dir-band"]').exists()).toBe(false)
+
     const diffCard = mountedWrapper.get('[data-testid="tutor-local-diff-card"]')
     expect(diffCard.text()).toContain('覆盖更新')
     expect(diffCard.text()).toContain('+1 / -1')
     expect(diffCard.text()).toContain('本机原版 -> AI 工作区建议版')
 
+    // 支持切换左右并排 Split Diff 对照
+    await mountedWrapper.get('[data-testid="tutor-local-diff-layout-split"]').trigger('click')
+    const splitDiff = mountedWrapper.get('[data-testid="tutor-local-split-diff"]')
+    expect(splitDiff.text()).toContain('本机原版 (需求分析讲义.md)')
+    expect(splitDiff.text()).toContain('旧')
+    expect(splitDiff.text()).toContain('新')
+
+    // Escape 在审核视图中优先返回工作区而非关闭整个抽屉
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await mountedWrapper.vm.$nextTick()
+    expect(mountedWrapper.emitted('cancel-local-write')).toHaveLength(1)
+    expect(mountedWrapper.emitted('close')).toBeUndefined()
+
     await mountedWrapper.get('[data-testid="tutor-local-write-confirm"]').trigger('click')
     expect(mountedWrapper.emitted('confirm-local-write')).toHaveLength(1)
 
     await mountedWrapper.get('[data-testid="tutor-local-write-cancel"]').trigger('click')
-    expect(mountedWrapper.emitted('cancel-local-write')).toHaveLength(1)
+    expect(mountedWrapper.emitted('cancel-local-write')).toHaveLength(2)
   })
 
   it('renders target selector and mapping hint when synced artifact maps to an existing local file', async () => {
@@ -497,6 +521,20 @@ describe('TutorWorkspaceDrawer', () => {
     expect(wrapper.get('[data-testid="tutor-workspace-sync-badge"]').classes()).toContain('is-local-only')
     await wrapper.get('[data-testid="tutor-workspace-delete"]').trigger('click')
     expect(wrapper.get('[data-testid="tutor-workspace-delete-confirm-bar"]').text()).toContain('尚未写入本机目录')
+
+    // 映射至异名本机文件时明确标出目标文件名，避免与「新建写入」产生歧义
+    await wrapper.setProps({
+      workspaceSyncStatuses: {
+        'a_synced.md': { status: 'SYNCED', localFilename: 'a_synced.md' },
+        'b_outdated.md': { status: 'OUTDATED', localFilename: 'local_other.md' },
+        'c_only.md': { status: 'SYNCED', localFilename: 'test.txt' },
+      },
+    })
+    expect(wrapper.get('[data-testid="tutor-workspace-sync-badge"]').text()).toBe('内容同 test.txt')
+    await wrapper.get('[data-testid="tutor-workspace-file-b_outdated.md"]').trigger('click')
+    expect(wrapper.get('[data-testid="tutor-workspace-sync-badge"]').text()).toBe('待同步至 local_other.md')
+    await wrapper.get('[data-testid="tutor-workspace-file-c_only.md"]').trigger('click')
+    await wrapper.get('[data-testid="tutor-workspace-delete"]').trigger('click')
 
     // 4. 遮罩抽屉无障碍语义与 Escape 渐进关闭（先关行内删除确认，再触发 close）
     const drawer = wrapper.get('[data-testid="tutor-workspace-drawer"]')
