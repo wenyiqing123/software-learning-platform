@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { ArrowUp, Command, FileText, Lightbulb, Paperclip, Sparkles, Square, X } from '@lucide/vue'
+import { ArrowUp, Command, FileText, Lightbulb, Paperclip, PauseCircle, RefreshCw, Sparkles, Square, X } from '@lucide/vue'
 import type { TutorUploadedAttachment } from '../api/files'
 import type { AttachedLocalFile } from '../composables/useLocalDirectoryWorkspace'
+import type { AgentSteerAction } from '../api/types'
+import { formatLoopStateLabel } from '../domain/agentRuntime'
 import type { TutorContextChip } from '../domain/tutorChat'
 import { animateSquashThumb, type SquashAnimationHandle } from '../domain/squashStretchMotion'
 
@@ -36,6 +38,12 @@ const props = withDefaults(defineProps<{
   attachments?: TutorUploadedAttachment[]
   localFiles?: AttachedLocalFile[]
   uploadError?: string
+  activeRunId?: string
+  activeLoopState?: string | null
+  activeLoopStep?: number
+  steerBusy?: boolean
+  steerFeedback?: string
+  steerError?: string
 }>(), {
   hintLoading: false,
   uploadingFiles: false,
@@ -46,6 +54,12 @@ const props = withDefaults(defineProps<{
   attachments: () => [],
   localFiles: () => [],
   uploadError: '',
+  activeRunId: '',
+  activeLoopState: null,
+  activeLoopStep: 0,
+  steerBusy: false,
+  steerFeedback: '',
+  steerError: '',
 })
 
 const emit = defineEmits<{
@@ -55,6 +69,7 @@ const emit = defineEmits<{
   'update:intentHint': [value: string]
   submit: []
   stop: []
+  steer: [payload: { action: AgentSteerAction; instruction?: string }]
   'dismiss-context': []
   'add-files': [files: File[]]
   'remove-attachment': [id: string]
@@ -90,7 +105,32 @@ const isComposing = ref(false)
 const isDragOver = ref(false)
 const slashDismissed = ref(false)
 const activeSlashIndex = ref(0)
+const steerText = ref('')
 const isBusy = computed(() => props.loading || props.hintLoading)
+const steerBarVisible = computed(() => Boolean(props.loading && props.activeRunId))
+const activeLoopStateText = computed(() => formatLoopStateLabel(props.activeLoopState) || '协同推理中')
+const canSendInstructionSteer = computed(() => Boolean(steerText.value.trim()) && !props.steerBusy)
+
+watch(
+  () => [props.loading, props.activeRunId],
+  ([loading, runId]) => {
+    if (!loading || !runId) {
+      steerText.value = ''
+    }
+  },
+)
+
+function triggerSteer(action: AgentSteerAction) {
+  if (props.steerBusy || !props.activeRunId) return
+  if (action === 'ABORT') {
+    emit('steer', { action: 'ABORT' })
+    return
+  }
+  const instruction = steerText.value.trim()
+  if (!instruction) return
+  emit('steer', { action, instruction })
+  steerText.value = ''
+}
 const readyAttachments = computed(() => props.attachments.filter(item => item.status !== 'parsing' && item.status !== 'error'))
 const hasParsingAttachments = computed(() => props.uploadingFiles || props.attachments.some(item => item.status === 'parsing'))
 const canSubmit = computed(
@@ -265,6 +305,74 @@ defineExpose({
 
 <template>
   <section class="tutor-composer" aria-label="学习助手输入区">
+    <div
+      v-if="steerBarVisible"
+      class="tutor-steer-bar"
+      data-testid="tutor-steer-bar"
+      aria-label="运行中中途控制"
+    >
+      <div class="tutor-steer-head">
+        <span class="tutor-steer-status">
+          <span class="tutor-steer-dot" aria-hidden="true"></span>
+          <span>{{ activeLoopStateText }}</span>
+          <span v-if="activeLoopStep && activeLoopStep > 0" class="tutor-steer-step">第 {{ activeLoopStep }} 步</span>
+        </span>
+        <span class="tutor-steer-hint">可在当前步骤完成后即时调整约束或暂停保留快照</span>
+      </div>
+
+      <div class="tutor-steer-row">
+        <input
+          v-model="steerText"
+          type="text"
+          class="tutor-steer-input"
+          data-testid="tutor-steer-input"
+          maxlength="500"
+          :disabled="steerBusy"
+          placeholder="运行中可补充要求或切换方向（如：改用对比表格展示）…"
+          aria-label="运行中补充或转向指令"
+          @keydown.enter.prevent="canSendInstructionSteer && triggerSteer('APPEND')"
+        />
+        <div class="tutor-steer-actions">
+          <button
+            type="button"
+            class="tutor-steer-btn"
+            data-testid="tutor-steer-append"
+            :disabled="!canSendInstructionSteer"
+            @click="triggerSteer('APPEND')"
+          >
+            <span>补充约束</span>
+          </button>
+          <button
+            type="button"
+            class="tutor-steer-btn is-redirect"
+            data-testid="tutor-steer-redirect"
+            :disabled="!canSendInstructionSteer"
+            @click="triggerSteer('REDIRECT')"
+          >
+            <RefreshCw :size="12" aria-hidden="true" />
+            <span>改道重规划</span>
+          </button>
+          <button
+            type="button"
+            class="tutor-steer-btn is-abort"
+            data-testid="tutor-steer-abort"
+            :disabled="steerBusy"
+            @click="triggerSteer('ABORT')"
+          >
+            <PauseCircle :size="12" aria-hidden="true" />
+            <span>暂停并存快照</span>
+          </button>
+        </div>
+      </div>
+
+      <p v-if="steerError" class="tutor-steer-msg is-error" role="alert" data-testid="tutor-steer-error">
+        {{ steerError }}
+      </p>
+      <p v-else-if="steerFeedback" class="tutor-steer-msg is-ok" role="status" data-testid="tutor-steer-feedback">
+        {{ steerFeedback }}
+      </p>
+    </div>
+
     <div
       class="tutor-composer-capsule"
       :class="{ 'is-dragover': isDragOver }"
@@ -1103,6 +1211,140 @@ defineExpose({
 .tutor-pill-close:hover:not(:disabled) {
   color: var(--danger);
   background: var(--danger-soft);
+}
+
+.tutor-steer-bar {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.tutor-steer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+}
+
+.tutor-steer-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.tutor-steer-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.tutor-steer-step {
+  padding: 1px 7px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  font-variant-numeric: tabular-nums;
+}
+
+.tutor-steer-hint {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+
+.tutor-steer-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tutor-steer-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.tutor-steer-input:focus {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: var(--focus-ring-soft);
+}
+
+.tutor-steer-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tutor-steer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 10px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--motion), border-color var(--motion), color var(--motion);
+}
+
+.tutor-steer-btn:hover:not(:disabled) {
+  border-color: var(--border-focus);
+  background: var(--surface);
+}
+
+.tutor-steer-btn.is-redirect {
+  color: var(--info-strong);
+  background: var(--info-soft);
+  border-color: color-mix(in srgb, var(--info) 24%, transparent);
+}
+
+.tutor-steer-btn.is-abort {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 24%, transparent);
+}
+
+.tutor-steer-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.tutor-steer-msg {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.tutor-steer-msg.is-ok {
+  color: var(--accent-strong);
+}
+
+.tutor-steer-msg.is-error {
+  color: var(--danger-strong);
 }
 
 @media (max-width: 620px) {

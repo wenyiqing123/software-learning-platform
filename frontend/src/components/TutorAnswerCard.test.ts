@@ -339,4 +339,64 @@ describe('TutorAnswerCard', () => {
     expect(pendingWrapper.emitted('approve-hitl')?.[0]?.[0]).toEqual({ proposalId: 'prop-card-2', overrides: undefined })
     expect(pendingWrapper.emitted('reject-hitl')?.[0]?.[0]).toEqual({ proposalId: 'prop-card-2' })
   })
+
+  it('renders resumable checkpoint bar only when resumable with runId and enforces double-submit lock', async () => {
+    const resumableWrapper = mount(TutorAnswerCard, {
+      props: {
+        item: {
+          mode: 'RANKED',
+          answer: '已暂停，阶段结论如下。',
+          triples: [],
+          runId: 'run_res_99',
+          finalLoopState: 'STOPPED_BY_BUDGET',
+          stopReason: 'MAX_STEPS_EXCEEDED',
+          checkpointCount: 3,
+          resumable: true,
+        },
+        checkpoints: [
+          {
+            stepIndex: 3,
+            loopState: 'STOPPED_BY_BUDGET',
+            stopReason: 'MAX_STEPS_EXCEEDED',
+            summary: '第 3 步快照',
+            tokenEstimate: 800,
+            durationMs: 400,
+            hasAgentStateSnapshot: true,
+            timestamp: '2026-12-18T10:00:00Z',
+          },
+        ],
+      },
+    })
+
+    const bar = resumableWrapper.get('[data-testid="tutor-resume-bar"]')
+    expect(bar.text()).toContain('达到最大推理步数')
+    expect(bar.text()).toContain('从第 3 步继续执行')
+
+    await resumableWrapper.get('[data-testid="tutor-resume-input"]').setValue('补充黑盒对比例题')
+    await resumableWrapper.get('[data-testid="tutor-resume-btn"]').trigger('click')
+    expect(resumableWrapper.emitted('resume-run')?.[0]?.[0]).toEqual({
+      runId: 'run_res_99',
+      fromStepIndex: 3,
+      extraInstruction: '补充黑盒对比例题',
+    })
+
+    await resumableWrapper.setProps({ resumeBusy: true, resumeError: '服务限流保护（建议 2 秒后重试）' })
+    expect(resumableWrapper.get('[data-testid="tutor-resume-btn"]').attributes('disabled')).toBeDefined()
+    expect(resumableWrapper.get('[data-testid="tutor-resume-error"]').text()).toContain('建议 2 秒后重试')
+
+    const nonResumableWrapper = mount(TutorAnswerCard, {
+      props: {
+        item: {
+          mode: 'RANKED',
+          answer: '已完成回答。',
+          triples: [],
+          runId: 'run_done_01',
+          finalLoopState: 'CONVERGED',
+          stopReason: 'FINAL_ANSWER',
+          resumable: false,
+        },
+      },
+    })
+    expect(nonResumableWrapper.find('[data-testid="tutor-resume-bar"]').exists()).toBe(false)
+  })
 })

@@ -6,6 +6,9 @@ import { apiError, learningApi } from '../api/client'
 import type { TutorSession, StreamAskAttachmentPayload } from '../api/tutor'
 import type { TutorUploadedAttachment, TutorAttachmentCategory } from '../api/files'
 import type {
+  AgentCheckpointSummary,
+  AgentLoopTransitionEvent,
+  AgentSteerAction,
   Course,
   HitlProposalItem,
   KnowledgePoint,
@@ -121,6 +124,20 @@ const streamingAgentTrace = ref<TutorAgentTraceStep[]>([])
 const streamingIntentRoute = ref<TutorIntentRoute | null>(null)
 const streamingExecutionPlan = ref<TutorExecutionPlan | null>(null)
 const streamingHitlProposals = ref<HitlProposalItem[]>([])
+const activeRunId = ref('')
+const streamingLoopState = ref<string | null>(null)
+const streamingLoopStep = ref(0)
+const streamingStopReason = ref<string | null>(null)
+const streamingLoopTransitions = ref<AgentLoopTransitionEvent[]>([])
+const streamingCheckpoints = ref<AgentCheckpointSummary[]>([])
+const steerBusy = ref(false)
+const steerFeedback = ref('')
+const steerError = ref('')
+const resumingRunId = ref('')
+const resumeErrorByRunId = ref<Record<string, string>>({})
+const checkpointsByRunId = ref<Record<string, AgentCheckpointSummary[]>>({})
+const checkpointsLoadingByRunId = ref<Record<string, boolean>>({})
+const checkpointsErrorByRunId = ref<Record<string, string>>({})
 const hitlProposalOverrides = ref<Record<string, HitlProposalItem>>({})
 const hitlBusyIds = ref<Record<string, boolean>>({})
 const hitlErrorById = ref<Record<string, string>>({})
@@ -988,6 +1005,27 @@ function stopGenerating() {
   speech.stop()
 }
 
+function clearStreamingRuntimeFields() {
+  activeRunId.value = ''
+  streamingLoopState.value = null
+  streamingLoopStep.value = 0
+  streamingStopReason.value = null
+  streamingLoopTransitions.value = []
+  streamingCheckpoints.value = []
+  steerBusy.value = false
+  steerFeedback.value = ''
+  steerError.value = ''
+}
+
+function clearRuntimeRunState() {
+  clearStreamingRuntimeFields()
+  resumingRunId.value = ''
+  resumeErrorByRunId.value = {}
+  checkpointsByRunId.value = {}
+  checkpointsLoadingByRunId.value = {}
+  checkpointsErrorByRunId.value = {}
+}
+
 function clearHitlState() {
   streamingHitlProposals.value = []
   hitlProposalOverrides.value = {}
@@ -999,6 +1037,7 @@ function handleSessionChanged() {
   stopGenerating()
   clearHitlState()
   clearWorkspaceState()
+  clearRuntimeRunState()
   localDirectory.resetAll()
   intentHint.value = ''
   failedLocalFiles.value = []
@@ -1152,6 +1191,7 @@ async function selectSession() {
   streamingIntentRoute.value = null
   streamingExecutionPlan.value = null
   clearHitlState()
+  clearRuntimeRunState()
   workspaceLoadSeq++
   workspaceError.value = ''
   workspaceData.value = null
@@ -1219,6 +1259,7 @@ function newSession() {
   streamingIntentRoute.value = null
   streamingExecutionPlan.value = null
   clearHitlState()
+  clearRuntimeRunState()
   clearWorkspaceState()
   historyError.value = ''
   mobileDrawerOpen.value = false
@@ -1454,6 +1495,391 @@ async function submitStepHint(prompt: string, retrying: boolean, fromExplicitPro
   }
 }
 
+function upsertStreamingCheckpoint(item: AgentCheckpointSummary) {
+  if (!item || typeof item.stepIndex !== 'number') return
+  const idx = streamingCheckpoints.value.findIndex(entry => entry.stepIndex === item.stepIndex)
+  if (idx >= 0) {
+    const next = [...streamingCheckpoints.value]
+    next[idx] = { ...next[idx], ...item }
+    streamingCheckpoints.value = next
+  } else {
+    streamingCheckpoints.value = [...streamingCheckpoints.value, item]
+  }
+}
+
+function handleRuntimeStreamEvent(name: string, payload: any, activeSessionId: number) {
+  if (name === 'status') {
+    if (payload?.stage === 'orchestrating') {
+      streamingStage.value = 'orchestrating'
+    }
+    if (payload?.resumingRunId) {
+      activeRunId.value = String(payload.resumingRunId)
+    }
+  }
+  if (name === 'intent_routed' && payload && typeof payload === 'object') {
+    streamingIntentRoute.value = payload as TutorIntentRoute
+  }
+  if (name === 'plan_created' && payload && typeof payload === 'object') {
+    streamingExecutionPlan.value = payload as TutorExecutionPlan
+  }
+  if (name === 'plan_step_updated' && payload && typeof payload === 'object') {
+    applyPlanStepUpdate(payload as Record<string, unknown>)
+  }
+  if (name === 'loop_state' && payload && typeof payload === 'object') {
+    const ev = payload as AgentLoopTransitionEvent
+    if (ev.runId) {
+      activeRunId.value = String(ev.runId)
+    }
+    if (ev.toState) {
+      streamingLoopState.value = String(ev.toState)
+    }
+    if (typeof ev.stepIndex === 'number' && ev.stepIndex >= 0) {
+      streamingLoopStep.value = ev.stepIndex
+    }
+    if (ev.stopReason) {
+      streamingStopReason.value = String(ev.stopReason)
+    }
+    streamingLoopTransitions.value = [...streamingLoopTransitions.value, ev]
+    if (ev.checkpointSaved) {
+      upsertStreamingCheckpoint({
+        stepIndex: typeof ev.stepIndex === 'number' ? ev.stepIndex : streamingCheckpoints.value.length + 1,
+        loopState: String(ev.toState || 'OBSERVING'),
+        ...(ev.stopReason ? { stopReason: String(ev.stopReason) } : {}),
+        summary: String(ev.summary || '已保存脱敏步级快照'),
+        tokenEstimate: typeof ev.tokenEstimate === 'number' ? ev.tokenEstimate : 0,
+        durationMs: typeof ev.durationMs === 'number' ? ev.durationMs : 0,
+        hasAgentStateSnapshot: true,
+        timestamp: String(ev.timestamp || new Date().toISOString()),
+      })
+    }
+  }
+  if (name === 'run_steered' && payload && typeof payload === 'object') {
+    const msg = String(payload.message || payload.instruction || '已应用运行中调整指令').trim()
+    if (msg) steerFeedback.value = msg
+  }
+  if (name === 'checkpoint_saved' && payload && typeof payload === 'object') {
+    upsertStreamingCheckpoint({
+      stepIndex: typeof payload.stepIndex === 'number' ? payload.stepIndex : streamingCheckpoints.value.length + 1,
+      loopState: String(payload.loopState || streamingLoopState.value || 'OBSERVING'),
+      ...(payload.stopReason ? { stopReason: String(payload.stopReason) } : {}),
+      summary: String(payload.summary || '已保存脱敏步级快照'),
+      tokenEstimate: typeof payload.tokenEstimate === 'number' ? payload.tokenEstimate : 0,
+      durationMs: typeof payload.durationMs === 'number' ? payload.durationMs : 0,
+      hasAgentStateSnapshot: payload.hasAgentStateSnapshot !== false,
+      timestamp: String(payload.timestamp || new Date().toISOString()),
+    })
+  }
+  if (name === 'agent_step' && payload) {
+    upsertStreamingTraceStep({
+      id: String(payload.stepId || payload.id || `agent-${Date.now()}`),
+      kind: String(payload.kind || 'agent'),
+      agentName: String(payload.agentName || 'TutorCoordinator'),
+      ...(payload.toolName ? { toolName: String(payload.toolName) } : {}),
+      ...(payload.phase ? { phase: String(payload.phase) } : {}),
+      status: String(payload.status || 'running'),
+      summary: String(payload.summary || '正在协同分析问题'),
+      ...(typeof payload.durationMs === 'number' ? { durationMs: payload.durationMs } : {}),
+      ...(payload.executionMode ? { executionMode: String(payload.executionMode) } : {}),
+      ...(payload.parallelGroupId ? { parallelGroupId: String(payload.parallelGroupId) } : {}),
+      ...(typeof payload.wallClockMs === 'number' ? { wallClockMs: payload.wallClockMs } : {}),
+    })
+  }
+  if (name === 'tool_call' && payload) {
+    upsertStreamingTraceStep({
+      id: String(payload.callId || `tool-${Date.now()}`),
+      kind: 'tool',
+      agentName: String(payload.agentName || 'TutorCoordinator'),
+      ...(payload.toolName ? { toolName: String(payload.toolName) } : {}),
+      phase: 'calling',
+      status: 'running',
+      summary: String(payload.inputSummary || `调用工具 ${payload.toolName || ''}`),
+    })
+  }
+  if (name === 'tool_result' && payload) {
+    upsertStreamingTraceStep({
+      id: String(payload.callId || `tool-${Date.now()}`),
+      kind: 'tool',
+      agentName: String(payload.agentName || 'TutorCoordinator'),
+      ...(payload.toolName ? { toolName: String(payload.toolName) } : {}),
+      phase: 'completed',
+      status: String(payload.status || 'success').toLowerCase(),
+      summary: String(payload.outputSummary || `工具 ${payload.toolName || ''} 执行完成`),
+      ...(typeof payload.durationMs === 'number' ? { durationMs: payload.durationMs } : {}),
+    })
+  }
+  if (name === 'knowledge') {
+    streamingEvidence.value = payload
+    if (streamingStage.value === 'connecting' || streamingStage.value === 'orchestrating') {
+      streamingStage.value = 'knowledge'
+    }
+  }
+  if (name === 'delta') {
+    const piece = payload.content || ''
+    streamingAnswer.value += piece
+    streamingStage.value = 'streaming'
+    speech.pushStreamDelta(piece)
+  }
+  if (name === 'hitl_proposal' && payload && typeof payload === 'object' && 'proposalId' in payload) {
+    upsertStreamingHitlProposal(payload as HitlProposalItem)
+  }
+  if (name === 'workspace_file_updated' && payload && typeof payload === 'object') {
+    const wsUpdate = payload as WorkspaceSseUpdate
+    if (wsUpdate.filename) {
+      workspaceHighlightFilename.value = String(wsUpdate.filename)
+    }
+    void loadWorkspaceFiles(activeSessionId)
+  }
+  if (name === 'done') {
+    streamingStage.value = 'done'
+    speech.finishStreamSession()
+  }
+}
+
+function markRunNonResumableInMessages(targetRunId: string) {
+  if (!targetRunId) return
+  messages.value = messages.value.map((msg) => {
+    const rawResults = msg.metadata?.results
+    if (!Array.isArray(rawResults) || !rawResults.some(res => res.runId === targetRunId && res.resumable)) {
+      return msg
+    }
+    return {
+      ...msg,
+      metadata: {
+        ...msg.metadata,
+        results: rawResults.map(res => (res.runId === targetRunId ? { ...res, resumable: false } : res)),
+      },
+    }
+  })
+}
+
+async function finalizeStreamAnswer(
+  data: any,
+  activeSessionId: number,
+  escalationPrompt: string,
+  hasAttachments: boolean,
+) {
+  streamingStage.value = 'done'
+  speech.finishStreamSession()
+
+  const mergedTrace = Array.isArray(data.agentTrace) && data.agentTrace.length
+    ? data.agentTrace
+    : [...streamingAgentTrace.value]
+  const mergedIntentRoute = (data.intentRoute as TutorIntentRoute | undefined) || streamingIntentRoute.value
+  const mergedPlan = settleStreamingPlanTerminally(
+    (data.executionPlan as TutorExecutionPlan | undefined) || streamingExecutionPlan.value,
+  )
+  const doneProposals = Array.isArray(data.hitlProposals) ? (data.hitlProposals as HitlProposalItem[]) : []
+  const mergedHitlProposals = doneProposals.length
+    ? doneProposals.map((item: HitlProposalItem) => hitlProposalOverrides.value[item.proposalId] || item)
+    : [...streamingHitlProposals.value]
+  const finalSocratic = typeof data.socraticMode === 'boolean' ? data.socraticMode : socraticMode.value
+  const resolvedRunId = (data.runId as string | undefined) || activeRunId.value || undefined
+  const resolvedLoopState = (data.finalLoopState as string | undefined) || streamingLoopState.value || undefined
+  const resolvedStopReason = (data.stopReason as string | undefined) || streamingStopReason.value || undefined
+  const resolvedTransitions = [...streamingLoopTransitions.value]
+  const resolvedCkpts = [...streamingCheckpoints.value]
+  if (resolvedRunId && resolvedCkpts.length) {
+    checkpointsByRunId.value = {
+      ...checkpointsByRunId.value,
+      [resolvedRunId]: resolvedCkpts,
+    }
+  }
+  const enrichedData: TutorAnswerResult = {
+    ...data,
+    ...(mergedTrace.length ? { agentTrace: mergedTrace } : {}),
+    ...(mergedIntentRoute ? { intentRoute: mergedIntentRoute } : {}),
+    ...(mergedPlan ? { executionPlan: mergedPlan } : {}),
+    ...(mergedHitlProposals.length ? { hitlProposals: mergedHitlProposals } : {}),
+    ...(finalSocratic ? { socraticMode: true } : {}),
+    ...(resolvedRunId ? { runId: resolvedRunId } : {}),
+    ...(resolvedLoopState ? { finalLoopState: resolvedLoopState } : {}),
+    ...(resolvedStopReason ? { stopReason: resolvedStopReason } : {}),
+    ...(typeof data.checkpointCount === 'number' ? { checkpointCount: data.checkpointCount } : {}),
+    ...(typeof data.resumable === 'boolean' ? { resumable: data.resumable } : {}),
+    ...(resolvedTransitions.length ? { loopTransitions: resolvedTransitions } : {}),
+    ...(resolvedCkpts.length ? { checkpoints: resolvedCkpts } : {}),
+  }
+  const generatedResults: TutorAnswerResult[] = [enrichedData]
+  const content = generatedResults
+    .map(r => r.error ? stripLegacyModePrefix(r.error) : stripLegacyModePrefix(r.answer || r.content || ''))
+    .join('\n\n')
+
+  if (content.trim()) {
+    let savedMessage: TutorChatMessage
+    try {
+      const saved = await learningApi.saveMessage(activeSessionId, {
+        role: 'ASSISTANT',
+        content: content.slice(0, 20000),
+        mode: LOCKED_TUTOR_MODE,
+        metadata: { results: generatedResults },
+      }) as TutorChatMessage
+      savedMessage = {
+        ...saved,
+        metadata: saved?.metadata && Object.keys(saved.metadata).length ? saved.metadata : { results: generatedResults },
+      }
+    } catch (e) {
+      historyError.value = apiError(e, '回答已生成，但历史记录保存失败')
+      savedMessage = {
+        role: 'ASSISTANT',
+        content: content.slice(0, 20000),
+        mode: LOCKED_TUTOR_MODE,
+        metadata: { results: generatedResults },
+      }
+    }
+    messages.value.push(savedMessage)
+    const pushedIndex = messages.value.length - 1
+    const savedMsgKey = `${savedMessage.id != null ? `id:${savedMessage.id}` : `idx:${pushedIndex}`}-0`
+    speech.transferStreamToMessage(savedMsgKey)
+    if (speech.isSpeaking.value) {
+      pendingHappyAfterSpeech.value = true
+    } else {
+      triggerHappyBriefly()
+    }
+    const zeroTriples = !hasAttachments && !data.error && !data.resumable && Array.isArray(data.triples) && data.triples.length === 0
+    if (zeroTriples && escalationPrompt.trim()) {
+      const msgKey = savedMessage.id != null ? `id:${savedMessage.id}` : `idx:${pushedIndex}`
+      await triggerEscalation(msgKey, {
+        prompt: escalationPrompt,
+        activeSessionId,
+        messageId: savedMessage.id,
+        knowledgePointHint: focusEntities.value[0] || resolvedPointName.value || undefined,
+      })
+    }
+  }
+}
+
+async function handleSteerRun(payload: { action: AgentSteerAction; instruction?: string }) {
+  const runId = activeRunId.value
+  if (!runId || steerBusy.value || typeof learningApi.steerAgentRun !== 'function') return
+  steerBusy.value = true
+  steerError.value = ''
+  try {
+    const receipt = await learningApi.steerAgentRun(runId, {
+      action: payload.action,
+      ...(payload.instruction ? { instruction: payload.instruction } : {}),
+    })
+    steerFeedback.value = receipt?.message || '已记录运行中调整指令'
+  } catch (e) {
+    steerError.value = apiError(e, '运行中控制指令发送失败')
+  } finally {
+    steerBusy.value = false
+  }
+}
+
+async function handleLoadCheckpoints(runId: string) {
+  if (!runId || checkpointsLoadingByRunId.value[runId] || typeof learningApi.fetchRunCheckpoints !== 'function') {
+    return
+  }
+  checkpointsLoadingByRunId.value = { ...checkpointsLoadingByRunId.value, [runId]: true }
+  const { [runId]: _clearedErr, ...restErr } = checkpointsErrorByRunId.value
+  checkpointsErrorByRunId.value = restErr
+  try {
+    const resp = await learningApi.fetchRunCheckpoints(runId)
+    checkpointsByRunId.value = {
+      ...checkpointsByRunId.value,
+      [runId]: Array.isArray(resp?.checkpoints) ? resp.checkpoints : [],
+    }
+    if (resp && resp.resumable === false) {
+      markRunNonResumableInMessages(runId)
+    }
+  } catch (e) {
+    checkpointsErrorByRunId.value = {
+      ...checkpointsErrorByRunId.value,
+      [runId]: apiError(e, '步级快照加载失败'),
+    }
+  } finally {
+    const { [runId]: _done, ...restBusy } = checkpointsLoadingByRunId.value
+    checkpointsLoadingByRunId.value = restBusy
+  }
+}
+
+async function handleResumeRun(payload: {
+  runId: string
+  fromStepIndex?: number
+  extraInstruction?: string
+  messageIndex?: number
+}) {
+  const runId = payload?.runId
+  if (!runId || loading.value || hintLoading.value || resumingRunId.value) return
+  if (typeof learningApi.resumeAgentRunStream !== 'function') return
+
+  let activeSessionId: number
+  try {
+    activeSessionId = await ensureActiveSession('断点续跑继续分析')
+  } catch (e) {
+    resumeErrorByRunId.value = { ...resumeErrorByRunId.value, [runId]: apiError(e, '无法初始化会话，请重试') }
+    return
+  }
+
+  const { [runId]: _clearedErr, ...restResumeErr } = resumeErrorByRunId.value
+  resumeErrorByRunId.value = restResumeErr
+  resumingRunId.value = runId
+  loading.value = true
+  error.value = ''
+  streamingAnswer.value = ''
+  streamingEvidence.value = null
+  streamingAgentTrace.value = []
+  streamingIntentRoute.value = null
+  streamingExecutionPlan.value = null
+  streamingHitlProposals.value = []
+  clearStreamingRuntimeFields()
+  activeRunId.value = runId
+  streamingLoopState.value = 'REASONING'
+  streamingStage.value = 'orchestrating'
+  abortController = new AbortController()
+  messageListRef.value?.scrollToBottom(false)
+  speech.beginStreamSession('__stream__')
+
+  const sourcePrompt = typeof payload.messageIndex === 'number'
+    ? (() => {
+        for (let i = payload.messageIndex - 1; i >= 0; i--) {
+          if (messages.value[i]?.role === 'USER' && messages.value[i].content.trim()) {
+            return messages.value[i].content.trim()
+          }
+        }
+        return ''
+      })()
+    : ''
+
+  try {
+    const data = await learningApi.resumeAgentRunStream(
+      runId,
+      {
+        ...(typeof payload.fromStepIndex === 'number' ? { fromStepIndex: payload.fromStepIndex } : {}),
+        ...(payload.extraInstruction?.trim() ? { extraInstruction: payload.extraInstruction.trim() } : {}),
+      },
+      (name, evPayload) => handleRuntimeStreamEvent(name, evPayload, activeSessionId),
+      abortController.signal,
+    )
+    if (!data.resumable) {
+      markRunNonResumableInMessages(runId)
+    }
+    await finalizeStreamAnswer(data, activeSessionId, sourcePrompt, false)
+  } catch (e) {
+    pendingHappyAfterSpeech.value = false
+    speech.stop()
+    if (e instanceof DOMException && e.name === 'AbortError') {
+      error.value = '已停止续跑生成。'
+    } else {
+      const msg = apiError(e, '断点续跑暂不可用，请稍后重试')
+      resumeErrorByRunId.value = { ...resumeErrorByRunId.value, [runId]: msg }
+      error.value = msg
+    }
+  } finally {
+    loading.value = false
+    resumingRunId.value = ''
+    streamingStage.value = 'idle'
+    streamingAnswer.value = ''
+    streamingEvidence.value = null
+    streamingAgentTrace.value = []
+    streamingIntentRoute.value = null
+    streamingExecutionPlan.value = null
+    streamingHitlProposals.value = []
+    clearStreamingRuntimeFields()
+    abortController = null
+  }
+}
+
 async function submit(
   options: { retry?: boolean; prompt?: string; forceHint?: boolean; intentHintOverride?: string } = {},
 ) {
@@ -1499,6 +1925,7 @@ async function submit(
   streamingIntentRoute.value = null
   streamingExecutionPlan.value = null
   streamingHitlProposals.value = []
+  clearStreamingRuntimeFields()
   streamingStage.value = 'connecting'
   abortController = new AbortController()
   messageListRef.value?.scrollToBottom(false)
@@ -1558,84 +1985,7 @@ async function submit(
     const data = await learningApi.streamAsk(
       prompt,
       LOCKED_TUTOR_MODE,
-      (name, payload) => {
-        if (name === 'status' && payload?.stage === 'orchestrating') {
-          streamingStage.value = 'orchestrating'
-        }
-        if (name === 'intent_routed' && payload && typeof payload === 'object') {
-          streamingIntentRoute.value = payload as TutorIntentRoute
-        }
-        if (name === 'plan_created' && payload && typeof payload === 'object') {
-          streamingExecutionPlan.value = payload as TutorExecutionPlan
-        }
-        if (name === 'plan_step_updated' && payload && typeof payload === 'object') {
-          applyPlanStepUpdate(payload as Record<string, unknown>)
-        }
-        if (name === 'agent_step' && payload) {
-          upsertStreamingTraceStep({
-            id: String(payload.stepId || payload.id || `agent-${Date.now()}`),
-            kind: String(payload.kind || 'agent'),
-            agentName: String(payload.agentName || 'TutorCoordinator'),
-            ...(payload.toolName ? { toolName: String(payload.toolName) } : {}),
-            ...(payload.phase ? { phase: String(payload.phase) } : {}),
-            status: String(payload.status || 'running'),
-            summary: String(payload.summary || '正在协同分析问题'),
-            ...(typeof payload.durationMs === 'number' ? { durationMs: payload.durationMs } : {}),
-            ...(payload.executionMode ? { executionMode: String(payload.executionMode) } : {}),
-            ...(payload.parallelGroupId ? { parallelGroupId: String(payload.parallelGroupId) } : {}),
-            ...(typeof payload.wallClockMs === 'number' ? { wallClockMs: payload.wallClockMs } : {}),
-          })
-        }
-        if (name === 'tool_call' && payload) {
-          upsertStreamingTraceStep({
-            id: String(payload.callId || `tool-${Date.now()}`),
-            kind: 'tool',
-            agentName: String(payload.agentName || 'TutorCoordinator'),
-            ...(payload.toolName ? { toolName: String(payload.toolName) } : {}),
-            phase: 'calling',
-            status: 'running',
-            summary: String(payload.inputSummary || `调用工具 ${payload.toolName || ''}`),
-          })
-        }
-        if (name === 'tool_result' && payload) {
-          upsertStreamingTraceStep({
-            id: String(payload.callId || `tool-${Date.now()}`),
-            kind: 'tool',
-            agentName: String(payload.agentName || 'TutorCoordinator'),
-            ...(payload.toolName ? { toolName: String(payload.toolName) } : {}),
-            phase: 'completed',
-            status: String(payload.status || 'success').toLowerCase(),
-            summary: String(payload.outputSummary || `工具 ${payload.toolName || ''} 执行完成`),
-            ...(typeof payload.durationMs === 'number' ? { durationMs: payload.durationMs } : {}),
-          })
-        }
-        if (name === 'knowledge') {
-          streamingEvidence.value = payload
-          if (streamingStage.value === 'connecting' || streamingStage.value === 'orchestrating') {
-            streamingStage.value = 'knowledge'
-          }
-        }
-        if (name === 'delta') {
-          const piece = payload.content || ''
-          streamingAnswer.value += piece
-          streamingStage.value = 'streaming'
-          speech.pushStreamDelta(piece)
-        }
-        if (name === 'hitl_proposal' && payload && typeof payload === 'object' && 'proposalId' in payload) {
-          upsertStreamingHitlProposal(payload as HitlProposalItem)
-        }
-        if (name === 'workspace_file_updated' && payload && typeof payload === 'object') {
-          const wsUpdate = payload as WorkspaceSseUpdate
-          if (wsUpdate.filename) {
-            workspaceHighlightFilename.value = String(wsUpdate.filename)
-          }
-          void loadWorkspaceFiles(activeSessionId)
-        }
-        if (name === 'done') {
-          streamingStage.value = 'done'
-          speech.finishStreamSession()
-        }
-      },
+      (name, payload) => handleRuntimeStreamEvent(name, payload, activeSessionId),
       abortController.signal,
       {
         historyMessages,
@@ -1648,76 +1998,7 @@ async function submit(
         ...(askLocalFiles.length ? { localFiles: askLocalFiles } : {}),
       }
     )
-    streamingStage.value = 'done'
-    speech.finishStreamSession()
-
-    const mergedTrace = Array.isArray(data.agentTrace) && data.agentTrace.length
-      ? data.agentTrace
-      : [...streamingAgentTrace.value]
-    const mergedIntentRoute = (data.intentRoute as TutorIntentRoute | undefined) || streamingIntentRoute.value
-    const mergedPlan = settleStreamingPlanTerminally(
-      (data.executionPlan as TutorExecutionPlan | undefined) || streamingExecutionPlan.value,
-    )
-    const doneProposals = Array.isArray(data.hitlProposals) ? (data.hitlProposals as HitlProposalItem[]) : []
-    const mergedHitlProposals = doneProposals.length
-      ? doneProposals.map((item: HitlProposalItem) => hitlProposalOverrides.value[item.proposalId] || item)
-      : [...streamingHitlProposals.value]
-    const finalSocratic = typeof data.socraticMode === 'boolean' ? data.socraticMode : socraticMode.value
-    const enrichedData: TutorAnswerResult = {
-      ...data,
-      ...(mergedTrace.length ? { agentTrace: mergedTrace } : {}),
-      ...(mergedIntentRoute ? { intentRoute: mergedIntentRoute } : {}),
-      ...(mergedPlan ? { executionPlan: mergedPlan } : {}),
-      ...(mergedHitlProposals.length ? { hitlProposals: mergedHitlProposals } : {}),
-      ...(finalSocratic ? { socraticMode: true } : {}),
-    }
-    const generatedResults: TutorAnswerResult[] = [enrichedData]
-    const content = generatedResults
-      .map(r => r.error ? stripLegacyModePrefix(r.error) : stripLegacyModePrefix(r.answer || r.content || ''))
-      .join('\n\n')
-
-    if (content.trim()) {
-      let savedMessage: TutorChatMessage
-      try {
-        const saved = await learningApi.saveMessage(activeSessionId, {
-          role: 'ASSISTANT',
-          content: content.slice(0, 20000),
-          mode: LOCKED_TUTOR_MODE,
-          metadata: { results: generatedResults },
-        }) as TutorChatMessage
-        savedMessage = {
-          ...saved,
-          metadata: saved?.metadata && Object.keys(saved.metadata).length ? saved.metadata : { results: generatedResults },
-        }
-      } catch (e) {
-        historyError.value = apiError(e, '回答已生成，但历史记录保存失败')
-        savedMessage = {
-          role: 'ASSISTANT',
-          content: content.slice(0, 20000),
-          mode: LOCKED_TUTOR_MODE,
-          metadata: { results: generatedResults },
-        }
-      }
-      messages.value.push(savedMessage)
-      const pushedIndex = messages.value.length - 1
-      const savedMsgKey = `${savedMessage.id != null ? `id:${savedMessage.id}` : `idx:${pushedIndex}`}-0`
-      speech.transferStreamToMessage(savedMsgKey)
-      if (speech.isSpeaking.value) {
-        pendingHappyAfterSpeech.value = true
-      } else {
-        triggerHappyBriefly()
-      }
-      const zeroTriples = !attachmentsToSend.length && !data.error && Array.isArray(data.triples) && data.triples.length === 0
-      if (zeroTriples) {
-        const msgKey = savedMessage.id != null ? `id:${savedMessage.id}` : `idx:${pushedIndex}`
-        await triggerEscalation(msgKey, {
-          prompt,
-          activeSessionId,
-          messageId: savedMessage.id,
-          knowledgePointHint: focusEntities.value[0] || resolvedPointName.value || undefined,
-        })
-      }
-    }
+    await finalizeStreamAnswer(data, activeSessionId, prompt, Boolean(attachmentsToSend.length))
   } catch (e) {
     pendingHappyAfterSpeech.value = false
     speech.stop()
@@ -1746,6 +2027,7 @@ async function submit(
     streamingIntentRoute.value = null
     streamingExecutionPlan.value = null
     streamingHitlProposals.value = []
+    clearStreamingRuntimeFields()
     abortController = null
   }
 }
@@ -1967,6 +2249,17 @@ function toggleSidebarDesktop() {
             :streaming-execution-plan="streamingExecutionPlan"
             :streaming-socratic-mode="socraticMode"
             :streaming-hitl-proposals="streamingHitlProposals"
+            :streaming-run-id="activeRunId"
+            :streaming-loop-state="streamingLoopState"
+            :streaming-stop-reason="streamingStopReason"
+            :streaming-loop-transitions="streamingLoopTransitions"
+            :streaming-checkpoints="streamingCheckpoints"
+            :streaming-steer-notice="steerFeedback"
+            :checkpoints-by-run-id="checkpointsByRunId"
+            :checkpoints-loading-by-run-id="checkpointsLoadingByRunId"
+            :checkpoints-error-by-run-id="checkpointsErrorByRunId"
+            :resuming-run-id="resumingRunId"
+            :resume-error-by-run-id="resumeErrorByRunId"
             :hitl-proposal-overrides="hitlProposalOverrides"
             :hitl-busy-ids="hitlBusyIds"
             :hitl-error-by-id="hitlErrorById"
@@ -2005,6 +2298,8 @@ function toggleSidebarDesktop() {
             @approve-hitl="handleApproveHitl"
             @reject-hitl="handleRejectHitl"
             @open-hitl-target="openHitlTarget"
+            @load-checkpoints="handleLoadCheckpoints"
+            @resume-run="handleResumeRun"
           />
 
           <div class="tutor-composer-dock">
@@ -2021,6 +2316,12 @@ function toggleSidebarDesktop() {
               :attachments="pendingAttachments"
               :local-files="localDirectory.attachedLocalFiles.value"
               :upload-error="uploadError"
+              :active-run-id="activeRunId"
+              :active-loop-state="streamingLoopState"
+              :active-loop-step="streamingLoopStep"
+              :steer-busy="steerBusy"
+              :steer-feedback="steerFeedback"
+              :steer-error="steerError"
               @update:question="question = $event"
               @update:step-hint-enabled="toggleStepHintEnabled"
               @update:socratic-mode="toggleSocraticMode"
@@ -2030,6 +2331,7 @@ function toggleSidebarDesktop() {
               @remove-local-file="localDirectory.detachLocalFile"
               @submit="submit()"
               @stop="stopGenerating"
+              @steer="handleSteerRun"
               @dismiss-context="contextDismissed = true"
             />
           </div>
@@ -2217,7 +2519,7 @@ function toggleSidebarDesktop() {
       :position="avatarPrefs.position.value"
       :collapsed="!avatarPrefs.visible.value"
       :right-obstruction-px="activeRightDrawerWidth"
-      :bottom-obstruction-px="(inspectedCitation || workspaceDrawerOpen) ? 168 : 0"
+      :bottom-obstruction-px="(inspectedCitation || workspaceDrawerOpen) ? 168 : (loading && activeRunId ? 156 : 0)"
       @update:position="avatarPrefs.setPosition"
       @manifest-loaded="handleManifestLoaded"
     />

@@ -249,6 +249,98 @@ export interface LocalFileContextPayload {
   sha256?: string
 }
 
+export type AgentLoopState =
+  | 'CREATED'
+  | 'ROUTING'
+  | 'PLANNING'
+  | 'REASONING'
+  | 'ACTING'
+  | 'OBSERVING'
+  | 'PAUSED_FOR_HITL'
+  | 'PAUSED_FOR_STEER'
+  | 'CONVERGED'
+  | 'STOPPED_BY_BUDGET'
+  | 'STOPPED_BY_ERROR'
+  | 'CANCELLED'
+
+export type AgentStopCategory =
+  | 'NORMAL_CONVERGED'
+  | 'SAFETY_OR_BUDGET_LIMIT'
+  | 'EXTERNAL_OR_HUMAN_INTERRUPT'
+  | 'SYSTEM_ERROR'
+
+export type AgentStopReason =
+  | 'FINAL_ANSWER'
+  | 'PLAN_COMPLETED'
+  | 'MAX_STEPS_EXCEEDED'
+  | 'TIME_BUDGET_EXCEEDED'
+  | 'TOKEN_BUDGET_EXCEEDED'
+  | 'TOOL_CIRCUIT_OPEN'
+  | 'LOOP_DETECTED'
+  | 'HITL_CONFIRMATION_REQUIRED'
+  | 'USER_STEER_ABORT'
+  | 'CLIENT_DISCONNECTED'
+  | 'KNOWLEDGE_UNAVAILABLE'
+  | 'UNRECOVERABLE_ERROR'
+
+export type AgentSteerAction = 'APPEND' | 'REDIRECT' | 'ABORT'
+
+export interface SteerRunRequest {
+  action: AgentSteerAction
+  instruction?: string
+}
+
+export interface SteerRunReceipt {
+  runId: string
+  steerSeq: number
+  action: AgentSteerAction | string
+  accepted: boolean
+  appliedImmediately: boolean
+  message: string
+  timestamp: string
+}
+
+export interface AgentLoopTransitionEvent {
+  runId?: string
+  stepIndex: number
+  fromState?: AgentLoopState | string | null
+  toState: AgentLoopState | string
+  stopCategory?: AgentStopCategory | string | null
+  stopReason?: AgentStopReason | string | null
+  stopReasonLabel?: string | null
+  toolName?: string | null
+  tokenEstimate?: number
+  durationMs?: number
+  summary?: string | null
+  checkpointSaved?: boolean
+  timestamp?: string
+}
+
+export interface AgentCheckpointSummary {
+  stepIndex: number
+  loopState: AgentLoopState | string
+  stopReason?: AgentStopReason | string | null
+  summary: string
+  tokenEstimate: number
+  durationMs: number
+  hasAgentStateSnapshot: boolean
+  timestamp: string
+}
+
+export interface RunCheckpointsResponse {
+  runId: string
+  sessionId?: string | null
+  currentState: AgentLoopState | string
+  stopReason?: AgentStopReason | string | null
+  resumable: boolean
+  checkpoints: AgentCheckpointSummary[]
+}
+
+export interface ResumeRunRequest {
+  fromStepIndex?: number | null
+  extraInstruction?: string
+}
+
 export interface TutorAgentTraceStep {
   id: string
   kind: 'agent' | 'tool' | string
@@ -979,6 +1071,53 @@ export interface AgentRecentTraceItem {
   routeSource?: string | null
   prunedToolCount?: number | null
   planStatus?: string | null
+  runId?: string | null
+  stopReason?: AgentStopReason | string | null
+}
+
+export interface AgentBulkheadDomainStat {
+  domain: string
+  displayLabel: string
+  maxConcurrent: number
+  activeCount: number
+  waiterCount: number
+  acceptedCount: number
+  rejectedCount: number
+  p95WaitMs: number
+}
+
+export interface AgentToolGovernanceMetrics {
+  preValidationRejects: number
+  transientErrors: number
+  validationErrors: number
+  fatalErrors: number
+  retryAttempts: number
+  retrySuccesses: number
+  loopDetections: number
+  circuitBreaks: number
+}
+
+export interface AgentContextOffloadMetrics {
+  offloadCount: number
+  offloadReadCount: number
+  totalOffloadedChars: number
+}
+
+export interface AgentCheckpointSteerMetrics {
+  checkpointSaves: number
+  steerAppendCount: number
+  steerRedirectCount: number
+  steerAbortCount: number
+  resumeAttempts: number
+  resumeSuccesses: number
+}
+
+export interface AgentRuntimeResilienceMetrics {
+  bulkheads: AgentBulkheadDomainStat[]
+  stopReasons: Record<string, number>
+  toolGovernance: AgentToolGovernanceMetrics
+  contextOffload: AgentContextOffloadMetrics
+  checkpointAndSteer: AgentCheckpointSteerMetrics
 }
 
 export interface AgentObservabilityOverview {
@@ -991,6 +1130,7 @@ export interface AgentObservabilityOverview {
   complianceNotice: string
   generatedAt: string
   intents?: AgentIntentStat[]
+  runtimeResilience?: AgentRuntimeResilienceMetrics | null
 }
 
 export type PptPipelineJobStatus =

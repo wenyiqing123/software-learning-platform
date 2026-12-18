@@ -1,4 +1,8 @@
 import type {
+  AgentCheckpointSummary,
+  AgentLoopState,
+  AgentLoopTransitionEvent,
+  AgentStopReason,
   HitlProposalItem,
   TripleProvenance,
   TutorAgentTraceStep,
@@ -33,6 +37,13 @@ export interface TutorAnswerResult {
   hitlProposals?: HitlProposalItem[]
   intentRoute?: TutorIntentRoute | null
   executionPlan?: TutorExecutionPlan | null
+  runId?: string | null
+  finalLoopState?: AgentLoopState | string | null
+  stopReason?: AgentStopReason | string | null
+  checkpointCount?: number | null
+  resumable?: boolean | null
+  loopTransitions?: AgentLoopTransitionEvent[]
+  checkpoints?: AgentCheckpointSummary[]
 }
 
 export interface TutorLocalFileSummary {

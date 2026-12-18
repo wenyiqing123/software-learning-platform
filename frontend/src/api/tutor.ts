@@ -9,8 +9,12 @@ import type {
   HitlProposalItem,
   LocalFileContextPayload,
   RejectHitlPayload,
+  ResumeRunRequest,
+  RunCheckpointsResponse,
   SaveWorkspaceNotePayload,
   SaveWorkspaceNoteResponse,
+  SteerRunReceipt,
+  SteerRunRequest,
   StudentUnresolvedQuestion,
   SubmitUnresolvedQuestionRequest,
   TeacherQaFlashcardSeedResult,
@@ -61,6 +65,71 @@ export interface StreamAskAttachmentPayload {
   imageDataUrl?: string | null
 }
 
+export interface StreamHttpError extends Error {
+  status?: number
+  code?: string
+  retryAfterSeconds?: number
+}
+
+async function buildStreamHttpError(response: Response, fallback: string): Promise<StreamHttpError> {
+  const payload = await response.json().catch(() => ({}))
+  const rawMessage = String(payload?.message || payload?.detail || '').trim()
+  const code = payload?.code ? String(payload.code) : undefined
+  const rawRetryAfter = response.headers?.get?.('Retry-After')
+  const parsedRetry = rawRetryAfter && /^\d+$/.test(rawRetryAfter.trim()) ? Number(rawRetryAfter.trim()) : undefined
+
+  let message = rawMessage || fallback
+  if (response.status === 429) {
+    const base = rawMessage || '当前提问或并发运行请求较多，服务正在限流保护'
+    message = parsedRetry && !base.includes('秒')
+      ? `${base}（建议 ${parsedRetry} 秒后重试）`
+      : base
+  } else if (response.status === 409 && !rawMessage) {
+    message = '当前运行状态已发生变化或正在另一窗口续跑，请刷新快照后再试。'
+  } else if (response.status === 403 && !rawMessage) {
+    message = '无权访问该运行任务或会话快照。'
+  }
+
+  const err = new Error(message) as StreamHttpError
+  err.status = response.status
+  if (code) err.code = code
+  if (parsedRetry) err.retryAfterSeconds = parsedRetry
+  return err
+}
+
+async function consumeSseResponse(
+  response: Response,
+  onEvent: (name: string, payload: any) => void,
+  streamErrorFallback: string,
+) {
+  if (!response.body) {
+    throw await buildStreamHttpError(response, streamErrorFallback)
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let completed: any = null
+  const parser = new SseDecoder(({ event, data }) => {
+    let payload: any
+    try { payload = JSON.parse(data) } catch { payload = { content: data } }
+    if (event === 'error') throw new Error(payload.message || payload.error || streamErrorFallback)
+    if (event === 'done') completed = payload
+    onEvent(event, payload)
+  })
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      parser.push(decoder.decode(value || new Uint8Array(), { stream: !done }))
+      if (done) break
+    }
+    parser.finish()
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+  if (!completed) throw new Error('AI 流式响应未正常结束，请重试')
+  return completed
+}
+
 export async function streamAsk(
   question: string,
   mode: string,
@@ -85,32 +154,39 @@ export async function streamAsk(
   let response = await request()
   if (response.status === 401) { await refreshAccessToken(); response = await request() }
   if (!response.ok || !response.body) {
-    const error = await response.json().catch(() => ({}))
-    throw new Error(error.message || error.detail || 'AI 服务暂不可用')
+    throw await buildStreamHttpError(response, 'AI 服务暂不可用')
   }
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let completed: any = null
-  const parser = new SseDecoder(({ event, data }) => {
-    let payload: any
-    try { payload = JSON.parse(data) } catch { payload = { content: data } }
-    if (event === 'error') throw new Error(payload.message || payload.error || 'AI 请求失败')
-    if (event === 'done') completed = payload
-    onEvent(event, payload)
+  return consumeSseResponse(response, onEvent, 'AI 请求失败')
+}
+
+export const steerAgentRun = (runId: string, payload: SteerRunRequest) =>
+  api.post<SteerRunReceipt>(`/ai/runs/${encodeURIComponent(runId)}/steer`, payload).then((r) => r.data)
+
+export const fetchRunCheckpoints = (runId: string) =>
+  api.get<RunCheckpointsResponse>(`/ai/runs/${encodeURIComponent(runId)}/checkpoints`).then((r) => r.data)
+
+export async function resumeAgentRunStream(
+  runId: string,
+  payload: ResumeRunRequest | undefined,
+  onEvent: (name: string, payload: any) => void,
+  signal?: AbortSignal,
+) {
+  const request = () => fetch(`/api/ai/runs/${encodeURIComponent(runId)}/resume`, {
+    method: 'POST',
+    signal,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + (localStorage.getItem('slp-access-token') || ''),
+      Accept: 'text/event-stream',
+    },
+    body: JSON.stringify(payload ?? {}),
   })
-  try {
-    while (true) {
-      const { value, done } = await reader.read()
-      parser.push(decoder.decode(value || new Uint8Array(), { stream: !done }))
-      if (done) break
-    }
-    parser.finish()
-  } finally {
-    await reader.cancel().catch(() => {})
-    reader.releaseLock()
+  let response = await request()
+  if (response.status === 401) { await refreshAccessToken(); response = await request() }
+  if (!response.ok || !response.body) {
+    throw await buildStreamHttpError(response, '断点续跑暂不可用')
   }
-  if (!completed) throw new Error('AI 流式响应未正常结束，请重试')
-  return completed
+  return consumeSseResponse(response, onEvent, '断点续跑请求失败')
 }
 
 function normalizeStudentUnresolved(item: StudentUnresolvedQuestion): StudentUnresolvedQuestion {

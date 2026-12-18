@@ -175,4 +175,42 @@ describe('TutorComposer', () => {
     await wrapper.get('[data-testid="tutor-local-file-remove"]').trigger('click')
     expect(wrapper.emitted('remove-local-file')?.[0]).toEqual(['notes.md'])
   })
+
+  it('renders mid-run steering controls when loading with activeRunId and emits APPEND/REDIRECT/ABORT', async () => {
+    const wrapper = mount(TutorComposer, {
+      props: {
+        ...baseProps,
+        loading: true,
+        activeRunId: 'run_live_001',
+        activeLoopState: 'REASONING',
+        activeLoopStep: 2,
+      },
+    })
+
+    const bar = wrapper.get('[data-testid="tutor-steer-bar"]')
+    expect(bar.text()).toContain('推理决策')
+    expect(bar.text()).toContain('第 2 步')
+    expect(wrapper.find('[data-testid="tutor-stop"]').exists()).toBe(true)
+
+    // 空白输入时补充约束/改道重规划禁用，暂停并存快照始终可用
+    expect(wrapper.get('[data-testid="tutor-steer-append"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="tutor-steer-redirect"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="tutor-steer-abort"]').attributes('disabled')).toBeUndefined()
+
+    const steerInput = wrapper.get('[data-testid="tutor-steer-input"]')
+    await steerInput.setValue('请用对比表格展示')
+    await wrapper.get('[data-testid="tutor-steer-append"]').trigger('click')
+    expect(wrapper.emitted('steer')?.[0]).toEqual([{ action: 'APPEND', instruction: '请用对比表格展示' }])
+    expect((steerInput.element as HTMLInputElement).value).toBe('')
+
+    await steerInput.setValue('先分析错题分布')
+    await wrapper.get('[data-testid="tutor-steer-redirect"]').trigger('click')
+    expect(wrapper.emitted('steer')?.[1]).toEqual([{ action: 'REDIRECT', instruction: '先分析错题分布' }])
+
+    await wrapper.get('[data-testid="tutor-steer-abort"]').trigger('click')
+    expect(wrapper.emitted('steer')?.[2]).toEqual([{ action: 'ABORT' }])
+
+    await wrapper.setProps({ steerFeedback: '已收到补充要求（序号 #1）' })
+    expect(wrapper.get('[data-testid="tutor-steer-feedback"]').text()).toContain('已收到补充要求')
+  })
 })

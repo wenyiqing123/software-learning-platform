@@ -28,6 +28,9 @@ const learning = vi.hoisted(() => ({
   listWorkspaceFiles: vi.fn(),
   downloadWorkspaceFile: vi.fn(),
   saveWorkspaceFileToNote: vi.fn(),
+  steerAgentRun: vi.fn(),
+  fetchRunCheckpoints: vi.fn(),
+  resumeAgentRunStream: vi.fn(),
 }))
 vi.mock('../api/client', () => ({
   learningApi: learning,
@@ -1402,6 +1405,182 @@ describe('TutorView', () => {
     window.dispatchEvent(new Event('session:changed'))
     await flushPromises()
     delete (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker
+    wrapper.unmount()
+  })
+
+  it('supports mid-run steering, step checkpoint resume, 429 Retry-After error notice, and cross-session cleanup', async () => {
+    let capturedAskSignal: AbortSignal | undefined
+    let finishAskStream!: (res: any) => void
+    learning.streamAsk.mockImplementationOnce((_q: string, _m: string, onEvent: (name: string, payload: any) => void, signal?: AbortSignal) => {
+      capturedAskSignal = signal
+      onEvent('loop_state', {
+        runId: 'run_live_99',
+        stepIndex: 1,
+        fromState: 'CREATED',
+        toState: 'REASONING',
+        summary: '开始第 1 步推理',
+        checkpointSaved: false,
+      })
+      onEvent('loop_state', {
+        runId: 'run_live_99',
+        stepIndex: 1,
+        fromState: 'REASONING',
+        toState: 'OBSERVING',
+        summary: '完成图谱证据检索',
+        checkpointSaved: true,
+        durationMs: 120,
+      })
+      onEvent('delta', { content: '阶段一：已查证基础概念。' })
+      return new Promise((resolve, reject) => {
+        finishAskStream = resolve
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+      })
+    })
+    learning.steerAgentRun.mockResolvedValue({
+      runId: 'run_live_99',
+      steerSeq: 1,
+      action: 'APPEND',
+      accepted: true,
+      appliedImmediately: false,
+      message: '已收到补充要求（序号 #1）',
+      timestamp: '2026-12-18T10:00:00Z',
+    })
+    learning.fetchRunCheckpoints.mockResolvedValue({
+      runId: 'run_live_99',
+      sessionId: '1',
+      currentState: 'PAUSED_FOR_STEER',
+      stopReason: 'USER_STEER_ABORT',
+      resumable: true,
+      checkpoints: [
+        {
+          stepIndex: 1,
+          loopState: 'OBSERVING',
+          summary: '完成图谱证据检索',
+          tokenEstimate: 300,
+          durationMs: 120,
+          hasAgentStateSnapshot: true,
+          timestamp: '2026-12-18T10:00:00Z',
+        },
+        {
+          stepIndex: 2,
+          loopState: 'PAUSED_FOR_STEER',
+          stopReason: 'USER_STEER_ABORT',
+          summary: '学生中途主动暂停',
+          tokenEstimate: 340,
+          durationMs: 160,
+          hasAgentStateSnapshot: true,
+          timestamp: '2026-12-18T10:00:02Z',
+        },
+      ],
+    })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('#question-input').setValue('详细对比白盒测试与黑盒测试')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    // 流式期间暴露 Steering 控制条并支持 APPEND 指令
+    const steerBar = wrapper.get('[data-testid="tutor-steer-bar"]')
+    expect(steerBar.text()).toContain('结果观测')
+    await wrapper.get('[data-testid="tutor-steer-input"]').setValue('改用 Markdown 对比表')
+    await wrapper.get('[data-testid="tutor-steer-append"]').trigger('click')
+    await flushPromises()
+    expect(learning.steerAgentRun).toHaveBeenCalledWith('run_live_99', {
+      action: 'APPEND',
+      instruction: '改用 Markdown 对比表',
+    })
+    expect(wrapper.get('[data-testid="tutor-steer-feedback"]').text()).toContain('已收到补充要求')
+
+    // 触发 ABORT 暂停后响应为可断点续跑的 PAUSED_FOR_STEER 终态
+    await wrapper.get('[data-testid="tutor-steer-abort"]').trigger('click')
+    await flushPromises()
+    expect(learning.steerAgentRun).toHaveBeenLastCalledWith('run_live_99', { action: 'ABORT' })
+
+    finishAskStream({
+      mode: 'RANKED',
+      engine: 'agentscope-v3',
+      answer: '已响应暂停，保留阶段一结论。',
+      triples: [],
+      runId: 'run_live_99',
+      finalLoopState: 'PAUSED_FOR_STEER',
+      stopReason: 'USER_STEER_ABORT',
+      checkpointCount: 2,
+      resumable: true,
+    })
+    await flushPromises()
+
+    // 暂停保留快照态不会误触发 V19 教师答疑工单，并显示续跑条与停止徽章
+    expect(learning.triageUnresolvedQuestion).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="tutor-trace-stop-badge"]').text()).toContain('人工干预暂停')
+    const resumeBar = wrapper.get('[data-testid="tutor-resume-bar"]')
+    expect(resumeBar.text()).toContain('从第 2 步继续执行')
+
+    // 展开轨迹按需加载完整步级快照
+    await wrapper.get('[data-testid="tutor-agent-trace"] summary').trigger('click')
+    await flushPromises()
+    expect(learning.fetchRunCheckpoints).toHaveBeenCalledWith('run_live_99')
+    expect(wrapper.findAll('[data-testid="tutor-trace-checkpoint-item"]')).toHaveLength(2)
+
+    // 先验证 429 Retry-After 错误诚实反馈，再验证成功断点续跑收敛
+    learning.resumeAgentRunStream.mockRejectedValueOnce(new Error('交互问答队列繁忙（建议 3 秒后重试）'))
+    await wrapper.get('[data-testid="tutor-resume-input"]').setValue('补充复杂度表格')
+    await wrapper.get('[data-testid="tutor-resume-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="tutor-resume-error"]').text()).toContain('建议 3 秒后重试')
+
+    learning.resumeAgentRunStream.mockImplementationOnce(async (_id: string, _req: any, onEvent: (name: string, payload: any) => void) => {
+      onEvent('loop_state', {
+        runId: 'run_live_99',
+        stepIndex: 3,
+        fromState: 'PAUSED_FOR_STEER',
+        toState: 'CONVERGED',
+        stopReason: 'FINAL_ANSWER',
+        checkpointSaved: false,
+      })
+      onEvent('delta', { content: '黑盒侧重外部接口，白盒侧重内部路径覆盖。' })
+      return {
+        mode: 'RANKED',
+        engine: 'agentscope-v3',
+        answer: '黑盒侧重外部接口，白盒侧重内部路径覆盖。',
+        triples: [{ subject: '黑盒测试', predicate: '关注', object: '外部功能' }],
+        runId: 'run_live_99',
+        finalLoopState: 'CONVERGED',
+        stopReason: 'FINAL_ANSWER',
+        checkpointCount: 2,
+        resumable: false,
+      }
+    })
+    await wrapper.get('[data-testid="tutor-resume-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.resumeAgentRunStream).toHaveBeenLastCalledWith(
+      'run_live_99',
+      { fromStepIndex: 2, extraInstruction: '补充复杂度表格' },
+      expect.any(Function),
+      expect.any(AbortSignal),
+    )
+    expect(wrapper.text()).toContain('黑盒侧重外部接口，白盒侧重内部路径覆盖。')
+    expect(wrapper.find('[data-testid="tutor-resume-bar"]').exists()).toBe(false)
+
+    // session:changed 时立即中断活跃流式连接并清零运行态
+    learning.streamAsk.mockImplementationOnce((_q: string, _m: string, onEvent: (n: string, p: any) => void, signal?: AbortSignal) => {
+      capturedAskSignal = signal
+      onEvent('loop_state', { runId: 'run_abort_on_logout', stepIndex: 1, toState: 'REASONING' })
+      return new Promise((_res, rej) => {
+        signal?.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError')))
+      })
+    })
+    await wrapper.get('#question-input').setValue('新会话测试问题')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="tutor-steer-bar"]').exists()).toBe(true)
+
+    window.dispatchEvent(new Event('session:changed'))
+    await flushPromises()
+    expect(capturedAskSignal?.aborted).toBe(true)
+    expect(wrapper.find('[data-testid="tutor-steer-bar"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

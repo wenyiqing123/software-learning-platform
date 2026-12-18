@@ -1164,6 +1164,8 @@ function apiResponse(url, role, scenario, method, body = null) {
         routeSource: 'EXPLICIT',
         prunedToolCount: 8,
         planStatus: 'COMPLETED',
+        runId: 'run-obs-01',
+        stopReason: 'FINAL_ANSWER',
         timestamp: '2026-12-15T06:00:00Z',
       },
       {
@@ -1273,9 +1275,121 @@ function apiResponse(url, role, scenario, method, body = null) {
         approvalRate: 83.3,
       },
       recentTraces: traces.slice(0, Math.max(1, Math.min(requestedLimit, traces.length))),
+      runtimeResilience: {
+        bulkheads: [
+          { domain: 'TUTOR_QA', displayLabel: '学习问答域', maxConcurrent: 16, activeCount: 3, waiterCount: 0, acceptedCount: 120, rejectedCount: 0, p95WaitMs: 14 },
+          { domain: 'FANOUT_SUBAGENT', displayLabel: '并行子智能体域', maxConcurrent: 24, activeCount: 4, waiterCount: 0, acceptedCount: 80, rejectedCount: 0, p95WaitMs: 11 },
+          { domain: 'PPT_PIPELINE', displayLabel: 'PPT 建课域', maxConcurrent: 2, activeCount: 1, waiterCount: 0, acceptedCount: 6, rejectedCount: 0, p95WaitMs: 185 },
+          { domain: 'COMPARE_EXPERIMENT', displayLabel: '科研对照实验域', maxConcurrent: 2, activeCount: 0, waiterCount: 0, acceptedCount: 12, rejectedCount: 1, p95WaitMs: 92 },
+        ],
+        stopReasons: {
+          FINAL_ANSWER: 24,
+          PLAN_COMPLETED: 6,
+          MAX_STEPS_EXCEEDED: 1,
+          HITL_CONFIRMATION_REQUIRED: 3,
+          USER_STEER_ABORT: 2,
+          KNOWLEDGE_UNAVAILABLE: 1,
+        },
+        toolGovernance: {
+          preValidationRejects: 2,
+          transientErrors: 3,
+          validationErrors: 1,
+          fatalErrors: 0,
+          retryAttempts: 3,
+          retrySuccesses: 3,
+          loopDetections: 1,
+          circuitBreaks: 0,
+        },
+        contextOffload: {
+          offloadCount: 4,
+          offloadReadCount: 2,
+          totalOffloadedChars: 12480,
+        },
+        checkpointAndSteer: {
+          checkpointSaves: 18,
+          steerAppendCount: 2,
+          steerRedirectCount: 1,
+          steerAbortCount: 2,
+          resumeAttempts: 2,
+          resumeSuccesses: 2,
+        },
+      },
       complianceNotice: '仅展示去标识化运行摘要、工具耗时与审批计数；不含后台约束模板文本、学生对话原文、附件载荷与题库答案。',
       generatedAt: '2026-12-15T06:05:00Z',
     })
+  }
+  if (path === '/api/ai/runs/run_smoke_01/steer' && method === 'POST') {
+    const action = body?.action || 'APPEND'
+    return json({
+      runId: 'run_smoke_01',
+      accepted: true,
+      action,
+      seq: action === 'ABORT' ? 2 : 1,
+      message: action === 'ABORT'
+        ? '已接收暂停指令，当前步收敛后将保存断点快照'
+        : `已记录运行中补充约束：${body?.instruction || ''}`,
+    })
+  }
+  if (path === '/api/ai/runs/run_smoke_01/checkpoints') {
+    return json({
+      runId: 'run_smoke_01',
+      resumable: true,
+      finalLoopState: 'PAUSED_FOR_STEER',
+      stopReason: 'USER_STEER_ABORT',
+      checkpointCount: 2,
+      checkpoints: [
+        {
+          stepIndex: 1,
+          loopState: 'REASONING',
+          summary: '第 1 步完成意图路由与图谱检索规划',
+          tokenEstimate: 310,
+          durationMs: 120,
+          hasAgentStateSnapshot: true,
+          timestamp: '2026-12-18T10:00:01Z',
+        },
+        {
+          stepIndex: 2,
+          loopState: 'PAUSED_FOR_STEER',
+          stopReason: 'USER_STEER_ABORT',
+          summary: '第 2 步收到学生暂停指令并落盘脱敏上下文快照',
+          tokenEstimate: 540,
+          durationMs: 420,
+          hasAgentStateSnapshot: true,
+          timestamp: '2026-12-18T10:00:02Z',
+        },
+      ],
+    })
+  }
+  if (path === '/api/ai/runs/run_smoke_01/resume' && method === 'POST') {
+    return {
+      status: 200,
+      contentType: 'text/event-stream; charset=utf-8',
+      body: [
+        `event: status\ndata: ${JSON.stringify({ stage: 'orchestrating', resumingRunId: 'run_smoke_01' })}\n\n`,
+        `event: loop_state\ndata: ${JSON.stringify({
+          runId: 'run_smoke_01',
+          fromState: 'PAUSED_FOR_STEER',
+          toState: 'CONVERGED',
+          stepIndex: 3,
+          stopReason: 'FINAL_ANSWER',
+          stopCategory: 'NORMAL_CONVERGED',
+          summary: '从第 2 步快照恢复并补充对比表格完成收敛',
+          checkpointSaved: true,
+          durationMs: 360,
+        })}\n\n`,
+        `event: delta\ndata: ${JSON.stringify({ text: '已从第 2 步快照恢复执行，结合补充约束生成结构化对比结论 [1]。' })}\n\n`,
+        `event: done\ndata: ${JSON.stringify({
+          mode: 'RANKED',
+          answer: '已从第 2 步快照恢复执行，结合补充约束生成结构化对比结论 [1]。',
+          triples: evidence,
+          runId: 'run_smoke_01',
+          finalLoopState: 'CONVERGED',
+          stopReason: 'FINAL_ANSWER',
+          checkpointCount: 3,
+          resumable: false,
+        })}\n\n`,
+      ].join(''),
+    }
   }
   if (path === '/api/ai/admin/ppt-pipeline/jobs') {
     if (method === 'POST') {
@@ -1659,6 +1773,139 @@ const visualScenarios = {
       await drawer.getByTestId('tutor-local-success').waitFor({ state: 'visible' })
       const postWrites = await page.evaluate(() => (window).__smokeLocalFsWrites?.length ?? 0)
       if (postWrites !== 1) throw new Error(`Expected 1 local FS write after confirm, got ${postWrites}`)
+    } },
+    { route: '/tutor', name: 'tutor-runtime-steer-resume', async check(page) {
+      await page.evaluate(() => {
+        const origFetch = window.fetch.bind(window)
+        window.__origSmokeFetch = origFetch
+        window.__smokeFinishAskStream = null
+        window.fetch = async (input, init) => {
+          const urlStr = typeof input === 'string' ? input : (input instanceof Request ? input.url : String(input))
+          if (urlStr.includes('/api/ai/ask/stream')) {
+            const encoder = new TextEncoder()
+            let streamCtrl = null
+            const stream = new ReadableStream({
+              start(ctrl) {
+                streamCtrl = ctrl
+                ctrl.enqueue(encoder.encode(`event: status\ndata: ${JSON.stringify({ stage: 'orchestrating' })}\n\n`))
+                ctrl.enqueue(encoder.encode(`event: loop_state\ndata: ${JSON.stringify({
+                  runId: 'run_smoke_01',
+                  fromState: 'CREATED',
+                  toState: 'REASONING',
+                  stepIndex: 1,
+                  summary: '启动学习规划与图谱检索分析',
+                  checkpointSaved: true,
+                  durationMs: 120,
+                })}\n\n`))
+                ctrl.enqueue(encoder.encode(`event: delta\ndata: ${JSON.stringify({ text: '正在并行对比软件工程核心阶段与测试策略…' })}\n\n`))
+              },
+            })
+            window.__smokeFinishAskStream = () => {
+              if (!streamCtrl) return
+              const ctrl = streamCtrl
+              streamCtrl = null
+              ctrl.enqueue(encoder.encode(`event: loop_state\ndata: ${JSON.stringify({
+                runId: 'run_smoke_01',
+                fromState: 'ACTING',
+                toState: 'PAUSED_FOR_STEER',
+                stepIndex: 2,
+                stopReason: 'USER_STEER_ABORT',
+                stopCategory: 'EXTERNAL_OR_HUMAN_INTERRUPT',
+                summary: '收到学生中途暂停指令，已落盘步级快照',
+                checkpointSaved: true,
+                durationMs: 420,
+              })}\n\n`))
+              ctrl.enqueue(encoder.encode(`event: done\ndata: ${JSON.stringify({
+                mode: 'RANKED',
+                answer: '已完成前序图谱检索，收到暂停指令并保存第 2 步快照。',
+                triples: [
+                  { subject: '瀑布模型', predicate: '适用场景', object: '需求明确且变更少的系统', confidence: 0.94 },
+                ],
+                runId: 'run_smoke_01',
+                finalLoopState: 'PAUSED_FOR_STEER',
+                stopReason: 'USER_STEER_ABORT',
+                checkpointCount: 2,
+                resumable: true,
+              })}\n\n`))
+              ctrl.close()
+            }
+            return new Response(stream, {
+              status: 200,
+              headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+            })
+          }
+          return origFetch(input, init)
+        }
+      })
+
+      const onRequestFinished = (req) => {
+        if (req.url().includes('/api/ai/runs/run_smoke_01/steer') && req.method() === 'POST') {
+          const postData = req.postData() || ''
+          if (postData.includes('ABORT')) {
+            setTimeout(() => {
+              void page.evaluate(() => window.__smokeFinishAskStream?.()).catch(() => {})
+            }, 40)
+          }
+        }
+      }
+      page.on('requestfinished', onRequestFinished)
+
+      try {
+        await page.locator('#question-input').fill('请对比瀑布模型与敏捷开发的适用场景')
+        await page.getByTestId('tutor-send').click()
+        const steerBar = page.getByTestId('tutor-steer-bar')
+        await steerBar.waitFor({ state: 'visible' })
+
+        const layoutMetrics = await page.evaluate(() => {
+          const bar = document.querySelector('[data-testid="tutor-steer-bar"]')
+          const avatar = document.querySelector('[data-testid="tutor-avatar-stage"]')
+          const appendBtn = document.querySelector('[data-testid="tutor-steer-append"]')
+          const abortBtn = document.querySelector('[data-testid="tutor-steer-abort"]')
+          const b = bar?.getBoundingClientRect()
+          const a = avatar?.getBoundingClientRect()
+          const overlap = Boolean(b && a && a.width > 0 && a.height > 0 && !(b.right <= a.left || b.left >= a.right || b.bottom <= a.top || b.top >= a.bottom))
+          return {
+            overlap,
+            appendHeight: appendBtn?.getBoundingClientRect().height || 0,
+            abortHeight: abortBtn?.getBoundingClientRect().height || 0,
+            overflowX: document.documentElement.scrollWidth - window.innerWidth,
+          }
+        })
+        if (layoutMetrics.overlap) throw new Error('Expected tutor-steer-bar not to overlap tutor-avatar-stage')
+        if (layoutMetrics.appendHeight < 24 || layoutMetrics.abortHeight < 24) throw new Error(`Expected steer buttons not squeezed, got ${JSON.stringify(layoutMetrics)}`)
+        if (layoutMetrics.overflowX > 1) throw new Error(`Expected zero horizontal overflow during steer, got ${layoutMetrics.overflowX}`)
+
+        await page.getByTestId('tutor-steer-input').fill('请改用表格对比')
+        await page.getByTestId('tutor-steer-append').click()
+        await page.getByTestId('tutor-steer-feedback').waitFor({ state: 'visible' })
+        await page.getByTestId('tutor-steer-abort').click()
+
+        await page.getByTestId('tutor-trace-stop-badge').filter({ hasText: '人工干预暂停' }).waitFor({ state: 'visible' })
+        await page.getByTestId('tutor-resume-bar').waitFor({ state: 'visible' })
+        await page.getByTestId('tutor-resume-btn').filter({ hasText: '从第 2 步继续执行' }).waitFor({ state: 'visible' })
+
+        await page.getByTestId('tutor-agent-trace').locator('summary').click()
+        await page.getByTestId('tutor-trace-state-ribbon').waitFor({ state: 'visible' })
+        await page.getByTestId('tutor-trace-checkpoint-item').nth(1).waitFor({ state: 'visible' })
+        const ckptCount = await page.getByTestId('tutor-trace-checkpoint-item').count()
+        if (ckptCount !== 2) throw new Error(`Expected 2 checkpoint items in timeline, got ${ckptCount}`)
+
+        await page.screenshot({ path: path.join(auditDir, `tutor-runtime-steer-resume-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
+
+        await page.getByTestId('tutor-resume-input').last().fill('补充典型场景表')
+        await page.getByTestId('tutor-resume-btn').last().click()
+        await page.getByTestId('tutor-trace-stop-badge').filter({ hasText: '正常收敛' }).last().waitFor({ state: 'visible' })
+        await page.getByTestId('tutor-resume-bar').waitFor({ state: 'detached' })
+      } finally {
+        page.off('requestfinished', onRequestFinished)
+        await page.evaluate(() => {
+          if (window.__origSmokeFetch) {
+            window.fetch = window.__origSmokeFetch
+            delete window.__origSmokeFetch
+          }
+          delete window.__smokeFinishAskStream
+        })
+      }
     } },
     { route: '/flashcards', name: 'flashcards-recall', async check(page) {
       await page.getByTestId('flashcard-front').waitFor()
@@ -2047,6 +2294,14 @@ const visualScenarios = {
       await page.getByTestId('agent-obs-hitl-panel').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-intent-panel').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-intent-CONCEPT_QA').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-resilience-panel').waitFor({ state: 'visible' })
+      for (const domain of ['TUTOR_QA', 'FANOUT_SUBAGENT', 'PPT_PIPELINE', 'COMPARE_EXPERIMENT']) {
+        await page.getByTestId(`agent-obs-bulkhead-${domain}`).waitFor({ state: 'visible' })
+      }
+      await page.getByTestId('agent-obs-stop-reasons').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-governance-chips').waitFor({ state: 'visible' })
+      const obsOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      if (obsOverflow > 1) throw new Error(`Expected zero horizontal overflow on admin-agent-observability, got ${obsOverflow}`)
       await page.screenshot({ path: path.join(auditDir, `admin-agent-observability-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
       await page.getByTestId('agent-obs-traces-panel').getByText('STU-7F2A91').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-copy-trace').first().click()

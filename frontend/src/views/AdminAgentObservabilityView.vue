@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Activity, Check, Copy, Cpu, Database, RefreshCw, ShieldCheck } from '@lucide/vue'
 import { apiError, learningApi, type AgentObservabilityOverview } from '../api/client'
+import { formatBulkheadDomainLabel, formatStopReasonLabel, resolveStopCategoryBadge } from '../domain/agentRuntime'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 
@@ -122,7 +123,114 @@ const toolTotals = computed(() => {
 const hasAnySample = computed(() => {
   const data = overview.value
   if (!data) return false
-  return data.summary.totalRuns > 0 || data.hitl.totalProposals > 0 || data.recentTraces.length > 0
+  const resilience = data.runtimeResilience
+  const hasResilienceSamples = Boolean(
+    resilience
+    && (
+      resilience.bulkheads?.some(b => b.acceptedCount > 0 || b.rejectedCount > 0 || b.activeCount > 0)
+      || Object.keys(resilience.stopReasons || {}).length > 0
+      || (resilience.checkpointAndSteer?.checkpointSaves ?? 0) > 0
+      || (resilience.contextOffload?.offloadCount ?? 0) > 0
+    ),
+  )
+  return data.summary.totalRuns > 0 || data.hitl.totalProposals > 0 || data.recentTraces.length > 0 || hasResilienceSamples
+})
+
+const resiliencePanel = computed(() => {
+  const raw = overview.value?.runtimeResilience
+  if (!raw) {
+    return {
+      present: false,
+      bulkheads: [],
+      stopCategories: [] as Array<{ key: string; label: string; count: number; tone: string }>,
+      stopReasonItems: [] as Array<{ key: string; label: string; count: number; tone: string }>,
+      toolGovernance: {
+        preValidationRejects: 0,
+        transientErrors: 0,
+        validationErrors: 0,
+        fatalErrors: 0,
+        retryAttempts: 0,
+        retrySuccesses: 0,
+        loopDetections: 0,
+        circuitBreaks: 0,
+      },
+      contextOffload: { offloadCount: 0, offloadReadCount: 0, totalOffloadedChars: 0 },
+      checkpointAndSteer: {
+        checkpointSaves: 0,
+        steerAppendCount: 0,
+        steerRedirectCount: 0,
+        steerAbortCount: 0,
+        resumeAttempts: 0,
+        resumeSuccesses: 0,
+      },
+      totalAccepted: 0,
+      totalRejected: 0,
+    }
+  }
+  const bulkheads = (raw.bulkheads ?? []).map((b) => {
+    const ratio = b.maxConcurrent > 0 ? Math.min(100, Math.round((b.activeCount * 1000) / b.maxConcurrent) / 10) : 0
+    return {
+      ...b,
+      label: formatBulkheadDomainLabel(b.domain, b.displayLabel),
+      utilizationPct: ratio,
+    }
+  })
+  const totalAccepted = bulkheads.reduce((sum, b) => sum + (b.acceptedCount || 0), 0)
+  const totalRejected = bulkheads.reduce((sum, b) => sum + (b.rejectedCount || 0), 0)
+
+  const categoryTotals: Record<string, number> = {
+    NORMAL_CONVERGED: 0,
+    SAFETY_OR_BUDGET_LIMIT: 0,
+    EXTERNAL_OR_HUMAN_INTERRUPT: 0,
+    SYSTEM_ERROR: 0,
+  }
+  const stopReasonItems: Array<{ key: string; label: string; count: number; tone: string }> = []
+  for (const [key, count] of Object.entries(raw.stopReasons || {})) {
+    const safeCount = Number(count) || 0
+    if (safeCount <= 0) continue
+    const badge = resolveStopCategoryBadge(key)
+    const cat = badge?.category && badge.category !== 'RUNNING' ? badge.category : 'SYSTEM_ERROR'
+    categoryTotals[cat] = (categoryTotals[cat] || 0) + safeCount
+    stopReasonItems.push({
+      key,
+      label: formatStopReasonLabel(key),
+      count: safeCount,
+      tone: badge?.tone || 'error',
+    })
+  }
+  const stopCategories = [
+    { key: 'NORMAL_CONVERGED', label: '正常收敛', count: categoryTotals.NORMAL_CONVERGED, tone: 'converged' },
+    { key: 'SAFETY_OR_BUDGET_LIMIT', label: '安全预算停机', count: categoryTotals.SAFETY_OR_BUDGET_LIMIT, tone: 'budget' },
+    { key: 'EXTERNAL_OR_HUMAN_INTERRUPT', label: '人工与外部中断', count: categoryTotals.EXTERNAL_OR_HUMAN_INTERRUPT, tone: 'interrupt' },
+    { key: 'SYSTEM_ERROR', label: '系统异常降级', count: categoryTotals.SYSTEM_ERROR, tone: 'error' },
+  ]
+  return {
+    present: true,
+    bulkheads,
+    stopCategories,
+    stopReasonItems,
+    toolGovernance: raw.toolGovernance ?? {
+      preValidationRejects: 0,
+      transientErrors: 0,
+      validationErrors: 0,
+      fatalErrors: 0,
+      retryAttempts: 0,
+      retrySuccesses: 0,
+      loopDetections: 0,
+      circuitBreaks: 0,
+    },
+    contextOffload: raw.contextOffload ?? { offloadCount: 0, offloadReadCount: 0, totalOffloadedChars: 0 },
+    checkpointAndSteer: raw.checkpointAndSteer ?? {
+      checkpointSaves: 0,
+      steerAppendCount: 0,
+      steerRedirectCount: 0,
+      steerAbortCount: 0,
+      resumeAttempts: 0,
+      resumeSuccesses: 0,
+    },
+    totalAccepted,
+    totalRejected,
+  }
 })
 
 const intentMetrics = computed(() => {
@@ -355,6 +463,113 @@ onBeforeUnmount(() => {
           <p v-else class="obs-empty-inline">暂未产生混合意图路由统计样本。</p>
         </section>
 
+        <section
+          v-if="resiliencePanel.present"
+          class="obs-panel"
+          aria-label="运行时调度、容错与续跑监控"
+          data-testid="agent-obs-resilience-panel"
+        >
+          <header class="obs-panel-head">
+            <div>
+              <h2>运行时调度、容错与续跑监控</h2>
+              <p>汇总四域虚拟线程舱壁并发隔离、三类停止条件分布、工具三分法容错重试、冷外存卸载与快照干预续跑统计。</p>
+            </div>
+            <span class="obs-feynman-badge">
+              总放行 {{ resiliencePanel.totalAccepted }} · 限流拒绝 {{ resiliencePanel.totalRejected }}
+            </span>
+          </header>
+
+          <div
+            v-if="resiliencePanel.bulkheads.length"
+            class="obs-bulkhead-grid"
+            data-testid="agent-obs-bulkhead-grid"
+          >
+            <article
+              v-for="bh in resiliencePanel.bulkheads"
+              :key="bh.domain"
+              class="obs-bulkhead-card"
+              :data-testid="`agent-obs-bulkhead-${bh.domain}`"
+            >
+              <div class="obs-bulkhead-top">
+                <strong class="obs-bulkhead-name">{{ bh.label }}</strong>
+                <span class="obs-bulkhead-cap">{{ bh.activeCount }}/{{ bh.maxConcurrent }} 活跃</span>
+              </div>
+              <div class="obs-intent-track">
+                <span
+                  class="obs-intent-fill"
+                  :style="{ width: `${bh.activeCount > 0 ? Math.max(6, bh.utilizationPct) : 0}%` }"
+                ></span>
+              </div>
+              <div class="obs-bulkhead-meta">
+                <span>排队 {{ bh.waiterCount }}</span>
+                <span>通过 {{ bh.acceptedCount }}</span>
+                <span>限流 {{ bh.rejectedCount }}</span>
+                <span>P95 {{ bh.p95WaitMs }} ms</span>
+              </div>
+            </article>
+          </div>
+
+          <div class="obs-stop-section" data-testid="agent-obs-stop-reasons">
+            <div class="obs-stop-categories">
+              <span
+                v-for="cat in resiliencePanel.stopCategories"
+                :key="cat.key"
+                class="obs-stop-cat-pill"
+                :class="`is-${cat.tone}`"
+              >
+                <span>{{ cat.label }}</span>
+                <strong>{{ cat.count }}</strong>
+              </span>
+            </div>
+            <div v-if="resiliencePanel.stopReasonItems.length" class="obs-stop-reason-list">
+              <span
+                v-for="sr in resiliencePanel.stopReasonItems"
+                :key="sr.key"
+                class="obs-subagent-chip"
+                :data-testid="`agent-obs-stop-${sr.key}`"
+              >
+                <strong>{{ sr.label }}</strong>
+                <span>{{ sr.count }} 次</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="obs-subagent-row" data-testid="agent-obs-governance-chips">
+            <span class="obs-subagent-chip">
+              <strong>预校验拦截</strong>
+              <span>{{ resiliencePanel.toolGovernance.preValidationRejects }} 次</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>瞬时重试成功</strong>
+              <span>{{ resiliencePanel.toolGovernance.retrySuccesses }}/{{ resiliencePanel.toolGovernance.retryAttempts }}</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>三分法错误(瞬/校/绝)</strong>
+              <span>{{ resiliencePanel.toolGovernance.transientErrors }}/{{ resiliencePanel.toolGovernance.validationErrors }}/{{ resiliencePanel.toolGovernance.fatalErrors }}</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>防死循环 / 熔断</strong>
+              <span>{{ resiliencePanel.toolGovernance.loopDetections }} / {{ resiliencePanel.toolGovernance.circuitBreaks }}</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>冷外存卸载 / 回读</strong>
+              <span>{{ resiliencePanel.contextOffload.offloadCount }} / {{ resiliencePanel.contextOffload.offloadReadCount }} ({{ resiliencePanel.contextOffload.totalOffloadedChars }} 字)</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>步级快照落盘</strong>
+              <span>{{ resiliencePanel.checkpointAndSteer.checkpointSaves }} 次</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>中途 Steer(追/转/停)</strong>
+              <span>{{ resiliencePanel.checkpointAndSteer.steerAppendCount }}/{{ resiliencePanel.checkpointAndSteer.steerRedirectCount }}/{{ resiliencePanel.checkpointAndSteer.steerAbortCount }}</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>断点续跑成功</strong>
+              <span>{{ resiliencePanel.checkpointAndSteer.resumeSuccesses }}/{{ resiliencePanel.checkpointAndSteer.resumeAttempts }}</span>
+            </span>
+          </div>
+        </section>
+
         <section class="obs-panel" aria-label="SubAgent 与工具性能明细" data-testid="agent-obs-tools-panel">
           <header class="obs-panel-head">
             <div>
@@ -462,6 +677,9 @@ onBeforeUnmount(() => {
                   <span v-if="item.planStatus" class="obs-plan-tag">
                     多步规划·{{ PLAN_STATUS_LABELS[item.planStatus] || item.planStatus }}
                   </span>
+                  <span v-if="item.stopReason" class="obs-pruned-tag" data-testid="agent-obs-trace-stop-reason">
+                    {{ formatStopReasonLabel(item.stopReason) }}
+                  </span>
                   <span v-if="item.socraticMode" class="obs-socratic-tag">苏格拉底引导</span>
                   <span v-if="item.hitlActionType" class="obs-hitl-tag">
                     {{ HITL_ACTION_LABELS[item.hitlActionType] || item.hitlActionType }}
@@ -470,6 +688,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="obs-trace-meta">
                   <span>会话 {{ item.anonSessionTag }}</span>
+                  <span v-if="item.runId">{{ item.runId }}</span>
                   <span v-if="item.delegatedAgents.length">委派 {{ item.delegatedAgents.join(' / ') }}</span>
                   <span>工具 {{ item.toolCount }} 步</span>
                   <span>{{ item.durationMs }} ms</span>
@@ -1025,6 +1244,94 @@ onBeforeUnmount(() => {
   background: var(--info-soft);
 }
 
+.obs-bulkhead-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.obs-bulkhead-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+
+.obs-bulkhead-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.obs-bulkhead-name {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.obs-bulkhead-cap {
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.obs-bulkhead-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.obs-stop-section {
+  display: grid;
+  gap: 8px;
+}
+
+.obs-stop-categories,
+.obs-stop-reason-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.obs-stop-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.obs-stop-cat-pill.is-converged {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.obs-stop-cat-pill.is-budget,
+.obs-stop-cat-pill.is-interrupt {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+}
+
+.obs-stop-cat-pill.is-error {
+  color: var(--danger-strong);
+  background: var(--danger-soft);
+}
+
+@media (max-width: 1180px) {
+  .obs-bulkhead-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 1100px) {
   .obs-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1036,6 +1343,7 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 680px) {
+  .obs-bulkhead-grid,
   .obs-kpi-grid,
   .obs-hitl-legend {
     grid-template-columns: 1fr;

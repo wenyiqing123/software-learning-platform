@@ -10,6 +10,8 @@ import TutorStepHintCard from './TutorStepHintCard.vue'
 import RealProgressBar from './RealProgressBar.vue'
 import type { ProgressStepMilestone } from '../composables/useObservableProgress'
 import type {
+  AgentCheckpointSummary,
+  AgentLoopTransitionEvent,
   HitlProposalItem,
   StudentUnresolvedQuestion,
   TutorAgentTraceStep,
@@ -38,6 +40,17 @@ const props = withDefaults(defineProps<{
   streamingExecutionPlan?: TutorExecutionPlan | null
   streamingSocraticMode?: boolean
   streamingHitlProposals?: HitlProposalItem[]
+  streamingRunId?: string
+  streamingLoopState?: string | null
+  streamingStopReason?: string | null
+  streamingLoopTransitions?: AgentLoopTransitionEvent[]
+  streamingCheckpoints?: AgentCheckpointSummary[]
+  streamingSteerNotice?: string
+  checkpointsByRunId?: Record<string, AgentCheckpointSummary[]>
+  checkpointsLoadingByRunId?: Record<string, boolean>
+  checkpointsErrorByRunId?: Record<string, string>
+  resumingRunId?: string
+  resumeErrorByRunId?: Record<string, string>
   hitlProposalOverrides?: Record<string, HitlProposalItem>
   hitlBusyIds?: Record<string, boolean>
   hitlErrorById?: Record<string, string>
@@ -67,6 +80,17 @@ const props = withDefaults(defineProps<{
   streamingExecutionPlan: null,
   streamingSocraticMode: false,
   streamingHitlProposals: () => [],
+  streamingRunId: '',
+  streamingLoopState: null,
+  streamingStopReason: null,
+  streamingLoopTransitions: () => [],
+  streamingCheckpoints: () => [],
+  streamingSteerNotice: '',
+  checkpointsByRunId: () => ({}),
+  checkpointsLoadingByRunId: () => ({}),
+  checkpointsErrorByRunId: () => ({}),
+  resumingRunId: '',
+  resumeErrorByRunId: () => ({}),
   hitlProposalOverrides: () => ({}),
   hitlBusyIds: () => ({}),
   hitlErrorById: () => ({}),
@@ -104,6 +128,8 @@ const emit = defineEmits<{
   'reject-hitl': [payload: { proposalId: string; reason?: string }]
   'open-hitl-target': [path: string]
   'rerun-intent': [question: string, intentHint: string]
+  'load-checkpoints': [runId: string]
+  'resume-run': [payload: { runId: string; fromStepIndex?: number; extraInstruction?: string; messageIndex: number }]
 }>()
 
 const streamingDisplayedAnswer = computed(() => {
@@ -438,6 +464,12 @@ defineExpose({ scrollToBottom })
                   :hitl-proposal-overrides="hitlProposalOverrides"
                   :hitl-busy-ids="hitlBusyIds"
                   :hitl-error-by-id="hitlErrorById"
+                  :checkpoints="result.runId ? (checkpointsByRunId?.[result.runId] || result.checkpoints || []) : []"
+                  :checkpoints-loading="Boolean(result.runId && checkpointsLoadingByRunId?.[result.runId])"
+                  :checkpoints-error="result.runId ? (checkpointsErrorByRunId?.[result.runId] || '') : ''"
+                  :resume-busy="Boolean(result.runId && resumingRunId === result.runId)"
+                  :resume-disabled="Boolean(loading || hintLoading)"
+                  :resume-error="result.runId ? (resumeErrorByRunId?.[result.runId] || '') : ''"
                   @copy="emit('copy', $event)"
                   @regenerate="emit('regenerate', questionForMessage(index))"
                   @hint="emit('request-hint', questionForMessage(index), 1, index)"
@@ -453,6 +485,8 @@ defineExpose({ scrollToBottom })
                   @reject-hitl="emit('reject-hitl', $event)"
                   @open-hitl-target="emit('open-hitl-target', $event)"
                   @rerun-intent="emit('rerun-intent', questionForMessage(index), $event)"
+                  @load-checkpoints="emit('load-checkpoints', $event)"
+                  @resume-run="emit('resume-run', { ...$event, messageIndex: index })"
                 />
               </template>
 
@@ -544,11 +578,18 @@ defineExpose({ scrollToBottom })
               aria-label="AI 助教实时回答阶段"
             />
             <TutorAgentTracePanel
-              v-if="streamingAgentTrace?.length || streamingIntentRoute"
+              v-if="streamingAgentTrace?.length || streamingIntentRoute || streamingLoopState || streamingLoopTransitions?.length"
               :steps="streamingAgentTrace || []"
               streaming
               :socratic-mode="streamingSocraticMode"
               :intent-route="streamingIntentRoute || null"
+              :run-id="streamingRunId || null"
+              :final-loop-state="streamingLoopState || null"
+              :stop-reason="streamingStopReason || null"
+              :loop-transitions="streamingLoopTransitions || []"
+              :checkpoints="streamingCheckpoints || []"
+              :checkpoint-count="streamingCheckpoints?.length || null"
+              :steer-notice="streamingSteerNotice"
             />
             <TutorExecutionPlanCard
               v-if="streamingExecutionPlan"

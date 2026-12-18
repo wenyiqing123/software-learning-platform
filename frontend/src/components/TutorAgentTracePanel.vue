@@ -1,7 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { CheckCircle2, ChevronDown, CircleAlert, Clock3, Compass, Lightbulb, RefreshCw, Scissors, Sparkles } from '@lucide/vue'
-import type { TutorAgentTraceStep, TutorIntentRoute } from '../api/types'
+import { CheckCircle2, ChevronDown, CircleAlert, Clock3, Compass, History, Lightbulb, Play, RefreshCw, Scissors, ShieldAlert, Sparkles } from '@lucide/vue'
+import type {
+  AgentCheckpointSummary,
+  AgentLoopTransitionEvent,
+  TutorAgentTraceStep,
+  TutorIntentRoute,
+} from '../api/types'
+import {
+  compactLoopTransitions,
+  formatLoopStateLabel,
+  formatStopReasonLabel,
+  resolveStopCategoryBadge,
+} from '../domain/agentRuntime'
 
 const props = withDefaults(defineProps<{
   steps: TutorAgentTraceStep[]
@@ -9,18 +20,42 @@ const props = withDefaults(defineProps<{
   socraticMode?: boolean
   intentRoute?: TutorIntentRoute | null
   canRerunIntent?: boolean
+  runId?: string | null
+  finalLoopState?: string | null
+  stopReason?: string | null
+  loopTransitions?: AgentLoopTransitionEvent[]
+  checkpoints?: AgentCheckpointSummary[]
+  checkpointCount?: number | null
+  checkpointsLoading?: boolean
+  checkpointsError?: string
+  resumable?: boolean
+  steerNotice?: string
 }>(), {
   streaming: false,
   socraticMode: false,
   intentRoute: null,
   canRerunIntent: false,
+  runId: null,
+  finalLoopState: null,
+  stopReason: null,
+  loopTransitions: () => [],
+  checkpoints: () => [],
+  checkpointCount: null,
+  checkpointsLoading: false,
+  checkpointsError: '',
+  resumable: false,
+  steerNotice: '',
 })
 
 const emit = defineEmits<{
   'rerun-intent': [intentHint: string]
+  'load-checkpoints': [runId: string]
+  'resume-from-step': [payload: { runId: string; fromStepIndex: number }]
 }>()
 
+const detailsRef = ref<HTMLDetailsElement | null>(null)
 const rerunOpen = ref(false)
+let lastCheckpointLoadKey = ''
 
 const RERUN_INTENT_OPTIONS = [
   { hint: 'qa', intent: 'CONCEPT_QA', label: '概念辨析' },
@@ -78,6 +113,7 @@ const TOOL_LABELS: Record<string, string> = {
   workspace_patch_file: '局部修订工作区产物',
   workspace_read_file: '读取工作区文件原文',
   workspace_list_files: '查看工作区产物清单',
+  read_offloaded_context: '按需回读冷外存工具结果',
 }
 
 function agentLabel(name?: string): string {
@@ -173,15 +209,78 @@ const parallelMetrics = computed(() => {
     wallClockLabel: maxWall > 0 ? formatDuration(maxWall) : '',
   }
 })
+
+const stopBadge = computed(() =>
+  resolveStopCategoryBadge(props.stopReason, props.finalLoopState, props.streaming),
+)
+
+const stateRibbon = computed(() => compactLoopTransitions(props.loopTransitions))
+
+const effectiveCheckpointCount = computed(() => {
+  const fromProps = typeof props.checkpointCount === 'number' ? props.checkpointCount : 0
+  return Math.max(fromProps, props.checkpoints?.length || 0)
+})
+
+const hasRuntimeTrace = computed(() =>
+  Boolean(
+    props.steps.length
+    || props.intentRoute
+    || props.finalLoopState
+    || props.stopReason
+    || stateRibbon.value.length
+    || effectiveCheckpointCount.value > 0
+    || props.steerNotice,
+  ),
+)
+
+function requestCheckpointsIfNeeded() {
+  const targetRunId = props.runId
+  if (
+    !targetRunId
+    || props.streaming
+    || props.checkpointsLoading
+    || !(effectiveCheckpointCount.value > 0 || props.resumable)
+  ) {
+    return
+  }
+  const expectedCount = typeof props.checkpointCount === 'number' ? props.checkpointCount : 0
+  if (props.checkpoints.length > 0 && props.checkpoints.length >= expectedCount) {
+    return
+  }
+  const loadKey = `${targetRunId}:${expectedCount}:${props.checkpoints.length}`
+  if (lastCheckpointLoadKey === loadKey) return
+  lastCheckpointLoadKey = loadKey
+  emit('load-checkpoints', targetRunId)
+}
+
+function onSummaryClick() {
+  if (detailsRef.value && !detailsRef.value.open) {
+    requestCheckpointsIfNeeded()
+  }
+}
+
+function onPanelToggle(event: Event) {
+  const target = event.target as HTMLDetailsElement | null
+  if (target?.open) {
+    requestCheckpointsIfNeeded()
+  }
+}
+
+function triggerStepResume(stepIndex: number) {
+  if (!props.runId || props.streaming || !props.resumable) return
+  emit('resume-from-step', { runId: props.runId, fromStepIndex: stepIndex })
+}
 </script>
 
 <template>
   <details
-    v-if="steps.length || intentRoute"
+    v-if="hasRuntimeTrace"
+    ref="detailsRef"
     class="agent-trace-panel"
     data-testid="tutor-agent-trace"
+    @toggle="onPanelToggle"
   >
-    <summary class="agent-trace-summary">
+    <summary class="agent-trace-summary" @click="onSummaryClick">
       <Sparkles :size="14" class="agent-trace-icon" aria-hidden="true" />
       <span class="agent-trace-title">
         {{ streaming ? '多智能体协作查证中' : '智能体协作轨迹' }}<template v-if="steps.length"> · {{ steps.length }} 步</template>
@@ -228,10 +327,52 @@ const parallelMetrics = computed(() => {
       <span v-if="formattedTotalDuration" class="agent-trace-duration">
         {{ formattedTotalDuration }}
       </span>
+      <span
+        v-if="stopBadge"
+        class="agent-trace-stop-badge"
+        :class="`is-${stopBadge.tone}`"
+        data-testid="tutor-trace-stop-badge"
+        :title="stopBadge.reasonLabel"
+      >
+        <ShieldAlert v-if="stopBadge.tone === 'budget'" :size="11" aria-hidden="true" />
+        <Clock3 v-else-if="stopBadge.tone === 'interrupt' || stopBadge.tone === 'running'" :size="11" aria-hidden="true" />
+        <CircleAlert v-else-if="stopBadge.tone === 'error'" :size="11" aria-hidden="true" />
+        <CheckCircle2 v-else :size="11" aria-hidden="true" />
+        <span>{{ stopBadge.label }}</span>
+      </span>
+      <span
+        v-if="effectiveCheckpointCount > 0"
+        class="agent-trace-ckpt-badge"
+        data-testid="tutor-trace-checkpoint-count"
+      >
+        <History :size="11" aria-hidden="true" />
+        <span>快照 {{ effectiveCheckpointCount }}</span>
+      </span>
       <ChevronDown :size="14" class="agent-trace-chevron" aria-hidden="true" />
     </summary>
 
     <div class="agent-trace-body">
+      <div v-if="steerNotice" class="agent-trace-steer-notice" data-testid="tutor-trace-steer-notice">
+        {{ steerNotice }}
+      </div>
+
+      <div v-if="stateRibbon.length" class="agent-trace-state-ribbon" data-testid="tutor-trace-state-ribbon">
+        <span class="agent-trace-ribbon-title">状态机流转</span>
+        <div class="agent-trace-ribbon-nodes">
+          <template v-for="(node, nIdx) in stateRibbon" :key="node.key">
+            <span v-if="nIdx > 0" class="agent-trace-ribbon-arrow" aria-hidden="true">→</span>
+            <span
+              class="agent-trace-state-chip"
+              :class="{ 'has-ckpt': node.checkpointSaved }"
+              :title="node.checkpointSaved ? `第 ${node.stepIndex} 步已落盘快照` : `第 ${node.stepIndex} 步`"
+            >
+              <span>{{ node.label }}</span>
+              <span v-if="node.checkpointSaved" class="agent-trace-ckpt-dot" aria-hidden="true">●</span>
+            </span>
+          </template>
+        </div>
+      </div>
+
       <div
         v-if="intentRoute || canRerunIntent"
         class="agent-trace-intent-bar"
@@ -299,6 +440,42 @@ const parallelMetrics = computed(() => {
           </span>
         </li>
       </ul>
+
+      <div
+        v-if="checkpoints.length || checkpointsLoading || checkpointsError"
+        class="agent-trace-checkpoints"
+        data-testid="tutor-trace-checkpoints"
+      >
+        <div class="agent-trace-ckpt-head">
+          <span>步级执行快照时间线</span>
+          <span v-if="stopReason" class="agent-trace-ckpt-reason">{{ formatStopReasonLabel(stopReason) }}</span>
+        </div>
+        <p v-if="checkpointsLoading" class="agent-trace-ckpt-meta">正在读取步级快照…</p>
+        <p v-else-if="checkpointsError" class="agent-trace-ckpt-error">{{ checkpointsError }}</p>
+        <ul v-else class="agent-trace-ckpt-list">
+          <li
+            v-for="ckpt in checkpoints"
+            :key="`ckpt-${ckpt.stepIndex}`"
+            class="agent-trace-ckpt-item"
+            data-testid="tutor-trace-checkpoint-item"
+          >
+            <span class="agent-trace-ckpt-step">第 {{ ckpt.stepIndex }} 步</span>
+            <span class="agent-trace-ckpt-state">{{ formatLoopStateLabel(ckpt.loopState) }}</span>
+            <span class="agent-trace-ckpt-summary">{{ ckpt.summary || '已保存脱敏执行上下文快照' }}</span>
+            <span v-if="ckpt.durationMs > 0" class="agent-trace-ckpt-meta">{{ formatDuration(ckpt.durationMs) }}</span>
+            <button
+              v-if="resumable && !streaming && runId && ckpt.hasAgentStateSnapshot"
+              type="button"
+              class="agent-trace-resume-step-btn"
+              :data-testid="`tutor-trace-resume-step-${ckpt.stepIndex}`"
+              @click="triggerStepResume(ckpt.stepIndex)"
+            >
+              <Play :size="11" aria-hidden="true" />
+              <span>从此步续跑</span>
+            </button>
+          </li>
+        </ul>
+      </div>
     </div>
   </details>
 </template>
@@ -595,6 +772,201 @@ const parallelMetrics = computed(() => {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-color: var(--border-default);
+}
+
+.agent-trace-stop-badge,
+.agent-trace-ckpt-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.agent-trace-stop-badge.is-converged {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.agent-trace-stop-badge.is-budget,
+.agent-trace-stop-badge.is-interrupt {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+}
+
+.agent-trace-stop-badge.is-error {
+  color: var(--danger-strong);
+  background: var(--danger-soft);
+}
+
+.agent-trace-stop-badge.is-running {
+  color: var(--info-strong);
+  background: var(--info-soft);
+}
+
+.agent-trace-ckpt-badge {
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-trace-steer-notice {
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  color: var(--info-strong);
+  background: var(--info-soft);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.agent-trace-state-ribbon {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.agent-trace-ribbon-title {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.agent-trace-ribbon-nodes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.agent-trace-ribbon-arrow {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+
+.agent-trace-state-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+}
+
+.agent-trace-state-chip.has-ckpt {
+  border-color: var(--border-focus);
+}
+
+.agent-trace-ckpt-dot {
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.agent-trace-checkpoints {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+  display: grid;
+  gap: 6px;
+}
+
+.agent-trace-ckpt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.agent-trace-ckpt-reason {
+  color: var(--warning-strong);
+  font-weight: 600;
+}
+
+.agent-trace-ckpt-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.agent-trace-ckpt-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+}
+
+.agent-trace-ckpt-step {
+  padding: 1px 6px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-trace-ckpt-state {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.agent-trace-ckpt-summary {
+  flex: 1 1 180px;
+  min-width: 0;
+  color: var(--text-muted);
+}
+
+.agent-trace-ckpt-meta {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-trace-ckpt-error {
+  margin: 0;
+  color: var(--danger-strong);
+  font-size: 12px;
+}
+
+.agent-trace-resume-step-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 8px;
+  white-space: nowrap;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.agent-trace-resume-step-btn:hover {
+  border-color: var(--border-focus);
+  background: var(--surface-soft);
 }
 
 @media (max-width: 720px) {

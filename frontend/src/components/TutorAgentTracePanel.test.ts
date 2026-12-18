@@ -163,4 +163,78 @@ describe('TutorAgentTracePanel', () => {
     await wrapper.get('[data-testid="tutor-trace-rerun-doc"]').trigger('click')
     expect(wrapper.emitted('rerun-intent')).toEqual([['doc']])
   })
+
+  it('displays stop reason badge, state machine ribbon, offload tool label, and step-level checkpoints with resume', async () => {
+    const wrapper = mount(TutorAgentTracePanel, {
+      props: {
+        runId: 'run_ckpt_01',
+        finalLoopState: 'PAUSED_FOR_STEER',
+        stopReason: 'USER_STEER_ABORT',
+        checkpointCount: 2,
+        resumable: true,
+        steerNotice: '已接收中途转向指令，暂停前已保存第 2 步快照',
+        steps: [
+          {
+            id: 'off-1',
+            kind: 'tool',
+            agentName: 'TutorCoordinator',
+            toolName: 'read_offloaded_context',
+            phase: 'completed',
+            status: 'success',
+            summary: '',
+            durationMs: 18,
+          },
+        ],
+        loopTransitions: [
+          { stepIndex: 0, fromState: 'CREATED', toState: 'ROUTING', checkpointSaved: false },
+          { stepIndex: 1, fromState: 'ROUTING', toState: 'REASONING', checkpointSaved: false },
+          { stepIndex: 1, fromState: 'REASONING', toState: 'ACTING', checkpointSaved: false },
+          { stepIndex: 1, fromState: 'ACTING', toState: 'OBSERVING', checkpointSaved: true },
+          { stepIndex: 2, fromState: 'OBSERVING', toState: 'PAUSED_FOR_STEER', stopReason: 'USER_STEER_ABORT', checkpointSaved: true },
+        ],
+        checkpoints: [],
+      },
+    })
+
+    expect(wrapper.get('[data-testid="tutor-trace-stop-badge"]').text()).toContain('人工干预暂停')
+    expect(wrapper.get('[data-testid="tutor-trace-checkpoint-count"]').text()).toContain('快照 2')
+
+    await wrapper.get('[data-testid="tutor-agent-trace"] summary').trigger('click')
+    expect(wrapper.emitted('load-checkpoints')).toEqual([['run_ckpt_01']])
+    expect(wrapper.get('[data-testid="tutor-trace-steer-notice"]').text()).toContain('已接收中途转向指令')
+    const ribbon = wrapper.get('[data-testid="tutor-trace-state-ribbon"]').text()
+    expect(ribbon).toContain('意图路由')
+    expect(ribbon).toContain('推理决策')
+    expect(ribbon).toContain('已暂停待续跑')
+    expect(wrapper.text()).toContain('按需回读冷外存工具结果')
+
+    await wrapper.setProps({
+      checkpoints: [
+        {
+          stepIndex: 1,
+          loopState: 'OBSERVING',
+          summary: '完成图谱三元组检索并卸载外存',
+          tokenEstimate: 420,
+          durationMs: 190,
+          hasAgentStateSnapshot: true,
+          timestamp: '2026-12-18T10:00:00Z',
+        },
+        {
+          stepIndex: 2,
+          loopState: 'PAUSED_FOR_STEER',
+          stopReason: 'USER_STEER_ABORT',
+          summary: '学生主动暂停',
+          tokenEstimate: 540,
+          durationMs: 260,
+          hasAgentStateSnapshot: true,
+          timestamp: '2026-12-18T10:00:02Z',
+        },
+      ],
+    })
+
+    const ckptItems = wrapper.findAll('[data-testid="tutor-trace-checkpoint-item"]')
+    expect(ckptItems).toHaveLength(2)
+    await wrapper.get('[data-testid="tutor-trace-resume-step-1"]').trigger('click')
+    expect(wrapper.emitted('resume-from-step')).toEqual([[{ runId: 'run_ckpt_01', fromStepIndex: 1 }]])
+  })
 })

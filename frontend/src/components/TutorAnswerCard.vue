@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Info, Lightbulb, Network, RotateCcw, Send, Sparkles, Square, Volume2, VolumeX } from '@lucide/vue'
+import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Info, Lightbulb, Network, Play, RotateCcw, Send, Sparkles, Square, Volume2, VolumeX } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import TutorAgentTracePanel from './TutorAgentTracePanel.vue'
 import TutorExecutionPlanCard from './TutorExecutionPlanCard.vue'
 import TutorHitlProposalCard from './TutorHitlProposalCard.vue'
-import type { HitlProposalItem, StudentUnresolvedQuestion, UnresolvedTriageResult } from '../api/types'
+import type {
+  AgentCheckpointSummary,
+  HitlProposalItem,
+  StudentUnresolvedQuestion,
+  UnresolvedTriageResult,
+} from '../api/types'
+import { formatStopReasonLabel } from '../domain/agentRuntime'
 import {
   buildCitationAlignment,
   formatQualifierKindLabel,
@@ -31,6 +37,12 @@ const props = withDefaults(defineProps<{
   hitlProposalOverrides?: Record<string, HitlProposalItem>
   hitlBusyIds?: Record<string, boolean>
   hitlErrorById?: Record<string, string>
+  checkpoints?: AgentCheckpointSummary[]
+  checkpointsLoading?: boolean
+  checkpointsError?: string
+  resumeBusy?: boolean
+  resumeDisabled?: boolean
+  resumeError?: string
 }>(), {
   canRegenerate: false,
   hintDisabled: false,
@@ -46,6 +58,12 @@ const props = withDefaults(defineProps<{
   hitlProposalOverrides: () => ({}),
   hitlBusyIds: () => ({}),
   hitlErrorById: () => ({}),
+  checkpoints: () => [],
+  checkpointsLoading: false,
+  checkpointsError: '',
+  resumeBusy: false,
+  resumeDisabled: false,
+  resumeError: '',
 })
 
 const emit = defineEmits<{
@@ -64,11 +82,14 @@ const emit = defineEmits<{
   'reject-hitl': [payload: { proposalId: string; reason?: string }]
   'open-hitl-target': [path: string]
   'rerun-intent': [intentHint: string]
+  'load-checkpoints': [runId: string]
+  'resume-run': [payload: { runId: string; fromStepIndex?: number; extraInstruction?: string }]
 }>()
 
 const copied = ref(false)
 const evidenceOpen = ref(false)
 const highlightedIndex = ref<number | null>(null)
+const resumeInstruction = ref('')
 const tripleElements = new Map<number, HTMLElement>()
 
 let copyResetTimer: ReturnType<typeof setTimeout> | null = null
@@ -88,6 +109,34 @@ const resolvedHitlProposals = computed<HitlProposalItem[]>(() => {
   if (!raw.length) return []
   return raw.map(item => props.hitlProposalOverrides?.[item.proposalId] || item)
 })
+const resolvedCheckpoints = computed<AgentCheckpointSummary[]>(() => {
+  if (props.checkpoints?.length) return props.checkpoints
+  return props.item.checkpoints || []
+})
+const latestResumeStepIndex = computed(() => {
+  const maxInList = resolvedCheckpoints.value.reduce(
+    (max, item) => (typeof item.stepIndex === 'number' && item.stepIndex > max ? item.stepIndex : max),
+    0,
+  )
+  const fromCount = typeof props.item.checkpointCount === 'number' && props.item.checkpointCount > 0
+    ? props.item.checkpointCount
+    : 0
+  return Math.max(maxInList, fromCount, 1)
+})
+const canResumeRun = computed(() => Boolean(!props.item.error && props.item.resumable && props.item.runId))
+const resumeReasonText = computed(() =>
+  formatStopReasonLabel(props.item.stopReason) || '当前执行已在步级快照处安全暂停',
+)
+
+function triggerResumeFromBar() {
+  if (!canResumeRun.value || !props.item.runId || props.resumeBusy || props.resumeDisabled) return
+  const extra = resumeInstruction.value.trim()
+  emit('resume-run', {
+    runId: props.item.runId,
+    fromStepIndex: resolvedCheckpoints.value.length ? latestResumeStepIndex.value : undefined,
+    ...(extra ? { extraInstruction: extra } : {}),
+  })
+}
 
 function setTripleRef(index: number, el: unknown) {
   if (el instanceof HTMLElement) {
@@ -166,12 +215,23 @@ onBeforeUnmount(() => {
     </div>
 
     <TutorAgentTracePanel
-      v-if="(item.agentTrace?.length || item.intentRoute) && !item.error"
+      v-if="(item.agentTrace?.length || item.intentRoute || item.finalLoopState || item.stopReason || item.loopTransitions?.length || resolvedCheckpoints.length) && !item.error"
       :steps="item.agentTrace || []"
       :socratic-mode="Boolean(item.socraticMode)"
       :intent-route="item.intentRoute || null"
       :can-rerun-intent="canRegenerate"
+      :run-id="item.runId || null"
+      :final-loop-state="item.finalLoopState || null"
+      :stop-reason="item.stopReason || null"
+      :loop-transitions="item.loopTransitions || []"
+      :checkpoints="resolvedCheckpoints"
+      :checkpoint-count="item.checkpointCount ?? null"
+      :checkpoints-loading="checkpointsLoading"
+      :checkpoints-error="checkpointsError"
+      :resumable="Boolean(item.resumable)"
       @rerun-intent="emit('rerun-intent', $event)"
+      @load-checkpoints="emit('load-checkpoints', $event)"
+      @resume-from-step="emit('resume-run', { runId: $event.runId, fromStepIndex: $event.fromStepIndex, extraInstruction: resumeInstruction.trim() || undefined })"
     />
     <div
       v-else-if="item.socraticMode && !item.error"
@@ -296,6 +356,42 @@ onBeforeUnmount(() => {
         @reject="emit('reject-hitl', $event)"
         @open-target="emit('open-hitl-target', $event)"
       />
+    </div>
+
+    <div v-if="canResumeRun" class="tutor-resume-bar" data-testid="tutor-resume-bar">
+      <div class="tutor-resume-head">
+        <span class="tutor-resume-badge">
+          <Clock3 :size="13" aria-hidden="true" />
+          <span>{{ resumeReasonText }}</span>
+        </span>
+        <span class="tutor-resume-step-tag">已保留至第 {{ latestResumeStepIndex }} 步快照</span>
+      </div>
+      <div class="tutor-resume-controls">
+        <input
+          v-model="resumeInstruction"
+          type="text"
+          class="tutor-resume-input"
+          data-testid="tutor-resume-input"
+          maxlength="500"
+          :disabled="resumeBusy || resumeDisabled"
+          placeholder="可选：补充续跑要求（如“补充复杂度对比”）…"
+          aria-label="断点续跑补充说明"
+          @keydown.enter.prevent="triggerResumeFromBar"
+        />
+        <button
+          type="button"
+          class="tutor-resume-btn"
+          data-testid="tutor-resume-btn"
+          :disabled="resumeBusy || resumeDisabled"
+          @click="triggerResumeFromBar"
+        >
+          <Play :size="13" aria-hidden="true" />
+          <span>{{ resumeBusy ? '正在续跑…' : `从第 ${latestResumeStepIndex} 步继续执行` }}</span>
+        </button>
+      </div>
+      <p v-if="resumeError" class="tutor-resume-error" role="alert" data-testid="tutor-resume-error">
+        {{ resumeError }}
+      </p>
     </div>
 
     <!-- 0 三元组未覆盖问题：优先复用教师既往答疑 / 寒暄拦截 / 自动转交状态 -->
@@ -767,6 +863,96 @@ onBeforeUnmount(() => {
   min-width: 0;
   display: grid;
   gap: 10px;
+}
+
+.tutor-resume-bar {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  background: var(--warning-soft);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.tutor-resume-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 12px;
+}
+
+.tutor-resume-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--warning-strong);
+  font-weight: 600;
+}
+
+.tutor-resume-step-tag {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tutor-resume-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tutor-resume-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  font-size: 13px;
+}
+
+.tutor-resume-input:focus {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: var(--focus-ring-soft);
+}
+
+.tutor-resume-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--on-accent);
+  background: var(--accent);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--motion);
+}
+
+.tutor-resume-btn:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+
+.tutor-resume-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.tutor-resume-error {
+  margin: 0;
+  color: var(--danger-strong);
+  font-size: 12px;
 }
 
 .tutor-answer-actions {

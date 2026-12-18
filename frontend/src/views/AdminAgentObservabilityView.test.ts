@@ -232,4 +232,116 @@ describe('AdminAgentObservabilityView', () => {
     expect(wrapper.get('[data-testid="agent-obs-trace-row"]').text()).toContain('多步规划·已完成')
     wrapper.unmount()
   })
+
+  it('renders four-domain bulkhead load, three-category stop reasons, tool governance retries, offload, and checkpoint/steer stats', async () => {
+    learning.fetchAgentObservabilityOverview.mockResolvedValueOnce(sampleOverview({
+      runtimeResilience: {
+        bulkheads: [
+          {
+            domain: 'INTERACTIVE_QA',
+            displayLabel: '交互问答快通道',
+            maxConcurrent: 16,
+            activeCount: 4,
+            waiterCount: 1,
+            acceptedCount: 120,
+            rejectedCount: 2,
+            p95WaitMs: 38,
+          },
+          {
+            domain: 'TOOL_FANOUT',
+            displayLabel: '并行子智能体扇出',
+            maxConcurrent: 24,
+            activeCount: 6,
+            waiterCount: 0,
+            acceptedCount: 80,
+            rejectedCount: 0,
+            p95WaitMs: 24,
+          },
+          {
+            domain: 'PPT_PIPELINE',
+            displayLabel: 'PPT 建课异步流水线',
+            maxConcurrent: 2,
+            activeCount: 2,
+            waiterCount: 3,
+            acceptedCount: 10,
+            rejectedCount: 5,
+            p95WaitMs: 420,
+          },
+          {
+            domain: 'COMPARE_EXPERIMENT',
+            displayLabel: '对照实验隔离槽位',
+            maxConcurrent: 2,
+            activeCount: 1,
+            waiterCount: 0,
+            acceptedCount: 6,
+            rejectedCount: 1,
+            p95WaitMs: 95,
+          },
+        ],
+        stopReasons: {
+          FINAL_ANSWER: 14,
+          USER_STEER_ABORT: 2,
+          LOOP_DETECTED: 1,
+          KNOWLEDGE_UNAVAILABLE: 1,
+        },
+        toolGovernance: {
+          preValidationRejects: 3,
+          transientErrors: 4,
+          validationErrors: 2,
+          fatalErrors: 1,
+          retryAttempts: 4,
+          retrySuccesses: 3,
+          loopDetections: 1,
+          circuitBreaks: 0,
+        },
+        contextOffload: {
+          offloadCount: 6,
+          offloadReadCount: 2,
+          totalOffloadedChars: 24800,
+        },
+        checkpointAndSteer: {
+          checkpointSaves: 19,
+          steerAppendCount: 3,
+          steerRedirectCount: 1,
+          steerAbortCount: 2,
+          resumeAttempts: 2,
+          resumeSuccesses: 2,
+        },
+      },
+      recentTraces: [
+        {
+          traceId: 'trace-obs-res-1',
+          anonSessionTag: 'STU-10C8AA',
+          activityType: 'TUTOR_STREAM',
+          engine: 'agentscope-v3',
+          socraticMode: false,
+          delegatedAgents: ['LearnerContextAnalyst', 'GraphEvidenceCoach'],
+          toolCount: 4,
+          durationMs: 620,
+          estimatedTokens: 810,
+          status: 'DEGRADED',
+          runId: 'run_obs_91',
+          stopReason: 'USER_STEER_ABORT',
+          timestamp: '2026-12-18T08:00:00Z',
+        },
+      ],
+    }))
+
+    const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+
+    const panel = wrapper.get('[data-testid="agent-obs-resilience-panel"]')
+    expect(panel.text()).toContain('总放行 216 · 限流拒绝 8')
+    expect(wrapper.get('[data-testid="agent-obs-bulkhead-INTERACTIVE_QA"]').text()).toContain('4/16 活跃')
+    expect(wrapper.get('[data-testid="agent-obs-bulkhead-PPT_PIPELINE"]').text()).toContain('限流 5')
+    expect(wrapper.get('[data-testid="agent-obs-stop-reasons"]').text()).toContain('正常收敛14')
+    expect(wrapper.get('[data-testid="agent-obs-stop-USER_STEER_ABORT"]').text()).toContain('学生中途暂停 · 可续跑')
+    expect(wrapper.get('[data-testid="agent-obs-governance-chips"]').text()).toContain('3/4')
+    expect(wrapper.get('[data-testid="agent-obs-governance-chips"]').text()).toContain('6 / 2 (24800 字)')
+    expect(wrapper.get('[data-testid="agent-obs-governance-chips"]').text()).toContain('3/1/2')
+    expect(wrapper.get('[data-testid="agent-obs-governance-chips"]').text()).toContain('2/2')
+    expect(wrapper.get('[data-testid="agent-obs-trace-stop-reason"]').text()).toContain('学生中途暂停 · 可续跑')
+    expect(wrapper.get('[data-testid="agent-obs-trace-row"]').text()).toContain('run_obs_91')
+    wrapper.unmount()
+  })
 })
