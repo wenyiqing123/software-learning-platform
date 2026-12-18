@@ -175,7 +175,7 @@ public class AgentScopeProperties {
 
         public void setTtl(Duration ttl) {
             if (ttl == null || ttl.compareTo(MIN_TTL) < 0) {
-                this.ttl = Duration.ofHours(24);
+                this.ttl = Duration.ofDays(7);
             } else if (ttl.compareTo(MAX_TTL) > 0) {
                 this.ttl = MAX_TTL;
             } else {
@@ -444,15 +444,16 @@ public class AgentScopeProperties {
     /** 学习助手会话级隔离沙箱工作区文件工具配置。 */
     public static class Workspace {
         private static final Duration MIN_TTL = Duration.ofMinutes(5);
-        private static final Duration MAX_TTL = Duration.ofDays(7);
+        private static final Duration MAX_TTL = Duration.ofDays(365);
 
         private boolean enabled = true;
-        private String baseDir = System.getProperty("java.io.tmpdir") + "/slp-agent-workspace";
+        private String baseDir = "./data/agent-workspace";
         private int maxFilesPerSession = 10;
         private int maxFileBytes = 262144;
         private int maxSessionBytes = 1048576;
         private long maxTotalBytes = 134217728L;
-        private Duration ttl = Duration.ofHours(24);
+        private Duration ttl = Duration.ofDays(7);
+        private boolean expireByTtl = false;
         private String writePermission = "allow";
         private int maxRevisionsPerFile = 5;
 
@@ -470,7 +471,7 @@ public class AgentScopeProperties {
 
         public void setBaseDir(String baseDir) {
             if (baseDir == null || baseDir.isBlank()) {
-                this.baseDir = System.getProperty("java.io.tmpdir") + "/slp-agent-workspace";
+                this.baseDir = "./data/agent-workspace";
             } else {
                 this.baseDir = baseDir.trim();
             }
@@ -514,12 +515,20 @@ public class AgentScopeProperties {
 
         public void setTtl(Duration ttl) {
             if (ttl == null || ttl.compareTo(MIN_TTL) < 0) {
-                this.ttl = Duration.ofHours(24);
+                this.ttl = Duration.ofDays(7);
             } else if (ttl.compareTo(MAX_TTL) > 0) {
                 this.ttl = MAX_TTL;
             } else {
                 this.ttl = ttl;
             }
+        }
+
+        public boolean isExpireByTtl() {
+            return expireByTtl;
+        }
+
+        public void setExpireByTtl(boolean expireByTtl) {
+            this.expireByTtl = expireByTtl;
         }
 
         public String getWritePermission() {

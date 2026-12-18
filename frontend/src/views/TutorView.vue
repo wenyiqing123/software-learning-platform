@@ -25,7 +25,12 @@ import type {
   WorkspaceFileListResponse,
   WorkspaceSseUpdate,
 } from '../api/types'
-import { useLocalDirectoryWorkspace, type AttachedLocalFile } from '../composables/useLocalDirectoryWorkspace'
+import {
+  useLocalDirectoryWorkspace,
+  type AttachedLocalFile,
+  type WorkspaceLocalSyncStatus,
+} from '../composables/useLocalDirectoryWorkspace'
+import { useSession } from '../state/session'
 import { useTeacherReplyNotifications } from '../composables/useTeacherReplyNotifications'
 import { useTutorAvatarPrefs } from '../composables/useTutorAvatarPrefs'
 import { useTutorSpeechQueue } from '../composables/useTutorSpeechQueue'
@@ -150,6 +155,16 @@ const failedLocalFiles = ref<AttachedLocalFile[]>([])
 const uploadingFiles = ref(false)
 const uploadError = ref('')
 
+const sessionState = useSession()
+const currentUserId = computed(() => {
+  const uid = sessionState.user.value?.id
+  if (uid != null && String(uid).trim()) return String(uid).trim()
+  if (typeof window !== 'undefined') {
+    const raw = window.localStorage.getItem('slp-user-id')
+    if (raw && raw.trim()) return raw.trim()
+  }
+  return null
+})
 const localDirectory = useLocalDirectoryWorkspace()
 const attachedLocalFilenames = computed(() =>
   localDirectory.attachedLocalFiles.value.map(item => item.filename),
@@ -288,7 +303,9 @@ const workspaceSaveNoteError = ref('')
 const workspaceCourses = ref<Course[]>([])
 const workspacePoints = ref<KnowledgePoint[]>([])
 const workspaceDrawerWidth = ref(720)
+const workspaceSyncStatuses = ref<Record<string, WorkspaceLocalSyncStatus>>({})
 let workspaceLoadSeq = 0
+let workspaceSyncSeq = 0
 
 const workspaceFileCount = computed(() => workspaceData.value?.fileCount ?? 0)
 const activeRightDrawerWidth = computed(() => {
@@ -304,10 +321,12 @@ const defaultWorkspacePointId = computed(() => {
 
 function clearWorkspaceState() {
   workspaceLoadSeq++
+  workspaceSyncSeq++
   workspaceDrawerOpen.value = false
   workspaceLoading.value = false
   workspaceError.value = ''
   workspaceData.value = null
+  workspaceSyncStatuses.value = {}
   workspaceHighlightFilename.value = ''
   workspaceDownloading.value = false
   workspaceDeletingFilename.value = ''
@@ -317,6 +336,31 @@ function clearWorkspaceState() {
   workspaceCourses.value = []
   workspacePoints.value = []
 }
+
+async function refreshWorkspaceSyncStatuses() {
+  const seq = ++workspaceSyncSeq
+  const files = workspaceData.value?.files || []
+  if (!files.length || !localDirectory.isMounted.value) {
+    workspaceSyncStatuses.value = {}
+    return
+  }
+  const next = await localDirectory.computeWorkspaceSyncStatuses(files)
+  if (seq !== workspaceSyncSeq) return
+  workspaceSyncStatuses.value = next
+}
+
+watch(
+  [workspaceData, localDirectory.localFiles, localDirectory.isMounted],
+  () => {
+    void refreshWorkspaceSyncStatuses()
+  },
+)
+
+watch(currentUserId, (nextUserId, prevUserId) => {
+  if (nextUserId && nextUserId !== prevUserId) {
+    void localDirectory.bindSessionScope(nextUserId, sessionId.value)
+  }
+})
 
 async function loadWorkspaceCatalogs() {
   if (workspaceCourses.value.length && workspacePoints.value.length) return
@@ -365,6 +409,9 @@ function openWorkspaceDrawer() {
   workspaceSaveNoteError.value = ''
   void loadWorkspaceCatalogs()
   void loadWorkspaceFiles(sessionId.value)
+  if (localDirectory.isMounted.value && !localDirectory.needsPermissionRestore.value) {
+    void localDirectory.refreshLocalFilesSilent()
+  }
 }
 
 function toggleWorkspaceDrawer() {
@@ -402,9 +449,11 @@ async function handleWorkspaceDownload(filename: string) {
 
 async function handleWorkspaceDelete(filename: string) {
   if (!sessionId.value || !filename || !learningApi.deleteWorkspaceFile || workspaceDeletingFilename.value) return
+  const delSeq = ++workspaceLoadSeq
   workspaceDeletingFilename.value = filename
   try {
     const updated = await learningApi.deleteWorkspaceFile(String(sessionId.value), filename)
+    if (delSeq !== workspaceLoadSeq) return
     workspaceData.value = updated
     if (workspaceHighlightFilename.value === filename) {
       workspaceHighlightFilename.value = ''
@@ -415,9 +464,12 @@ async function handleWorkspaceDelete(filename: string) {
     }
     showCopyFeedback('ok', `已删除「${filename}」`)
   } catch (e) {
+    if (delSeq !== workspaceLoadSeq) return
     showCopyFeedback('err', apiError(e, '删除学习产物失败'))
   } finally {
-    workspaceDeletingFilename.value = ''
+    if (delSeq === workspaceLoadSeq || workspaceDeletingFilename.value === filename) {
+      workspaceDeletingFilename.value = ''
+    }
   }
 }
 
@@ -989,6 +1041,7 @@ onMounted(async () => {
   }, 1800)
   void resolvePointContext()
   void loadMyUnresolvedQuestions()
+  void localDirectory.bindSessionScope(currentUserId.value, sessionId.value)
   try {
     sessions.value = await learningApi.sessions()
   } catch (e) {
@@ -1211,6 +1264,7 @@ async function selectSession() {
   localDirectory.clearAttachedLocalFiles()
   localDirectory.clearRecentLocalFiles()
   localDirectory.cancelPendingWrite()
+  void localDirectory.bindSessionScope(currentUserId.value, sessionId.value)
   intentHint.value = ''
   failedAsHint.value = false
   streamingAnswer.value = ''
@@ -1279,6 +1333,7 @@ function newSession() {
   localDirectory.clearAttachedLocalFiles()
   localDirectory.clearRecentLocalFiles()
   localDirectory.cancelPendingWrite()
+  void localDirectory.bindSessionScope(currentUserId.value, null)
   intentHint.value = ''
   failedAsHint.value = false
   error.value = ''
@@ -1316,6 +1371,8 @@ async function deleteSession(targetId = sessionId.value) {
   deletingSession.value = true
   try {
     await learningApi.deleteSession(targetId)
+    await learningApi.deleteWorkspaceSession?.(String(targetId)).catch(() => undefined)
+    await localDirectory.deleteSessionBinding(currentUserId.value, String(targetId)).catch(() => undefined)
     sessions.value = sessions.value.filter(s => s.id !== targetId)
     if (sessionStepHints.value[targetId] !== undefined) {
       const { [targetId]: _removed, ...rest } = sessionStepHints.value
@@ -1365,6 +1422,7 @@ async function ensureActiveSession(titleSource: string): Promise<number> {
   sessionStepHints.value = next
   persistStepHintSessions(next)
   draftStepHint.value = false
+  await localDirectory.promoteDraftBindingToSession(currentUserId.value, created.id)
   return created.id
 }
 
@@ -2507,12 +2565,14 @@ function toggleSidebarDesktop() {
           :save-note-error="workspaceSaveNoteError"
           :local-supported="localDirectory.supported.value"
           :local-mounted="localDirectory.isMounted.value"
+          :local-needs-permission-restore="localDirectory.needsPermissionRestore.value"
           :local-directory-name="localDirectory.directoryName.value"
           :local-writable="localDirectory.writable.value"
           :local-scanning="localDirectory.scanning.value"
           :local-files="localDirectory.localFiles.value"
           :attached-local-filenames="attachedLocalFilenames"
           :pending-local-write="localDirectory.pendingWrite.value"
+          :workspace-sync-statuses="workspaceSyncStatuses"
           :local-error="localDirectory.localError.value"
           :local-success-message="localDirectory.lastSuccessMessage.value"
           @close="workspaceDrawerOpen = false"
@@ -2523,6 +2583,7 @@ function toggleSidebarDesktop() {
           @open-note-target="openWorkspaceNoteTarget"
           @width-change="workspaceDrawerWidth = $event"
           @mount-local-dir="localDirectory.mountLocalDirectory()"
+          @restore-local-dir-permission="localDirectory.restoreLocalDirectoryPermission()"
           @refresh-local-dir="localDirectory.refreshLocalFiles()"
           @unmount-local-dir="localDirectory.unmountLocalDirectory()"
           @attach-local-file="handleAttachLocalFile"

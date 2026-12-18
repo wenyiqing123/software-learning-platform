@@ -66,6 +66,8 @@ public class SessionWorkspaceFileService {
     );
     private static final int LOCK_STRIPES = 64;
     private static final long LAZY_CLEANUP_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(60);
+    private static final String DISK_META_FILENAME = ".slp-workspace-meta.json";
+    private static final String DISK_META_TMP_FILENAME = ".slp-workspace-meta.json.tmp";
 
     private final AgentScopeProperties properties;
     private final StringRedisTemplate redis;
@@ -330,6 +332,7 @@ public class SessionWorkspaceFileService {
             List<Path> remainingFiles = listSafeFiles(sessionDir);
             if (remainingFiles.isEmpty()) {
                 deleteSessionMeta(normUser, normSession);
+                deleteDiskMetaFiles(sessionDir);
                 deleteDirectoryIfEmpty(sessionDir);
                 deleteDirectoryIfEmpty(sessionDir.getParent());
                 return new WorkspaceFileListResponse(
@@ -347,6 +350,37 @@ public class SessionWorkspaceFileService {
         } catch (IOException ioEx) {
             log.warn("Workspace delete failed (user={}, session={}, file={}): {}", normUser, normSession, validFilename, ioEx.getMessage());
             throw new AiFailure(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.AI_INTERNAL_ERROR, "删除沙箱文件失败。", true);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public WorkspaceFileListResponse deleteSessionWorkspace(String userId, String rawSessionId) {
+        requireEnabled();
+        String normUser = normalizeUserId(userId);
+        String normSession = normalizeSessionId(rawSessionId);
+
+        AgentScopeProperties.Workspace cfg = workspaceConfig();
+        ReentrantLock lock = stripeLock(normSession);
+        lock.lock();
+        try {
+            String existingOwner = readSessionOwner(normSession);
+            if (existingOwner != null && !existingOwner.equals(normUser)) {
+                throw new AiFailure(HttpStatus.FORBIDDEN, ErrorCodes.FORBIDDEN, "无权清空其他学生的会话学习工作区。", true);
+            }
+            Path baseRoot = ensureSafeBaseDir(cfg);
+            Path sessionDir = resolveSafeSessionDir(baseRoot, normUser, normSession, false);
+            if (Files.exists(sessionDir, LinkOption.NOFOLLOW_LINKS)) {
+                deleteDirectoryRecursively(sessionDir);
+                deleteDirectoryIfEmpty(sessionDir.getParent());
+            }
+            deleteSessionMeta(normUser, normSession);
+            deleteSessionOwner(normSession);
+            return new WorkspaceFileListResponse(
+                    normSession, 0L, 0, cfg.getMaxFilesPerSession(), cfg.getMaxSessionBytes(), List.of());
+        } catch (IOException ioEx) {
+            log.warn("Workspace session cleanup failed (user={}, session={}): {}", normUser, normSession, ioEx.getMessage());
+            throw new AiFailure(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCodes.AI_INTERNAL_ERROR, "清空会话工作区失败。", true);
         } finally {
             lock.unlock();
         }
@@ -436,6 +470,9 @@ public class SessionWorkspaceFileService {
     }
 
     private void lazyCleanupIfDue() {
+        if (!workspaceConfig().isExpireByTtl()) {
+            return;
+        }
         long now = System.nanoTime();
         long prev = lastCleanupNanos.get();
         if (now - prev >= LAZY_CLEANUP_INTERVAL_NANOS && lastCleanupNanos.compareAndSet(prev, now)) {
@@ -606,7 +643,27 @@ public class SessionWorkspaceFileService {
                 log.debug("Redis workspace owner read fallback to memory: {}", ex.getMessage());
             }
         }
-        return memoryOwners.get(sessionId);
+        String memOwner = memoryOwners.get(sessionId);
+        if (memOwner != null && !memOwner.isBlank()) {
+            return memOwner;
+        }
+        String diskOwner = findDiskOwner(sessionId);
+        if (diskOwner != null) {
+            refreshOwnerTtl(diskOwner, sessionId);
+        }
+        return diskOwner;
+    }
+
+    private void deleteSessionOwner(String sessionId) {
+        memoryOwners.remove(sessionId);
+        if (redis == null) {
+            return;
+        }
+        try {
+            redis.delete(ownerKey(sessionId));
+        } catch (RuntimeException ex) {
+            log.debug("Redis workspace owner delete fallback to memory only: {}", ex.getMessage());
+        }
     }
 
     private SessionMetadata loadSessionMeta(String userId, String sessionId) {
@@ -625,12 +682,26 @@ public class SessionWorkspaceFileService {
                 log.debug("Redis workspace meta read fallback to memory: {}", ex.getMessage());
             }
         }
-        return memoryMeta.get(memKey);
+        SessionMetadata cached = memoryMeta.get(memKey);
+        if (cached != null) {
+            return cached;
+        }
+        SessionMetadata diskMeta = loadSessionMetaFromDisk(userId, sessionId);
+        if (diskMeta != null) {
+            memoryMeta.put(memKey, diskMeta);
+            cacheSessionMetaInRedis(userId, sessionId, diskMeta);
+        }
+        return diskMeta;
     }
 
     private void saveSessionMeta(String userId, String sessionId, SessionMetadata metadata) {
         String memKey = userId + ":" + sessionId;
         memoryMeta.put(memKey, metadata);
+        persistSessionMetaToDisk(userId, sessionId, metadata);
+        cacheSessionMetaInRedis(userId, sessionId, metadata);
+    }
+
+    private void cacheSessionMetaInRedis(String userId, String sessionId, SessionMetadata metadata) {
         if (redis == null) {
             return;
         }
@@ -639,6 +710,137 @@ public class SessionWorkspaceFileService {
             redis.opsForValue().set(metaKey(userId, sessionId), raw, workspaceConfig().getTtl());
         } catch (Exception ex) {
             log.debug("Redis workspace meta save fallback to memory only: {}", ex.getMessage());
+        }
+    }
+
+    private String findDiskOwner(String sessionId) {
+        try {
+            AgentScopeProperties.Workspace cfg = workspaceConfig();
+            Path baseRoot = Path.of(cfg.getBaseDir()).toAbsolutePath().normalize();
+            if (!Files.exists(baseRoot, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(baseRoot)) {
+                return null;
+            }
+            try (Stream<Path> users = Files.list(baseRoot)) {
+                for (Path userDir : users.toList()) {
+                    if (!Files.isDirectory(userDir, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(userDir)) {
+                        continue;
+                    }
+                    String dirUserId = userDir.getFileName().toString();
+                    if (!SAFE_ID_PATTERN.matcher(dirUserId).matches()) {
+                        continue;
+                    }
+                    Path sessDir = userDir.resolve(sessionId).normalize();
+                    if (!sessDir.startsWith(userDir) || !userDir.equals(sessDir.getParent())) {
+                        continue;
+                    }
+                    if (!Files.isDirectory(sessDir, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(sessDir)) {
+                        continue;
+                    }
+                    Path metaFile = sessDir.resolve(DISK_META_FILENAME).normalize();
+                    if (Files.exists(metaFile, LinkOption.NOFOLLOW_LINKS) && !Files.isSymbolicLink(metaFile)) {
+                        try {
+                            PersistedSessionMetadata persisted = jsonMapper.readValue(
+                                    Files.readString(metaFile, StandardCharsets.UTF_8), PersistedSessionMetadata.class);
+                            if (persisted != null && persisted.ownerUserId() != null
+                                    && SAFE_ID_PATTERN.matcher(persisted.ownerUserId().trim()).matches()) {
+                                return persisted.ownerUserId().trim();
+                            }
+                        } catch (Exception ignored) {
+                            // 磁盘元数据损坏时退回目录所有者校验
+                        }
+                        return dirUserId;
+                    }
+                    if (!listSafeFiles(sessDir).isEmpty()) {
+                        return dirUserId;
+                    }
+                }
+            }
+        } catch (IOException ex) {
+            log.debug("Disk workspace owner lookup skipped (session={}): {}", sessionId, ex.getMessage());
+        }
+        return null;
+    }
+
+    private SessionMetadata loadSessionMetaFromDisk(String userId, String sessionId) {
+        try {
+            AgentScopeProperties.Workspace cfg = workspaceConfig();
+            Path baseRoot = Path.of(cfg.getBaseDir()).toAbsolutePath().normalize();
+            if (!Files.exists(baseRoot, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(baseRoot)) {
+                return null;
+            }
+            Path sessionDir = resolveSafeSessionDir(baseRoot, userId, sessionId, false);
+            if (!Files.exists(sessionDir, LinkOption.NOFOLLOW_LINKS)) {
+                return null;
+            }
+            Path metaFile = sessionDir.resolve(DISK_META_FILENAME).normalize();
+            if (!metaFile.startsWith(sessionDir)
+                    || !Files.exists(metaFile, LinkOption.NOFOLLOW_LINKS)
+                    || Files.isSymbolicLink(metaFile)
+                    || !Files.isRegularFile(metaFile, LinkOption.NOFOLLOW_LINKS)) {
+                return null;
+            }
+            PersistedSessionMetadata persisted = jsonMapper.readValue(
+                    Files.readString(metaFile, StandardCharsets.UTF_8), PersistedSessionMetadata.class);
+            if (persisted == null || persisted.files() == null) {
+                return null;
+            }
+            if (persisted.ownerUserId() != null && !persisted.ownerUserId().isBlank()
+                    && !userId.equals(persisted.ownerUserId().trim())) {
+                return null;
+            }
+            return new SessionMetadata(persisted.files());
+        } catch (Exception ex) {
+            log.debug("Load workspace meta from disk skipped (user={}, session={}): {}", userId, sessionId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private void persistSessionMetaToDisk(String userId, String sessionId, SessionMetadata metadata) {
+        try {
+            AgentScopeProperties.Workspace cfg = workspaceConfig();
+            Path baseRoot = ensureSafeBaseDir(cfg);
+            Path sessionDir = resolveSafeSessionDir(baseRoot, userId, sessionId, false);
+            if (!Files.exists(sessionDir, LinkOption.NOFOLLOW_LINKS)) {
+                return;
+            }
+            Path metaFile = sessionDir.resolve(DISK_META_FILENAME).normalize();
+            Path tmpFile = sessionDir.resolve(DISK_META_TMP_FILENAME).normalize();
+            if (!metaFile.startsWith(sessionDir) || !tmpFile.startsWith(sessionDir)) {
+                return;
+            }
+            if (Files.isSymbolicLink(metaFile) || Files.isSymbolicLink(tmpFile)) {
+                return;
+            }
+            PersistedSessionMetadata persisted = new PersistedSessionMetadata(
+                    userId,
+                    sessionId,
+                    clock.instant().toString(),
+                    metadata == null || metadata.files() == null ? Map.of() : metadata.files()
+            );
+            String raw = jsonMapper.writeValueAsString(persisted);
+            Files.writeString(tmpFile, raw, StandardCharsets.UTF_8);
+            try {
+                Files.move(tmpFile, metaFile,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException ex) {
+                Files.move(tmpFile, metaFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            touchSessionTimestamps(sessionDir, metaFile);
+        } catch (Exception ex) {
+            log.debug("Persist workspace meta to disk skipped (user={}, session={}): {}", userId, sessionId, ex.getMessage());
+        }
+    }
+
+    private static void deleteDiskMetaFiles(Path sessionDir) {
+        if (sessionDir == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(sessionDir.resolve(DISK_META_FILENAME).normalize());
+            Files.deleteIfExists(sessionDir.resolve(DISK_META_TMP_FILENAME).normalize());
+        } catch (IOException ignored) {
+            // 忽略清理遗留临时元数据错误
         }
     }
 
@@ -992,5 +1194,14 @@ public class SessionWorkspaceFileService {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record FileMetadata(int revision, List<WorkspaceFileRevision> revisions) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record PersistedSessionMetadata(
+            String ownerUserId,
+            String sessionId,
+            String updatedAt,
+            Map<String, FileMetadata> files
+    ) {
     }
 }

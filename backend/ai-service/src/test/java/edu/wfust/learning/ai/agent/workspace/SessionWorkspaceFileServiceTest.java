@@ -255,4 +255,79 @@ class SessionWorkspaceFileServiceTest {
         verify(redis, never()).opsForHash();
         verify(redis, never()).opsForList();
     }
+
+    @Test
+    void persistsMetadataAcrossRestartRespectsExpireByTtlFlagAndCleansFullSession() throws Exception {
+        AtomicLong nowMillis = new AtomicLong(Instant.parse("2026-12-18T08:00:00Z").toEpochMilli());
+        Clock mutableClock = new Clock() {
+            @Override
+            public ZoneOffset getZone() { return ZoneOffset.UTC; }
+            @Override
+            public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override
+            public Instant instant() { return Instant.ofEpochMilli(nowMillis.get()); }
+        };
+
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getWorkspace().setBaseDir(tempRoot.toString());
+        props.getWorkspace().setTtl(Duration.ofMinutes(10));
+        props.getWorkspace().setExpireByTtl(false);
+
+        SessionWorkspaceFileService initialService = new SessionWorkspaceFileService(props, null, mutableClock);
+        initialService.writeFile("42", "sess-persist", "note.md", "# 初始\n- 第一点", "初始生成");
+        initialService.patchFile("42", "sess-persist", "note.md", "- 第一点", "- 第一点（修订）", "补充说明");
+
+        // .slp-workspace-meta.json 落盘且绝不出现在文件列表中
+        Path diskMeta = tempRoot.resolve("42").resolve("sess-persist").resolve(".slp-workspace-meta.json");
+        assertThat(Files.exists(diskMeta)).isTrue();
+        assertThat(initialService.listFiles("42", "sess-persist").files())
+                .extracting(WorkspaceModels.WorkspaceFileView::filename)
+                .containsExactly("note.md");
+
+        // 模拟服务与 Redis 完全重启（全新服务实例、无内存缓存、无 Redis 缓存）
+        SessionWorkspaceFileService restartedService = new SessionWorkspaceFileService(props, null, mutableClock);
+        WorkspaceModels.WorkspaceFileListResponse recovered = restartedService.listFiles("42", "sess-persist");
+        assertThat(recovered.fileCount()).isEqualTo(1);
+        WorkspaceModels.WorkspaceFileView view = recovered.files().getFirst();
+        assertThat(view.filename()).isEqualTo("note.md");
+        assertThat(view.revision()).isEqualTo(2);
+        assertThat(view.summary()).isEqualTo("补充说明");
+        assertThat(view.revisions()).hasSize(2);
+        assertThat(view.revisions().get(1).diffPreview()).contains("修订");
+
+        // 重启后跨学生 88 仍被磁盘归属扫描拦截 403
+        assertThatThrownBy(() -> restartedService.listFiles("88", "sess-persist"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.FORBIDDEN));
+
+        // expireByTtl=false 时，即使推进时间超过 TTL 再写入其他会话，老持久化会话也不会被懒清理删除
+        nowMillis.addAndGet(Duration.ofMinutes(25).toMillis());
+        restartedService.writeFile("43", "other-sess", "keep.txt", "保留", "新建");
+        assertThat(restartedService.listFiles("42", "sess-persist").fileCount()).isEqualTo(1);
+
+        // deleteSessionWorkspace：校验跨学生 403，本人清空含磁盘目录及 Redis metaKey + ownerKey 单键 DEL
+        Map<String, String> redisBacking = new ConcurrentHashMap<>();
+        redisBacking.put("slp:as:ws:owner:sess-persist", "42");
+        redisBacking.put("slp:as:ws:meta:42:sess-persist", "{}");
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.get(anyString())).thenAnswer(inv -> redisBacking.get(inv.getArgument(0, String.class)));
+        when(redis.delete(anyString())).thenAnswer(inv -> redisBacking.remove(inv.getArgument(0, String.class)) != null);
+
+        SessionWorkspaceFileService redisService = new SessionWorkspaceFileService(props, redis, mutableClock);
+        assertThatThrownBy(() -> redisService.deleteSessionWorkspace("88", "sess-persist"))
+                .isInstanceOf(AiFailure.class)
+                .satisfies(ex -> assertThat(((AiFailure) ex).status()).isEqualTo(HttpStatus.FORBIDDEN));
+
+        WorkspaceModels.WorkspaceFileListResponse cleared = redisService.deleteSessionWorkspace("42", "sess-persist");
+        assertThat(cleared.fileCount()).isZero();
+        assertThat(Files.exists(tempRoot.resolve("42").resolve("sess-persist"))).isFalse();
+        assertThat(redisBacking).doesNotContainKey("slp:as:ws:meta:42:sess-persist");
+        assertThat(redisBacking).doesNotContainKey("slp:as:ws:owner:sess-persist");
+        verify(redis).delete("slp:as:ws:meta:42:sess-persist");
+        verify(redis).delete("slp:as:ws:owner:sess-persist");
+        verify(redis, never()).keys(anyString());
+    }
 }

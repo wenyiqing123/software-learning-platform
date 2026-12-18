@@ -174,6 +174,28 @@ class WorkspaceControllerTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void deletesEntireSessionWorkspaceWithRoleAndCrossStudentIsolation() throws Exception {
+        mvc.perform(delete("/api/ai/workspace/sess-clear-1"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/ai/workspace/sess-clear-1")
+                        .header("Authorization", "Bearer admin-jwt"))
+                .andExpect(status().isForbidden());
+
+        fileService.writeFile("42", "sess-clear-1", "a.md", "# A", "A");
+        fileService.writeFile("42", "sess-clear-1", "b.txt", "B", "B");
+
+        mvc.perform(delete("/api/ai/workspace/sess-clear-1")
+                        .header("Authorization", "Bearer student88-jwt"))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(delete("/api/ai/workspace/sess-clear-1")
+                        .header("Authorization", "Bearer student42-jwt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fileCount").value(0))
+                .andExpect(jsonPath("$.files").isEmpty());
+    }
+
     @org.springframework.boot.test.context.TestConfiguration
     @EnableWebSecurity
     @EnableWebMvc

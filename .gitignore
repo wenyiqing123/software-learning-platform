@@ -42,3 +42,4 @@ python-knowledge-bridge/models/**/*.safetensors
 python-knowledge-bridge/assets/**/*.pth
 python-knowledge-bridge/assets/**/*.wav
 python-knowledge-bridge/assets/**/*.mp3
+data/

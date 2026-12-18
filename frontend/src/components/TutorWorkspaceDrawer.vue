@@ -23,6 +23,7 @@ import MermaidDiagram from './MermaidDiagram.vue'
 import type {
   LocalDirectoryFileEntry,
   PendingLocalWritePreview,
+  WorkspaceLocalSyncStatus,
 } from '../composables/useLocalDirectoryWorkspace'
 import type {
   Course,
@@ -59,12 +60,14 @@ const props = withDefaults(defineProps<{
   saveNoteError?: string
   localSupported?: boolean
   localMounted?: boolean
+  localNeedsPermissionRestore?: boolean
   localDirectoryName?: string
   localWritable?: boolean
   localScanning?: boolean
   localFiles?: LocalDirectoryFileEntry[]
   attachedLocalFilenames?: string[]
   pendingLocalWrite?: PendingLocalWritePreview | null
+  workspaceSyncStatuses?: Record<string, WorkspaceLocalSyncStatus>
   localError?: string
   localSuccessMessage?: string
 }>(), {
@@ -82,12 +85,14 @@ const props = withDefaults(defineProps<{
   saveNoteError: '',
   localSupported: false,
   localMounted: false,
+  localNeedsPermissionRestore: false,
   localDirectoryName: '',
   localWritable: true,
   localScanning: false,
   localFiles: () => [],
   attachedLocalFilenames: () => [],
   pendingLocalWrite: null,
+  workspaceSyncStatuses: () => ({}),
   localError: '',
   localSuccessMessage: '',
 })
@@ -101,6 +106,7 @@ const emit = defineEmits<{
   'open-note-target': [targetPath: string]
   'width-change': [widthPx: number]
   'mount-local-dir': []
+  'restore-local-dir-permission': []
   'refresh-local-dir': []
   'unmount-local-dir': []
   'attach-local-file': [filename: string]
@@ -230,6 +236,12 @@ const canCreateNewLocalTarget = computed(() => {
   const sourceName = localWriteSourceFilename.value
   if (!sourceName) return false
   return !localWriteTargetOptions.value.some(item => item.name === sourceName)
+})
+
+const activeFileSyncStatus = computed(() => {
+  const file = activeFile.value
+  if (!file) return null
+  return props.workspaceSyncStatuses?.[file.filename] || null
 })
 
 const maxDrawerWidth = computed(() => {
@@ -709,22 +721,30 @@ onBeforeUnmount(() => {
         <div class="ws-local-dir-head">
           <div class="ws-local-dir-meta">
             <FolderOpen :size="14" class="ws-local-dir-icon" aria-hidden="true" />
-            <strong>本机学习目录</strong>
-            <span v-if="localMounted" class="ws-local-dir-name" data-testid="tutor-local-dir-name">
+            <strong>本会话本机目录</strong>
+            <span
+              v-if="localMounted || (localNeedsPermissionRestore && localDirectoryName)"
+              class="ws-local-dir-name"
+              data-testid="tutor-local-dir-name"
+            >
               {{ localDirectoryName || '已授权目录' }}
             </span>
+            <span v-if="localMounted" class="ws-local-bound-pill">已持久绑定</span>
             <span v-if="localMounted && !localWritable" class="ws-local-ro-pill">仅只读</span>
+            <span v-else-if="localNeedsPermissionRestore" class="ws-local-muted-note">
+              页面刷新后需重新确认访问权限
+            </span>
             <span v-else-if="!localSupported" class="ws-local-muted-note">
               当前浏览器暂不支持目录直连，可使用下方下载/转存笔记
             </span>
             <span v-else-if="!localMounted" class="ws-local-muted-note">
-              支持本地 .md / .mmd / .csv / .txt 协同读写
+              本机文件需先「引用到提问」再做增量修改；AI 产物存于本会话工作区，审核后写回本机
             </span>
           </div>
 
           <div class="ws-local-dir-actions">
             <button
-              v-if="localSupported && !localMounted"
+              v-if="localSupported && !localMounted && !localNeedsPermissionRestore"
               type="button"
               class="button button-outline button-small"
               data-testid="tutor-local-dir-mount"
@@ -732,6 +752,24 @@ onBeforeUnmount(() => {
             >
               绑定本机文件夹
             </button>
+            <template v-else-if="localNeedsPermissionRestore">
+              <button
+                type="button"
+                class="button button-outline button-small"
+                data-testid="tutor-local-dir-restore"
+                @click="emit('restore-local-dir-permission')"
+              >
+                恢复授权
+              </button>
+              <button
+                type="button"
+                class="ws-local-mini-btn"
+                data-testid="tutor-local-dir-unmount"
+                @click="emit('unmount-local-dir')"
+              >
+                解绑
+              </button>
+            </template>
             <template v-else-if="localMounted">
               <button
                 type="button"
@@ -859,6 +897,14 @@ onBeforeUnmount(() => {
           data-testid="tutor-local-match-hint"
         >
           来源产物「{{ pendingLocalWrite.sourceFilename }}」将覆盖本机原文件「{{ pendingLocalWrite.filename }}」，可随时在上方切换
+        </p>
+
+        <p
+          v-if="pendingLocalWrite.unreferencedOverwriteWarning"
+          class="ws-local-overwrite-warn"
+          data-testid="tutor-local-overwrite-warning"
+        >
+          本轮 AI 未读取该本机原文件全文，确认写入将整篇替换原文件内容，请仔细核对下方 Diff
         </p>
 
         <p class="ws-local-diff-subtitle">
@@ -1025,6 +1071,24 @@ onBeforeUnmount(() => {
                 <span v-if="activeFile.addedLines || activeFile.removedLines" class="ws-diff-stats">
                   +{{ activeFile.addedLines }} / -{{ activeFile.removedLines }}
                 </span>
+                <span
+                  v-if="localMounted && activeFileSyncStatus"
+                  class="ws-sync-badge"
+                  :class="{
+                    'is-synced': activeFileSyncStatus.status === 'SYNCED',
+                    'is-outdated': activeFileSyncStatus.status === 'OUTDATED',
+                    'is-local-only': activeFileSyncStatus.status === 'WORKSPACE_ONLY',
+                  }"
+                  data-testid="tutor-workspace-sync-badge"
+                >
+                  {{
+                    activeFileSyncStatus.status === 'SYNCED'
+                      ? '已同步本机'
+                      : activeFileSyncStatus.status === 'OUTDATED'
+                        ? '待同步本机'
+                        : '仅在工作区'
+                  }}
+                </span>
               </div>
 
               <div class="ws-editor-controls">
@@ -1108,7 +1172,7 @@ onBeforeUnmount(() => {
             data-testid="tutor-workspace-delete-confirm-bar"
           >
             <p class="ws-delete-confirm-text">
-              确认删除学习产物「{{ activeFile.filename }}」？（仅移除会话沙箱副本，不影响本机文件与已转存笔记）
+              确认删除学习产物「{{ activeFile.filename }}」？（仅移除会话沙箱副本，不影响本机文件与已转存笔记<template v-if="localMounted && activeFileSyncStatus && activeFileSyncStatus.status !== 'SYNCED'">；注意该产物最新内容尚未写入本机目录</template>）
             </p>
             <div class="ws-delete-confirm-actions">
               <button
@@ -1432,6 +1496,15 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 
+.ws-local-bound-pill {
+  padding: 1px 7px;
+  color: var(--info-strong);
+  background: var(--info-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 550;
+}
+
 .ws-local-muted-note,
 .ws-local-empty-note {
   margin: 0;
@@ -1632,6 +1705,39 @@ onBeforeUnmount(() => {
   color: var(--accent-strong);
   font-size: 12px;
   line-height: 1.45;
+}
+
+.ws-local-overwrite-warn {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--warning-soft);
+  border: 1px solid color-mix(in srgb, var(--warning) 32%, var(--border-default));
+  color: var(--warning-strong);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.ws-sync-badge {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ws-sync-badge.is-synced {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.ws-sync-badge.is-outdated {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+}
+
+.ws-sync-badge.is-local-only {
+  color: var(--info-strong);
+  background: var(--info-soft);
 }
 
 .ws-local-diff-scroll {

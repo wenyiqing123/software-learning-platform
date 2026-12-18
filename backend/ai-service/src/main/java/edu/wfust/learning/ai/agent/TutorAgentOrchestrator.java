@@ -1526,9 +1526,9 @@ public class TutorAgentOrchestrator {
             text.append(EvidenceAndAntiCheatMiddleware.scrubModelOutput(fanoutBrief)).append("\n\n");
         }
         if (!oneHopHitl && !(socraticTurn && !request.hasLocalFiles()) && !reqCtx.workspaceFileSummaries().isEmpty()) {
-            text.append("当前会话沙箱工作区已有学习产物：")
+            text.append("当前会话沙箱工作区真实存在且仅存在以下学习产物：")
                     .append(String.join("、", reqCtx.workspaceFileSummaries()))
-                    .append("\n\n");
+                    .append("（历史对话中提及但未在此列出的文件已被学生删除，切勿对其调用 workspace_patch_file，如需重新生成请直接使用 workspace_write_file）\n\n");
         }
         if (!reqCtx.allowedTriples().isEmpty()) {
             text.append("初始课程知识图谱真实证据（请直接使用 [序号] 标注引用）：\n");
@@ -1623,7 +1623,7 @@ public class TutorAgentOrchestrator {
         if (hasWorkspaceFiles) {
             text.append("[系统操作指引 · 工作区写入] 已启用工作区写入与局部修订工具，请直接调用 workspace_write_file 或 workspace_patch_file 将创建或修改后的 .md/.mmd/.csv/.txt 正文写入工作区。\n\n");
         } else {
-            text.append("[系统操作指引 · 写入工作区产物] 当前会话工作区暂无文件（0 个文件），请直接使用 workspace_write_file 工具。只要学生在 <untrusted_user_input> 中给出了合法文件名（如 .md/.mmd/.csv/.txt）或文档主题，并要求创建、生成、写入或修改文件内容，请直接根据学生给出的新内容立即调用 workspace_write_file(filename=\"...\", content=\"...\", summary=\"...\") 创建并写入完整正文，无需再向学生重复确认或要求提供其它内容。\n\n");
+            text.append("[系统操作指引 · 写入工作区产物] 当前会话工作区暂无文件（0 个文件；历史提及的旧文件可能已被学生删除，请勿调用 workspace_patch_file），请直接使用 workspace_write_file 工具。只要学生在 <untrusted_user_input> 中给出了合法文件名（如 .md/.mmd/.csv/.txt）或文档主题，并要求创建、生成、写入或修改文件内容，请直接根据学生给出的新内容立即调用 workspace_write_file(filename=\"...\", content=\"...\", summary=\"...\") 创建并写入完整正文，无需再向学生重复确认或要求提供其它内容。\n\n");
         }
     }
 

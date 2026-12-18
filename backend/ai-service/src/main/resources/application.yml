@@ -87,12 +87,13 @@ agentscope:
     retention-seconds: ${AGENTSCOPE_OBSERVABILITY_RETENTION_SECONDS:86400}
   workspace:
     enabled: ${AGENTSCOPE_WORKSPACE_ENABLED:true}
-    base-dir: ${AGENTSCOPE_WORKSPACE_BASE_DIR:${java.io.tmpdir}/slp-agent-workspace}
+    base-dir: ${AGENTSCOPE_WORKSPACE_BASE_DIR:./data/agent-workspace}
     max-files-per-session: ${AGENTSCOPE_WORKSPACE_MAX_FILES:10}
     max-file-bytes: ${AGENTSCOPE_WORKSPACE_MAX_FILE_BYTES:262144}
     max-session-bytes: ${AGENTSCOPE_WORKSPACE_MAX_SESSION_BYTES:1048576}
     max-total-bytes: ${AGENTSCOPE_WORKSPACE_MAX_TOTAL_BYTES:134217728}
-    ttl: ${AGENTSCOPE_WORKSPACE_TTL:24h}
+    ttl: ${AGENTSCOPE_WORKSPACE_TTL:7d}
+    expire-by-ttl: ${AGENTSCOPE_WORKSPACE_EXPIRE_BY_TTL:false}
     write-permission: ${AGENTSCOPE_WORKSPACE_WRITE_PERMISSION:allow}
     max-revisions-per-file: ${AGENTSCOPE_WORKSPACE_MAX_REVISIONS:5}
   fanout:

@@ -275,3 +275,8 @@ export const deleteWorkspaceFile = (sessionId: string | number, filename: string
     `/ai/workspace/${encodeURIComponent(String(sessionId))}/files/${encodeURIComponent(filename)}`,
   ).then((r) => r.data)
 
+export const deleteWorkspaceSession = (sessionId: string | number) =>
+  api.delete<WorkspaceFileListResponse>(
+    `/ai/workspace/${encodeURIComponent(String(sessionId))}`,
+  ).then((r) => r.data)
+

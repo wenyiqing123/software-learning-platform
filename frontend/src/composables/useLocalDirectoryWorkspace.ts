@@ -1,6 +1,12 @@
 import { computed, markRaw, onScopeDispose, ref, shallowRef } from 'vue'
 import type { LocalFileContextPayload } from '../api/types'
 import { computeContentSha256, computeUnifiedDiff, containsDisallowedSecretPattern, type LocalDiffResult } from '../domain/localDiff'
+import {
+  clearAllDirectoryBindings,
+  loadSessionDirectoryBinding,
+  removeSessionDirectoryBinding,
+  saveSessionDirectoryBinding,
+} from '../domain/localWorkspaceHandleStore'
 
 export const ALLOWED_LOCAL_EXTENSIONS = ['.md', '.mmd', '.csv', '.txt'] as const
 export const MAX_LOCAL_FILE_BYTES = 262_144
@@ -9,9 +15,12 @@ export const MAX_ATTACHED_LOCAL_FILES = 3
 export const MAX_COMBINED_CONTEXT_FILES = 5
 export const SAFE_LOCAL_FILENAME_RE = /^[\u4e00-\u9fa5A-Za-z0-9][\u4e00-\u9fa5A-Za-z0-9._-]{0,79}\.(md|mmd|csv|txt)$/i
 
+const FOCUS_RESCAN_MIN_INTERVAL_MS = 1500
+
 export type LocalDirectoryStatus =
   | 'UNSUPPORTED'
   | 'READY_UNMOUNTED'
+  | 'PERMISSION_PROMPT'
   | 'MOUNTED_RW'
   | 'MOUNTED_RO'
   | 'DIFF_REVIEW_PENDING'
@@ -61,11 +70,17 @@ export interface PendingLocalWritePreview {
   mode: 'NEW' | 'OVERWRITE'
   sourceFilename?: string
   matchedReason?: LocalWriteMatchReason
+  unreferencedOverwriteWarning?: boolean
   beforeText: string
   afterText: string
   diff: LocalDiffResult
   confirming: boolean
   error: string
+}
+
+export interface WorkspaceLocalSyncStatus {
+  status: 'SYNCED' | 'OUTDATED' | 'WORKSPACE_ONLY'
+  localFilename?: string
 }
 
 export function isFileSystemAccessSupported(): boolean {
@@ -88,6 +103,13 @@ function extractExtension(filename: string): string {
   return idx >= 0 ? filename.slice(idx).toLowerCase() : ''
 }
 
+function normalizeScopePart(raw: string | number | null | undefined): string | null {
+  if (raw === null || raw === undefined) return null
+  const trimmed = String(raw).trim()
+  if (!trimmed || trimmed === 'null' || trimmed === 'undefined') return null
+  return trimmed
+}
+
 function boundContentForPrompt(raw: string): { content: string; truncated: boolean } {
   if (raw.length <= MAX_LOCAL_PROMPT_CHARS) {
     return { content: raw, truncated: false }
@@ -107,16 +129,24 @@ export function useLocalDirectoryWorkspace() {
   const directoryName = ref('')
   const writable = ref(false)
   const permissionDenied = ref(false)
+  const needsPermissionRestore = ref(false)
   const scanning = ref(false)
   const localFiles = shallowRef<LocalDirectoryFileEntry[]>([])
   const attachedLocalFiles = ref<AttachedLocalFile[]>([])
   const recentLocalFilenames = ref<string[]>([])
+  const sessionReferencedFilenames = ref<string[]>([])
   const pendingWrite = ref<PendingLocalWritePreview | null>(null)
   const localError = ref('')
   const lastSuccessMessage = ref('')
+  const activeScope = ref<{ userId: string | null; sessionId: string | null }>({ userId: null, sessionId: null })
+
+  let bindSeq = 0
+  let syncComputeSeq = 0
+  let lastFocusRescanAt = 0
 
   const status = computed<LocalDirectoryStatus>(() => {
     if (!supported.value) return 'UNSUPPORTED'
+    if (needsPermissionRestore.value && directoryHandle.value) return 'PERMISSION_PROMPT'
     if (!directoryHandle.value) return 'READY_UNMOUNTED'
     if (permissionDenied.value) return 'PERMISSION_DENIED'
     if (pendingWrite.value?.confirming) return 'WRITING_LOCAL'
@@ -124,7 +154,7 @@ export function useLocalDirectoryWorkspace() {
     return writable.value ? 'MOUNTED_RW' : 'MOUNTED_RO'
   })
 
-  const isMounted = computed(() => Boolean(directoryHandle.value))
+  const isMounted = computed(() => Boolean(directoryHandle.value) && !needsPermissionRestore.value)
 
   function rememberRecentLocalFile(filename: string) {
     const clean = String(filename || '').trim()
@@ -132,23 +162,42 @@ export function useLocalDirectoryWorkspace() {
     recentLocalFilenames.value = [clean, ...recentLocalFilenames.value.filter(name => name !== clean)].slice(0, 8)
   }
 
-  function clearRecentLocalFiles() {
-    recentLocalFilenames.value = []
+  function markSessionReferencedFile(filename: string) {
+    const clean = String(filename || '').trim()
+    if (!clean || sessionReferencedFilenames.value.includes(clean)) return
+    sessionReferencedFilenames.value = [...sessionReferencedFilenames.value, clean]
   }
 
-  function resetAll() {
+  function clearRecentLocalFiles() {
+    recentLocalFilenames.value = []
+    sessionReferencedFilenames.value = []
+  }
+
+  function resetMemoryHandleState(preserveScope = true) {
     supported.value = isFileSystemAccessSupported()
     directoryHandle.value = null
     directoryName.value = ''
     writable.value = false
     permissionDenied.value = false
+    needsPermissionRestore.value = false
     scanning.value = false
     localFiles.value = []
     attachedLocalFiles.value = []
     recentLocalFilenames.value = []
+    sessionReferencedFilenames.value = []
     pendingWrite.value = null
     localError.value = ''
     lastSuccessMessage.value = ''
+    if (!preserveScope) {
+      activeScope.value = { userId: null, sessionId: null }
+    }
+  }
+
+  function resetAll() {
+    bindSeq++
+    syncComputeSeq++
+    resetMemoryHandleState(false)
+    void clearAllDirectoryBindings()
   }
 
   async function scanTopLevelFiles(handle: LocalDirectoryHandleLike) {
@@ -180,6 +229,165 @@ export function useLocalDirectoryWorkspace() {
     }
   }
 
+  async function refreshLocalFilesSilent(): Promise<boolean> {
+    const handle = directoryHandle.value
+    if (!handle || needsPermissionRestore.value || pendingWrite.value?.confirming) {
+      return false
+    }
+    try {
+      if (typeof handle.queryPermission === 'function') {
+        const perm = await handle.queryPermission({ mode: 'read' })
+        if (perm !== 'granted') {
+          return false
+        }
+      }
+      await scanTopLevelFiles(handle)
+      lastFocusRescanAt = Date.now()
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async function persistCurrentHandleIfBound() {
+    const scope = activeScope.value
+    const handle = directoryHandle.value
+    if (!handle || !scope.userId || !scope.sessionId) return
+    await saveSessionDirectoryBinding(
+      scope.userId,
+      scope.sessionId,
+      directoryName.value || handle.name || '已授权目录',
+      handle,
+    )
+  }
+
+  async function bindSessionScope(
+    userId: string | number | null | undefined,
+    sessionId: string | number | null | undefined,
+  ): Promise<void> {
+    const normUser = normalizeScopePart(userId)
+    const normSession = normalizeScopePart(sessionId)
+    const seq = ++bindSeq
+    syncComputeSeq++
+    activeScope.value = { userId: normUser, sessionId: normSession }
+    resetMemoryHandleState(true)
+
+    if (!supported.value || !normUser || !normSession) {
+      return
+    }
+    const saved = await loadSessionDirectoryBinding<LocalDirectoryHandleLike>(normUser, normSession)
+    if (seq !== bindSeq || !saved || !saved.handle) {
+      return
+    }
+
+    const handle = saved.handle
+    let perm: 'granted' | 'denied' | 'prompt' = 'granted'
+    if (typeof handle.queryPermission === 'function') {
+      try {
+        perm = await handle.queryPermission({ mode: 'readwrite' })
+      } catch {
+        perm = 'prompt'
+      }
+    }
+    if (seq !== bindSeq) return
+
+    directoryHandle.value = markRaw(handle)
+    directoryName.value = saved.directoryName || handle.name || '已授权目录'
+
+    if (perm === 'granted') {
+      writable.value = true
+      permissionDenied.value = false
+      needsPermissionRestore.value = false
+      try {
+        await scanTopLevelFiles(handle)
+      } catch (err) {
+        if (seq !== bindSeq) return
+        const errName = (err as { name?: string })?.name
+        if (errName === 'NotFoundError') {
+          resetMemoryHandleState(true)
+          localError.value = '原绑定的本机文件夹已不存在或被移动，请重新绑定。'
+          await removeSessionDirectoryBinding(normUser, normSession)
+        } else {
+          needsPermissionRestore.value = true
+          writable.value = false
+        }
+      }
+      return
+    }
+
+    writable.value = false
+    permissionDenied.value = false
+    needsPermissionRestore.value = true
+  }
+
+  async function promoteDraftBindingToSession(
+    userId: string | number | null | undefined,
+    sessionId: string | number | null | undefined,
+  ): Promise<void> {
+    const normUser = normalizeScopePart(userId)
+    const normSession = normalizeScopePart(sessionId)
+    activeScope.value = { userId: normUser, sessionId: normSession }
+    if (directoryHandle.value && !needsPermissionRestore.value && normUser && normSession) {
+      await saveSessionDirectoryBinding(
+        normUser,
+        normSession,
+        directoryName.value || directoryHandle.value.name || '已授权目录',
+        directoryHandle.value,
+      )
+    }
+  }
+
+  async function restoreLocalDirectoryPermission(): Promise<boolean> {
+    const handle = directoryHandle.value
+    if (!handle) return false
+    localError.value = ''
+    try {
+      let rwGranted = true
+      if (typeof handle.requestPermission === 'function') {
+        rwGranted = (await handle.requestPermission({ mode: 'readwrite' })) === 'granted'
+      } else if (typeof handle.queryPermission === 'function') {
+        rwGranted = (await handle.queryPermission({ mode: 'readwrite' })) === 'granted'
+      }
+      if (rwGranted) {
+        writable.value = true
+        permissionDenied.value = false
+        needsPermissionRestore.value = false
+        await scanTopLevelFiles(handle)
+        await persistCurrentHandleIfBound()
+        return true
+      }
+
+      let roGranted = false
+      if (typeof handle.requestPermission === 'function') {
+        roGranted = (await handle.requestPermission({ mode: 'read' })) === 'granted'
+      }
+      if (roGranted) {
+        writable.value = false
+        permissionDenied.value = false
+        needsPermissionRestore.value = false
+        await scanTopLevelFiles(handle)
+        return true
+      }
+
+      permissionDenied.value = true
+      localError.value = '未能恢复本机目录授权，请在浏览器权限确认弹窗中选择允许后重试。'
+      return false
+    } catch (err) {
+      const errName = (err as { name?: string })?.name
+      if (errName === 'NotFoundError') {
+        const scope = activeScope.value
+        resetMemoryHandleState(true)
+        localError.value = '原绑定的本机文件夹已不存在或被移动，请重新绑定。'
+        if (scope.userId && scope.sessionId) {
+          await removeSessionDirectoryBinding(scope.userId, scope.sessionId)
+        }
+        return false
+      }
+      localError.value = (err as { message?: string })?.message || '恢复本机目录授权失败，可重新绑定或使用下载功能。'
+      return false
+    }
+  }
+
   async function mountLocalDirectory(): Promise<boolean> {
     supported.value = isFileSystemAccessSupported()
     if (!supported.value) {
@@ -189,13 +397,14 @@ export function useLocalDirectoryWorkspace() {
     localError.value = ''
     lastSuccessMessage.value = ''
     permissionDenied.value = false
+    needsPermissionRestore.value = false
 
     const picker = (window as unknown as {
       showDirectoryPicker: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<LocalDirectoryHandleLike>
     }).showDirectoryPicker
 
     try {
-      let handle = await picker({ mode: 'readwrite' })
+      const handle = await picker({ mode: 'readwrite' })
       let canWrite = true
       if (typeof handle.queryPermission === 'function') {
         const perm = await handle.queryPermission({ mode: 'readwrite' })
@@ -211,10 +420,13 @@ export function useLocalDirectoryWorkspace() {
       directoryHandle.value = markRaw(handle)
       directoryName.value = String(handle.name || '已授权目录')
       writable.value = canWrite
+      needsPermissionRestore.value = false
       attachedLocalFiles.value = []
       recentLocalFilenames.value = []
+      sessionReferencedFilenames.value = []
       pendingWrite.value = null
       await scanTopLevelFiles(handle)
+      await persistCurrentHandleIfBound()
       return true
     } catch (err) {
       const errName = (err as { name?: string })?.name
@@ -228,16 +440,40 @@ export function useLocalDirectoryWorkspace() {
 
   async function refreshLocalFiles(): Promise<void> {
     if (!directoryHandle.value) return
+    if (needsPermissionRestore.value) {
+      await restoreLocalDirectoryPermission()
+      return
+    }
     localError.value = ''
     try {
       await scanTopLevelFiles(directoryHandle.value)
+      lastFocusRescanAt = Date.now()
     } catch (err) {
       localError.value = (err as { message?: string })?.message || '刷新本机目录文件列表失败'
     }
   }
 
   function unmountLocalDirectory() {
-    resetAll()
+    const scope = activeScope.value
+    bindSeq++
+    syncComputeSeq++
+    resetMemoryHandleState(true)
+    if (scope.userId && scope.sessionId) {
+      void removeSessionDirectoryBinding(scope.userId, scope.sessionId)
+    }
+  }
+
+  async function deleteSessionBinding(
+    userId: string | number | null | undefined,
+    sessionId: string | number | null | undefined,
+  ): Promise<void> {
+    const normUser = normalizeScopePart(userId)
+    const normSession = normalizeScopePart(sessionId)
+    if (!normUser || !normSession) return
+    await removeSessionDirectoryBinding(normUser, normSession)
+    if (activeScope.value.userId === normUser && activeScope.value.sessionId === normSession) {
+      resetMemoryHandleState(true)
+    }
   }
 
   async function attachLocalFileToPrompt(
@@ -248,6 +484,7 @@ export function useLocalDirectoryWorkspace() {
     const existing = attachedLocalFiles.value.find(item => item.filename === filename)
     if (existing) {
       rememberRecentLocalFile(existing.filename)
+      markSessionReferencedFile(existing.filename)
       return existing
     }
     if (attachedLocalFiles.value.length >= MAX_ATTACHED_LOCAL_FILES) {
@@ -290,8 +527,15 @@ export function useLocalDirectoryWorkspace() {
       }
       attachedLocalFiles.value = [...attachedLocalFiles.value, attached]
       rememberRecentLocalFile(target.name)
+      markSessionReferencedFile(target.name)
       return attached
     } catch (err) {
+      const errName = (err as { name?: string })?.name
+      if (errName === 'NotFoundError') {
+        localFiles.value = localFiles.value.filter(f => f.name !== target.name)
+        localError.value = `本机文件「${target.name}」已不存在或被移动，已刷新目录列表。`
+        return null
+      }
       localError.value = (err as { message?: string })?.message || '读取本机文件失败'
       return null
     }
@@ -381,17 +625,14 @@ export function useLocalDirectoryWorkspace() {
     localError.value = ''
     lastSuccessMessage.value = ''
     const handle = directoryHandle.value
-    if (!handle) {
-      localError.value = '请先绑定本机学习文件夹后再比对写入'
+    if (!handle || needsPermissionRestore.value) {
+      localError.value = needsPermissionRestore.value
+        ? '请先点击「恢复授权」重新激活本机学习文件夹后再比对写入'
+        : '请先绑定本机学习文件夹后再比对写入'
       return null
     }
     const cleanSourceName = String(filename || '').trim()
     if (!isSafeLocalFilename(cleanSourceName)) {
-      localError.value = '目标文件名不合规（仅允许 .md / .mmd / .csv / .txt）'
-      return null
-    }
-    const resolved = resolveLocalWriteTarget(cleanSourceName, options?.targetFilename)
-    if (!resolved) {
       localError.value = '目标文件名不合规（仅允许 .md / .mmd / .csv / .txt）'
       return null
     }
@@ -406,18 +647,52 @@ export function useLocalDirectoryWorkspace() {
       return null
     }
 
-    const targetName = resolved.targetName
+    // 预览前先静默刷新一次目录，避免外部删改造成幽灵覆盖
+    await refreshLocalFilesSilent()
+
+    let resolved = resolveLocalWriteTarget(cleanSourceName, options?.targetFilename)
+    if (!resolved) {
+      localError.value = '目标文件名不合规（仅允许 .md / .mmd / .csv / .txt）'
+      return null
+    }
+
     let beforeText = ''
+    let vanishedOnRead = false
     if (resolved.existingEntry) {
       try {
         const diskFile = await resolved.existingEntry.handle.getFile()
         if (diskFile.size <= MAX_LOCAL_FILE_BYTES) {
           beforeText = await diskFile.text()
         }
-      } catch {
+      } catch (readErr) {
+        const errName = (readErr as { name?: string })?.name
+        if (errName === 'NotFoundError') {
+          vanishedOnRead = true
+        }
         beforeText = ''
       }
     }
+
+    if (vanishedOnRead && resolved.existingEntry) {
+      const missingName = resolved.existingEntry.name
+      localFiles.value = localFiles.value.filter(item => item.name !== missingName)
+      const fallbackTarget = options?.targetFilename && isSafeLocalFilename(options.targetFilename)
+        ? options.targetFilename.trim()
+        : cleanSourceName
+      resolved = {
+        targetName: fallbackTarget,
+        existingEntry: undefined,
+        mode: 'NEW',
+        matchedReason: options?.targetFilename ? 'MANUAL' : 'NEW',
+      }
+    }
+
+    const targetName = resolved.targetName
+    const unreferencedOverwriteWarning = Boolean(
+      resolved.mode === 'OVERWRITE'
+      && beforeText.trim().length > 0
+      && !sessionReferencedFilenames.value.includes(targetName),
+    )
 
     const diff = computeUnifiedDiff(beforeText, nextContent, {
       oldLabel: resolved.mode === 'OVERWRITE' ? `本机原版 (${targetName})` : '新建本机文件（空）',
@@ -432,6 +707,7 @@ export function useLocalDirectoryWorkspace() {
       mode: resolved.mode,
       sourceFilename: cleanSourceName,
       matchedReason: resolved.matchedReason,
+      unreferencedOverwriteWarning,
       beforeText,
       afterText: nextContent,
       diff,
@@ -456,7 +732,7 @@ export function useLocalDirectoryWorkspace() {
   async function confirmWriteToLocalDirectory(): Promise<boolean> {
     const draft = pendingWrite.value
     const handle = directoryHandle.value
-    if (!draft || !handle || draft.confirming) return false
+    if (!draft || !handle || draft.confirming || needsPermissionRestore.value) return false
     if (!isSafeLocalFilename(draft.filename)) {
       pendingWrite.value = { ...draft, error: '目标文件名不合法，已中止写入' }
       return false
@@ -499,6 +775,7 @@ export function useLocalDirectoryWorkspace() {
       } catch (openErr) {
         const errName = (openErr as { name?: string })?.name
         if (draft.mode === 'OVERWRITE' && errName === 'NotFoundError') {
+          localFiles.value = localFiles.value.filter(item => item.name !== draft.filename)
           pendingWrite.value = {
             ...draft,
             confirming: false,
@@ -537,13 +814,74 @@ export function useLocalDirectoryWorkspace() {
     }
   }
 
+  async function computeWorkspaceSyncStatuses(
+    workspaceFiles: Array<{ filename: string; content: string }>,
+  ): Promise<Record<string, WorkspaceLocalSyncStatus>> {
+    const seq = ++syncComputeSeq
+    if (!isMounted.value || !directoryHandle.value || !workspaceFiles.length) {
+      return {}
+    }
+    const result: Record<string, WorkspaceLocalSyncStatus> = {}
+    const diskTextCache = new Map<string, string | null>()
+
+    for (const item of workspaceFiles) {
+      const cleanName = String(item?.filename || '').trim()
+      if (!cleanName || !isSafeLocalFilename(cleanName)) continue
+      const resolved = resolveLocalWriteTarget(cleanName)
+      if (!resolved || resolved.mode === 'NEW' || !resolved.existingEntry) {
+        result[cleanName] = { status: 'WORKSPACE_ONLY' }
+        continue
+      }
+      const targetName = resolved.targetName
+      let diskText = diskTextCache.get(targetName)
+      if (diskText === undefined) {
+        try {
+          const diskFile = await resolved.existingEntry.handle.getFile()
+          diskText = diskFile.size <= MAX_LOCAL_FILE_BYTES ? await diskFile.text() : null
+        } catch {
+          diskText = null
+        }
+        diskTextCache.set(targetName, diskText)
+      }
+      if (seq !== syncComputeSeq) return {}
+      if (diskText === null) {
+        result[cleanName] = { status: 'WORKSPACE_ONLY' }
+      } else {
+        const normalizedDisk = diskText.replace(/\r\n/g, '\n')
+        const normalizedWs = String(item.content || '').replace(/\r\n/g, '\n')
+        result[cleanName] = {
+          status: normalizedDisk === normalizedWs ? 'SYNCED' : 'OUTDATED',
+          localFilename: targetName,
+        }
+      }
+    }
+    return result
+  }
+
   const onSessionChanged = () => {
     resetAll()
   }
+  const onFocusOrVisible = () => {
+    if (typeof document !== 'undefined' && document.hidden) return
+    if (!isMounted.value || pendingWrite.value?.confirming) return
+    const now = Date.now()
+    if (now - lastFocusRescanAt < FOCUS_RESCAN_MIN_INTERVAL_MS) return
+    lastFocusRescanAt = now
+    void refreshLocalFilesSilent()
+  }
+
   if (typeof window !== 'undefined') {
     window.addEventListener('session:changed', onSessionChanged)
+    window.addEventListener('focus', onFocusOrVisible)
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onFocusOrVisible)
+    }
     onScopeDispose(() => {
       window.removeEventListener('session:changed', onSessionChanged)
+      window.removeEventListener('focus', onFocusOrVisible)
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onFocusOrVisible)
+      }
     })
   }
 
@@ -553,16 +891,23 @@ export function useLocalDirectoryWorkspace() {
     isMounted,
     directoryName,
     writable,
+    needsPermissionRestore,
     scanning,
     localFiles,
     attachedLocalFiles,
     recentLocalFilenames,
+    sessionReferencedFilenames,
     pendingWrite,
     localError,
     lastSuccessMessage,
+    bindSessionScope,
+    promoteDraftBindingToSession,
+    restoreLocalDirectoryPermission,
     mountLocalDirectory,
     refreshLocalFiles,
+    refreshLocalFilesSilent,
     unmountLocalDirectory,
+    deleteSessionBinding,
     attachLocalFileToPrompt,
     detachLocalFile,
     clearAttachedLocalFiles,
@@ -571,6 +916,7 @@ export function useLocalDirectoryWorkspace() {
     switchPendingWriteTarget,
     cancelPendingWrite,
     confirmWriteToLocalDirectory,
+    computeWorkspaceSyncStatuses,
     resetAll,
   }
 }

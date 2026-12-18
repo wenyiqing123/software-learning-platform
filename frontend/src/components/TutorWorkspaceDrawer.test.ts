@@ -375,4 +375,127 @@ describe('TutorWorkspaceDrawer', () => {
     expect((wrapper.get('[data-testid="tutor-workspace-delete-confirm"]').element as HTMLButtonElement).disabled).toBe(true)
     expect((wrapper.get('[data-testid="tutor-workspace-delete"]').element as HTMLButtonElement).disabled).toBe(true)
   })
+
+  it('renders restore-permission action, unreferenced overwrite alert, 3-state sync badges, and unsynced delete notice', async () => {
+    const wrapper = mount(TutorWorkspaceDrawer, {
+      props: {
+        open: true,
+        localSupported: true,
+        localMounted: false,
+        localNeedsPermissionRestore: true,
+        localDirectoryName: '软工笔记',
+        workspace: {
+          sessionId: '7',
+          totalBytes: 300,
+          fileCount: 3,
+          maxFiles: 10,
+          maxSessionBytes: 1048576,
+          files: [
+            {
+              filename: 'a_synced.md',
+              extension: '.md',
+              sizeBytes: 100,
+              revision: 1,
+              updatedAt: '2026-06-01T10:00:00',
+              summary: '已同步文件',
+              lastDiffPreview: '',
+              addedLines: 3,
+              removedLines: 0,
+              content: '# A',
+              revisions: [],
+            },
+            {
+              filename: 'b_outdated.md',
+              extension: '.md',
+              sizeBytes: 100,
+              revision: 2,
+              updatedAt: '2026-06-01T10:05:00',
+              summary: '待同步文件',
+              lastDiffPreview: '',
+              addedLines: 2,
+              removedLines: 1,
+              content: '# B new',
+              revisions: [],
+            },
+            {
+              filename: 'c_only.md',
+              extension: '.md',
+              sizeBytes: 100,
+              revision: 1,
+              updatedAt: '2026-06-01T10:10:00',
+              summary: '仅工作区文件',
+              lastDiffPreview: '',
+              addedLines: 1,
+              removedLines: 0,
+              content: '# C only',
+              revisions: [],
+            },
+          ],
+        },
+        workspaceSyncStatuses: {
+          'a_synced.md': { status: 'SYNCED', localFilename: 'a_synced.md' },
+          'b_outdated.md': { status: 'OUTDATED', localFilename: 'b_outdated.md' },
+          'c_only.md': { status: 'WORKSPACE_ONLY' },
+        },
+      },
+    })
+
+    // 1. 需恢复授权状态按钮与事件触发
+    const restoreBtn = wrapper.get('[data-testid="tutor-local-dir-restore"]')
+    expect(restoreBtn.text()).toContain('恢复授权')
+    await restoreBtn.trigger('click')
+    expect(wrapper.emitted('restore-local-dir-permission')).toHaveLength(1)
+
+    // 2. 未引用同名覆写告警横幅
+    await wrapper.setProps({
+      localMounted: true,
+      localNeedsPermissionRestore: false,
+      pendingLocalWrite: {
+        filename: 'a_synced.md',
+        directoryName: '软工笔记',
+        mode: 'OVERWRITE',
+        sourceFilename: 'a_synced.md',
+        matchedReason: 'EXACT',
+        unreferencedOverwriteWarning: true,
+        beforeText: '# 原文',
+        afterText: '# 新文',
+        diff: {
+          changed: true,
+          addedLines: 1,
+          removedLines: 1,
+          diffText: '-# 原文\n+# 新文',
+          degraded: false,
+          lines: [
+            { id: 1, kind: 'del', text: '-# 原文' },
+            { id: 2, kind: 'add', text: '+# 新文' },
+          ],
+        },
+        confirming: false,
+        error: '',
+      },
+    })
+    expect(wrapper.get('[data-testid="tutor-local-overwrite-warning"]').text()).toContain('未读取该本机原文件全文')
+    await wrapper.setProps({ pendingLocalWrite: null })
+
+    // 3. 三态同步徽章 + 删除未同步产物二次确认附加警示
+    await wrapper.get('[data-testid="tutor-workspace-file-a_synced.md"]').trigger('click')
+    expect(wrapper.get('[data-testid="tutor-workspace-sync-badge"]').text()).toBe('已同步本机')
+    expect(wrapper.get('[data-testid="tutor-workspace-sync-badge"]').classes()).toContain('is-synced')
+    await wrapper.get('[data-testid="tutor-workspace-delete"]').trigger('click')
+    expect(wrapper.get('[data-testid="tutor-workspace-delete-confirm-bar"]').text()).not.toContain('尚未写入本机目录')
+    await wrapper.get('[data-testid="tutor-workspace-delete-cancel"]').trigger('click')
+
+    await wrapper.get('[data-testid="tutor-workspace-file-b_outdated.md"]').trigger('click')
+    expect(wrapper.get('[data-testid="tutor-workspace-sync-badge"]').text()).toBe('待同步本机')
+    expect(wrapper.get('[data-testid="tutor-workspace-sync-badge"]').classes()).toContain('is-outdated')
+    await wrapper.get('[data-testid="tutor-workspace-delete"]').trigger('click')
+    expect(wrapper.get('[data-testid="tutor-workspace-delete-confirm-bar"]').text()).toContain('尚未写入本机目录')
+    await wrapper.get('[data-testid="tutor-workspace-delete-cancel"]').trigger('click')
+
+    await wrapper.get('[data-testid="tutor-workspace-file-c_only.md"]').trigger('click')
+    expect(wrapper.get('[data-testid="tutor-workspace-sync-badge"]').text()).toBe('仅在工作区')
+    expect(wrapper.get('[data-testid="tutor-workspace-sync-badge"]').classes()).toContain('is-local-only')
+    await wrapper.get('[data-testid="tutor-workspace-delete"]').trigger('click')
+    expect(wrapper.get('[data-testid="tutor-workspace-delete-confirm-bar"]').text()).toContain('尚未写入本机目录')
+  })
 })

@@ -89,6 +89,15 @@ public class WorkspaceController {
         return fileService.deleteFile(userId, sessionId, validFilename);
     }
 
+    @DeleteMapping("/{sessionId}")
+    public WorkspaceFileListResponse deleteSessionWorkspace(
+            Authentication authentication,
+            @PathVariable String sessionId
+    ) {
+        String userId = requireStudentId(authentication);
+        return fileService.deleteSessionWorkspace(userId, sessionId);
+    }
+
     @PostMapping("/{sessionId}/files/{filename}/save-note")
     public SaveWorkspaceNoteResponse saveToNotes(
             Authentication authentication,

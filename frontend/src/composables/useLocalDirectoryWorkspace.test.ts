@@ -419,3 +419,319 @@ describe('useLocalDirectoryWorkspace', () => {
     expect(ws.pendingWrite.value?.error).toContain('不存在或被移动')
   })
 })
+
+function installFakeIndexedDb() {
+  const storeMap = new Map<string, unknown>()
+  const makeReq = <T>(exec: () => T) => {
+    const req: {
+      result?: T
+      error?: unknown
+      onsuccess: ((ev: Event) => void) | null
+      onerror: ((ev: Event) => void) | null
+      onupgradeneeded: ((ev: Event) => void) | null
+      onblocked: ((ev: Event) => void) | null
+    } = {
+      onsuccess: null,
+      onerror: null,
+      onupgradeneeded: null,
+      onblocked: null,
+    }
+    queueMicrotask(() => {
+      try {
+        req.result = exec()
+        req.onsuccess?.(new Event('success'))
+      } catch (err) {
+        req.error = err
+        req.onerror?.(new Event('error'))
+      }
+    })
+    return req
+  }
+
+  const factory = {
+    open() {
+      const openReq: {
+        result?: IDBDatabase
+        onsuccess: ((ev: Event) => void) | null
+        onerror: ((ev: Event) => void) | null
+        onupgradeneeded: ((ev: Event) => void) | null
+        onblocked: ((ev: Event) => void) | null
+      } = {
+        onsuccess: null,
+        onerror: null,
+        onupgradeneeded: null,
+        onblocked: null,
+      }
+      const db = {
+        objectStoreNames: { contains: () => true },
+        createObjectStore: () => ({}),
+        close: () => {},
+        transaction() {
+          const tx = {
+            oncomplete: null as ((ev: Event) => void) | null,
+            onerror: null as ((ev: Event) => void) | null,
+            onabort: null as ((ev: Event) => void) | null,
+            objectStore() {
+              return {
+                get: (key: string) => makeReq(() => storeMap.get(key)),
+                getAll: () => makeReq(() => [...storeMap.values()]),
+                put: (val: { bindingKey: string }) =>
+                  makeReq(() => {
+                    storeMap.set(val.bindingKey, val)
+                    return val.bindingKey
+                  }),
+                delete: (key: string) =>
+                  makeReq(() => {
+                    storeMap.delete(key)
+                    return undefined
+                  }),
+                clear: () =>
+                  makeReq(() => {
+                    storeMap.clear()
+                    return undefined
+                  }),
+              }
+            },
+          }
+          queueMicrotask(() => {
+            tx.oncomplete?.(new Event('complete'))
+          })
+          return tx
+        },
+      } as unknown as IDBDatabase
+      queueMicrotask(() => {
+        openReq.result = db
+        openReq.onupgradeneeded?.(new Event('upgradeneeded'))
+        openReq.onsuccess?.(new Event('success'))
+      })
+      return openReq as unknown as IDBOpenDBRequest
+    },
+  } as unknown as IDBFactory
+
+  return { factory, storeMap }
+}
+
+function createPersistFakeDirectory(
+  name: string,
+  initialFiles: Record<string, string>,
+  opts?: {
+    queryPerm?: 'granted' | 'prompt' | 'denied'
+    requestPerm?: 'granted' | 'prompt' | 'denied'
+  },
+) {
+  let currentPerm: 'granted' | 'prompt' | 'denied' = opts?.queryPerm ?? 'granted'
+  const fileMap = new Map<string, LocalFileHandleLike>()
+  for (const [fname, content] of Object.entries(initialFiles)) {
+    fileMap.set(fname, createFakeFileHandle(fname, content))
+  }
+
+  const handle: LocalDirectoryHandleLike & {
+    fileMap: Map<string, LocalFileHandleLike>
+    setPermissionState: (perm: 'granted' | 'prompt' | 'denied') => void
+  } = {
+    kind: 'directory',
+    name,
+    fileMap,
+    setPermissionState(perm) {
+      currentPerm = perm
+    },
+    async *entries() {
+      for (const [fname, fhandle] of fileMap.entries()) {
+        yield [fname, fhandle] as [string, LocalFileHandleLike]
+      }
+    },
+    async getFileHandle(fileName: string, options?: { create?: boolean }) {
+      const existing = fileMap.get(fileName)
+      if (existing) return existing
+      if (options?.create) {
+        const created = createFakeFileHandle(fileName, '')
+        fileMap.set(fileName, created)
+        return created
+      }
+      throw new DOMException('NotFoundError', 'NotFoundError')
+    },
+    queryPermission: vi.fn(async () => currentPerm),
+    requestPermission: vi.fn(async () => {
+      const next = opts?.requestPerm ?? 'granted'
+      if (next === 'granted') currentPerm = 'granted'
+      return next
+    }),
+  }
+  return handle
+}
+
+describe('useLocalDirectoryWorkspace persistence & sync conflicts', () => {
+  const scopes: EffectScope[] = []
+  const origPickerDesc = Object.getOwnPropertyDescriptor(window, 'showDirectoryPicker')
+  const origSecureDesc = Object.getOwnPropertyDescriptor(window, 'isSecureContext')
+  const origIdbDesc = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')
+  let fakeIdb: ReturnType<typeof installFakeIndexedDb>
+
+  function mountScopedWorkspace() {
+    let ws!: ReturnType<typeof useLocalDirectoryWorkspace>
+    const scope = effectScope()
+    scope.run(() => {
+      ws = useLocalDirectoryWorkspace()
+    })
+    scopes.push(scope)
+    return ws
+  }
+
+  beforeEach(() => {
+    fakeIdb = installFakeIndexedDb()
+    Object.defineProperty(globalThis, 'indexedDB', {
+      configurable: true,
+      writable: true,
+      value: fakeIdb.factory,
+    })
+    Object.defineProperty(window, 'isSecureContext', {
+      configurable: true,
+      writable: true,
+      value: true,
+    })
+  })
+
+  afterEach(() => {
+    while (scopes.length) {
+      scopes.pop()?.stop()
+    }
+    if (origPickerDesc) Object.defineProperty(window, 'showDirectoryPicker', origPickerDesc)
+    else delete (window as { showDirectoryPicker?: unknown }).showDirectoryPicker
+    if (origSecureDesc) Object.defineProperty(window, 'isSecureContext', origSecureDesc)
+    else Object.defineProperty(window, 'isSecureContext', { configurable: true, writable: true, value: true })
+    if (origIdbDesc) Object.defineProperty(globalThis, 'indexedDB', origIdbDesc)
+    else delete (globalThis as { indexedDB?: unknown }).indexedDB
+  })
+
+  it('persists handle per session in IndexedDB and restores PERMISSION_PROMPT via restoreLocalDirectoryPermission', async () => {
+    const dir = createPersistFakeDirectory('软工笔记', { 'review.md': '# 旧笔记\n内容' })
+    Object.defineProperty(window, 'showDirectoryPicker', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(async () => dir),
+    })
+
+    const ws1 = mountScopedWorkspace()
+    await ws1.bindSessionScope('u1', 's1')
+    expect(await ws1.mountLocalDirectory()).toBe(true)
+    expect(fakeIdb.storeMap.size).toBe(1)
+
+    // 模拟浏览器刷新页面后句柄权限回到 prompt
+    dir.setPermissionState('prompt')
+    const ws2 = mountScopedWorkspace()
+    await ws2.bindSessionScope('u1', 's1')
+
+    expect(ws2.status.value).toBe('PERMISSION_PROMPT')
+    expect(ws2.needsPermissionRestore.value).toBe(true)
+    expect(ws2.isMounted.value).toBe(false)
+    expect(ws2.directoryName.value).toBe('软工笔记')
+
+    const restored = await ws2.restoreLocalDirectoryPermission()
+    expect(restored).toBe(true)
+    expect(ws2.needsPermissionRestore.value).toBe(false)
+    expect(ws2.isMounted.value).toBe(true)
+    expect(ws2.localFiles.value.map(f => f.name)).toEqual(['review.md'])
+  })
+
+  it('isolates directory bindings across sessions, promotes draft bindings, and clears IndexedDB on session:changed', async () => {
+    const dirS1 = createPersistFakeDirectory('会话一目录', { 'a.md': '# A' })
+    const dirDraft = createPersistFakeDirectory('草稿目录', { 'draft.md': '# Draft' })
+    const picker = vi.fn().mockResolvedValueOnce(dirS1).mockResolvedValueOnce(dirDraft)
+    Object.defineProperty(window, 'showDirectoryPicker', {
+      configurable: true,
+      writable: true,
+      value: picker,
+    })
+
+    const ws = mountScopedWorkspace()
+    await ws.bindSessionScope('u1', 's1')
+    await ws.mountLocalDirectory()
+    expect(ws.directoryName.value).toBe('会话一目录')
+
+    // 切换到无绑定的 s2：自动解除内存挂载并清空文件列表
+    await ws.bindSessionScope('u1', 's2')
+    expect(ws.isMounted.value).toBe(false)
+    expect(ws.directoryName.value).toBe('')
+    expect(ws.localFiles.value).toHaveLength(0)
+
+    // 切回 s1：恢复绑定
+    await ws.bindSessionScope('u1', 's1')
+    expect(ws.isMounted.value).toBe(true)
+    expect(ws.directoryName.value).toBe('会话一目录')
+
+    // 新对话草稿挂载后发送首条消息晋升到新会话 s3
+    await ws.bindSessionScope('u1', null)
+    await ws.mountLocalDirectory()
+    await ws.promoteDraftBindingToSession('u1', 's3')
+
+    const wsAfterReload = mountScopedWorkspace()
+    await wsAfterReload.bindSessionScope('u1', 's3')
+    expect(wsAfterReload.isMounted.value).toBe(true)
+    expect(wsAfterReload.directoryName.value).toBe('草稿目录')
+
+    // session:changed（登出/切号）必须同时清空 IndexedDB 所有绑定
+    window.dispatchEvent(new Event('session:changed'))
+    await new Promise(resolve => setTimeout(resolve, 15))
+    expect(wsAfterReload.isMounted.value).toBe(false)
+    expect(fakeIdb.storeMap.size).toBe(0)
+  })
+
+  it('downgrades OVERWRITE to NEW on external NotFoundError, flags unreferenced overwrites, and computes 3-state sync statuses', async () => {
+    let vanishCalls = 0
+    const dir = createPersistFakeDirectory('同步目录', {
+      'guide.md': '# 本机原版指南',
+      'same.md': '# 完全一致\r\n第二行',
+      'changed.md': '# 本机旧版',
+    })
+    const vanishingHandle: LocalFileHandleLike = {
+      kind: 'file',
+      name: 'vanished.md',
+      async getFile() {
+        vanishCalls++
+        // 第1次（mount 扫描）和第2次（prepareLocalWritePreview 内静默刷新）存在，第3次真正读取对比时外部已删除
+        if (vanishCalls >= 3) {
+          throw new DOMException('gone', 'NotFoundError')
+        }
+        return new File(['# 临时内容'], 'vanished.md', { type: 'text/markdown', lastModified: 1 })
+      },
+    }
+    dir.fileMap.set('vanished.md', vanishingHandle)
+
+    Object.defineProperty(window, 'showDirectoryPicker', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(async () => dir),
+    })
+
+    const ws = mountScopedWorkspace()
+    await ws.bindSessionScope('u1', 's9')
+    await ws.mountLocalDirectory()
+
+    // 1. 外部删除导致 NotFoundError 时自动降级 OVERWRITE -> NEW，避免幽灵覆盖
+    const vanishedPreview = await ws.prepareLocalWritePreview('vanished.md', '# AI 新建内容')
+    expect(vanishedPreview?.mode).toBe('NEW')
+    expect(vanishedPreview?.matchedReason).toBe('NEW')
+    expect(ws.localFiles.value.some(f => f.name === 'vanished.md')).toBe(false)
+
+    // 2. 本轮未通过 attachLocalFileToPrompt 引用的同名非空文件覆写，必须警告 unreferencedOverwriteWarning=true
+    const warnPreview = await ws.prepareLocalWritePreview('guide.md', '# AI 未读全文直接改写')
+    expect(warnPreview?.mode).toBe('OVERWRITE')
+    expect(warnPreview?.unreferencedOverwriteWarning).toBe(true)
+
+    // 引用该文件后再预检，告警消除
+    await ws.attachLocalFileToPrompt('guide.md', 0)
+    const safePreview = await ws.prepareLocalWritePreview('guide.md', '# AI 结合全文精修版')
+    expect(safePreview?.mode).toBe('OVERWRITE')
+    expect(safePreview?.unreferencedOverwriteWarning).toBe(false)
+
+    // 3. computeWorkspaceSyncStatuses 三态计算（含 CRLF/LF 归一化；无 .csv 本地匹配时归类 WORKSPACE_ONLY）
+    const statuses = await ws.computeWorkspaceSyncStatuses([
+      { filename: 'same.md', content: '# 完全一致\n第二行' },
+      { filename: 'changed.md', content: '# AI 更新后版本' },
+      { filename: 'only_ws.csv', content: '模块,重点\n白盒测试,路径覆盖' },
+    ])
+    expect(statuses['same.md']).toEqual({ status: 'SYNCED', localFilename: 'same.md' })
+    expect(statuses['changed.md']).toEqual({ status: 'OUTDATED', localFilename: 'changed.md' })
+    expect(statuses['only_ws.csv']).toEqual({ status: 'WORKSPACE_ONLY' })
+  })
+})
