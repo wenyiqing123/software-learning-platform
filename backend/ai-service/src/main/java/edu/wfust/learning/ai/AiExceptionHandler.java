@@ -1,5 +1,6 @@
 package edu.wfust.learning.ai;
 
+import edu.wfust.learning.ai.agent.runtime.BulkheadRejectedException;
 import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
 import edu.wfust.learning.common.ErrorCodes;
 import edu.wfust.learning.common.TraceHeaders;
@@ -35,6 +36,14 @@ public class AiExceptionHandler {
         return ResponseEntity.status(status)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(new ErrorResponse(code, message, configured, MDC.get(TraceHeaders.MDC_KEY)));
+    }
+
+    @ExceptionHandler(BulkheadRejectedException.class)
+    ResponseEntity<ErrorResponse> bulkheadRejected(BulkheadRejectedException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", String.valueOf(ex.retryAfterSeconds()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new ErrorResponse(ex.code(), ex.getMessage(), true, MDC.get(TraceHeaders.MDC_KEY)));
     }
 
     @ExceptionHandler(AiFailure.class)

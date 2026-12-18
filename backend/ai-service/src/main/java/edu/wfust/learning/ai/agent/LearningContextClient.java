@@ -1,6 +1,8 @@
 package edu.wfust.learning.ai.agent;
 
 import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
+import edu.wfust.learning.ai.agent.runtime.ClassifiedToolException;
+import edu.wfust.learning.ai.agent.runtime.ToolErrorCategory;
 import edu.wfust.learning.common.TraceHeaders;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -295,6 +297,20 @@ public class LearningContextClient {
         } catch (RestClientResponseException httpEx) {
             int statusCode = httpEx.getStatusCode().value();
             log.warn("读取 {} 失败（uri={}, status={}）: {}", label, uri, statusCode, httpEx.getMessage());
+            if (ctx.isToolGuardEnabled()) {
+                if (statusCode == 401 || statusCode == 403) {
+                    throw new ClassifiedToolException(
+                            ToolErrorCategory.PERMISSION_OR_FATAL,
+                            statusCode,
+                            "LEARNING_AUTH_" + statusCode,
+                            label + "读取鉴权失败（HTTP " + statusCode + "），已阻止重复重试。",
+                            httpEx
+                    );
+                }
+                if (statusCode == 408 || statusCode == 429 || statusCode >= 500) {
+                    throw httpEx;
+                }
+            }
             if (statusCode >= 400 && statusCode < 500 && statusCode != 408 && statusCode != 429) {
                 String detail = extractClientErrorMessage(httpEx.getResponseBodyAsString());
                 if (uri.contains("courseId=")) {
@@ -306,8 +322,13 @@ public class LearningContextClient {
                 return label + "暂无对应记录（" + detail + "），请如实说明当前尚无有效数据。";
             }
             return label + "当前读取失败（下游学情服务暂不可达），请基于已有图谱或提示继续。";
+        } catch (ClassifiedToolException cte) {
+            throw cte;
         } catch (Exception ex) {
             log.warn("读取 {} 失败（uri={}）: {}", label, uri, ex.getMessage());
+            if (ctx.isToolGuardEnabled() && ex instanceof RuntimeException runtimeEx) {
+                throw runtimeEx;
+            }
             return label + "当前读取失败（下游学情服务暂不可达），请基于已有图谱或提示继续。";
         }
     }

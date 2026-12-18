@@ -1,8 +1,10 @@
 package edu.wfust.learning.ai.agent;
 
 import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
+import edu.wfust.learning.ai.agent.runtime.ToolRetryExecutor;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -11,9 +13,29 @@ import org.springframework.stereotype.Component;
 @Component
 public class LearnerContextTools {
     private final LearningContextClient learningClient;
+    private volatile ToolRetryExecutor retryExecutor;
 
+    @Autowired
     public LearnerContextTools(LearningContextClient learningClient) {
+        this(learningClient, null);
+    }
+
+    public LearnerContextTools(LearningContextClient learningClient, ToolRetryExecutor retryExecutor) {
         this.learningClient = learningClient;
+        this.retryExecutor = retryExecutor;
+    }
+
+    @Autowired(required = false)
+    public void setRetryExecutor(ToolRetryExecutor retryExecutor) {
+        this.retryExecutor = retryExecutor;
+    }
+
+    private String runGuarded(String toolName, StudentRequestContext ctx, java.util.function.Supplier<String> action) {
+        ToolRetryExecutor exec = this.retryExecutor;
+        if (exec == null) {
+            return action.get();
+        }
+        return exec.executeForToolString(toolName, ctx, action);
     }
 
     @Tool(
@@ -27,7 +49,7 @@ public class LearnerContextTools {
         if (ctx != null) {
             ctx.markLearnerToolsUsed();
         }
-        return learningClient.getMasteryMap(ctx, courseId);
+        return runGuarded("get_student_mastery_map", ctx, () -> learningClient.getMasteryMap(ctx, courseId));
     }
 
     @Tool(
@@ -41,7 +63,7 @@ public class LearnerContextTools {
         if (ctx != null) {
             ctx.markLearnerToolsUsed();
         }
-        return learningClient.getCognitiveLearningPathway(ctx, courseId);
+        return runGuarded("get_cognitive_learning_pathway", ctx, () -> learningClient.getCognitiveLearningPathway(ctx, courseId));
     }
 
     @Tool(
@@ -56,7 +78,7 @@ public class LearnerContextTools {
         if (ctx != null) {
             ctx.markLearnerToolsUsed();
         }
-        return learningClient.getWrongBookSummary(ctx, courseId, limit);
+        return runGuarded("get_wrong_book_summary", ctx, () -> learningClient.getWrongBookSummary(ctx, courseId, limit));
     }
 
     @Tool(
@@ -67,7 +89,7 @@ public class LearnerContextTools {
         if (ctx != null) {
             ctx.markLearnerToolsUsed();
         }
-        return learningClient.getDueSpacedReviews(ctx);
+        return runGuarded("get_due_spaced_reviews", ctx, () -> learningClient.getDueSpacedReviews(ctx));
     }
 
     @Tool(
@@ -78,7 +100,7 @@ public class LearnerContextTools {
         if (ctx != null) {
             ctx.markLearnerToolsUsed();
         }
-        return learningClient.getTodayStudyPlan(ctx);
+        return runGuarded("get_today_study_plan", ctx, () -> learningClient.getTodayStudyPlan(ctx));
     }
 
     @Tool(
@@ -89,6 +111,6 @@ public class LearnerContextTools {
         if (ctx != null) {
             ctx.markLearnerToolsUsed();
         }
-        return learningClient.getLearningRecommendations(ctx);
+        return runGuarded("get_learning_recommendations", ctx, () -> learningClient.getLearningRecommendations(ctx));
     }
 }

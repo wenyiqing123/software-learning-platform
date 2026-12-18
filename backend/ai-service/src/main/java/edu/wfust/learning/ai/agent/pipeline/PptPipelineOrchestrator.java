@@ -4,6 +4,9 @@ import edu.wfust.learning.ai.AiFailure;
 import edu.wfust.learning.ai.agent.AgentObservabilityStore;
 import edu.wfust.learning.ai.agent.AgentScopeProperties;
 import edu.wfust.learning.ai.agent.EvidenceAndAntiCheatMiddleware;
+import edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher;
+import edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher.Permit;
+import edu.wfust.learning.ai.agent.runtime.BulkheadDomain;
 import edu.wfust.learning.ai.agent.pipeline.AgentSequentialPipeline.StageDefinition;
 import edu.wfust.learning.ai.agent.pipeline.CourseSyllabusPlannerService.CourseConfigHint;
 import edu.wfust.learning.ai.agent.pipeline.CourseSyllabusPlannerService.PlanResult;
@@ -109,6 +112,7 @@ public class PptPipelineOrchestrator implements DisposableBean {
         volatile ParsedPptxResponse parsed;
         volatile ExtractionResult extraction;
         volatile PlanResult planResult;
+        volatile Permit bulkheadPermit;
 
         PipelineExecutionContext(
                 String jobId,
@@ -147,6 +151,12 @@ public class PptPipelineOrchestrator implements DisposableBean {
     private final ScheduledExecutorService heartbeatScheduler;
     private final boolean ownsExecutors;
     private final ConcurrentHashMap<String, CopyOnWriteArrayList<SseEmitter>> jobEmitters = new ConcurrentHashMap<>();
+    private volatile AgentBulkheadDispatcher bulkheadDispatcher;
+
+    @Autowired(required = false)
+    public void setBulkheadDispatcher(AgentBulkheadDispatcher bulkheadDispatcher) {
+        this.bulkheadDispatcher = bulkheadDispatcher;
+    }
 
     @Autowired
     public PptPipelineOrchestrator(
@@ -368,9 +378,14 @@ public class PptPipelineOrchestrator implements DisposableBean {
         PipelineExecutionContext execCtx = new PipelineExecutionContext(
                 jobId, adminUserId.trim(), traceId, safeFilename, subjectTag, hint, bytes, System.nanoTime());
 
+        Permit permit = bulkheadDispatcher != null ? bulkheadDispatcher.acquire(BulkheadDomain.PPT_PIPELINE) : null;
+        execCtx.bulkheadPermit = permit;
         try {
             coordinatorExecutor.execute(() -> runPipelineAsync(execCtx));
         } catch (RejectedExecutionException rejected) {
+            if (permit != null) {
+                permit.release();
+            }
             PptPipelineJob failed = initialJob.withProgress(
                     PptJobStatus.FAILED, 5, "FAILED",
                     "PPT 建课后台工作队列繁忙，请稍后再试。",
@@ -672,6 +687,9 @@ public class PptPipelineOrchestrator implements DisposableBean {
             recordObservability(ctx.traceId, ctx.adminUserId, ctx.jobId, "FAILED",
                     elapsedMs(ctx.startedNanos), "ERROR");
         } finally {
+            if (ctx.bulkheadPermit != null) {
+                ctx.bulkheadPermit.release();
+            }
             ctx.fileBytes = null;
             restoreTraceMdc(prevTrace);
         }

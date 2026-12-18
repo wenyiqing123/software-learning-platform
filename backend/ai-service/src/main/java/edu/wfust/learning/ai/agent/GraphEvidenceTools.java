@@ -2,6 +2,7 @@ package edu.wfust.learning.ai.agent;
 
 import edu.wfust.learning.ai.KnowledgeRetrievalEnhancer;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
+import edu.wfust.learning.ai.agent.runtime.ToolRetryExecutor;
 import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
 import edu.wfust.learning.ai.client.PythonTriple;
@@ -9,6 +10,7 @@ import edu.wfust.learning.common.TraceHeaders;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
@@ -21,10 +23,34 @@ import java.util.List;
 public class GraphEvidenceTools {
     private final KnowledgeRetrievalEnhancer retrievalEnhancer;
     private final LearningContextClient learningClient;
+    private volatile ToolRetryExecutor retryExecutor;
 
+    @Autowired
     public GraphEvidenceTools(KnowledgeRetrievalEnhancer retrievalEnhancer, LearningContextClient learningClient) {
+        this(retrievalEnhancer, learningClient, null);
+    }
+
+    public GraphEvidenceTools(
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            LearningContextClient learningClient,
+            ToolRetryExecutor retryExecutor
+    ) {
         this.retrievalEnhancer = retrievalEnhancer;
         this.learningClient = learningClient;
+        this.retryExecutor = retryExecutor;
+    }
+
+    @Autowired(required = false)
+    public void setRetryExecutor(ToolRetryExecutor retryExecutor) {
+        this.retryExecutor = retryExecutor;
+    }
+
+    private String runGuarded(String toolName, StudentRequestContext ctx, java.util.function.Supplier<String> action) {
+        ToolRetryExecutor exec = this.retryExecutor;
+        if (exec == null) {
+            return action.get();
+        }
+        return exec.executeForToolString(toolName, ctx, action);
     }
 
     @Tool(
@@ -39,6 +65,10 @@ public class GraphEvidenceTools {
         if (ctx != null) {
             ctx.markGraphToolCalled();
         }
+        return runGuarded("retrieve_course_knowledge_graph", ctx, () -> executeGraphRetrieve(query, entitiesCsv, ctx));
+    }
+
+    private String executeGraphRetrieve(String query, String entitiesCsv, StudentRequestContext ctx) {
         String safeQuery = query == null ? "" : query.trim();
         List<String> entities = entitiesCsv == null || entitiesCsv.isBlank()
                 ? List.of()
@@ -108,7 +138,7 @@ public class GraphEvidenceTools {
             @ToolParam(name = "knowledge_point_id", description = "已知真实目标知识点 ID（切勿自行猜测 1、2 等数字）") Long knowledgePointId,
             StudentRequestContext ctx
     ) {
-        return learningClient.getPrerequisitePath(ctx, knowledgePointId);
+        return runGuarded("get_prerequisite_path", ctx, () -> learningClient.getPrerequisitePath(ctx, knowledgePointId));
     }
 
     @Tool(
@@ -120,6 +150,6 @@ public class GraphEvidenceTools {
             @ToolParam(name = "section_id", description = "已知真实课程小节 ID") Long sectionId,
             StudentRequestContext ctx
     ) {
-        return learningClient.getPublishedMicroLesson(ctx, courseId, sectionId);
+        return runGuarded("get_published_micro_lesson", ctx, () -> learningClient.getPublishedMicroLesson(ctx, courseId, sectionId));
     }
 }

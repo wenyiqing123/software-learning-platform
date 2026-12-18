@@ -148,6 +148,16 @@ public final class ContextCompactionMiddleware implements MiddlewareBase {
                 }
             }
         }
+        if (reqCtx != null && !reqCtx.offloadedArtifactIds().isEmpty()) {
+            String offloadDigest = "本会话冷外存可用工件 ID（按需调用 read_offloaded_context 读取）："
+                    + String.join("、", reqCtx.offloadedArtifactIds());
+            if (!effectiveSummary.isBlank() || modified) {
+                effectiveSummary = mergeSummary(effectiveSummary, offloadDigest);
+                if (state != null && modified) {
+                    state.setSummary(effectiveSummary);
+                }
+            }
+        }
 
         if (!modified && effectiveSummary.isBlank()) {
             return input;

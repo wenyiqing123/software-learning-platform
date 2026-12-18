@@ -49,7 +49,8 @@ public final class TraceAndMetricsMiddleware implements MiddlewareBase {
             Map.entry("workspace_write_file", "写入会话工作区学习产物"),
             Map.entry("workspace_patch_file", "局部修订工作区学习产物"),
             Map.entry("workspace_read_file", "读取会话工作区文件"),
-            Map.entry("workspace_list_files", "查看会话工作区文件清单")
+            Map.entry("workspace_list_files", "查看会话工作区文件清单"),
+            Map.entry("read_offloaded_context", "分段读取冷外存上下文")
     );
 
     @Override

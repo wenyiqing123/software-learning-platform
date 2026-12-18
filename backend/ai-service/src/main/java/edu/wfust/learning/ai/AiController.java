@@ -1,10 +1,16 @@
 package edu.wfust.learning.ai;
 
+import edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher;
+import edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher.Permit;
+import edu.wfust.learning.ai.agent.runtime.BulkheadDomain;
+import edu.wfust.learning.ai.agent.runtime.DistributedSessionLeaseManager;
+import edu.wfust.learning.ai.agent.runtime.DistributedSessionLeaseManager.LeaseHandle;
 import edu.wfust.learning.ai.client.PythonKnowledgeClient;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -36,6 +42,18 @@ public class AiController {
     private final ScheduledExecutorService deadlines;
     private final Duration streamTimeout;
     private final ConcurrentHashMap<String, Integer> activeStreams = new ConcurrentHashMap<>();
+    private volatile AgentBulkheadDispatcher bulkheadDispatcher;
+    private volatile DistributedSessionLeaseManager leaseManager;
+
+    @Autowired(required = false)
+    void setBulkheadDispatcher(AgentBulkheadDispatcher bulkheadDispatcher) {
+        this.bulkheadDispatcher = bulkheadDispatcher;
+    }
+
+    @Autowired(required = false)
+    void setLeaseManager(DistributedSessionLeaseManager leaseManager) {
+        this.leaseManager = leaseManager;
+    }
 
     public AiController(AnswerService answerService, PythonKnowledgeClient knowledgeClient,
                         @Qualifier("aiStreamWorkers") ExecutorService workers,
@@ -56,7 +74,15 @@ public class AiController {
                               Authentication authentication,
                               @RequestHeader(value = "Authorization", required = false) String authorization) {
         if (answerService.isAgentScopeEnabled()) {
-            return answerService.answer(request, resolveStreamUserKey(authentication), authorization);
+            String userKey = resolveStreamUserKey(authentication);
+            LeaseHandle quotaSlot = leaseManager != null ? leaseManager.acquireUserQuotaSlot(userKey, "ask") : null;
+            try (Permit ignored = bulkheadDispatcher != null ? bulkheadDispatcher.acquire(BulkheadDomain.INTERACTIVE_QA) : null) {
+                return answerService.answer(request, userKey, authorization);
+            } finally {
+                if (quotaSlot != null) {
+                    quotaSlot.release();
+                }
+            }
         }
         return answerService.answer(request);
     }
@@ -83,7 +109,7 @@ public class AiController {
         }
         answerService.requireInteractive(request);
         String userKey = resolveStreamUserKey(authentication);
-        Runnable releaseSlot = acquireStreamSlot(userKey);
+        Runnable releaseSlot = acquireStreamResources(userKey);
         SseEmitter emitter = new SseEmitter(streamTimeout.toMillis() + 5_000L);
         try {
             new AnswerStreamSession(answerService, request, emitter, workers, deadlines, streamTimeout,
@@ -93,6 +119,51 @@ public class AiController {
             throw error;
         }
         return emitter;
+    }
+
+    private Runnable acquireStreamResources(String userKey) {
+        LeaseHandle leaseSlot = null;
+        Runnable memSlot = null;
+        Permit bulkheadPermit = null;
+        try {
+            if (leaseManager != null) {
+                leaseSlot = leaseManager.acquireUserQuotaSlot(userKey, "stream");
+            } else {
+                memSlot = acquireStreamSlot(userKey);
+            }
+            if (bulkheadDispatcher != null) {
+                bulkheadPermit = bulkheadDispatcher.acquire(BulkheadDomain.INTERACTIVE_QA);
+            }
+        } catch (RuntimeException ex) {
+            if (bulkheadPermit != null) {
+                bulkheadPermit.release();
+            }
+            if (leaseSlot != null) {
+                leaseSlot.release();
+            }
+            if (memSlot != null) {
+                memSlot.run();
+            }
+            throw ex;
+        }
+        LeaseHandle finalLease = leaseSlot;
+        Runnable finalMemSlot = memSlot;
+        Permit finalPermit = bulkheadPermit;
+        AtomicBoolean released = new AtomicBoolean(false);
+        return () -> {
+            if (!released.compareAndSet(false, true)) {
+                return;
+            }
+            if (finalPermit != null) {
+                finalPermit.release();
+            }
+            if (finalLease != null) {
+                finalLease.release();
+            }
+            if (finalMemSlot != null) {
+                finalMemSlot.run();
+            }
+        };
     }
 
     private static String resolveStreamUserKey(Authentication authentication) {

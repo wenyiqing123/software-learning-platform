@@ -6,6 +6,7 @@ import edu.wfust.learning.ai.agent.HitlProposalModels.HitlActionType;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposal;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalStatus;
 import edu.wfust.learning.ai.agent.HitlProposalModels.HitlProposalView;
+import edu.wfust.learning.ai.agent.runtime.ContextOffloadTools;
 import edu.wfust.learning.ai.agent.routing.TutorIntent;
 import edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService;
 import edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools;
@@ -167,6 +168,13 @@ public final class ThreeStateToolPermissionMiddleware implements MiddlewareBase 
             }
             readOnlyBuilder.addDenyRule(wsRead, new PermissionRule(wsRead, null, PermissionBehavior.DENY, "ws-subagent-deny"));
         }
+
+        // 冷外存分页按需读取工具：仅允许读取当前学生与当前会话隔离的冷外存上下文
+        PermissionRule offloadAllowRule = new PermissionRule(
+                ContextOffloadTools.TOOL_READ_OFFLOADED, null, PermissionBehavior.ALLOW, "offload-read-allow");
+        policyBuilder.addAllowRule(ContextOffloadTools.TOOL_READ_OFFLOADED, offloadAllowRule);
+        readOnlyBuilder.addAllowRule(ContextOffloadTools.TOOL_READ_OFFLOADED, offloadAllowRule);
+        coordExecBuilder.addAllowRule(ContextOffloadTools.TOOL_READ_OFFLOADED, offloadAllowRule);
 
         for (String wsWrite : List.of(WorkspaceFileTools.TOOL_WRITE_FILE, WorkspaceFileTools.TOOL_PATCH_FILE)) {
             readOnlyBuilder.addDenyRule(wsWrite, new PermissionRule(wsWrite, null, PermissionBehavior.DENY, "ws-subagent-deny"));

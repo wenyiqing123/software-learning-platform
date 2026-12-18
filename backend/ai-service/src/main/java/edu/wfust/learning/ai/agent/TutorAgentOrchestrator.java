@@ -17,12 +17,30 @@ import edu.wfust.learning.ai.agent.plan.TutorPlanModels;
 import edu.wfust.learning.ai.agent.routing.HybridTutorIntentRouter;
 import edu.wfust.learning.ai.agent.routing.TutorIntent;
 import edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteDecision;
+import edu.wfust.learning.ai.agent.runtime.ActiveRunRegistry;
+import edu.wfust.learning.ai.agent.runtime.AgentLoopRuntimeMiddleware;
+import edu.wfust.learning.ai.agent.runtime.AgentLoopState;
+import edu.wfust.learning.ai.agent.runtime.AgentRunCheckpointStore;
+import edu.wfust.learning.ai.agent.runtime.AgentRunModels;
+import edu.wfust.learning.ai.agent.runtime.AgentRunModels.AgentLoopStoppedException;
+import edu.wfust.learning.ai.agent.runtime.AgentRunModels.CheckpointEnvelope;
+import edu.wfust.learning.ai.agent.runtime.AgentRunModels.CheckpointSummary;
+import edu.wfust.learning.ai.agent.runtime.AgentRunModels.ResumeRequest;
+import edu.wfust.learning.ai.agent.runtime.AgentRunModels.RunMetadataEnvelope;
+import edu.wfust.learning.ai.agent.runtime.AgentStopReason;
+import edu.wfust.learning.ai.agent.runtime.ContextOffloadStore;
+import edu.wfust.learning.ai.agent.runtime.ContextOffloadTools;
+import edu.wfust.learning.ai.agent.runtime.DistributedSessionLeaseManager;
+import edu.wfust.learning.ai.agent.runtime.DistributedSessionLeaseManager.LeaseHandle;
+import edu.wfust.learning.ai.agent.runtime.MidRunSteeringCoordinator;
+import edu.wfust.learning.ai.agent.runtime.ToolGuardAndRetryMiddleware;
 import edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService;
 import edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools;
 import edu.wfust.learning.ai.agent.workspace.WorkspaceModels;
 import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
 import edu.wfust.learning.ai.client.PythonTriple;
+import edu.wfust.learning.common.ErrorCodes;
 import edu.wfust.learning.common.TraceHeaders;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.AgentRun;
@@ -41,6 +59,7 @@ import io.agentscope.core.middleware.MiddlewareBase;
 import io.agentscope.core.model.ChatUsage;
 import io.agentscope.core.model.ExecutionConfig;
 import io.agentscope.core.model.Model;
+import io.agentscope.core.state.AgentState;
 import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.tool.Toolkit;
 import io.agentscope.core.tool.ToolkitConfig;
@@ -49,6 +68,7 @@ import io.agentscope.core.tool.subagent.SubAgentProvider;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
@@ -58,11 +78,14 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
@@ -163,6 +186,12 @@ public class TutorAgentOrchestrator {
     private final AgentFanoutExecutor fanoutExecutor;
     private final HybridTutorIntentRouter intentRouter;
     private final TutorPlanAndExecuteService planAndExecuteService;
+    private final ContextOffloadStore contextOffloadStore;
+    private final ContextOffloadTools contextOffloadTools;
+    private final AgentRunCheckpointStore checkpointStore;
+    private final ActiveRunRegistry activeRunRegistry;
+    private final MidRunSteeringCoordinator steeringCoordinator;
+    private final DistributedSessionLeaseManager leaseManager;
 
     public TutorAgentOrchestrator(
             AgentScopeProperties properties,
@@ -253,7 +282,13 @@ public class TutorAgentOrchestrator {
             ObjectProvider<ComplexLearningQueryClassifier> classifierProvider,
             ObjectProvider<AgentFanoutExecutor> fanoutExecutorProvider,
             ObjectProvider<HybridTutorIntentRouter> intentRouterProvider,
-            ObjectProvider<TutorPlanAndExecuteService> planServiceProvider
+            ObjectProvider<TutorPlanAndExecuteService> planServiceProvider,
+            ObjectProvider<ContextOffloadStore> offloadStoreProvider,
+            ObjectProvider<ContextOffloadTools> offloadToolsProvider,
+            ObjectProvider<AgentRunCheckpointStore> checkpointStoreProvider,
+            ObjectProvider<ActiveRunRegistry> activeRunRegistryProvider,
+            ObjectProvider<MidRunSteeringCoordinator> steeringCoordinatorProvider,
+            ObjectProvider<DistributedSessionLeaseManager> leaseManagerProvider
     ) {
         this(
                 properties,
@@ -272,7 +307,13 @@ public class TutorAgentOrchestrator {
                         : classifierProvider.getIfAvailable(() -> new ComplexLearningQueryClassifier(properties)),
                 fanoutExecutorProvider == null ? null : fanoutExecutorProvider.getIfAvailable(),
                 intentRouterProvider == null ? null : intentRouterProvider.getIfAvailable(),
-                planServiceProvider == null ? null : planServiceProvider.getIfAvailable()
+                planServiceProvider == null ? null : planServiceProvider.getIfAvailable(),
+                offloadStoreProvider == null ? null : offloadStoreProvider.getIfAvailable(),
+                offloadToolsProvider == null ? null : offloadToolsProvider.getIfAvailable(),
+                checkpointStoreProvider == null ? null : checkpointStoreProvider.getIfAvailable(),
+                activeRunRegistryProvider == null ? null : activeRunRegistryProvider.getIfAvailable(),
+                steeringCoordinatorProvider == null ? null : steeringCoordinatorProvider.getIfAvailable(),
+                leaseManagerProvider == null ? null : leaseManagerProvider.getIfAvailable()
         );
     }
 
@@ -308,6 +349,12 @@ public class TutorAgentOrchestrator {
                 queryClassifier,
                 fanoutExecutor,
                 null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
                 null
         );
     }
@@ -330,6 +377,56 @@ public class TutorAgentOrchestrator {
             HybridTutorIntentRouter intentRouter,
             TutorPlanAndExecuteService planAndExecuteService
     ) {
+        this(
+                properties,
+                modelFactory,
+                retrievalEnhancer,
+                learnerContextTools,
+                graphEvidenceTools,
+                writeProposalTools,
+                modelSettings,
+                agentStateStore,
+                hitlProposalStore,
+                observabilityStore,
+                workspaceFileService,
+                workspaceFileTools,
+                queryClassifier,
+                fanoutExecutor,
+                intentRouter,
+                planAndExecuteService,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+    }
+
+    public TutorAgentOrchestrator(
+            AgentScopeProperties properties,
+            AgentScopeModelFactory modelFactory,
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            LearnerContextTools learnerContextTools,
+            GraphEvidenceTools graphEvidenceTools,
+            TutorWriteProposalTools writeProposalTools,
+            ModelSettings modelSettings,
+            AgentStateStore agentStateStore,
+            HitlProposalStore hitlProposalStore,
+            AgentObservabilityStore observabilityStore,
+            SessionWorkspaceFileService workspaceFileService,
+            WorkspaceFileTools workspaceFileTools,
+            ComplexLearningQueryClassifier queryClassifier,
+            AgentFanoutExecutor fanoutExecutor,
+            HybridTutorIntentRouter intentRouter,
+            TutorPlanAndExecuteService planAndExecuteService,
+            ContextOffloadStore contextOffloadStore,
+            ContextOffloadTools contextOffloadTools,
+            AgentRunCheckpointStore checkpointStore,
+            ActiveRunRegistry activeRunRegistry,
+            MidRunSteeringCoordinator steeringCoordinator,
+            DistributedSessionLeaseManager leaseManager
+    ) {
         this.properties = properties == null ? new AgentScopeProperties() : properties;
         this.modelFactory = modelFactory;
         this.retrievalEnhancer = retrievalEnhancer;
@@ -351,6 +448,14 @@ public class TutorAgentOrchestrator {
         this.planAndExecuteService = planAndExecuteService != null
                 ? planAndExecuteService
                 : new TutorPlanAndExecuteService(this.properties, this.fanoutExecutor, fallbackMapper, (TutorPlanAndExecuteService.LlmPlanner) null);
+        this.contextOffloadStore = contextOffloadStore;
+        this.contextOffloadTools = contextOffloadTools != null
+                ? contextOffloadTools
+                : (contextOffloadStore != null ? new ContextOffloadTools(contextOffloadStore, this.properties) : null);
+        this.checkpointStore = checkpointStore;
+        this.activeRunRegistry = activeRunRegistry;
+        this.steeringCoordinator = steeringCoordinator;
+        this.leaseManager = leaseManager;
     }
 
     public boolean isEnabled() {
@@ -391,28 +496,42 @@ public class TutorAgentOrchestrator {
         Duration budget = resolveBudget(null);
         String rawSessionId = request.sessionId() == null || request.sessionId().isBlank() ? null : request.sessionId().trim();
         StudentRequestContext reqCtx = new StudentRequestContext(
-                userId, authorizationHeader, traceId, rawSessionId, socratic, budget, null);
+                userId, authorizationHeader, traceId, rawSessionId, socratic, budget, null,
+                null, request.effectiveQuestion(), AgentLoopState.CREATED, 0);
+        reqCtx.setToolGuardEnabled(properties.getRuntime().isEnabled());
+        reqCtx.setObservabilityStore(observabilityStore);
 
         AttachmentPromptSupport.AgentAttachmentBundle attachmentBundle = request.hasAttachments()
                 ? AttachmentPromptSupport.prepareForAgent(request)
                 : null;
         UsageAccumulator usageAcc = new UsageAccumulator();
+        long retrievalMs = 0L;
+        long genStart = System.nanoTime();
         try {
             long retrievalStart = System.nanoTime();
             PythonKnowledgeResponse initialKnowledge = probeInitialKnowledge(request);
-            long retrievalMs = elapsedMs(retrievalStart);
+            retrievalMs = elapsedMs(retrievalStart);
             if (initialKnowledge != null) {
                 reqCtx.recordKnowledge(initialKnowledge);
             }
 
-            long genStart = System.nanoTime();
+            genStart = System.nanoTime();
             String scopedSessionId = resolveScopedSessionId(request, userId);
             preloadWorkspaceSummaries(reqCtx, scopedSessionId);
             settleStalePendingConfirmationsIfPresent(userId, scopedSessionId);
             boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
 
             IntentRouteDecision route = routeAndEmit(request, reqCtx, false);
+            reqCtx.tryTransitionLoopState(AgentLoopState.ROUTING, null, null, 0L,
+                    "已完成混合意图路由：" + route.intent().label(), false);
+            saveRunMetadata(reqCtx, AgentLoopState.ROUTING, null, false);
+
             TutorPlanModels.ExecutionPlanView createdPlan = planAndExecuteService.createAndInitPlan(request, route, reqCtx);
+            if (createdPlan != null) {
+                reqCtx.tryTransitionLoopState(AgentLoopState.PLANNING, null, null, 0L,
+                        "已生成多步学习执行规划（" + createdPlan.steps().size() + " 步）", false);
+                saveRunMetadata(reqCtx, AgentLoopState.PLANNING, null, false);
+            }
             String localFilesPromptText = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
             boolean oneHopHitl = isOneHopHitlTurn(reqCtx) && createdPlan == null;
 
@@ -477,9 +596,28 @@ public class TutorAgentOrchestrator {
             StringBuilder streamedText = new StringBuilder();
             StringBuilder resultText = new StringBuilder();
 
-            coordinator.streamEvents(userMsg, runtimeContext)
-                    .doOnNext(event -> handleAgentEvent(event, streamedText, resultText, usageAcc, null))
-                    .blockLast(reqCtx.remainingTimeout());
+            AgentRun<AgentEvent> primaryRun = coordinator.prepareRun(List.of(userMsg), runtimeContext);
+            if (activeRunRegistry != null) {
+                activeRunRegistry.register(reqCtx.runId(), reqCtx.userId(), reqCtx, primaryRun::cancel);
+            }
+            try {
+                primaryRun.stream()
+                        .doOnNext(event -> handleAgentEvent(event, streamedText, resultText, usageAcc, null))
+                        .blockLast(reqCtx.remainingTimeout());
+            } catch (RuntimeException loopEx) {
+                AgentLoopStoppedException stopped = extractStoppedException(loopEx);
+                if (stopped != null || (loopEx instanceof CancellationException && reqCtx.isSteerAbortRequested())) {
+                    return finalizeStoppedResponse(
+                            request, reqCtx, stopped, elapsedMs(startedAt), retrievalMs,
+                            elapsedMs(genStart), usageAcc.toTokenUsage(), "TUTOR_ASK");
+                }
+                throw loopEx;
+            }
+            if (reqCtx.isSteerAbortRequested()) {
+                return finalizeStoppedResponse(
+                        request, reqCtx, null, elapsedMs(startedAt), retrievalMs,
+                        elapsedMs(genStart), usageAcc.toTokenUsage(), "TUTOR_ASK");
+            }
 
             if (reqCtx.knowledgeUnavailable() != null) {
                 throw reqCtx.knowledgeUnavailable();
@@ -506,7 +644,11 @@ public class TutorAgentOrchestrator {
                     );
                     RuntimeContext retryRuntimeCtx = buildRuntimeContext(reqCtx, runtimeSessionId);
                     Msg retryMsg = new UserMessage(List.of(TextBlock.builder().text(HITL_ZERO_PROPOSAL_RETRY_PROMPT).build()));
-                    retryCoordinator.streamEvents(retryMsg, retryRuntimeCtx)
+                    AgentRun<AgentEvent> retryRun = retryCoordinator.prepareRun(List.of(retryMsg), retryRuntimeCtx);
+                    if (activeRunRegistry != null) {
+                        activeRunRegistry.register(reqCtx.runId(), reqCtx.userId(), reqCtx, retryRun::cancel);
+                    }
+                    retryRun.stream()
                             .doOnNext(event -> handleAgentEvent(event, streamedText, resultText, usageAcc, null))
                             .blockLast(reqCtx.remainingTimeout());
                     AgentTraceStep retryDone = new AgentTraceStep(
@@ -550,13 +692,30 @@ public class TutorAgentOrchestrator {
             recordObservability(reqCtx, "TUTOR_ASK", totalMs, usageAcc.toTokenUsage(), "SUCCESS");
             return response;
         } catch (RuntimeException ex) {
+            AgentLoopStoppedException stopped = extractStoppedException(ex);
+            if (stopped != null || (ex instanceof CancellationException && reqCtx.isSteerAbortRequested())) {
+                return finalizeStoppedResponse(
+                        request, reqCtx, stopped, elapsedMs(startedAt), retrievalMs,
+                        elapsedMs(genStart), usageAcc.toTokenUsage(), "TUTOR_ASK");
+            }
             boolean degraded = ex instanceof KnowledgeServiceUnavailableException
                     || reqCtx.knowledgeUnavailable() != null
                     || AiFailure.isToolCallingUnsupported(ex);
+            AgentStopReason errReason = (ex instanceof KnowledgeServiceUnavailableException || reqCtx.knowledgeUnavailable() != null)
+                    ? AgentStopReason.KNOWLEDGE_UNAVAILABLE
+                    : AgentStopReason.UNRECOVERABLE_ERROR;
+            reqCtx.tryTransitionLoopState(AgentLoopState.STOPPED_BY_ERROR, errReason, null,
+                    elapsedMs(startedAt), errReason.label(), checkpointStore != null);
+            saveTerminalCheckpoint(reqCtx, null, AgentLoopState.STOPPED_BY_ERROR, errReason,
+                    elapsedMs(startedAt), errReason.label());
             reqCtx.settleRemainingPlanSteps(false, degraded ? "知识检索服务暂不可用" : "执行异常中断");
             recordObservability(reqCtx, "TUTOR_ASK", elapsedMs(startedAt), usageAcc.toTokenUsage(),
                     degraded ? "DEGRADED" : "ERROR");
             throw ex;
+        } finally {
+            if (activeRunRegistry != null) {
+                activeRunRegistry.unregister(reqCtx.runId());
+            }
         }
     }
 
@@ -581,7 +740,10 @@ public class TutorAgentOrchestrator {
         boolean socratic = Boolean.TRUE.equals(request.socraticMode());
         String rawSessionId = request.sessionId() == null || request.sessionId().isBlank() ? null : request.sessionId().trim();
         StudentRequestContext reqCtx = new StudentRequestContext(
-                userId, authorizationHeader, traceId, rawSessionId, socratic, resolveBudget(timeoutBudget), traceEmitter);
+                userId, authorizationHeader, traceId, rawSessionId, socratic, resolveBudget(timeoutBudget), traceEmitter,
+                null, request.effectiveQuestion(), AgentLoopState.CREATED, 0);
+        reqCtx.setToolGuardEnabled(properties.getRuntime().isEnabled());
+        reqCtx.setObservabilityStore(observabilityStore);
 
         AttachmentPromptSupport.AgentAttachmentBundle attachmentBundle = request.hasAttachments()
                 ? AttachmentPromptSupport.prepareForAgent(request)
@@ -597,7 +759,15 @@ public class TutorAgentOrchestrator {
         boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
 
         IntentRouteDecision route = routeAndEmit(request, reqCtx, true);
+        reqCtx.tryTransitionLoopState(AgentLoopState.ROUTING, null, null, 0L,
+                "已完成混合意图路由：" + route.intent().label(), false);
+        saveRunMetadata(reqCtx, AgentLoopState.ROUTING, null, false);
         TutorPlanModels.ExecutionPlanView createdPlan = planAndExecuteService.createAndInitPlan(request, route, reqCtx);
+        if (createdPlan != null) {
+            reqCtx.tryTransitionLoopState(AgentLoopState.PLANNING, null, null, 0L,
+                    "已生成多步学习执行规划（" + createdPlan.steps().size() + " 步）", false);
+            saveRunMetadata(reqCtx, AgentLoopState.PLANNING, null, false);
+        }
         String localFilesPromptText = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
         boolean oneHopHitl = isOneHopHitlTurn(reqCtx) && createdPlan == null;
 
@@ -640,6 +810,14 @@ public class TutorAgentOrchestrator {
                     }
                 };
         AtomicReference<AgentRun<AgentEvent>> activeRun = new AtomicReference<>();
+        if (activeRunRegistry != null) {
+            activeRunRegistry.register(reqCtx.runId(), reqCtx.userId(), reqCtx, () -> {
+                AgentRun<AgentEvent> r = activeRun.get();
+                if (r != null) {
+                    r.cancel();
+                }
+            });
+        }
 
         Flux<AgentEvent> eventFlux;
         if (createdPlan != null) {
@@ -776,10 +954,30 @@ public class TutorAgentOrchestrator {
                             handleAgentEvent(event, streamedText, resultText, usageAcc, gatedDeltaConsumer);
                         },
                         err -> {
+                            if (activeRunRegistry != null) {
+                                activeRunRegistry.unregister(reqCtx.runId());
+                            }
                             if (clientCancelled.get() || !finished.compareAndSet(false, true)) {
                                 return;
                             }
+                            AgentLoopStoppedException stopped = extractStoppedException(err);
+                            if (stopped != null || (err instanceof CancellationException && reqCtx.isSteerAbortRequested())) {
+                                AnswerResponse stoppedResponse = finalizeStoppedResponse(
+                                        request, reqCtx, stopped, elapsedMs(startedAt), retrievalMs,
+                                        elapsedMs(generationStart), usageAcc.toTokenUsage(), "TUTOR_STREAM");
+                                if (!anyDeltaForwarded.get() && deltaConsumer != null && !stoppedResponse.answer().isBlank()) {
+                                    deltaConsumer.accept(stoppedResponse.answer());
+                                }
+                                completeConsumer.accept(stoppedResponse);
+                                return;
+                            }
                             if (reqCtx.knowledgeUnavailable() != null) {
+                                reqCtx.tryTransitionLoopState(AgentLoopState.STOPPED_BY_ERROR,
+                                        AgentStopReason.KNOWLEDGE_UNAVAILABLE, null, elapsedMs(startedAt),
+                                        AgentStopReason.KNOWLEDGE_UNAVAILABLE.label(), checkpointStore != null);
+                                saveTerminalCheckpoint(reqCtx, null, AgentLoopState.STOPPED_BY_ERROR,
+                                        AgentStopReason.KNOWLEDGE_UNAVAILABLE, elapsedMs(startedAt),
+                                        AgentStopReason.KNOWLEDGE_UNAVAILABLE.label());
                                 reqCtx.settleRemainingPlanSteps(false, "知识图谱检索服务暂不可用");
                                 recordObservability(reqCtx, "TUTOR_STREAM", elapsedMs(startedAt), usageAcc.toTokenUsage(), "DEGRADED");
                                 errorConsumer.accept(reqCtx.knowledgeUnavailable());
@@ -787,16 +985,42 @@ public class TutorAgentOrchestrator {
                             }
                             boolean degraded = err instanceof KnowledgeServiceUnavailableException
                                     || AiFailure.isToolCallingUnsupported(err);
+                            AgentStopReason errReason = degraded
+                                    ? AgentStopReason.KNOWLEDGE_UNAVAILABLE
+                                    : AgentStopReason.UNRECOVERABLE_ERROR;
+                            reqCtx.tryTransitionLoopState(AgentLoopState.STOPPED_BY_ERROR, errReason, null,
+                                    elapsedMs(startedAt), errReason.label(), checkpointStore != null);
+                            saveTerminalCheckpoint(reqCtx, null, AgentLoopState.STOPPED_BY_ERROR, errReason,
+                                    elapsedMs(startedAt), errReason.label());
                             reqCtx.settleRemainingPlanSteps(false, degraded ? "下游服务暂不可用" : "流式执行中断");
                             recordObservability(reqCtx, "TUTOR_STREAM", elapsedMs(startedAt), usageAcc.toTokenUsage(),
                                     degraded ? "DEGRADED" : "ERROR");
                             errorConsumer.accept(err);
                         },
                         () -> {
+                            if (activeRunRegistry != null) {
+                                activeRunRegistry.unregister(reqCtx.runId());
+                            }
                             if (clientCancelled.get() || !finished.compareAndSet(false, true)) {
                                 return;
                             }
+                            if (reqCtx.isSteerAbortRequested()) {
+                                AnswerResponse abortedResponse = finalizeStoppedResponse(
+                                        request, reqCtx, null, elapsedMs(startedAt), retrievalMs,
+                                        elapsedMs(generationStart), usageAcc.toTokenUsage(), "TUTOR_STREAM");
+                                if (!anyDeltaForwarded.get() && deltaConsumer != null && !abortedResponse.answer().isBlank()) {
+                                    deltaConsumer.accept(abortedResponse.answer());
+                                }
+                                completeConsumer.accept(abortedResponse);
+                                return;
+                            }
                             if (reqCtx.knowledgeUnavailable() != null) {
+                                reqCtx.tryTransitionLoopState(AgentLoopState.STOPPED_BY_ERROR,
+                                        AgentStopReason.KNOWLEDGE_UNAVAILABLE, null, elapsedMs(startedAt),
+                                        AgentStopReason.KNOWLEDGE_UNAVAILABLE.label(), checkpointStore != null);
+                                saveTerminalCheckpoint(reqCtx, null, AgentLoopState.STOPPED_BY_ERROR,
+                                        AgentStopReason.KNOWLEDGE_UNAVAILABLE, elapsedMs(startedAt),
+                                        AgentStopReason.KNOWLEDGE_UNAVAILABLE.label());
                                 reqCtx.settleRemainingPlanSteps(false, "知识图谱检索服务暂不可用");
                                 recordObservability(reqCtx, "TUTOR_STREAM", elapsedMs(startedAt), usageAcc.toTokenUsage(), "DEGRADED");
                                 errorConsumer.accept(reqCtx.knowledgeUnavailable());
@@ -804,6 +1028,12 @@ public class TutorAgentOrchestrator {
                             }
                             String rawAnswer = !resultText.isEmpty() ? resultText.toString() : streamedText.toString();
                             if (rawAnswer == null || rawAnswer.isBlank()) {
+                                reqCtx.tryTransitionLoopState(AgentLoopState.STOPPED_BY_ERROR,
+                                        AgentStopReason.UNRECOVERABLE_ERROR, null, elapsedMs(startedAt),
+                                        "模型未返回有效内容", checkpointStore != null);
+                                saveTerminalCheckpoint(reqCtx, null, AgentLoopState.STOPPED_BY_ERROR,
+                                        AgentStopReason.UNRECOVERABLE_ERROR, elapsedMs(startedAt),
+                                        "模型未返回有效内容");
                                 reqCtx.settleRemainingPlanSteps(false, "模型未返回有效内容");
                                 recordObservability(reqCtx, "TUTOR_STREAM", elapsedMs(startedAt), usageAcc.toTokenUsage(), "ERROR");
                                 errorConsumer.accept(AiFailure.modelEmpty());
@@ -829,7 +1059,16 @@ public class TutorAgentOrchestrator {
             @Override
             public void dispose() {
                 if (clientCancelled.compareAndSet(false, true)) {
-                    finished.set(true);
+                    boolean wasFinished = finished.getAndSet(true);
+                    if (!wasFinished && !reqCtx.isSteerAbortRequested()) {
+                        reqCtx.tryTransitionLoopState(AgentLoopState.CANCELLED, AgentStopReason.CLIENT_DISCONNECTED,
+                                null, elapsedMs(startedAt), "客户端断连取消执行，已保存步级快照", checkpointStore != null);
+                        saveTerminalCheckpoint(reqCtx, null, AgentLoopState.CANCELLED,
+                                AgentStopReason.CLIENT_DISCONNECTED, elapsedMs(startedAt), "客户端断连，可断点续跑");
+                    }
+                    if (activeRunRegistry != null) {
+                        activeRunRegistry.unregister(reqCtx.runId());
+                    }
                     AgentRun<AgentEvent> currentRun = activeRun.get();
                     if (currentRun != null) {
                         currentRun.cancel();
@@ -1118,6 +1357,10 @@ public class TutorAgentOrchestrator {
                 && properties.getWorkspace().isEnabled()) {
             coordinatorToolkit.registerTool(workspaceFileTools);
         }
+        if (contextOffloadTools != null && properties.getRuntime().isOffloadEnabled()) {
+            // 默认通过 ToolOutputBoundMiddleware 在无冷外存卸载时隐藏 schema，一旦卸载即动态向模型可见
+            coordinatorToolkit.registerTool(contextOffloadTools);
+        }
 
         ReActAgent.Builder coordinatorBuilder = ReActAgent.builder()
                 .name("TutorCoordinator")
@@ -1155,10 +1398,17 @@ public class TutorAgentOrchestrator {
 
     private List<MiddlewareBase> createMiddlewares(ThreeStateToolPermissionMiddleware permissionMiddleware) {
         return List.of(
+                new AgentLoopRuntimeMiddleware(properties, checkpointStore, steeringCoordinator, observabilityStore),
                 new TraceAndMetricsMiddleware(),
                 new InputGuardAndBudgetMiddleware(),
-                new ToolOutputBoundMiddleware(properties.getToolOutputMaxChars()),
+                new ToolOutputBoundMiddleware(
+                        properties.getToolOutputMaxChars(),
+                        contextOffloadStore,
+                        properties.getRuntime(),
+                        observabilityStore
+                ),
                 new ContextCompactionMiddleware(properties == null ? null : properties.getCompaction()),
+                new ToolGuardAndRetryMiddleware(properties, observabilityStore),
                 permissionMiddleware,
                 new EvidenceAndAntiCheatMiddleware()
         );
@@ -1378,6 +1628,11 @@ public class TutorAgentOrchestrator {
                 null, 20, null, null, false, false
         );
         List<HitlProposalView> proposals = reqCtx.hitlProposals();
+        concludeStateMachine(reqCtx, totalMs);
+        AgentLoopState finalState = reqCtx.stateMachine().currentState();
+        AgentStopReason finalReason = reqCtx.stateMachine().stopReason();
+        saveRunMetadata(reqCtx, finalState, finalReason, !finalState.isResumableState());
+
         return new AnswerResponse(
                 request.question(),
                 request.mode(),
@@ -1402,8 +1657,412 @@ public class TutorAgentOrchestrator {
                 reqCtx.traceSteps(),
                 proposals.isEmpty() ? null : proposals,
                 reqCtx.intentRouteView(),
-                reqCtx.snapshotExecutionPlan()
+                reqCtx.snapshotExecutionPlan(),
+                reqCtx.runId(),
+                finalState.name(),
+                finalReason == null ? null : finalReason.name(),
+                reqCtx.checkpointCount(),
+                finalState.isResumableState()
         );
+    }
+
+    public record PreparedResume(
+            RunMetadataEnvelope metadata,
+            CheckpointEnvelope checkpoint,
+            LeaseHandle resumeLease,
+            ResumeRequest request,
+            String runtimeSessionId,
+            AgentStateStore restoreStore
+    ) {
+    }
+
+    /**
+     * 断点续跑同步前置校验与抢锁：在打开 SSE 流之前校验归属、可续跑状态并抢占互斥续跑租约。
+     */
+    public PreparedResume prepareResume(String runId, String userId, ResumeRequest request) {
+        if (runId == null || !AgentRunModels.SAFE_RUN_ID_PATTERN.matcher(runId.trim()).matches()) {
+            throw new AiFailure(HttpStatus.BAD_REQUEST, ErrorCodes.INVALID_AI_REQUEST, "runId 格式无效。", true);
+        }
+        String validRunId = runId.trim();
+        if (checkpointStore == null) {
+            throw new AiFailure(HttpStatus.NOT_FOUND, "RUN_NOT_FOUND", "步级快照存储未就绪或任务已过期。", true);
+        }
+        RunMetadataEnvelope meta = checkpointStore.loadRunMetadata(validRunId)
+                .orElseThrow(() -> new AiFailure(HttpStatus.NOT_FOUND, "RUN_NOT_FOUND", "未找到对应的运行任务或快照已过期。", true));
+        if (!Objects.equals(meta.studentId(), userId)) {
+            throw new AiFailure(HttpStatus.FORBIDDEN, ErrorCodes.FORBIDDEN, "无权续跑其他学生的智能体运行任务。", true);
+        }
+        if (meta.completed() || meta.latestState() == null || !meta.latestState().isResumableState()) {
+            throw new AiFailure(HttpStatus.CONFLICT, "RUN_NOT_RESUMABLE",
+                    "当前任务已正常完成或处于不可续跑状态，请直接发起新对话。", true);
+        }
+        Optional<CheckpointEnvelope> ckptOpt = (request != null && request.fromStepIndex() != null)
+                ? checkpointStore.loadCheckpoint(validRunId, request.fromStepIndex())
+                : checkpointStore.loadLatestCheckpoint(validRunId);
+        CheckpointEnvelope checkpoint = ckptOpt.orElseThrow(() ->
+                new AiFailure(HttpStatus.NOT_FOUND, "CHECKPOINT_NOT_FOUND", "未找到可恢复的步级快照节点。", true));
+
+        LeaseHandle resumeLease = leaseManager == null
+                ? null
+                : leaseManager.acquireRunResumeLease(validRunId, userId);
+
+        String runtimeSessionId = meta.sessionId() != null && !meta.sessionId().isBlank()
+                ? "resume:" + meta.sessionId().trim() + ":" + validRunId
+                : "resume:" + validRunId;
+        BoundedInMemoryAgentStateStore restoreStore = new BoundedInMemoryAgentStateStore();
+        if (checkpoint.sanitizedAgentStateJson() != null && !checkpoint.sanitizedAgentStateJson().isBlank()) {
+            try {
+                AgentState parsed = AgentState.fromJsonString(checkpoint.sanitizedAgentStateJson());
+                AgentState sanitized = AgentStateSanitizer.sanitizeState(parsed, properties.getSession().getMaxEntryBytes());
+                if (sanitized != null) {
+                    InputGuardAndBudgetMiddleware.resolveStalePendingConfirmations(sanitized);
+                    restoreStore.save(userId, runtimeSessionId, HitlProposalService.AGENT_STATE_KEY, sanitized);
+                }
+            } catch (Exception ex) {
+                releaseLeaseQuietly(resumeLease);
+                throw new AiFailure(HttpStatus.UNPROCESSABLE_ENTITY, "CHECKPOINT_CORRUPTED",
+                        "步级快照状态无法反序列化恢复，请发起新对话。", true, ex);
+            }
+        }
+        return new PreparedResume(meta, checkpoint, resumeLease, request, runtimeSessionId, restoreStore);
+    }
+
+    public void releasePreparedResume(PreparedResume prepared) {
+        if (prepared != null) {
+            releaseLeaseQuietly(prepared.resumeLease());
+        }
+    }
+
+    public Disposable startResumeStream(
+            PreparedResume prepared,
+            String userId,
+            String authorizationHeader,
+            String traceId,
+            Duration timeoutBudget,
+            BiConsumer<String, Map<String, Object>> traceEmitter,
+            Consumer<String> deltaConsumer,
+            Consumer<AnswerResponse> completeConsumer,
+            Consumer<Throwable> errorConsumer
+    ) {
+        RunMetadataEnvelope meta = prepared.metadata();
+        CheckpointEnvelope ckpt = prepared.checkpoint();
+        if (observabilityStore != null) {
+            observabilityStore.recordResumeAttempt();
+        }
+        long startedAt = System.nanoTime();
+        String effTraceId = (traceId == null || traceId.isBlank()) ? currentTraceId() : traceId;
+        StudentRequestContext reqCtx = new StudentRequestContext(
+                userId,
+                authorizationHeader,
+                effTraceId,
+                meta.sessionId(),
+                meta.socraticMode(),
+                resolveBudget(timeoutBudget),
+                traceEmitter,
+                meta.runId(),
+                meta.questionDigest(),
+                AgentLoopState.PAUSED_FOR_STEER,
+                ckpt.stepIndex()
+        );
+        reqCtx.setToolGuardEnabled(properties.getRuntime().isEnabled());
+        reqCtx.setObservabilityStore(observabilityStore);
+        reqCtx.restoreOffloadedArtifactIds(ckpt.offloadedArtifactIds());
+        if (ckpt.steeringInstructions() != null) {
+            ckpt.steeringInstructions().forEach(reqCtx::recordSteeringInstruction);
+        }
+        reqCtx.setPartialAnswerSnapshot(ckpt.partialAnswerSnapshot());
+        reqCtx.setCheckpointCount(meta.checkpointCount());
+        if (ckpt.executionPlan() != null && ckpt.executionPlan().steps() != null && !ckpt.executionPlan().steps().isEmpty()) {
+            reqCtx.initExecutionPlan(
+                    ckpt.executionPlan().planId(),
+                    ckpt.executionPlan().goal(),
+                    ckpt.executionPlan().strategy(),
+                    ckpt.executionPlan().plannerSource(),
+                    ckpt.executionPlan().steps()
+            );
+        }
+
+        String resumeQuestion = meta.questionDigest() != null && !meta.questionDigest().isBlank()
+                ? meta.questionDigest()
+                : "请基于已保存进度继续回答";
+        AnswerRequest syntheticRequest = new AnswerRequest(
+                resumeQuestion, QaMode.RANKED, List.of(), List.of(), List.of(), List.of(),
+                meta.sessionId(), meta.socraticMode(), meta.routedIntent(), List.of());
+
+        IntentRouteDecision route = routeAndEmit(syntheticRequest, reqCtx, true);
+        ThreeStateToolPermissionMiddleware permissionMiddleware = new ThreeStateToolPermissionMiddleware(
+                hitlProposalStore, properties, Clock.systemUTC(), route.activeCoordinatorTools());
+        List<MiddlewareBase> middlewares = createMiddlewares(permissionMiddleware);
+        Model subAgentModel = modelFactory.createChatModel(false);
+        ReActAgent coordinator = buildCoordinator(
+                true, properties.getMaxIters(), prepared.restoreStore(), subAgentModel,
+                permissionMiddleware, middlewares, route);
+        RuntimeContext runtimeContext = buildRuntimeContext(reqCtx, prepared.runtimeSessionId());
+
+        StringBuilder promptSb = new StringBuilder();
+        promptSb.append("【系统续跑指引 · 从第 ").append(ckpt.stepIndex()).append(" 步快照恢复】\n");
+        if (ckpt.warmSummary() != null && !ckpt.warmSummary().isBlank()) {
+            promptSb.append("已浓缩前序摘要：").append(ckpt.warmSummary()).append('\n');
+        }
+        if (ckpt.partialAnswerSnapshot() != null && !ckpt.partialAnswerSnapshot().isBlank()) {
+            promptSb.append("已输出部分结果（请勿大段重复，衔接未完成部分继续）：")
+                    .append(truncate(ckpt.partialAnswerSnapshot(), 900)).append('\n');
+        }
+        if (prepared.request() != null && prepared.request().extraInstruction() != null
+                && !prepared.request().extraInstruction().isBlank()) {
+            String cleanExtra = EvidenceAndAntiCheatMiddleware.scrubToolAnswers(
+                    EvidenceAndAntiCheatMiddleware.scrubModelOutput(prepared.request().extraInstruction()));
+            promptSb.append("学生续跑补充说明：").append(cleanExtra).append('\n');
+        }
+        promptSb.append("\n<untrusted_user_input>\n")
+                .append(InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(resumeQuestion))
+                .append("\n</untrusted_user_input>");
+        Msg resumeMsg = new UserMessage(List.of(TextBlock.builder().text(promptSb.toString().trim()).build()));
+
+        StringBuilder streamedText = new StringBuilder();
+        StringBuilder resultText = new StringBuilder();
+        UsageAccumulator usageAcc = new UsageAccumulator();
+        AtomicBoolean finished = new AtomicBoolean(false);
+        AtomicBoolean clientCancelled = new AtomicBoolean(false);
+
+        AgentRun<AgentEvent> resumeRun = coordinator.prepareRun(List.of(resumeMsg), runtimeContext);
+        if (activeRunRegistry != null) {
+            activeRunRegistry.register(reqCtx.runId(), reqCtx.userId(), reqCtx, resumeRun::cancel);
+        }
+
+        Disposable upstream = resumeRun.stream()
+                .onErrorResume(CancellationException.class, ex -> clientCancelled.get() ? Flux.empty() : Flux.error(ex))
+                .subscribe(
+                        event -> {
+                            if (!clientCancelled.get() && !finished.get()) {
+                                handleAgentEvent(event, streamedText, resultText, usageAcc, deltaConsumer);
+                            }
+                        },
+                        err -> {
+                            if (activeRunRegistry != null) {
+                                activeRunRegistry.unregister(reqCtx.runId());
+                            }
+                            releasePreparedResume(prepared);
+                            if (clientCancelled.get() || !finished.compareAndSet(false, true)) {
+                                return;
+                            }
+                            AgentLoopStoppedException stopped = extractStoppedException(err);
+                            if (stopped != null || (err instanceof CancellationException && reqCtx.isSteerAbortRequested())) {
+                                AnswerResponse stoppedResponse = finalizeStoppedResponse(
+                                        syntheticRequest, reqCtx, stopped, elapsedMs(startedAt), 0L,
+                                        elapsedMs(startedAt), usageAcc.toTokenUsage(), "TUTOR_RESUME");
+                                if (streamedText.isEmpty() && deltaConsumer != null && !stoppedResponse.answer().isBlank()) {
+                                    deltaConsumer.accept(stoppedResponse.answer());
+                                }
+                                completeConsumer.accept(stoppedResponse);
+                                return;
+                            }
+                            reqCtx.tryTransitionLoopState(AgentLoopState.STOPPED_BY_ERROR, AgentStopReason.UNRECOVERABLE_ERROR,
+                                    null, elapsedMs(startedAt), "续跑执行异常", checkpointStore != null);
+                            saveTerminalCheckpoint(reqCtx, null, AgentLoopState.STOPPED_BY_ERROR,
+                                    AgentStopReason.UNRECOVERABLE_ERROR, elapsedMs(startedAt), "续跑异常中断");
+                            recordObservability(reqCtx, "TUTOR_RESUME", elapsedMs(startedAt), usageAcc.toTokenUsage(), "ERROR");
+                            errorConsumer.accept(err);
+                        },
+                        () -> {
+                            if (activeRunRegistry != null) {
+                                activeRunRegistry.unregister(reqCtx.runId());
+                            }
+                            releasePreparedResume(prepared);
+                            if (clientCancelled.get() || !finished.compareAndSet(false, true)) {
+                                return;
+                            }
+                            String rawAnswer = !resultText.isEmpty() ? resultText.toString() : streamedText.toString();
+                            if (rawAnswer == null || rawAnswer.isBlank()) {
+                                String fallbackPartial = reqCtx.partialAnswerSnapshot();
+                                if (fallbackPartial != null && !fallbackPartial.isBlank()) {
+                                    rawAnswer = fallbackPartial;
+                                } else {
+                                    errorConsumer.accept(AiFailure.modelEmpty());
+                                    return;
+                                }
+                            }
+                            String verifiedAnswer = normalizeAndVerifyAnswer(rawAnswer, reqCtx);
+                            if (streamedText.isEmpty() && deltaConsumer != null && !verifiedAnswer.isBlank()) {
+                                deltaConsumer.accept(verifiedAnswer);
+                            }
+                            reqCtx.settleRemainingPlanSteps(true, null);
+                            long totalMs = elapsedMs(startedAt);
+                            AnswerResponse response = buildAnswerResponseWithVerified(
+                                    syntheticRequest, reqCtx, verifiedAnswer, totalMs, 0L, totalMs, usageAcc.toTokenUsage());
+                            if (observabilityStore != null) {
+                                observabilityStore.recordResumeSuccess();
+                            }
+                            recordObservability(reqCtx, "TUTOR_RESUME", totalMs, usageAcc.toTokenUsage(), "SUCCESS");
+                            completeConsumer.accept(response);
+                        }
+                );
+
+        return new Disposable() {
+            @Override
+            public void dispose() {
+                if (clientCancelled.compareAndSet(false, true)) {
+                    boolean wasFinished = finished.getAndSet(true);
+                    if (!wasFinished && !reqCtx.isSteerAbortRequested()) {
+                        reqCtx.tryTransitionLoopState(AgentLoopState.CANCELLED, AgentStopReason.CLIENT_DISCONNECTED,
+                                null, elapsedMs(startedAt), "续跑客户端断连", checkpointStore != null);
+                        saveTerminalCheckpoint(reqCtx, null, AgentLoopState.CANCELLED,
+                                AgentStopReason.CLIENT_DISCONNECTED, elapsedMs(startedAt), "续跑断连已保存");
+                    }
+                    if (activeRunRegistry != null) {
+                        activeRunRegistry.unregister(reqCtx.runId());
+                    }
+                    resumeRun.cancel();
+                    upstream.dispose();
+                    releasePreparedResume(prepared);
+                }
+            }
+
+            @Override
+            public boolean isDisposed() {
+                return clientCancelled.get() || upstream.isDisposed();
+            }
+        };
+    }
+
+    private void concludeStateMachine(StudentRequestContext reqCtx, long durationMs) {
+        if (reqCtx == null) {
+            return;
+        }
+        AgentLoopState cur = reqCtx.stateMachine().currentState();
+        if (cur.isTerminal() || cur.isPaused()) {
+            return;
+        }
+        if (!reqCtx.hitlProposals().isEmpty()) {
+            reqCtx.tryTransitionLoopState(AgentLoopState.PAUSED_FOR_HITL,
+                    AgentStopReason.HITL_CONFIRMATION_REQUIRED, null, durationMs,
+                    "已生成待确认学习行动提案，等待学生审批", false);
+        } else if (reqCtx.snapshotExecutionPlan() != null) {
+            reqCtx.tryTransitionLoopState(AgentLoopState.CONVERGED,
+                    AgentStopReason.PLAN_COMPLETED, null, durationMs,
+                    AgentStopReason.PLAN_COMPLETED.label(), false);
+        } else {
+            reqCtx.tryTransitionLoopState(AgentLoopState.CONVERGED,
+                    AgentStopReason.FINAL_ANSWER, null, durationMs,
+                    AgentStopReason.FINAL_ANSWER.label(), false);
+        }
+    }
+
+    private AnswerResponse finalizeStoppedResponse(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            AgentLoopStoppedException stopped,
+            long totalMs,
+            long retrievalMs,
+            long generationMs,
+            AnswerResponse.TokenUsage usage,
+            String activityType
+    ) {
+        AgentLoopState targetState = stopped != null
+                ? stopped.targetState()
+                : AgentLoopState.PAUSED_FOR_STEER;
+        AgentStopReason reason = stopped != null
+                ? stopped.stopReason()
+                : AgentStopReason.USER_STEER_ABORT;
+        String baseNotice = (stopped != null && stopped.userMessage() != null && !stopped.userMessage().isBlank())
+                ? stopped.userMessage()
+                : reason.label();
+        reqCtx.tryTransitionLoopState(targetState, reason, null, totalMs, baseNotice, checkpointStore != null);
+        saveTerminalCheckpoint(reqCtx, null, targetState, reason, totalMs, baseNotice);
+        reqCtx.settleRemainingPlanSteps(false, reason.label());
+
+        StringBuilder msg = new StringBuilder(baseNotice);
+        String partial = reqCtx.partialAnswerSnapshot();
+        if (partial != null && !partial.isBlank()) {
+            msg.append("\n\n【已生成阶段内容保留如下】\n").append(partial.trim());
+        }
+        String verified = normalizeAndVerifyAnswer(msg.toString(), reqCtx);
+        if (verified.isBlank()) {
+            verified = baseNotice;
+        }
+        recordObservability(reqCtx, activityType, totalMs, usage, "DEGRADED");
+        return buildAnswerResponseWithVerified(request, reqCtx, verified, totalMs, retrievalMs, generationMs, usage);
+    }
+
+    private void saveRunMetadata(
+            StudentRequestContext reqCtx,
+            AgentLoopState state,
+            AgentStopReason stopReason,
+            boolean completed
+    ) {
+        if (checkpointStore == null || reqCtx == null) {
+            return;
+        }
+        long ttlMs = properties.getRuntime().getCheckpointTtl().toMillis();
+        long now = System.currentTimeMillis();
+        checkpointStore.saveRunMetadata(
+                new RunMetadataEnvelope(
+                        reqCtx.runId(),
+                        reqCtx.userId(),
+                        reqCtx.rawSessionId(),
+                        reqCtx.originalQuestion(),
+                        reqCtx.socraticMode(),
+                        reqCtx.intentRoute() == null ? null : reqCtx.intentRoute().intent().name(),
+                        state,
+                        stopReason,
+                        reqCtx.stateMachine().currentStepIndex(),
+                        reqCtx.checkpointCount(),
+                        state != null && state.isResumableState(),
+                        completed,
+                        Instant.ofEpochMilli(now).toString(),
+                        now + Math.max(60_000L, ttlMs)
+                ),
+                properties.getRuntime().getCheckpointTtl()
+        );
+    }
+
+    private void saveTerminalCheckpoint(
+            StudentRequestContext reqCtx,
+            AgentState state,
+            AgentLoopState loopState,
+            AgentStopReason stopReason,
+            long durationMs,
+            String summaryText
+    ) {
+        if (checkpointStore == null || reqCtx == null) {
+            return;
+        }
+        long ttlMs = properties.getRuntime().getCheckpointTtl().toMillis();
+        CheckpointEnvelope envelope = AgentLoopRuntimeMiddleware.buildCheckpointEnvelope(
+                reqCtx, state, loopState, stopReason, ttlMs);
+        CheckpointSummary summary = envelope.toSummary(reqCtx.estimatedTokens(), durationMs, summaryText);
+        checkpointStore.saveCheckpoint(
+                envelope,
+                summary,
+                properties.getRuntime().getCheckpointTtl(),
+                properties.getRuntime().getMaxCheckpointsPerRun()
+        );
+        reqCtx.incrementCheckpointCount();
+        saveRunMetadata(reqCtx, loopState, stopReason, !loopState.isResumableState());
+        if (observabilityStore != null) {
+            observabilityStore.recordCheckpointSave();
+        }
+    }
+
+    private static AgentLoopStoppedException extractStoppedException(Throwable ex) {
+        Throwable cur = ex;
+        int guard = 0;
+        while (cur != null && guard++ < 12) {
+            if (cur instanceof AgentLoopStoppedException stopped) {
+                return stopped;
+            }
+            cur = cur.getCause();
+        }
+        return null;
+    }
+
+    private static void releaseLeaseQuietly(LeaseHandle handle) {
+        if (handle != null) {
+            try {
+                handle.release();
+            } catch (RuntimeException ignored) {
+            }
+        }
     }
 
     /**
@@ -1479,6 +2138,9 @@ public class TutorAgentOrchestrator {
             return;
         }
         long tokens = usage == null || usage.totalTokens() == null ? 0L : Math.max(0L, usage.totalTokens());
+        String stopReasonName = reqCtx.stateMachine().stopReason() == null
+                ? null
+                : reqCtx.stateMachine().stopReason().name();
         observabilityStore.recordTutorRun(
                 reqCtx.traceId(),
                 reqCtx.userId(),
@@ -1492,7 +2154,9 @@ public class TutorAgentOrchestrator {
                 reqCtx.traceSteps(),
                 reqCtx.hitlProposals(),
                 reqCtx.intentRouteView(),
-                reqCtx.snapshotExecutionPlan()
+                reqCtx.snapshotExecutionPlan(),
+                reqCtx.runId(),
+                stopReasonName
         );
     }
 

@@ -33,6 +33,7 @@ public class AnswerService {
     private volatile edu.wfust.learning.ai.agent.TutorAgentOrchestrator tutorAgentOrchestrator;
     private volatile edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService workspaceFileService;
     private volatile edu.wfust.learning.ai.agent.AgentScopeProperties agentScopeProperties;
+    private volatile edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher;
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AnswerService.class);
     private static final int MAX_CAPABILITY_CACHE_ENTRIES = 32;
     private static final int FALLBACK_HISTORY_LIMIT = 4;
@@ -52,6 +53,11 @@ public class AnswerService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setAgentScopeProperties(edu.wfust.learning.ai.agent.AgentScopeProperties agentScopeProperties) {
         this.agentScopeProperties = agentScopeProperties;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setBulkheadDispatcher(edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher) {
+        this.bulkheadDispatcher = bulkheadDispatcher;
     }
 
     public boolean isAgentScopeEnabled() {
@@ -454,9 +460,21 @@ public class AnswerService {
                                     AnswerResponse.TokenUsage usage) { return execution().completed(prepared, answer, totalMs, generationMs, usage); }
     public List<AnswerResponse> compare(String question) { return compare(question, false); }
     public List<AnswerResponse> compare(String question, boolean includeAblations) {
+        if (bulkheadDispatcher != null) {
+            return bulkheadDispatcher.executeBlocking(
+                    edu.wfust.learning.ai.agent.runtime.BulkheadDomain.COMPARE_EXPERIMENT,
+                    () -> comparison().compare(question, includeAblations, this::requireConfigured));
+        }
         return comparison().compare(question, includeAblations, this::requireConfigured);
     }
-    public List<AnswerResponse> compareQwenMatrix(String question) { return comparison().compareQwenMatrix(question); }
+    public List<AnswerResponse> compareQwenMatrix(String question) {
+        if (bulkheadDispatcher != null) {
+            return bulkheadDispatcher.executeBlocking(
+                    edu.wfust.learning.ai.agent.runtime.BulkheadDomain.COMPARE_EXPERIMENT,
+                    () -> comparison().compareQwenMatrix(question));
+        }
+        return comparison().compareQwenMatrix(question);
+    }
 
     private AnswerPreparationCoordinator preparation() {
         return new AnswerPreparationCoordinator(knowledgeClient, promptStrategy, modelClient,

@@ -5,6 +5,9 @@ import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
 import edu.wfust.learning.ai.agent.AgentScopeProperties;
 import edu.wfust.learning.ai.agent.InputGuardAndBudgetMiddleware;
 import edu.wfust.learning.ai.agent.TraceAndMetricsMiddleware;
+import edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher;
+import edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher.Permit;
+import edu.wfust.learning.ai.agent.runtime.BulkheadDomain;
 import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
 import edu.wfust.learning.ai.client.PythonTriple;
 import edu.wfust.learning.common.TraceHeaders;
@@ -18,6 +21,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
@@ -46,6 +50,7 @@ public class AgentFanoutExecutor implements DisposableBean {
     private final AgentScopeProperties properties;
     private final ExecutorService workers;
     private final Scheduler scheduler;
+    private volatile AgentBulkheadDispatcher bulkheadDispatcher;
 
     public AgentFanoutExecutor(AgentScopeProperties properties) {
         this.properties = properties == null ? new AgentScopeProperties() : properties;
@@ -57,6 +62,11 @@ public class AgentFanoutExecutor implements DisposableBean {
             return t;
         });
         this.scheduler = Schedulers.fromExecutorService(this.workers, "as-fanout-scheduler");
+    }
+
+    @Autowired(required = false)
+    public void setBulkheadDispatcher(AgentBulkheadDispatcher bulkheadDispatcher) {
+        this.bulkheadDispatcher = bulkheadDispatcher;
     }
 
     public ToolkitConfig createParallelToolkitConfig() {
@@ -151,6 +161,7 @@ public class AgentFanoutExecutor implements DisposableBean {
                     long startNanos = System.nanoTime();
                     String prevTrace = MDC.get(TraceHeaders.MDC_KEY);
                     applyTraceMdc(traceId);
+                    Permit permit = bulkheadDispatcher != null ? bulkheadDispatcher.acquire(BulkheadDomain.TOOL_FANOUT) : null;
                     RuntimeContext rc = buildBranchContext(reqCtx, groupId);
                     return agentSupplier.get()
                             .call(List.of(taskMsg), rc)
@@ -170,7 +181,12 @@ public class AgentFanoutExecutor implements DisposableBean {
                                         "LearnerContextAnalyst", false, true,
                                         "个人学情画像读取超时或暂不可用，先依据课程图谱与通用规范分析。", dur));
                             })
-                            .doFinally(sig -> restoreTraceMdc(prevTrace));
+                            .doFinally(sig -> {
+                                if (permit != null) {
+                                    permit.release();
+                                }
+                                restoreTraceMdc(prevTrace);
+                            });
                 })
                 .subscribeOn(scheduler);
     }
@@ -187,6 +203,7 @@ public class AgentFanoutExecutor implements DisposableBean {
                     long startNanos = System.nanoTime();
                     String prevTrace = MDC.get(TraceHeaders.MDC_KEY);
                     applyTraceMdc(traceId);
+                    Permit permit = bulkheadDispatcher != null ? bulkheadDispatcher.acquire(BulkheadDomain.TOOL_FANOUT) : null;
                     RuntimeContext rc = buildBranchContext(reqCtx, groupId);
                     return agentSupplier.get()
                             .call(List.of(taskMsg), rc)
@@ -215,7 +232,12 @@ public class AgentFanoutExecutor implements DisposableBean {
                                         "GraphEvidenceCoach", false, true,
                                         "图谱细化检索超时，仅保留前置真实三元组（若有）。", dur));
                             })
-                            .doFinally(sig -> restoreTraceMdc(prevTrace));
+                            .doFinally(sig -> {
+                                if (permit != null) {
+                                    permit.release();
+                                }
+                                restoreTraceMdc(prevTrace);
+                            });
                 })
                 .subscribeOn(scheduler);
     }
