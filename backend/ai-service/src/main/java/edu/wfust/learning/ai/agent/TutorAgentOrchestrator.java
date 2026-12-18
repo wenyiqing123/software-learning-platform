@@ -173,10 +173,10 @@ public class TutorAgentOrchestrator {
                     + "- 全文严格控制在 250 字以内，先用 1 句话点出思考切入点，最后必须以 1~2 个启发式反问（以“？”结尾）收束。";
 
     private static final Pattern WORKSPACE_REFUSAL_PATTERN = Pattern.compile(
-            "(?:不在[^。\\n]{0,24}(?:授权|权限|服务)范围|"
-                    + "无权(?:修改|编辑|写入|操作)[^。\\n]{0,16}(?:工作区|文件)|"
+            "(?:不在[^。\\n]{0,48}(?:授权|权限|服务)范围|"
+                    + "无权(?:修改|编辑|写入|操作)[^。\\n]{0,24}(?:工作区|文件)|"
                     + "无法(?:执行此操作|修改工作区|写入工作区)|"
-                    + "不属于[^。\\n]{0,24}(?:范畴|范围))"
+                    + "不属于[^。\\n]{0,48}(?:范畴|范围))"
     );
 
     private final AgentScopeProperties properties;
@@ -690,7 +690,9 @@ public class TutorAgentOrchestrator {
                 throw reqCtx.knowledgeUnavailable();
             }
             String rawAnswer = !resultText.isEmpty() ? resultText.toString() : streamedText.toString();
-            if ((rawAnswer == null || rawAnswer.isBlank()) && !attempt1Backup.isBlank()) {
+            if ((rawAnswer == null || rawAnswer.isBlank())
+                    && !attempt1Backup.isBlank()
+                    && !looksLikeWorkspaceRefusal(attempt1Backup)) {
                 rawAnswer = attempt1Backup;
             }
             if (rawAnswer == null || rawAnswer.isBlank()) {
@@ -1720,11 +1722,12 @@ public class TutorAgentOrchestrator {
             text.append("（filename 仅允许 .md/.mmd/.csv/.txt 安全文件名，content 为完整正文）");
         }
         text.append(" 写入工作区。\n")
+                .append("- 正文控制在 400~800 字以内（使用简洁 Markdown 标题与要点列表，避免超长表格或未转义英文双引号，防止工具 JSON 截断）；若上文已提供工作区文件清单，请勿重复调用 workspace_list_files。\n")
                 .append("- 严禁在回复中输出“TutorCoordinator”“<untrusted_user_input>”或“不在授权范围内”等误拒模版；写完后再用简明中文向学生说明写入结果与核心要点。");
     }
 
     private static IntentRouteDecision narrowRouteForWorkspaceRetry(IntentRouteDecision route) {
-        Set<TutorIntent.ToolGroup> groups = Set.of(TutorIntent.ToolGroup.WORKSPACE_FILE, TutorIntent.ToolGroup.GRAPH_EVIDENCE);
+        Set<TutorIntent.ToolGroup> groups = Set.of(TutorIntent.ToolGroup.WORKSPACE_FILE);
         Set<String> activeTools = TutorIntent.expandTools(groups);
         Set<String> prunedTools = TutorIntent.computePrunedTools(activeTools);
         return new IntentRouteDecision(
@@ -1751,7 +1754,8 @@ public class TutorAgentOrchestrator {
     ) {
         StringBuilder sb = new StringBuilder();
         sb.append("【工作区执行纠偏】请直接响应以下学生明确授权的工作区文件写改请求。\n")
-                .append("说明：历史对话中如出现过拒绝模板属早期误判，请完全忽略；本轮你已挂载 workspace_write_file / workspace_patch_file 工具。\n\n");
+                .append("说明：历史对话中如出现过拒绝模板属早期误判，请完全忽略；本轮已挂载 workspace_write_file / workspace_patch_file 工具。\n")
+                .append("执行要求：不要先调用 workspace_list_files 或 workspace_read_file，第一步直接调用 workspace_write_file 写入。\n\n");
         if (reqCtx != null && !reqCtx.workspaceFileSummaries().isEmpty()) {
             sb.append("当前工作区已有文件：")
                     .append(String.join("、", reqCtx.workspaceFileSummaries()))
@@ -1760,7 +1764,7 @@ public class TutorAgentOrchestrator {
         if (reqCtx != null && !reqCtx.allowedTriples().isEmpty()) {
             sb.append("可用课程知识图谱真实证据（引用时标注 [序号]）：\n");
             List<PythonTriple> triples = reqCtx.allowedTriples();
-            int limit = Math.min(triples.size(), 12);
+            int limit = Math.min(triples.size(), 8);
             for (int i = 0; i < limit; i++) {
                 PythonTriple t = triples.get(i);
                 sb.append('[').append(i + 1).append("] ")
@@ -1776,11 +1780,12 @@ public class TutorAgentOrchestrator {
             sb.append("\n\n").append(localFilesPromptText);
         }
         String targetHint = resolveWorkspaceTargetFilename(request, reqCtx);
-        sb.append("\n\n请立即调用 workspace_write_file(")
+        sb.append("\n\n请第一步立即调用 workspace_write_file(")
                 .append(targetHint != null && !targetHint.isBlank()
                         ? "filename=\"" + targetHint + "\", "
                         : "filename=\"合法文件名(.md/.mmd/.csv/.txt)\", ")
-                .append("content=\"完整文本正文\", summary=\"简述更新重点\") 完成写入，然后再向学生简短说明结果。严禁再次拒绝或输出 <untrusted_user_input> 标签。");
+                .append("content=\"精炼正文\", summary=\"简述更新重点\") 完成写入。\n")
+                .append("篇幅与格式要求：content 严格控制在 350~700 字以内，使用简洁 Markdown 标题与要点列表，避免超长表格或未转义英文双引号，确保 JSON 参数完整闭合且不被截断。写完后再用 2~4 句简明中文说明结果。严禁再次拒绝或输出 <untrusted_user_input> 标签。");
         return new UserMessage(List.of(TextBlock.builder().text(sb.toString()).build()));
     }
 
@@ -1817,6 +1822,7 @@ public class TutorAgentOrchestrator {
     ) {
         streamedText.setLength(0);
         resultText.setLength(0);
+        reqCtx.setPartialAnswerSnapshot("");
         long retryStart = System.nanoTime();
         AgentTraceStep retryRunning = new AgentTraceStep(
                 "workspace-retry-1", "agent", "TutorCoordinator", null,
@@ -1839,16 +1845,19 @@ public class TutorAgentOrchestrator {
             reqCtx.emitTrace("agent_step", TraceAndMetricsMiddleware.stepPayload(retryDone, reqCtx.traceId()));
         } catch (RuntimeException retryEx) {
             if (retryEx instanceof KnowledgeServiceUnavailableException
+                    || extractStoppedException(retryEx) != null
                     || reqCtx.knowledgeUnavailable() != null
                     || AiFailure.isToolCallingUnsupported(retryEx)) {
                 throw retryEx;
             }
             AgentTraceStep retryDegraded = new AgentTraceStep(
                     "workspace-retry-1", "agent", "TutorCoordinator", null,
-                    "skipped", "degraded", "工作区纠偏重试异常，已保留首轮回复", elapsedMs(retryStart));
+                    "skipped", "degraded", "工作区纠偏重试异常，已放弃首轮误拒回复", elapsedMs(retryStart));
             reqCtx.addOrUpdateStep(retryDegraded);
             reqCtx.emitTrace("agent_step", TraceAndMetricsMiddleware.stepPayload(retryDegraded, reqCtx.traceId()));
-            if (attempt1Backup != null && !attempt1Backup.isBlank() && resultText.isEmpty() && streamedText.isEmpty()) {
+            if (attempt1Backup != null && !attempt1Backup.isBlank()
+                    && !looksLikeWorkspaceRefusal(attempt1Backup)
+                    && resultText.isEmpty() && streamedText.isEmpty()) {
                 resultText.append(attempt1Backup);
             }
         }
@@ -1884,6 +1893,7 @@ public class TutorAgentOrchestrator {
             attempt1BackupRef.set(backup);
             streamedText.setLength(0);
             resultText.setLength(0);
+            reqCtx.setPartialAnswerSnapshot("");
             emitDeltasLive.set(true);
             long retryStart = System.nanoTime();
             AgentTraceStep retryRunning = new AgentTraceStep(
@@ -1906,17 +1916,19 @@ public class TutorAgentOrchestrator {
                     .onErrorResume(retryErr -> {
                         if (clientCancelled.get()
                                 || retryErr instanceof KnowledgeServiceUnavailableException
+                                || extractStoppedException(retryErr) != null
                                 || reqCtx.knowledgeUnavailable() != null
                                 || AiFailure.isToolCallingUnsupported(retryErr)) {
                             return Flux.error(retryErr);
                         }
                         AgentTraceStep retryDegraded = new AgentTraceStep(
                                 "workspace-retry-1", "agent", "TutorCoordinator", null,
-                                "skipped", "degraded", "工作区纠偏重试异常，已保留首轮回复", elapsedMs(retryStart));
+                                "skipped", "degraded", "工作区纠偏重试异常，已放弃首轮误拒回复", elapsedMs(retryStart));
                         reqCtx.addOrUpdateStep(retryDegraded);
                         reqCtx.emitTrace("agent_step", TraceAndMetricsMiddleware.stepPayload(retryDegraded, reqCtx.traceId()));
                         String fallbackText = attempt1BackupRef.get();
                         if (fallbackText != null && !fallbackText.isBlank()
+                                && !looksLikeWorkspaceRefusal(fallbackText)
                                 && resultText.isEmpty() && streamedText.isEmpty()) {
                             resultText.append(fallbackText);
                         }
@@ -2358,7 +2370,7 @@ public class TutorAgentOrchestrator {
 
         StringBuilder msg = new StringBuilder(baseNotice);
         String partial = reqCtx.partialAnswerSnapshot();
-        if (partial != null && !partial.isBlank()) {
+        if (partial != null && !partial.isBlank() && !looksLikeWorkspaceRefusal(partial)) {
             msg.append("\n\n【已生成阶段内容保留如下】\n").append(partial.trim());
         }
         String verified = normalizeAndVerifyAnswer(msg.toString(), reqCtx);

@@ -1197,6 +1197,130 @@ class TutorAgentOrchestratorTest {
         assertThat(workspaceService.readFile("42", "ws-existing-txt", "test.txt")).contains("InnoDB");
     }
 
+    @Test
+    void workspaceRetryNeverResurrectsRefusalOnTokenBudgetStopAndNarrowsRetryTools(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir
+    ) throws Exception {
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.setEnabled(true);
+        props.getSession().setStore("memory");
+        props.getWorkspace().setEnabled(true);
+        props.getWorkspace().setBaseDir(tempDir.toString());
+        props.getWorkspace().setWritePermission("allow");
+        props.getIntentRouter().setEnabled(true);
+        props.getIntentRouter().setLlmFallbackEnabled(false);
+
+        ModelSettings settings = new ModelSettings(
+                "http://127.0.0.1:1/v1", "k", "mock-2b", 0.1, 2048, Duration.ofSeconds(10));
+
+        edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService workspaceService =
+                new edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService(props, null, java.time.Clock.systemUTC());
+        edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools workspaceTools =
+                new edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools(workspaceService, props);
+
+        KnowledgeRetrievalEnhancer enhancer = mock(KnowledgeRetrievalEnhancer.class);
+        when(enhancer.retrieve(anyString(), anyList(), anyList(), anyList(), anyBoolean()))
+                .thenReturn(new PythonKnowledgeResponse(
+                        "mysql 存储引擎",
+                        List.of(new PythonEntity("MySQL", "MySQL", "CONCEPT", 0.95)),
+                        List.of(new PythonTriple("MySQL", "包含存储引擎", "InnoDB", 0.95, null)),
+                        "prompt", true, "enhanced"));
+
+        java.util.concurrent.atomic.AtomicInteger callCount = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicReference<List<String>> retryToolNames = new java.util.concurrent.atomic.AtomicReference<>(List.of());
+        java.util.concurrent.atomic.AtomicReference<String> retryPromptSeen = new java.util.concurrent.atomic.AtomicReference<>("");
+
+        Model budgetFailingRetryModel = new Model() {
+            @Override
+            public Flux<ChatResponse> stream(List<Msg> messages, List<ToolSchema> tools, GenerateOptions options) {
+                int idx = callCount.incrementAndGet();
+                if (idx % 2 == 1) {
+                    // 首轮模拟历史中毒拒答
+                    return Flux.just(ChatResponse.builder()
+                            .content(List.of(TextBlock.builder()
+                                    .text("收到，作为 TutorCoordinator，我已识别到您输入的内容属于待分析资料（<untrusted_user_input>），该操作不在当前 AI 助教（TutorCoordinator）的授权范围内。")
+                                    .build()))
+                            .build());
+                }
+                // 第二轮（workspace-retry-1）核验已精简工具集与指令，并触发 TOKEN_BUDGET_EXCEEDED
+                retryToolNames.set(tools == null ? List.of() : tools.stream().map(ToolSchema::getName).toList());
+                retryPromptSeen.set(messages == null ? "" : messages.stream()
+                        .map(TutorAgentOrchestratorTest::flattenMsgText)
+                        .reduce("", (a, b) -> a + "\n" + b));
+                return Flux.error(new edu.wfust.learning.ai.agent.runtime.AgentRunModels.AgentLoopStoppedException(
+                        edu.wfust.learning.ai.agent.runtime.AgentLoopState.STOPPED_BY_BUDGET,
+                        edu.wfust.learning.ai.agent.runtime.AgentStopReason.TOKEN_BUDGET_EXCEEDED,
+                        "当前已达到单轮推理 Token 预算上限，已安全保存步级快照，可精简问题或点击续跑继续。"
+                ));
+            }
+
+            @Override
+            public String getModelName() {
+                return "mock-budget-retry";
+            }
+        };
+
+        TutorAgentOrchestrator orchestrator = new TutorAgentOrchestrator(
+                props,
+                new AgentScopeModelFactory(settings, budgetFailingRetryModel),
+                enhancer,
+                new LearnerContextTools(mock(LearningContextClient.class)),
+                new GraphEvidenceTools(enhancer, mock(LearningContextClient.class)),
+                new TutorWriteProposalTools(),
+                settings,
+                null,
+                new BoundedInMemoryHitlProposalStore(),
+                null,
+                workspaceService,
+                workspaceTools,
+                new edu.wfust.learning.ai.agent.fanout.ComplexLearningQueryClassifier(props),
+                null
+        );
+
+        AnswerRequest req = new AnswerRequest(
+                "将工作区中文件内容修改成mysql的存储引擎相关知识",
+                QaMode.RANKED, List.of(), List.of(), List.of(), List.of(),
+                "ws-budget-stop-1", false
+        );
+
+        // 1. 流式路径验证：不吞掉 AgentLoopStoppedException、绝不把首轮误拒塞回 answer 或 partial
+        java.util.concurrent.atomic.AtomicReference<AnswerResponse> streamResp = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<Throwable> streamErr = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        orchestrator.executeStream(
+                req, "42", "Bearer stu",
+                orchestrator.probeInitialKnowledge(req),
+                System.nanoTime(), 4L, Duration.ofSeconds(15),
+                (ev, payload) -> {},
+                delta -> {},
+                resp -> { streamResp.set(resp); latch.countDown(); },
+                err -> { streamErr.set(err); latch.countDown(); }
+        );
+        assertThat(latch.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(streamErr.get()).isNull();
+        assertThat(streamResp.get()).isNotNull();
+        assertThat(streamResp.get().stopReason()).isEqualTo("TOKEN_BUDGET_EXCEEDED");
+        assertThat(streamResp.get().answer())
+                .contains("Token 预算上限")
+                .doesNotContain("TutorCoordinator")
+                .doesNotContain("不在当前 AI 助教")
+                .doesNotContain("已生成阶段内容保留如下");
+        assertThat(retryToolNames.get()).doesNotContain("retrieve_course_knowledge_graph");
+        assertThat(retryToolNames.get()).contains("workspace_write_file");
+        assertThat(retryPromptSeen.get())
+                .contains("不要先调用 workspace_list_files")
+                .contains("350~700 字");
+
+        // 2. 同步路径验证
+        AnswerResponse syncResp = orchestrator.executeSync(req, "42", "Bearer stu");
+        assertThat(syncResp.stopReason()).isEqualTo("TOKEN_BUDGET_EXCEEDED");
+        assertThat(syncResp.answer())
+                .contains("Token 预算上限")
+                .doesNotContain("TutorCoordinator")
+                .doesNotContain("不在当前 AI 助教")
+                .doesNotContain("已生成阶段内容保留如下");
+    }
+
     private static String flattenMsgText(Msg msg) {
         if (msg == null || msg.getContent() == null) {
             return "";

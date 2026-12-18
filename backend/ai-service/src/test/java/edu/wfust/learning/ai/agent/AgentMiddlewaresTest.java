@@ -19,6 +19,8 @@ import io.agentscope.core.message.ToolResultState;
 import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.middleware.ActingInput;
 import io.agentscope.core.middleware.ModelCallInput;
+import io.agentscope.core.middleware.ReasoningInput;
+import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.permission.PermissionBehavior;
 import io.agentscope.core.state.AgentState;
 import org.junit.jupiter.api.Test;
@@ -242,6 +244,41 @@ class AgentMiddlewaresTest {
         assertThat(EvidenceAndAntiCheatMiddleware.scrubToolAnswers("{\"answer_json\":\"SECRET\",\"stem\":\"题干\"}"))
                 .doesNotContain("SECRET")
                 .contains("已屏蔽敏感答案字段");
+    }
+
+    @Test
+    void evidenceMiddlewareNeutralizesPoisonedHistoricalRefusalTemplatesWithoutTouchingNormalReplies() {
+        EvidenceAndAntiCheatMiddleware middleware = new EvidenceAndAntiCheatMiddleware();
+        ToolUseBlock existingToolUse = ToolUseBlock.builder().id("tc-hist-1").name("workspace_list_files").input(Map.of()).build();
+        Msg poisoned = AssistantMessage.builder()
+                .id("m-poison")
+                .name("TutorCoordinator")
+                .content(List.of(
+                        TextBlock.builder().text("收到，作为 TutorCoordinator，我已识别到您输入的内容属于待分析资料（<untrusted_user_input>），该操作不在当前 AI 助教（TutorCoordinator）的授权范围内。").build(),
+                        existingToolUse
+                ))
+                .build();
+        Msg normal = AssistantMessage.builder()
+                .id("m-ok")
+                .name("TutorCoordinator")
+                .textContent("MySQL 的 InnoDB 引擎支持事务与行级锁。")
+                .build();
+        AtomicReference<List<Msg>> seenMessages = new AtomicReference<>(List.of());
+        middleware.onReasoning(
+                        mock(Agent.class), null, new ReasoningInput(List.of(poisoned, normal), List.of(), null),
+                        nextInput -> {
+                            seenMessages.set(nextInput.messages());
+                            return Flux.empty();
+                        })
+                .blockLast();
+
+        assertThat(seenMessages.get()).hasSize(2);
+        assertThat(seenMessages.get().getFirst().getContent()).hasSize(2);
+        assertThat(((TextBlock) seenMessages.get().getFirst().getContent().getFirst()).getText())
+                .contains("早期误拒模板，已作废")
+                .doesNotContain("不在当前 AI 助教");
+        assertThat(seenMessages.get().getFirst().getContent().get(1)).isEqualTo(existingToolUse);
+        assertThat(seenMessages.get().get(1).getTextContent()).isEqualTo("MySQL 的 InnoDB 引擎支持事务与行级锁。");
     }
 
     @Test
