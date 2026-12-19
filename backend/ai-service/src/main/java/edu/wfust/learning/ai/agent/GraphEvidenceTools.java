@@ -1,5 +1,6 @@
 package edu.wfust.learning.ai.agent;
 
+import edu.wfust.learning.ai.KnowledgePromptLinearizer;
 import edu.wfust.learning.ai.KnowledgeRetrievalEnhancer;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
 import edu.wfust.learning.ai.agent.runtime.ToolRetryExecutor;
@@ -101,20 +102,13 @@ public class GraphEvidenceTools {
             if (!response.hasEvidence() || response.triples() == null || response.triples().isEmpty()) {
                 return "当前课程知识图谱未检索到「" + safeQuery + "」的真实三元组证据，禁止编造三元组。";
             }
-            StringBuilder sb = new StringBuilder("检索到 ")
-                    .append(response.triples().size())
-                    .append(" 条真实课程知识图谱三元组（请用 [序号] 标注引用）：\n");
             List<PythonTriple> triples = ctx != null ? ctx.allowedTriples() : response.triples();
             int limit = Math.min(triples.size(), 12);
-            for (int i = 0; i < limit; i++) {
-                PythonTriple t = triples.get(i);
-                sb.append('[').append(i + 1).append("] ")
-                        .append(t.subject()).append(" — ").append(t.predicate()).append(" — ").append(t.object());
-                if (t.provenance() != null && t.provenance().subjectName() != null && !t.provenance().subjectName().isBlank()) {
-                    sb.append("（学科：").append(t.provenance().subjectName()).append("）");
-                }
-                sb.append('\n');
-            }
+            StringBuilder sb = new StringBuilder("检索到 ")
+                    .append(response.triples().size())
+                    .append(" 条真实课程知识图谱三元组（已按主题分组与认知顺序编排，请用 [序号] 标注引用）：\n")
+                    .append(KnowledgePromptLinearizer.formatGroupedDualSource(
+                            safeQuery, triples.subList(0, limit), 1, true));
             return sb.toString().trim();
         } catch (KnowledgeServiceUnavailableException unavailable) {
             if (ctx != null) {

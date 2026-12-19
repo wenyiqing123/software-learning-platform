@@ -22,6 +22,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -287,7 +288,8 @@ public class FeynmanEvaluationService {
         JsonNode root = tryParseJsonObject(rawText);
         if (root != null && root.isObject()) {
             List<String> roundCovered = sanitizeCoveredList(readStringList(root.get("coveredPoints")));
-            List<TripleEvidence> missing = filterGroundedMissingTriples(root.get("missingTriples"), evidenceLookup);
+            List<TripleEvidence> missing = sortByCognitiveGradient(
+                    filterGroundedMissingTriples(root.get("missingTriples"), evidenceLookup));
             List<String> misconceptions = sanitizeCoveredList(readStringList(root.get("misconceptions")));
             String followUp = EvidenceAndAntiCheatMiddleware.scrubModelOutput(readNonBlankString(root.get("followUpQuestion")));
             if (followUp.isBlank()) {
@@ -344,14 +346,15 @@ public class FeynmanEvaluationService {
         List<String> limitedRoundCovered = limitList(deterministicCovered);
         MergeResult merged = mergeCoveredPoints(previousCumulative, limitedRoundCovered);
         List<String> responseCovered = previousState == null ? limitedRoundCovered : merged.cumulative();
-        int remainingMissing = deterministicMissing.size();
+        List<TripleEvidence> sortedDeterministicMissing = sortByCognitiveGradient(deterministicMissing);
+        int remainingMissing = sortedDeterministicMissing.size();
         boolean completed = !evidenceTriples.isEmpty() && remainingMissing == 0;
         return new FeynmanEvaluateResponse(
                 topic,
                 responseCovered,
-                List.copyOf(deterministicMissing),
+                sortedDeterministicMissing,
                 fallbackFeedback,
-                defaultFollowUpQuestion(topic, deterministicMissing),
+                defaultFollowUpQuestion(topic, sortedDeterministicMissing),
                 evidenceTriples,
                 sessionId,
                 currentRound,
@@ -424,6 +427,16 @@ public class FeynmanEvaluationService {
         } catch (RuntimeException ex) {
             log.warn("Failed to delete Feynman session state (user={}): {}", normUser, ex.getMessage());
         }
+    }
+
+    private static List<TripleEvidence> sortByCognitiveGradient(List<TripleEvidence> triples) {
+        if (triples == null || triples.size() <= 1) {
+            return triples == null ? List.of() : List.copyOf(triples);
+        }
+        return triples.stream()
+                .sorted(Comparator.comparingInt(t -> TripleContentOrderingPlanner.classifySlot(
+                        new PythonTriple(t.subject(), t.predicate(), t.object(), t.score())).ordinal()))
+                .toList();
     }
 
     private static MergeResult mergeCoveredPoints(List<String> previousCumulative, List<String> roundCovered) {

@@ -127,9 +127,15 @@ final class AnswerPreparationCoordinator {
                 : dedicatedRanked ? "PYTHON_ORIGINAL_PLUS_QWEN_EVIDENCE_SELECTION"
                 : systemPromptVersion != null ? "PYTHON_ORIGINAL_PLUS_EVIDENCE_SELECTION"
                 : mode == QaMode.RANKED ? "PYTHON_ORIGINAL"
+                : mode == QaMode.ABLATION_FLAT_TRIPLES ? "JAVA_LITERATURE_FLAT_V1"
+                : mode == QaMode.ABLATION_KGCDP_GROUPED ? "JAVA_LITERATURE_KGCDP_V1"
+                : mode == QaMode.HYBRID_KG_PASSAGE ? "JAVA_LITERATURE_HYBRID_V1"
                 : mode.experimentOnly() ? "JAVA_FACTORIAL_V1" : "JAVA_TRIPLES_V1";
         String order = direct || hasAttachments ? "NONE" : mode == QaMode.RANKED ? "PYTHON_ORIGINAL"
                 : mode == QaMode.ABLATION_SORTED_SCORED || mode == QaMode.ABLATION_WITHOUT_SCORE ? "SCORE_ASCENDING"
+                : mode == QaMode.ABLATION_FLAT_TRIPLES ? "FLAT_UNGROUPED"
+                : mode == QaMode.ABLATION_KGCDP_GROUPED ? "KGCDP_GROUPED_ORDERED"
+                : mode == QaMode.HYBRID_KG_PASSAGE ? "KGCDP_GROUPED_DUAL_SOURCE"
                 : snapshot.rawOrder() ? "PYTHON_RAW" : "PYTHON_RETURNED";
         boolean knowledgeSkipped = direct || (hasAttachments && request.question().isBlank());
         String evidenceStatus = knowledgeSkipped ? "NOT_REQUESTED"

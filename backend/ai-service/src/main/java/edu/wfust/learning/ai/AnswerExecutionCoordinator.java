@@ -229,9 +229,8 @@ final class AnswerExecutionCoordinator {
                 }
             }
         }
-        StringBuilder sb = new StringBuilder("课程证据（按相关性从高到低）：\n");
-        int included = 0;
-        for (int i = 0; i < triples.size() && included < cap; i++) {
+        java.util.ArrayList<KnowledgePromptLinearizer.IndexedTriple> selected = new java.util.ArrayList<>();
+        for (int i = 0; i < triples.size() && selected.size() < cap; i++) {
             var t = triples.get(i);
             if (primarySubject != null) {
                 String subj = t.provenance() == null ? null : t.provenance().subjectName();
@@ -239,12 +238,12 @@ final class AnswerExecutionCoordinator {
                     continue;
                 }
             }
-            sb.append('[').append(i + 1).append("] ")
-                    .append(t.subject()).append(" -[").append(t.predicate()).append("]-> ")
-                    .append(t.object()).append('\n');
-            included++;
+            selected.add(new KnowledgePromptLinearizer.IndexedTriple(i + 1, t));
         }
-        sb.append("\n问题：").append(prepared.request().question());
+        StringBuilder sb = new StringBuilder("课程证据（已按主题分组与认知顺序编排）：\n");
+        sb.append(KnowledgePromptLinearizer.formatIndexedGroupedDualSource(
+                prepared.request().question(), selected, true));
+        sb.append("\n\n问题：").append(prepared.request().question());
         return sb.toString();
     }
 

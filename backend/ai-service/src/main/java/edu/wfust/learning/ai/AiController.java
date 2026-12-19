@@ -99,6 +99,12 @@ public class AiController {
         return answerService.compareQwenMatrix(request.question());
     }
 
+    @PreAuthorize("hasRole('ADMIN') or hasAuthority('INTERNAL_EXPERIMENT_CALL')")
+    @PostMapping("/compare/literature")
+    public List<AnswerResponse> compareLiterature(@Valid @RequestBody CompareMatrixRequest request) {
+        return answerService.compareLiterature(request.question());
+    }
+
     @PreAuthorize("hasRole('STUDENT')")
     @PostMapping(value = "/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@Valid @RequestBody AnswerRequest request, Authentication authentication,

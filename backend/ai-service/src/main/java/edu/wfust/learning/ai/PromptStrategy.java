@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 @Component
 public class PromptStrategy {
@@ -28,6 +29,23 @@ public class PromptStrategy {
             }
             return knowledge.prompt();
         }
+        if (mode == QaMode.ABLATION_FLAT_TRIPLES) {
+            return "请根据以下课程知识三元组回答问题，并在句末标注对应编号 `[序号]`。若证据不足，请明确说明。\n"
+                    + KnowledgePromptLinearizer.formatFlatTriples(knowledge.triples(), 1)
+                    + "\n\n问题：" + question;
+        }
+        if (mode == QaMode.ABLATION_KGCDP_GROUPED) {
+            List<PythonTriple> ordered = orderedTriples(mode, question, knowledge.triples());
+            return "请根据以下按主题分组与认知顺序编排的课程知识三元组回答问题，并在句末标注对应编号 `[序号]`。若证据不足，请明确说明。\n"
+                    + KnowledgePromptLinearizer.formatGroupedDualSource(question, ordered, 1, false)
+                    + "\n\n问题：" + question;
+        }
+        if (mode == QaMode.HYBRID_KG_PASSAGE) {
+            List<PythonTriple> ordered = orderedTriples(mode, question, knowledge.triples());
+            return "请根据以下按主题分组与认知顺序编排的课程知识三元组及课件原文摘录回答问题，并在句末标注对应编号 `[序号]`。若证据不足，请明确说明。\n"
+                    + KnowledgePromptLinearizer.formatGroupedDualSource(question, ordered, 1, true)
+                    + "\n\n问题：" + question;
+        }
         List<PythonTriple> triples = orderedTriples(mode, knowledge.triples());
         List<?> rows = triples.stream().map(triple -> mode.injectsScores()
                 ? List.of(triple.subject(), triple.predicate(), triple.object(), triple.score())
@@ -38,9 +56,15 @@ public class PromptStrategy {
     }
 
     public List<PythonTriple> orderedTriples(QaMode mode, List<PythonTriple> triples) {
+        return orderedTriples(mode, "", triples);
+    }
+
+    public List<PythonTriple> orderedTriples(QaMode mode, String question, List<PythonTriple> triples) {
         // Match prompt_builder.py: its original is_sort=True order is ascending, with stable ties.
         if (mode == QaMode.ABLATION_SORTED_SCORED || mode == QaMode.ABLATION_WITHOUT_SCORE)
             return triples.stream().sorted(Comparator.comparingDouble(PythonTriple::score)).toList();
+        if (mode == QaMode.ABLATION_KGCDP_GROUPED || mode == QaMode.HYBRID_KG_PASSAGE)
+            return TripleContentOrderingPlanner.orderTriples(question, triples, Set.of(), List.of(), Set.of());
         return triples;
     }
 }

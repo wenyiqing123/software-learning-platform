@@ -21,8 +21,14 @@ import java.util.regex.Pattern;
 public class KnowledgeRetrievalEnhancer {
     private static final int MAX_REQUEST_ENTITIES = 10;
     private static final int MAX_BRIDGE_ENTITIES = 3;
+    private static final int DEFAULT_RELATION_CLUSTER_QUOTA = 2;
     private static final Pattern PUNCTUATION = Pattern.compile("[\\s，。！？、；：,.!?;:（）()【】\\[\\]{}\"“”'‘’<>《》]");
     private static final Pattern CJK_RUN = Pattern.compile("[\\u4e00-\\u9fa5]{2,}");
+    private static final Pattern COMPARISON_QUERY_PATTERN = Pattern.compile("区别|对比|异同|不同|优缺点|相比");
+    private static final Pattern PROCEDURE_QUERY_PATTERN = Pattern.compile("流程|步骤|如何|过程|阶段|怎么");
+    private static final Pattern CONSTRAINT_QUERY_PATTERN = Pattern.compile("条件|限制|注意|前提|禁忌|为什么不能");
+    private static final Pattern CATALOG_QUERY_PATTERN = Pattern.compile("章节|目录|哪一章|哪一节|大纲");
+    private static final Pattern WEAK_CATALOG_PREDICATE = Pattern.compile("所属章节|所属小节|所属篇|章节归属|目录位置|包含小节");
 
     /** 图谱内自带缩写/全称后缀导致词典子串未直接命中的术语映射 */
     private static final Map<String, AliasRule> COURSE_ALIAS_RULES = Map.ofEntries(
@@ -126,10 +132,17 @@ public class KnowledgeRetrievalEnhancer {
         if (!active.hasEvidence() || active.triples().isEmpty()) {
             return active;
         }
-        List<PythonTriple> prioritized = prioritizeTriples(
+        PrioritizedResult prioritized = prioritizeTriplesWithNoise(
                 question, active.triples(), plan, historyEntities, bridgeTargets);
+        List<PythonTriple> ordered = TripleContentOrderingPlanner.orderTriples(
+                question,
+                prioritized.triples(),
+                plan.explicitNormalized(),
+                bridgeTargets,
+                prioritized.subsumedNoiseSubjects()
+        );
         return new PythonKnowledgeResponse(
-                active.question(), active.entities(), prioritized,
+                active.question(), active.entities(), ordered,
                 active.prompt(), active.hasEvidence(), active.promptTemplate());
     }
 
@@ -283,7 +296,7 @@ public class KnowledgeRetrievalEnhancer {
         return merged.size() > MAX_REQUEST_ENTITIES ? List.copyOf(merged.subList(0, MAX_REQUEST_ENTITIES)) : List.copyOf(merged);
     }
 
-    private List<PythonTriple> prioritizeTriples(
+    private PrioritizedResult prioritizeTriplesWithNoise(
             String question,
             List<PythonTriple> triples,
             ResolutionPlan plan,
@@ -309,11 +322,18 @@ public class KnowledgeRetrievalEnhancer {
             }
         }
 
-        record ScoredTriple(PythonTriple triple, double effectiveScore) {}
+        String safeQuestion = question == null ? "" : question;
+        boolean comparisonQuery = COMPARISON_QUERY_PATTERN.matcher(safeQuestion).find();
+        boolean procedureQuery = PROCEDURE_QUERY_PATTERN.matcher(safeQuestion).find();
+        boolean constraintQuery = CONSTRAINT_QUERY_PATTERN.matcher(safeQuestion).find();
+        boolean catalogQuery = CATALOG_QUERY_PATTERN.matcher(safeQuestion).find();
+
         List<ScoredTriple> weighted = new ArrayList<>(triples.size());
+        Set<String> subsumedSubjects = new HashSet<>();
         for (PythonTriple triple : triples) {
             String subjectKey = normalize(triple.subject());
             String objectKey = normalize(triple.object());
+            String predicate = triple.predicate() == null ? "" : triple.predicate();
 
             boolean subsumedPrefix = isSubsumedPrefixNoise(
                     subjectKey, normalizedQuestion, compoundAnchors, plan.explicitNormalized(), historyEntities);
@@ -321,6 +341,9 @@ public class KnowledgeRetrievalEnhancer {
             if (subsumedPrefix) {
                 // 仅被长复合词包裹的局部分词（如“数据流图”误切出“数据流”）降低排序权重，避免遮蔽核心主题证据
                 weight -= 0.20;
+                if (!subjectKey.isEmpty()) {
+                    subsumedSubjects.add(subjectKey);
+                }
             } else {
                 if (bridgeNormalized.contains(subjectKey) || focusNormalized.contains(subjectKey)) {
                     weight += 0.15;
@@ -328,16 +351,57 @@ public class KnowledgeRetrievalEnhancer {
                 if (bridgeNormalized.contains(objectKey) || containsAnyToken(objectKey, questionTokens)) {
                     weight += 0.05;
                 }
-                if (!isStructuralQuestion(normalizedQuestion) && isExplanatoryPredicate(triple.predicate())) {
+                if (!isStructuralQuestion(normalizedQuestion) && isExplanatoryPredicate(predicate)) {
+                    weight += 0.12;
+                }
+                if (comparisonQuery && isComparisonPredicate(predicate)) {
+                    weight += 0.08;
+                }
+                if (procedureQuery && isProcedurePredicate(predicate)) {
+                    weight += 0.10;
+                }
+                if (constraintQuery && isConstraintPredicate(predicate)) {
                     weight += 0.12;
                 }
             }
+            if (!catalogQuery && WEAK_CATALOG_PREDICATE.matcher(predicate).find()) {
+                weight -= 0.18;
+            }
             weighted.add(new ScoredTriple(triple, weight));
         }
-        return weighted.stream()
+        List<ScoredTriple> sorted = weighted.stream()
                 .sorted(Comparator.comparingDouble(ScoredTriple::effectiveScore).reversed())
-                .map(ScoredTriple::triple)
                 .toList();
+        List<ScoredTriple> diversified = applyRelationClusterQuota(sorted, DEFAULT_RELATION_CLUSTER_QUOTA);
+        List<PythonTriple> ordered = diversified.stream().map(ScoredTriple::triple).toList();
+        return new PrioritizedResult(ordered, Set.copyOf(subsumedSubjects));
+    }
+
+    /**
+     * 借鉴 Huang et al. (KBS 2025) 关系簇配额轮转：
+     * 第一趟按 (subject, predicate) 簇限流至 quotaPerCluster 条保障多维属性覆盖，
+     * 第二趟按原降序回填剩余三元组，避免总证据条数丢失。
+     */
+    static List<ScoredTriple> applyRelationClusterQuota(List<ScoredTriple> sorted, int quotaPerCluster) {
+        if (sorted == null || sorted.size() <= 1 || quotaPerCluster <= 0) {
+            return sorted == null ? List.of() : sorted;
+        }
+        List<ScoredTriple> primary = new ArrayList<>(sorted.size());
+        List<ScoredTriple> overflow = new ArrayList<>();
+        Map<String, Integer> clusterCounts = new HashMap<>();
+        for (ScoredTriple item : sorted) {
+            String clusterKey = normalize(item.triple().subject())
+                    + "\u0001" + normalize(item.triple().predicate());
+            int count = clusterCounts.getOrDefault(clusterKey, 0);
+            if (count < quotaPerCluster) {
+                primary.add(item);
+                clusterCounts.put(clusterKey, count + 1);
+            } else {
+                overflow.add(item);
+            }
+        }
+        primary.addAll(overflow);
+        return primary;
     }
 
     private boolean isSubsumedPrefixNoise(
@@ -410,6 +474,29 @@ public class KnowledgeRetrievalEnhancer {
                 || predicate.contains("条件"));
     }
 
+    private static boolean isComparisonPredicate(String predicate) {
+        return predicate != null && (predicate.contains("区别") || predicate.contains("对比")
+                || predicate.contains("特点") || predicate.contains("优势")
+                || predicate.contains("缺点") || predicate.contains("适用")
+                || predicate.contains("特征"));
+    }
+
+    private static boolean isProcedurePredicate(String predicate) {
+        return predicate != null && (predicate.contains("步骤") || predicate.contains("流程")
+                || predicate.contains("阶段") || predicate.contains("输入")
+                || predicate.contains("输出") || predicate.contains("实现")
+                || predicate.contains("规则") || predicate.contains("处理逻辑")
+                || predicate.contains("语法"));
+    }
+
+    private static boolean isConstraintPredicate(String predicate) {
+        return predicate != null && (predicate.contains("条件") || predicate.contains("约束")
+                || predicate.contains("注意") || predicate.contains("限制")
+                || predicate.contains("边界") || predicate.contains("禁止")
+                || predicate.contains("前提") || predicate.contains("风险")
+                || predicate.contains("适用"));
+    }
+
     private static boolean containsSentencePunctuation(String text) {
         return text.indexOf('，') >= 0 || text.indexOf('。') >= 0 || text.indexOf('；') >= 0
                 || text.indexOf('：') >= 0 || text.indexOf('、') >= 0 || text.indexOf(',') >= 0;
@@ -454,5 +541,7 @@ public class KnowledgeRetrievalEnhancer {
 
     private record AliasRule(String canonical, String skipIfContains) {}
     private record BridgeCandidate(String entityName, long newOverlap, double effectiveScore) {}
+    record ScoredTriple(PythonTriple triple, double effectiveScore) {}
+    private record PrioritizedResult(List<PythonTriple> triples, Set<String> subsumedNoiseSubjects) {}
     record ResolutionPlan(List<String> initialEntities, Set<String> explicitNormalized, List<String> matchedCompoundSources) {}
 }

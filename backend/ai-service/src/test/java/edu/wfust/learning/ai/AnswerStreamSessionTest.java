@@ -155,7 +155,8 @@ class AnswerStreamSessionTest {
         verify(model).stream(captor.capture());
         assertThat(captor.getValue().getInstructions()).hasSize(2);
         assertThat(captor.getValue().getInstructions().getFirst().getText()).contains("严禁只截取一半", "现有课程证据未说明具体处理方式");
-        assertThat(captor.getValue().getInstructions().get(1).getText()).contains("[1] raw first -[rel]-> high", "问题：question");
+        assertThat(captor.getValue().getInstructions().get(1).getText())
+                .contains("【主题组 1：raw first（核心概念）】", "[1] raw first — rel — high", "问题：question");
         assertThat(emitter.names()).containsExactly("status", "knowledge", "delta", "done");
     }
 

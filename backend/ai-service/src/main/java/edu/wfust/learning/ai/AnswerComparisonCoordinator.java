@@ -13,6 +13,12 @@ final class AnswerComparisonCoordinator {
     private static final List<QaMode> PRIMARY = List.of(QaMode.DIRECT, QaMode.TRIPLES, QaMode.RANKED);
     private static final List<QaMode> ABLATIONS = List.of(QaMode.ABLATION_SORTED_SCORED, QaMode.ABLATION_WITHOUT_SCORE,
             QaMode.ABLATION_WITHOUT_SORT, QaMode.ABLATION_WITHOUT_SORT_AND_SCORE);
+    static final List<QaMode> LITERATURE_ARMS = List.of(
+            QaMode.DIRECT,
+            QaMode.ABLATION_FLAT_TRIPLES,
+            QaMode.ABLATION_KGCDP_GROUPED,
+            QaMode.HYBRID_KG_PASSAGE
+    );
     private final ComparisonExecutor comparisons;
     private final AnswerPreparationCoordinator preparation;
     private final AnswerExecutionCoordinator execution;
@@ -78,6 +84,63 @@ final class AnswerComparisonCoordinator {
             comparisons.cancel(retrieval);
             pending.forEach(item -> comparisons.cancel(item.future()));
         }
+    }
+
+    /**
+     * 四篇顶刊文献四臂消融对照（共享单次检索快照，与原 PRIMARY / ABLATIONS 物理隔离）。
+     */
+    List<AnswerResponse> compareLiterature(String question, Runnable requireConfigured) {
+        requireConfigured.run();
+        long deadline = comparisons.deadline();
+        String comparisonId = UUID.randomUUID().toString();
+        List<PendingAnswer> pending = new ArrayList<>();
+        Future<AnswerSnapshot> retrieval = null;
+        try {
+            pending.add(submit(preparation.prepare(new AnswerRequest(question, QaMode.DIRECT), AnswerSnapshot.direct(), comparisonId), deadline));
+            AnswerSnapshot snapshot;
+            long retrievalStarted = System.nanoTime();
+            try {
+                retrieval = comparisons.submit(() -> preparation.retrieveSnapshot(question, false));
+                snapshot = comparisons.await(retrieval, deadline);
+            } catch (TimeoutException exception) {
+                snapshot = failedSnapshot(false, retrievalStarted, AiFailure.comparisonTimeout());
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                snapshot = failedSnapshot(false, retrievalStarted, AiFailure.comparisonTimeout());
+            } catch (ExecutionException | RuntimeException exception) {
+                AiFailure failure = exception instanceof AiFailure known ? known : AiFailure.knowledge(exception);
+                snapshot = failedSnapshot(false, retrievalStarted, failure);
+            }
+            for (QaMode mode : LITERATURE_ARMS.subList(1, LITERATURE_ARMS.size())) {
+                AnswerRequest request = new AnswerRequest(question, mode);
+                if (snapshot.failure() != null) {
+                    pending.add(new PendingAnswer(preparation.failurePrepared(request, snapshot, comparisonId), null, snapshot.failure(), System.nanoTime()));
+                    continue;
+                }
+                try {
+                    pending.add(submit(preparation.prepare(request, snapshot, comparisonId), deadline));
+                } catch (AiFailure failure) {
+                    pending.add(new PendingAnswer(preparation.failurePrepared(request, snapshot, comparisonId), null, failure, System.nanoTime()));
+                }
+            }
+            return pending.stream().map(item -> tagLiteratureResult(await(item, deadline))).toList();
+        } finally {
+            comparisons.cancel(retrieval);
+            pending.forEach(item -> comparisons.cancel(item.future()));
+        }
+    }
+
+    private static AnswerResponse tagLiteratureResult(AnswerResponse base) {
+        if (base == null) {
+            return null;
+        }
+        return new AnswerResponse(
+                base.question(), base.mode(), base.answer(), base.entities(), base.triples(),
+                base.hasEvidence(), base.latencyMs(), base.prompt(), base.error(), base.provenance(),
+                base.timings(), base.usage(), base.errorCode(), base.grounding(),
+                "KG_LITERATURE", base.modelVariant(), base.mode() == null ? base.resultKey() : base.mode().name(),
+                base.knowledgeMatched()
+        );
     }
 
     List<AnswerResponse> compareQwenMatrix(String question) {

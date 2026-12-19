@@ -13,6 +13,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -131,9 +132,35 @@ public class WrongQuestionAnalyzeService {
             sb.append("标准解析：").append(request.standardExplanation()).append("\n");
         }
         if (!triples.isEmpty()) {
-            sb.append("知识图谱三元组证据（relatedTriples 字段必须严格且仅从以下列表选取，严禁编造或改写）：\n");
+            String targetKpNorm = KnowledgeRetrievalEnhancer.normalize(request.knowledgePointName());
+            List<TripleInput> correctGroup = new ArrayList<>();
+            List<TripleInput> contrastGroup = new ArrayList<>();
             for (TripleInput t : triples) {
-                sb.append("  - (").append(t.subject()).append(", ").append(t.predicate()).append(", ").append(t.object()).append(")\n");
+                String subjNorm = KnowledgeRetrievalEnhancer.normalize(t.subject());
+                if (!targetKpNorm.isEmpty() && (subjNorm.equals(targetKpNorm) || subjNorm.contains(targetKpNorm) || targetKpNorm.contains(subjNorm))) {
+                    correctGroup.add(t);
+                } else {
+                    contrastGroup.add(t);
+                }
+            }
+            Comparator<TripleInput> slotOrder = Comparator.comparingInt(t ->
+                    TripleContentOrderingPlanner.classifySlot(
+                            new edu.wfust.learning.ai.client.PythonTriple(t.subject(), t.predicate(), t.object(), t.score())
+                    ).ordinal());
+            correctGroup.sort(slotOrder);
+            contrastGroup.sort(slotOrder);
+            sb.append("知识图谱三元组证据（relatedTriples 字段必须严格且仅从以下列表选取，严禁编造或改写）：\n");
+            if (!correctGroup.isEmpty()) {
+                sb.append("【正确概念核心证据组】\n");
+                for (TripleInput t : correctGroup) {
+                    sb.append("  - (").append(t.subject()).append(", ").append(t.predicate()).append(", ").append(t.object()).append(")\n");
+                }
+            }
+            if (!contrastGroup.isEmpty()) {
+                sb.append("【易混干扰项辨析证据组】\n");
+                for (TripleInput t : contrastGroup) {
+                    sb.append("  - (").append(t.subject()).append(", ").append(t.predicate()).append(", ").append(t.object()).append(")\n");
+                }
             }
         } else {
             sb.append("知识图谱三元组证据：当前暂无可用图谱三元组，因此 relatedTriples 必须返回空数组 []，严禁编造或虚构三元组。\n");

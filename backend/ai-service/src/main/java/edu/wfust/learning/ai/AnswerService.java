@@ -475,6 +475,14 @@ public class AnswerService {
         }
         return comparison().compareQwenMatrix(question);
     }
+    public List<AnswerResponse> compareLiterature(String question) {
+        if (bulkheadDispatcher != null) {
+            return bulkheadDispatcher.executeBlocking(
+                    edu.wfust.learning.ai.agent.runtime.BulkheadDomain.COMPARE_EXPERIMENT,
+                    () -> comparison().compareLiterature(question, this::requireConfigured));
+        }
+        return comparison().compareLiterature(question, this::requireConfigured);
+    }
 
     private AnswerPreparationCoordinator preparation() {
         return new AnswerPreparationCoordinator(knowledgeClient, promptStrategy, modelClient,
