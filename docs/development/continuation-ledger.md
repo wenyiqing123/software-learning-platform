@@ -726,3 +726,28 @@
   - 静态样式与构建：`scan-vue-classes.mjs --check` **96 Vue 文件 / 4,562 处类名 / 429 全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**；全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**；
   - Playwright 双视口 UI 冒烟：**230/230 场景 passed**（`1440×900` & `1280×800`，0 横向溢出，抽检截图确认后彻底删除 `.ui-visual-review`）；
   - 部署与仓库：`compose.server.yml` & `compose.intranet.yml` `config --quiet` 均 `exit 0`；Flyway 维持 **24** 脚本（**V24**）；7 份核心文档严守可解释规则口径且遗忘算法禁用词扫描 **0 命中**；`git diff --check` 退出码 **0**。
+
+### 四篇顶刊文献全量融合（M1–M4，V24，2026-12-19）
+
+- **设计与基线边界**：基于 `master`（`c05c59d` V24）切出独立特性分支 `feat/four-q1-papers-integration`，先行沉淀 [2026-12-19-four-q1-papers-full-integration-plan.md](file:///d:/develop/PythonProject/pythonallwork/毕设/software-learning-platform/docs/superpowers/specs/2026-12-19-four-q1-papers-full-integration-plan.md)（`a3a3e26`），完整融入 4 篇顶刊文献（Huang *KBS* 2025、Rong *KBS* 2024 `KGCDP-T`、Chang & Dao *C&E* 2026 `PAIRS-SRL`、Liu & Zhang *C&E* 2026 `AMS vs. PMS`）共 12 项机制，严守 **0 新增 Flyway 迁移（24 脚本 / V24）**、**单键 Redis ACL**、**MySQL 8 `ONLY_FULL_GROUP_BY`**、**`/api/ai/compare*` 实验物理隔离** 与 **外部 `Mecha-QA` / `edc` / `Space 1&2` 只读不改**。
+- **M1–M4 语义化提交链**：
+  1. `a3a3e26`（`docs(spec)`）：纳入四篇顶刊文献全量融合架构设计与执行计划（632 行）。
+  2. `35f8ef7`（M1 `feat(ai)`）：落地 `KnowledgeRetrievalEnhancer` ER 关系簇配额与弱目录边降权、`TripleContentOrderingPlanner`（于 `reqCtx.recordKnowledge` 前定序防 `[1]..[N]` 错位）、`KnowledgePromptLinearizer` 双源融合（Top-6/`<=110` 字/`<=660` 字）与独立 `POST /api/ai/compare/literature` 四臂消融接口。
+  3. `8dc48ed`（M1 `feat(ai)`）：落地 `AdaptiveMetacognitiveScaffoldPolicy`、`AclSafeRedisScaffoldStateStore`（`slp:as:scaf:*` 单键 ACL）与 `AgentObservabilityModels.ScaffoldingMetrics` 兼容扩展。
+  4. `002c08c`（M2 `feat(learning)`）：落地 `RecommendationService` 红/黄/绿自主权与防盲刷路由、`StudyPlanService` 先修就绪排序、`KnowledgePathPlanner` 逆向 BFS 裁剪减负统计与 `CognitiveDiagnosisService` 章节掌握度汇总。
+  5. `9ea92d1`（M2 `feat(experiment)`）：落地 `CognitiveLoadCodec` 零迁移编解码、`ExperimentMetrics` `km`/`eKm`/`rKM`/`entityOrderScore`、`FixedExperimentSuite` `2026.2` 多事实案例、`AiExperimentController`/`ExperimentTaskService` 拦截 `KG_LITERATURE + includeAblations=true` 与 `EvaluationMapper` `MAX(s.feedback)` + 匿名数值 CSV 导出。
+  6. `da8d08c`（M2 `test(learning)`）：补齐 4 项后端 M2 契约测试（`FixedExperimentSuiteTest`、`ExperimentTaskServiceTest`、`RecommendationAutonomyTest`、`StudyPlanMapperIntegrationTest`），JDK 21 四模块达到 **615/615 passed**（`5 + 317 + 280 + 13`）。
+  7. `27bb8e0`（M3 `feat(frontend)`）：完成 `types.ts`/API 对齐、`RecommendationsView.vue` 自主权三色与一键入计划、`CognitivePathwayPanel.vue` 章节横向对比与裁剪横幅、`StudyPlanView.vue` 采纳徽章与阶段反思条及 3 套 Vitest 回归测试。
+  8. `ac5004b`（M3 `feat(frontend)`）：完成助教页 `scaffold_state` / L3 自检门禁 / PMS 一句话费曼微反思卡、`ExperimentsView.vue` & 图表/网格 `KG_LITERATURE` 四臂 5 系列展示、`ExperimentTaskAdminView.vue` 禁用非 `METHODS` 消融（还原并追加 `ExperimentTaskAdminView.test.ts` 至 12/12）、`EvaluationView.vue` `role="radio"` 三维负荷、`EvaluationAdminView.vue` 12 列 1280×800 防溢出表格、`AdminAgentObservabilityView.vue` 脚手架统计面板、`TutorStepHintCard.test.ts`、`TutorScaffoldReflection.test.ts`、`compliance-guard.test.ts` 及 `authenticated-ui-smoke.mjs`（238/238 passed）。
+  9. M4 `docs`：全仓同步 7 份核心文档至 V24 终版基线并完成双环境 Compose 与全仓卫生终检。
+- **M3 关键排障记录**：
+  1. `authenticated-ui-smoke.mjs` 在 `study-plan-hint` 后跳转 `/tutor` 连续 2 次触发 `networkidle` 超时——根因为点击右下角 `.plan-hint-close` 后指针停留在 `TutorAvatarStage` 上触发 `hoverExcited` 与 `waveAltFrame` 每 280ms 切图（`<500ms` 静默窗）；在每次 `page.goto` 前追加 `await page.mouse.move(10, 10)` 彻底根除。
+  2. `1280×800` 下 `recommendations-autonomy-srl` 与 `recommendation-reason` 因 `StaggerGroup` 未进入视口保持 `opacity: 0`；切换列表后显式 `scrollIntoViewIfNeeded()` 且末尾恢复 `rec-mode-deck`，消除跨场景状态污染；`tutor-intent-plan-localfs` 在点击遮罩关闭抽屉后补点 `tutor-workspace-toggle` 校验 HITL Local Diff。
+  3. `EvaluationAdminView.vue` 新增 3 列后通过保留 `min-width: 680px`、`padding: 10px 8px` 与允许表头换行，确保 12 列在 `1280×800` 下零横向溢出。
+- **终版全量硬门禁实测结果（Temurin JDK `21.0.13+9`）**：
+  - 后端四模块：`learning-common` **5/5**、`learning-service` **317/317**、`ai-service` **280/280**、`learning-gateway` **13/13**，合计 **615/615 passed**（0 失败 / 0 错误 / 0 跳过）；
+  - Python Knowledge Bridge（`.venv` `unittest discover`）：**40/40 passed**；
+  - 前端 Vitest（`--maxWorkers=2`）：**132 文件 / 590 用例 passed**（基线 `c05c59d` 为 130 文件，新增 2 文件共 132 文件）；
+  - 静态样式与构建：`scan-vue-classes.mjs --check` **96 Vue 文件 / 4,774 处类名 / 429 全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**；全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**；
+  - Playwright 双视口 UI 冒烟：**238/238 场景 passed**（0 failures / 0 横向溢出，抽检 `1440×900` & `1280×800` 截图后彻底删除 `.ui-visual-review`）；
+  - 部署与仓库：`compose.server.yml` & `compose.intranet.yml` `config --quiet` 均 `exit 0`；Flyway 维持 **24** 脚本（**V24**）；7 份核心文档严守可解释规则口径且禁用词扫描 **0 命中**；`git diff --check` 退出码 **0**。

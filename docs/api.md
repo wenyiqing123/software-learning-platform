@@ -275,3 +275,21 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
   - `AnswerResponse`（`@JsonInclude(NON_NULL)`）与 `done` 载荷向后兼容追加 `runId`、`finalLoopState`、`stopReason`、`checkpointCount`、`resumable`；`/api/ai/ask/stream` 增发 `loop_state`、`run_steered`、`checkpoint_saved` SSE 事件。
   - JDK 21 虚拟线程四域舱壁（`TUTOR_QA` `16`、`FANOUT_SUBAGENT` `24`、`PPT_PIPELINE` `2`、`COMPARE_EXPERIMENT` `2`，其中 `/api/ai/compare*` 仅挂独立隔离槽位）与单用户定长槽位配额（`slp:as:quota:user:{userId}:slot:{0..N-1}`，仅使用 `SET NX EX`/`GET`/`DEL`）在过载拒绝时返回 **`429 Too Many Requests`** 与 `Retry-After` 秒级响应头。
   - `GET /api/ai/admin/agent-observability/overview` 向后兼容扩展 `runtimeResilience`（`bulkheads` 四域实时统计、`stopReasons` 分布、`toolGovernance`、`contextOffload`、`checkpointAndSteer`）与 `recentTraces[].runId` / `stopReason`。
+
+### 8. 四篇顶刊文献方法全量融合接口与扩展契约（2026-12-19）
+
+- **检索重排、双源融合与独立文献四臂消融（`ai-service` & `learning-service`）**：
+  - `KnowledgeRetrievalEnhancer`、`TripleContentOrderingPlanner`（于 `reqCtx.recordKnowledge` 之前完成去重、免训练主题分组与五槽位拓扑排序，确保 `[1]..[N]` 引文编号稳定零漂移）与 `KnowledgePromptLinearizer`（Top-6、单条 `<= 110` 字、总长 `<= 660` 字教材原文双源融合）无侵入增强日常问答与微课/费曼/错题链路。
+  - `POST /api/ai/compare/literature`（`ai-service`，独立物理隔离于日常助教与原 3/7 臂 `compare`）：固定并发执行 `DIRECT`、`ABLATION_FLAT_TRIPLES`、`ABLATION_KGCDP_GROUPED`、`HYBRID_KG_PASSAGE` 四臂。
+  - `GET /api/admin/experiments/fixed-suite?experimentType=KG_LITERATURE`（`learning-service`，`@PreAuthorize("hasRole('ADMIN')")`）：缺省仍返回 `2026.1`（8 案例）；传入 `KG_LITERATURE` 返回 `suiteVersion: "2026.2"` 及多事实案例（含可选 `factCountTier`）。
+  - `POST /api/experiments/run` 与 `POST /api/admin/experiment-tasks`：支持 `experimentType = "KG_LITERATURE"`，严格拒绝 `KG_LITERATURE + includeAblations=true` 并返回 `400`；`ExperimentMetrics` 与 CSV 导出向后兼容追加 `km`、`eKm`、`rKm`、`entityOrderScore`（保留 5 参构造重载，不含后台约束正文或评分标准）。
+- **自适应元认知脚手架与管理端观测扩展（`ai-service`）**：
+  - `AdaptiveMetacognitiveScaffoldPolicy` + `AclSafeRedisScaffoldStateStore`（键前缀 `slp:as:scaf:*`，严格限定单键 Redis ACL `GET`/`SET EX`/`DEL`/`PING` 并提供有界内存降级）：在 `Planning → Monitoring → Adjusting → Fading` 间自适应流转并启用防盲从确认保护，显式豁免文档生成/修订、本机文件审阅、`/action`、`/plan` 与多步规划轮次。
+  - `/api/ai/ask/stream` 增量推送 `scaffold_state` SSE 事件（含 `stage`、`stageLabel`、`automationBiasGuarded`、`fadedThisTurn`、`stallCount`、`completedCycles`、`summary`），`AnswerResponse`（`@JsonInclude(NON_NULL)`）向后兼容追加 `metacognitiveScaffold`。
+  - `GET /api/ai/admin/agent-observability/overview` 向后兼容追加 `scaffolding`（`planningTurns`、`monitoringTurns`、`adjustingTurns`、`fadedTurns`、`automationBiasInterceptions`、`completedPmaLoops`），保留历史 8/9/10 参构造重载兼容旧版 Redis `slp:as:obs:overview` 快照。
+- **Guided Autonomy 推荐闭环与章节裁剪指标（`learning-service`）**：
+  - `GET /api/recommendations`：保留原 6/10 参重载兼容，向后兼容追加 `autonomyLevel`（`RED`/`YELLOW`/`GREEN`）、`autonomyLabel`、`primaryActionType`、`primaryActionLabel`、`primaryRoute`、`sectionId`、`srlQuadrant` 等确定性防盲刷路由字段（与既有 `POST /api/study-plans/today/items` 闭环衔接）；`StudyPlanService` 对先修就绪任务优先排序并保留 `CUSTOM_REASON_PREFIX`。
+  - `GET /api/diagnosis/learning-pathway`：保留原 3 参 `PlannedPathway` 与 10 参 `LearningPathwayResponse` 重载，向后兼容追加逆向 BFS 裁剪统计 `prunedMasteredCount`、`estimatedSavedMinutes` 与按 `sortOrder` 排序的 `chapterSummaries[]`（`chapterId`、`chapterName`、`sortOrder`、`masteredCount`、`totalCount`、`averageMasteryPercent`）。
+- **零迁移三维主观认知负荷采集与匿名数值导出（`learning-service`）**：
+  - `POST /api/evaluations/sessions/{id}/complete`：保留 3 参 `CompleteRequest` 重载，增量支持可选整数 `iclScore`、`eclScore`、`gclScore`（1–7）；由 `CognitiveLoadCodec` 编码为 `[CL3D:ICL=x,ECL=y,GCL=z]` 写入既有 `feedback` 字段（剥离伪造前缀、严格维持 Flyway V24 零新增迁移）。
+  - `EvaluationMapper` 使用聚合表达式 `MAX(s.feedback) AS rawFeedback` 兼容 MySQL 8 `ONLY_FULL_GROUP_BY` 与 H2；`GET /api/admin/evaluations/summary`（保留 24 参 `SummaryView`）追加 `meanIcl`、`meanEcl`、`meanGcl`；`GET /api/admin/evaluations/export` 匿名 CSV 仅导出数值列 `iclScore,eclScore,gclScore`，严禁导出自由文本 `feedback`。

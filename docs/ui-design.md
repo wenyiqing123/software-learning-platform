@@ -324,3 +324,18 @@
 3. **管理端原生「运行时调度、容错与续跑监控」面板（`AdminAgentObservabilityView.vue`）**：
    - 在混合意图分布面板与工具明细之间向后兼容增设 `agent-obs-resilience-panel`，以四列响应网格展示 `TUTOR_QA`、`FANOUT_SUBAGENT`、`PPT_PIPELINE`、`COMPARE_EXPERIMENT` 四域虚拟线程舱壁活跃数/上限/排队/通过/限流与 P95 排队耗时，下方展示三类停止条件聚合标签、工具预校验/三分法重试/防循环熔断/冷外存卸载与 Steer/续跑统计芯片，并在近期脱敏追踪行展示 `runId` 与停止原因。
 4. **终版全仓静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **96 个 Vue 文件 / 4,636 处类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS（`styles-design-system.css` 58,044 B、`styles.css` 29,094 B、`styles-learning.css` 12,246 B、`styles-graph.css` 4,630 B）合计 **104,014 B**，全仓 **0 `!important`**、**0 `.vue <style>` `#hex`**；`npm run build` **0 error / 0 chunk warning**；Playwright 双视口（`1440×900` & `1280×800`）**232/232 场景 passed**（新增 `tutor-runtime-steer-resume` 及管理端四域舱壁面板检验，0 横向溢出，抽检双视口截图后彻底清空 `.ui-visual-review`）。
+
+## 四篇顶刊文献融合界面规范与视觉基线（2026-12-19）
+
+1. **自主权分层、章节掌握度对比与 SRL 计划闭环（`RecommendationsView.vue`、`CognitivePathwayPanel.vue`、`StudyPlanView.vue`）**：
+   - 推荐卡片与列表行采用语义令牌渲染红/黄/绿三色 `rec-autonomy-badge`，主 CTA 保持唯一 `.button-dark`，新增「加入今日计划」统一使用 `.button-outline` 并提供 `去执行 → /study-plan` 直达链接；
+   - `CognitivePathwayPanel.vue` 新增 `各章节掌握度横向对比` 条形图与中性底色 `pathway-pruned-savings` 裁剪减负提示；`StudyPlanView.vue` 展示 `助教建议 · ` / `推荐采纳` 徽章及高完成率阶段反思横幅。
+2. **自适应元认知脚手架、L3 自检门禁与课后微反思（`TutorStepHintCard.vue`、`TutorAnswerCard.vue`、`TutorMessageList.vue`、`TutorView.vue`）**：
+   - 流式与终态回答展示 `.tutor-scaffold-badge` 与防直接给答案引导提示胶囊 `.tutor-scaffold-guard-pill`；
+   - `TutorStepHintCard.vue` 新增 `requireSelfCheckGate`（默认 `false` 保历史兼容），仅在苏格拉底或活跃 AMS 阶段启用 L3 最小帮助确认门禁；
+   - 回答末尾按条件展示默认折叠的 `pms-micro-reflection-card`（调用费曼评估并尽力沉淀主观诊断记录）。
+3. **文献四臂消融可视化、三维主观认知负荷与观测台脚手架面板（`ExperimentsView.vue`、`ExperimentComparisonCharts.vue`、`ExperimentResultGrid.vue`、`ExperimentTaskAdminView.vue`、`EvaluationView.vue`、`EvaluationAdminView.vue`、`AdminAgentObservabilityView.vue`）**：
+   - 实验页支持切换 `KG_LITERATURE`（自动重载 `2026.2` 套件并呈现 `factCountTier` 标签），柱状图在文献模式下扩展至 5 系列（追加 `eKM`、`实体保序`），结果网格保留全部 4 条 `compliance-guard` 安全判断；`ExperimentTaskAdminView.vue` 针对非 `METHODS` 自动取消并禁用附加消融；
+   - `EvaluationView.vue` 使用 `<button type="button" role="radio">` 实现 `ICL`/`ECL`/`GCL`（1–7，可选），避免干扰既有 Paas `<input type="radio">` 交互；`EvaluationAdminView.vue` 将表格 `min-width` 保持 `680px`、单元格 `padding: 10px 8px`、表头允许换行，确保 12 列（新增 `ICL/ECL/GCL` 均值）在 `1280×800` 下零横向溢出；
+   - `AdminAgentObservabilityView.vue` 新增 `agent-obs-scaffolding-panel`（兼容无 `scaffolding` 字段的旧快照），沿用单层 `.obs-panel` 与芯片网格视觉节奏。
+4. **终版全仓静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **96 个 Vue 文件 / 4,774 处类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**，全仓 **0 `!important`**、**0 `.vue <style>` `#hex`**；`npm run build` **0 error / 0 chunk warning**；Playwright 双视口（`1440×900` & `1280×800`）**238/238 场景 passed**（0 横向溢出，抽检 `tutor-ams-pms`、`recommendations-autonomy-srl`、`admin-literature-ablation`、`admin-agent-observability`、`evaluation-table` 与 `tutor-intent-plan-localfs` 后彻底清空 `.ui-visual-review`）。

@@ -589,3 +589,23 @@ git diff --check:  pass
 | **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | **0 error / 0 chunk warning** | **100% 通过** |
 | **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`，覆盖 `tutor-runtime-steer-resume` 运行中追加/暂停、2 步快照时间线、断点续跑与 `admin-agent-observability` 四域舱壁监控，目视核验双视口截图后彻底清空 `.ui-visual-review`） | **232/232 场景 passed**（0 横向溢出、0 按钮挤压） | **100% 通过** |
 | **部署配置与仓库卫生** | `docker compose --env-file ... config --quiet`、`git diff --check`、Flyway 与合规词扫描 | Compose 双环境均 **exit 0**（对齐 31 项 `AGENTSCOPE_RUNTIME_*` 变量）；Flyway 严格 **24** 脚本；禁词 **0 命中**；`git diff --check` 退出码 **0** | **100% 通过** |
+
+---
+
+## V24 四篇顶刊文献全量融合终版验收矩阵（2026-12-19）
+
+> 在分支 `feat/four-q1-papers-integration`（基线 `c05c59d`）严格按 **规范入库（`a3a3e26`）→ M1 `ai-service`（`35f8ef7`、`8dc48ed`）→ M2 `learning-service`（`002c08c`、`9ea92d1`、`da8d08c`）→ M3 `frontend`（`27bb8e0`、`ac5004b`）→ M4 文档与总检** 顺序推进，严格维持 **Flyway V24（24 脚本）零新增迁移**、**单键 Redis ACL**、**`/api/ai/compare*` 实验物理隔离** 与 **外部 `Mecha-QA` / `edc` / NebulaGraph `Space 1/2` 只读不改**。
+
+| 验收维度 | 运行环境与执行命令 | 实测通过结果 | 结论 |
+| --- | --- | ---: | --- |
+| **Java 后端四模块全量回归** | Temurin JDK `21.0.13+9`；`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"` | **615/615 passed** | **100% 通过** |
+| ├─ `learning-common` | `AuthRevocationKeysTest`、`TraceHeadersTest` | **5/5 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `learning-service` | 含 `RecommendationAutonomyTest`、`StudyPlanPrereqPriorityTest`、`StudyPlanMapperIntegrationTest`、`KnowledgePathPlannerPruningTest`、`CognitiveLoadCodecTest`、`ExperimentMetricsLiteratureTest`、`FixedExperimentSuiteTest`、`ExperimentTaskServiceTest`、`AiExperimentControllerTest`、`EvaluationServiceTest`、`EvaluationMapperProgressIntegrationTest` | **317/317 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `ai-service` | 含 `TripleContentOrderingPlannerTest`、`KnowledgePromptLinearizerTest`、`LiteratureComparisonTest`、`AdaptiveMetacognitiveScaffoldPolicyTest`、`AnswerStreamSessionTest` 与既有运行时治理/合规守卫/200 虚拟线程舱壁并发测试 | **280/280 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| └─ `learning-gateway` | `GatewayFiltersTest` + `GatewayRouteConfigurationTest` | **13/13 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| **Python Knowledge Bridge** | `python-knowledge-bridge/.venv`；`.\.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v` | **40/40 passed** | **100% 通过** |
+| **前端单元与集成测试** | `cd frontend; npx vitest run --maxWorkers=2`（覆盖自主权推荐、章节对比与裁剪、SRL 计划、L3 自检门禁、AMS/PMS 微反思、`KG_LITERATURE` 四臂与任务禁用守卫、三维认知负荷与匿名表、观测台脚手架面板、`design-system-contract`、`compliance-guard`） | **132 文件 / 590 项 passed** | **100% 通过** |
+| **AST 类名与 CSS 合规扫描** | `node scripts/scan-vue-classes.mjs --check` & `git grep -n "!important" frontend/src/` | **96** Vue 文件 / **4,774** 类用法 / **429** 全局类 / **0 missing classes**；4 份 CSS **104,014 B**；**0 `!important`** | **100% 合规** |
+| **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | **0 error / 0 chunk warning**（3.37s） | **100% 通过** |
+| **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`，新增 `tutor-ams-pms`、`recommendations-autonomy-srl`、`admin-literature-ablation`，并验证 `evaluation-table` 12 列与 `admin-agent-observability` 脚手架面板；目视抽检截图后彻底删除 `.ui-visual-review`） | **238/238 场景 passed**（0 failures / 0 横向溢出） | **100% 通过** |
+| **部署配置与仓库卫生** | 双环境 `docker compose ... config --quiet`、Flyway 计数、7 份文档禁词扫描与 `git diff --check` | Compose 双环境均 **exit 0**；Flyway 严格 **24** 脚本；禁词 **0 命中**；`git diff --check` 退出码 **0** | **100% 通过** |
