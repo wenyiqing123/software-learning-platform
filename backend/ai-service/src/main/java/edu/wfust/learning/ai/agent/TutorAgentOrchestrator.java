@@ -4,6 +4,7 @@ import edu.wfust.learning.ai.AiFailure;
 import edu.wfust.learning.ai.AnswerRequest;
 import edu.wfust.learning.ai.AnswerResponse;
 import edu.wfust.learning.ai.AttachmentPromptSupport;
+import edu.wfust.learning.ai.KnowledgePromptLinearizer;
 import edu.wfust.learning.ai.KnowledgeRetrievalEnhancer;
 import edu.wfust.learning.ai.ModelSettings;
 import edu.wfust.learning.ai.QaMode;
@@ -35,6 +36,9 @@ import edu.wfust.learning.ai.agent.runtime.DistributedSessionLeaseManager;
 import edu.wfust.learning.ai.agent.runtime.DistributedSessionLeaseManager.LeaseHandle;
 import edu.wfust.learning.ai.agent.runtime.MidRunSteeringCoordinator;
 import edu.wfust.learning.ai.agent.runtime.ToolGuardAndRetryMiddleware;
+import edu.wfust.learning.ai.agent.scaffold.AdaptiveMetacognitiveScaffoldPolicy;
+import edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels.ScaffoldDecision;
+import edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage;
 import edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService;
 import edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools;
 import edu.wfust.learning.ai.agent.workspace.WorkspaceModels;
@@ -201,6 +205,14 @@ public class TutorAgentOrchestrator {
     private final ActiveRunRegistry activeRunRegistry;
     private final MidRunSteeringCoordinator steeringCoordinator;
     private final DistributedSessionLeaseManager leaseManager;
+    private volatile AdaptiveMetacognitiveScaffoldPolicy scaffoldPolicy = new AdaptiveMetacognitiveScaffoldPolicy(null);
+
+    @Autowired(required = false)
+    void setScaffoldPolicy(AdaptiveMetacognitiveScaffoldPolicy scaffoldPolicy) {
+        if (scaffoldPolicy != null) {
+            this.scaffoldPolicy = scaffoldPolicy;
+        }
+    }
 
     public TutorAgentOrchestrator(
             AgentScopeProperties properties,
@@ -544,6 +556,7 @@ public class TutorAgentOrchestrator {
             String localFilesPromptText = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
             boolean oneHopHitl = isOneHopHitlTurn(reqCtx) && createdPlan == null;
             boolean docOrLocalTurn = !oneHopHitl && isDocOrLocalWorkspaceTurn(route, request);
+            evaluateAndEmitScaffold(request, reqCtx, route, createdPlan != null);
 
             ThreeStateToolPermissionMiddleware permissionMiddleware = new ThreeStateToolPermissionMiddleware(
                     hitlProposalStore,
@@ -788,6 +801,7 @@ public class TutorAgentOrchestrator {
         String localFilesPromptText = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
         boolean oneHopHitl = isOneHopHitlTurn(reqCtx) && createdPlan == null;
         boolean docOrLocalTurn = !oneHopHitl && isDocOrLocalWorkspaceTurn(route, request);
+        evaluateAndEmitScaffold(request, reqCtx, route, createdPlan != null);
 
         ThreeStateToolPermissionMiddleware permissionMiddleware = new ThreeStateToolPermissionMiddleware(
                 hitlProposalStore,
@@ -1533,16 +1547,12 @@ public class TutorAgentOrchestrator {
                     .append("（历史对话中提及但未在此列出的文件已被学生删除，切勿对其调用 workspace_patch_file，如需重新生成请直接使用 workspace_write_file）\n\n");
         }
         if (!reqCtx.allowedTriples().isEmpty()) {
-            text.append("初始课程知识图谱真实证据（请直接使用 [序号] 标注引用）：\n");
+            text.append("初始课程知识图谱真实证据（已按主题分组与认知顺序编排，请直接使用 [序号] 标注引用）：\n");
             List<PythonTriple> triples = reqCtx.allowedTriples();
             int limit = Math.min(triples.size(), 12);
-            for (int i = 0; i < limit; i++) {
-                PythonTriple t = triples.get(i);
-                text.append('[').append(i + 1).append("] ")
-                        .append(t.subject()).append(" — ").append(t.predicate()).append(" — ").append(t.object())
-                        .append('\n');
-            }
-            text.append('\n');
+            text.append(KnowledgePromptLinearizer.formatGroupedDualSource(
+                    request.effectiveQuestion(), triples.subList(0, limit), 1, true));
+            text.append("\n\n");
         } else if (!request.hasAttachments() && !request.hasLocalFiles() && !oneHopHitl && request.mode() != QaMode.DIRECT) {
             text.append("初始课程知识图谱检索暂未命中三元组证据；如需核查细化概念，可委派 call_graph_evidence_coach。")
                     .append("若属于个人掌握度、错题或复习计划询问，请委派 call_learner_context_analyst。\n\n");
@@ -1560,8 +1570,12 @@ public class TutorAgentOrchestrator {
         if (localFilesPromptText != null && !localFilesPromptText.isBlank()) {
             text.append("\n\n").append(localFilesPromptText);
         }
+        ScaffoldDecision scaffold = reqCtx.scaffoldDecision();
         if (oneHopHitl) {
             text.append("\n\n").append(HITL_ACTION_TAIL_DIRECTIVE);
+        } else if (scaffold != null && scaffold.stage() != MetacognitiveStage.NONE
+                && scaffold.tailPromptConstraint() != null && !scaffold.tailPromptConstraint().isBlank()) {
+            text.append("\n\n").append(scaffold.tailPromptConstraint());
         } else if (socraticTurn) {
             text.append("\n\n").append(SOCRATIC_TAIL_CONSTRAINT);
         } else if (isDocOrLocalWorkspaceTurn(reqCtx.intentRoute(), request)) {
@@ -2059,8 +2073,45 @@ public class TutorAgentOrchestrator {
                 finalState.name(),
                 finalReason == null ? null : finalReason.name(),
                 reqCtx.checkpointCount(),
-                finalState.isResumableState()
+                finalState.isResumableState(),
+                reqCtx.scaffoldView()
         );
+    }
+
+    private void evaluateAndEmitScaffold(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            IntentRouteDecision route,
+            boolean hasExecutionPlan
+    ) {
+        if (scaffoldPolicy == null || reqCtx == null) {
+            return;
+        }
+        try {
+            boolean socraticGuidance = isSocraticGuidanceTurn(request, reqCtx);
+            ScaffoldDecision decision = scaffoldPolicy.evaluate(
+                    request,
+                    reqCtx.userId(),
+                    reqCtx.rawSessionId(),
+                    route,
+                    hasExecutionPlan,
+                    socraticGuidance,
+                    reqCtx.allowedTriples()
+            );
+            reqCtx.setScaffoldDecision(decision);
+            if (decision != null && decision.stage() != MetacognitiveStage.NONE) {
+                reqCtx.emitTrace("scaffold_state", decision.toSseMap(reqCtx.traceId()));
+                if (observabilityStore != null) {
+                    observabilityStore.recordScaffoldDecision(
+                            decision.stage(),
+                            decision.automationBiasGuarded(),
+                            decision.fadedThisTurn()
+                    );
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // 元认知支架策略异常绝不阻断主问答流程
+        }
     }
 
     public record PreparedResume(

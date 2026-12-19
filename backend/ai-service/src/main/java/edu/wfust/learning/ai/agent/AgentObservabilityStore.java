@@ -15,6 +15,7 @@ import edu.wfust.learning.ai.agent.AgentObservabilityModels.OverviewResponse;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.RecentTraceItem;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.RuntimeHealth;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.RuntimeResilienceMetrics;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.ScaffoldingMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.SubAgentStat;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.SummaryMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.ToolGovernanceMetrics;
@@ -26,6 +27,7 @@ import edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteView;
 import edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher;
 import edu.wfust.learning.ai.agent.runtime.AgentRunModels.SteerAction;
 import edu.wfust.learning.ai.agent.runtime.ToolErrorCategory;
+import edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -152,6 +154,12 @@ public class AgentObservabilityStore {
     private long steerAbortCount;
     private long resumeAttempts;
     private long resumeSuccesses;
+    private long scaffoldPlanningTurns;
+    private long scaffoldMonitoringTurns;
+    private long scaffoldAdjustingTurns;
+    private long scaffoldFadedTurns;
+    private long automationBiasInterceptions;
+    private long completedPmaLoops;
     private volatile AgentBulkheadDispatcher bulkheadDispatcher;
 
     private final Map<String, Long> subAgentInvocations = new LinkedHashMap<>();
@@ -481,6 +489,43 @@ public class AgentObservabilityStore {
     }
 
     /**
+     * 记录自适应元认知支架阶段流转与防自动化偏见拦截计数（异常全隔离，绝不保存学生原文）。
+     */
+    public void recordScaffoldDecision(
+            MetacognitiveStage stage,
+            boolean automationBiasGuarded,
+            boolean completedPmaLoop
+    ) {
+        if (stage == null || stage == MetacognitiveStage.NONE) {
+            return;
+        }
+        try {
+            ensureSnapshotLoaded();
+            PersistedSnapshot snapshotToPersist;
+            synchronized (lock) {
+                switch (stage) {
+                    case PLANNING -> scaffoldPlanningTurns++;
+                    case MONITORING -> scaffoldMonitoringTurns++;
+                    case ADJUSTING -> scaffoldAdjustingTurns++;
+                    case FADED -> scaffoldFadedTurns++;
+                    default -> {
+                    }
+                }
+                if (automationBiasGuarded && stage == MetacognitiveStage.PLANNING) {
+                    automationBiasInterceptions++;
+                }
+                if (completedPmaLoop) {
+                    completedPmaLoops++;
+                }
+                snapshotToPersist = toPersistedSnapshotLocked();
+            }
+            persistSnapshotQuietly(snapshotToPersist);
+        } catch (Throwable ex) {
+            log.debug("Ignored observability recordScaffoldDecision error: {}", ex.getMessage());
+        }
+    }
+
+    /**
      * 记录一次多轮费曼自检评测（仅脱敏计数与收敛状态，绝不保存讲解文本）。
      */
     public void recordFeynmanRound(
@@ -783,6 +828,15 @@ public class AgentObservabilityStore {
                     )
             );
 
+            ScaffoldingMetrics scaffolding = new ScaffoldingMetrics(
+                    scaffoldPlanningTurns,
+                    scaffoldMonitoringTurns,
+                    scaffoldAdjustingTurns,
+                    scaffoldFadedTurns,
+                    automationBiasInterceptions,
+                    completedPmaLoops
+            );
+
             return new OverviewResponse(
                     runtime,
                     summary,
@@ -793,7 +847,8 @@ public class AgentObservabilityStore {
                     COMPLIANCE_NOTICE,
                     Instant.ofEpochMilli(clock.millis()).toString(),
                     intents,
-                    runtimeResilience
+                    runtimeResilience,
+                    scaffolding
             );
         }
     }
@@ -929,6 +984,12 @@ public class AgentObservabilityStore {
                 this.steerAbortCount = Math.max(0L, loaded.steerAbortCount());
                 this.resumeAttempts = Math.max(0L, loaded.resumeAttempts());
                 this.resumeSuccesses = Math.max(0L, loaded.resumeSuccesses());
+                this.scaffoldPlanningTurns = Math.max(0L, loaded.scaffoldPlanningTurns());
+                this.scaffoldMonitoringTurns = Math.max(0L, loaded.scaffoldMonitoringTurns());
+                this.scaffoldAdjustingTurns = Math.max(0L, loaded.scaffoldAdjustingTurns());
+                this.scaffoldFadedTurns = Math.max(0L, loaded.scaffoldFadedTurns());
+                this.automationBiasInterceptions = Math.max(0L, loaded.automationBiasInterceptions());
+                this.completedPmaLoops = Math.max(0L, loaded.completedPmaLoops());
                 if (loaded.stopReasonDistribution() != null) {
                     this.stopReasonDistribution.putAll(loaded.stopReasonDistribution());
                 }
@@ -1035,7 +1096,13 @@ public class AgentObservabilityStore {
                 steerAbortCount,
                 resumeAttempts,
                 resumeSuccesses,
-                Map.copyOf(stopReasonDistribution)
+                Map.copyOf(stopReasonDistribution),
+                scaffoldPlanningTurns,
+                scaffoldMonitoringTurns,
+                scaffoldAdjustingTurns,
+                scaffoldFadedTurns,
+                automationBiasInterceptions,
+                completedPmaLoops
         );
     }
 
@@ -1194,8 +1261,70 @@ public class AgentObservabilityStore {
             long steerAbortCount,
             long resumeAttempts,
             long resumeSuccesses,
-            Map<String, Long> stopReasonDistribution
+            Map<String, Long> stopReasonDistribution,
+            long scaffoldPlanningTurns,
+            long scaffoldMonitoringTurns,
+            long scaffoldAdjustingTurns,
+            long scaffoldFadedTurns,
+            long automationBiasInterceptions,
+            long completedPmaLoops
     ) {
+        public PersistedSnapshot(
+                long totalRuns,
+                long successRuns,
+                long failedRuns,
+                long degradedRuns,
+                long durationSumMs,
+                long totalEstimatedTokens,
+                long socraticRuns,
+                long feynmanRuns,
+                long feynmanConvergedCount,
+                long parallelFanoutRuns,
+                long fanoutWallClockSumMs,
+                long workspaceFileOperations,
+                List<Long> durationSamples,
+                long totalProposals,
+                long pendingCount,
+                long approvedCount,
+                long rejectedCount,
+                long expiredCount,
+                long failedCount,
+                Map<String, Long> subAgentInvocations,
+                List<PersistedTool> tools,
+                List<RecentTraceItem> recentTraces,
+                long routedRuns,
+                long prunedToolCallsTotal,
+                long planRuns,
+                Map<String, Long> intentDistribution,
+                long preValidationRejects,
+                long transientErrors,
+                long validationErrors,
+                long fatalErrors,
+                long toolRetryAttempts,
+                long toolRetrySuccesses,
+                long loopDetections,
+                long circuitBreaks,
+                long offloadCount,
+                long offloadReadCount,
+                long totalOffloadedChars,
+                long checkpointSaves,
+                long steerAppendCount,
+                long steerRedirectCount,
+                long steerAbortCount,
+                long resumeAttempts,
+                long resumeSuccesses,
+                Map<String, Long> stopReasonDistribution
+        ) {
+            this(totalRuns, successRuns, failedRuns, degradedRuns, durationSumMs, totalEstimatedTokens,
+                    socraticRuns, feynmanRuns, feynmanConvergedCount, parallelFanoutRuns, fanoutWallClockSumMs,
+                    workspaceFileOperations, durationSamples, totalProposals, pendingCount, approvedCount,
+                    rejectedCount, expiredCount, failedCount, subAgentInvocations, tools, recentTraces,
+                    routedRuns, prunedToolCallsTotal, planRuns, intentDistribution,
+                    preValidationRejects, transientErrors, validationErrors, fatalErrors, toolRetryAttempts,
+                    toolRetrySuccesses, loopDetections, circuitBreaks, offloadCount, offloadReadCount,
+                    totalOffloadedChars, checkpointSaves, steerAppendCount, steerRedirectCount, steerAbortCount,
+                    resumeAttempts, resumeSuccesses, stopReasonDistribution, 0L, 0L, 0L, 0L, 0L, 0L);
+        }
         public PersistedSnapshot(
                 long totalRuns,
                 long successRuns,
@@ -1335,7 +1464,13 @@ public class AgentObservabilityStore {
                 @JsonProperty("steerAbortCount") Long steerAbortCount,
                 @JsonProperty("resumeAttempts") Long resumeAttempts,
                 @JsonProperty("resumeSuccesses") Long resumeSuccesses,
-                @JsonProperty("stopReasonDistribution") Map<String, Long> stopReasonDistribution
+                @JsonProperty("stopReasonDistribution") Map<String, Long> stopReasonDistribution,
+                @JsonProperty("scaffoldPlanningTurns") Long scaffoldPlanningTurns,
+                @JsonProperty("scaffoldMonitoringTurns") Long scaffoldMonitoringTurns,
+                @JsonProperty("scaffoldAdjustingTurns") Long scaffoldAdjustingTurns,
+                @JsonProperty("scaffoldFadedTurns") Long scaffoldFadedTurns,
+                @JsonProperty("automationBiasInterceptions") Long automationBiasInterceptions,
+                @JsonProperty("completedPmaLoops") Long completedPmaLoops
         ) {
             return new PersistedSnapshot(
                     zeroIfNull(totalRuns),
@@ -1381,7 +1516,13 @@ public class AgentObservabilityStore {
                     zeroIfNull(steerAbortCount),
                     zeroIfNull(resumeAttempts),
                     zeroIfNull(resumeSuccesses),
-                    stopReasonDistribution == null ? Map.of() : stopReasonDistribution
+                    stopReasonDistribution == null ? Map.of() : stopReasonDistribution,
+                    zeroIfNull(scaffoldPlanningTurns),
+                    zeroIfNull(scaffoldMonitoringTurns),
+                    zeroIfNull(scaffoldAdjustingTurns),
+                    zeroIfNull(scaffoldFadedTurns),
+                    zeroIfNull(automationBiasInterceptions),
+                    zeroIfNull(completedPmaLoops)
             );
         }
 

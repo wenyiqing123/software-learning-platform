@@ -5,6 +5,7 @@ import edu.wfust.learning.ai.agent.AgentExecutionModels;
 import edu.wfust.learning.ai.agent.HitlProposalModels;
 import edu.wfust.learning.ai.agent.plan.TutorPlanModels;
 import edu.wfust.learning.ai.agent.routing.TutorIntentModels;
+import edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels;
 import edu.wfust.learning.ai.client.PythonEntity;
 import edu.wfust.learning.ai.client.PythonTriple;
 import org.springframework.ai.chat.metadata.EmptyUsage;
@@ -27,7 +28,8 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
                              @JsonInclude(JsonInclude.Include.NON_NULL) String finalLoopState,
                              @JsonInclude(JsonInclude.Include.NON_NULL) String stopReason,
                              @JsonInclude(JsonInclude.Include.NON_NULL) Integer checkpointCount,
-                             @JsonInclude(JsonInclude.Include.NON_NULL) Boolean resumable) {
+                             @JsonInclude(JsonInclude.Include.NON_NULL) Boolean resumable,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) MetacognitiveScaffoldModels.MetacognitiveScaffoldView metacognitiveScaffold) {
     public AnswerResponse {
         entities = entities == null ? List.of() : List.copyOf(entities);
         triples = triples == null ? List.of() : List.copyOf(triples);
@@ -47,11 +49,29 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
                           List<AgentExecutionModels.AgentTraceStep> agentTrace,
                           List<HitlProposalModels.HitlProposalView> hitlProposals,
                           TutorIntentModels.IntentRouteView intentRoute,
+                          TutorPlanModels.ExecutionPlanView executionPlan,
+                          String runId, String finalLoopState, String stopReason,
+                          Integer checkpointCount, Boolean resumable) {
+        this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
+                timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
+                knowledgeMatched, engine, socraticMode, agentTrace, hitlProposals, intentRoute, executionPlan,
+                runId, finalLoopState, stopReason, checkpointCount, resumable, null);
+    }
+
+    public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
+                          List<PythonTriple> triples, boolean hasEvidence, long latencyMs,
+                          String prompt, String error, Provenance provenance, Timings timings,
+                          TokenUsage usage, String errorCode, GroundedRankedAnswer.Trace grounding,
+                          String experimentType, String modelVariant, String resultKey,
+                          Boolean knowledgeMatched, String engine, Boolean socraticMode,
+                          List<AgentExecutionModels.AgentTraceStep> agentTrace,
+                          List<HitlProposalModels.HitlProposalView> hitlProposals,
+                          TutorIntentModels.IntentRouteView intentRoute,
                           TutorPlanModels.ExecutionPlanView executionPlan) {
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
                 timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
                 knowledgeMatched, engine, socraticMode, agentTrace, hitlProposals, intentRoute, executionPlan,
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -65,7 +85,7 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
                 timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
                 knowledgeMatched, engine, socraticMode, agentTrace, hitlProposals, null, null,
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -78,7 +98,7 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
                 timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
                 knowledgeMatched, engine, socraticMode, agentTrace, null, null, null,
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -90,7 +110,7 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
                 timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
                 knowledgeMatched, null, null, null, null, null, null,
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -100,7 +120,7 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
                 timings, usage, errorCode, grounding, null, null, mode == null ? null : mode.name(),
                 hasEvidence && triples != null && !triples.isEmpty(), null, null, null, null, null, null,
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -111,7 +131,7 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
                 timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
                 hasEvidence && triples != null && !triples.isEmpty(), null, null, null, null, null, null,
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     public record Provenance(String runId, String comparisonId, String evidenceId, String retrievalId,

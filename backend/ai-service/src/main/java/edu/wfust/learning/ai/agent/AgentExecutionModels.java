@@ -10,6 +10,8 @@ import edu.wfust.learning.ai.agent.runtime.AgentLoopState;
 import edu.wfust.learning.ai.agent.runtime.AgentLoopStateMachine;
 import edu.wfust.learning.ai.agent.runtime.AgentStopReason;
 import edu.wfust.learning.ai.agent.runtime.ContextOffloadStore;
+import edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels.MetacognitiveScaffoldView;
+import edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels.ScaffoldDecision;
 import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
 import edu.wfust.learning.ai.client.PythonEntity;
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
@@ -124,6 +126,7 @@ public final class AgentExecutionModels {
         private final CopyOnWriteArrayList<String> steeringInstructions = new CopyOnWriteArrayList<>();
         private final AtomicReference<String> partialAnswerSnapshot = new AtomicReference<>("");
         private final AtomicReference<String> loopInterruptionMessage = new AtomicReference<>("");
+        private final AtomicReference<ScaffoldDecision> scaffoldDecision = new AtomicReference<>();
         private volatile AgentObservabilityStore observabilityStore;
 
         public StudentRequestContext(
@@ -738,6 +741,19 @@ public final class AgentExecutionModels {
 
         public AgentObservabilityStore observabilityStore() {
             return observabilityStore;
+        }
+
+        public void setScaffoldDecision(ScaffoldDecision decision) {
+            this.scaffoldDecision.set(decision);
+        }
+
+        public ScaffoldDecision scaffoldDecision() {
+            return scaffoldDecision.get();
+        }
+
+        public MetacognitiveScaffoldView scaffoldView() {
+            ScaffoldDecision d = scaffoldDecision.get();
+            return d == null ? null : d.toView();
         }
 
         public static StudentRequestContext from(io.agentscope.core.agent.RuntimeContext ctx) {
