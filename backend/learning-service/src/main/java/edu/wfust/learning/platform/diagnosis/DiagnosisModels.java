@@ -105,11 +105,26 @@ public final class DiagnosisModels {
             String reviewUrgency
     ) { }
 
+    public record ChapterMasterySummary(
+            Long chapterId,
+            String chapterName,
+            int sortOrder,
+            int masteredCount,
+            int totalCount,
+            double averageMasteryPercent
+    ) { }
+
     public record PlannedPathway(
             List<PathNodePlan> steps,
             List<PathNodePlan> rankedWeakNodes,
-            boolean cycleDetected
-    ) { }
+            boolean cycleDetected,
+            int prunedMasteredCount,
+            int estimatedSavedMinutes
+    ) {
+        public PlannedPathway(List<PathNodePlan> steps, List<PathNodePlan> rankedWeakNodes, boolean cycleDetected) {
+            this(steps, rankedWeakNodes, cycleDetected, 0, 0);
+        }
+    }
 
     public record GuidanceStepAdvice(
             String knowledgePoint,
@@ -177,8 +192,27 @@ public final class DiagnosisModels {
             List<PathNodePlan> pathwaySteps,
             boolean cycleDetected,
             GuidanceResult guidance,
-            CycleSummaryView activeCycle
-    ) { }
+            CycleSummaryView activeCycle,
+            int prunedMasteredCount,
+            int estimatedSavedMinutes,
+            List<ChapterMasterySummary> chapterSummaries
+    ) {
+        public LearningPathwayResponse(
+                Long courseId,
+                String courseName,
+                double thresholdPercent,
+                ProfileResult profile,
+                List<NodeState> nodeStates,
+                List<PathNodePlan> rankedWeakNodes,
+                List<PathNodePlan> pathwaySteps,
+                boolean cycleDetected,
+                GuidanceResult guidance,
+                CycleSummaryView activeCycle
+        ) {
+            this(courseId, courseName, thresholdPercent, profile, nodeStates, rankedWeakNodes,
+                    pathwaySteps, cycleDetected, guidance, activeCycle, 0, 0, List.of());
+        }
+    }
 
     public record FeynmanRecordRequest(
             @Positive Long knowledgePointId,

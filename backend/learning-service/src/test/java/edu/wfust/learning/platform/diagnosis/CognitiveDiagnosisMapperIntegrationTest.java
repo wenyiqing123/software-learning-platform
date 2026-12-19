@@ -74,7 +74,8 @@ class CognitiveDiagnosisMapperIntegrationTest {
                 CREATE TABLE course_chapter (
                     id BIGINT PRIMARY KEY,
                     course_id BIGINT,
-                    name VARCHAR(120)
+                    name VARCHAR(120),
+                    sort_order INT DEFAULT 0
                 );
                 CREATE TABLE knowledge_point (
                     id BIGINT PRIMARY KEY,
@@ -135,7 +136,7 @@ class CognitiveDiagnosisMapperIntegrationTest {
         String seedSql = """
                 INSERT INTO sys_user VALUES (1, 'stu1', '李同学', 'STUDENT'), (2, 'admin', '王教师', 'ADMIN');
                 INSERT INTO course VALUES (1, 'SE-2026', '软件工程', TRUE);
-                INSERT INTO course_chapter VALUES (10, 1, '需求工程');
+                INSERT INTO course_chapter VALUES (10, 1, '需求工程', 1);
                 INSERT INTO knowledge_point VALUES (100, 1, 10, '需求分析', '需求分析', TRUE);
                 INSERT INTO quiz_question (id, course_id, knowledge_point_id, difficulty, enabled) VALUES (200, 1, 100, 4, TRUE), (201, 1, 100, 2, TRUE);
                 INSERT INTO quiz_attempt (id, user_id, question_id, is_correct, submitted_at) VALUES (300, 1, 200, 0, CURRENT_TIMESTAMP(6)), (301, 1, 201, 1, CURRENT_TIMESTAMP(6));
@@ -169,6 +170,20 @@ class CognitiveDiagnosisMapperIntegrationTest {
         assertThat(resources).singleElement().satisfies(row -> {
             assertThat(row.sectionCompleted()).isTrue();
             assertThat(row.microLessonId()).isEqualTo(500L);
+        });
+
+        var userResources = mapper.sectionResourcesByUser(1L);
+        assertThat(userResources).singleElement().satisfies(row -> {
+            assertThat(row.knowledgePointId()).isEqualTo(100L);
+            assertThat(row.sectionCompleted()).isTrue();
+            assertThat(row.microLessonId()).isEqualTo(500L);
+        });
+
+        var chapters = mapper.courseChaptersByCourse(1L);
+        assertThat(chapters).singleElement().satisfies(ch -> {
+            assertThat(ch.chapterId()).isEqualTo(10L);
+            assertThat(ch.chapterName()).isEqualTo("需求工程");
+            assertThat(ch.sortOrder()).isEqualTo(1);
         });
 
         var flashcards = mapper.flashcardStatesByUser(1L, 1L, now);

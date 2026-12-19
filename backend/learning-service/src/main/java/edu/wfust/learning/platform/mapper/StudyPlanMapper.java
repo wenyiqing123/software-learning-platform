@@ -98,7 +98,9 @@ public interface StudyPlanMapper {
         SELECT q.id AS targetId,q.stem AS title,COALESCE(kp.name,'课程练习') AS detail,c.id AS courseId,
                COALESCE(m.mastery_score,0) AS mastery,
                m.peak_mastery AS peakMastery,
-               m.last_studied_at AS lastStudiedAt
+               m.last_studied_at AS lastStudiedAt,
+               kp.id AS knowledgePointId,
+               kp.prerequisites_json AS prerequisitesJson
         FROM quiz_question q JOIN course c ON c.id=q.course_id AND c.enabled=TRUE
         LEFT JOIN knowledge_point kp ON kp.id=q.knowledge_point_id
         LEFT JOIN knowledge_mastery m ON m.knowledge_point_id=q.knowledge_point_id AND m.user_id=#{userId}
@@ -108,6 +110,13 @@ public interface StudyPlanMapper {
         ORDER BY COALESCE(m.mastery_score,0),q.difficulty DESC,q.id
         """)
     List<PracticeCandidate> practiceCandidates(@Param("userId") long userId);
+    @Select("""
+        SELECT m.knowledge_point_id
+        FROM knowledge_mastery m
+        WHERE m.user_id = #{userId}
+          AND (COALESCE(m.peak_mastery, 0) >= 60 OR COALESCE(m.mastery_score, 0) >= 60)
+        """)
+    List<Long> unlockedKnowledgePointIds(@Param("userId") long userId);
     record PlanRow(Long id,Long userId,LocalDate planDate,Integer budgetMinutes) { }
     record TaskRow(Long id,Long planId,Long userId,String type,Long targetId,String title,String detail,Integer minutes,String reason,String state,Integer sortOrder,Long courseId) { }
     class ReviewCandidate {
@@ -125,11 +134,13 @@ public interface StudyPlanMapper {
         public String getDetail(){return detail;} public void setDetail(String value){detail=value;}
     }
     class PracticeCandidate {
-        private Long targetId,courseId; private String title,detail; private Double mastery,peakMastery; private LocalDateTime lastStudiedAt;
+        private Long targetId,courseId,knowledgePointId; private String title,detail,prerequisitesJson; private Double mastery,peakMastery; private LocalDateTime lastStudiedAt;
         public Long getTargetId(){return targetId;} public void setTargetId(Long value){targetId=value;}
         public Long getCourseId(){return courseId;} public void setCourseId(Long value){courseId=value;}
+        public Long getKnowledgePointId(){return knowledgePointId;} public void setKnowledgePointId(Long value){knowledgePointId=value;}
         public String getTitle(){return title;} public void setTitle(String value){title=value;}
         public String getDetail(){return detail;} public void setDetail(String value){detail=value;}
+        public String getPrerequisitesJson(){return prerequisitesJson;} public void setPrerequisitesJson(String value){prerequisitesJson=value;}
         public Double getMastery(){return mastery;} public void setMastery(Double value){mastery=value;}
         public Double getPeakMastery(){return peakMastery;} public void setPeakMastery(Double value){peakMastery=value;}
         public LocalDateTime getLastStudiedAt(){return lastStudiedAt;} public void setLastStudiedAt(LocalDateTime value){lastStudiedAt=value;}

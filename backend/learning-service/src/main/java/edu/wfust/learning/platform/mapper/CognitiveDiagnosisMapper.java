@@ -67,6 +67,37 @@ public interface CognitiveDiagnosisMapper {
     List<SectionResourceRow> sectionResourcesByCourse(@Param("courseId") long courseId, @Param("userId") long userId);
 
     @Select("""
+        SELECT sec.knowledge_point_id AS knowledgePointId,
+               sec.id AS sectionId,
+               sec.title AS sectionTitle,
+               COALESCE(prog.completed, FALSE) AS sectionCompleted,
+               ml.id AS microLessonId,
+               ml.title AS microLessonTitle
+        FROM course_study_section sec
+        JOIN course c ON c.id = sec.course_id AND c.enabled = TRUE
+        LEFT JOIN course_study_progress prog ON prog.section_id = sec.id AND prog.user_id = #{userId}
+        LEFT JOIN (
+            SELECT d.section_id, MAX(d.id) AS latest_id
+            FROM micro_lesson_draft d
+            WHERE d.status = 'PUBLISHED'
+            GROUP BY d.section_id
+        ) pub ON pub.section_id = sec.id
+        LEFT JOIN micro_lesson_draft ml ON ml.id = pub.latest_id
+        ORDER BY sec.course_id, sec.id
+        """)
+    List<SectionResourceRow> sectionResourcesByUser(@Param("userId") long userId);
+
+    @Select("""
+        SELECT ch.id AS chapterId,
+               ch.name AS chapterName,
+               COALESCE(ch.sort_order, 0) AS sortOrder
+        FROM course_chapter ch
+        WHERE ch.course_id = #{courseId}
+        ORDER BY COALESCE(ch.sort_order, 0), ch.id
+        """)
+    List<CourseChapterRow> courseChaptersByCourse(@Param("courseId") long courseId);
+
+    @Select("""
         SELECT fr.knowledge_point_id AS knowledgePointId,
                COALESCE(fr.review_count, 0) AS reviewCount,
                CASE WHEN fr.next_due_at IS NULL OR fr.next_due_at <= #{now} THEN TRUE ELSE FALSE END AS due
@@ -143,6 +174,7 @@ public interface CognitiveDiagnosisMapper {
                             Integer misconceptionCount, Double comprehensionScore, LocalDateTime createdAt) { }
     record SectionResourceRow(Long knowledgePointId, Long sectionId, String sectionTitle, Boolean sectionCompleted,
                               Long microLessonId, String microLessonTitle) { }
+    record CourseChapterRow(Long chapterId, String chapterName, Integer sortOrder) { }
     record FlashcardStateRow(Long knowledgePointId, Integer reviewCount, Boolean due) { }
     record HighDifficultyErrorRow(Long knowledgePointId, Long errorCount) { }
     record ProfileCountRow(String profileType, Long learnerCount) { }

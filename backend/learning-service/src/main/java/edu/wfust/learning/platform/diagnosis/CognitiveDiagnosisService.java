@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import edu.wfust.learning.platform.cache.RedisCacheClient;
 import edu.wfust.learning.platform.cache.RedisKeys;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.ChapterMasterySummary;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.CycleSummaryView;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordRequest;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordResponse;
@@ -24,6 +25,7 @@ import edu.wfust.learning.platform.entity.KnowledgePointEntity;
 import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.CognitiveDiagnosisCycleMapper;
 import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper;
+import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper.CourseChapterRow;
 import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper.DifficultyAttemptRow;
 import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper.FlashcardStateRow;
 import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper.LatestFeynmanRow;
@@ -51,6 +53,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -372,8 +375,60 @@ public class CognitiveDiagnosisService {
                 planned.steps(),
                 planned.cycleDetected(),
                 guidance,
-                cycleView
+                cycleView,
+                planned.prunedMasteredCount(),
+                planned.estimatedSavedMinutes(),
+                buildChapterSummaries(course.getId(), states)
         );
+    }
+
+    private List<ChapterMasterySummary> buildChapterSummaries(long courseId, List<NodeState> states) {
+        if (states == null || states.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, CourseChapterRow> chapterMeta = new HashMap<>();
+        List<CourseChapterRow> rows = diagnosisMapper.courseChaptersByCourse(courseId);
+        if (rows != null) {
+            for (CourseChapterRow row : rows) {
+                if (row != null && row.chapterId() != null) {
+                    chapterMeta.put(row.chapterId(), row);
+                }
+            }
+        }
+        Map<Long, List<NodeState>> grouped = new LinkedHashMap<>();
+        for (NodeState state : states) {
+            long cid = state.chapterId() == null ? 0L : state.chapterId();
+            grouped.computeIfAbsent(cid, k -> new ArrayList<>()).add(state);
+        }
+        List<ChapterMasterySummary> summaries = new ArrayList<>();
+        int fallbackSeq = 1;
+        for (Map.Entry<Long, List<NodeState>> entry : grouped.entrySet()) {
+            long cid = entry.getKey();
+            List<NodeState> chapterStates = entry.getValue();
+            CourseChapterRow meta = chapterMeta.get(cid);
+            String chapterName;
+            int sortOrder;
+            if (meta != null) {
+                chapterName = (meta.chapterName() == null || meta.chapterName().isBlank())
+                        ? "第 " + fallbackSeq + " 章"
+                        : meta.chapterName();
+                sortOrder = meta.sortOrder() == null ? fallbackSeq : meta.sortOrder();
+            } else if (cid == 0L) {
+                chapterName = "未分章节";
+                sortOrder = Integer.MAX_VALUE;
+            } else {
+                chapterName = "第 " + fallbackSeq + " 章";
+                sortOrder = fallbackSeq;
+            }
+            int total = chapterStates.size();
+            int mastered = (int) chapterStates.stream().filter(s -> !s.weak()).count();
+            double avg = round1(chapterStates.stream().mapToDouble(NodeState::thetaPercent).average().orElse(0.0));
+            summaries.add(new ChapterMasterySummary(cid, chapterName, sortOrder, mastered, total, avg));
+            fallbackSeq++;
+        }
+        summaries.sort(Comparator.comparingInt(ChapterMasterySummary::sortOrder)
+                .thenComparingLong(ChapterMasterySummary::chapterId));
+        return summaries;
     }
 
     private <T> T executeInTx(Supplier<T> action) {

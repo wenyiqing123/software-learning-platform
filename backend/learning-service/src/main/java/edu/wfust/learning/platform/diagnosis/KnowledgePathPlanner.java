@@ -35,7 +35,7 @@ public final class KnowledgePathPlanner {
 
     public static PlannedPathway plan(List<NodeState> states, ProfileResult profile) {
         if (states == null || states.isEmpty()) {
-            return new PlannedPathway(List.of(), List.of(), false);
+            return new PlannedPathway(List.of(), List.of(), false, 0, 0);
         }
 
         Map<Long, NodeState> byId = new LinkedHashMap<>();
@@ -98,8 +98,9 @@ public final class KnowledgePathPlanner {
         Set<Long> seedIds = new LinkedHashSet<>();
         seeds.forEach(s -> seedIds.add(s.knowledgePointId()));
 
-        // 从目标节点沿先修边反向 BFS，仅补充未稳固掌握或 DUE 的前置辅助节点，已稳固掌握祖先予以裁剪
+        // 从目标节点沿先修边反向 BFS，仅补充未稳固掌握或 DUE 的前置辅助节点，已稳固掌握祖先予以裁剪并统计减负规模
         Set<Long> subgraphIds = new LinkedHashSet<>(seedIds);
+        Set<Long> prunedIds = new LinkedHashSet<>();
         ArrayDeque<Long> queue = new ArrayDeque<>(seedIds);
         while (!queue.isEmpty()) {
             Long currentId = queue.poll();
@@ -112,9 +113,14 @@ public final class KnowledgePathPlanner {
                 if (prereqNeedsFix) {
                     subgraphIds.add(pid);
                     queue.add(pid);
+                } else {
+                    prunedIds.add(pid);
                 }
             }
         }
+        prunedIds.removeAll(subgraphIds);
+        int prunedMasteredCount = prunedIds.size();
+        int estimatedSavedMinutes = prunedMasteredCount * 15;
 
         // 在诱导子图上执行 Kahn 拓扑排序（含环路安全防呆）
         Map<Long, Integer> inDegree = new HashMap<>();
@@ -192,7 +198,7 @@ public final class KnowledgePathPlanner {
             pathwaySteps.add(toPlan(i + 1, s, priorityMap.get(id), byId, profile, roleCode, roleLabel));
         }
 
-        return new PlannedPathway(pathwaySteps, rankedWeakNodes, cycleDetected);
+        return new PlannedPathway(pathwaySteps, rankedWeakNodes, cycleDetected, prunedMasteredCount, estimatedSavedMinutes);
     }
 
     private static double computePrereqReadyRatio(NodeState node, Map<Long, NodeState> byId) {

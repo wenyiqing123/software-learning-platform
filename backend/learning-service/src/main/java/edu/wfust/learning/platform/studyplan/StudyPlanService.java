@@ -12,9 +12,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class StudyPlanService {
@@ -72,22 +74,31 @@ public class StudyPlanService {
             remaining=add(plan,userId,"REVIEW",candidate.getTargetId(),candidate.getTitle(),candidate.getDetail(),REVIEW_MINUTES,"已到复习时间",remaining,order++,finalized,candidate.getCourseId());
         for(var candidate:plans.readingCandidates(userId))
             remaining=add(plan,userId,"READING",candidate.getTargetId(),candidate.getTitle(),candidate.getDetail(),READ_MINUTES,"课程小节尚未标记完成",remaining,order++,finalized,candidate.getCourseId());
-        record ScoredPractice(StudyPlanMapper.PracticeCandidate candidate, double effective) { }
+        record ScoredPractice(StudyPlanMapper.PracticeCandidate candidate, double effective, boolean prereqReady) { }
         List<ScoredPractice> practiceList = new ArrayList<>();
         var rawPractice = plans.practiceCandidates(userId);
         if (rawPractice != null) {
+            List<Long> rawUnlocked = plans.unlockedKnowledgePointIds(userId);
+            Set<Long> unlockedIds = rawUnlocked == null ? Set.of() : new HashSet<>(rawUnlocked);
             for (var candidate : rawPractice) {
                 double effective = retentionPolicy.evaluate(
                         candidate.getMastery(), candidate.getPeakMastery(), candidate.getLastStudiedAt(), clock).effectiveMastery();
                 if (effective < MasteryRetentionPolicy.MASTERED_THRESHOLD) {
-                    practiceList.add(new ScoredPractice(candidate, effective));
+                    List<Long> prereqIds = parsePrerequisiteIds(candidate.getPrerequisitesJson());
+                    boolean prereqReady = prereqIds.isEmpty() || unlockedIds.containsAll(prereqIds);
+                    practiceList.add(new ScoredPractice(candidate, effective, prereqReady));
                 }
             }
-            practiceList.sort(Comparator.comparingDouble(ScoredPractice::effective));
+            practiceList.sort(Comparator.comparing(ScoredPractice::prereqReady).reversed()
+                    .thenComparingDouble(ScoredPractice::effective));
         }
         for(var sp : practiceList) {
             var candidate = sp.candidate();
-            remaining=add(plan,userId,"PRACTICE",candidate.getTargetId(),candidate.getTitle(),candidate.getDetail(),PRACTICE_MINUTES,"相关知识点掌握记录低于 60",remaining,order++,finalized,candidate.getCourseId());
+            long roundedEffective = Math.round(sp.effective());
+            String reason = sp.prereqReady()
+                    ? "先修已就绪 · 当前保持估值 " + roundedEffective + "%，建议靶向巩固"
+                    : "存在未达标先修，建议优先完成前置阅读（当前保持估值 " + roundedEffective + "%）";
+            remaining=add(plan,userId,"PRACTICE",candidate.getTargetId(),candidate.getTitle(),candidate.getDetail(),PRACTICE_MINUTES,reason,remaining,order++,finalized,candidate.getCourseId());
         }
         return view(plan,plans.tasks(userId,plan.id()));
     }
@@ -220,6 +231,38 @@ public class StudyPlanService {
         }
         String prefixed = clean.startsWith(CUSTOM_REASON_PREFIX) ? clean : CUSTOM_REASON_PREFIX + clean;
         return truncate(prefixed, 300);
+    }
+
+    static List<Long> parsePrerequisiteIds(String prerequisitesJson) {
+        if (prerequisitesJson == null) {
+            return List.of();
+        }
+        String trimmed = prerequisitesJson.trim();
+        if (trimmed.isEmpty() || "[]".equals(trimmed)) {
+            return List.of();
+        }
+        if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+            trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
+        }
+        if (trimmed.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = new ArrayList<>();
+        for (String token : trimmed.split(",")) {
+            String cleaned = token.replace("\"", "").trim();
+            if (cleaned.isEmpty()) {
+                continue;
+            }
+            try {
+                long value = Long.parseLong(cleaned);
+                if (value > 0) {
+                    ids.add(value);
+                }
+            } catch (NumberFormatException ignored) {
+                return List.of();
+            }
+        }
+        return ids;
     }
 
     private static String truncate(String text, int maxLen) {
