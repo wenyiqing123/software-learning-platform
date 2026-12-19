@@ -304,4 +304,61 @@ public class AiExperimentControllerTest {
                         .content("{\"ratings\":{\"DIRECT\":5}}"))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    void adminLiteratureExperimentRoutesToFourArmClientAndRejectsIncludeAblations() throws Exception {
+        // includeAblations=true -> 400
+        mvc.perform(post("/api/experiments/run")
+                        .with(user("1").roles("ADMIN"))
+                        .header("Authorization", "Bearer admin-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "question": "对比黑盒测试与白盒测试",
+                                  "experimentType": "KG_LITERATURE",
+                                  "includeAblations": true
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(comparisonClient);
+
+        // 正常 4 臂调用
+        when(comparisonClient.compareLiterature(eq("对比黑盒测试与白盒测试"), anyString())).thenReturn(List.of(
+                Map.of("resultKey", "DIRECT", "mode", "DIRECT", "answer", "直答"),
+                Map.of("resultKey", "ABLATION_FLAT_TRIPLES", "mode", "ABLATION_FLAT_TRIPLES", "answer", "平铺"),
+                Map.of("resultKey", "ABLATION_KGCDP_GROUPED", "mode", "ABLATION_KGCDP_GROUPED", "answer", "分组"),
+                Map.of("resultKey", "HYBRID_KG_PASSAGE", "mode", "HYBRID_KG_PASSAGE", "answer", "双源")
+        ));
+        doAnswer(inv -> {
+            AiExperimentEntity entity = inv.getArgument(0);
+            entity.setId(202L);
+            return 1;
+        }).when(experimentMapper).insert(any(AiExperimentEntity.class));
+
+        AiExperimentEntity saved = new AiExperimentEntity();
+        saved.setId(202L);
+        saved.setUserId(1L);
+        saved.setQuestion("对比黑盒测试与白盒测试");
+        saved.setResultsJson("[{\"mode\":\"DIRECT\",\"resultKey\":\"DIRECT\",\"answer\":\"直答\"},{\"mode\":\"ABLATION_FLAT_TRIPLES\",\"resultKey\":\"ABLATION_FLAT_TRIPLES\",\"answer\":\"平铺\"},{\"mode\":\"ABLATION_KGCDP_GROUPED\",\"resultKey\":\"ABLATION_KGCDP_GROUPED\",\"answer\":\"分组\"},{\"mode\":\"HYBRID_KG_PASSAGE\",\"resultKey\":\"HYBRID_KG_PASSAGE\",\"answer\":\"双源\"}]");
+        saved.setRatingsJson("{}");
+        saved.setEvaluationJson("{\"source\":\"SERVER_AI_SERVICE\",\"experimentType\":\"KG_LITERATURE\",\"note\":\"文献四臂消融\",\"metricsByMode\":{}}");
+        when(experimentMapper.selectById(202L)).thenReturn(saved);
+
+        mvc.perform(post("/api/experiments/run")
+                        .with(user("1").roles("ADMIN"))
+                        .header("Authorization", "Bearer admin-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "question": "对比黑盒测试与白盒测试",
+                                  "experimentType": "KG_LITERATURE",
+                                  "expectedEntities": ["黑盒测试", "白盒测试"]
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.evaluation.experimentType").value("KG_LITERATURE"))
+                .andExpect(jsonPath("$.results.length()").value(4));
+
+        verify(comparisonClient).compareLiterature(eq("对比黑盒测试与白盒测试"), anyString());
+    }
 }

@@ -35,6 +35,7 @@ public class ExperimentTaskService {
     public TaskView createTask(Long userId,CreateTaskRequest request){
         if(request==null||request.question()==null||request.question().isBlank())throw bad("实验题目不能为空");
         if("QWEN_MATRIX".equals(request.experimentType())&&request.includeAblations())throw bad("Qwen 矩阵任务不包含消融条件");
+        if("KG_LITERATURE".equals(request.experimentType())&&request.includeAblations())throw bad("文献四臂消融任务不包含消融条件");
         var row=new ExperimentTaskEntity();row.setTitle(request.title().trim());row.setDescription(request.description()==null?"":request.description().trim());row.setExperimentType(request.experimentType());row.setQuestion(request.question().trim());row.setReferenceAnswer(request.referenceAnswer()==null?"":request.referenceAnswer().trim());row.setExpectedEntitiesJson(json.writeValueAsString(request.expectedEntities()==null?List.of():request.expectedEntities()));row.setIncludeAblations(request.includeAblations());row.setStatus("DRAFT");row.setCreatedBy(userId);tasks.insert(row);return view(row);
     }
     @PreAuthorize("hasRole('ADMIN')") public List<TaskView> listTasks(){return tasks.selectList(new QueryWrapper<ExperimentTaskEntity>().orderByDesc("id")).stream().map(this::view).toList();}

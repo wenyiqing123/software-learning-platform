@@ -126,7 +126,10 @@ public class EvaluationService {
         long elapsed=java.time.Duration.between(serverStart,now).getSeconds();
         if(elapsed<1||elapsed>86400) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"任务用时必须在1秒到24小时之间");
         if(request.psychologicalEffort()<1||request.psychologicalEffort()>9) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"心理努力评分必须在1到9之间");
-        String feedback=request.feedback()==null?"":request.feedback().strip();
+        validateCognitiveLoadScore(request.iclScore());
+        validateCognitiveLoadScore(request.eclScore());
+        validateCognitiveLoadScore(request.gclScore());
+        String feedback=CognitiveLoadCodec.encode(request.iclScore(),request.eclScore(),request.gclScore(),request.feedback());
         if(feedback.length()>2000) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"反馈不能超过2000字");
         mapper.complete(userId,sessionId,(int)elapsed,request.psychologicalEffort(),feedback,now);
         if(row.getAssignmentId()!=null&&taskService!=null){
@@ -152,22 +155,31 @@ public class EvaluationService {
             return byCondition.entrySet().stream().map(entry -> {
                 var rows=entry.getValue().stream().map(row->new EvaluationStatistics.Row(row.userId(),row.conditionKey(),row.taskKey(),row.taskOrder(),row.elapsedSeconds(),row.effort(),row.preScore(),row.postScore(),row.delayedScore())).toList();
                 long feedback=entry.getValue().stream().filter(row -> Boolean.TRUE.equals(row.feedbackProvided())).count();
-                return toSummary(EvaluationStatistics.summarize(entry.getKey(),rows),feedback);
+                var loads=entry.getValue().stream().map(row->CognitiveLoadCodec.parse(row.rawFeedback())).toList();
+                Double meanIcl=meanNullable(loads.stream().map(CognitiveLoadCodec.CognitiveLoad3D::icl).toList());
+                Double meanEcl=meanNullable(loads.stream().map(CognitiveLoadCodec.CognitiveLoad3D::ecl).toList());
+                Double meanGcl=meanNullable(loads.stream().map(CognitiveLoadCodec.CognitiveLoad3D::gcl).toList());
+                return toSummary(EvaluationStatistics.summarize(entry.getKey(),rows),feedback,meanIcl,meanEcl,meanGcl);
             }).toList();
         }
-        return mapper.summary(conditionKey).stream().map(row->new SummaryView(row.conditionKey(),row.sampleCount(),null,null,null,round(row.meanPreScore()),round(row.meanPostScore()),null,null,null,null,null,null,null,round(row.meanGain()),round(row.meanEffort()),null,null,null,round(row.meanElapsedSeconds()),null,null,null,row.feedbackCount())).toList();
+        return mapper.summary(conditionKey).stream().map(row->new SummaryView(row.conditionKey(),row.sampleCount(),null,null,null,round(row.meanPreScore()),round(row.meanPostScore()),null,null,null,null,null,null,null,round(row.meanGain()),round(row.meanEffort()),null,null,null,round(row.meanElapsedSeconds()),null,null,null,row.feedbackCount(),null,null,null)).toList();
     }
 
     public String exportAnonymized(String conditionKey){
-        StringBuilder csv=new StringBuilder("participantCode,conditionKey,taskKey,taskOrder,elapsedSeconds,psychologicalEffort,preScore,postScore,delayedScore\n");
-        for(var row:mapper.completedRows(conditionKey)) csv.append(csv(EvaluationStatistics.participantCode(row.userId()))).append(',').append(csv(row.conditionKey())).append(',').append(csv(row.taskKey())).append(',').append(csv(row.taskOrder())).append(',').append(value(row.elapsedSeconds())).append(',').append(value(row.effort())).append(',').append(value(row.preScore())).append(',').append(value(row.postScore())).append(',').append(value(row.delayedScore())).append('\n');
+        StringBuilder csv=new StringBuilder("participantCode,conditionKey,taskKey,taskOrder,elapsedSeconds,psychologicalEffort,preScore,postScore,delayedScore,iclScore,eclScore,gclScore\n");
+        for(var row:mapper.completedRows(conditionKey)){
+            var cl=CognitiveLoadCodec.parse(row.rawFeedback());
+            csv.append(csv(EvaluationStatistics.participantCode(row.userId()))).append(',').append(csv(row.conditionKey())).append(',').append(csv(row.taskKey())).append(',').append(csv(row.taskOrder())).append(',').append(value(row.elapsedSeconds())).append(',').append(value(row.effort())).append(',').append(value(row.preScore())).append(',').append(value(row.postScore())).append(',').append(value(row.delayedScore())).append(',').append(value(cl.icl())).append(',').append(value(cl.ecl())).append(',').append(value(cl.gcl())).append('\n');
+        }
         return csv.toString();
     }
 
     private EvaluationMapper.SessionRow owned(long userId,long id){var row=mapper.findSession(userId,id);if(row==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"评估会话不存在或不属于当前用户");return row;}
     private boolean ownsAssignment(long userId,long assignmentId){ExperimentAssignmentEntity assignment=assignments.selectById(assignmentId);return assignment!=null&&Long.valueOf(userId).equals(assignment.getUserId());}
     private SessionView view(EvaluationMapper.SessionRow row){return new SessionView(row.getId(),row.getConditionKey(),row.getTaskKey(),row.getTaskOrder(),row.getAssignmentId(),row.getConsentVersion(),row.getStartedAt(),row.getCompletedAt(),row.getElapsedSeconds(),row.getPsychologicalEffort(),row.getFeedback());}
-    private SummaryView toSummary(EvaluationStatistics.Summary stats,long feedbackCount){return new SummaryView(stats.conditionKey(),(long)stats.sampleCount(),stats.medianPreScore(),stats.stddevPreScore(),stats.iqrPreScore(),stats.meanPreScore(),stats.meanPostScore(),stats.medianPostScore(),stats.stddevPostScore(),stats.iqrPostScore(),stats.meanDelayedScore(),stats.medianDelayedScore(),stats.stddevDelayedScore(),stats.iqrDelayedScore(),stats.meanGain(),stats.meanEffort(),stats.medianEffort(),stats.stddevEffort(),stats.iqrEffort(),stats.meanElapsedSeconds(),stats.medianElapsedSeconds(),stats.stddevElapsedSeconds(),stats.iqrElapsedSeconds(),feedbackCount);}
+    private SummaryView toSummary(EvaluationStatistics.Summary stats,long feedbackCount,Double meanIcl,Double meanEcl,Double meanGcl){return new SummaryView(stats.conditionKey(),(long)stats.sampleCount(),stats.medianPreScore(),stats.stddevPreScore(),stats.iqrPreScore(),stats.meanPreScore(),stats.meanPostScore(),stats.medianPostScore(),stats.stddevPostScore(),stats.iqrPostScore(),stats.meanDelayedScore(),stats.medianDelayedScore(),stats.stddevDelayedScore(),stats.iqrDelayedScore(),stats.meanGain(),stats.meanEffort(),stats.medianEffort(),stats.stddevEffort(),stats.iqrEffort(),stats.meanElapsedSeconds(),stats.medianElapsedSeconds(),stats.stddevElapsedSeconds(),stats.iqrElapsedSeconds(),feedbackCount,meanIcl,meanEcl,meanGcl);}
+    private static void validateCognitiveLoadScore(Integer score){if(score!=null&&(score<1||score>7))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"三维主观认知负荷（ICL/ECL/GCL）评分必须在 1 到 7 之间");}
+    private static Double meanNullable(List<Integer> values){var present=values.stream().filter(java.util.Objects::nonNull).toList();if(present.isEmpty())return null;return round(present.stream().mapToInt(Integer::intValue).average().orElse(0.0));}
     private String write(List<String> responses){try{return json.writeValueAsString(responses==null?List.of():responses);}catch(Exception e){throw new IllegalStateException("无法保存测量答案",e);}}
     private static Double round(Double value){return value==null?null:Math.round(value*100.0)/100.0;}
     private static String csv(Object value){if(value==null)return "";String text=String.valueOf(value).replace("\"","\"\"");return text.contains(",")||text.contains("\n")?"\""+text+"\"":text;}
@@ -198,11 +210,19 @@ public class EvaluationService {
 
     public record StartRequest(String conditionKey,String taskKey,String taskOrder,Long assignmentId,String consentVersion,boolean consentAccepted) { public StartRequest(String conditionKey,String taskKey,String consentVersion,boolean consentAccepted){this(conditionKey,taskKey,null,null,consentVersion,consentAccepted);} }
     public record MeasureRequest(String phase,double score,List<String> responses) { }
-    public record CompleteRequest(int elapsedSeconds,int psychologicalEffort,String feedback) { }
+    public record CompleteRequest(int elapsedSeconds,int psychologicalEffort,String feedback,Integer iclScore,Integer eclScore,Integer gclScore) {
+        public CompleteRequest(int elapsedSeconds,int psychologicalEffort,String feedback){
+            this(elapsedSeconds,psychologicalEffort,feedback,null,null,null);
+        }
+    }
     public record SessionView(Long id,String conditionKey,String taskKey,String taskOrder,Long assignmentId,String consentVersion,LocalDateTime startedAt,LocalDateTime completedAt,Integer elapsedSeconds,Integer psychologicalEffort,String feedback,List<String> completedPhases) {
         public SessionView(Long id,String conditionKey,String taskKey,String taskOrder,Long assignmentId,String consentVersion,LocalDateTime startedAt,LocalDateTime completedAt,Integer elapsedSeconds,Integer psychologicalEffort,String feedback){
             this(id,conditionKey,taskKey,taskOrder,assignmentId,consentVersion,startedAt,completedAt,elapsedSeconds,psychologicalEffort,feedback,List.of());
         }
     }
-    public record SummaryView(String conditionKey,Long sampleCount,Double medianPreScore,Double stddevPreScore,Double iqrPreScore,Double meanPreScore,Double meanPostScore,Double medianPostScore,Double stddevPostScore,Double iqrPostScore,Double meanDelayedScore,Double medianDelayedScore,Double stddevDelayedScore,Double iqrDelayedScore,Double meanGain,Double meanEffort,Double medianEffort,Double stddevEffort,Double iqrEffort,Double meanElapsedSeconds,Double medianElapsedSeconds,Double stddevElapsedSeconds,Double iqrElapsedSeconds,Long feedbackCount) { }
+    public record SummaryView(String conditionKey,Long sampleCount,Double medianPreScore,Double stddevPreScore,Double iqrPreScore,Double meanPreScore,Double meanPostScore,Double medianPostScore,Double stddevPostScore,Double iqrPostScore,Double meanDelayedScore,Double medianDelayedScore,Double stddevDelayedScore,Double iqrDelayedScore,Double meanGain,Double meanEffort,Double medianEffort,Double stddevEffort,Double iqrEffort,Double meanElapsedSeconds,Double medianElapsedSeconds,Double stddevElapsedSeconds,Double iqrElapsedSeconds,Long feedbackCount,Double meanIcl,Double meanEcl,Double meanGcl) {
+        public SummaryView(String conditionKey,Long sampleCount,Double medianPreScore,Double stddevPreScore,Double iqrPreScore,Double meanPreScore,Double meanPostScore,Double medianPostScore,Double stddevPostScore,Double iqrPostScore,Double meanDelayedScore,Double medianDelayedScore,Double stddevDelayedScore,Double iqrDelayedScore,Double meanGain,Double meanEffort,Double medianEffort,Double stddevEffort,Double iqrEffort,Double meanElapsedSeconds,Double medianElapsedSeconds,Double stddevElapsedSeconds,Double iqrElapsedSeconds,Long feedbackCount){
+            this(conditionKey,sampleCount,medianPreScore,stddevPreScore,iqrPreScore,meanPreScore,meanPostScore,medianPostScore,stddevPostScore,iqrPostScore,meanDelayedScore,medianDelayedScore,stddevDelayedScore,iqrDelayedScore,meanGain,meanEffort,medianEffort,stddevEffort,iqrEffort,meanElapsedSeconds,medianElapsedSeconds,stddevElapsedSeconds,iqrElapsedSeconds,feedbackCount,null,null,null);
+        }
+    }
 }

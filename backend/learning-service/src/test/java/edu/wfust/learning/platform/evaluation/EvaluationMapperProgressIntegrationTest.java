@@ -144,4 +144,20 @@ class EvaluationMapperProgressIntegrationTest {
         // user 101 访问 user 102 的 session 2 必须返回 false
         assertThat(mapper.hasMeasurement(101L, 2L, "PRE")).isFalse();
     }
+
+    @Test
+    void completedRowsReturnsRawFeedbackAggregatedSafelyInMySqlMode() {
+        new ResourceDatabasePopulator(new org.springframework.core.io.ByteArrayResource("""
+                UPDATE learning_evaluation_session
+                SET completed_at = CURRENT_TIMESTAMP, elapsed_seconds = 180, psychological_effort = 5,
+                    feedback = '[CL3D:ICL=3,ECL=2,GCL=6] 支架清晰'
+                WHERE id = 1;
+                """.getBytes(StandardCharsets.UTF_8))).execute(dataSource);
+
+        var rows = mapper.completedRows(null);
+        assertThat(rows).singleElement().satisfies(r -> {
+            assertThat(r.feedbackProvided()).isTrue();
+            assertThat(r.rawFeedback()).isEqualTo("[CL3D:ICL=3,ECL=2,GCL=6] 支架清晰");
+        });
+    }
 }

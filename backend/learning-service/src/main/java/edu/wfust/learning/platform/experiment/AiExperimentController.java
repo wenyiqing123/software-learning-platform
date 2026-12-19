@@ -60,11 +60,14 @@ public class AiExperimentController {
             }
             experimentType=request.experimentType();
             if(experimentType==null||experimentType.isBlank()) experimentType="METHODS";
-            if(!Set.of("METHODS","QWEN_MATRIX").contains(experimentType)){
+            if(!Set.of("METHODS","QWEN_MATRIX","KG_LITERATURE").contains(experimentType)){
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"实验类型无效");
             }
             if(experimentType.equals("QWEN_MATRIX")&&Boolean.TRUE.equals(request.includeAblations())){
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Qwen 2×3 矩阵实验不包含既有方法消融条件");
+            }
+            if(experimentType.equals("KG_LITERATURE")&&Boolean.TRUE.equals(request.includeAblations())){
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"文献四臂消融实验不包含既有方法消融条件");
             }
             question=request.question().strip();
             includeAblations=Boolean.TRUE.equals(request.includeAblations());
@@ -84,9 +87,11 @@ public class AiExperimentController {
             expectedEntities=spec.expectedEntities()==null?List.of():spec.expectedEntities();
         }
 
-        var results=experimentType.equals("QWEN_MATRIX")
-                ? ai.compareQwenMatrix(question,authorization)
-                : ai.compare(question,includeAblations,authorization);
+        var results=switch(experimentType){
+            case "QWEN_MATRIX" -> ai.compareQwenMatrix(question,authorization);
+            case "KG_LITERATURE" -> ai.compareLiterature(question,authorization);
+            default -> ai.compare(question,includeAblations,authorization);
+        };
         results=sanitizeResults(results);
         var perMode=new LinkedHashMap<String,Object>();
         for(var result:results){
@@ -102,9 +107,11 @@ public class AiExperimentController {
         evaluation.put("referenceAnswer",referenceAnswer);
         evaluation.put("expectedEntities",expectedEntities);
         evaluation.put("metricsByMode",perMode);
-        evaluation.put("note",experimentType.equals("QWEN_MATRIX")
-                ?"Qwen 基座与 LoRA × DIRECT/TRIPLES/RANKED；实体召回率、中文字符级 ROUGE-L/BLEU 与人工评分用于同题配对比较。未审校训练标签的结果属于探索性证据。"
-                :"中文字符级 ROUGE-L / BLEU（最高4阶，有效阶数）；实体指标为期望实体召回率；参考答案与人工评分由评测者提供。");
+        evaluation.put("note",switch(experimentType){
+            case "QWEN_MATRIX" -> "Qwen 基座与 LoRA × DIRECT/TRIPLES/RANKED；实体召回率、中文字符级 ROUGE-L/BLEU 与人工评分用于同题配对比较。未审校训练标签的结果属于探索性证据。";
+            case "KG_LITERATURE" -> "文献四臂消融：DIRECT / 平铺三元组 / KGCDP-T 分组拓扑 / 双源原文融合；评测包含中文字符级 ROUGE-L、BLEU、KM/eKM/rKM 与实体提及顺序一致性（Order）。";
+            default -> "中文字符级 ROUGE-L / BLEU（最高4阶，有效阶数）；实体指标为期望实体召回率；参考答案与人工评分由评测者提供。";
+        });
 
         var entity=new AiExperimentEntity();
         entity.setUserId(userId(auth));

@@ -43,7 +43,8 @@ public interface EvaluationMapper {
                MAX(CASE WHEN m.phase='PRE' THEN m.score END) AS preScore,
                MAX(CASE WHEN m.phase='POST' THEN m.score END) AS postScore,
                MAX(CASE WHEN m.phase='DELAYED' THEN m.score END) AS delayedScore,
-               CASE WHEN s.feedback IS NULL OR s.feedback='' THEN FALSE ELSE TRUE END AS feedbackProvided
+               CASE WHEN MAX(s.feedback) IS NULL OR MAX(s.feedback)='' THEN FALSE ELSE TRUE END AS feedbackProvided,
+               MAX(s.feedback) AS rawFeedback
         FROM learning_evaluation_session s JOIN sys_user u ON u.id=s.user_id AND u.role='STUDENT'
         LEFT JOIN learning_evaluation_measurement m ON m.session_id=s.id
         WHERE s.completed_at IS NOT NULL AND (#{conditionKey} IS NULL OR s.condition_key=#{conditionKey})
@@ -78,5 +79,9 @@ public interface EvaluationMapper {
 
     record PhaseRow(Long sessionId, String phase) { }
     record SummaryRow(String conditionKey,Long sampleCount,Double meanPreScore,Double meanPostScore,Double meanGain,Double meanEffort,Double meanElapsedSeconds,Long feedbackCount) { }
-    record DetailRow(Long userId,String conditionKey,String taskKey,String taskOrder,Integer elapsedSeconds,Integer effort,Double preScore,Double postScore,Double delayedScore,Boolean feedbackProvided) { }
+    record DetailRow(Long userId,String conditionKey,String taskKey,String taskOrder,Integer elapsedSeconds,Integer effort,Double preScore,Double postScore,Double delayedScore,Boolean feedbackProvided,String rawFeedback) {
+        public DetailRow(Long userId,String conditionKey,String taskKey,String taskOrder,Integer elapsedSeconds,Integer effort,Double preScore,Double postScore,Double delayedScore,Boolean feedbackProvided) {
+            this(userId,conditionKey,taskKey,taskOrder,elapsedSeconds,effort,preScore,postScore,delayedScore,feedbackProvided,null);
+        }
+    }
 }

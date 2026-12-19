@@ -326,4 +326,44 @@ class EvaluationServiceTest {
             assertThat(r.iqrDelayedScore()).isEqualTo(10.0);
         });
     }
+
+    @Test void validatesEncodesSummarizesAndAnonymouslyExportsThreeDimensionalCognitiveLoad() {
+        var fixedClock = Clock.fixed(Instant.parse("2026-12-19T08:00:00Z"), ZoneId.of("Asia/Shanghai"));
+        var fixedNow = LocalDateTime.now(fixedClock);
+        var session = new EvaluationMapper.SessionRow(60L, 7L, "HYBRID_AMS_PMS", "TASK-CL", "A→B", null, "v1",
+                fixedNow.minusSeconds(180), fixedNow.minusSeconds(180), null, null, null, null);
+        when(mapper.findSession(7L, 60L)).thenReturn(session);
+        var clService = new EvaluationService(mapper, JsonMapper.builder().build(), fixedClock);
+
+        // 越界 0 或 8 均拒绝 400
+        assertThatThrownBy(() -> clService.complete(7L, 60L, new EvaluationService.CompleteRequest(180, 5, "说明", 0, 3, 5)))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode().value()).isEqualTo(400));
+        assertThatThrownBy(() -> clService.complete(7L, 60L, new EvaluationService.CompleteRequest(180, 5, "说明", 3, 8, 5)))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode().value()).isEqualTo(400));
+
+        // 合法 1..7 写入编码前缀
+        clService.complete(7L, 60L, new EvaluationService.CompleteRequest(180, 5, "支架有帮助", 3, 2, 6));
+        verify(mapper).complete(eq(7L), eq(60L), eq(180), eq(5), eq("[CL3D:ICL=3,ECL=2,GCL=6] 支架有帮助"), eq(fixedNow));
+
+        // summary 按非空样本聚合 meanIcl / meanEcl / meanGcl；匿名 CSV 仅导出数值列且绝不含自由文本
+        when(mapper.completedRows(null)).thenReturn(List.of(
+                new EvaluationMapper.DetailRow(7L, "HYBRID_AMS_PMS", "TASK-CL", "A→B", 180, 5, 60.0, 80.0, 85.0, true, "[CL3D:ICL=3,ECL=2,GCL=6] 私密自由文本A"),
+                new EvaluationMapper.DetailRow(8L, "HYBRID_AMS_PMS", "TASK-CL", "B→A", 200, 6, 65.0, 85.0, null, true, "[CL3D:ICL=5,ECL=4,GCL=-] 私密自由文本B")
+        ));
+        var summary = clService.summary(null);
+        assertThat(summary).singleElement().satisfies(s -> {
+            assertThat(s.meanIcl()).isEqualTo(4.0);
+            assertThat(s.meanEcl()).isEqualTo(3.0);
+            assertThat(s.meanGcl()).isEqualTo(6.0);
+        });
+
+        String csv = clService.exportAnonymized(null);
+        assertThat(csv)
+                .contains("participantCode,conditionKey,taskKey,taskOrder,elapsedSeconds,psychologicalEffort,preScore,postScore,delayedScore,iclScore,eclScore,gclScore")
+                .contains(",3,2,6")
+                .contains(",5,4,")
+                .doesNotContain("私密自由文本A", "私密自由文本B", "[CL3D:", "userId");
+    }
 }

@@ -6,10 +6,25 @@ import java.util.*;
 /** Character-token metrics for Chinese course answers; reference-based, not an LLM judge. */
 @Component
 public class ExperimentMetrics {
-    public record Scores(Double rougeL, Double bleu4, Integer bleuOrder, Double entityRecall, String tokenizer) { }
+    public record Scores(
+            Double rougeL,
+            Double bleu4,
+            Integer bleuOrder,
+            Double entityRecall,
+            String tokenizer,
+            Double km,
+            Double eKm,
+            Double rKm,
+            Double entityOrderScore
+    ) {
+        /** 兼容既有 5 参调用与历史单测 */
+        public Scores(Double rougeL, Double bleu4, Integer bleuOrder, Double entityRecall, String tokenizer) {
+            this(rougeL, bleu4, bleuOrder, entityRecall, tokenizer, null, null, null, null);
+        }
+    }
     public Scores evaluate(String answer,String reference,List<String> entities) {
         List<String> actual=tokens(answer), expected=tokens(reference);
-        Double rouge=null,bleu=null,recall=null; Integer bleuOrder=null;
+        Double rouge=null,bleu=null,recall=null,km=null,eKm=null,rKm=null,entityOrderScore=null; Integer bleuOrder=null;
         if(!expected.isEmpty()) {
             int[] previous=new int[expected.size()+1];
             for(String token:actual){int[] next=new int[expected.size()+1];for(int j=1;j<=expected.size();j++)next[j]=token.equals(expected.get(j-1))?previous[j-1]+1:Math.max(previous[j],next[j-1]);previous=next;}
@@ -17,8 +32,43 @@ public class ExperimentMetrics {
             rouge=actual.isEmpty()?0.0:round(2.0*lcs/(actual.size()+expected.size()));
             var bleuScore=bleu(actual,expected); bleu=round(bleuScore.value()); bleuOrder=bleuScore.order();
         }
-        if(entities!=null){var clean=entities.stream().filter(Objects::nonNull).map(String::strip).filter(s->!s.isEmpty()).distinct().toList();if(!clean.isEmpty()){String a=answer==null?"":answer;recall=round(clean.stream().filter(a::contains).count()/(double)clean.size());}}
-        return new Scores(rouge,bleu,bleuOrder,recall,"unicode-character-v1");
+        if(entities!=null){
+            var clean=entities.stream().filter(Objects::nonNull).map(String::strip).filter(s->!s.isEmpty()).distinct().toList();
+            if(!clean.isEmpty()){
+                String a=answer==null?"":answer;
+                List<Integer> matchedPositions=new ArrayList<>();
+                for(String entity:clean){
+                    int pos=a.indexOf(entity);
+                    if(pos>=0){
+                        matchedPositions.add(pos);
+                    }
+                }
+                int m=clean.size();
+                int h=matchedPositions.size();
+                recall=round(h/(double)m);
+                km=h>=1?1.0:0.0;
+                eKm=h==m?1.0:0.0;
+                rKm=recall;
+                if(m==1){
+                    entityOrderScore=km;
+                }else if(h==0){
+                    entityOrderScore=0.0;
+                }else if(h==1){
+                    entityOrderScore=0.5;
+                }else{
+                    int inv=0;
+                    for(int i=0;i<h;i++){
+                        for(int j=i+1;j<h;j++){
+                            if(matchedPositions.get(i)>matchedPositions.get(j)){
+                                inv++;
+                            }
+                        }
+                    }
+                    entityOrderScore=round(1.0-(2.0*inv)/(h*(h-1.0)));
+                }
+            }
+        }
+        return new Scores(rouge,bleu,bleuOrder,recall,"unicode-character-v1",km,eKm,rKm,entityOrderScore);
     }
     private List<String> tokens(String text) {
         if(text==null)return List.of();
