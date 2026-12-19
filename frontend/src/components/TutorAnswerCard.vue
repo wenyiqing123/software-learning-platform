@@ -5,8 +5,10 @@ import MarkdownContent from './MarkdownContent.vue'
 import TutorAgentTracePanel from './TutorAgentTracePanel.vue'
 import TutorExecutionPlanCard from './TutorExecutionPlanCard.vue'
 import TutorHitlProposalCard from './TutorHitlProposalCard.vue'
+import { learningApi } from '../api/client'
 import type {
   AgentCheckpointSummary,
+  FeynmanEvaluateResponse,
   HitlProposalItem,
   StudentUnresolvedQuestion,
   UnresolvedTriageResult,
@@ -90,6 +92,10 @@ const copied = ref(false)
 const evidenceOpen = ref(false)
 const highlightedIndex = ref<number | null>(null)
 const resumeInstruction = ref('')
+const pmsInput = ref('')
+const pmsBusy = ref(false)
+const pmsError = ref('')
+const pmsResult = ref<FeynmanEvaluateResponse | null>(null)
 const tripleElements = new Map<number, HTMLElement>()
 
 let copyResetTimer: ReturnType<typeof setTimeout> | null = null
@@ -127,6 +133,49 @@ const canResumeRun = computed(() => Boolean(!props.item.error && props.item.resu
 const resumeReasonText = computed(() =>
   formatStopReasonLabel(props.item.stopReason) || '当前执行已在步级快照处安全暂停',
 )
+const activeScaffold = computed(() => {
+  const s = props.item.metacognitiveScaffold
+  if (!s || !s.stage || s.stage === 'NONE') return null
+  return s
+})
+const showPmsReflection = computed(() => Boolean(
+  !props.item.error
+  && cleanedAnswer.value
+  && (props.item.metacognitiveScaffold?.stage === 'FADED'
+    || ((props.item.triples?.length || 0) >= 3 && Boolean(primaryEntity.value))),
+))
+
+async function submitPmsReflection() {
+  const text = pmsInput.value.trim()
+  if (!text || pmsBusy.value) return
+  if (typeof learningApi?.evaluateFeynmanExplanation !== 'function') {
+    pmsError.value = '当前环境暂未启用费曼微反思评估。'
+    return
+  }
+  pmsBusy.value = true
+  pmsError.value = ''
+  try {
+    const focus = primaryEntity.value || '课程概念'
+    const res = await learningApi.evaluateFeynmanExplanation({
+      knowledgePoint: focus,
+      studentExplanation: text,
+    })
+    pmsResult.value = res
+    if (typeof learningApi?.recordFeynmanDiagnosis === 'function' && primaryEntity.value) {
+      await learningApi.recordFeynmanDiagnosis({
+        knowledgePointName: primaryEntity.value,
+        coveredCount: res.coveredPoints?.length ?? 0,
+        missingCount: res.missingTriples?.length ?? 0,
+        misconceptionCount: res.misconceptions?.length ?? 0,
+      }).catch(() => {})
+    }
+    window.dispatchEvent(new Event('learning:changed'))
+  } catch {
+    pmsError.value = '微反思评估暂不可用，请稍后重试。'
+  } finally {
+    pmsBusy.value = false
+  }
+}
 
 function triggerResumeFromBar() {
   if (!canResumeRun.value || !props.item.runId || props.resumeBusy || props.resumeDisabled) return
@@ -240,6 +289,19 @@ onBeforeUnmount(() => {
     >
       <Sparkles :size="13" aria-hidden="true" />
       <span>苏格拉底引导</span>
+    </div>
+
+    <div
+      v-if="activeScaffold && !item.error"
+      class="tutor-scaffold-badge"
+      data-testid="tutor-scaffold-badge"
+    >
+      <Sparkles :size="13" aria-hidden="true" />
+      <strong>元认知支架 · {{ activeScaffold.stageLabel }}</strong>
+      <span v-if="activeScaffold.automationBiasGuarded" class="tutor-scaffold-guard-pill">
+        防直接给答案引导
+      </span>
+      <span v-if="activeScaffold.summary" class="tutor-scaffold-summary">{{ activeScaffold.summary }}</span>
     </div>
 
     <TutorExecutionPlanCard
@@ -523,6 +585,49 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+
+    <!-- 课后 PMS 一句话微费曼图式巩固折叠卡 -->
+    <details
+      v-if="showPmsReflection"
+      class="pms-reflection-box"
+      data-testid="pms-micro-reflection-card"
+    >
+      <summary class="pms-reflection-summary">
+        <Sparkles :size="13" aria-hidden="true" />
+        <span>课后图式巩固 · 一句话费曼微反思</span>
+      </summary>
+      <div class="pms-reflection-body">
+        <p class="pms-reflection-hint">
+          用自己的话概括「{{ primaryEntity || '当前核心概念' }}」的关键机制或边界条件，提交后可写入主观掌握诊断。
+        </p>
+        <div class="pms-reflection-form">
+          <textarea
+            v-model="pmsInput"
+            class="pms-reflection-input"
+            data-testid="pms-reflection-input"
+            rows="2"
+            maxlength="400"
+            :disabled="pmsBusy"
+            placeholder="例如：加工负责把输入数据变换为输出数据，通常用动宾短语命名……"
+            aria-label="一句话费曼微反思"
+          ></textarea>
+          <button
+            type="button"
+            class="button button-outline button-small"
+            data-testid="pms-reflection-submit"
+            :disabled="pmsBusy || !pmsInput.trim()"
+            @click="submitPmsReflection"
+          >
+            {{ pmsBusy ? '评估中…' : '提交微费曼复述' }}
+          </button>
+        </div>
+        <p v-if="pmsError" class="pms-reflection-error" role="alert">{{ pmsError }}</p>
+        <div v-if="pmsResult" class="pms-reflection-result" data-testid="pms-reflection-result">
+          <span>覆盖 {{ pmsResult.coveredPoints?.length ?? 0 }} 项 · 遗漏 {{ pmsResult.missingTriples?.length ?? 0 }} 项 · 误区 {{ pmsResult.misconceptions?.length ?? 0 }} 处</span>
+          <p v-if="pmsResult.followUpQuestion">追问：{{ pmsResult.followUpQuestion }}</p>
+        </div>
+      </div>
+    </details>
 
     <!-- 回复底部轻量操作条（仅生成完成且无错时展示） -->
     <div v-if="!item.error && cleanedAnswer" class="tutor-answer-actions">
@@ -1220,5 +1325,108 @@ onBeforeUnmount(() => {
     grid-column: 2;
     text-align: left;
   }
+}
+
+.tutor-scaffold-badge {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.tutor-scaffold-guard-pill {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--warning-soft);
+  color: var(--warning-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tutor-scaffold-summary {
+  color: var(--text-muted);
+}
+
+.pms-reflection-box {
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.pms-reflection-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 9px 12px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--accent-strong);
+  cursor: pointer;
+  list-style: none;
+}
+
+.pms-reflection-summary::-webkit-details-marker {
+  display: none;
+}
+
+.pms-reflection-body {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.pms-reflection-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pms-reflection-form {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.pms-reflection-input {
+  width: 100%;
+  min-height: 54px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  resize: vertical;
+}
+
+.pms-reflection-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.pms-reflection-result {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.pms-reflection-result p {
+  margin: 0;
+  color: var(--text-muted);
 }
 </style>

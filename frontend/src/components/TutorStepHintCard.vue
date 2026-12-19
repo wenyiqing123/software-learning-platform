@@ -8,9 +8,15 @@ import { parseLevel1Hint, parseLevel3Hint } from '../domain/stepwiseHint'
 const props = withDefaults(defineProps<{
   hint: TutorHintResult
   fallbackContent?: string
+  requireSelfCheckGate?: boolean
 }>(), {
   fallbackContent: '',
+  requireSelfCheckGate: false,
 })
+
+const emit = defineEmits<{
+  'self-check-unlocked': [payload: { choice: string; note: string }]
+}>()
 
 const rawText = computed(() => (props.hint.content || props.fallbackContent || '').trim())
 const level1Parsed = computed(() => parseLevel1Hint(rawText.value))
@@ -18,6 +24,22 @@ const level3Parsed = computed(() => parseLevel3Hint(rawText.value))
 
 // 第 3 级“要点解析”默认收起，用户可按需点击展开细读
 const analysisOpen = ref(false)
+const gateUnlocked = ref(false)
+const selectedChoice = ref('我已明确考点，核对推导细节')
+const selfExplainNote = ref('')
+const SELF_CHECK_CHOICES = [
+  '我已明确考点，核对推导细节',
+  '我卡在概念辨析，需看完整解析',
+]
+const showGate = computed(() => props.hint.level >= 3 && props.requireSelfCheckGate && !gateUnlocked.value)
+
+function unlockGate() {
+  gateUnlocked.value = true
+  emit('self-check-unlocked', {
+    choice: selectedChoice.value,
+    note: selfExplainNote.value.trim(),
+  })
+}
 
 function toggleAnalysis() {
   analysisOpen.value = !analysisOpen.value
@@ -45,6 +67,47 @@ function onAnalysisToggle(event: Event) {
   </div>
 
   <div v-else-if="hint.level >= 3" class="hint-l3-stack" data-testid="hint-level-3-stack">
+    <section
+      v-if="showGate"
+      class="hint-l3-gate-box"
+      data-testid="hint-l3-self-explain-gate"
+      aria-label="最小帮助确认"
+    >
+      <p class="hint-l3-gate-title">查看完整结论前，请先确认你的当前思路（最小帮助确认）</p>
+      <div class="hint-l3-gate-choices">
+        <button
+          v-for="choice in SELF_CHECK_CHOICES"
+          :key="choice"
+          type="button"
+          class="hint-l3-gate-chip"
+          :class="{ 'is-selected': selectedChoice === choice }"
+          :data-testid="`hint-l3-choice-${choice.includes('明确') ? 'ready' : 'stuck'}`"
+          @click="selectedChoice = choice"
+        >
+          {{ choice }}
+        </button>
+      </div>
+      <div class="hint-l3-gate-actions">
+        <input
+          v-model="selfExplainNote"
+          type="text"
+          class="hint-l3-gate-input"
+          data-testid="hint-l3-gate-input"
+          maxlength="200"
+          placeholder="可选：用一句话写下你目前的判断或困惑…"
+          aria-label="一句话自检思路"
+        />
+        <button
+          type="button"
+          class="button button-outline button-small"
+          data-testid="hint-l3-gate-unlock"
+          @click="unlockGate"
+        >
+          解锁完整核心结论
+        </button>
+      </div>
+    </section>
+    <template v-else>
     <section class="hint-l3-conclusion-box" data-testid="hint-l3-conclusion" aria-label="核心结论">
       <header class="hint-l3-card-head">
         <span class="hint-l3-conclusion-pill">
@@ -92,6 +155,7 @@ function onAnalysisToggle(event: Event) {
         <MarkdownContent :content="level3Parsed.analysis" />
       </div>
     </details>
+    </template>
   </div>
 
   <div v-else class="hint-fallback-prose">
@@ -352,5 +416,65 @@ function onAnalysisToggle(event: Event) {
 
 .hint-l3-analysis-body :deep(.markdown-content strong) {
   color: var(--text);
+}
+
+.hint-l3-gate-box {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--surface-soft);
+  border: 1px solid color-mix(in srgb, var(--border-focus) 34%, var(--border-default));
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+}
+
+.hint-l3-gate-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.hint-l3-gate-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hint-l3-gate-chip {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.hint-l3-gate-chip.is-selected {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.hint-l3-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.hint-l3-gate-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
 }
 </style>

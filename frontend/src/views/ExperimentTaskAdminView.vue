@@ -20,7 +20,7 @@ const openAssignmentsTaskId = ref<number | null>(null)
 const assignmentsLoadingId = ref<number | null>(null)
 const title = ref('')
 const description = ref('')
-const experimentType = ref<'METHODS' | 'QWEN_MATRIX'>('METHODS')
+const experimentType = ref<'METHODS' | 'QWEN_MATRIX' | 'KG_LITERATURE'>('METHODS')
 const question = ref('')
 const referenceAnswer = ref('')
 const expectedEntitiesText = ref('')
@@ -34,7 +34,7 @@ const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, comp
 const exportProgress = useObservableProgress({ mode: 'determinate', delayMs: 150, completeHoldMs: 420 })
 
 watch(experimentType, (next) => {
-  if (next === 'QWEN_MATRIX') includeAblations.value = false
+  if (next !== 'METHODS') includeAblations.value = false
 })
 
 const taskDraft = computed(() => ({
@@ -194,7 +194,7 @@ async function create() {
   const expectedEntities = Array.from(
     new Set(expectedEntitiesText.value.split(/[,，、\n]/).map(item => item.trim()).filter(Boolean)),
   )
-  const useAblations = experimentType.value === 'QWEN_MATRIX' ? false : includeAblations.value
+  const useAblations = experimentType.value !== 'METHODS' ? false : includeAblations.value
   try {
     await api.post('/admin/experiment-tasks', {
       title: title.value.trim(),
@@ -468,6 +468,7 @@ onMounted(load)
             <select data-testid="task-experiment-type" v-model="experimentType" class="form-select">
               <option value="METHODS">方法对照（METHODS）</option>
               <option value="QWEN_MATRIX">Qwen 模型矩阵（QWEN_MATRIX）</option>
+              <option value="KG_LITERATURE">文献四臂消融（KG_LITERATURE）</option>
             </select>
           </label>
         </div>
@@ -479,8 +480,8 @@ onMounted(load)
         <div class="task-create-row">
           <label class="form-field"><span class="form-label">期望关键实体（逗号分隔，可选）</span><input data-testid="task-expected-entities" v-model="expectedEntitiesText" placeholder="例如：黑盒测试, 等价类划分" /></label>
           <label class="ablation-checkbox">
-            <input v-model="includeAblations" type="checkbox" :disabled="experimentType === 'QWEN_MATRIX'" data-testid="task-include-ablations" />
-            <span>包含消融对照条件{{ experimentType === 'QWEN_MATRIX' ? '（Qwen 矩阵不含消融）' : '' }}</span>
+            <input v-model="includeAblations" type="checkbox" :disabled="experimentType !== 'METHODS'" data-testid="task-include-ablations" />
+            <span>包含消融对照条件{{ experimentType === 'QWEN_MATRIX' ? '（Qwen 矩阵不含消融）' : experimentType === 'KG_LITERATURE' ? '（文献四臂消融不支持附加消融）' : '' }}</span>
           </label>
         </div>
         <button class="primary-button" aria-label="创建实验任务" :disabled="working" @click="create">{{ working ? '正在保存…' : '创建任务草稿' }}</button>

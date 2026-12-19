@@ -34,6 +34,9 @@ describe('thesis compliance guards', () => {
     const copy = [
       'src/views/DashboardView.vue',
       'src/views/RecommendationsView.vue',
+      'src/components/CognitivePathwayPanel.vue',
+      'src/views/StudyPlanView.vue',
+      'src/components/TutorStepHintCard.vue',
       'src/views/EvaluationView.vue',
       'src/views/LoginView.vue',
       'src/views/LearningReportView.vue',

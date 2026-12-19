@@ -117,7 +117,7 @@ const experimentRun = {
   evaluation: { source: 'SERVER_AI_SERVICE', experimentType: 'METHODS', note: '界面巡检夹具，不是实际实验或研究结果。', metricsByMode: { DIRECT: { rougeL: .54, bleu4: .28, bleuOrder: 4, entityRecall: .5 }, TRIPLES: { rougeL: .71, bleu4: .46, bleuOrder: 4, entityRecall: 1 }, RANKED: { rougeL: .68, bleu4: .43, bleuOrder: 4, entityRecall: 1 } } },
 }
 const experimentTask = { id: 9, title: '对照观察加工命名的解释', description: '阅读知情说明后，依次记录任务前后的测验结果。', question: quiz.stem, referenceAnswer: '以动宾短语命名。', experimentType: 'METHODS', expectedEntities: [], includeAblations: false, status: 'OPEN', groupCount: 2, assignmentCount: 3 }
-const evaluationSummary = { conditionKey: 'METHODS', sampleCount: 12, meanPreScore: 64.5, medianPreScore: 65, stddevPreScore: 8.2, iqrPreScore: 11, meanPostScore: 73.75, medianPostScore: 75, stddevPostScore: 9.1, iqrPostScore: 12, meanDelayedScore: 68.25, medianDelayedScore: 70, iqrDelayedScore: 10, meanEffort: 4.2, medianEffort: 4, stddevEffort: 1.2, iqrEffort: 2, meanElapsedSeconds: 126, medianElapsedSeconds: 120, stddevElapsedSeconds: 12, iqrElapsedSeconds: 18, feedbackCount: 10 }
+const evaluationSummary = { conditionKey: 'METHODS', sampleCount: 12, meanPreScore: 64.5, medianPreScore: 65, stddevPreScore: 8.2, iqrPreScore: 11, meanPostScore: 73.75, medianPostScore: 75, stddevPostScore: 9.1, iqrPostScore: 12, meanDelayedScore: 68.25, medianDelayedScore: 70, iqrDelayedScore: 10, meanEffort: 4.2, medianEffort: 4, stddevEffort: 1.2, iqrEffort: 2, meanIcl: 4.1, meanEcl: 2.4, meanGcl: 5.7, meanElapsedSeconds: 126, medianElapsedSeconds: 120, stddevElapsedSeconds: 12, iqrElapsedSeconds: 18, feedbackCount: 10 }
 const adminDraft = { id: 14, courseId: 3, sectionId: 31, title: '从业务问题到需求描述', status: 'DRAFT', generatedText: '先整理业务目标，再确认系统边界。为每项需求补写可观察的验收结果。', objectives: [], prerequisites: [], triples: evidence, commonErrors: [], selfTests: [], evidence: { graphEntity: '需求分析', tripleCount: evidence.length } }
 let pptSmokeCommitted = false
 const pptSmokeOutcome = {
@@ -451,9 +451,65 @@ function apiResponse(url, role, scenario, method, body = null) {
   if (path === '/api/knowledge/mastery-map') return json({ courseId: 3, courseName: '软件工程', nodes: pathNodes.map((point, index) => ({ ...point, attemptCount: index < 2 ? 4 : 0, correctCount: 4 - index * 2, dueReviewCount: index === 1 ? 2 : 0 })), edges: [{ source: 11, target: 12, relation: '先修' }, { source: 12, target: 13, relation: '先修' }] })
   if (path === '/api/adaptive-practice') return json([{ questionId: quiz.id, stem: quiz.stem, knowledgePointId: 12, knowledgePointName: quiz.knowledgePoint, difficulty: 2, mastery: 42, wrongCount: 2, due: true, score: 84, reason: '已到复习时间；掌握度相对较低，建议先复习加工命名。' }])
   if (path === '/api/recommendations') return json(scenario === 'recommendation-empty' ? [] : [
-    { id: 11, knowledgePointId: 12, title: '巩固数据流图的加工命名', reason: '该知识点的待复习错题已到期，且近期作答中的加工与数据存储概念容易混淆。建议先对照课程中的数据流图示例，再练习一题判断加工的命名是否能准确描述数据变换。', kind: '薄弱点巩固', score: 0.91, knowledgePoint: '数据流图' },
-    { id: 12, knowledgePointId: 11, title: '回顾需求分析的验收条件', reason: '这是理解需求规格说明书的先修知识点。', kind: '先修补齐', score: 0.73, knowledgePoint: '需求分析' },
+    { id: 11, knowledgePointId: 12, sectionId: 32, title: '巩固数据流图的加工命名', reason: '该知识点的待复习错题已到期，且近期作答中的加工与数据存储概念容易混淆。建议先对照课程中的数据流图示例，再练习一题判断加工的命名是否能准确描述数据变换。', kind: '薄弱点巩固', score: 0.91, knowledgePoint: '数据流图', autonomyLevel: 'RED', autonomyLabel: '高阻力先读', primaryActionType: 'READING', primaryRoute: '/courses?courseId=3&sectionId=32', primaryActionLabel: '先补基础阅读' },
+    { id: 12, knowledgePointId: 11, title: '回顾需求分析的验收条件', reason: '这是理解需求规格说明书的先修知识点。', kind: '先修补齐', score: 0.73, knowledgePoint: '需求分析', autonomyLevel: 'GREEN', autonomyLabel: '自主巩固', primaryActionType: 'PRACTICE', primaryRoute: '/practice?knowledgePointId=11', primaryActionLabel: '巩固自测' },
   ])
+  if (path === '/api/diagnosis/learning-pathway') return json({
+    courseId: 3,
+    courseName: '软件工程',
+    thresholdPercent: 60,
+    profile: {
+      profileType: 'FOUNDATION_WEAK',
+      profileLabel: '基础知识薄弱型',
+      reason: '下游「数据流图DFD」偏弱，建议先补齐「需求分析」。',
+      evidencePoints: ['需求分析', '数据流图DFD'],
+    },
+    rankedWeakNodes: [],
+    pathwaySteps: [
+      {
+        stepOrder: 1,
+        knowledgePointId: 101,
+        courseId: 3,
+        name: '数据流图',
+        graphEntity: '数据流图DFD',
+        thetaPercent: 42,
+        objectiveScorePercent: 42,
+        feynmanScorePercent: 55,
+        roleCode: 'WEAK_TARGET',
+        roleLabel: '核心薄弱攻坚',
+        priorityScore: 0.76,
+        priorityBreakdown: { rawOutdeg: 2, outdegContribution: 0.3, gapContribution: 0.26, prereqReadyContribution: 0.2 },
+        prerequisiteNames: ['需求分析'],
+        actionType: 'TARGETED_PRACTICE',
+        actionLabel: '专项靶向练习',
+        recommendedResource: '知识点「数据流图」专项练习题组',
+        actionRoute: '/practice?knowledgePointId=12',
+        estimatedMinutes: 15,
+        reviewUrgency: 'FRESH',
+      },
+    ],
+    cycleDetected: false,
+    guidance: {
+      overview: '已自动裁剪已掌握的远端先修节点，优先聚焦数据流图。',
+      stepAdvice: [{ knowledgePoint: '数据流图', focus: '核查父子图平衡。', resourceTip: '先读小节再做 1 组巩固练习。' }],
+      encouragement: '完成本步后点击再诊断查看掌握度变化。',
+      source: 'RULE_FALLBACK',
+      evidenceHighlights: ['数据流图 — 遵循 — 父子图平衡'],
+    },
+    prunedMasteredCount: 2,
+    estimatedSavedMinutes: 20,
+    chapterSummaries: [
+      { chapterId: 1, chapterName: '软件需求', sortOrder: 1, masteredCount: 2, totalCount: 3, averageMasteryPercent: 74 },
+      { chapterId: 2, chapterName: '软件设计', sortOrder: 2, masteredCount: 1, totalCount: 3, averageMasteryPercent: 48 },
+    ],
+  })
+  if (path === '/api/diagnosis/feynman-records' && method === 'POST') return json({
+    id: 99,
+    knowledgePointId: 12,
+    knowledgePointName: body?.knowledgePointName || '黑盒测试',
+    comprehensionScore: 80,
+    createdAt: '2026-12-19T08:00:00Z',
+  }, 201)
   if (path === '/api/wrong-book') return json(wrongItems)
   if (path === '/api/quizzes') return json([quiz])
   if (path === '/api/quizzes/101/submit') return json({ questionId: 101, correct: false, correctAnswer: ['A'], explanation: '加工描述对数据执行的操作；数据存储描述被保存的对象。' })
@@ -467,6 +523,15 @@ function apiResponse(url, role, scenario, method, body = null) {
   ])
   if (/^\/api\/flashcards\/\d+\/review$/.test(path)) return json({ knowledgePointId: 11, courseId: 3, courseName: '软件工程', chapterName: '软件需求', sectionId: 31, sectionTitle: '需求分析', objectives: ['区分系统边界、业务目标与约束'], name: '需求分析', graphEntity: '需求分析', summary: '需求分析梳理目标、场景和系统边界。', masteryScore: 85, recallRating: 3, reviewCount: 2, intervalMinutes: 10080, due: false, nextDueAt: '2026-12-03T08:00:00' })
   if (path === '/api/study-plans/today') return json({ id: 1, date: '2026-11-21', budgetMinutes: 30, tasks: planTasks })
+  if (path === '/api/study-plans/today/items' && method === 'POST') return json({
+    id: 99,
+    type: body?.type || 'PRACTICE',
+    targetId: body?.targetId || 101,
+    knowledgePointId: body?.knowledgePointId || 12,
+    minutes: body?.minutes || 15,
+    completed: false,
+    reason: body?.reason || '助教建议 · 数据流图',
+  }, 201)
   if (/^\/api\/study-plans\/tasks\/\d+$/.test(path) && method === 'PUT' && scenario === 'study-plan-hint') {
     return json({ message: '请先完成对应课程阅读、正确作答或复习，再标记计划任务完成' }, 409)
   }
@@ -517,12 +582,51 @@ function apiResponse(url, role, scenario, method, body = null) {
     ],
   })
   if (path === '/api/experiments') return json([experimentRun])
-  if (path === '/api/admin/experiments/fixed-suite') return json({
-    suiteVersion: '2026.1',
-    cases: [
-      { caseId: 'CASE-001', question: quiz.stem, sourceSection: '数据流图', knowledgePoint: '数据流图' }
-    ]
-  })
+  if (path === '/api/experiments/run' && method === 'POST') {
+    if (body?.experimentType === 'KG_LITERATURE') {
+      return json({
+        id: 'run-lit-smoke-1',
+        question: body?.question || '对比黑盒测试与白盒测试的适用场景',
+        createdAt: '2026-12-19T08:00:00Z',
+        results: [
+          { resultKey: 'DIRECT', mode: 'DIRECT', answer: '大模型直答参考内容。', latencyMs: 320 },
+          { resultKey: 'ABLATION_FLAT_TRIPLES', mode: 'ABLATION_FLAT_TRIPLES', answer: '平铺三元组生成结果。', latencyMs: 410, triples: evidence },
+          { resultKey: 'ABLATION_KGCDP_GROUPED', mode: 'ABLATION_KGCDP_GROUPED', answer: 'KGCDP-T 分组排序生成结果。', latencyMs: 460, triples: evidence },
+          { resultKey: 'HYBRID_KG_PASSAGE', mode: 'HYBRID_KG_PASSAGE', answer: '分组三元组加教材原文双源生成结果。', latencyMs: 520, triples: evidence },
+        ],
+        ratings: {},
+        evaluation: {
+          source: 'SERVER_AI_SERVICE',
+          experimentType: 'KG_LITERATURE',
+          note: '界面巡检夹具，不是实际实验或研究结果。',
+          metricsByMode: {
+            DIRECT: { rougeL: 0.42, bleu4: 0.18, bleuOrder: 4, entityRecall: 0.48, km: 0.45, eKm: 0.36, rKm: 0.28, entityOrderScore: 0.5 },
+            ABLATION_FLAT_TRIPLES: { rougeL: 0.56, bleu4: 0.3, bleuOrder: 4, entityRecall: 0.66, km: 0.58, eKm: 0.52, rKm: 0.44, entityOrderScore: 0.62 },
+            ABLATION_KGCDP_GROUPED: { rougeL: 0.67, bleu4: 0.4, bleuOrder: 4, entityRecall: 0.78, km: 0.69, eKm: 0.63, rKm: 0.56, entityOrderScore: 0.8 },
+            HYBRID_KG_PASSAGE: { rougeL: 0.75, bleu4: 0.49, bleuOrder: 4, entityRecall: 0.88, km: 0.8, eKm: 0.74, rKm: 0.67, entityOrderScore: 0.86 },
+          },
+        },
+      })
+    }
+    return json(experimentRun)
+  }
+  if (path === '/api/admin/experiments/fixed-suite') {
+    if (new URL(url).searchParams.get('experimentType') === 'KG_LITERATURE') {
+      return json({
+        suiteVersion: '2026.2',
+        cases: [
+          { caseId: 'BLACK_WHITE_BOX_COMPARE', question: '对比黑盒测试与白盒测试的适用场景', sourceSection: '软件测试', knowledgePoint: '软件测试', factCountTier: '5-8 条事实' },
+          { caseId: 'DFD_PROCESS_RULES', question: '说明 DFD 加工分解与命名规范', sourceSection: '数据流图', knowledgePoint: '数据流图', factCountTier: '4-6 条事实' },
+        ],
+      })
+    }
+    return json({
+      suiteVersion: '2026.1',
+      cases: [
+        { caseId: 'CASE-001', question: quiz.stem, sourceSection: '数据流图', knowledgePoint: '数据流图' }
+      ],
+    })
+  }
   if (path === '/api/admin/experiment-tasks') return json([experimentTask, { ...experimentTask, id: 10, title: '课程阅读后的延后测验', status: 'DRAFT', assignmentCount: 0 }])
   if (/^\/api\/admin\/experiment-tasks\/\d+\/assignments$/.test(path)) return json([])
   if (path === '/api/experiment-tasks') return json([{ ...experimentTask, id: 41, taskId: 9, groupId: 1, userId: 2, groupName: 'A 组', conditionKey: 'METHODS', status: 'ASSIGNED', taskStatus: 'OPEN', referenceAnswer: '', taskOrder: 'A→B' }])
@@ -673,6 +777,42 @@ function apiResponse(url, role, scenario, method, body = null) {
     updatedAt: '2026-11-28T01:20:00Z',
   })
   if (path === '/api/ai/ask/stream') {
+    if (scenario === 'tutor-ams-pms') {
+      const scaffold = {
+        stage: 'ADJUSTING',
+        stageLabel: '元认知调整',
+        automationBiasGuarded: true,
+        stallCount: 2,
+        completedCycles: 1,
+        summary: '连续停滞 2 轮，先核对核心区别再展开完整结论。',
+      }
+      const testingTriples = [
+        { subject: '黑盒测试', predicate: '验证', object: '外部功能规约', score: 0.94 },
+        { subject: '白盒测试', predicate: '检查', object: '内部代码路径', score: 0.92 },
+        { subject: '黑盒测试', predicate: '常用方法', object: '等价类划分', score: 0.88 },
+      ]
+      const donePayload = {
+        mode: 'RANKED',
+        engine: 'agentscope-v3',
+        answer: '黑盒测试关注外部功能规约[1]，白盒测试检查内部代码路径[2]，常用黑盒方法包括等价类划分[3]。',
+        triples: testingTriples,
+        entities: [{ canonicalName: '黑盒测试' }],
+        hasEvidence: true,
+        knowledgeMatched: true,
+        metacognitiveScaffold: scaffold,
+      }
+      return {
+        status: 200,
+        contentType: 'text/event-stream',
+        body: [
+          'event: status\ndata: {"stage":"orchestrating"}\n\n',
+          `event: scaffold_state\ndata: ${JSON.stringify({ traceId: 'trace-ams-1', ...scaffold, fadedThisTurn: false })}\n\n`,
+          `event: knowledge\ndata: ${JSON.stringify({ entities: [{ canonicalName: '黑盒测试' }], triples: testingTriples, hasEvidence: true, knowledgeMatched: true })}\n\n`,
+          `event: delta\ndata: ${JSON.stringify({ content: donePayload.answer })}\n\n`,
+          `event: done\ndata: ${JSON.stringify(donePayload)}\n\n`,
+        ].join(''),
+      }
+    }
     if (scenario === 'tutor-agent-trace') {
       const tracePayload = [
         { id: 'agent-coord-1', kind: 'agent', agentName: 'TutorCoordinator', phase: 'completed', status: 'success', summary: '智能体协作与查证已完成', durationMs: 680 },
@@ -1314,6 +1454,14 @@ function apiResponse(url, role, scenario, method, body = null) {
           resumeSuccesses: 2,
         },
       },
+      scaffolding: {
+        planningTurns: 6,
+        monitoringTurns: 9,
+        adjustingTurns: 3,
+        fadedTurns: 5,
+        automationBiasInterceptions: 2,
+        completedPmaLoops: 2,
+      },
       complianceNotice: '仅展示去标识化运行摘要、工具耗时与审批计数；不含后台约束模板文本、学生对话原文、附件载荷与题库答案。',
       generatedAt: '2026-12-15T06:05:00Z',
     })
@@ -1767,6 +1915,8 @@ const visualScenarios = {
       await page.getByTestId('tutor-execution-plan-count').first().getByText('2/2 步').waitFor({ state: 'visible' })
       await page.getByTestId('tutor-execution-plan-status').first().getByText('规划已完成').waitFor({ state: 'visible' })
 
+      await page.getByTestId('tutor-workspace-toggle').click()
+      await drawer.waitFor({ state: 'visible' })
       await drawer.getByTestId('tutor-workspace-preview-local-write').click()
       await drawer.getByTestId('tutor-local-diff-card').waitFor({ state: 'visible' })
       const preWrites = await page.evaluate(() => (window).__smokeLocalFsWrites?.length ?? 0)
@@ -1887,18 +2037,18 @@ const visualScenarios = {
         await page.getByTestId('tutor-resume-bar').waitFor({ state: 'visible' })
         await page.getByTestId('tutor-resume-btn').filter({ hasText: '从第 2 步继续执行' }).waitFor({ state: 'visible' })
 
-        await page.getByTestId('tutor-agent-trace').locator('summary').click()
-        await page.getByTestId('tutor-trace-state-ribbon').waitFor({ state: 'visible' })
-        await page.getByTestId('tutor-trace-checkpoint-item').nth(1).waitFor({ state: 'visible' })
-        const ckptCount = await page.getByTestId('tutor-trace-checkpoint-item').count()
-        if (ckptCount !== 2) throw new Error(`Expected 2 checkpoint items in timeline, got ${ckptCount}`)
+      await page.getByTestId('tutor-agent-trace').locator('summary').click()
+      await page.getByTestId('tutor-trace-state-ribbon').waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-trace-checkpoint-item').nth(1).waitFor({ state: 'visible' })
+      const ckptCount = await page.getByTestId('tutor-trace-checkpoint-item').count()
+      if (ckptCount !== 2) throw new Error(`Expected 2 checkpoint items in timeline, got ${ckptCount}`)
 
-        await page.screenshot({ path: path.join(auditDir, `tutor-runtime-steer-resume-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
+      await page.screenshot({ path: path.join(auditDir, `tutor-runtime-steer-resume-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
 
-        await page.getByTestId('tutor-resume-input').last().fill('补充典型场景表')
-        await page.getByTestId('tutor-resume-btn').last().click()
-        await page.getByTestId('tutor-trace-stop-badge').filter({ hasText: '正常收敛' }).last().waitFor({ state: 'visible' })
-        await page.getByTestId('tutor-resume-bar').waitFor({ state: 'detached' })
+      await page.getByTestId('tutor-resume-input').last().fill('补充典型场景表')
+      await page.getByTestId('tutor-resume-btn').last().click()
+      await page.getByTestId('tutor-trace-stop-badge').filter({ hasText: '正常收敛' }).last().waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-resume-bar').waitFor({ state: 'detached' })
       } finally {
         page.off('requestfinished', onRequestFinished)
         await page.evaluate(() => {
@@ -2023,6 +2173,39 @@ const visualScenarios = {
       await toast.locator('.plan-hint-close').click()
       await toast.waitFor({ state: 'detached' })
     } },
+    { route: '/tutor', name: 'tutor-ams-pms', async check(page) {
+      await page.locator('#question-input').fill('请比较黑盒测试和白盒测试的区别')
+      await page.getByTestId('tutor-send').click()
+      await page.getByTestId('tutor-scaffold-badge').waitFor({ state: 'visible' })
+      await page.locator('.tutor-scaffold-guard-pill').waitFor({ state: 'visible' })
+      const pmsCard = page.getByTestId('pms-micro-reflection-card')
+      await pmsCard.waitFor({ state: 'visible' })
+      await pmsCard.locator('summary').click()
+      await page.getByTestId('pms-reflection-input').fill('黑盒关注外部输入输出，白盒检查内部代码路径。')
+      await page.getByTestId('pms-reflection-submit').click()
+      await page.getByTestId('pms-reflection-result').waitFor({ state: 'visible' })
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      if (overflow > 1) throw new Error(`Expected zero horizontal overflow on tutor-ams-pms, got ${overflow}`)
+      await page.screenshot({ path: path.join(auditDir, `tutor-ams-pms-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
+    } },
+    { route: '/recommendations', name: 'recommendations-autonomy-srl', async check(page) {
+      await page.getByTestId('pathway-chapter-summaries').waitFor({ state: 'visible' })
+      await page.getByTestId('pathway-pruned-savings').waitFor({ state: 'visible' })
+      await page.getByTestId('rec-autonomy-11').waitFor({ state: 'visible' })
+      await page.getByTestId('rec-mode-list').click()
+      await page.locator('.recommendation-list').scrollIntoViewIfNeeded()
+      await page.getByTestId('rec-autonomy-list-11').waitFor({ state: 'visible' })
+      await page.getByTestId('rec-autonomy-list-12').waitFor({ state: 'visible' })
+      await page.getByTestId('pathway-adopt-101').scrollIntoViewIfNeeded()
+      await page.getByTestId('pathway-adopt-101').click()
+      await page.getByTestId('pathway-goto-plan-101').waitFor({ state: 'visible' })
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      if (overflow > 1) throw new Error(`Expected zero horizontal overflow on recommendations-autonomy-srl, got ${overflow}`)
+      await page.locator('.recommendation-list').scrollIntoViewIfNeeded()
+      await page.screenshot({ path: path.join(auditDir, `recommendations-autonomy-srl-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
+      await page.getByTestId('rec-mode-deck').scrollIntoViewIfNeeded()
+      await page.getByTestId('rec-mode-deck').click()
+    } },
     { route: '/recommendations', name: 'recommendation-empty', check: page => page.getByText('当前暂无学习建议').waitFor() },
     { route: '/recommendations', name: 'recommendation-reason', async check(page) {
       const verifyReadable = async (locator, label) => {
@@ -2034,6 +2217,7 @@ const visualScenarios = {
       }
       await verifyReadable(page.locator('.rec-deck-reason').first(), 'Deck recommendation reason')
       await page.getByTestId('rec-mode-list').click()
+      await page.locator('.recommendation-list').scrollIntoViewIfNeeded()
       await page.locator('.recommendation-list.stagger-visible .rec-copy p').first().waitFor({ state: 'visible' })
       await page.waitForFunction(() => {
         const row = document.querySelector('.recommendation-list .recommendation-row')
@@ -2068,6 +2252,11 @@ const visualScenarios = {
       }))
       const widths = positions.map(position => position.width)
       if (positions.length !== 9 || new Set(positions.map(p => Math.round(p.top))).size !== 1 || positions.some(p => p.height < 44 || p.width < 44) || Math.max(...widths) - Math.min(...widths) > 2) throw new Error('Paas ticks must fit one evenly spaced, comfortable desktop row')
+      await page.getByTestId('cl3d-section').waitFor({ state: 'visible' })
+      await page.getByTestId('cl3d-icl-4').click()
+      await page.getByTestId('cl3d-ecl-2').click()
+      await page.getByTestId('cl3d-gcl-6').click()
+      if (await page.getByTestId('cl3d-icl-4').getAttribute('aria-checked') !== 'true') throw new Error('3D CL ICL radio button did not select')
     } },
     { route: '/learning-report', name: 'active-sidebar', async check(page) {
       const active = page.locator('.primary-nav .nav-item.active')
@@ -2303,6 +2492,7 @@ const visualScenarios = {
       }
       await page.getByTestId('agent-obs-stop-reasons').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-governance-chips').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-scaffolding-panel').waitFor({ state: 'visible' })
       const obsOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       if (obsOverflow > 1) throw new Error(`Expected zero horizontal overflow on admin-agent-observability, got ${obsOverflow}`)
       await page.screenshot({ path: path.join(auditDir, `admin-agent-observability-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
@@ -2329,6 +2519,19 @@ const visualScenarios = {
       await page.getByTestId('ppt-commit-submit').click()
       await page.getByTestId('ppt-outcome-card').waitFor({ state: 'visible' })
       await page.getByTestId('ppt-outcome-card').getByText('#88').waitFor({ state: 'visible' })
+    } },
+    { route: '/admin/experiments', name: 'admin-literature-ablation', async check(page) {
+      await page.locator('#experiment-type').selectOption('KG_LITERATURE')
+      await page.getByText('2026.2').waitFor({ state: 'visible' })
+      await page.getByText('5-8 条事实').waitFor({ state: 'visible' })
+      await page.locator('button.button-dark').first().click()
+      await page.getByText('文献四臂消融对比').waitFor({ state: 'visible' })
+      if (await page.locator('.compare-result-card').count() !== 4) throw new Error('Expected 4 literature ablation cards')
+      await page.getByText('eKM').first().waitFor({ state: 'visible' })
+      await page.getByText('实体保序').first().waitFor({ state: 'visible' })
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      if (overflow > 1) throw new Error(`Expected zero horizontal overflow on admin-literature-ablation, got ${overflow}`)
+      await page.screenshot({ path: path.join(auditDir, `admin-literature-ablation-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
     } },
   ],
   GUEST: [],
@@ -2426,6 +2629,7 @@ try {
     for (const { route, name, check } of [...(scenariosOnly ? [] : visits), ...visualScenarios[role]]) {
       if (pathFilter && !pathFilter.includes(route.split('?')[0])) continue
       scenario = name
+      await page.mouse.move(10, 10)
       await page.goto(baseUrl + route, { waitUntil: 'networkidle' })
       let scenarioError = ''
       try { await check?.(page) } catch (error) { scenarioError = error.message }

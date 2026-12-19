@@ -11,7 +11,15 @@ defineProps<{ embedded?: boolean }>()
 
 const rows = ref<EvaluationSummary[]>([])
 const condition = ref('')
-const knownConditions = ref<string[]>(['METHODS', 'QWEN_MATRIX', 'LEARNING_TASK'])
+const knownConditions = ref<string[]>([
+  'METHODS',
+  'QWEN_MATRIX',
+  'LEARNING_TASK',
+  'AMS_ADAPTIVE',
+  'PMS_PLANNED',
+  'HYBRID_AMS_PMS',
+  'PAIRS_SRL_GUIDED',
+])
 const loading = ref(true)
 const exporting = ref(false)
 const exportProgress = useObservableProgress({ mode: 'determinate', delayMs: 150, completeHoldMs: 420 })
@@ -21,6 +29,10 @@ const CONDITION_LABELS: Record<string, string> = {
   METHODS: '问答方法对照',
   QWEN_MATRIX: 'Qwen 基座与 LoRA 对照',
   LEARNING_TASK: '课程学习任务',
+  AMS_ADAPTIVE: '自适应元认知脚手架（AMS）',
+  PMS_PLANNED: '任务后规划反思脚手架（PMS）',
+  HYBRID_AMS_PMS: 'AMS + PMS 混合脚手架',
+  PAIRS_SRL_GUIDED: '自主性分层与学习闭环（PAIRS-SRL）',
 }
 
 function conditionLabel(key: string) {
@@ -120,6 +132,9 @@ onMounted(() => void load())
             <th scope="col">前后测增益</th>
             <th scope="col">延后测验 (0–100)</th>
             <th scope="col">Paas 心理努力 (1–9)</th>
+            <th scope="col">ICL 均值 (1–7)</th>
+            <th scope="col">ECL 均值 (1–7)</th>
+            <th scope="col">GCL 均值 (1–7)</th>
             <th scope="col">用时 (秒)</th>
             <th scope="col">反馈数</th>
           </tr>
@@ -133,6 +148,9 @@ onMounted(() => void load())
             <td>{{ row.meanGain != null ? (row.meanGain > 0 ? '+' : '') + row.meanGain : '—' }}</td>
             <td>{{ row.meanDelayedScore ?? '—' }} / {{ row.medianDelayedScore ?? '—' }}<small>SD {{ row.stddevDelayedScore ?? '—' }} · IQR {{ row.iqrDelayedScore ?? '—' }}</small></td>
             <td>{{ row.meanEffort ?? '—' }} / {{ row.medianEffort ?? '—' }}<small>SD {{ row.stddevEffort ?? '—' }} · IQR {{ row.iqrEffort ?? '—' }}</small></td>
+            <td>{{ row.meanIcl ?? '—' }}</td>
+            <td>{{ row.meanEcl ?? '—' }}</td>
+            <td>{{ row.meanGcl ?? '—' }}</td>
             <td>{{ row.meanElapsedSeconds ?? '—' }} / {{ row.medianElapsedSeconds ?? '—' }} 秒<small>SD {{ row.stddevElapsedSeconds ?? '—' }} · IQR {{ row.iqrElapsedSeconds ?? '—' }}</small></td>
             <td>{{ row.feedbackCount }}</td>
           </tr>
@@ -188,7 +206,7 @@ onMounted(() => void load())
 }
 
 .evaluation-table :is(th, td) {
-  padding: 12px;
+  padding: 10px 8px;
   border-bottom: 1px solid var(--border-soft);
 }
 
@@ -197,7 +215,8 @@ onMounted(() => void load())
   font-size: 12px;
   font-weight: 600;
   background: var(--surface);
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.35;
 }
 
 .evaluation-table thead th:first-child,

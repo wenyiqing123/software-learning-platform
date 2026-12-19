@@ -502,4 +502,65 @@ describe('serial batch runner (M3-T13)', () => {
     expect(wrapper.text()).toContain('父图子图输入输出守恒')
     wrapper.unmount()
   })
+
+  it('switches to KG_LITERATURE 4-arm ablation, reloads suite 2026.2, and shows KM/eKM/rKM/order metrics', async () => {
+    experimentApi.getFixedExperimentSuite
+      .mockResolvedValueOnce({
+        suiteVersion: '2026.1',
+        cases: [{ caseId: 'REQ_ACCEPTANCE', question: '需求验收问题', sourceSection: '第1节', knowledgePoint: '需求分析' }],
+      })
+      .mockResolvedValueOnce({
+        suiteVersion: '2026.2',
+        cases: [
+          { caseId: 'BLACK_WHITE_BOX_COMPARE', question: '对比黑盒与白盒测试的适用场景', sourceSection: '第4节', knowledgePoint: '软件测试', factCountTier: '5-8 条事实' },
+          { caseId: 'DFD_PROCESS_RULES', question: '说明 DFD 加工分解与命名规范', sourceSection: '第2节', knowledgePoint: '数据流图', factCountTier: '4-6 条事实' },
+        ],
+      })
+    experimentApi.runExperiment.mockResolvedValueOnce({
+      id: 'run-lit-1',
+      question: '对比黑盒与白盒测试的适用场景',
+      createdAt: '2026-12-19T08:00:00Z',
+      results: [
+        { resultKey: 'DIRECT', mode: 'DIRECT', answer: '直答', latencyMs: 300 },
+        { resultKey: 'ABLATION_FLAT_TRIPLES', mode: 'ABLATION_FLAT_TRIPLES', answer: '平铺', latencyMs: 410 },
+        { resultKey: 'ABLATION_KGCDP_GROUPED', mode: 'ABLATION_KGCDP_GROUPED', answer: '分组', latencyMs: 460 },
+        { resultKey: 'HYBRID_KG_PASSAGE', mode: 'HYBRID_KG_PASSAGE', answer: '双源', latencyMs: 520 },
+      ],
+      ratings: {},
+      evaluation: {
+        source: 'SERVER_AI_SERVICE',
+        experimentType: 'KG_LITERATURE',
+        metricsByMode: {
+          DIRECT: { rougeL: 0.4, bleu4: 0.15, entityRecall: 0.45, km: 0.42, eKm: 0.35, rKm: 0.25, entityOrderScore: 0.5 },
+          ABLATION_FLAT_TRIPLES: { rougeL: 0.55, bleu4: 0.28, entityRecall: 0.65, km: 0.58, eKm: 0.5, rKm: 0.42, entityOrderScore: 0.6 },
+          ABLATION_KGCDP_GROUPED: { rougeL: 0.66, bleu4: 0.39, entityRecall: 0.78, km: 0.68, eKm: 0.62, rKm: 0.55, entityOrderScore: 0.8 },
+          HYBRID_KG_PASSAGE: { rougeL: 0.74, bleu4: 0.48, entityRecall: 0.88, km: 0.79, eKm: 0.72, rKm: 0.65, entityOrderScore: 0.85 },
+        },
+      },
+    })
+
+    const wrapper = await renderExperiments()
+    await wrapper.get('#experiment-type').setValue('KG_LITERATURE')
+    await flushPromises()
+
+    expect(experimentApi.getFixedExperimentSuite).toHaveBeenLastCalledWith('KG_LITERATURE')
+    expect(wrapper.text()).toContain('2026.2')
+    expect(wrapper.text()).toContain('5-8 条事实')
+    expect(wrapper.find('[data-testid="literature-ablation-notice"]').exists()).toBe(true)
+
+    await wrapper.get('button.button-dark').trigger('click')
+    await flushPromises()
+
+    expect(experimentApi.runExperiment).toHaveBeenCalledWith(expect.objectContaining({
+      experimentType: 'KG_LITERATURE',
+      includeAblations: false,
+    }))
+    expect(wrapper.text()).toContain('文献四臂消融对比')
+    expect(wrapper.text()).toContain('消融：平铺三元组（无分组）')
+    expect(wrapper.text()).toContain('消融：KGCDP-T 主题分组排序')
+    expect(wrapper.text()).toContain('混合双源：分组三元组 + 教材原文')
+    expect(wrapper.text()).toContain('eKM')
+    expect(wrapper.text()).toContain('实体保序')
+    wrapper.unmount()
+  })
 })

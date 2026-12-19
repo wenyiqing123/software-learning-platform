@@ -133,7 +133,30 @@ const hasAnySample = computed(() => {
       || (resilience.contextOffload?.offloadCount ?? 0) > 0
     ),
   )
-  return data.summary.totalRuns > 0 || data.hitl.totalProposals > 0 || data.recentTraces.length > 0 || hasResilienceSamples
+  const scaf = data.scaffolding
+  const hasScaffoldingSamples = Boolean(
+    scaf
+    && (scaf.planningTurns > 0
+      || scaf.monitoringTurns > 0
+      || scaf.adjustingTurns > 0
+      || scaf.fadedTurns > 0
+      || scaf.automationBiasInterceptions > 0
+      || scaf.completedPmaLoops > 0),
+  )
+  return data.summary.totalRuns > 0 || data.hitl.totalProposals > 0 || data.recentTraces.length > 0 || hasResilienceSamples || hasScaffoldingSamples
+})
+
+const scaffoldingPanel = computed(() => {
+  const raw = overview.value?.scaffolding
+  if (!raw) return null
+  return {
+    planningTurns: raw.planningTurns ?? 0,
+    monitoringTurns: raw.monitoringTurns ?? 0,
+    adjustingTurns: raw.adjustingTurns ?? 0,
+    fadedTurns: raw.fadedTurns ?? 0,
+    automationBiasInterceptions: raw.automationBiasInterceptions ?? 0,
+    completedPmaLoops: raw.completedPmaLoops ?? 0,
+  }
 })
 
 const resiliencePanel = computed(() => {
@@ -566,6 +589,49 @@ onBeforeUnmount(() => {
             <span class="obs-subagent-chip">
               <strong>断点续跑成功</strong>
               <span>{{ resiliencePanel.checkpointAndSteer.resumeSuccesses }}/{{ resiliencePanel.checkpointAndSteer.resumeAttempts }}</span>
+            </span>
+          </div>
+        </section>
+
+        <section
+          v-if="scaffoldingPanel"
+          class="obs-panel"
+          aria-label="元认知脚手架与防盲从统计"
+          data-testid="agent-obs-scaffolding-panel"
+        >
+          <header class="obs-panel-head">
+            <div>
+              <h2>元认知脚手架与防盲从统计</h2>
+              <p>汇总自适应规划、监控、调整、渐隐阶段轮次与防盲从确认拦截次数（不含学生对话原文）。</p>
+            </div>
+            <span class="obs-feynman-badge">
+              完成闭环 {{ scaffoldingPanel.completedPmaLoops }} 次 · 防盲从拦截 {{ scaffoldingPanel.automationBiasInterceptions }} 次
+            </span>
+          </header>
+          <div class="obs-subagent-row">
+            <span class="obs-subagent-chip">
+              <strong>规划（Planning）</strong>
+              <span>{{ scaffoldingPanel.planningTurns }} 轮</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>监控（Monitoring）</strong>
+              <span>{{ scaffoldingPanel.monitoringTurns }} 轮</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>调整（Adjusting）</strong>
+              <span>{{ scaffoldingPanel.adjustingTurns }} 轮</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>渐隐（Faded）</strong>
+              <span>{{ scaffoldingPanel.fadedTurns }} 轮</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>防盲从拦截</strong>
+              <span>{{ scaffoldingPanel.automationBiasInterceptions }} 次</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>完成 P-M-A 闭环</strong>
+              <span>{{ scaffoldingPanel.completedPmaLoops }} 次</span>
             </span>
           </div>
         </section>

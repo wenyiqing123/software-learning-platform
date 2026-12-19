@@ -342,6 +342,31 @@ describe('AdminAgentObservabilityView', () => {
     expect(wrapper.get('[data-testid="agent-obs-governance-chips"]').text()).toContain('2/2')
     expect(wrapper.get('[data-testid="agent-obs-trace-stop-reason"]').text()).toContain('学生中途暂停 · 可续跑')
     expect(wrapper.get('[data-testid="agent-obs-trace-row"]').text()).toContain('run_obs_91')
+    expect(wrapper.find('[data-testid="agent-obs-scaffolding-panel"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('renders adaptive metacognitive scaffolding stats and hides panel on legacy snapshots', async () => {
+    learning.fetchAgentObservabilityOverview.mockResolvedValueOnce(sampleOverview({
+      scaffolding: {
+        planningTurns: 6,
+        monitoringTurns: 11,
+        adjustingTurns: 4,
+        fadedTurns: 5,
+        automationBiasInterceptions: 3,
+        completedPmaLoops: 2,
+      },
+    }))
+    const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+
+    const panel = wrapper.get('[data-testid="agent-obs-scaffolding-panel"]')
+    expect(panel.text()).toContain('6 轮')
+    expect(panel.text()).toContain('11 轮')
+    expect(panel.text()).toContain('4 轮')
+    expect(panel.text()).toContain('5 轮')
+    expect(panel.text()).toContain('防盲从拦截 3 次')
+    expect(panel.text()).toContain('完成闭环 2 次')
     wrapper.unmount()
   })
 })

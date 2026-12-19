@@ -13,6 +13,7 @@ import type {
   AgentCheckpointSummary,
   AgentLoopTransitionEvent,
   HitlProposalItem,
+  MetacognitiveScaffoldView,
   StudentUnresolvedQuestion,
   TutorAgentTraceStep,
   TutorExecutionPlan,
@@ -39,6 +40,9 @@ const props = withDefaults(defineProps<{
   streamingIntentRoute?: TutorIntentRoute | null
   streamingExecutionPlan?: TutorExecutionPlan | null
   streamingSocraticMode?: boolean
+  streamingScaffold?: MetacognitiveScaffoldView | null
+  requireL3SelfCheckGate?: boolean
+  unlockedL3HintKeys?: string[]
   streamingHitlProposals?: HitlProposalItem[]
   streamingRunId?: string
   streamingLoopState?: string | null
@@ -79,6 +83,9 @@ const props = withDefaults(defineProps<{
   streamingIntentRoute: null,
   streamingExecutionPlan: null,
   streamingSocraticMode: false,
+  streamingScaffold: null,
+  requireL3SelfCheckGate: false,
+  unlockedL3HintKeys: () => [],
   streamingHitlProposals: () => [],
   streamingRunId: '',
   streamingLoopState: null,
@@ -130,6 +137,7 @@ const emit = defineEmits<{
   'rerun-intent': [question: string, intentHint: string]
   'load-checkpoints': [runId: string]
   'resume-run': [payload: { runId: string; fromStepIndex?: number; extraInstruction?: string; messageIndex: number }]
+  'unlock-hint-gate': [payload: { key: string; choice: string; note: string }]
 }>()
 
 const streamingDisplayedAnswer = computed(() => {
@@ -363,6 +371,8 @@ defineExpose({ scrollToBottom })
                   v-else
                   :hint="hintOf(message)!"
                   :fallback-content="stripLegacyModePrefix(message.content)"
+                  :require-self-check-gate="Boolean(requireL3SelfCheckGate && !unlockedL3HintKeys?.includes(messageEscalationKey(message, index)))"
+                  @self-check-unlocked="emit('unlock-hint-gate', { key: messageEscalationKey(message, index), ...$event })"
                 />
 
                 <!-- 仅当第 3 级所在轮次未展开第 2 级时，才保留可折叠来源胶囊；同轮已有第 2 级则不再重复 -->
@@ -568,6 +578,16 @@ defineExpose({ scrollToBottom })
                 <Volume2 v-else :size="13" aria-hidden="true" />
                 <span>{{ autoSpeak ? '关闭声音' : '开启声音' }}</span>
               </button>
+              <span
+                v-if="streamingScaffold && streamingScaffold.stage !== 'NONE'"
+                class="tutor-streaming-scaffold-pill"
+                :class="{ 'is-guarded': streamingScaffold.automationBiasGuarded }"
+                data-testid="tutor-streaming-scaffold-badge"
+                :title="streamingScaffold.summary || streamingScaffold.stageLabel"
+              >
+                {{ streamingScaffold.stageLabel }}
+                <template v-if="streamingScaffold.automationBiasGuarded"> · 防盲从已触发</template>
+              </span>
             </div>
             <RealProgressBar
               data-testid="tutor-sse-progress"
@@ -1137,6 +1157,25 @@ defineExpose({ scrollToBottom })
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.tutor-streaming-scaffold-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 3px 10px;
+  color: var(--info-strong);
+  background: var(--info-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tutor-streaming-scaffold-pill.is-guarded {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
 }
 
 @media (max-width: 620px) {

@@ -380,4 +380,33 @@ describe('ExperimentTaskAdminView', () => {
     expect(wrapper.get('[data-testid="assignments-list-9"]').text()).toContain('已完成')
     wrapper.unmount()
   })
+
+  it('clears and disables includeAblations when KG_LITERATURE is selected and submits includeAblations=false', async () => {
+    const wrapper = mount(ExperimentTaskAdminView)
+    await flushPromises()
+
+    const ablationBox = wrapper.get('[data-testid="task-include-ablations"]')
+    await ablationBox.setValue(true)
+    expect((ablationBox.element as HTMLInputElement).checked).toBe(true)
+
+    await wrapper.get('[data-testid="task-experiment-type"]').setValue('KG_LITERATURE')
+    await flushPromises()
+
+    expect((ablationBox.element as HTMLInputElement).checked).toBe(false)
+    expect(ablationBox.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('文献四臂消融不支持附加消融')
+
+    await wrapper.get('[data-testid="task-title"]').setValue('黑盒与白盒文献四臂消融')
+    await wrapper.get('[data-testid="task-question"]').setValue('对比黑盒测试与白盒测试的适用场景')
+    await wrapper.get('button[aria-label="创建实验任务"]').trigger('click')
+    await flushPromises()
+
+    expect(http.post).toHaveBeenCalledWith('/admin/experiment-tasks', expect.objectContaining({
+      title: '黑盒与白盒文献四臂消融',
+      question: '对比黑盒测试与白盒测试的适用场景',
+      experimentType: 'KG_LITERATURE',
+      includeAblations: false,
+    }))
+    wrapper.unmount()
+  })
 })

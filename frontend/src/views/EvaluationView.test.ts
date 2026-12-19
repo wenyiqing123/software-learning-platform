@@ -227,4 +227,45 @@ describe('EvaluationView', () => {
     expect(wrapper.text()).toContain('开始评估')
     wrapper.unmount()
   })
+
+  it('submits optional 3D cognitive load ICL/ECL/GCL scores via role=radio buttons', async () => {
+    const memoryRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/evaluation', component: EvaluationView }]
+    })
+    await memoryRouter.push('/evaluation')
+    await memoryRouter.isReady()
+    const wrapper = mount(EvaluationView, { global: { plugins: [memoryRouter] } })
+    await flushPromises()
+
+    await wrapper.get('input[type="checkbox"]').setValue(true)
+    await wrapper.get('button.button-dark').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('.evaluation-card input[type="number"]').setValue(75)
+    await wrapper.findAll('button').find(b => b.text().includes('保存前测'))!.trigger('click')
+    await flushPromises()
+
+    await wrapper.findAll('.evaluation-card input[type="number"]')[1].setValue(88)
+    await wrapper.findAll('button').find(b => b.text().includes('保存后测'))!.trigger('click')
+    await flushPromises()
+
+    await wrapper.get('input[type="radio"][value="6"]').setValue(true)
+    await wrapper.get('[data-testid="cl3d-icl-4"]').trigger('click')
+    await wrapper.get('[data-testid="cl3d-ecl-2"]').trigger('click')
+    await wrapper.get('[data-testid="cl3d-gcl-6"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="cl3d-icl-4"]').attributes('aria-checked')).toBe('true')
+    await wrapper.findAll('button').find(b => b.text().includes('完成并保存'))!.trigger('click')
+    await flushPromises()
+
+    expect(api.completeEvaluation).toHaveBeenCalledWith(12, expect.objectContaining({
+      psychologicalEffort: 6,
+      iclScore: 4,
+      eclScore: 2,
+      gclScore: 6,
+    }))
+    wrapper.unmount()
+  })
 })

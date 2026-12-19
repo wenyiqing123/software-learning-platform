@@ -63,4 +63,31 @@ describe('EvaluationAdminView', () => {
     expect(learning.exportEvaluationSummary).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
+
+  it('renders ICL, ECL, and GCL mean columns and new scaffolding condition filter options', async () => {
+    learning.evaluationSummary.mockResolvedValueOnce([{
+      conditionKey: 'HYBRID_AMS_PMS', sampleCount: 16,
+      meanPreScore: 60, medianPreScore: 61, stddevPreScore: 8, iqrPreScore: 10,
+      meanPostScore: 82, medianPostScore: 83, stddevPostScore: 7, iqrPostScore: 9,
+      meanDelayedScore: 79, medianDelayedScore: 80, stddevDelayedScore: 6, iqrDelayedScore: 8,
+      meanGain: 22,
+      meanEffort: 4.5, medianEffort: 4, stddevEffort: 1.1, iqrEffort: 1.5,
+      meanIcl: 4.1, meanEcl: 2.3, meanGcl: 5.8,
+      meanElapsedSeconds: 180, medianElapsedSeconds: 175, stddevElapsedSeconds: 20, iqrElapsedSeconds: 25,
+      feedbackCount: 14,
+    }])
+    const wrapper = mount(EvaluationAdminView)
+    await flushPromises()
+
+    const headers = wrapper.findAll('th[scope="col"]').map(th => th.text())
+    expect(headers).toContain('ICL 均值 (1–7)')
+    expect(headers).toContain('ECL 均值 (1–7)')
+    expect(headers).toContain('GCL 均值 (1–7)')
+    expect(wrapper.text()).toContain('4.1')
+    expect(wrapper.text()).toContain('2.3')
+    expect(wrapper.text()).toContain('5.8')
+    expect(wrapper.text()).toContain('AMS + PMS 混合脚手架')
+    expect(wrapper.text()).toContain('自主性分层与学习闭环（PAIRS-SRL）')
+    wrapper.unmount()
+  })
 })

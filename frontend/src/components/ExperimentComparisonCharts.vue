@@ -33,7 +33,14 @@ let chartInstance: echarts.ECharts | null = null
 const deltaSummary = computed(() => computeBaselineDeltas(props.results, props.metrics, props.modeNames))
 const hasMetricValues = computed(() =>
   deltaSummary.value.rows.some(
-    (r) => r.rougeL !== undefined || r.bleu4 !== undefined || r.entityRecall !== undefined,
+    (r) =>
+      r.rougeL !== undefined
+      || r.bleu4 !== undefined
+      || r.entityRecall !== undefined
+      || r.km !== undefined
+      || r.eKm !== undefined
+      || r.rKm !== undefined
+      || r.entityOrderScore !== undefined,
   ),
 )
 
@@ -123,6 +130,12 @@ onBeforeUnmount(() => {
           </span>
           <span v-if="row.entityRecallDeltaPct !== undefined" :class="{ positive: row.entityRecallDeltaPct > 0, negative: row.entityRecallDeltaPct < 0 }">
             实体召回 <AnimatedNumber :value="row.entityRecallDeltaPct" :in-view="inView" decimals="auto" suffix="%" show-plus-sign />
+          </span>
+          <span v-if="row.eKmDeltaPct !== undefined" :class="{ positive: row.eKmDeltaPct > 0, negative: row.eKmDeltaPct < 0 }">
+            eKM <AnimatedNumber :value="row.eKmDeltaPct" :in-view="inView" decimals="auto" suffix="%" show-plus-sign />
+          </span>
+          <span v-if="row.entityOrderDeltaPct !== undefined" :class="{ positive: row.entityOrderDeltaPct > 0, negative: row.entityOrderDeltaPct < 0 }">
+            实体保序 <AnimatedNumber :value="row.entityOrderDeltaPct" :in-view="inView" decimals="auto" suffix="%" show-plus-sign />
           </span>
         </div>
       </article>

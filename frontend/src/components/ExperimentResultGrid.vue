@@ -21,6 +21,10 @@ interface Scores {
   bleu4?: number
   bleuOrder?: number
   entityRecall?: number
+  km?: number
+  eKm?: number
+  rKm?: number
+  entityOrderScore?: number
 }
 
 defineProps<{
@@ -75,6 +79,10 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
         <div><dt>BLEU ≤ 4</dt><dd>{{ score(metrics?.[result.resultKey || result.mode || '']?.bleu4) }}</dd></div>
         <div><dt>有效阶数</dt><dd>{{ metrics?.[result.resultKey || result.mode || '']?.bleuOrder ?? '—' }}</dd></div>
         <div><dt>实体召回率</dt><dd>{{ score(metrics?.[result.resultKey || result.mode || '']?.entityRecall) }}</dd></div>
+        <div v-if="metrics?.[result.resultKey || result.mode || '']?.km != null"><dt>KM</dt><dd>{{ score(metrics?.[result.resultKey || result.mode || '']?.km) }}</dd></div>
+        <div v-if="metrics?.[result.resultKey || result.mode || '']?.eKm != null"><dt>eKM</dt><dd>{{ score(metrics?.[result.resultKey || result.mode || '']?.eKm) }}</dd></div>
+        <div v-if="metrics?.[result.resultKey || result.mode || '']?.rKm != null"><dt>rKM</dt><dd>{{ score(metrics?.[result.resultKey || result.mode || '']?.rKm) }}</dd></div>
+        <div v-if="metrics?.[result.resultKey || result.mode || '']?.entityOrderScore != null"><dt>实体保序</dt><dd>{{ score(metrics?.[result.resultKey || result.mode || '']?.entityOrderScore) }}</dd></div>
       </dl>
 
       <div class="compare-result-details">

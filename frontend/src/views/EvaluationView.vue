@@ -15,7 +15,22 @@ const preScore = ref<number | null>(null)
 const postScore = ref<number | null>(null)
 const delayedScore = ref<number | null>(null)
 const effort = ref<number | null>(null)
+const iclScore = ref<number | null>(null)
+const eclScore = ref<number | null>(null)
+const gclScore = ref<number | null>(null)
 const feedback = ref('')
+
+const cl3dDimensions = computed(() => [
+  { key: 'icl', label: '内在负荷（ICL）', hint: '任务本身的知识点复杂度', value: iclScore.value },
+  { key: 'ecl', label: '外在负荷（ECL）', hint: '界面操作与信息呈现带来的额外负担', value: eclScore.value },
+  { key: 'gcl', label: '相关负荷（GCL）', hint: '用于构建理解与图式整合的有效投入', value: gclScore.value },
+])
+
+function toggleCl3dScore(key: string, val: number) {
+  if (key === 'icl') iclScore.value = iclScore.value === val ? null : val
+  else if (key === 'ecl') eclScore.value = eclScore.value === val ? null : val
+  else if (key === 'gcl') gclScore.value = gclScore.value === val ? null : val
+}
 const session = ref<EvaluationSession | null>(null)
 const history = ref<EvaluationSession[]>([])
 const loading = ref(true)
@@ -198,7 +213,10 @@ async function complete() {
     const finished = await learningApi.completeEvaluation(session.value.id, {
       elapsedSeconds: Math.max(1, elapsed.value),
       psychologicalEffort: effort.value,
-      feedback: feedback.value
+      feedback: feedback.value,
+      ...(iclScore.value != null ? { iclScore: iclScore.value } : {}),
+      ...(eclScore.value != null ? { eclScore: eclScore.value } : {}),
+      ...(gclScore.value != null ? { gclScore: gclScore.value } : {}),
     })
     session.value = finished
     history.value = [finished, ...history.value.filter(item => item.id !== finished.id)]
@@ -226,6 +244,9 @@ function clearLocalSession() {
   postScore.value = null
   delayedScore.value = null
   effort.value = null
+  iclScore.value = null
+  eclScore.value = null
+  gclScore.value = null
   feedback.value = ''
   notice.value = ''
   error.value = ''
@@ -304,6 +325,10 @@ onBeforeUnmount(() => {
             <option value="METHODS">问答方法对照</option>
             <option value="QWEN_MATRIX">Qwen 基座与 LoRA 对照</option>
             <option value="LEARNING_TASK">课程学习任务</option>
+            <option value="AMS_ADAPTIVE">自适应元认知脚手架（AMS）</option>
+            <option value="PMS_PLANNED">任务后规划反思脚手架（PMS）</option>
+            <option value="HYBRID_AMS_PMS">AMS + PMS 混合脚手架</option>
+            <option value="PAIRS_SRL_GUIDED">自主性分层与学习闭环（PAIRS-SRL）</option>
           </select>
         </label>
         <label class="form-field"><span class="form-label">任务编号<span class="form-required" aria-hidden="true">*</span></span><input v-model="taskKey" maxlength="120" /></label>
@@ -353,6 +378,40 @@ onBeforeUnmount(() => {
         </fieldset>
         <div v-if="effort !== null" class="effort-selection-guide">
           已选择：<strong>{{ effort }} 级</strong>（{{ getEffortAnchor(effort) }}）
+        </div>
+        <div
+          class="cl3d-section"
+          data-testid="cl3d-section"
+          :aria-disabled="!isPostDone || isSessionCompleted || saving"
+        >
+          <div class="cl3d-header">
+            <h4>三维主观认知负荷自评（1–7，可选）</h4>
+            <p>分别记录内在负荷 ICL、外在负荷 ECL 与相关负荷 GCL，仅用于去标识化描述性统计。</p>
+          </div>
+          <div class="cl3d-rows">
+            <div v-for="dim in cl3dDimensions" :key="dim.key" class="cl3d-row">
+              <div class="cl3d-label-col">
+                <span class="cl3d-dim-name">{{ dim.label }}</span>
+                <small class="cl3d-dim-hint">{{ dim.hint }}</small>
+              </div>
+              <div class="cl3d-scale" role="radiogroup" :aria-label="dim.label">
+                <button
+                  v-for="n in 7"
+                  :key="n"
+                  type="button"
+                  role="radio"
+                  class="cl3d-btn"
+                  :class="{ 'is-selected': dim.value === n }"
+                  :aria-checked="dim.value === n"
+                  :data-testid="`cl3d-${dim.key}-${n}`"
+                  :disabled="!isPostDone || isSessionCompleted || saving"
+                  @click="toggleCl3dScore(dim.key, n)"
+                >
+                  {{ n }}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
         <label>可选反馈<textarea v-model="feedback" maxlength="2000" rows="2" placeholder="可以描述任务难度、证据是否有帮助或页面体验。"></textarea></label>
         <div class="evaluation-actions">
@@ -703,6 +762,94 @@ onBeforeUnmount(() => {
   background: var(--accent-soft);
   border-radius: var(--radius-sm);
   display: inline-block;
+}
+
+.cl3d-section {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+
+.cl3d-header h4 {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cl3d-header p {
+  margin: 3px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.cl3d-rows {
+  display: grid;
+  gap: 8px;
+}
+
+.cl3d-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.cl3d-label-col {
+  display: grid;
+  gap: 2px;
+  min-width: 180px;
+}
+
+.cl3d-dim-name {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cl3d-dim-hint {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.cl3d-scale {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cl3d-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 4px 8px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color var(--motion), background-color var(--motion), border-color var(--motion);
+}
+
+.cl3d-btn:hover:not(:disabled),
+.cl3d-btn.is-selected {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--border-focus);
+}
+
+.cl3d-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .delayed-card {

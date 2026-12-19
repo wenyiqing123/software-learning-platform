@@ -13,6 +13,7 @@ import type {
   HitlProposalItem,
   KnowledgePoint,
   LocalFileContextPayload,
+  MetacognitiveScaffoldView,
   SaveWorkspaceNotePayload,
   SaveWorkspaceNoteResponse,
   StudentUnresolvedQuestion,
@@ -128,6 +129,8 @@ const streamingStage = ref<'idle' | 'connecting' | 'orchestrating' | 'knowledge'
 const streamingAgentTrace = ref<TutorAgentTraceStep[]>([])
 const streamingIntentRoute = ref<TutorIntentRoute | null>(null)
 const streamingExecutionPlan = ref<TutorExecutionPlan | null>(null)
+const streamingScaffold = ref<MetacognitiveScaffoldView | null>(null)
+const unlockedL3HintKeys = ref<string[]>([])
 const streamingHitlProposals = ref<HitlProposalItem[]>([])
 const activeRunId = ref('')
 const streamingLoopState = ref<string | null>(null)
@@ -592,6 +595,28 @@ function toggleSocraticMode(enabled: boolean) {
   socraticMode.value = enabled
   if (enabled) {
     stepHintEnabled.value = false
+  }
+}
+
+const requireL3SelfCheckGate = computed(() => {
+  if (socraticMode.value) return true
+  if (streamingScaffold.value && !['NONE', 'FADED'].includes(streamingScaffold.value.stage)) {
+    return true
+  }
+  for (let i = messages.value.length - 1; i >= 0; i--) {
+    const msg = messages.value[i]
+    if (msg.role === 'ASSISTANT' && msg.metadata?.results?.length) {
+      const scaffold = msg.metadata.results[0]?.metacognitiveScaffold
+      return Boolean(scaffold?.stage && !['NONE', 'FADED'].includes(scaffold.stage))
+    }
+  }
+  return false
+})
+
+function handleUnlockHintGate(payload: { key: string; choice: string; note: string }) {
+  if (!payload?.key) return
+  if (!unlockedL3HintKeys.value.includes(payload.key)) {
+    unlockedL3HintKeys.value = [...unlockedL3HintKeys.value, payload.key]
   }
 }
 
@@ -1090,6 +1115,7 @@ function clearStreamingRuntimeFields() {
   streamingStopReason.value = null
   streamingLoopTransitions.value = []
   streamingCheckpoints.value = []
+  streamingScaffold.value = null
   steerBusy.value = false
   steerFeedback.value = ''
   steerError.value = ''
@@ -1122,6 +1148,7 @@ function handleSessionChanged() {
   streamingAgentTrace.value = []
   streamingIntentRoute.value = null
   streamingExecutionPlan.value = null
+  unlockedL3HintKeys.value = []
   messages.value = []
   sessions.value = []
   sessionId.value = null
@@ -1278,6 +1305,7 @@ async function selectSession() {
   workspaceHighlightFilename.value = ''
   workspaceSaveNoteResult.value = null
   workspaceSaveNoteError.value = ''
+  unlockedL3HintKeys.value = []
   messages.value = []
   if (!sessionId.value) return
   try {
@@ -1323,6 +1351,7 @@ function newSession() {
   sessionId.value = null
   inspectedCitation.value = null
   draftStepHint.value = false
+  unlockedL3HintKeys.value = []
   messages.value = []
   failedQuestion.value = ''
   failedAttachments.value = []
@@ -1610,6 +1639,16 @@ function handleRuntimeStreamEvent(name: string, payload: any, activeSessionId: n
   if (name === 'plan_step_updated' && payload && typeof payload === 'object') {
     applyPlanStepUpdate(payload as Record<string, unknown>)
   }
+  if (name === 'scaffold_state' && payload && typeof payload === 'object') {
+    streamingScaffold.value = {
+      stage: String(payload.stage || 'NONE'),
+      stageLabel: String(payload.stageLabel || ''),
+      automationBiasGuarded: Boolean(payload.automationBiasGuarded),
+      stallCount: typeof payload.stallCount === 'number' ? payload.stallCount : 0,
+      completedCycles: typeof payload.completedCycles === 'number' ? payload.completedCycles : 0,
+      summary: String(payload.summary || ''),
+    }
+  }
   if (name === 'loop_state' && payload && typeof payload === 'object') {
     const ev = payload as AgentLoopTransitionEvent
     if (ev.runId) {
@@ -1753,6 +1792,7 @@ async function finalizeStreamAnswer(
   const mergedPlan = settleStreamingPlanTerminally(
     (data.executionPlan as TutorExecutionPlan | undefined) || streamingExecutionPlan.value,
   )
+  const mergedScaffold = (data.metacognitiveScaffold as MetacognitiveScaffoldView | undefined) || streamingScaffold.value
   const doneProposals = Array.isArray(data.hitlProposals) ? (data.hitlProposals as HitlProposalItem[]) : []
   const mergedHitlProposals = doneProposals.length
     ? doneProposals.map((item: HitlProposalItem) => hitlProposalOverrides.value[item.proposalId] || item)
@@ -1774,6 +1814,7 @@ async function finalizeStreamAnswer(
     ...(mergedTrace.length ? { agentTrace: mergedTrace } : {}),
     ...(mergedIntentRoute ? { intentRoute: mergedIntentRoute } : {}),
     ...(mergedPlan ? { executionPlan: mergedPlan } : {}),
+    ...(mergedScaffold && mergedScaffold.stage !== 'NONE' ? { metacognitiveScaffold: mergedScaffold } : {}),
     ...(mergedHitlProposals.length ? { hitlProposals: mergedHitlProposals } : {}),
     ...(finalSocratic ? { socraticMode: true } : {}),
     ...(resolvedRunId ? { runId: resolvedRunId } : {}),
@@ -2331,6 +2372,9 @@ function toggleSidebarDesktop() {
             :streaming-intent-route="streamingIntentRoute"
             :streaming-execution-plan="streamingExecutionPlan"
             :streaming-socratic-mode="socraticMode"
+            :streaming-scaffold="streamingScaffold"
+            :require-l3-self-check-gate="requireL3SelfCheckGate"
+            :unlocked-l3-hint-keys="unlockedL3HintKeys"
             :streaming-hitl-proposals="streamingHitlProposals"
             :streaming-run-id="activeRunId"
             :streaming-loop-state="streamingLoopState"
@@ -2383,6 +2427,7 @@ function toggleSidebarDesktop() {
             @open-hitl-target="openHitlTarget"
             @load-checkpoints="handleLoadCheckpoints"
             @resume-run="handleResumeRun"
+            @unlock-hint-gate="handleUnlockHintGate"
           />
 
           <div class="tutor-composer-dock">

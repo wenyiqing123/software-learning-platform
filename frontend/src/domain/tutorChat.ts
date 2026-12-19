@@ -4,6 +4,7 @@ import type {
   AgentLoopTransitionEvent,
   AgentStopReason,
   HitlProposalItem,
+  MetacognitiveScaffoldView,
   TripleProvenance,
   TutorAgentTraceStep,
   TutorExecutionPlan,
@@ -44,6 +45,7 @@ export interface TutorAnswerResult {
   resumable?: boolean | null
   loopTransitions?: AgentLoopTransitionEvent[]
   checkpoints?: AgentCheckpointSummary[]
+  metacognitiveScaffold?: MetacognitiveScaffoldView | null
 }
 
 export interface TutorLocalFileSummary {

@@ -45,6 +45,10 @@ interface Scores {
   bleu4?: number
   bleuOrder?: number
   entityRecall?: number
+  km?: number
+  eKm?: number
+  rKm?: number
+  entityOrderScore?: number
 }
 
 interface Run {
@@ -59,7 +63,7 @@ interface Run {
 const question = ref('数据流图中，加工的命名应采用什么形式？')
 const referenceAnswer = ref('加工命名的语法结构必须采用动词+宾语的动宾短语形式，如校验权限、生成报表')
 const expectedEntityInputs = ref(['动宾短语', '', ''])
-const experimentType = ref<'METHODS' | 'QWEN_MATRIX'>('METHODS')
+const experimentType = ref<'METHODS' | 'QWEN_MATRIX' | 'KG_LITERATURE'>('METHODS')
 const rankedPromptVersion = 'ranked-grounded-v3'
 const includeAblations = ref(false)
 const taskId = computed(() => {
@@ -192,6 +196,7 @@ async function probeMatrixHealth() {
 
 watch(experimentType, (next) => {
   if (next === 'QWEN_MATRIX') void probeMatrixHealth()
+  void loadFixedSuite()
 })
 
 function selectRun(run: Run) {
@@ -199,7 +204,13 @@ function selectRun(run: Run) {
   setTab('run')
 }
 
-const expectedConditions = computed(() => experimentType.value === 'QWEN_MATRIX' ? 6 : 3 + (includeAblations.value ? 4 : 0))
+const expectedConditions = computed(() =>
+  experimentType.value === 'QWEN_MATRIX'
+    ? 6
+    : experimentType.value === 'KG_LITERATURE'
+      ? 4
+      : 3 + (includeAblations.value ? 4 : 0),
+)
 const executionStatusText = computed(() => executionPhase.value === 'running' ? '服务端正在并行执行并统一校验各条件' : executionPhase.value === 'complete' ? `已返回 ${latest.value?.results.length || 0} 个实际条件` : '等待运行')
 const modeNames: Record<string, string> = {
   ABLATION_SORTED_SCORED: '消融基线：排序且评分',
@@ -209,6 +220,9 @@ const modeNames: Record<string, string> = {
   DIRECT: '大模型直答',
   TRIPLES: '三元组增强',
   RANKED: '排序评分 + 原始提示词',
+  ABLATION_FLAT_TRIPLES: '消融：平铺三元组（无分组）',
+  ABLATION_KGCDP_GROUPED: '消融：KGCDP-T 主题分组排序',
+  HYBRID_KG_PASSAGE: '混合双源：分组三元组 + 教材原文',
   QWEN_BASE_DIRECT: 'Qwen 基座 · DIRECT',
   QWEN_BASE_TRIPLES: 'Qwen 基座 · TRIPLES',
   QWEN_BASE_RANKED: 'Qwen 基座 · RANKED',
@@ -285,7 +299,9 @@ async function loadFixedSuite() {
   fixedSuiteLoading.value = true
   fixedSuiteError.value = ''
   try {
-    const suite = await learningApi.getFixedExperimentSuite()
+    const suite = experimentType.value === 'KG_LITERATURE'
+      ? await learningApi.getFixedExperimentSuite('KG_LITERATURE')
+      : await learningApi.getFixedExperimentSuite()
     fixedSuite.value = suite
     selectedCaseIds.value = suite?.cases ? suite.cases.map(c => c.caseId) : []
   } catch (e) {
@@ -621,7 +637,7 @@ defineExpose({
       <section v-if="!isStudentMode" class="content-section fixed-suite-section" aria-label="固定实验案例目录">
         <div class="section-title-row">
           <div>
-            <p class="eyebrow">基准数据集 · 8 个案例</p>
+            <p class="eyebrow">基准数据集 · {{ fixedSuite?.cases?.length ?? 8 }} 个案例</p>
             <h2>固定实验案例目录 <span v-if="fixedSuite" class="suite-version-tag">版本 {{ fixedSuite.suiteVersion }}</span></h2>
           </div>
           <div class="suite-header-actions">
@@ -653,7 +669,7 @@ defineExpose({
                 />
                 <span class="case-id">{{ item.caseId }}</span>
               </label>
-              <span class="case-meta-tag">{{ item.sourceSection }} · {{ item.knowledgePoint }}</span>
+              <span class="case-meta-tag">{{ item.sourceSection }} · {{ item.knowledgePoint }}<template v-if="item.factCountTier"> · {{ item.factCountTier }}</template></span>
             </div>
             <p class="case-question">{{ item.question }}</p>
             <div class="case-card-actions">
@@ -745,12 +761,16 @@ defineExpose({
           <select id="experiment-type" v-model="experimentType">
             <option value="METHODS">方法对照：固定默认模型</option>
             <option value="QWEN_MATRIX">模型对照：Qwen 基座 × LoRA × 三种方法</option>
+            <option value="KG_LITERATURE">文献四臂消融：直答 / 平铺 / 分组 / 双源</option>
           </select>
           <p v-if="experimentType === 'QWEN_MATRIX'" class="matrix-notice">
             此方案只调用本地 Qwen 基座和 LoRA，不调用 DeepSeek/M3E；六种组合共用一次图谱检索，逐项运行。训练标签尚未经教师审校，结果仅作探索性比较。
             <span v-if="matrixStatus !== 'IDLE'" class="matrix-health-pill" :class="matrixStatus === 'UP' ? 'is-up' : 'is-down'">
               {{ matrixStatus === 'CHECKING' ? '正在检测节点…' : matrixStatus === 'UP' ? `节点就绪 · ${matrixStatusDetail}` : `节点未就绪 · ${matrixStatusDetail}` }}
             </span>
+          </p>
+          <p v-else-if="experimentType === 'KG_LITERATURE'" class="matrix-notice" data-testid="literature-ablation-notice">
+            固定 4 臂消融（DIRECT / 平铺三元组 / KGCDP-T 主题分组排序 / 分组三元组 + 教材原文双源），不与附加消融混跑；自动汇总 KM、eKM、rKM 与实体保序率。
           </p>
         </template>
         <div class="experiment-input-pair" :class="{ 'student-mode-input': isStudentMode }">
@@ -780,6 +800,7 @@ defineExpose({
         </fieldset>
         <div class="experiment-actions">
           <label v-if="!isStudentMode && experimentType === 'METHODS'" class="ablation-control"><input v-model="includeAblations" type="checkbox" />附加消融实验</label>
+          <span v-else-if="!isStudentMode && experimentType === 'KG_LITERATURE'">固定 4 臂文献消融；共用一次图谱证据检索并评估 KM / eKM / rKM / 实体保序率</span>
           <span v-else-if="!isStudentMode">串行运行 6 个条件；RANKED 每个模型均执行证据筛选和答案校验</span>
           <span v-else>指派任务受限模式：执行预设实验条件，自动汇总对比</span>
           <button
@@ -817,7 +838,7 @@ defineExpose({
       <section v-if="latest" class="content-section experiment-history">
         <div class="section-title-row">
           <div>
-            <p class="eyebrow">{{ latest.evaluation?.experimentType === 'QWEN_MATRIX' ? 'Qwen 基座 × LoRA 实验矩阵' : '本次结果' }}</p>
+            <p class="eyebrow">{{ latest.evaluation?.experimentType === 'QWEN_MATRIX' ? 'Qwen 基座 × LoRA 实验矩阵' : latest.evaluation?.experimentType === 'KG_LITERATURE' ? '文献四臂消融对比' : '本次结果' }}</p>
             <h2>{{ latest.question }}</h2>
           </div>
           <span class="history-count"><Timer :size="13" />{{ new Date(latest.createdAt).toLocaleString('zh-CN') }}</span>
@@ -852,7 +873,7 @@ defineExpose({
         <section class="content-section">
           <div class="section-title-row">
             <h2>个人实验统计</h2>
-            <small>方法实验与 Qwen 矩阵分组汇总；不同实验类型不会混算</small>
+            <small>方法实验、文献四臂消融与 Qwen 矩阵分组汇总；不同实验类型不会混算</small>
           </div>
           <div v-if="summary.length" class="table-scroll">
             <table class="experiment-table">

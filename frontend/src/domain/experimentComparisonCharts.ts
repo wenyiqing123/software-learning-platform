@@ -7,6 +7,10 @@ export interface ExperimentMetricScores {
   bleu4?: number
   bleuOrder?: number
   entityRecall?: number
+  km?: number
+  eKm?: number
+  rKm?: number
+  entityOrderScore?: number
 }
 
 export interface ExperimentConditionResult {
@@ -31,9 +35,15 @@ export interface BaselineDeltaRow {
   rougeL?: number
   bleu4?: number
   entityRecall?: number
+  km?: number
+  eKm?: number
+  rKm?: number
+  entityOrderScore?: number
   rougeDeltaPct?: number
   bleuDeltaPct?: number
   entityRecallDeltaPct?: number
+  eKmDeltaPct?: number
+  entityOrderDeltaPct?: number
   latencyMs?: number
 }
 
@@ -90,10 +100,17 @@ export function computeBaselineDeltas(
       rougeL: toPct(m.rougeL),
       bleu4: toPct(m.bleu4),
       entityRecall: toPct(m.entityRecall),
+      km: toPct(m.km),
+      eKm: toPct(m.eKm),
+      rKm: toPct(m.rKm),
+      entityOrderScore: toPct(m.entityOrderScore),
       rougeDeltaPct: baselineKey && key !== baselineKey ? diffPct(m.rougeL, baselineMetrics?.rougeL) : undefined,
       bleuDeltaPct: baselineKey && key !== baselineKey ? diffPct(m.bleu4, baselineMetrics?.bleu4) : undefined,
       entityRecallDeltaPct:
         baselineKey && key !== baselineKey ? diffPct(m.entityRecall, baselineMetrics?.entityRecall) : undefined,
+      eKmDeltaPct: baselineKey && key !== baselineKey ? diffPct(m.eKm, baselineMetrics?.eKm) : undefined,
+      entityOrderDeltaPct:
+        baselineKey && key !== baselineKey ? diffPct(m.entityOrderScore, baselineMetrics?.entityOrderScore) : undefined,
       latencyMs: typeof r.latencyMs === 'number' ? r.latencyMs : undefined,
     }
   })
@@ -130,10 +147,62 @@ export function computeExperimentCitationCoverage(result: ExperimentConditionRes
 
 export function buildExperimentBarOption(rows: ReadonlyArray<BaselineDeltaRow>, isDark = false) {
   const palette = getVizPalette(isDark)
+  const hasLiteratureMetrics = rows.some(
+    (r) => r.km !== undefined || r.eKm !== undefined || r.rKm !== undefined || r.entityOrderScore !== undefined,
+  )
+  const legendData = hasLiteratureMetrics
+    ? ['ROUGE-L (%)', 'BLEU ≤ 4 (%)', '实体召回率 (%)', 'eKM (%)', '实体保序 (%)']
+    : ['ROUGE-L (%)', 'BLEU ≤ 4 (%)', '实体召回率 (%)']
+  const series = [
+    {
+      name: 'ROUGE-L (%)',
+      type: 'bar',
+      barMaxWidth: 22,
+      itemStyle: { color: palette.series[0], borderRadius: [4, 4, 0, 0] },
+      data: rows.map((r) => r.rougeL ?? 0),
+    },
+    {
+      name: 'BLEU ≤ 4 (%)',
+      type: 'bar',
+      barMaxWidth: 22,
+      itemStyle: { color: palette.series[1], borderRadius: [4, 4, 0, 0] },
+      data: rows.map((r) => r.bleu4 ?? 0),
+    },
+    {
+      name: '实体召回率 (%)',
+      type: 'bar',
+      barMaxWidth: 22,
+      itemStyle: { color: palette.series[2], borderRadius: [4, 4, 0, 0] },
+      data: rows.map((r) => r.entityRecall ?? 0),
+    },
+  ]
+  if (hasLiteratureMetrics) {
+    series.push(
+      {
+        name: 'eKM (%)',
+        type: 'bar',
+        barMaxWidth: 18,
+        itemStyle: { color: palette.series[3] || palette.series[0], borderRadius: [4, 4, 0, 0] },
+        data: rows.map((r) => r.eKm ?? 0),
+      },
+      {
+        name: '实体保序 (%)',
+        type: 'bar',
+        barMaxWidth: 18,
+        itemStyle: { color: palette.series[4] || palette.series[1], borderRadius: [4, 4, 0, 0] },
+        data: rows.map((r) => r.entityOrderScore ?? 0),
+      },
+    )
+  }
 
   return {
     ...buildChartAnimationConfig({ staggerStepMs: 45, maxStaggerMs: 270 }),
-    aria: buildAriaConfig('多条件自动指标 ROUGE-L、BLEU 与实体召回率对比分组柱状图', true),
+    aria: buildAriaConfig(
+      hasLiteratureMetrics
+        ? '多条件自动指标 ROUGE-L、BLEU、实体召回率、eKM 与实体保序率对比分组柱状图'
+        : '多条件自动指标 ROUGE-L、BLEU 与实体召回率对比分组柱状图',
+      true,
+    ),
     toolbox: buildSaveAsImageToolbox('slp-experiment-comparison', isDark),
     tooltip: {
       trigger: 'axis',
@@ -146,7 +215,7 @@ export function buildExperimentBarOption(rows: ReadonlyArray<BaselineDeltaRow>, 
       top: 0,
       left: 0,
       textStyle: { color: palette.muted, fontSize: 11.5 },
-      data: ['ROUGE-L (%)', 'BLEU ≤ 4 (%)', '实体召回率 (%)'],
+      data: legendData,
     },
     grid: { top: 38, right: 16, bottom: 28, left: 40 },
     xAxis: {
@@ -161,28 +230,6 @@ export function buildExperimentBarOption(rows: ReadonlyArray<BaselineDeltaRow>, 
       splitLine: { lineStyle: { color: palette.line, type: 'dashed' } },
       axisLabel: { color: palette.muted, fontSize: 11, formatter: '{value}%' },
     },
-    series: [
-      {
-        name: 'ROUGE-L (%)',
-        type: 'bar',
-        barMaxWidth: 22,
-        itemStyle: { color: palette.series[0], borderRadius: [4, 4, 0, 0] },
-        data: rows.map((r) => r.rougeL ?? 0),
-      },
-      {
-        name: 'BLEU ≤ 4 (%)',
-        type: 'bar',
-        barMaxWidth: 22,
-        itemStyle: { color: palette.series[1], borderRadius: [4, 4, 0, 0] },
-        data: rows.map((r) => r.bleu4 ?? 0),
-      },
-      {
-        name: '实体召回率 (%)',
-        type: 'bar',
-        barMaxWidth: 22,
-        itemStyle: { color: palette.series[2], borderRadius: [4, 4, 0, 0] },
-        data: rows.map((r) => r.entityRecall ?? 0),
-      },
-    ],
+    series,
   }
 }
