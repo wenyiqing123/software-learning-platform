@@ -9,6 +9,7 @@ const learning = vi.hoisted(() => ({
   cognitiveDiagnosisPathway: vi.fn(),
   startDiagnosisCycle: vi.fn(),
   rediagnoseCycle: vi.fn(),
+  addStudyPlanTodayItem: vi.fn(),
 }))
 
 vi.mock('../api/client', () => ({
@@ -227,6 +228,36 @@ describe('CognitivePathwayPanel integrated in RecommendationsView', () => {
     expect(router.currentRoute.value.query.entity).toBe('数据流图DFD')
     expect(router.currentRoute.value.query.courseId).toBe('1')
 
+    wrapper.unmount()
+  })
+
+  it('renders chapter mastery comparison bars, pruned prerequisite savings, and adopts pathway step to plan', async () => {
+    learning.cognitiveDiagnosisPathway.mockResolvedValueOnce({
+      ...buildSamplePathway('LLM_GROUNDED'),
+      prunedMasteredCount: 2,
+      estimatedSavedMinutes: 30,
+      chapterSummaries: [
+        { chapterId: 10, chapterName: '需求工程', sortOrder: 1, masteredCount: 2, totalCount: 3, averageMasteryPercent: 72.5 },
+        { chapterId: 20, chapterName: '系统设计', sortOrder: 2, masteredCount: 0, totalCount: 2, averageMasteryPercent: 40.0 },
+      ],
+    })
+    learning.addStudyPlanTodayItem.mockResolvedValueOnce({ task: { id: 91 }, alreadyExists: false })
+
+    const { wrapper } = await mountRecommendations()
+    expect(wrapper.get('[data-testid="pathway-pruned-savings"]').text())
+      .toContain('本次路径已自动跳过 2 个已达标先修节点（预计减少约 30 分钟重复学习步骤）')
+    expect(wrapper.get('[data-testid="pathway-chapter-10"]').text()).toContain('需求工程')
+    expect(wrapper.get('[data-testid="pathway-chapter-10"]').text()).toContain('72.5% · 2/3 达标')
+    expect(wrapper.findAll('button.button-dark')).toHaveLength(1)
+
+    await wrapper.get('[data-testid="pathway-adopt-101"]').trigger('click')
+    await flushPromises()
+    expect(learning.addStudyPlanTodayItem).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'READING',
+      knowledgePointId: 101,
+    }))
+    expect(wrapper.get('[data-testid="pathway-adopt-101"]').text()).toContain('已加入今日计划')
+    expect(wrapper.get('[data-testid="pathway-goto-plan-101"]').attributes('href')).toBe('/study-plan')
     wrapper.unmount()
   })
 })

@@ -20,7 +20,7 @@ import type {
 } from './types'
 
 export const adminExperimentTasks = () => api.get<ExperimentTask[]>('/admin/experiment-tasks').then((r) => r.data)
-export const createAdminExperimentTask = (payload: { title: string; description: string; experimentType: 'METHODS' | 'QWEN_MATRIX'; question: string; referenceAnswer: string; expectedEntities: string[]; includeAblations: boolean }) => api.post<ExperimentTask>('/admin/experiment-tasks', payload).then((r) => r.data)
+export const createAdminExperimentTask = (payload: { title: string; description: string; experimentType: 'METHODS' | 'QWEN_MATRIX' | 'KG_LITERATURE'; question: string; referenceAnswer: string; expectedEntities: string[]; includeAblations: boolean }) => api.post<ExperimentTask>('/admin/experiment-tasks', payload).then((r) => r.data)
 export const setAdminExperimentTaskStatus = (id: number, status: 'DRAFT' | 'OPEN' | 'CLOSED') => api.put<ExperimentTask>('/admin/experiment-tasks/' + id + '/status', { status }).then((r) => r.data)
 export const listExperimentGroups = (taskId: number) => api.get<ExperimentGroup[]>('/admin/experiment-tasks/' + taskId + '/groups').then((r) => r.data)
 export const listExperimentAssignments = (taskId: number) => api.get<AdminExperimentAssignment[]>('/admin/experiment-tasks/' + taskId + '/assignments').then((r) => r.data)

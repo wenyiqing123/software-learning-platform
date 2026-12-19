@@ -16,6 +16,7 @@ async function mountWithRouter(component: typeof ReviewView | typeof StudyPlanVi
     { path: '/review', component: ReviewView }, { path: '/study-plan', component: StudyPlanView },
     { path: '/wrong-book', component: { template: '<div />' } },
     { path: '/courses', component: { template: '<div />' } },
+    { path: '/recommendations', component: { template: '<div />' } },
   ] })
   await router.push(path); await router.isReady()
   return mount(component, { global: { plugins: [router] } })
@@ -137,6 +138,30 @@ describe('daily plan page', () => {
     const timer = wrapper.get('[data-testid="pomodoro-timer"]')
     expect(timer.text()).toContain('25:00')
     expect(timer.text()).toContain('阅读需求分析')
+    wrapper.unmount()
+  })
+
+  it('shows adopted recommendation badge and SRL reflection banner when completion ratio reaches 80%', async () => {
+    learning.studyPlanToday.mockResolvedValueOnce({
+      id: 2,
+      date: '2026-12-19',
+      budgetMinutes: 30,
+      tasks: [
+        {
+          ...structuredClone(task),
+          id: 10,
+          reason: '助教建议 · [推荐采纳·必修筑基] 先读前置小节',
+          state: 'COMPLETED',
+        },
+      ],
+    })
+    const wrapper = await mountWithRouter(StudyPlanView, '/study-plan')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="plan-adopted-badge"]').text()).toBe('已采纳推荐')
+    const banner = wrapper.get('[data-testid="plan-srl-reflection-banner"]')
+    expect(banner.text()).toContain('今日计划阶段任务已完成，前往认知诊断重新评估掌握增益')
+    expect(banner.get('a').attributes('href')).toBe('/recommendations')
     wrapper.unmount()
   })
 })

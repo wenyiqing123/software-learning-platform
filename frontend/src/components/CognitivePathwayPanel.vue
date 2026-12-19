@@ -5,6 +5,8 @@ import AnimatedNumber from './AnimatedNumber.vue'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import {
   ArrowRight,
+  CalendarPlus,
+  Check,
   CheckCircle2,
   Clock3,
   Compass,
@@ -14,7 +16,8 @@ import {
   Sparkles,
   TrendingUp,
 } from '@lucide/vue'
-import type { CognitiveDiagnosisPathwayResponse, RediagnosisReport } from '../api/types'
+import { learningApi } from '../api/client'
+import type { CognitiveDiagnosisPathwayResponse, CognitivePathNode, RediagnosisReport } from '../api/types'
 
 const props = withDefaults(defineProps<{
   pathway: CognitiveDiagnosisPathwayResponse
@@ -43,10 +46,40 @@ const stepListRef = ref<HTMLElement | null>(null)
 const { inView: pathwayInView } = useInViewOnce(stepListRef, { threshold: 0.2 })
 
 const activeReport = computed(() => props.rediagnosisReport ?? props.pathway.activeCycle?.latestRediagnosis ?? null)
+const prunedCount = computed(() => Math.max(0, Number(props.pathway.prunedMasteredCount ?? 0)))
+const savedMinutes = computed(() => Number(props.pathway.estimatedSavedMinutes ?? prunedCount.value * 15))
+const chapterSummaries = computed(() => props.pathway.chapterSummaries ?? [])
+const adoptBusyMap = ref<Record<number, boolean>>({})
+const adoptedMap = ref<Record<number, boolean>>({})
+const adoptFeedback = ref('')
 
 function goRoute(route: string) {
   if (!route) return
   void router.push(route)
+}
+
+async function adoptStepToPlan(step: CognitivePathNode) {
+  if (typeof learningApi?.addStudyPlanTodayItem !== 'function') return
+  const kpId = step.knowledgePointId
+  if (adoptBusyMap.value[kpId] || adoptedMap.value[kpId]) return
+  adoptBusyMap.value = { ...adoptBusyMap.value, [kpId]: true }
+  adoptFeedback.value = ''
+  try {
+    const isReading = step.actionType === 'READ_SECTION' || step.actionType === 'STUDY_MICRO_LESSON'
+    await learningApi.addStudyPlanTodayItem({
+      type: isReading ? 'READING' : 'PRACTICE',
+      knowledgePointId: kpId,
+      minutes: Math.min(60, Math.max(5, step.estimatedMinutes || 15)),
+      reason: `[推荐采纳·${step.roleLabel}] ${step.recommendedResource || step.name}`.slice(0, 240),
+    })
+    adoptedMap.value = { ...adoptedMap.value, [kpId]: true }
+    adoptFeedback.value = `已将「${step.name}」加入今日学习计划。`
+  } catch {
+    adoptFeedback.value = `暂时无法将「${step.name}」加入今日计划，请确认课程小节或练习已启用。`
+  } finally {
+    const { [kpId]: _done, ...rest } = adoptBusyMap.value
+    adoptBusyMap.value = rest
+  }
 }
 
 function formatTime(value?: string | null) {
@@ -107,6 +140,40 @@ function formatScore2(value: number) {
       {{ errorMessage }}
     </div>
 
+    <div v-if="chapterSummaries.length" class="pathway-chapters-box" data-testid="pathway-chapter-summaries">
+      <div class="pathway-chapters-head">
+        <strong>各章节掌握度横向对比</strong>
+        <span>达标线 {{ pathway.thresholdPercent }}%</span>
+      </div>
+      <div class="pathway-chapter-list">
+        <div
+          v-for="chapter in chapterSummaries"
+          :key="chapter.chapterId"
+          class="pathway-chapter-row"
+          :data-testid="`pathway-chapter-${chapter.chapterId}`"
+        >
+          <span class="pathway-chapter-name">{{ chapter.chapterName }}</span>
+          <div
+            class="pathway-chapter-track"
+            role="progressbar"
+            :aria-valuenow="Math.max(0, Math.min(100, chapter.averageMasteryPercent))"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-label="`${chapter.chapterName} 平均掌握度 ${chapter.averageMasteryPercent}%`"
+          >
+            <i
+              class="pathway-chapter-fill"
+              :class="{ 'is-low': chapter.averageMasteryPercent < pathway.thresholdPercent }"
+              :style="{ width: Math.max(0, Math.min(100, chapter.averageMasteryPercent)) + '%' }"
+            ></i>
+          </div>
+          <span class="pathway-chapter-stat">
+            {{ chapter.averageMasteryPercent }}% · {{ chapter.masteredCount }}/{{ chapter.totalCount }} 达标
+          </span>
+        </div>
+      </div>
+    </div>
+
     <div v-if="pathway.pathwaySteps?.length" class="pathway-section">
       <div class="pathway-section-head">
         <h2>
@@ -117,6 +184,10 @@ function formatScore2(value: number) {
           综合出度枢纽权重 0.3 + 掌握偏差 0.5 + 先修就绪度 0.2 规划，自动裁剪已掌握远端节点
         </span>
       </div>
+      <p v-if="prunedCount > 0" class="pathway-pruned-banner" data-testid="pathway-pruned-savings">
+        本次路径已自动跳过 {{ prunedCount }} 个已达标先修节点（预计减少约 {{ savedMinutes }} 分钟重复学习步骤）
+      </p>
+      <p v-if="adoptFeedback" class="pathway-adopt-feedback" role="status">{{ adoptFeedback }}</p>
 
       <ol ref="stepListRef" class="pathway-step-list" :class="{ 'is-chart-in-view': pathwayInView }">
         <li
@@ -179,6 +250,25 @@ function formatScore2(value: number) {
               <span>{{ step.actionLabel }}</span>
               <ArrowRight :size="14" aria-hidden="true" />
             </button>
+            <button
+              type="button"
+              class="button button-outline button-small"
+              :disabled="Boolean(adoptBusyMap[step.knowledgePointId] || adoptedMap[step.knowledgePointId])"
+              :data-testid="`pathway-adopt-${step.knowledgePointId}`"
+              @click="adoptStepToPlan(step)"
+            >
+              <Check v-if="adoptedMap[step.knowledgePointId]" :size="13" aria-hidden="true" />
+              <CalendarPlus v-else :size="13" aria-hidden="true" />
+              <span>{{ adoptedMap[step.knowledgePointId] ? '已加入今日计划' : '加入今日计划' }}</span>
+            </button>
+            <RouterLink
+              v-if="adoptedMap[step.knowledgePointId]"
+              class="pathway-plan-link"
+              :data-testid="`pathway-goto-plan-${step.knowledgePointId}`"
+              to="/study-plan"
+            >
+              去执行 →
+            </RouterLink>
           </div>
         </li>
       </ol>
@@ -531,6 +621,101 @@ function formatScore2(value: number) {
 .pathway-step-cta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pathway-plan-link {
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.pathway-plan-link:hover {
+  text-decoration: underline;
+}
+
+.pathway-pruned-banner,
+.pathway-adopt-feedback {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pathway-chapters-box {
+  display: grid;
+  gap: 10px;
+  padding: 12px 16px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+
+.pathway-chapters-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.pathway-chapters-head span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pathway-chapter-list {
+  display: grid;
+  gap: 8px;
+}
+
+.pathway-chapter-row {
+  display: grid;
+  grid-template-columns: minmax(100px, 160px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 12px;
+  font-size: 12px;
+}
+
+.pathway-chapter-name {
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pathway-chapter-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--surface-tint);
+}
+
+.pathway-chapter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 320ms var(--ease-out-expo);
+}
+
+.pathway-chapter-fill.is-low {
+  background: var(--warning);
+}
+
+.pathway-chapter-stat {
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .pathway-action-primary {

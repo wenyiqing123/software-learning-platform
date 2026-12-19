@@ -48,6 +48,14 @@ export interface RecommendationItem {
   effectiveMastery?: number | null
   daysSinceLastPractice?: number | null
   reviewUrgency?: ReviewUrgency | string | null
+  autonomyLevel?: 'RED' | 'YELLOW' | 'GREEN' | string | null
+  autonomyLabel?: string | null
+  srlQuadrant?: string | null
+  primaryActionType?: string | null
+  primaryActionLabel?: string | null
+  primaryRoute?: string | null
+  courseId?: number | null
+  sectionId?: number | null
 }
 export interface LearningBookmarkItem {
   targetType: 'SECTION' | 'KNOWLEDGE_POINT'
@@ -186,9 +194,9 @@ export interface MicroLessonCommonError { stem: string; explanation: string; wro
 export interface MicroLessonSelfTest { questionId: number; stem: string; options: { key: string; text: string }[] }
 export interface MicroLessonPrerequisite { id: number; name: string; graphEntity: string }
 export interface MicroLessonDraft { id: number; courseId: number; sectionId: number; title: string; status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'; summary?: string; generatedText: string; objectives: string[]; triples: MicroLessonTriple[]; commonErrors: MicroLessonCommonError[]; selfTests: MicroLessonSelfTest[]; prerequisites: MicroLessonPrerequisite[]; evidence?: { courseId?: number; sectionId?: number; knowledgePointId?: number; graphEntity: string; tripleCount: number; generatedAt?: string }; createdAt?: string; publishedAt?: string }
-export interface ExperimentTask { id: number; title: string; description: string; experimentType: 'METHODS' | 'QWEN_MATRIX'; question: string; referenceAnswer: string; expectedEntities: string[]; includeAblations: boolean; status: 'DRAFT' | 'OPEN' | 'CLOSED'; createdBy?: number; groupCount: number; assignmentCount: number }
+export interface ExperimentTask { id: number; title: string; description: string; experimentType: 'METHODS' | 'QWEN_MATRIX' | 'KG_LITERATURE'; question: string; referenceAnswer: string; expectedEntities: string[]; includeAblations: boolean; status: 'DRAFT' | 'OPEN' | 'CLOSED'; createdBy?: number; groupCount: number; assignmentCount: number }
 export interface ExperimentGroup { id: number; taskId: number; name: string; conditionKey: string; sortOrder: number; taskOrder?: 'A→B' | 'B→A' }
-export interface ExperimentAssignment { id: number; taskId: number; groupId: number; userId?: number; status: 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED'; title: string; description: string; experimentType: 'METHODS' | 'QWEN_MATRIX'; question: string; referenceAnswer?: string; taskStatus: string; groupName: string; conditionKey: string; taskOrder?: 'A→B' | 'B→A'; startedAt?: string; completedAt?: string }
+export interface ExperimentAssignment { id: number; taskId: number; groupId: number; userId?: number; status: 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED'; title: string; description: string; experimentType: 'METHODS' | 'QWEN_MATRIX' | 'KG_LITERATURE'; question: string; referenceAnswer?: string; taskStatus: string; groupName: string; conditionKey: string; taskOrder?: 'A→B' | 'B→A'; startedAt?: string; completedAt?: string }
 export interface AdminExperimentAssignment { id: number; taskId: number; groupId: number; userId: number; username: string; displayName: string; groupName: string; conditionKey: string; taskOrder?: 'A→B' | 'B→A'; status: 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED'; assignedAt?: string; startedAt?: string; completedAt?: string; runCount: number }
 export interface SpacedReviewCard { wrongQuestionId: number; questionId: number; question: string; knowledgePoint?: string; questionType: string; options: { key: string; text: string }[]; wrongCount: number; dueAt: string; previousIntervalMinutes: number; sectionId?: number }
 export interface SpacedReviewResult { attemptId: number; questionId: number; correct: boolean; correctAnswer: string[]; explanation?: string; recallRating: number; intervalMinutes: number; nextDueAt: string; mastered: boolean; consecutiveSuccessfulReviews: number }
@@ -198,7 +206,7 @@ export interface AdaptivePracticeItem { questionId: number; stem: string; knowle
 export interface QuizDiagnosis { optionKey: string; optionText: string; knowledgePointId: number; knowledgePointName: string; rationale: string; sectionId?: number; sectionTitle?: string; practiceQuestionId?: number }
 export interface ConfiguredQuizDiagnosis { id: number; optionKey: string; optionText: string; knowledgePointId: number; knowledgePointName: string; rationale: string; enabled: boolean }
 export interface EvaluationSession { id: number; conditionKey: string; taskKey: string; taskOrder?: string; assignmentId?: number; consentVersion: string; startedAt: string; completedAt?: string; elapsedSeconds?: number; psychologicalEffort?: number; feedback?: string; completedPhases?: string[] }
-export interface EvaluationSummary { conditionKey: string; sampleCount: number; meanPreScore?: number; medianPreScore?: number; stddevPreScore?: number; iqrPreScore?: number; meanPostScore?: number; medianPostScore?: number; stddevPostScore?: number; iqrPostScore?: number; meanDelayedScore?: number; medianDelayedScore?: number; stddevDelayedScore?: number; iqrDelayedScore?: number; meanGain?: number; meanEffort?: number; medianEffort?: number; stddevEffort?: number; iqrEffort?: number; meanElapsedSeconds?: number; medianElapsedSeconds?: number; stddevElapsedSeconds?: number; iqrElapsedSeconds?: number; feedbackCount: number }
+export interface EvaluationSummary { conditionKey: string; sampleCount: number; meanPreScore?: number; medianPreScore?: number; stddevPreScore?: number; iqrPreScore?: number; meanPostScore?: number; medianPostScore?: number; stddevPostScore?: number; iqrPostScore?: number; meanDelayedScore?: number; medianDelayedScore?: number; stddevDelayedScore?: number; iqrDelayedScore?: number; meanGain?: number; meanEffort?: number; medianEffort?: number; stddevEffort?: number; iqrEffort?: number; meanElapsedSeconds?: number; medianElapsedSeconds?: number; stddevElapsedSeconds?: number; iqrElapsedSeconds?: number; feedbackCount: number; meanIcl?: number | null; meanEcl?: number | null; meanGcl?: number | null }
 export interface TutorHintEvidence { subject: string; predicate: string; object: string; score: number }
 export type TutorIntentCode =
   | 'CONCEPT_QA'
@@ -473,7 +481,7 @@ export interface FeynmanSessionResetResponse {
   sessionId: string
   reset: boolean
 }
-export interface FixedExperimentCase { caseId: string; question: string; sourceSection: string; knowledgePoint: string }
+export interface FixedExperimentCase { caseId: string; question: string; sourceSection: string; knowledgePoint: string; factCountTier?: number | null }
 export interface FixedExperimentSuite { suiteVersion: string; cases: FixedExperimentCase[] }
 export interface TutorHintResult { question: string; level: number; content: string; hasEvidence: boolean; evidence: TutorHintEvidence[]; nextLevelAvailable: boolean; source: string }
 export interface AdminUserSummary {
@@ -849,6 +857,15 @@ export interface CognitiveNodeState {
   flashcardDue: boolean
 }
 
+export interface ChapterMasterySummary {
+  chapterId: number
+  chapterName: string
+  sortOrder: number
+  masteredCount: number
+  totalCount: number
+  averageMasteryPercent: number
+}
+
 export interface CognitiveDiagnosisPathwayResponse {
   courseId: number
   courseName: string
@@ -860,6 +877,9 @@ export interface CognitiveDiagnosisPathwayResponse {
   cycleDetected: boolean
   guidance: LearningGuidanceView
   activeCycle?: DiagnosisCycleSummary | null
+  prunedMasteredCount?: number
+  estimatedSavedMinutes?: number
+  chapterSummaries?: ChapterMasterySummary[]
 }
 
 export interface FeynmanDiagnosisRecordPayload {
@@ -1120,6 +1140,24 @@ export interface AgentRuntimeResilienceMetrics {
   checkpointAndSteer: AgentCheckpointSteerMetrics
 }
 
+export interface MetacognitiveScaffoldView {
+  stage: 'NONE' | 'PLANNING' | 'MONITORING' | 'ADJUSTING' | 'FADED' | string
+  stageLabel: string
+  automationBiasGuarded: boolean
+  stallCount: number
+  completedCycles: number
+  summary: string
+}
+
+export interface AgentScaffoldingMetrics {
+  planningTurns: number
+  monitoringTurns: number
+  adjustingTurns: number
+  fadedTurns: number
+  automationBiasInterceptions: number
+  completedPmaLoops: number
+}
+
 export interface AgentObservabilityOverview {
   runtime: AgentObservabilityRuntime
   summary: AgentObservabilitySummary
@@ -1131,6 +1169,7 @@ export interface AgentObservabilityOverview {
   generatedAt: string
   intents?: AgentIntentStat[]
   runtimeResilience?: AgentRuntimeResilienceMetrics | null
+  scaffolding?: AgentScaffoldingMetrics | null
 }
 
 export type PptPipelineJobStatus =

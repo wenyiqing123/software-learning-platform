@@ -27,6 +27,7 @@ export const submitSpacedReview = (id: number, payload: { answer: string[]; reca
 export const setSpacedReviewState = (id: number, state: 'ACTIVE' | 'PAUSED' | 'MASTERED') => api.put('/spaced-reviews/' + id + '/state', { state }).then((r) => r.data)
 export const studyPlanToday = () => api.get<StudyPlan>('/study-plans/today').then((r) => r.data)
 export const generateStudyPlan = (budgetMinutes: number) => api.post<StudyPlan>('/study-plans', { budgetMinutes }).then((r) => r.data)
+export const addStudyPlanTodayItem = (payload: { type: 'REVIEW' | 'READING' | 'PRACTICE'; targetId?: number; knowledgePointId?: number; minutes?: number; reason?: string }) => api.post<{ task: StudyPlanTask; alreadyExists: boolean }>('/study-plans/today/items', payload).then((r) => r.data)
 export const updateStudyPlanTask = (taskId: number, action: 'COMPLETE' | 'SKIP') => api.put<StudyPlanTask>('/study-plans/tasks/' + taskId, { action }).then((r) => r.data)
 export const adaptivePractice = (params: { limit?: number; courseId?: number } = {}) => api.get<AdaptivePracticeItem[]>('/adaptive-practice', { params }).then((r) => r.data)
 export const diagnoseAnswer = (questionId: number, selected: string[]) => api.post<QuizDiagnosis[]>('/quizzes/' + questionId + '/diagnosis', { selected }).then((r) => r.data)

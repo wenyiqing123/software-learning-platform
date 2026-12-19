@@ -25,6 +25,15 @@ let hintTimer:ReturnType<typeof setTimeout>|null=null
 let loadSeq=0
 const used=computed(()=>plan.value?.tasks.filter(task=>task.state==='COMPLETED').reduce((sum,task)=>sum+task.minutes,0)??0)
 const scheduled=computed(()=>plan.value?.tasks.reduce((sum,task)=>sum+task.minutes,0)??0)
+function isAdoptedTask(task:StudyPlanTask){return Boolean(task.reason&&(task.reason.startsWith('助教建议 · ')||task.reason.includes('推荐采纳')))}
+const showReflectionBanner=computed(()=>{
+  const tasks=plan.value?.tasks??[]
+  if(!tasks.length) return false
+  const completedCount=tasks.filter(task=>task.state==='COMPLETED').length
+  if(completedCount/tasks.length>=0.8) return true
+  const adopted=tasks.filter(isAdoptedTask)
+  return adopted.length>0 && adopted.every(task=>task.state==='COMPLETED')
+})
 function clearHintTimer(){
   if(hintTimer){
     clearTimeout(hintTimer)
@@ -100,6 +109,10 @@ onBeforeUnmount(clearHintTimer)
     <SectionHeading v-reveal eyebrow="学习安排" title="每日学习计划" description="按固定规则从到期复习、未读小节和薄弱题目生成任务；完成对应课程阅读、正确作答或复习后可标记完成。"><button class="button button-outline" :disabled="loading||saving" @click="load"><RotateCcw :size="15"/>刷新</button></SectionHeading>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16"/><span>{{ error }}</span><button class="text-button" @click="load">重试</button></div>
     <section class="plan-controls workspace-toolbar"><label><Clock3 :size="16"/>每日时间预算<select v-model.number="budget" :disabled="saving"><option :value="15">15 分钟</option><option :value="30">30 分钟</option><option :value="45">45 分钟</option><option :value="60">60 分钟</option><option :value="90">90 分钟</option><option :value="120">120 分钟</option></select></label><button class="button button-dark" :disabled="loading||saving" @click="generate"><CalendarDays :size="15"/>{{ saving?'保存中…':'生成计划' }}</button><div v-if="plan" class="plan-summary"><span>{{ plan.date }}</span><span>已完成 {{ used }} 分钟</span><span>计划 {{ scheduled }} / {{ plan.budgetMinutes }} 分钟</span></div></section>
+    <section v-if="showReflectionBanner" class="plan-reflection-banner" role="status" data-testid="plan-srl-reflection-banner">
+      <span>今日计划阶段任务已完成，前往认知诊断重新评估掌握增益</span>
+      <RouterLink class="button button-outline button-small" to="/recommendations">前往再诊断<ArrowRight :size="14"/></RouterLink>
+    </section>
     <AsyncContentBoundary
       :loading="loading"
       :has-data="Boolean(plan?.tasks.length)"
@@ -113,7 +126,7 @@ onBeforeUnmount(clearHintTimer)
       empty-text="练习错题或新增课程进度后可以重新生成计划。"
     >
       <StaggerGroup v-if="plan?.tasks.length" tag="section" class="plan-task-list" :step-ms="40" :max-delay-ms="200">
-        <article v-for="(task,index) in plan.tasks" :key="task.id" class="plan-task" :class="['task-'+task.state.toLowerCase(), { 'is-prereq-blocked': taskHint?.taskId===task.id }]"><div class="plan-index">{{ String(index+1).padStart(2,'0') }}</div><div class="plan-task-copy"><div class="plan-task-top"><span class="eyebrow">{{ label(task.type) }}</span><span class="plan-minutes"><Clock3 :size="13"/>{{ task.minutes }} 分钟</span></div><h2>{{ task.title }}</h2><p>{{ task.detail }}</p><small>{{ task.reason }}</small></div><div class="plan-task-actions"><RouterLink class="button button-outline button-small" :to="task.path">开始<ArrowRight :size="14"/></RouterLink><button v-if="task.state==='PENDING'" class="icon-button" title="跳过任务" aria-label="跳过任务" :disabled="saving" @click="action(task,'SKIP')"><SkipForward :size="16"/></button><button v-if="task.state==='PENDING'" type="button" class="button button-outline button-small plan-complete-btn" title="完成任务（需先完成对应学习行为）" :disabled="saving" @click="action(task,'COMPLETE')"><BookOpenCheck :size="14"/><span>标记完成</span></button><span v-else class="task-state-label">{{ task.state==='COMPLETED'?'已完成':'已跳过' }}</span></div></article>
+        <article v-for="(task,index) in plan.tasks" :key="task.id" class="plan-task" :class="['task-'+task.state.toLowerCase(), { 'is-prereq-blocked': taskHint?.taskId===task.id }]"><div class="plan-index">{{ String(index+1).padStart(2,'0') }}</div><div class="plan-task-copy"><div class="plan-task-top"><span class="eyebrow">{{ label(task.type) }}</span><span v-if="isAdoptedTask(task)" class="plan-adopted-badge" data-testid="plan-adopted-badge">已采纳推荐</span><span class="plan-minutes"><Clock3 :size="13"/>{{ task.minutes }} 分钟</span></div><h2>{{ task.title }}</h2><p>{{ task.detail }}</p><small>{{ task.reason }}</small></div><div class="plan-task-actions"><RouterLink class="button button-outline button-small" :to="task.path">开始<ArrowRight :size="14"/></RouterLink><button v-if="task.state==='PENDING'" class="icon-button" title="跳过任务" aria-label="跳过任务" :disabled="saving" @click="action(task,'SKIP')"><SkipForward :size="16"/></button><button v-if="task.state==='PENDING'" type="button" class="button button-outline button-small plan-complete-btn" title="完成任务（需先完成对应学习行为）" :disabled="saving" @click="action(task,'COMPLETE')"><BookOpenCheck :size="14"/><span>标记完成</span></button><span v-else class="task-state-label">{{ task.state==='COMPLETED'?'已完成':'已跳过' }}</span></div></article>
       </StaggerGroup>
     </AsyncContentBoundary>
     <Transition name="plan-toast-fade">
@@ -151,6 +164,8 @@ onBeforeUnmount(clearHintTimer)
 .plan-task-copy h2,.plan-task-copy p,.plan-task-copy small{min-width:0;overflow-wrap:anywhere}
 .plan-task.is-prereq-blocked{background:var(--warning-soft);box-shadow:inset 3px 0 0 var(--warning)}
 .plan-complete-btn{color:var(--accent-strong);border-color:var(--border-default)}
+.plan-adopted-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent-strong);font-size:12px;font-weight:600;white-space:nowrap}
+.plan-reflection-banner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:12px 16px;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 28%,var(--border-default));border-radius:var(--radius-md);color:var(--accent-strong);font-size:13px;font-weight:600}
 .plan-hint-toast{position:fixed;right:24px;bottom:24px;z-index:1200;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:12px;width:min(420px,calc(100vw - 32px));padding:12px 16px;color:var(--text);background:var(--surface);border:1px solid color-mix(in srgb,var(--warning) 45%,var(--border-default));border-left:4px solid var(--warning);border-radius:var(--radius-md);box-shadow:var(--shadow-md)}
 .plan-hint-icon{margin-top:2px;color:var(--warning);flex-shrink:0}
 .plan-hint-copy{min-width:0}

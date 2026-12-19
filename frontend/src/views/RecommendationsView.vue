@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowRight, BrainCircuit, Clock3, Network, RotateCcw, Target } from '@lucide/vue'
+import { ArrowRight, BrainCircuit, CalendarPlus, Check, Clock3, Network, RotateCcw, Target } from '@lucide/vue'
 import {
   learningApi,
   type CognitiveDiagnosisPathwayResponse,
@@ -35,6 +35,10 @@ const busyGuidance = ref(false)
 const busyRediagnose = ref(false)
 const busyStartCycle = ref(false)
 const pathwayError = ref('')
+const adoptBusyIds = ref<Record<number, boolean>>({})
+const adoptedIds = ref<Record<number, boolean>>({})
+const adoptNotice = ref('')
+const adoptError = ref('')
 const icons = [BrainCircuit, RotateCcw, Network, Target]
 let requestId = 0
 let pathwayRequestId = 0
@@ -119,6 +123,46 @@ function practice(item: RecommendationItem) {
   const id = pointId(item)
   if (id !== undefined) void router.push({ path: '/practice', query: { knowledgePointId: String(id) } })
 }
+function primaryAction(item: RecommendationItem) {
+  if (item.primaryRoute && item.primaryRoute.startsWith('/') && !item.primaryRoute.startsWith('//')) {
+    void router.push(item.primaryRoute)
+    return
+  }
+  practice(item)
+}
+function autonomyClass(level?: string | null) {
+  const norm = String(level || '').toUpperCase()
+  if (norm === 'RED') return 'is-red'
+  if (norm === 'GREEN') return 'is-green'
+  return 'is-yellow'
+}
+async function adoptRecommendationToPlan(item: RecommendationItem) {
+  if (typeof learningApi?.addStudyPlanTodayItem !== 'function') return
+  const kpId = pointId(item)
+  if (adoptBusyIds.value[item.id] || adoptedIds.value[item.id]) return
+  adoptBusyIds.value = { ...adoptBusyIds.value, [item.id]: true }
+  adoptError.value = ''
+  adoptNotice.value = ''
+  try {
+    const actionType = String(item.primaryActionType || '').toUpperCase()
+    const isReading = actionType === 'READING' || actionType === 'MICRO_LESSON'
+    const reasonText = `[推荐采纳·${item.autonomyLabel || '学习建议'}] ${item.reason || item.title}`.slice(0, 240)
+    await learningApi.addStudyPlanTodayItem({
+      type: isReading ? 'READING' : 'PRACTICE',
+      ...(isReading && item.sectionId ? { targetId: item.sectionId } : {}),
+      ...(kpId !== undefined ? { knowledgePointId: kpId } : {}),
+      minutes: isReading ? 15 : 10,
+      reason: reasonText,
+    })
+    adoptedIds.value = { ...adoptedIds.value, [item.id]: true }
+    adoptNotice.value = `已将「${item.title}」加入今日学习计划。`
+  } catch {
+    adoptError.value = `未能将「${item.title}」加入今日计划，请确认该知识点已绑定启用小节或题目。`
+  } finally {
+    const { [item.id]: _done, ...rest } = adoptBusyIds.value
+    adoptBusyIds.value = rest
+  }
+}
 function graph(item: RecommendationItem) {
   if (item.knowledgePoint) void router.push({ path: '/knowledge', query: { entity: item.knowledgePoint } })
 }
@@ -187,6 +231,14 @@ onBeforeUnmount(() => {
         <template #header="{ item, index, isActive }">
           <div class="rec-deck-head">
             <span class="rec-deck-icon"><component :is="icons[index % icons.length]" :size="17" /></span>
+            <span
+              v-if="item.autonomyLevel"
+              class="rec-autonomy-badge"
+              :class="autonomyClass(item.autonomyLevel)"
+              :data-testid="`rec-autonomy-${item.id}`"
+            >
+              {{ item.autonomyLabel || '自主调节' }}
+            </span>
             <span class="recommend-kind">{{ item.kind || '学习建议' }}</span>
             <h3 class="rec-deck-title">{{ item.title }}</h3>
             <div class="rec-deck-head-meta">
@@ -215,7 +267,19 @@ onBeforeUnmount(() => {
             </div>
             <p class="rec-deck-reason">{{ item.reason }}</p>
             <div class="rec-actions rec-deck-actions">
-              <button class="button button-dark button-small" :disabled="pointId(item) === undefined" @click.stop="practice(item)">针对练习 <ArrowRight :size="14" /></button>
+              <button class="button button-dark button-small" :disabled="pointId(item) === undefined && !item.primaryRoute" @click.stop="primaryAction(item)">{{ item.primaryActionLabel || '针对练习' }} <ArrowRight :size="14" /></button>
+              <button
+                type="button"
+                class="button button-outline button-small"
+                :disabled="Boolean(adoptBusyIds[item.id] || adoptedIds[item.id])"
+                :data-testid="`rec-adopt-plan-${item.id}`"
+                @click.stop="adoptRecommendationToPlan(item)"
+              >
+                <Check v-if="adoptedIds[item.id]" :size="14" aria-hidden="true" />
+                <CalendarPlus v-else :size="14" aria-hidden="true" />
+                <span>{{ adoptedIds[item.id] ? '已加入今日计划' : (adoptBusyIds[item.id] ? '加入中…' : '加入今日计划') }}</span>
+              </button>
+              <RouterLink v-if="adoptedIds[item.id]" class="rec-plan-go-link" :data-testid="`rec-goto-plan-${item.id}`" to="/study-plan" @click.stop>去执行 →</RouterLink>
               <button class="button button-outline button-small" :disabled="!item.knowledgePoint" @click.stop="graph(item)">查看图谱 <Network :size="14" /></button>
               <RouterLink v-if="normalizeReviewUrgency(item) !== 'FRESH'" class="button button-outline button-small" to="/review" @click.stop>间隔复习</RouterLink>
             </div>
@@ -228,6 +292,14 @@ onBeforeUnmount(() => {
           <span class="rec-icon"><component :is="icons[index % icons.length]" :size="18" /></span>
           <div class="rec-copy">
             <div>
+              <span
+                v-if="item.autonomyLevel"
+                class="rec-autonomy-badge"
+                :class="autonomyClass(item.autonomyLevel)"
+                :data-testid="`rec-autonomy-list-${item.id}`"
+              >
+                {{ item.autonomyLabel || '自主调节' }}
+              </span>
               <span class="recommend-kind">{{ item.kind || '学习建议' }}</span>
               <span
                 v-if="retentionAlertLabel(item)"
@@ -245,14 +317,31 @@ onBeforeUnmount(() => {
             <h3>{{ item.title }}</h3><p>{{ item.reason }}</p>
           </div>
           <div class="rec-actions">
-            <button class="button button-dark button-small" :disabled="pointId(item) === undefined" @click="practice(item)">针对练习 <ArrowRight :size="14" /></button>
+            <button class="button button-dark button-small" :disabled="pointId(item) === undefined && !item.primaryRoute" @click="primaryAction(item)">{{ item.primaryActionLabel || '针对练习' }} <ArrowRight :size="14" /></button>
+            <button
+              type="button"
+              class="button button-outline button-small"
+              :disabled="Boolean(adoptBusyIds[item.id] || adoptedIds[item.id])"
+              :data-testid="`rec-adopt-plan-${item.id}`"
+              @click="adoptRecommendationToPlan(item)"
+            >
+              <Check v-if="adoptedIds[item.id]" :size="14" aria-hidden="true" />
+              <CalendarPlus v-else :size="14" aria-hidden="true" />
+              <span>{{ adoptedIds[item.id] ? '已加入今日计划' : (adoptBusyIds[item.id] ? '加入中…' : '加入今日计划') }}</span>
+            </button>
+            <RouterLink v-if="adoptedIds[item.id]" class="rec-plan-go-link" :data-testid="`rec-goto-plan-${item.id}`" to="/study-plan">去执行 →</RouterLink>
             <button class="button button-outline button-small" :disabled="!item.knowledgePoint" @click="graph(item)">查看图谱 <Network :size="14" /></button>
             <RouterLink v-if="normalizeReviewUrgency(item) !== 'FRESH'" class="button button-outline button-small" to="/review">间隔复习</RouterLink>
           </div>
         </article>
       </StaggerGroup>
     </AsyncContentBoundary>
-    <div v-if="hasCards" class="recommend-formula"><strong>可解释规则推荐依据</strong><span>{{ RETENTION_RULE_SUMMARY }} 排序分仅作优先级参考，不代表已验证的学习成效。</span></div>
+    <p v-if="adoptNotice" class="rec-adopt-notice" role="status" data-testid="rec-adopt-notice">
+      <span>{{ adoptNotice }}</span>
+      <RouterLink to="/study-plan">前往今日计划</RouterLink>
+    </p>
+    <p v-if="adoptError" class="rec-adopt-error" role="alert" data-testid="rec-adopt-error">{{ adoptError }}</p>
+    <div v-if="hasCards" class="recommend-formula"><strong>可解释规则推荐依据</strong><span>{{ RETENTION_RULE_SUMMARY }} 红/黄/绿引导自主权分层借鉴 PAIRS-SRL 框架，基于确定性多维阈值与先修拓扑规则划分；排序分仅作优先级参考，不代表已验证的学习成效。</span></div>
   </div>
 </template>
 
@@ -273,6 +362,16 @@ onBeforeUnmount(() => {
 .rec-retention-badge.urgency-fading{color:var(--warning-strong);background:var(--warning-soft)}
 .rec-retention-badge.urgency-due{color:var(--danger);background:var(--danger-soft)}
 .rec-retention-meta{color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums}
+.rec-autonomy-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:700;white-space:nowrap}
+.rec-autonomy-badge.is-red{color:var(--danger);background:var(--danger-soft)}
+.rec-autonomy-badge.is-yellow{color:var(--warning-strong);background:var(--warning-soft)}
+.rec-autonomy-badge.is-green{color:var(--accent-strong);background:var(--accent-soft)}
+.rec-plan-go-link{display:inline-flex;align-items:center;padding:4px 8px;color:var(--accent-strong);font-size:12px;font-weight:600;text-decoration:none;white-space:nowrap}
+.rec-plan-go-link:hover{text-decoration:underline}
+.rec-adopt-notice,.rec-adopt-error{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0;padding:10px 12px;border-radius:var(--radius-sm);font-size:13px}
+.rec-adopt-notice{color:var(--accent-strong);background:var(--accent-soft)}
+.rec-adopt-notice a{color:var(--accent-strong);font-weight:650}
+.rec-adopt-error{color:var(--danger);background:var(--danger-soft)}
 .recommend-formula{min-width:0;overflow-wrap:anywhere}
 @media (max-width:620px){
   .recommendation-row{padding:var(--card-padding)}
