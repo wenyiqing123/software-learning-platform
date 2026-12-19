@@ -89,4 +89,25 @@ class StudyPlanMapperIntegrationTest {
         assertThat(mapper.findOwnedReviewTarget(7L, 63L)).isNull();
         assertThat(mapper.findTaskByTypeAndTarget(7L, plan.id(), "PRACTICE", 51L)).isNotNull();
     }
+
+    @Test void unlockedKnowledgePointIdsUsesPeakOrCurrentMasteryInH2MySqlMode() {
+        String masterySql = """
+            CREATE TABLE knowledge_mastery(
+                id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                user_id BIGINT NOT NULL,
+                knowledge_point_id BIGINT NOT NULL,
+                mastery_score DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+                peak_mastery DECIMAL(5,2) NOT NULL DEFAULT 0.00
+            );
+            INSERT INTO knowledge_mastery(user_id, knowledge_point_id, mastery_score, peak_mastery) VALUES
+                (7, 101, 45.00, 68.00),
+                (7, 102, 62.00, 50.00),
+                (7, 103, 55.00, 59.99),
+                (8, 104, 90.00, 90.00);
+            """;
+        new ResourceDatabasePopulator(new org.springframework.core.io.ByteArrayResource(masterySql.getBytes(java.nio.charset.StandardCharsets.UTF_8))).execute(dataSource);
+
+        var unlocked = mapper.unlockedKnowledgePointIds(7L);
+        assertThat(unlocked).containsExactlyInAnyOrder(101L, 102L);
+    }
 }

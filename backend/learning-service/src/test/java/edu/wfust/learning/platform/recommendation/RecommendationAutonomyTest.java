@@ -155,4 +155,26 @@ class RecommendationAutonomyTest {
             assertThat(rec.primaryRoute()).isEqualTo("/practice?knowledgePointId=1");
         });
     }
+
+    @Test
+    void classifiesLowMasteryHighWrongUnreadSectionAsRedHighFrictionStruggle() {
+        var struggling = point(8L, 10L, "数据流图平衡", "[]", 1);
+        when(points.selectList(any())).thenReturn(List.of(struggling));
+        when(mastery.selectList(any())).thenReturn(List.of(mastery(8L, 28.0, 28.0, 4, 1)));
+        when(wrong.countByKnowledgePoint(7L)).thenReturn(List.of(
+                Map.of("knowledgePointId", 8L, "wrongCount", 3L)
+        ));
+        when(diagnosis.sectionResourcesByUser(7L)).thenReturn(List.of(
+                new CognitiveDiagnosisMapper.SectionResourceRow(8L, 208L, "DFD 平衡精读", false, null, null)
+        ));
+
+        var result = serviceWithDiagnosis().forUser(7L);
+        assertThat(result).singleElement().satisfies(rec -> {
+            assertThat(rec.autonomyLevel()).isEqualTo("RED");
+            assertThat(rec.autonomyLabel()).isEqualTo("必修筑基");
+            assertThat(rec.srlQuadrant()).isEqualTo("HIGH_FRICTION_STRUGGLE");
+            assertThat(rec.primaryActionType()).isEqualTo("READING");
+            assertThat(rec.primaryRoute()).isEqualTo("/courses?courseId=10&sectionId=208");
+        });
+    }
 }

@@ -171,4 +171,19 @@ public class FixedExperimentSuiteTest {
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    void adminCanAccessLiteratureSuiteWithFactCountTiers() throws Exception {
+        mvc.perform(get("/api/admin/experiments/fixed-suite")
+                        .param("experimentType", "KG_LITERATURE")
+                        .with(user("1").roles("ADMIN"))
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.suiteVersion").value("2026.2"))
+                .andExpect(jsonPath("$.cases.length()").value(10))
+                .andExpect(jsonPath("$.cases[8].caseId").value("BLACK_WHITE_BOX_COMPARE"))
+                .andExpect(jsonPath("$.cases[8].factCountTier").value(4))
+                .andExpect(jsonPath("$.cases[9].caseId").value("DFD_PROCESS_RULES"))
+                .andExpect(jsonPath("$.cases[9].factCountTier").value(4));
+    }
 }

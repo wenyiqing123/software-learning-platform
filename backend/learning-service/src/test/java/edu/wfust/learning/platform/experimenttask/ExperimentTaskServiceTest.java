@@ -233,4 +233,13 @@ class ExperimentTaskServiceTest {
             assertThat(item.status()).isEqualTo("IN_PROGRESS");
         });
     }
+
+    @Test
+    void rejectsLiteratureTaskWhenIncludeAblationsIsEnabled() {
+        assertThatThrownBy(() -> service.createTask(5L, new ExperimentTaskService.CreateTaskRequest(
+                "文献消融任务", "对比四臂", "KG_LITERATURE", "黑盒与白盒区别", "", List.of(), true)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((org.springframework.web.server.ResponseStatusException) ex).getStatusCode().value()).isEqualTo(400));
+        verify(tasks, never()).insert(any(ExperimentTaskEntity.class));
+    }
 }
