@@ -1,9 +1,9 @@
 # 文献理论深化、开源最佳实践与全链路创新闭环架构设计
 
-> **状态**：模式 A 架构设计待审阅（当前未修改任何业务源码，未切开发分支）  
-> **基准基线**：`master` @ `8179013`（Flyway 严格锁定 **24** 个脚本 / `V24__multi_subject_space3_switch.sql`；实测基线：后端四模块 `615/615`、Python Bridge `40/40`、前端 Vitest `132` 文件 / `590` 项、Playwright 双视口 `238/238`、0 missing classes、0 `!important`、0 chunk warning）  
-> **目标分支（审批后切出）**：`feat/literature-innovation-closure`  
-> **技术栈**：JDK 21 + Spring Boot 4.1 + `io.agentscope:2.0.5` + Spring Cloud Gateway + Python FastAPI (`python-knowledge-bridge`) + NebulaGraph (`spaceId=3`, 严格保护 `spaceId=1/2` 只读) + MySQL 8 + Redis 6/7（单键 ACL 6 命令）+ Vue 3.5 / TypeScript  
+> **状态**：模式 A 架构设计待审阅（当前未修改任何业务源码，未切开发分支）
+> **基准基线**：`master` @ `8179013`（Flyway 严格锁定 **24** 个脚本 / `V24__multi_subject_space3_switch.sql`；实测基线：后端四模块 `615/615`、Python Bridge `40/40`、前端 Vitest `132` 文件 / `590` 项、Playwright 双视口 `238/238`、0 missing classes、0 `!important`、0 chunk warning）
+> **目标分支（审批后切出）**：`feat/literature-innovation-closure`
+> **技术栈**：JDK 21 + Spring Boot 4.1 + `io.agentscope:2.0.5` + Spring Cloud Gateway + Python FastAPI (`python-knowledge-bridge`) + NebulaGraph (`spaceId=3`, 严格保护 `spaceId=1/2` 只读) + MySQL 8 + Redis 6/7（单键 ACL 6 命令）+ Vue 3.5 / TypeScript
 > **兼容模型**：云端 `DeepSeek` 与可选本地 `Qwen/Qwen3.5-2B`（`16000` Token 预算）双模型兼容
 
 ---

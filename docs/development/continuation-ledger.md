@@ -751,3 +751,25 @@
   - 静态样式与构建：`scan-vue-classes.mjs --check` **96 Vue 文件 / 4,774 处类名 / 429 全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**；全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**；
   - Playwright 双视口 UI 冒烟：**238/238 场景 passed**（0 failures / 0 横向溢出，抽检 `1440×900` & `1280×800` 截图后彻底删除 `.ui-visual-review`）；
   - 部署与仓库：`compose.server.yml` & `compose.intranet.yml` `config --quiet` 均 `exit 0`；Flyway 维持 **24** 脚本（**V24**）；7 份核心文档严守可解释规则口径且禁用词扫描 **0 命中**；`git diff --check` 退出码 **0**。
+
+### 文献创新逻辑闭合：`KG-FVA` + `LAS-SRL` + `IE-STAT`（M1–M2，V24，2026-12-24）
+
+- **设计与基线边界**：基于干净 `master`（`8179013` V24）切出独立特性分支 `feat/literature-innovation-closure`，先行沉淀 [literature-innovation-closure-design.md](file:///d:/develop/PythonProject/pythonallwork/毕设/software-learning-platform/docs/superpowers/specs/literature-innovation-closure-design.md)（`f28c235`），聚焦三大可量化闭合机制：`KG-FVA`（纯 JDK 21 声明级符号证据忠实度与矛盾核验 + 无参考实验评测 + 一键修订）、`LAS-SRL`（`GET /api/diagnosis/learner-scaffold-signal` 短期+长期双通道自适应元认知支架 + `P→M→A→F` 跃迁热力矩阵）、`IE-STAT`（Paas 相对教学效率 `E`、`R_GCL`、顺序平衡审计与双条件非参数统计检验），严格保持 **0 新增 Flyway 迁移（维持 24 脚本 / V24）**、**单键 Redis ACL**、**`/api/ai/compare*` 实验物理隔离** 与 **外部 `Mecha-QA` / `edc` / `Space 1&2` 只读不改**。
+- **M1–M2 语义化提交链**：
+  1. `f28c235`（`docs(spec)`）：纳入 `KG-FVA` + `LAS-SRL` + `IE-STAT` 文献创新逻辑闭合设计规范。
+  2. `9de1190`（M1 `feat(common)`）：新增零外部依赖纯 JDK 21 `KnowledgeFaithfulnessAuditor` 与 `FaithfulnessModels`（5 类判定/标签，含 6 项核心单测）。
+  3. `eeda5c6`（M1 `feat(learning)`）：扩展 `KG-FVA` 实验无参考指标（`DIRECT` 诚实返回 `null`）、新增 `GET /api/diagnosis/learner-scaffold-signal`（双重 `ROLE_STUDENT` 校验、`slp:diag:scaffold:{userId}` 单键 Redis TTL 与写事件主动 `DEL` 失效），以及 `EvaluationStatistics` / `EvaluationInferenceEngine`（`GET /api/admin/evaluations/compare`，黄金算例验证并严防 `NaN`/`Infinity`）。
+  4. `bb2b53d`（M1 `feat(ai)`）：接入 `faithfulness_audited` SSE 核验事件、`LAS-SRL` 400ms 超时可控学情信号双通道融合（豁免文档/Plan/HITL 意图），以及 `AgentObservabilityStore` 旧快照兼容的 `faithfulness` 汇总与 `P→M→A→F` 跃迁统计。
+  5. `c2d339d`（M2 `feat(frontend)`）：完成 25 个前端源码、单测与冒烟文件闭环（`TutorAnswerCard` 符号证据忠实度卡片与一键修订、`TutorAgentTracePanel` 学情感知策略、`ExperimentResultGrid`/`ExperimentComparisonCharts`/`ExperimentsView` 无参考忠实度与 `DIRECT` 诚实 `—`、`AdminAgentObservabilityView` 忠实度汇总与 CSS 变量透明度热力矩阵、`EvaluationAdminView` 12 列原表下方独立 Paas `E`/双条件非参数检验面板，以及 `compliance-guard.test.ts` 与 `authenticated-ui-smoke.mjs` 扩展）。
+  6. `41af932`（M2 `chore(deploy)`）：对齐 `deploy/compose.server.yml`、`deploy/compose.intranet.yml`、`deploy/.env.server.example` 与 `deploy/.env.intranet.example` 的 4 项新增开关与超时变量（`AGENTSCOPE_FAITHFULNESS_ENABLED`、`AGENTSCOPE_FAITHFULNESS_AUTO_REPAIR_SYNC`、`AGENTSCOPE_SCAFFOLDING_SIGNAL_ENABLED`、`AGENTSCOPE_SCAFFOLDING_SIGNAL_TIMEOUT`），双环境 `docker compose config --quiet` 均退出码 `0`。
+  7. Commit 3（M2 `docs`）：清理设计规范尾随空格并同步 `README.md`、`docs/api.md`、`docs/ui-design.md`、`docs/test-report.md`、`docs/功能扩展清单.md`、`docs/development/continuation-ledger.md`、`docs/毕业设计工程验收报告.md` 与 `docs/答辩现场演示剧本与故障应急清单.md` 至最新终版实测数据。
+- **M2 关键排障记录**：
+  1. `ExperimentResultGrid.test.ts` 初始全量误报（`598/599`）：断言 `not.toContain('0.0%')` 误命中了 `ROUGE-L: 40.0%` 的子串；改为精准校验 4 项忠实度 `<dd>` 严格为 `'—'` 且不含 `'%'` 后通过。
+  2. `authenticated-ui-smoke.mjs` 初始全量严格模式报错（`236/238`）：管理端观测台新增的 `P→M→A→F` 跃迁热力矩阵同样复用 `.obs-table-wrap`，导致 `.obs-table-wrap` 命中 2 个元素；改为分别定位 `role="region"`（`工具性能统计` 与 `元认知阶段跃迁热力矩阵`）校验零横向溢出后全量通过 **238/238**。
+- **终版全量硬门禁实测结果（Temurin JDK `21.0.13+9`）**：
+  - 后端四模块：`learning-common` **11/11**、`learning-service` **327/327**、`ai-service` **285/285**、`learning-gateway` **13/13**，合计 **636/636 passed**（0 失败 / 0 错误 / 0 跳过）；
+  - Python Knowledge Bridge（`.venv` `unittest discover`）：**40/40 passed**（`3.459s`，`OK`）；
+  - 前端 Vitest（`--maxWorkers=2`）：**132 文件 / 599 用例 passed**（`163.86s`）；
+  - 静态样式与构建：`scan-vue-classes.mjs --check` **96 Vue 文件 / 4,850 处类名 / 429 全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**；全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**（`3.28s`）；
+  - Playwright 双视口 UI 冒烟：**238/238 场景 passed**（0 failures / 0 横向溢出，抽检截图后已彻底删除 `frontend/.ui-visual-review`）；
+  - 部署与仓库：`compose.server.yml` & `compose.intranet.yml` `config --quiet` 均 `exit 0`；Flyway 严格维持 **24** 脚本（**V24**）；全部核心文档严守学术合规口径且遗忘算法禁词扫描 **0 命中**；`git diff --check master..HEAD` 退出码 **0**。

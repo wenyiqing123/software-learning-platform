@@ -293,3 +293,19 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 - **零迁移三维主观认知负荷采集与匿名数值导出（`learning-service`）**：
   - `POST /api/evaluations/sessions/{id}/complete`：保留 3 参 `CompleteRequest` 重载，增量支持可选整数 `iclScore`、`eclScore`、`gclScore`（1–7）；由 `CognitiveLoadCodec` 编码为 `[CL3D:ICL=x,ECL=y,GCL=z]` 写入既有 `feedback` 字段（剥离伪造前缀、严格维持 Flyway V24 零新增迁移）。
   - `EvaluationMapper` 使用聚合表达式 `MAX(s.feedback) AS rawFeedback` 兼容 MySQL 8 `ONLY_FULL_GROUP_BY` 与 H2；`GET /api/admin/evaluations/summary`（保留 24 参 `SummaryView`）追加 `meanIcl`、`meanEcl`、`meanGcl`；`GET /api/admin/evaluations/export` 匿名 CSV 仅导出数值列 `iclScore,eclScore,gclScore`，严禁导出自由文本 `feedback`。
+
+### 9. 文献创新闭环扩展契约（`KG-FVA` + `LAS-SRL` + `IE-STAT`，2026-12-24）
+
+- **声明级知识图谱忠实度核验与无参考评测（`KG-FVA`）**：
+  - `learning-common` 新增零外部依赖纯 JDK 21 `KnowledgeFaithfulnessAuditor` 与 `FaithfulnessModels`（`SUPPORTED` / `PARTIAL` / `UNSUPPORTED` / `CONTRADICTED` 声明判定与 `DIRECTION_INVERSION`、`NEGATION_CONFLICT`、`QUALIFIER_OMITTED`、`UNSUPPORTED_NUMBER`、`CITATION_MISMATCH` 五类标签）；
+  - `/api/ai/ask/stream` 在 `done` 之前推送 `faithfulness_audited` SSE 事件（仅对有证据且非终态暂停轮次触发；V19 零三元组与豁免轮次自动省略），`AnswerResponse`（`@JsonInclude(NON_NULL)`）向后兼容追加 `faithfulnessAudit`；
+  - `ExperimentMetrics.Scores` 与 `ExperimentExport` 追加 6 个无参考指标字段：`symbolicEntailment`、`contradictionRate`、`netFidelity`、`tripleCoverage`、`qualifierPreservation`、`faithfulnessRiskLevel`（`DIRECT` 等零三元组条件诚实返回 `null` / 空字符串，绝不伪造 `0%`）；
+  - `GET /api/ai/admin/agent-observability/overview` 向后兼容追加 `faithfulness`（`auditedRuns`、`verifiedRuns`、`cautionRuns`、`contradictionAlertRuns`、各项均值及四类矛盾计数），保留旧 Redis 快照反序列化兼容。
+- **学情感知双通道自适应元认知支架（`LAS-SRL`）**：
+  - `GET /api/diagnosis/learner-scaffold-signal`（`learning-service`，`@PreAuthorize("hasRole('STUDENT')")`，仅绑定当前 JWT `userId`）：复用 V24 既有表输出学情画像、红/黄/绿自主权、概念掌握度、先修阻塞、高频错因标签 Top-2 与近期主观高负荷预警（零题目标准答案/解析）；缓存键 `slp:diag:scaffold:{userId}` 严格仅用单键 `GET`/`SET EX`/`DEL`，并在测验提交、诊断更新及认知负荷提交后主动失效；
+  - `ai-service` 通过 `400ms` 短超时非阻塞读取（超时/失败静默回退规则策略，写/改/Plan/HITL 意图继续 100% 豁免）；`MetacognitiveScaffoldView` 与 `scaffold_state` SSE 追加可选 `adaptationMode`（`LOAD_REDUCED_CHUNKED` / `MISCONCEPTION_TARGETED` / `EXPERTISE_FAST_FADE`）与 `learnerSignalBasis`；
+  - `AgentObservabilityOverview.scaffolding` 向后兼容追加 `stageTransitions`（`P→M→A→F` 有向转移计数）、`loadReducedTurns`、`misconceptionTargetedTurns`、`expertiseFastFadeTurns` 与 `stallRecoveryRate`。
+- **Paas 相对教学效率与双条件非参数统计检验（`IE-STAT`）**：
+  - `GET /api/admin/evaluations/summary` 向后兼容追加 8 个字段：`meanInstructionalEfficiency`、`medianInstructionalEfficiency`、`meanZPerformance`、`meanZEffort`、`meanGermaneLoadRatio`、`orderABCount`、`orderBACount`、`orderBalanceStatus`（`BALANCED` / `IMBALANCED` / `UNASSIGNED`）；
+  - **新增 `GET /api/admin/evaluations/compare?conditionA=...&conditionB=...`**（`EvaluationAdminController`，严格 `@PreAuthorize("hasRole('ADMIN')")`）：基于纯 JDK 21 `EvaluationInferenceEngine` 输出 7 个观测维度的 `ComparisonReport`（Mann-Whitney `U`/`Z`/`p` 含并列秩与连续性修正、Cliff's `δ` 与等级、Hedges' `g`、同参与者配对 Wilcoxon `W`/`p`、双条件顺序平衡审计与中性非因果声明；小样本 `n < 3` 诚实标注 `INSUFFICIENT_SAMPLE`，严禁输出 `NaN`/`Infinity` 或 `userId`）；
+  - `GET /api/admin/evaluations/export` 匿名 CSV 末尾追加 4 个数值列：`zPerformance,zEffort,instructionalEfficiency,germaneLoadRatio`（零 `userId`、零自由文本）。

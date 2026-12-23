@@ -339,3 +339,18 @@
    - `EvaluationView.vue` 使用 `<button type="button" role="radio">` 实现 `ICL`/`ECL`/`GCL`（1–7，可选），避免干扰既有 Paas `<input type="radio">` 交互；`EvaluationAdminView.vue` 将表格 `min-width` 保持 `680px`、单元格 `padding: 10px 8px`、表头允许换行，确保 12 列（新增 `ICL/ECL/GCL` 均值）在 `1280×800` 下零横向溢出；
    - `AdminAgentObservabilityView.vue` 新增 `agent-obs-scaffolding-panel`（兼容无 `scaffolding` 字段的旧快照），沿用单层 `.obs-panel` 与芯片网格视觉节奏。
 4. **终版全仓静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **96 个 Vue 文件 / 4,774 处类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**，全仓 **0 `!important`**、**0 `.vue <style>` `#hex`**；`npm run build` **0 error / 0 chunk warning**；Playwright 双视口（`1440×900` & `1280×800`）**238/238 场景 passed**（0 横向溢出，抽检 `tutor-ams-pms`、`recommendations-autonomy-srl`、`admin-literature-ablation`、`admin-agent-observability`、`evaluation-table` 与 `tutor-intent-plan-localfs` 后彻底清空 `.ui-visual-review`）。
+
+## 文献创新逻辑闭合界面规范与视觉基线（`KG-FVA` + `LAS-SRL` + `IE-STAT`，2026-12-24）
+
+1. **符号证据忠实度卡片与一键修订（`TutorAnswerCard.vue`、`TutorView.vue`、`TutorMessageList.vue`）**：
+   - 接入 `faithfulness_audited` SSE 事件与终态 `faithfulnessAudit` 字段，在流式完成后零闪烁渲染单层折叠式 **「符号证据忠实度（规则代理）」** 卡片（展示支持度、净忠实度、三元组覆盖率及风险徽章，零白卡套白卡、零紫蓝渐变）；
+   - 展开后按声明列出 `SUPPORTED` / `PARTIAL` / `UNSUPPORTED` / `CONTRADICTED` 状态及问题标签（方向反转、否定冲突、限定词遗漏、数字无据、引用错位），仅在存在 `UNSUPPORTED` 或 `CONTRADICTED` 声明且非 V19 零证据/豁免轮次时显示克制的 **「按图谱证据修订」** 一键重跑入口。
+2. **学情感知策略徽章与依据（`TutorAgentTracePanel.vue`）**：
+   - 在轨迹面板内展示已生效的双通道自适应模式（`分段降载` / `错因辨析` / `熟练快退`）及脱敏学情依据徽章（无隐私字段泄露、不向日常 `/tutor` 引入 `DIRECT`/`TRIPLES`/`RANKED` 选择器）。
+3. **无参考忠实度实验呈现（`ExperimentResultGrid.vue`、`ExperimentComparisonCharts.vue`）**：
+   - 实验结果卡片新增 `符号证据忠实度（规则代理）`、`净忠实度`、`三元组覆盖` 与 `矛盾率` 指标行，柱状对比图同步纳入无参考指标序列；`DIRECT` 等零三元组对照模式指标为 `null` 时严格显示 **`—`** 并留空对应柱条（绝不误渲染为 `0%`）。
+4. **忠实度汇总与 `P → M → A → F` 热力矩阵（`AdminAgentObservabilityView.vue`）**：
+   - 向后兼容旧版 Redis 快照，新增 **「符号忠实度（规则代理）核验与元认知跃迁分析」** 面板：展示核验轮次、风险分布、卡壳恢复率（`stallRecoveryRate`）、学情信号自适应轮次计数，以及基于语义 CSS 变量透明度阶梯着色的 **`P → M → A → F` 4×4 元认知行为跃迁热力矩阵**（兼容浅色/暗黑双主题，0 `.vue <style>` `#hex` 违规，独立标注 `aria-label="元认知阶段跃迁热力矩阵"` 滚动容器）。
+5. **Paas 相对教学效率 `E` 与双条件非参数检验面板（`EvaluationAdminView.vue`）**：
+   - **严禁加宽既有 12 列主评估表格**；在主表下方独立新增单层卡片区，展示池化 Paas 相对教学效率 `E`、关联负荷占比 `R_GCL`、`A→B` vs `B→A` 顺序平衡审计表，以及调用 `GET /api/admin/evaluations/compare` 的双条件非参数统计检验面板（Mann-Whitney `U`/并列秩修正、Cliff's `δ`、Hedges' `g`、配对 Wilcoxon）；小样本诚实展示 **`INSUFFICIENT_SAMPLE`** 徽章与中性非因果声明（“不构成普遍因果结论”）。
+6. **终版全仓静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **96 个 Vue 文件 / 4,850 处类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS（`styles-design-system.css` 58,044 B、`styles.css` 29,094 B、`styles-learning.css` 12,246 B、`styles-graph.css` 4,630 B）合计 **104,014 B**，全仓 **0 `!important`**、**0 `.vue <style>` `#hex`**；`npm run build` **0 error / 0 chunk warning**（`3.28s`）；Playwright 双视口（`1440×900` & `1280×800`）**238/238 场景 passed**（0 failures / 0 横向溢出，抽检 `tutor-ams-pms`、`admin-literature-ablation`、`admin-evaluation-iestat` 与 `admin-agent-observability` 截图后彻底清空 `.ui-visual-review`）。
