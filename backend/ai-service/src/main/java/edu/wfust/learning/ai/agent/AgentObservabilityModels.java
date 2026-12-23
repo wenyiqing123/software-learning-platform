@@ -294,10 +294,35 @@ public final class AgentObservabilityModels {
             long loadReducedTurns,
             long misconceptionTargetedTurns,
             long expertiseFastFadeTurns,
-            double stallRecoveryRate
+            double stallRecoveryRate,
+            Map<String, Long> pedagogicalMoves,
+            long selfBridgedLoops,
+            long budgetBailoutLoops,
+            long userDirectSkipLoops,
+            double selfBridgedRate,
+            double avgTurnsToConvergence
     ) {
         public ScaffoldingMetrics {
             stageTransitions = stageTransitions == null ? Map.of() : Map.copyOf(stageTransitions);
+            pedagogicalMoves = pedagogicalMoves == null ? Map.of() : Map.copyOf(pedagogicalMoves);
+        }
+
+        public ScaffoldingMetrics(
+                long planningTurns,
+                long monitoringTurns,
+                long adjustingTurns,
+                long fadedTurns,
+                long automationBiasInterceptions,
+                long completedPmaLoops,
+                Map<String, Long> stageTransitions,
+                long loadReducedTurns,
+                long misconceptionTargetedTurns,
+                long expertiseFastFadeTurns,
+                double stallRecoveryRate
+        ) {
+            this(planningTurns, monitoringTurns, adjustingTurns, fadedTurns, automationBiasInterceptions, completedPmaLoops,
+                    stageTransitions, loadReducedTurns, misconceptionTargetedTurns, expertiseFastFadeTurns, stallRecoveryRate,
+                    Map.of(), 0L, 0L, 0L, 0.0, 0.0);
         }
 
         public ScaffoldingMetrics(
@@ -309,11 +334,11 @@ public final class AgentObservabilityModels {
                 long completedPmaLoops
         ) {
             this(planningTurns, monitoringTurns, adjustingTurns, fadedTurns, automationBiasInterceptions, completedPmaLoops,
-                    Map.of(), 0L, 0L, 0L, 0.0);
+                    Map.of(), 0L, 0L, 0L, 0.0, Map.of(), 0L, 0L, 0L, 0.0, 0.0);
         }
 
         public static ScaffoldingMetrics empty() {
-            return new ScaffoldingMetrics(0L, 0L, 0L, 0L, 0L, 0L, Map.of(), 0L, 0L, 0L, 0.0);
+            return new ScaffoldingMetrics(0L, 0L, 0L, 0L, 0L, 0L, Map.of(), 0L, 0L, 0L, 0.0, Map.of(), 0L, 0L, 0L, 0.0, 0.0);
         }
     }
 

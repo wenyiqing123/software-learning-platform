@@ -1007,6 +1007,8 @@ public class AgentScopeProperties {
 
         private boolean signalEnabled = true;
         private Duration signalTimeout = Duration.ofMillis(400);
+        private int maxProbeTurns = 2;
+        private boolean autoZpdProbeEnabled = true;
 
         public boolean isSignalEnabled() { return signalEnabled; }
         public void setSignalEnabled(boolean signalEnabled) { this.signalEnabled = signalEnabled; }
@@ -1020,6 +1022,16 @@ public class AgentScopeProperties {
             } else {
                 this.signalTimeout = signalTimeout;
             }
+        }
+
+        public int getMaxProbeTurns() { return maxProbeTurns; }
+        public void setMaxProbeTurns(int maxProbeTurns) {
+            this.maxProbeTurns = Math.max(1, Math.min(5, maxProbeTurns));
+        }
+
+        public boolean isAutoZpdProbeEnabled() { return autoZpdProbeEnabled; }
+        public void setAutoZpdProbeEnabled(boolean autoZpdProbeEnabled) {
+            this.autoZpdProbeEnabled = autoZpdProbeEnabled;
         }
     }
 }

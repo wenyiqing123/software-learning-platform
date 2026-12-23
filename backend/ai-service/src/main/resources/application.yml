@@ -131,6 +131,8 @@ agentscope:
   scaffolding:
     signal-enabled: ${AGENTSCOPE_SCAFFOLDING_SIGNAL_ENABLED:true}
     signal-timeout: ${AGENTSCOPE_SCAFFOLDING_SIGNAL_TIMEOUT:400ms}
+    max-probe-turns: ${AGENTSCOPE_SCAFFOLDING_MAX_PROBE_TURNS:2}
+    auto-zpd-probe-enabled: ${AGENTSCOPE_SCAFFOLDING_AUTO_ZPD_PROBE_ENABLED:true}
   runtime:
     enabled: ${AGENTSCOPE_RUNTIME_ENABLED:true}
     max-loop-steps: ${AGENTSCOPE_RUNTIME_MAX_LOOP_STEPS:8}

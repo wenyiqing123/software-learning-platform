@@ -167,6 +167,12 @@ public class AgentObservabilityStore {
     private long scaffoldMisconceptionTargetedTurns;
     private long scaffoldExpertiseFastFadeTurns;
     private final Map<String, Long> scaffoldStageTransitions = new LinkedHashMap<>();
+    private final Map<String, Long> scaffoldPedagogicalMoves = new LinkedHashMap<>();
+    private long scaffoldSelfBridgedLoops;
+    private long scaffoldBudgetBailoutLoops;
+    private long scaffoldUserDirectSkipLoops;
+    private long scaffoldConvergedLoopTurnsSum;
+    private long scaffoldConvergedLoopCount;
 
     private long faithfulnessAuditedRuns;
     private long faithfulnessVerifiedRuns;
@@ -570,6 +576,22 @@ public class AgentObservabilityStore {
                     default -> {
                     }
                 }
+                if (decision.pedagogicalMove() != null) {
+                    scaffoldPedagogicalMoves.merge(decision.pedagogicalMove().name(), 1L, Long::sum);
+                }
+                if (decision.selfBridgedThisTurn()) {
+                    scaffoldSelfBridgedLoops++;
+                }
+                if (decision.budgetBailoutThisTurn()) {
+                    scaffoldBudgetBailoutLoops++;
+                }
+                if (decision.userDirectSkipThisTurn()) {
+                    scaffoldUserDirectSkipLoops++;
+                }
+                if (decision.fadedThisTurn() && decision.turnsInConvergedLoop() > 0) {
+                    scaffoldConvergedLoopTurnsSum += decision.turnsInConvergedLoop();
+                    scaffoldConvergedLoopCount++;
+                }
                 snapshotToPersist = toPersistedSnapshotLocked();
             }
             persistSnapshotQuietly(snapshotToPersist);
@@ -930,6 +952,12 @@ public class AgentObservabilityStore {
             double stallRecoveryRate = scaffoldAdjustingTurns == 0
                     ? 0.0
                     : roundFourDecimals(Math.min(1.0, (double) (aToM + aToF) / scaffoldAdjustingTurns));
+            double selfBridgedRate = completedPmaLoops == 0
+                    ? 0.0
+                    : roundFourDecimals(Math.min(1.0, (double) scaffoldSelfBridgedLoops / completedPmaLoops));
+            double avgTurnsToConvergence = scaffoldConvergedLoopCount == 0
+                    ? 0.0
+                    : roundFourDecimals((double) scaffoldConvergedLoopTurnsSum / scaffoldConvergedLoopCount);
 
             ScaffoldingMetrics scaffolding = new ScaffoldingMetrics(
                     scaffoldPlanningTurns,
@@ -942,7 +970,13 @@ public class AgentObservabilityStore {
                     scaffoldLoadReducedTurns,
                     scaffoldMisconceptionTargetedTurns,
                     scaffoldExpertiseFastFadeTurns,
-                    stallRecoveryRate
+                    stallRecoveryRate,
+                    Map.copyOf(scaffoldPedagogicalMoves),
+                    scaffoldSelfBridgedLoops,
+                    scaffoldBudgetBailoutLoops,
+                    scaffoldUserDirectSkipLoops,
+                    selfBridgedRate,
+                    avgTurnsToConvergence
             );
 
             FaithfulnessMetrics faithfulness = faithfulnessAuditedRuns == 0
@@ -1122,6 +1156,14 @@ public class AgentObservabilityStore {
                 if (loaded.scaffoldStageTransitions() != null) {
                     this.scaffoldStageTransitions.putAll(loaded.scaffoldStageTransitions());
                 }
+                if (loaded.scaffoldPedagogicalMoves() != null) {
+                    this.scaffoldPedagogicalMoves.putAll(loaded.scaffoldPedagogicalMoves());
+                }
+                this.scaffoldSelfBridgedLoops = Math.max(0L, loaded.scaffoldSelfBridgedLoops());
+                this.scaffoldBudgetBailoutLoops = Math.max(0L, loaded.scaffoldBudgetBailoutLoops());
+                this.scaffoldUserDirectSkipLoops = Math.max(0L, loaded.scaffoldUserDirectSkipLoops());
+                this.scaffoldConvergedLoopTurnsSum = Math.max(0L, loaded.scaffoldConvergedLoopTurnsSum());
+                this.scaffoldConvergedLoopCount = Math.max(0L, loaded.scaffoldConvergedLoopCount());
                 this.faithfulnessAuditedRuns = Math.max(0L, loaded.faithfulnessAuditedRuns());
                 this.faithfulnessVerifiedRuns = Math.max(0L, loaded.faithfulnessVerifiedRuns());
                 this.faithfulnessCautionRuns = Math.max(0L, loaded.faithfulnessCautionRuns());
@@ -1262,7 +1304,13 @@ public class AgentObservabilityStore {
                 faithfulnessDirectionInversionCount,
                 faithfulnessNegationConflictCount,
                 faithfulnessQualifierOmittedCount,
-                faithfulnessUnsupportedNumberCount
+                faithfulnessUnsupportedNumberCount,
+                Map.copyOf(scaffoldPedagogicalMoves),
+                scaffoldSelfBridgedLoops,
+                scaffoldBudgetBailoutLoops,
+                scaffoldUserDirectSkipLoops,
+                scaffoldConvergedLoopTurnsSum,
+                scaffoldConvergedLoopCount
         );
     }
 
@@ -1451,8 +1499,99 @@ public class AgentObservabilityStore {
             long faithfulnessDirectionInversionCount,
             long faithfulnessNegationConflictCount,
             long faithfulnessQualifierOmittedCount,
-            long faithfulnessUnsupportedNumberCount
+            long faithfulnessUnsupportedNumberCount,
+            Map<String, Long> scaffoldPedagogicalMoves,
+            long scaffoldSelfBridgedLoops,
+            long scaffoldBudgetBailoutLoops,
+            long scaffoldUserDirectSkipLoops,
+            long scaffoldConvergedLoopTurnsSum,
+            long scaffoldConvergedLoopCount
     ) {
+        public PersistedSnapshot(
+                long totalRuns,
+                long successRuns,
+                long failedRuns,
+                long degradedRuns,
+                long durationSumMs,
+                long totalEstimatedTokens,
+                long socraticRuns,
+                long feynmanRuns,
+                long feynmanConvergedCount,
+                long parallelFanoutRuns,
+                long fanoutWallClockSumMs,
+                long workspaceFileOperations,
+                List<Long> durationSamples,
+                long totalProposals,
+                long pendingCount,
+                long approvedCount,
+                long rejectedCount,
+                long expiredCount,
+                long failedCount,
+                Map<String, Long> subAgentInvocations,
+                List<PersistedTool> tools,
+                List<RecentTraceItem> recentTraces,
+                long routedRuns,
+                long prunedToolCallsTotal,
+                long planRuns,
+                Map<String, Long> intentDistribution,
+                long preValidationRejects,
+                long transientErrors,
+                long validationErrors,
+                long fatalErrors,
+                long toolRetryAttempts,
+                long toolRetrySuccesses,
+                long loopDetections,
+                long circuitBreaks,
+                long offloadCount,
+                long offloadReadCount,
+                long totalOffloadedChars,
+                long checkpointSaves,
+                long steerAppendCount,
+                long steerRedirectCount,
+                long steerAbortCount,
+                long resumeAttempts,
+                long resumeSuccesses,
+                Map<String, Long> stopReasonDistribution,
+                long scaffoldPlanningTurns,
+                long scaffoldMonitoringTurns,
+                long scaffoldAdjustingTurns,
+                long scaffoldFadedTurns,
+                long automationBiasInterceptions,
+                long completedPmaLoops,
+                Map<String, Long> scaffoldStageTransitions,
+                long scaffoldLoadReducedTurns,
+                long scaffoldMisconceptionTargetedTurns,
+                long scaffoldExpertiseFastFadeTurns,
+                long faithfulnessAuditedRuns,
+                long faithfulnessVerifiedRuns,
+                long faithfulnessCautionRuns,
+                long faithfulnessContradictionAlertRuns,
+                double faithfulnessEntailmentSum,
+                double faithfulnessContradictionSum,
+                double faithfulnessNetFidelitySum,
+                double faithfulnessCoverageSum,
+                long faithfulnessDirectionInversionCount,
+                long faithfulnessNegationConflictCount,
+                long faithfulnessQualifierOmittedCount,
+                long faithfulnessUnsupportedNumberCount
+        ) {
+            this(totalRuns, successRuns, failedRuns, degradedRuns, durationSumMs, totalEstimatedTokens,
+                    socraticRuns, feynmanRuns, feynmanConvergedCount, parallelFanoutRuns, fanoutWallClockSumMs,
+                    workspaceFileOperations, durationSamples, totalProposals, pendingCount, approvedCount,
+                    rejectedCount, expiredCount, failedCount, subAgentInvocations, tools, recentTraces,
+                    routedRuns, prunedToolCallsTotal, planRuns, intentDistribution,
+                    preValidationRejects, transientErrors, validationErrors, fatalErrors, toolRetryAttempts,
+                    toolRetrySuccesses, loopDetections, circuitBreaks, offloadCount, offloadReadCount,
+                    totalOffloadedChars, checkpointSaves, steerAppendCount, steerRedirectCount, steerAbortCount,
+                    resumeAttempts, resumeSuccesses, stopReasonDistribution,
+                    scaffoldPlanningTurns, scaffoldMonitoringTurns, scaffoldAdjustingTurns, scaffoldFadedTurns,
+                    automationBiasInterceptions, completedPmaLoops,
+                    scaffoldStageTransitions, scaffoldLoadReducedTurns, scaffoldMisconceptionTargetedTurns, scaffoldExpertiseFastFadeTurns,
+                    faithfulnessAuditedRuns, faithfulnessVerifiedRuns, faithfulnessCautionRuns, faithfulnessContradictionAlertRuns,
+                    faithfulnessEntailmentSum, faithfulnessContradictionSum, faithfulnessNetFidelitySum, faithfulnessCoverageSum,
+                    faithfulnessDirectionInversionCount, faithfulnessNegationConflictCount, faithfulnessQualifierOmittedCount,
+                    faithfulnessUnsupportedNumberCount, Map.of(), 0L, 0L, 0L, 0L, 0L);
+        }
         public PersistedSnapshot(
                 long totalRuns,
                 long successRuns,
@@ -1736,7 +1875,13 @@ public class AgentObservabilityStore {
                 @JsonProperty("faithfulnessDirectionInversionCount") Long faithfulnessDirectionInversionCount,
                 @JsonProperty("faithfulnessNegationConflictCount") Long faithfulnessNegationConflictCount,
                 @JsonProperty("faithfulnessQualifierOmittedCount") Long faithfulnessQualifierOmittedCount,
-                @JsonProperty("faithfulnessUnsupportedNumberCount") Long faithfulnessUnsupportedNumberCount
+                @JsonProperty("faithfulnessUnsupportedNumberCount") Long faithfulnessUnsupportedNumberCount,
+                @JsonProperty("scaffoldPedagogicalMoves") Map<String, Long> scaffoldPedagogicalMoves,
+                @JsonProperty("scaffoldSelfBridgedLoops") Long scaffoldSelfBridgedLoops,
+                @JsonProperty("scaffoldBudgetBailoutLoops") Long scaffoldBudgetBailoutLoops,
+                @JsonProperty("scaffoldUserDirectSkipLoops") Long scaffoldUserDirectSkipLoops,
+                @JsonProperty("scaffoldConvergedLoopTurnsSum") Long scaffoldConvergedLoopTurnsSum,
+                @JsonProperty("scaffoldConvergedLoopCount") Long scaffoldConvergedLoopCount
         ) {
             return new PersistedSnapshot(
                     zeroIfNull(totalRuns),
@@ -1804,7 +1949,13 @@ public class AgentObservabilityStore {
                     zeroIfNull(faithfulnessDirectionInversionCount),
                     zeroIfNull(faithfulnessNegationConflictCount),
                     zeroIfNull(faithfulnessQualifierOmittedCount),
-                    zeroIfNull(faithfulnessUnsupportedNumberCount)
+                    zeroIfNull(faithfulnessUnsupportedNumberCount),
+                    scaffoldPedagogicalMoves == null ? Map.of() : scaffoldPedagogicalMoves,
+                    zeroIfNull(scaffoldSelfBridgedLoops),
+                    zeroIfNull(scaffoldBudgetBailoutLoops),
+                    zeroIfNull(scaffoldUserDirectSkipLoops),
+                    zeroIfNull(scaffoldConvergedLoopTurnsSum),
+                    zeroIfNull(scaffoldConvergedLoopCount)
             );
         }
 

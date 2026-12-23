@@ -16,7 +16,8 @@ public record AnswerRequest(@Size(max = 2000) String question, QaMode mode,
                             @Size(max = 64) String sessionId,
                             Boolean socraticMode,
                             @Size(max = 32) String intentHint,
-                            @Size(max = 3) List<@Valid LocalFileContextInput> localFiles) {
+                            @Size(max = 3) List<@Valid LocalFileContextInput> localFiles,
+                            @Size(max = 32) String pedagogicalOverride) {
     public record AttachmentInput(
             @Size(max = 200) String id,
             @NotBlank @Size(max = 255) String name,
@@ -54,31 +55,50 @@ public record AnswerRequest(@Size(max = 2000) String question, QaMode mode,
         sessionId = sessionId == null || sessionId.isBlank() ? null : sessionId.trim();
         intentHint = intentHint == null || intentHint.isBlank() ? null : intentHint.trim();
         localFiles = localFiles == null ? List.of() : List.copyOf(localFiles);
+        pedagogicalOverride = normalizePedagogicalOverride(pedagogicalOverride);
+    }
+
+    private static String normalizePedagogicalOverride(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String upper = raw.trim().toUpperCase(Locale.ROOT);
+        return switch (upper) {
+            case "AUTO", "DIRECT_EXPLAIN", "TARGETED_PROBE", "FIXED_PROBING" -> upper;
+            default -> null;
+        };
+    }
+
+    public AnswerRequest(String question, QaMode mode, List<String> historyMessages,
+                         List<String> historyEntities, List<String> entities,
+                         List<AttachmentInput> attachments, String sessionId, Boolean socraticMode,
+                         String intentHint, List<LocalFileContextInput> localFiles) {
+        this(question, mode, historyMessages, historyEntities, entities, attachments, sessionId, socraticMode, intentHint, localFiles, null);
     }
 
     public AnswerRequest(String question, QaMode mode, List<String> historyMessages,
                          List<String> historyEntities, List<String> entities,
                          List<AttachmentInput> attachments, String sessionId, Boolean socraticMode) {
-        this(question, mode, historyMessages, historyEntities, entities, attachments, sessionId, socraticMode, null, List.of());
+        this(question, mode, historyMessages, historyEntities, entities, attachments, sessionId, socraticMode, null, List.of(), null);
     }
 
     public AnswerRequest(String question, QaMode mode, List<String> historyMessages,
                          List<String> historyEntities, List<String> entities,
                          List<AttachmentInput> attachments) {
-        this(question, mode, historyMessages, historyEntities, entities, attachments, null, null, null, List.of());
+        this(question, mode, historyMessages, historyEntities, entities, attachments, null, null, null, List.of(), null);
     }
 
     public AnswerRequest(String question, QaMode mode, List<String> historyMessages,
                          List<String> historyEntities, List<String> entities) {
-        this(question, mode, historyMessages, historyEntities, entities, List.of(), null, null, null, List.of());
+        this(question, mode, historyMessages, historyEntities, entities, List.of(), null, null, null, List.of(), null);
     }
 
     public AnswerRequest(String question, QaMode mode) {
-        this(question, mode, List.of(), List.of(), List.of(), List.of(), null, null, null, List.of());
+        this(question, mode, List.of(), List.of(), List.of(), List.of(), null, null, null, List.of(), null);
     }
 
     public AnswerRequest(String question, QaMode mode, List<String> historyMessages, List<String> historyEntities) {
-        this(question, mode, historyMessages, historyEntities, List.of(), List.of(), null, null, null, List.of());
+        this(question, mode, historyMessages, historyEntities, List.of(), List.of(), null, null, null, List.of(), null);
     }
 
     @AssertTrue(message = "问题不能为空")

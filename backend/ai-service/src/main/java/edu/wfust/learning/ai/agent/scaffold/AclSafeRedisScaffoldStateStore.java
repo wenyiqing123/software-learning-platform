@@ -1,5 +1,6 @@
 package edu.wfust.learning.ai.agent.scaffold;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.wfust.learning.ai.agent.AgentScopeProperties;
 import edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels.ScaffoldSessionState;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
@@ -24,7 +26,9 @@ import java.util.concurrent.locks.ReentrantLock;
 public class AclSafeRedisScaffoldStateStore {
     private static final Logger log = LoggerFactory.getLogger(AclSafeRedisScaffoldStateStore.class);
     static final Duration STATE_TTL = Duration.ofHours(24);
+    static final Duration FEYNMAN_GAP_TTL = Duration.ofHours(2);
     private static final int MAX_MEMORY_ENTRIES = 1_000;
+    private static final int MAX_FEYNMAN_GAPS = 4;
 
     private final AgentScopeProperties properties;
     private final StringRedisTemplate redisTemplate;
@@ -33,6 +37,12 @@ public class AclSafeRedisScaffoldStateStore {
     private final Map<String, ScaffoldSessionState> memoryFallback = new LinkedHashMap<>(64, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, ScaffoldSessionState> eldest) {
+            return size() > MAX_MEMORY_ENTRIES;
+        }
+    };
+    private final Map<String, List<String>> feynmanGapFallback = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, List<String>> eldest) {
             return size() > MAX_MEMORY_ENTRIES;
         }
     };
@@ -119,12 +129,89 @@ public class AclSafeRedisScaffoldStateStore {
         }
     }
 
-    String redisKey(String userId, String sessionId) {
-        String prefix = properties.getSession() == null ? "slp:as:" : properties.getSession().getKeyPrefix();
-        if (prefix == null || prefix.isBlank()) {
-            prefix = "slp:as:";
+    /**
+     * 跨模块保存近期费曼自检或 PMS 微反思暴露的未覆盖三元组键（严格单键 SET EX / DEL）。
+     */
+    public void saveRecentFeynmanGaps(String userId, String topic, List<String> missingTripleKeys) {
+        if (!isValidUser(userId)) {
+            return;
         }
-        return prefix + "ams:" + sanitizeSegment(userId) + ":" + sanitizeSegment(sessionId);
+        List<String> cleaned = missingTripleKeys == null ? List.of() : missingTripleKeys.stream()
+                .filter(item -> item != null && !item.isBlank())
+                .map(String::trim)
+                .distinct()
+                .limit(MAX_FEYNMAN_GAPS)
+                .toList();
+        String key = feynmanGapKey(userId);
+        if (cleaned.isEmpty()) {
+            if (useRedis()) {
+                try {
+                    redisTemplate.delete(key);
+                } catch (Exception ex) {
+                    log.debug("Feynman gap Redis DEL failed (key={}): {}", key, ex.getMessage());
+                }
+            }
+            memLock.lock();
+            try {
+                feynmanGapFallback.remove(key);
+            } finally {
+                memLock.unlock();
+            }
+            return;
+        }
+        if (useRedis()) {
+            try {
+                String raw = jsonMapper.writeValueAsString(cleaned);
+                redisTemplate.opsForValue().set(key, raw, FEYNMAN_GAP_TTL);
+                return;
+            } catch (Exception ex) {
+                log.debug("Feynman gap Redis SET failed, falling back to memory (key={}): {}", key, ex.getMessage());
+            }
+        }
+        memLock.lock();
+        try {
+            feynmanGapFallback.put(key, cleaned);
+        } finally {
+            memLock.unlock();
+        }
+    }
+
+    public List<String> loadRecentFeynmanGaps(String userId) {
+        if (!isValidUser(userId)) {
+            return List.of();
+        }
+        String key = feynmanGapKey(userId);
+        if (useRedis()) {
+            try {
+                String raw = redisTemplate.opsForValue().get(key);
+                if (raw != null && !raw.isBlank()) {
+                    List<String> parsed = jsonMapper.readValue(raw, new TypeReference<List<String>>() {});
+                    return parsed == null ? List.of() : List.copyOf(parsed);
+                }
+            } catch (Exception ex) {
+                log.debug("Feynman gap Redis GET failed, falling back to memory (key={}): {}", key, ex.getMessage());
+            }
+        }
+        memLock.lock();
+        try {
+            List<String> mem = feynmanGapFallback.get(key);
+            return mem == null ? List.of() : List.copyOf(mem);
+        } finally {
+            memLock.unlock();
+        }
+    }
+
+    String redisKey(String userId, String sessionId) {
+        return resolvedKeyPrefix() + "ams:" + sanitizeSegment(userId) + ":" + sanitizeSegment(sessionId);
+    }
+
+    String feynmanGapKey(String userId) {
+        return resolvedKeyPrefix() + "ams:feynman-gap:" + sanitizeSegment(userId);
+    }
+
+    private String resolvedKeyPrefix() {
+        String prefix = properties.getSession() == null ? "slp:as:" : properties.getSession().getKeyPrefix();
+        return (prefix == null || prefix.isBlank()) ? "slp:as:" : prefix;
     }
 
     private boolean useRedis() {
@@ -133,9 +220,14 @@ public class AclSafeRedisScaffoldStateStore {
                 && "redis".equalsIgnoreCase(properties.getSession().getStore());
     }
 
+    private static boolean isValidUser(String userId) {
+        return userId != null && !userId.isBlank()
+                && !"anonymous".equalsIgnoreCase(userId.trim())
+                && !"__anon__".equalsIgnoreCase(userId.trim());
+    }
+
     private static boolean isValidScope(String userId, String sessionId) {
-        return userId != null && !userId.isBlank() && !"anonymous".equalsIgnoreCase(userId.trim())
-                && sessionId != null && !sessionId.isBlank();
+        return isValidUser(userId) && sessionId != null && !sessionId.isBlank();
     }
 
     private static String sanitizeSegment(String raw) {

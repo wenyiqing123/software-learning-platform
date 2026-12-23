@@ -5,6 +5,8 @@ import edu.wfust.learning.ai.agent.AgentObservabilityStore;
 import edu.wfust.learning.ai.agent.BoundedInMemoryAgentStateStore;
 import edu.wfust.learning.ai.agent.EvidenceAndAntiCheatMiddleware;
 import edu.wfust.learning.ai.agent.InputGuardAndBudgetMiddleware;
+import edu.wfust.learning.ai.agent.scaffold.AclSafeRedisScaffoldStateStore;
+import edu.wfust.learning.common.pedagogy.UnderstandingEvidenceAssessor;
 import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
 import edu.wfust.learning.ai.client.PythonKnowledgeClient;
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
@@ -52,6 +54,12 @@ public class FeynmanEvaluationService {
     private final ObjectMapper objectMapper;
     private final AgentStateStore stateStore;
     private final AgentObservabilityStore observabilityStore;
+    private volatile AclSafeRedisScaffoldStateStore scaffoldStateStore;
+
+    @Autowired(required = false)
+    void setScaffoldStateStore(AclSafeRedisScaffoldStateStore scaffoldStateStore) {
+        this.scaffoldStateStore = scaffoldStateStore;
+    }
 
     public FeynmanEvaluationService(PythonKnowledgeClient knowledgeClient,
                                     @Qualifier("aiModelClient") AiModelClient model,
@@ -154,6 +162,7 @@ public class FeynmanEvaluationService {
 
             saveUpdatedSessionState(normUser, resolvedSessionId, namespacedSessionId, topic,
                     safeExplanation, evaluated, previousState);
+            syncFeynmanGapsToScaffoldStore(normUser, topic, evaluated);
             recordFeynmanObs(normUser, resolvedSessionId, currentRound, startedAt,
                     Boolean.TRUE.equals(evaluated.sessionCompleted()), false, false);
             return evaluated;
@@ -206,6 +215,28 @@ public class FeynmanEvaluationService {
                 degraded,
                 failed
         );
+    }
+
+    private void syncFeynmanGapsToScaffoldStore(String normUser, String topic, FeynmanEvaluateResponse evaluated) {
+        AclSafeRedisScaffoldStateStore store = this.scaffoldStateStore;
+        if (store == null || normUser == null || "__anon__".equals(normUser) || evaluated == null) {
+            return;
+        }
+        try {
+            if (Boolean.TRUE.equals(evaluated.sessionCompleted())
+                    || evaluated.missingTriples() == null
+                    || evaluated.missingTriples().isEmpty()) {
+                store.saveRecentFeynmanGaps(normUser, topic, List.of());
+            } else {
+                List<String> keys = evaluated.missingTriples().stream()
+                        .filter(t -> t != null && t.subject() != null && t.predicate() != null && t.object() != null)
+                        .map(t -> UnderstandingEvidenceAssessor.tripleKey(t.subject(), t.predicate(), t.object()))
+                        .toList();
+                store.saveRecentFeynmanGaps(normUser, topic, keys);
+            }
+        } catch (RuntimeException ignored) {
+            // 费曼遗漏边同步异常绝不阻塞费曼评估主响应
+        }
     }
 
     public void resetSession(String sessionId, String userId) {

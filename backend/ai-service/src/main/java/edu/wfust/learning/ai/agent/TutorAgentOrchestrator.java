@@ -2266,15 +2266,21 @@ public class TutorAgentOrchestrator {
                     || route.intent() == TutorIntent.STUDY_ACTION_HITL
                     || (route.intent() == TutorIntent.SOCRATIC_OR_FEYNMAN && !socraticGuidance)));
             LearnerScaffoldSignal learnerSignal = null;
-            if (!exempt && properties != null && properties.getScaffolding().isSignalEnabled()) {
-                LearningContextClient client = this.learningContextClient != null
-                        ? this.learningContextClient
-                        : (learnerContextTools != null ? learnerContextTools.learningClient() : null);
-                if (client != null) {
-                    String focusEntity = reqCtx.allowedTriples().isEmpty()
-                            ? null
-                            : reqCtx.allowedTriples().getFirst().subject();
-                    learnerSignal = client.fetchLearnerScaffoldSignal(reqCtx, focusEntity);
+            List<String> feynmanGaps = List.of();
+            if (!exempt) {
+                if (properties != null && properties.getScaffolding().isSignalEnabled()) {
+                    LearningContextClient client = this.learningContextClient != null
+                            ? this.learningContextClient
+                            : (learnerContextTools != null ? learnerContextTools.learningClient() : null);
+                    if (client != null) {
+                        String focusEntity = reqCtx.allowedTriples().isEmpty()
+                                ? null
+                                : reqCtx.allowedTriples().getFirst().subject();
+                        learnerSignal = client.fetchLearnerScaffoldSignal(reqCtx, focusEntity);
+                    }
+                }
+                if (scaffoldPolicy.stateStore() != null) {
+                    feynmanGaps = scaffoldPolicy.stateStore().loadRecentFeynmanGaps(reqCtx.userId());
                 }
             }
             ScaffoldDecision decision = scaffoldPolicy.evaluate(
@@ -2285,7 +2291,8 @@ public class TutorAgentOrchestrator {
                     hasExecutionPlan,
                     socraticGuidance,
                     reqCtx.allowedTriples(),
-                    learnerSignal
+                    learnerSignal,
+                    feynmanGaps
             );
             reqCtx.setScaffoldDecision(decision);
             if (decision != null && decision.stage() != MetacognitiveStage.NONE) {

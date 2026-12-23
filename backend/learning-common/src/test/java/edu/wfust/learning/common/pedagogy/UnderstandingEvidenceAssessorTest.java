@@ -243,5 +243,16 @@ class UnderstandingEvidenceAssessorTest {
         assertThat(empty.understandingScore()).isEqualTo(0.0);
         assertThat(empty.targetMissingLink()).isNull();
         assertThat(empty.verifiedLinkKeys()).isEmpty();
+
+        List<EvidenceTripleInput> defTriples = List.of(
+                new EvidenceTripleInput(1, "黑盒测试", "定义", "依据外部功能规约设计用例", "", List.of())
+        );
+        UnderstandingAssessmentResult metaDef = UnderstandingEvidenceAssessor.assess(
+                new UnderstandingAssessmentInput(
+                        "明白了，黑盒测试只依据外部功能规约来设计测试用例",
+                        null, defTriples, Set.of(), List.of(), 0.50, false, false, List.of()
+                )
+        );
+        assertThat(metaDef.newlyVerifiedLinkKeys()).hasSize(1);
     }
 }

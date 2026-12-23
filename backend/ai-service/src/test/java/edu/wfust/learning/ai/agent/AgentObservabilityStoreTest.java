@@ -310,4 +310,48 @@ class AgentObservabilityStoreTest {
         verify(valueOps, atLeastOnce()).set(eq("slp:as:obs:overview"), anyString(), any(Duration.class));
         verifyNoMoreInteractions(valueOps);
     }
+
+    @Test
+    void tracksFivePedagogicalMovesSelfBridgedRateAndAvgTurnsToConvergence() {
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getSession().setStore("memory");
+        AgentObservabilityStore store = new AgentObservabilityStore(
+                props, null, new SanitizedStudioBridge(props), Clock.systemUTC());
+
+        // 周期 1：定点追问 (第 1 轮) -> 自主补齐收敛 (共 2 轮交互)
+        store.recordScaffoldDecision(edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels.ScaffoldDecision.ofEapd(
+                edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.PLANNING,
+                "任务拆解 · P", false, false, 0, 0, "", "追问",
+                edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.NONE, "NONE", "",
+                edu.wfust.learning.common.pedagogy.PedagogicalModels.PedagogicalMove.TARGETED_LINK_PROBE,
+                0.45, 0.15, 1, 2, "「两阶段锁」与关联概念", List.of("尝试串联"), true, false, false, false, 1
+        ));
+        store.recordScaffoldDecision(edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels.ScaffoldDecision.ofEapd(
+                edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.FADED,
+                "支架消退", false, true, 0, 1, "", "自主补齐",
+                edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.PLANNING, "NONE", "",
+                edu.wfust.learning.common.pedagogy.PedagogicalModels.PedagogicalMove.DIRECT_EXPLAIN,
+                0.82, 0.30, 0, 2, null, List.of(), false, true, false, false, 2
+        ));
+
+        // 周期 2：定点追问 -> 二选一线索 -> 预算熔断直讲 (共 3 轮交互)
+        store.recordScaffoldDecision(edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels.ScaffoldDecision.ofEapd(
+                edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.FADED,
+                "负荷熔断", false, true, 0, 2, "", "熔断直讲",
+                edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.ADJUSTING, "NONE", "",
+                edu.wfust.learning.common.pedagogy.PedagogicalModels.PedagogicalMove.BUDGET_BAILOUT_EXPLAIN,
+                0.40, 0.85, 0, 2, null, List.of(), false, false, true, false, 3
+        ));
+
+        OverviewResponse overview = store.getOverview(10);
+        var scaf = overview.scaffolding();
+        assertThat(scaf.pedagogicalMoves())
+                .containsEntry("TARGETED_LINK_PROBE", 1L)
+                .containsEntry("DIRECT_EXPLAIN", 1L)
+                .containsEntry("BUDGET_BAILOUT_EXPLAIN", 1L);
+        assertThat(scaf.selfBridgedLoops()).isEqualTo(1L);
+        assertThat(scaf.budgetBailoutLoops()).isEqualTo(1L);
+        assertThat(scaf.selfBridgedRate()).isEqualTo(0.5);
+        assertThat(scaf.avgTurnsToConvergence()).isEqualTo(2.5);
+    }
 }

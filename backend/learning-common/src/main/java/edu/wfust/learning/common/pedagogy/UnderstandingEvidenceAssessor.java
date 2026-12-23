@@ -38,6 +38,10 @@ public final class UnderstandingEvidenceAssessor {
             "我已理解|我懂了|我明白了|总结来说|综上所述|因此.*(?:关系|保证|导致|等价)");
     private static final Pattern WEAK_CATALOG_PREDICATE = Pattern.compile(
             "所属章节|所属课程|课程模块|章节目录|页码|出处");
+    private static final Pattern META_DESCRIPTIVE_PREDICATE = Pattern.compile(
+            "^(?:定义|概念|含义|是指|特点|特征|作用|性质|原则|目的|功能|核心|本质|简称|别名)$");
+    private static final Pattern UNCERTAINTY_DISCLAIMER = Pattern.compile(
+            "不知道|不清楚|不明白|不确定|搞不懂|什么关系|怎么联系|如何关联");
     private static final Pattern PAREN_SUFFIX = Pattern.compile("[（(][^）)]{1,24}[）)]$");
     private static final Pattern STOP_CHARS = Pattern.compile("[\\s\\p{Punct}，。！？、；：“”‘’（）【】《》的与和或在是中对及了着过]+");
 
@@ -165,10 +169,15 @@ public final class UnderstandingEvidenceAssessor {
                     && ((hitS && matchesEntity(normFocus, t.object()))
                     || (hitO && matchesEntity(normFocus, t.subject())));
 
+            boolean metaPredicateMatched = META_DESCRIPTIVE_PREDICATE.matcher(t.predicate().trim()).matches()
+                    && !UNCERTAINTY_DISCLAIMER.matcher(rawUtt).find();
+            boolean relationAligned = metaPredicateMatched
+                    || predicateOrQuoteOverlap(normUtt, t.predicate(), t.evidenceQuote()) >= 0.20;
+
             boolean verifiedNow = !pureShortInitQuestion
                     && !endsWithQuestion
                     && ((hitS && hitO) || focusBridged)
-                    && predicateOrQuoteOverlap(normUtt, t.predicate(), t.evidenceQuote()) >= 0.20;
+                    && relationAligned;
 
             if (verifiedNow) {
                 verifiedKeys.add(key);
