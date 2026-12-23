@@ -6,17 +6,25 @@ import java.util.List;
 public class FixedExperimentSuite {
     public static final String SUITE_VERSION = "2026.1";
     public static final String LITERATURE_SUITE_VERSION = "2026.2";
+    public static final String PEDAGOGICAL_SUITE_VERSION = "2026.3";
 
     public record CaseItem(
             String caseId,
             String question,
             String sourceSection,
             String knowledgePoint,
-            Integer factCountTier
+            Integer factCountTier,
+            String learnerScenarioState,
+            String expectedPedagogicalMove
     ) {
+        /** 兼容既有 5 参调用与历史单测 */
+        public CaseItem(String caseId, String question, String sourceSection, String knowledgePoint, Integer factCountTier) {
+            this(caseId, question, sourceSection, knowledgePoint, factCountTier, null, null);
+        }
+
         /** 兼容既有 4 参调用与历史单测 */
         public CaseItem(String caseId, String question, String sourceSection, String knowledgePoint) {
-            this(caseId, question, sourceSection, knowledgePoint, null);
+            this(caseId, question, sourceSection, knowledgePoint, null, null, null);
         }
     }
 
@@ -101,6 +109,63 @@ public class FixedExperimentSuite {
             )
     );
 
+    private static final List<CaseItem> PEDAGOGICAL_CASES = List.of(
+            new CaseItem(
+                    "EAPD_ZPD_TWO_PHASE_LOCK",
+                    "我知道数据库事务里有两阶段锁这个协议，但它具体是怎么保证并发调度可串行化的？",
+                    "数据库并发控制与封锁协议",
+                    "两阶段锁",
+                    2,
+                    "PARTIAL_MISSING_LINK",
+                    "TARGETED_LINK_PROBE"
+            ),
+            new CaseItem(
+                    "EAPD_ZPD_DFD_DECOMPOSE",
+                    "在绘制数据流图 DFD 时我画好了顶层加工和子图，但在分解检查时总觉得漏了一层关系，该怎么判断分解是否正确？",
+                    "用数据流图解释业务数据如何变换",
+                    "数据流图DFD",
+                    2,
+                    "PARTIAL_MISSING_LINK",
+                    "TARGETED_LINK_PROBE"
+            ),
+            new CaseItem(
+                    "EAPD_BAILOUT_DEADLOCK",
+                    "我已经连续卡住两次还是想不到两阶段锁为什么不能自动消除死锁，别再追问我了，请直接帮我理清原理。",
+                    "死锁成因与并发封锁边界",
+                    "死锁",
+                    2,
+                    "REPEATED_STALL_HIGH_LOAD",
+                    "BUDGET_BAILOUT_EXPLAIN"
+            ),
+            new CaseItem(
+                    "EAPD_BAILOUT_TCP_HANDSHAKE",
+                    "我第二次卡在这里还是不会分析为什么 TCP 不能改成两次握手，不要再反问了，请直接给出完整解释。",
+                    "传输层可靠连接管理",
+                    "TCP三次握手",
+                    2,
+                    "REPEATED_STALL_HIGH_LOAD",
+                    "BUDGET_BAILOUT_EXPLAIN"
+            ),
+            new CaseItem(
+                    "EAPD_MASTERY_BLACK_WHITE_BOX",
+                    "我理解黑盒测试依据外部功能规约设计测试用例，白盒测试依据程序内部控制流设计测试用例，这样归纳核心区别完整吗？",
+                    "黑盒测试与白盒测试综合对比",
+                    "黑盒测试",
+                    2,
+                    "VERIFIED_MASTERY",
+                    "DIRECT_EXPLAIN"
+            ),
+            new CaseItem(
+                    "EAPD_MASTERY_BPLUS_INDEX",
+                    "我理解 B+树索引把数据记录存放在叶子节点并通过双向链表连接叶子节点来加速范围查询，这样理解准确吗？",
+                    "数据库存储引擎与索引结构",
+                    "B+树索引",
+                    2,
+                    "VERIFIED_MASTERY",
+                    "DIRECT_EXPLAIN"
+            )
+    );
+
     public static SuiteResponse getSuite() {
         return new SuiteResponse(SUITE_VERSION, CASES);
     }
@@ -110,5 +175,9 @@ public class FixedExperimentSuite {
         combined.addAll(CASES);
         combined.addAll(LITERATURE_EXTRA_CASES);
         return new SuiteResponse(LITERATURE_SUITE_VERSION, List.copyOf(combined));
+    }
+
+    public static SuiteResponse getPedagogicalStrategySuite() {
+        return new SuiteResponse(PEDAGOGICAL_SUITE_VERSION, PEDAGOGICAL_CASES);
     }
 }

@@ -6,7 +6,7 @@ import java.util.*;
 /** Server-side experiment export. Prompt bodies are intentionally excluded; only version/hash metadata is retained. */
 @Component
 public class ExperimentExport {
-    private static final List<String> HEADERS = List.of("runId", "createdAt", "question", "experimentType", "resultKey", "mode", "modelVariant", "status", "latencyMs", "evidenceOrder", "promptVersion", "promptSha256", "systemPromptSha256", "model", "temperature", "maxTokens", "topK", "rougeL", "bleu4", "bleuOrder", "entityRecall", "km", "eKm", "rKm", "entityOrderScore", "manualRating", "answer", "error", "symbolicEntailment", "contradictionRate", "netFidelity", "tripleCoverage", "qualifierPreservation", "faithfulnessRiskLevel");
+    private static final List<String> HEADERS = List.of("runId", "createdAt", "question", "experimentType", "resultKey", "mode", "modelVariant", "status", "latencyMs", "evidenceOrder", "promptVersion", "promptSha256", "systemPromptSha256", "model", "temperature", "maxTokens", "topK", "rougeL", "bleu4", "bleuOrder", "entityRecall", "km", "eKm", "rKm", "entityOrderScore", "manualRating", "answer", "error", "symbolicEntailment", "contradictionRate", "netFidelity", "tripleCoverage", "qualifierPreservation", "faithfulnessRiskLevel", "detectedPedagogicalMove", "strategyFitScore", "linkGuidancePrecision", "estimatedInteractionTurns");
 
     public List<Map<String, Object>> rows(List<AiExperimentController.ExperimentView> runs) {
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -37,6 +37,10 @@ public class ExperimentExport {
                 row.put("tripleCoverage", metrics.get("tripleCoverage"));
                 row.put("qualifierPreservation", metrics.get("qualifierPreservation"));
                 row.put("faithfulnessRiskLevel", metrics.get("faithfulnessRiskLevel"));
+                row.put("detectedPedagogicalMove", metrics.get("detectedPedagogicalMove"));
+                row.put("strategyFitScore", metrics.get("strategyFitScore"));
+                row.put("linkGuidancePrecision", metrics.get("linkGuidancePrecision"));
+                row.put("estimatedInteractionTurns", metrics.get("estimatedInteractionTurns"));
                 rows.add(row);
             }
         }

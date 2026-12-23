@@ -61,4 +61,15 @@ public class AiComparisonClient {
             return result;
         }catch(RestClientException exception){throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"AI 文献消融实验服务暂不可用，请检查服务启动状态和模型配置");}
     }
+
+    public List<Map<String,Object>> comparePedagogicalStrategy(String question,String authorization){
+        try{
+            var req=client.post().uri("/api/ai/compare/pedagogical-strategy").header("Authorization",authorization);
+            if(!internalToken.isEmpty())req.header(AuthRevocationKeys.INTERNAL_SERVICE_TOKEN_HEADER,internalToken);
+            var result=req.body(Map.of("question",question)).retrieve()
+                    .body(new ParameterizedTypeReference<List<Map<String,Object>>>(){});
+            if(result==null||result.size()!=3)throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"追问与解释教学策略三臂实验结果无效");
+            return result;
+        }catch(RestClientException exception){throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"AI 教学策略实验服务暂不可用，请检查服务启动状态和模型配置");}
+    }
 }

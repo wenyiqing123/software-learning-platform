@@ -16,6 +16,9 @@ public class FixedExperimentSuiteController {
         if ("KG_LITERATURE".equalsIgnoreCase(experimentType)) {
             return FixedExperimentSuite.getLiteratureSuite();
         }
+        if ("PEDAGOGICAL_STRATEGY".equalsIgnoreCase(experimentType)) {
+            return FixedExperimentSuite.getPedagogicalStrategySuite();
+        }
         return FixedExperimentSuite.getSuite();
     }
 }

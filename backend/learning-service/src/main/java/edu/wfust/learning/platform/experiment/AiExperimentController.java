@@ -54,6 +54,7 @@ public class AiExperimentController {
         String referenceAnswer;
         List<String> expectedEntities;
         Long taskId=request.taskId();
+        String assignedConditionKey=null;
 
         if(isAdmin){
             if(request.question()==null||request.question().isBlank()){
@@ -61,7 +62,7 @@ public class AiExperimentController {
             }
             experimentType=request.experimentType();
             if(experimentType==null||experimentType.isBlank()) experimentType="METHODS";
-            if(!Set.of("METHODS","QWEN_MATRIX","KG_LITERATURE").contains(experimentType)){
+            if(!Set.of("METHODS","QWEN_MATRIX","KG_LITERATURE","PEDAGOGICAL_STRATEGY").contains(experimentType)){
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"实验类型无效");
             }
             if(experimentType.equals("QWEN_MATRIX")&&Boolean.TRUE.equals(request.includeAblations())){
@@ -69,6 +70,9 @@ public class AiExperimentController {
             }
             if(experimentType.equals("KG_LITERATURE")&&Boolean.TRUE.equals(request.includeAblations())){
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"文献四臂消融实验不包含既有方法消融条件");
+            }
+            if(experimentType.equals("PEDAGOGICAL_STRATEGY")&&Boolean.TRUE.equals(request.includeAblations())){
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"追问与解释教学策略实验不包含既有方法消融条件");
             }
             question=request.question().strip();
             includeAblations=Boolean.TRUE.equals(request.includeAblations());
@@ -86,21 +90,40 @@ public class AiExperimentController {
             includeAblations=spec.includeAblations();
             referenceAnswer=spec.referenceAnswer()==null?"":spec.referenceAnswer().strip();
             expectedEntities=spec.expectedEntities()==null?List.of():spec.expectedEntities();
+            assignedConditionKey=spec.assignedConditionKey();
         }
 
         var results=switch(experimentType){
             case "QWEN_MATRIX" -> ai.compareQwenMatrix(question,authorization);
             case "KG_LITERATURE" -> ai.compareLiterature(question,authorization);
+            case "PEDAGOGICAL_STRATEGY" -> ai.comparePedagogicalStrategy(question,authorization);
             default -> ai.compare(question,includeAblations,authorization);
         };
         results=sanitizeResults(results);
+        // 真人受控教学策略实验被试盲法隔离：学生端仅保留所属实验组单臂结果，严防同屏暴露直接解释臂答案
+        if(!isAdmin && "PEDAGOGICAL_STRATEGY".equals(experimentType)
+                && assignedConditionKey!=null && !assignedConditionKey.isBlank()){
+            String targetCond=assignedConditionKey.strip();
+            List<Map<String,Object>> blinded=results.stream()
+                    .filter(r->targetCond.equalsIgnoreCase(String.valueOf(r.getOrDefault("resultKey",""))))
+                    .toList();
+            if(!blinded.isEmpty()){
+                results=blinded;
+            }
+        }
         var perMode=new LinkedHashMap<String,Object>();
         for(var result:results){
             String mode=String.valueOf(result.getOrDefault("resultKey",result.get("mode")));
             Object error=result.get("error");
             if(error==null||String.valueOf(error).isBlank()){
                 List<FaithfulnessModels.EvidenceTripleInput> evidenceTriples=extractEvidenceTriples(result.get("triples"));
-                perMode.put(mode,metrics.evaluate(question,String.valueOf(result.getOrDefault("answer","")),referenceAnswer,expectedEntities,evidenceTriples));
+                String ans=String.valueOf(result.getOrDefault("answer",""));
+                if("PEDAGOGICAL_STRATEGY".equals(experimentType)){
+                    String variant=String.valueOf(result.getOrDefault("modelVariant",""));
+                    perMode.put(mode,metrics.evaluatePedagogicalStrategy(question,ans,mode,variant,referenceAnswer,expectedEntities,evidenceTriples));
+                }else{
+                    perMode.put(mode,metrics.evaluate(question,ans,referenceAnswer,expectedEntities,evidenceTriples));
+                }
             }
         }
         var evaluation=new LinkedHashMap<String,Object>();
@@ -112,6 +135,7 @@ public class AiExperimentController {
         evaluation.put("note",switch(experimentType){
             case "QWEN_MATRIX" -> "Qwen 基座与 LoRA × DIRECT/TRIPLES/RANKED；实体召回率、中文字符级 ROUGE-L/BLEU 与人工评分用于同题配对比较。未审校训练标签的结果属于探索性证据。";
             case "KG_LITERATURE" -> "文献四臂消融：DIRECT / 平铺三元组 / KGCDP-T 分组拓扑 / 双源原文融合；评测包含中文字符级 ROUGE-L、BLEU、KM/eKM/rKM 与实体提及顺序一致性（Order）。";
+            case "PEDAGOGICAL_STRATEGY" -> "追问—解释策略三臂对照：固定直接解释 / 固定持续追问 / 理解证据与交互负荷自适应；联合评测策略适配度、遗漏联系聚焦度、符号忠实度（规则代理）与预估收敛轮次开销。";
             default -> "中文字符级 ROUGE-L / BLEU（最高4阶，有效阶数）；实体指标为期望实体召回率；参考答案与人工评分由评测者提供。";
         });
 
