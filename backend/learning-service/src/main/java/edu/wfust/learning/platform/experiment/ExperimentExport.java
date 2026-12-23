@@ -6,7 +6,7 @@ import java.util.*;
 /** Server-side experiment export. Prompt bodies are intentionally excluded; only version/hash metadata is retained. */
 @Component
 public class ExperimentExport {
-    private static final List<String> HEADERS = List.of("runId", "createdAt", "question", "experimentType", "resultKey", "mode", "modelVariant", "status", "latencyMs", "evidenceOrder", "promptVersion", "promptSha256", "systemPromptSha256", "model", "temperature", "maxTokens", "topK", "rougeL", "bleu4", "bleuOrder", "entityRecall", "km", "eKm", "rKm", "entityOrderScore", "manualRating", "answer", "error");
+    private static final List<String> HEADERS = List.of("runId", "createdAt", "question", "experimentType", "resultKey", "mode", "modelVariant", "status", "latencyMs", "evidenceOrder", "promptVersion", "promptSha256", "systemPromptSha256", "model", "temperature", "maxTokens", "topK", "rougeL", "bleu4", "bleuOrder", "entityRecall", "km", "eKm", "rKm", "entityOrderScore", "manualRating", "answer", "error", "symbolicEntailment", "contradictionRate", "netFidelity", "tripleCoverage", "qualifierPreservation", "faithfulnessRiskLevel");
 
     public List<Map<String, Object>> rows(List<AiExperimentController.ExperimentView> runs) {
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -31,6 +31,12 @@ public class ExperimentExport {
                 row.put("rougeL", metrics.get("rougeL")); row.put("bleu4", metrics.get("bleu4")); row.put("bleuOrder", metrics.get("bleuOrder")); row.put("entityRecall", metrics.get("entityRecall"));
                 row.put("km", metrics.get("km")); row.put("eKm", metrics.get("eKm")); row.put("rKm", metrics.get("rKm")); row.put("entityOrderScore", metrics.get("entityOrderScore"));
                 row.put("manualRating", run.ratings().get(key)); row.put("answer", failed ? "" : raw.get("answer")); row.put("error", raw.get("error"));
+                row.put("symbolicEntailment", metrics.get("symbolicEntailment"));
+                row.put("contradictionRate", metrics.get("contradictionRate"));
+                row.put("netFidelity", metrics.get("netFidelity"));
+                row.put("tripleCoverage", metrics.get("tripleCoverage"));
+                row.put("qualifierPreservation", metrics.get("qualifierPreservation"));
+                row.put("faithfulnessRiskLevel", metrics.get("faithfulnessRiskLevel"));
                 rows.add(row);
             }
         }

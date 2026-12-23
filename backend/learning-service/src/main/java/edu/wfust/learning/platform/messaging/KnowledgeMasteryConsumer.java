@@ -112,7 +112,11 @@ public class KnowledgeMasteryConsumer {
             eventMapper.update(null, new UpdateWrapper<LearningEventEntity>().eq("id", stored.getId()).set("processed_at", LocalDateTime.now()));
             cache.runAfterCommit(() -> {
                 String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
-                cache.delete(RedisKeys.recommendation(event.userId(), catalogVer), RedisKeys.dashboardOverview(event.userId(), catalogVer));
+                cache.delete(
+                        RedisKeys.recommendation(event.userId(), catalogVer),
+                        RedisKeys.dashboardOverview(event.userId(), catalogVer),
+                        RedisKeys.learnerScaffoldSignal(event.userId())
+                );
                 cache.bumpVersion(RedisKeys.teachingDashboardVersion());
             });
         } finally {

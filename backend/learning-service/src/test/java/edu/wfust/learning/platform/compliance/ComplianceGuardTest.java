@@ -87,4 +87,21 @@ class ComplianceGuardTest {
         assertThat(rows.getFirst()).doesNotContainKey("prompt");
         assertThat(rows.toString()).doesNotContain("secret-ranked-constraint");
     }
+
+    @Test
+    void newInnovationEndpointsEnforceRoleAnnotationsAndZeroBannedTerms() {
+        var diagPre = edu.wfust.learning.platform.diagnosis.CognitiveDiagnosisController.class
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertThat(diagPre).isNotNull();
+        assertThat(diagPre.value()).isEqualTo("hasRole('STUDENT')");
+
+        var evalAdminPre = edu.wfust.learning.platform.evaluation.EvaluationAdminController.class
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertThat(evalAdminPre).isNotNull();
+        assertThat(evalAdminPre.value()).isEqualTo("hasRole('ADMIN')");
+
+        var report = edu.wfust.learning.platform.evaluation.EvaluationInferenceEngine.compare("A", "B", List.of());
+        assertThat(report.complianceNotice()).doesNotContain(
+                "已证明降低认知负荷", "系统已降低认知负荷", "采集生理信号", "机器学习知识追踪");
+    }
 }

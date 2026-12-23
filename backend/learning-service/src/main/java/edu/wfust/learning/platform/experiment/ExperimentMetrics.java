@@ -1,9 +1,11 @@
 package edu.wfust.learning.platform.experiment;
 
+import edu.wfust.learning.common.faithfulness.FaithfulnessModels;
+import edu.wfust.learning.common.faithfulness.KnowledgeFaithfulnessAuditor;
 import org.springframework.stereotype.Component;
 import java.util.*;
 
-/** Character-token metrics for Chinese course answers; reference-based, not an LLM judge. */
+/** Character-token metrics for Chinese course answers; reference-based plus deterministic symbolic faithfulness proxy. */
 @Component
 public class ExperimentMetrics {
     public record Scores(
@@ -15,14 +17,39 @@ public class ExperimentMetrics {
             Double km,
             Double eKm,
             Double rKm,
-            Double entityOrderScore
+            Double entityOrderScore,
+            Double symbolicEntailment,
+            Double contradictionRate,
+            Double netFidelity,
+            Double tripleCoverage,
+            Double qualifierPreservation,
+            String faithfulnessRiskLevel
     ) {
         /** 兼容既有 5 参调用与历史单测 */
         public Scores(Double rougeL, Double bleu4, Integer bleuOrder, Double entityRecall, String tokenizer) {
-            this(rougeL, bleu4, bleuOrder, entityRecall, tokenizer, null, null, null, null);
+            this(rougeL, bleu4, bleuOrder, entityRecall, tokenizer, null, null, null, null,
+                    null, null, null, null, null, null);
+        }
+
+        /** 兼容既有 9 参调用与历史单测 */
+        public Scores(Double rougeL, Double bleu4, Integer bleuOrder, Double entityRecall, String tokenizer,
+                      Double km, Double eKm, Double rKm, Double entityOrderScore) {
+            this(rougeL, bleu4, bleuOrder, entityRecall, tokenizer, km, eKm, rKm, entityOrderScore,
+                    null, null, null, null, null, null);
         }
     }
-    public Scores evaluate(String answer,String reference,List<String> entities) {
+
+    public Scores evaluate(String answer, String reference, List<String> entities) {
+        return evaluate(null, answer, reference, entities, null);
+    }
+
+    public Scores evaluate(String answer, String reference, List<String> entities,
+                           List<FaithfulnessModels.EvidenceTripleInput> triples) {
+        return evaluate(null, answer, reference, entities, triples);
+    }
+
+    public Scores evaluate(String question, String answer, String reference, List<String> entities,
+                           List<FaithfulnessModels.EvidenceTripleInput> triples) {
         List<String> actual=tokens(answer), expected=tokens(reference);
         Double rouge=null,bleu=null,recall=null,km=null,eKm=null,rKm=null,entityOrderScore=null; Integer bleuOrder=null;
         if(!expected.isEmpty()) {
@@ -68,7 +95,27 @@ public class ExperimentMetrics {
                 }
             }
         }
-        return new Scores(rouge,bleu,bleuOrder,recall,"unicode-character-v1",km,eKm,rKm,entityOrderScore);
+        Double symbolicEntailment = null;
+        Double contradictionRate = null;
+        Double netFidelity = null;
+        Double tripleCoverage = null;
+        Double qualifierPreservation = null;
+        String faithfulnessRiskLevel = null;
+        // DIRECT 等无三元组模式必须诚实返回 null，避免用 0.0 误导均值
+        if (triples != null && !triples.isEmpty()) {
+            var auditOpt = KnowledgeFaithfulnessAuditor.audit(question, answer, triples);
+            if (auditOpt.isPresent()) {
+                var report = auditOpt.get();
+                symbolicEntailment = report.symbolicEntailment();
+                contradictionRate = report.contradictionRate();
+                netFidelity = report.netFidelity();
+                tripleCoverage = report.tripleCoverage();
+                qualifierPreservation = report.qualifierPreservation();
+                faithfulnessRiskLevel = report.riskLevel();
+            }
+        }
+        return new Scores(rouge, bleu, bleuOrder, recall, "unicode-character-v1", km, eKm, rKm, entityOrderScore,
+                symbolicEntailment, contradictionRate, netFidelity, tripleCoverage, qualifierPreservation, faithfulnessRiskLevel);
     }
     private List<String> tokens(String text) {
         if(text==null)return List.of();

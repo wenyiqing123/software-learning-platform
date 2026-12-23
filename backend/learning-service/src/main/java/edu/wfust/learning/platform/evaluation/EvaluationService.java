@@ -1,12 +1,15 @@
 package edu.wfust.learning.platform.evaluation;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.mapper.EvaluationMapper;
 import edu.wfust.learning.platform.entity.ExperimentAssignmentEntity;
 import edu.wfust.learning.platform.mapper.ExperimentAssignmentMapper;
 import edu.wfust.learning.platform.entity.AiExperimentEntity;
 import edu.wfust.learning.platform.mapper.AiExperimentMapper;
 import edu.wfust.learning.platform.experimenttask.ExperimentTaskService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,17 +30,25 @@ public class EvaluationService {
     private final ExperimentAssignmentMapper assignments;
     private final AiExperimentMapper experimentMapper;
     private final ExperimentTaskService taskService;
+    private final RedisCacheClient cacheClient;
 
-    public EvaluationService(EvaluationMapper mapper,ObjectMapper json,Clock clock){this(mapper,json,clock,null,null,null);}
-    public EvaluationService(EvaluationMapper mapper,ObjectMapper json,Clock clock,ExperimentAssignmentMapper assignments){this(mapper,json,clock,assignments,null,null);}
-    @org.springframework.beans.factory.annotation.Autowired
+    public EvaluationService(EvaluationMapper mapper,ObjectMapper json,Clock clock){this(mapper,json,clock,null,null,null,(RedisCacheClient)null);}
+    public EvaluationService(EvaluationMapper mapper,ObjectMapper json,Clock clock,ExperimentAssignmentMapper assignments){this(mapper,json,clock,assignments,null,null,(RedisCacheClient)null);}
     public EvaluationService(EvaluationMapper mapper,ObjectMapper json,Clock clock,ExperimentAssignmentMapper assignments,AiExperimentMapper experimentMapper,ExperimentTaskService taskService){
+        this(mapper,json,clock,assignments,experimentMapper,taskService,(RedisCacheClient)null);
+    }
+    EvaluationService(EvaluationMapper mapper,ObjectMapper json,Clock clock,ExperimentAssignmentMapper assignments,AiExperimentMapper experimentMapper,ExperimentTaskService taskService,RedisCacheClient cacheClient){
         this.mapper=mapper;
         this.json=json;
         this.clock=clock;
         this.assignments=assignments;
         this.experimentMapper=experimentMapper;
         this.taskService=taskService;
+        this.cacheClient=cacheClient;
+    }
+    @org.springframework.beans.factory.annotation.Autowired
+    public EvaluationService(EvaluationMapper mapper,ObjectMapper json,Clock clock,ExperimentAssignmentMapper assignments,AiExperimentMapper experimentMapper,ExperimentTaskService taskService,ObjectProvider<RedisCacheClient> cacheProvider){
+        this(mapper,json,clock,assignments,experimentMapper,taskService,cacheProvider==null?null:cacheProvider.getIfAvailable());
     }
 
     @Transactional
@@ -135,6 +146,9 @@ public class EvaluationService {
         if(row.getAssignmentId()!=null&&taskService!=null){
             taskService.completeRun(userId,row.getAssignmentId(),true);
         }
+        if(cacheClient!=null){
+            cacheClient.runAfterCommit(()->cacheClient.delete(RedisKeys.learnerScaffoldSignal(userId)));
+        }
         return view(mapper.findSession(userId,sessionId));
     }
 
@@ -151,39 +165,108 @@ public class EvaluationService {
     public List<SummaryView> summary(String conditionKey){
         var details=mapper.completedRows(conditionKey);
         if(details!=null&&!details.isEmpty()){
+            // 若查询单个条件且需要相对教学效率 E，仍在本结果集合内池化标准化；查询全量时自然跨条件池化
+            List<EvaluationStatistics.Row> allRows=toStatRows(details);
             Map<String,List<EvaluationMapper.DetailRow>> byCondition=details.stream().collect(Collectors.groupingBy(EvaluationMapper.DetailRow::conditionKey, java.util.TreeMap::new, Collectors.toList()));
             return byCondition.entrySet().stream().map(entry -> {
-                var rows=entry.getValue().stream().map(row->new EvaluationStatistics.Row(row.userId(),row.conditionKey(),row.taskKey(),row.taskOrder(),row.elapsedSeconds(),row.effort(),row.preScore(),row.postScore(),row.delayedScore())).toList();
                 long feedback=entry.getValue().stream().filter(row -> Boolean.TRUE.equals(row.feedbackProvided())).count();
                 var loads=entry.getValue().stream().map(row->CognitiveLoadCodec.parse(row.rawFeedback())).toList();
                 Double meanIcl=meanNullable(loads.stream().map(CognitiveLoadCodec.CognitiveLoad3D::icl).toList());
                 Double meanEcl=meanNullable(loads.stream().map(CognitiveLoadCodec.CognitiveLoad3D::ecl).toList());
                 Double meanGcl=meanNullable(loads.stream().map(CognitiveLoadCodec.CognitiveLoad3D::gcl).toList());
-                return toSummary(EvaluationStatistics.summarize(entry.getKey(),rows),feedback,meanIcl,meanEcl,meanGcl);
+                return toSummary(EvaluationStatistics.summarize(entry.getKey(),allRows),feedback,meanIcl,meanEcl,meanGcl);
             }).toList();
         }
         return mapper.summary(conditionKey).stream().map(row->new SummaryView(row.conditionKey(),row.sampleCount(),null,null,null,round(row.meanPreScore()),round(row.meanPostScore()),null,null,null,null,null,null,null,round(row.meanGain()),round(row.meanEffort()),null,null,null,round(row.meanElapsedSeconds()),null,null,null,row.feedbackCount(),null,null,null)).toList();
     }
 
+    public EvaluationInferenceEngine.ComparisonReport compare(String conditionA, String conditionB){
+        String a=conditionA==null?"":conditionA.strip();
+        String b=conditionB==null?"":conditionB.strip();
+        if(a.isEmpty()||b.isEmpty()){
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"必须提供两个有效的对比条件标识");
+        }
+        if(a.equals(b)){
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"两个对比条件标识不能相同");
+        }
+        var details=mapper.completedRows(null);
+        return EvaluationInferenceEngine.compare(a,b,toStatRows(details==null?List.of():details));
+    }
+
     public String exportAnonymized(String conditionKey){
-        StringBuilder csv=new StringBuilder("participantCode,conditionKey,taskKey,taskOrder,elapsedSeconds,psychologicalEffort,preScore,postScore,delayedScore,iclScore,eclScore,gclScore\n");
-        for(var row:mapper.completedRows(conditionKey)){
+        var details=mapper.completedRows(conditionKey);
+        if(details==null) details=List.of();
+        List<EvaluationStatistics.Row> statRows=toStatRows(details);
+        List<EvaluationStatistics.EfficiencyPoint> points=EvaluationStatistics.computeEfficiencyPoints(statRows);
+        StringBuilder csv=new StringBuilder("participantCode,conditionKey,taskKey,taskOrder,elapsedSeconds,psychologicalEffort,preScore,postScore,delayedScore,iclScore,eclScore,gclScore,zPerformance,zEffort,instructionalEfficiency,germaneLoadRatio\n");
+        for(int i=0;i<details.size();i++){
+            var row=details.get(i);
+            var pt=points.get(i);
             var cl=CognitiveLoadCodec.parse(row.rawFeedback());
-            csv.append(csv(EvaluationStatistics.participantCode(row.userId()))).append(',').append(csv(row.conditionKey())).append(',').append(csv(row.taskKey())).append(',').append(csv(row.taskOrder())).append(',').append(value(row.elapsedSeconds())).append(',').append(value(row.effort())).append(',').append(value(row.preScore())).append(',').append(value(row.postScore())).append(',').append(value(row.delayedScore())).append(',').append(value(cl.icl())).append(',').append(value(cl.ecl())).append(',').append(value(cl.gcl())).append('\n');
+            csv.append(csvSafe(EvaluationStatistics.participantCode(row.userId()))).append(',')
+                    .append(csvSafe(row.conditionKey())).append(',')
+                    .append(csvSafe(row.taskKey())).append(',')
+                    .append(csvSafe(row.taskOrder())).append(',')
+                    .append(numValue(row.elapsedSeconds())).append(',')
+                    .append(numValue(row.effort())).append(',')
+                    .append(numValue(row.preScore())).append(',')
+                    .append(numValue(row.postScore())).append(',')
+                    .append(numValue(row.delayedScore())).append(',')
+                    .append(numValue(cl.icl())).append(',')
+                    .append(numValue(cl.ecl())).append(',')
+                    .append(numValue(cl.gcl())).append(',')
+                    .append(numValue(pt.zPerformance())).append(',')
+                    .append(numValue(pt.zEffort())).append(',')
+                    .append(numValue(pt.instructionalEfficiency())).append(',')
+                    .append(numValue(pt.germaneLoadRatio())).append('\n');
         }
         return csv.toString();
+    }
+
+    private static List<EvaluationStatistics.Row> toStatRows(List<EvaluationMapper.DetailRow> details){
+        return details.stream().map(row->{
+            var cl=CognitiveLoadCodec.parse(row.rawFeedback());
+            return new EvaluationStatistics.Row(row.userId(),row.conditionKey(),row.taskKey(),row.taskOrder(),row.elapsedSeconds(),row.effort(),row.preScore(),row.postScore(),row.delayedScore(),cl.icl(),cl.ecl(),cl.gcl());
+        }).toList();
     }
 
     private EvaluationMapper.SessionRow owned(long userId,long id){var row=mapper.findSession(userId,id);if(row==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"评估会话不存在或不属于当前用户");return row;}
     private boolean ownsAssignment(long userId,long assignmentId){ExperimentAssignmentEntity assignment=assignments.selectById(assignmentId);return assignment!=null&&Long.valueOf(userId).equals(assignment.getUserId());}
     private SessionView view(EvaluationMapper.SessionRow row){return new SessionView(row.getId(),row.getConditionKey(),row.getTaskKey(),row.getTaskOrder(),row.getAssignmentId(),row.getConsentVersion(),row.getStartedAt(),row.getCompletedAt(),row.getElapsedSeconds(),row.getPsychologicalEffort(),row.getFeedback());}
-    private SummaryView toSummary(EvaluationStatistics.Summary stats,long feedbackCount,Double meanIcl,Double meanEcl,Double meanGcl){return new SummaryView(stats.conditionKey(),(long)stats.sampleCount(),stats.medianPreScore(),stats.stddevPreScore(),stats.iqrPreScore(),stats.meanPreScore(),stats.meanPostScore(),stats.medianPostScore(),stats.stddevPostScore(),stats.iqrPostScore(),stats.meanDelayedScore(),stats.medianDelayedScore(),stats.stddevDelayedScore(),stats.iqrDelayedScore(),stats.meanGain(),stats.meanEffort(),stats.medianEffort(),stats.stddevEffort(),stats.iqrEffort(),stats.meanElapsedSeconds(),stats.medianElapsedSeconds(),stats.stddevElapsedSeconds(),stats.iqrElapsedSeconds(),feedbackCount,meanIcl,meanEcl,meanGcl);}
+    private SummaryView toSummary(EvaluationStatistics.Summary stats,long feedbackCount,Double meanIcl,Double meanEcl,Double meanGcl){
+        return new SummaryView(
+                stats.conditionKey(),(long)stats.sampleCount(),stats.medianPreScore(),stats.stddevPreScore(),stats.iqrPreScore(),stats.meanPreScore(),
+                stats.meanPostScore(),stats.medianPostScore(),stats.stddevPostScore(),stats.iqrPostScore(),
+                stats.meanDelayedScore(),stats.medianDelayedScore(),stats.stddevDelayedScore(),stats.iqrDelayedScore(),
+                stats.meanGain(),stats.meanEffort(),stats.medianEffort(),stats.stddevEffort(),stats.iqrEffort(),
+                stats.meanElapsedSeconds(),stats.medianElapsedSeconds(),stats.stddevElapsedSeconds(),stats.iqrElapsedSeconds(),
+                feedbackCount,meanIcl,meanEcl,meanGcl,
+                stats.meanInstructionalEfficiency(),stats.medianInstructionalEfficiency(),stats.meanZPerformance(),stats.meanZEffort(),
+                stats.meanGermaneLoadRatio(),stats.orderABCount(),stats.orderBACount(),stats.orderBalanceStatus()
+        );
+    }
     private static void validateCognitiveLoadScore(Integer score){if(score!=null&&(score<1||score>7))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"三维主观认知负荷（ICL/ECL/GCL）评分必须在 1 到 7 之间");}
     private static Double meanNullable(List<Integer> values){var present=values.stream().filter(java.util.Objects::nonNull).toList();if(present.isEmpty())return null;return round(present.stream().mapToInt(Integer::intValue).average().orElse(0.0));}
     private String write(List<String> responses){try{return json.writeValueAsString(responses==null?List.of():responses);}catch(Exception e){throw new IllegalStateException("无法保存测量答案",e);}}
-    private static Double round(Double value){return value==null?null:Math.round(value*100.0)/100.0;}
-    private static String csv(Object value){if(value==null)return "";String text=String.valueOf(value).replace("\"","\"\"");return text.contains(",")||text.contains("\n")?"\""+text+"\"":text;}
-    private static String value(Object value){return value==null?"":String.valueOf(value);}
+    private static Double round(Double value){return value==null||!Double.isFinite(value)?null:Math.round(value*100.0)/100.0;}
+    private static String csvSafe(Object value){
+        if(value==null)return "";
+        String text=String.valueOf(value);
+        if(!text.isEmpty()){
+            char first=text.charAt(0);
+            if(first=='='||first=='+'||first=='-'||first=='@'||first=='\t'||first=='\r'){
+                text="'"+text;
+            }
+        }
+        String escaped=text.replace("\"","\"\"");
+        return escaped.contains(",")||escaped.contains("\n")||escaped.contains("\r")||escaped.contains("\"")?"\""+escaped+"\"":escaped;
+    }
+    private static String numValue(Number value){
+        if(value==null)return "";
+        if(value instanceof Double d&&!Double.isFinite(d))return "";
+        if(value instanceof Float f&&!Float.isFinite(f))return "";
+        return String.valueOf(value);
+    }
 
     private boolean hasSuccessfulRun(long userId, long assignmentId) {
         if (experimentMapper == null) return false;
@@ -220,9 +303,21 @@ public class EvaluationService {
             this(id,conditionKey,taskKey,taskOrder,assignmentId,consentVersion,startedAt,completedAt,elapsedSeconds,psychologicalEffort,feedback,List.of());
         }
     }
-    public record SummaryView(String conditionKey,Long sampleCount,Double medianPreScore,Double stddevPreScore,Double iqrPreScore,Double meanPreScore,Double meanPostScore,Double medianPostScore,Double stddevPostScore,Double iqrPostScore,Double meanDelayedScore,Double medianDelayedScore,Double stddevDelayedScore,Double iqrDelayedScore,Double meanGain,Double meanEffort,Double medianEffort,Double stddevEffort,Double iqrEffort,Double meanElapsedSeconds,Double medianElapsedSeconds,Double stddevElapsedSeconds,Double iqrElapsedSeconds,Long feedbackCount,Double meanIcl,Double meanEcl,Double meanGcl) {
+    public record SummaryView(
+            String conditionKey,Long sampleCount,Double medianPreScore,Double stddevPreScore,Double iqrPreScore,Double meanPreScore,
+            Double meanPostScore,Double medianPostScore,Double stddevPostScore,Double iqrPostScore,
+            Double meanDelayedScore,Double medianDelayedScore,Double stddevDelayedScore,Double iqrDelayedScore,
+            Double meanGain,Double meanEffort,Double medianEffort,Double stddevEffort,Double iqrEffort,
+            Double meanElapsedSeconds,Double medianElapsedSeconds,Double stddevElapsedSeconds,Double iqrElapsedSeconds,
+            Long feedbackCount,Double meanIcl,Double meanEcl,Double meanGcl,
+            Double meanInstructionalEfficiency,Double medianInstructionalEfficiency,Double meanZPerformance,Double meanZEffort,
+            Double meanGermaneLoadRatio,Integer orderABCount,Integer orderBACount,String orderBalanceStatus
+    ) {
+        public SummaryView(String conditionKey,Long sampleCount,Double medianPreScore,Double stddevPreScore,Double iqrPreScore,Double meanPreScore,Double meanPostScore,Double medianPostScore,Double stddevPostScore,Double iqrPostScore,Double meanDelayedScore,Double medianDelayedScore,Double stddevDelayedScore,Double iqrDelayedScore,Double meanGain,Double meanEffort,Double medianEffort,Double stddevEffort,Double iqrEffort,Double meanElapsedSeconds,Double medianElapsedSeconds,Double stddevElapsedSeconds,Double iqrElapsedSeconds,Long feedbackCount,Double meanIcl,Double meanEcl,Double meanGcl){
+            this(conditionKey,sampleCount,medianPreScore,stddevPreScore,iqrPreScore,meanPreScore,meanPostScore,medianPostScore,stddevPostScore,iqrPostScore,meanDelayedScore,medianDelayedScore,stddevDelayedScore,iqrDelayedScore,meanGain,meanEffort,medianEffort,stddevEffort,iqrEffort,meanElapsedSeconds,medianElapsedSeconds,stddevElapsedSeconds,iqrElapsedSeconds,feedbackCount,meanIcl,meanEcl,meanGcl,null,null,null,null,null,0,0,"UNASSIGNED");
+        }
         public SummaryView(String conditionKey,Long sampleCount,Double medianPreScore,Double stddevPreScore,Double iqrPreScore,Double meanPreScore,Double meanPostScore,Double medianPostScore,Double stddevPostScore,Double iqrPostScore,Double meanDelayedScore,Double medianDelayedScore,Double stddevDelayedScore,Double iqrDelayedScore,Double meanGain,Double meanEffort,Double medianEffort,Double stddevEffort,Double iqrEffort,Double meanElapsedSeconds,Double medianElapsedSeconds,Double stddevElapsedSeconds,Double iqrElapsedSeconds,Long feedbackCount){
-            this(conditionKey,sampleCount,medianPreScore,stddevPreScore,iqrPreScore,meanPreScore,meanPostScore,medianPostScore,stddevPostScore,iqrPostScore,meanDelayedScore,medianDelayedScore,stddevDelayedScore,iqrDelayedScore,meanGain,meanEffort,medianEffort,stddevEffort,iqrEffort,meanElapsedSeconds,medianElapsedSeconds,stddevElapsedSeconds,iqrElapsedSeconds,feedbackCount,null,null,null);
+            this(conditionKey,sampleCount,medianPreScore,stddevPreScore,iqrPreScore,meanPreScore,meanPostScore,medianPostScore,stddevPostScore,iqrPostScore,meanDelayedScore,medianDelayedScore,stddevDelayedScore,iqrDelayedScore,meanGain,meanEffort,medianEffort,stddevEffort,iqrEffort,meanElapsedSeconds,medianElapsedSeconds,stddevElapsedSeconds,iqrElapsedSeconds,feedbackCount,null,null,null,null,null,null,null,null,0,0,"UNASSIGNED");
         }
     }
 }

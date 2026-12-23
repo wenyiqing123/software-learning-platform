@@ -361,9 +361,32 @@ class EvaluationServiceTest {
 
         String csv = clService.exportAnonymized(null);
         assertThat(csv)
-                .contains("participantCode,conditionKey,taskKey,taskOrder,elapsedSeconds,psychologicalEffort,preScore,postScore,delayedScore,iclScore,eclScore,gclScore")
+                .contains("participantCode,conditionKey,taskKey,taskOrder,elapsedSeconds,psychologicalEffort,preScore,postScore,delayedScore,iclScore,eclScore,gclScore,zPerformance,zEffort,instructionalEfficiency,germaneLoadRatio")
                 .contains(",3,2,6")
                 .contains(",5,4,")
                 .doesNotContain("私密自由文本A", "私密自由文本B", "[CL3D:", "userId");
+    }
+
+    @Test void compareValidatesArgumentsAndDelegatesToInferenceEngine() {
+        when(mapper.completedRows(null)).thenReturn(List.of(
+                new EvaluationMapper.DetailRow(1L, "CONTROL", "T", "A→B", 100, 7, 60.0, 65.0, null, false, null),
+                new EvaluationMapper.DetailRow(2L, "CONTROL", "T", "B→A", 110, 6, 62.0, 68.0, null, false, null),
+                new EvaluationMapper.DetailRow(3L, "CONTROL", "T", "A→B", 120, 8, 58.0, 62.0, null, false, null),
+                new EvaluationMapper.DetailRow(4L, "RANKED", "T", "A→B", 90, 4, 60.0, 85.0, null, false, null),
+                new EvaluationMapper.DetailRow(5L, "RANKED", "T", "B→A", 95, 3, 62.0, 90.0, null, false, null),
+                new EvaluationMapper.DetailRow(6L, "RANKED", "T", "A→B", 85, 4, 59.0, 88.0, null, false, null)
+        ));
+        assertThatThrownBy(() -> service.compare("CONTROL", "CONTROL"))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode().value()).isEqualTo(400));
+        assertThatThrownBy(() -> service.compare(" ", "RANKED"))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode().value()).isEqualTo(400));
+
+        var report = service.compare("CONTROL", "RANKED");
+        assertThat(report.sampleCountA()).isEqualTo(3);
+        assertThat(report.sampleCountB()).isEqualTo(3);
+        assertThat(report.metrics()).hasSize(7);
+        assertThat(report.complianceNotice()).doesNotContain("已证明降低认知负荷", "采集生理信号");
     }
 }

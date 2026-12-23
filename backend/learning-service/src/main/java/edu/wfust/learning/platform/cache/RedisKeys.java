@@ -66,6 +66,10 @@ public final class RedisKeys {
         return PREFIX + "teaching:dashboard:" + safeVersion + ":" + (courseId == null ? "all" : courseId) + ":" + days;
     }
 
+    public static String learnerScaffoldSignal(long userId) {
+        return PREFIX + "diag:scaffold:" + userId;
+    }
+
     public static String wrongQuestionNoteSeedLock(long userId, long questionId) {
         return PREFIX + "lock:note-seed:" + userId + ":" + questionId;
     }

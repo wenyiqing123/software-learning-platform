@@ -127,7 +127,36 @@ class ExperimentMetricsLiteratureTest {
                 .doesNotContainKey("referenceAnswer");
         String csv = ExperimentExport.csv(rows);
         assertThat(csv).contains("entityRecall,km,eKm,rKm,entityOrderScore,manualRating")
+                .contains("symbolicEntailment,contradictionRate,netFidelity,tripleCoverage,qualifierPreservation,faithfulnessRiskLevel")
                 .doesNotContain("secret prompt", "hidden ref");
+    }
+
+    @Test
+    void computesReferenceFreeFaithfulnessWhenTriplesPresentAndReturnsNullForDirectMode() {
+        // DIRECT 模式（无三元组）忠实度字段必须诚实返回 null（严禁 0.0）
+        var directScores = metrics.evaluate("黑盒与白盒区别", "黑盒测试关注外部功能规约。", "", List.of("黑盒测试"), List.of());
+        assertThat(directScores.symbolicEntailment()).isNull();
+        assertThat(directScores.contradictionRate()).isNull();
+        assertThat(directScores.netFidelity()).isNull();
+        assertThat(directScores.tripleCoverage()).isNull();
+        assertThat(directScores.qualifierPreservation()).isNull();
+        assertThat(directScores.faithfulnessRiskLevel()).isNull();
+
+        // 含三元组与 BEKO 限定词模式
+        var triples = List.of(
+                new edu.wfust.learning.common.faithfulness.FaithfulnessModels.EvidenceTripleInput(
+                        1, "二分查找", "实现", "对数时间查找",
+                        "二分查找在数组有序时实现O(log n)对数时间查找。",
+                        List.of(new edu.wfust.learning.common.faithfulness.FaithfulnessModels.QualifierInput("condition", "数组有序")))
+        );
+        var grounded = metrics.evaluate(
+                "二分查找", "当数组有序时，二分查找实现O(log n)对数时间查找[1]。", "", List.of("二分查找"), triples);
+        assertThat(grounded.symbolicEntailment()).isEqualTo(1.0);
+        assertThat(grounded.contradictionRate()).isZero();
+        assertThat(grounded.netFidelity()).isEqualTo(1.0);
+        assertThat(grounded.tripleCoverage()).isEqualTo(1.0);
+        assertThat(grounded.qualifierPreservation()).isEqualTo(1.0);
+        assertThat(grounded.faithfulnessRiskLevel()).isEqualTo("VERIFIED");
     }
 
     @Test

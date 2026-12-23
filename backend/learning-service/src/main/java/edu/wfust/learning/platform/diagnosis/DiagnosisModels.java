@@ -230,4 +230,23 @@ public final class DiagnosisModels {
             double comprehensionScore,
             LocalDateTime createdAt
     ) { }
+
+    public record LearnerScaffoldSignal(
+            String profileType,
+            String profileLabel,
+            String autonomyLevel,
+            String focusConceptName,
+            Double focusConceptMastery,
+            boolean prerequisiteBlocked,
+            List<String> recentMisconceptionTags,
+            boolean recentHighLoadAlert,
+            String recommendedHintIntensity,
+            String signalBasis
+    ) {
+        public LearnerScaffoldSignal {
+            recentMisconceptionTags = recentMisconceptionTags == null
+                    ? List.of()
+                    : List.copyOf(recentMisconceptionTags);
+        }
+    }
 }

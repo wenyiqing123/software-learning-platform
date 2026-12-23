@@ -252,7 +252,11 @@ public class QuizService {
         if (cache == null || userId == null) return;
         cache.runAfterCommit(() -> {
             String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
-            cache.delete(RedisKeys.dashboardOverview(userId, catalogVer), RedisKeys.recommendation(userId, catalogVer));
+            cache.delete(
+                    RedisKeys.dashboardOverview(userId, catalogVer),
+                    RedisKeys.recommendation(userId, catalogVer),
+                    RedisKeys.learnerScaffoldSignal(userId)
+            );
             cache.bumpVersion(RedisKeys.teachingDashboardVersion());
         });
     }

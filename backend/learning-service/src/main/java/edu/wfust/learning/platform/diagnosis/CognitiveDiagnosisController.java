@@ -2,10 +2,12 @@ package edu.wfust.learning.platform.diagnosis;
 
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordRequest;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordResponse;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.LearnerScaffoldSignal;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.LearningPathwayResponse;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.RediagnosisReport;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
@@ -66,5 +68,14 @@ public class CognitiveDiagnosisController {
             @PathVariable @Positive long cycleId
     ) {
         return service.rediagnose(Long.parseLong(authentication.getName()), cycleId);
+    }
+
+    @GetMapping("/learner-scaffold-signal")
+    public LearnerScaffoldSignal learnerScaffoldSignal(
+            Authentication authentication,
+            @RequestParam(required = false) @Size(max = 120) String focusEntity,
+            @RequestParam(required = false) @Positive Long courseId
+    ) {
+        return service.learnerScaffoldSignal(Long.parseLong(authentication.getName()), focusEntity, courseId);
     }
 }

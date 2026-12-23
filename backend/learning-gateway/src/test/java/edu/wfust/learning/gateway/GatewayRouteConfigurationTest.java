@@ -61,6 +61,8 @@ class GatewayRouteConfigurationTest {
                 "/api/system/status",
                 "/api/evaluations/sessions",
                 "/api/admin/evaluations/summary",
+                "/api/admin/evaluations/compare",
+                "/api/diagnosis/learner-scaffold-signal",
                 "/api/experiments/export",
                 "/api/experiment-tasks",
                 "/api/admin/experiment-tasks",

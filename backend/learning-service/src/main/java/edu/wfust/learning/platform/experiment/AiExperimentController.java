@@ -2,6 +2,7 @@ package edu.wfust.learning.platform.experiment;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import edu.wfust.learning.common.faithfulness.FaithfulnessModels;
 import edu.wfust.learning.platform.entity.AiExperimentEntity;
 import edu.wfust.learning.platform.mapper.AiExperimentMapper;
 import edu.wfust.learning.platform.experimenttask.ExperimentTaskService;
@@ -98,7 +99,8 @@ public class AiExperimentController {
             String mode=String.valueOf(result.getOrDefault("resultKey",result.get("mode")));
             Object error=result.get("error");
             if(error==null||String.valueOf(error).isBlank()){
-                perMode.put(mode,metrics.evaluate(String.valueOf(result.getOrDefault("answer","")),referenceAnswer,expectedEntities));
+                List<FaithfulnessModels.EvidenceTripleInput> evidenceTriples=extractEvidenceTriples(result.get("triples"));
+                perMode.put(mode,metrics.evaluate(question,String.valueOf(result.getOrDefault("answer","")),referenceAnswer,expectedEntities,evidenceTriples));
             }
         }
         var evaluation=new LinkedHashMap<String,Object>();
@@ -180,5 +182,44 @@ public class AiExperimentController {
         }
         return false;
     }
+    private static List<FaithfulnessModels.EvidenceTripleInput> extractEvidenceTriples(Object rawTriples){
+        if(!(rawTriples instanceof List<?> list)||list.isEmpty()){
+            return List.of();
+        }
+        List<FaithfulnessModels.EvidenceTripleInput> out=new ArrayList<>();
+        int idx=1;
+        for(Object item:list){
+            if(!(item instanceof Map<?,?> map)){
+                continue;
+            }
+            String subject=textOrEmpty(map.get("subject"));
+            String predicate=textOrEmpty(map.get("predicate"));
+            String object=textOrEmpty(map.get("object"));
+            String quote="";
+            List<FaithfulnessModels.QualifierInput> qualifiers=new ArrayList<>();
+            Object provObj=map.get("provenance");
+            if(provObj instanceof Map<?,?> prov){
+                quote=textOrEmpty(prov.get("evidenceQuote"));
+                Object qualsObj=prov.get("qualifiers");
+                if(qualsObj instanceof List<?> qualList){
+                    for(Object qItem:qualList){
+                        if(qItem instanceof Map<?,?> qMap){
+                            String qKind=textOrEmpty(qMap.get("kind"));
+                            String qText=textOrEmpty(qMap.get("text"));
+                            if(!qText.isEmpty()){
+                                qualifiers.add(new FaithfulnessModels.QualifierInput(qKind,qText));
+                            }
+                        }
+                    }
+                }
+            }
+            if(!subject.isEmpty()||!object.isEmpty()){
+                out.add(new FaithfulnessModels.EvidenceTripleInput(idx,subject,predicate,object,quote,qualifiers));
+            }
+            idx++;
+        }
+        return out;
+    }
+    private static String textOrEmpty(Object val){return val==null?"":String.valueOf(val).strip();}
     private ExperimentView view(AiExperimentEntity entity){return new ExperimentView(entity.getId().toString(),entity.getQuestion(),entity.getCreatedAt()==null?LocalDateTime.now().toString():entity.getCreatedAt().toString(),sanitizeResults(json.readValue(entity.getResultsJson(),new TypeReference<>(){})),json.readValue(entity.getRatingsJson(),new TypeReference<>(){}),entity.getEvaluationJson()==null?Map.of("source","LEGACY_BROWSER_IMPORT"):json.readValue(entity.getEvaluationJson(),new TypeReference<>(){}),entity.getTaskId(),entity.getAssignmentId());}
 }

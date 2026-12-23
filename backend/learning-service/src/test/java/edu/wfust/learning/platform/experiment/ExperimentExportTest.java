@@ -20,5 +20,6 @@ class ExperimentExportTest {
         assertThat(rows.getFirst()).containsEntry("promptVersion", "ranked-grounded-v3");
         assertThat(ExperimentExport.csv(rows)).doesNotContain("hidden original prompt body");
         assertThat(ExperimentExport.csv(rows)).doesNotContain("referenceAnswer", "expectedEntities");
+        assertThat(ExperimentExport.csv(rows)).contains("symbolicEntailment,contradictionRate,netFidelity,tripleCoverage,qualifierPreservation,faithfulnessRiskLevel");
     }
 }

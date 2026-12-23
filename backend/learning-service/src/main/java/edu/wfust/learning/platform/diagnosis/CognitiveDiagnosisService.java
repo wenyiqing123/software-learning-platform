@@ -10,6 +10,7 @@ import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordReques
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordResponse;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.GuidanceResult;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.InitialNodeSnapshot;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.LearnerScaffoldSignal;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.LearningPathwayResponse;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.NodeState;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.PathNodePlan;
@@ -22,6 +23,7 @@ import edu.wfust.learning.platform.entity.CourseEntity;
 import edu.wfust.learning.platform.entity.FeynmanDiagnosisRecordEntity;
 import edu.wfust.learning.platform.entity.KnowledgeMasteryEntity;
 import edu.wfust.learning.platform.entity.KnowledgePointEntity;
+import edu.wfust.learning.platform.evaluation.CognitiveLoadCodec;
 import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.CognitiveDiagnosisCycleMapper;
 import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper;
@@ -31,6 +33,7 @@ import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper.FlashcardStat
 import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper.LatestFeynmanRow;
 import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper.SectionResourceRow;
 import edu.wfust.learning.platform.mapper.CourseMapper;
+import edu.wfust.learning.platform.mapper.EvaluationMapper;
 import edu.wfust.learning.platform.mapper.FeynmanDiagnosisRecordMapper;
 import edu.wfust.learning.platform.mapper.KnowledgeMasteryMapper;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
@@ -51,6 +54,7 @@ import java.math.BigDecimal;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -81,6 +85,9 @@ public class CognitiveDiagnosisService {
     private final RedisCacheClient cacheClient;
     private final WrongQuestionAnalysisMapper analysisMapper;
     private final TransactionTemplate transactionTemplate;
+    private final EvaluationMapper evaluationMapper;
+
+    private static final Duration SCAFFOLD_SIGNAL_TTL = Duration.ofSeconds(120);
 
     public CognitiveDiagnosisService(
             CourseMapper courseMapper,
@@ -115,14 +122,16 @@ public class CognitiveDiagnosisService {
             Clock clock,
             ObjectProvider<RedisCacheClient> cacheProvider,
             ObjectProvider<WrongQuestionAnalysisMapper> analysisMapperProvider,
-            ObjectProvider<TransactionTemplate> transactionTemplateProvider
+            ObjectProvider<TransactionTemplate> transactionTemplateProvider,
+            ObjectProvider<EvaluationMapper> evaluationMapperProvider
     ) {
         this(
                 courseMapper, pointMapper, masteryMapper, wrongQuestionMapper, diagnosisMapper,
                 feynmanRecordMapper, cycleMapper, guidanceClient, redis, json, clock,
                 cacheProvider == null ? null : cacheProvider.getIfAvailable(),
                 analysisMapperProvider == null ? null : analysisMapperProvider.getIfAvailable(),
-                transactionTemplateProvider == null ? null : transactionTemplateProvider.getIfAvailable()
+                transactionTemplateProvider == null ? null : transactionTemplateProvider.getIfAvailable(),
+                evaluationMapperProvider == null ? null : evaluationMapperProvider.getIfAvailable()
         );
     }
 
@@ -143,7 +152,7 @@ public class CognitiveDiagnosisService {
     ) {
         this(courseMapper, pointMapper, masteryMapper, wrongQuestionMapper, diagnosisMapper,
                 feynmanRecordMapper, cycleMapper, guidanceClient, redis, json, clock,
-                cacheClient, analysisMapper, (TransactionTemplate) null);
+                cacheClient, analysisMapper, (TransactionTemplate) null, (EvaluationMapper) null);
     }
 
     CognitiveDiagnosisService(
@@ -162,6 +171,28 @@ public class CognitiveDiagnosisService {
             WrongQuestionAnalysisMapper analysisMapper,
             TransactionTemplate transactionTemplate
     ) {
+        this(courseMapper, pointMapper, masteryMapper, wrongQuestionMapper, diagnosisMapper,
+                feynmanRecordMapper, cycleMapper, guidanceClient, redis, json, clock,
+                cacheClient, analysisMapper, transactionTemplate, (EvaluationMapper) null);
+    }
+
+    CognitiveDiagnosisService(
+            CourseMapper courseMapper,
+            KnowledgePointMapper pointMapper,
+            KnowledgeMasteryMapper masteryMapper,
+            WrongQuestionMapper wrongQuestionMapper,
+            CognitiveDiagnosisMapper diagnosisMapper,
+            FeynmanDiagnosisRecordMapper feynmanRecordMapper,
+            CognitiveDiagnosisCycleMapper cycleMapper,
+            AiLearningGuidanceClient guidanceClient,
+            StringRedisTemplate redis,
+            ObjectMapper json,
+            Clock clock,
+            RedisCacheClient cacheClient,
+            WrongQuestionAnalysisMapper analysisMapper,
+            TransactionTemplate transactionTemplate,
+            EvaluationMapper evaluationMapper
+    ) {
         this.courseMapper = courseMapper;
         this.pointMapper = pointMapper;
         this.masteryMapper = masteryMapper;
@@ -176,6 +207,7 @@ public class CognitiveDiagnosisService {
         this.cacheClient = cacheClient != null ? cacheClient : (redis == null ? null : new RedisCacheClient(redis, json, true));
         this.analysisMapper = analysisMapper;
         this.transactionTemplate = transactionTemplate;
+        this.evaluationMapper = evaluationMapper;
     }
 
     @Transactional
@@ -301,7 +333,7 @@ public class CognitiveDiagnosisService {
         CognitiveDiagnosisCycleEntity active = executeInTx(() -> {
             cycleMapper.supersedeActiveCycles(userId, course.getId());
             CognitiveDiagnosisCycleEntity created = createCycleRecord(userId, course.getId(), profile, planned.steps(), guidance);
-            bumpTeachingDashboardAfterCommit();
+            evictUserRecommendationCache(userId);
             return created;
         });
 
@@ -789,11 +821,245 @@ public class CognitiveDiagnosisService {
         cacheClient.runAfterCommit(() -> cacheClient.bumpVersion(RedisKeys.teachingDashboardVersion()));
     }
 
+    /**
+     * 面向 AI 助教双通道元认知支架（LAS-SRL）的轻量化脱敏学情与近期主观负荷信号。
+     * 严格使用单键 Redis 缓存（slp:diag:scaffold:{userId}, TTL 120s），绝不读取任何题目标准答案或解析。
+     */
+    public LearnerScaffoldSignal learnerScaffoldSignal(long userId, String focusEntity, Long requestedCourseId) {
+        String cacheKey = RedisKeys.learnerScaffoldSignal(userId);
+        CachedScaffoldProfile cached = readCachedScaffoldProfile(cacheKey);
+        CachedScaffoldProfile profile;
+        if (cached != null && (requestedCourseId == null || Objects.equals(requestedCourseId, cached.courseId()))) {
+            profile = cached;
+        } else {
+            CourseEntity course = resolveTargetCourse(requestedCourseId);
+            List<NodeState> states = computeCourseStates(userId, course.getId());
+            ProfileResult profileResult = LearnerProfileClassifier.classify(states);
+            Map<Long, NodeState> stateById = new HashMap<>();
+            for (NodeState state : states) {
+                if (state.knowledgePointId() != null) {
+                    stateById.put(state.knowledgePointId(), state);
+                }
+            }
+            List<CachedNodeSummary> summaries = new ArrayList<>(states.size());
+            for (NodeState s : states) {
+                boolean prereqBlocked = false;
+                if (s.prerequisiteIds() != null) {
+                    for (Long pid : s.prerequisiteIds()) {
+                        NodeState pre = stateById.get(pid);
+                        if (pre != null && !pre.unlockReady()) {
+                            prereqBlocked = true;
+                            break;
+                        }
+                    }
+                }
+                summaries.add(new CachedNodeSummary(
+                        s.name(),
+                        s.graphEntity(),
+                        round2(s.effectiveMasteryPercent()),
+                        s.reviewUrgency(),
+                        s.attemptCount(),
+                        s.unmasteredWrongCount(),
+                        s.sectionCompleted(),
+                        prereqBlocked
+                ));
+            }
+            List<String> topMisconceptions = loadTopMisconceptionTags(userId, course.getId());
+            boolean highLoadAlert = loadRecentHighLoadAlert(userId);
+            profile = new CachedScaffoldProfile(
+                    course.getId(),
+                    profileResult.profileType(),
+                    profileResult.profileLabel(),
+                    summaries,
+                    topMisconceptions,
+                    highLoadAlert
+            );
+            if (requestedCourseId == null || cached == null) {
+                writeCachedScaffoldProfile(cacheKey, profile);
+            }
+        }
+        return projectScaffoldSignal(profile, focusEntity);
+    }
+
+    private LearnerScaffoldSignal projectScaffoldSignal(CachedScaffoldProfile profile, String focusEntity) {
+        CachedNodeSummary matched = findFocusNode(profile.nodes(), focusEntity);
+        String focusName = matched != null ? matched.name() : (focusEntity == null || focusEntity.isBlank() ? null : focusEntity.strip());
+        Double masteryRatio = null;
+        boolean prereqBlocked = false;
+        String autonomy;
+        if (matched != null) {
+            masteryRatio = round2(Math.max(0.0, Math.min(1.0, matched.effectiveMasteryPercent() / 100.0)));
+            prereqBlocked = matched.prerequisiteBlocked();
+            boolean isRed = prereqBlocked
+                    || (matched.attemptCount() == 0 && !matched.sectionCompleted())
+                    || (matched.effectiveMasteryPercent() < 40.0 && matched.unmasteredWrongCount() >= 2 && !matched.sectionCompleted());
+            if (isRed) {
+                autonomy = "RED";
+            } else if (matched.effectiveMasteryPercent() >= 75.0
+                    && "FRESH".equalsIgnoreCase(matched.reviewUrgency())
+                    && matched.unmasteredWrongCount() == 0) {
+                autonomy = "GREEN";
+            } else {
+                autonomy = "YELLOW";
+            }
+        } else {
+            double avgMasteryPct = profile.nodes().isEmpty()
+                    ? 0.0
+                    : profile.nodes().stream().mapToDouble(CachedNodeSummary::effectiveMasteryPercent).average().orElse(0.0);
+            masteryRatio = profile.nodes().isEmpty() ? null : round2(Math.max(0.0, Math.min(1.0, avgMasteryPct / 100.0)));
+            prereqBlocked = profile.nodes().stream().anyMatch(CachedNodeSummary::prerequisiteBlocked);
+            if ("FOUNDATION_WEAK".equals(profile.profileType()) || "CRITICAL_CHAIN_WEAK".equals(profile.profileType())
+                    || (profile.nodes().isEmpty() && "COLD_START".equals(profile.profileType()))) {
+                autonomy = "RED";
+            } else if ("STEADY_MASTERED".equals(profile.profileType()) && avgMasteryPct >= 75.0) {
+                autonomy = "GREEN";
+            } else {
+                autonomy = "YELLOW";
+            }
+        }
+
+        String hintIntensity;
+        if (profile.recentHighLoadAlert() || "RED".equals(autonomy) || prereqBlocked) {
+            hintIntensity = "HIGH_SUPPORT";
+        } else if ("GREEN".equals(autonomy) && masteryRatio != null && masteryRatio >= 0.80 && !profile.recentHighLoadAlert()) {
+            hintIntensity = "MINIMAL_FADE";
+        } else {
+            hintIntensity = "BALANCED";
+        }
+
+        List<String> basisParts = new ArrayList<>();
+        if (masteryRatio != null) {
+            basisParts.add("个人规则掌握度(" + Math.round(masteryRatio * 100) + "%)");
+        } else {
+            basisParts.add("画像(" + profile.profileLabel() + ")");
+        }
+        if (prereqBlocked) {
+            basisParts.add("先修未稳固");
+        }
+        if (!profile.recentMisconceptionTags().isEmpty()) {
+            basisParts.add("近期易错点标签(" + profile.recentMisconceptionTags().size() + "项)");
+        }
+        if (profile.recentHighLoadAlert()) {
+            basisParts.add("近期较高主观负荷自评");
+        }
+        String signalBasis = "基于" + String.join("、", basisParts);
+
+        return new LearnerScaffoldSignal(
+                profile.profileType(),
+                profile.profileLabel(),
+                autonomy,
+                focusName,
+                masteryRatio,
+                prereqBlocked,
+                profile.recentMisconceptionTags(),
+                profile.recentHighLoadAlert(),
+                hintIntensity,
+                signalBasis
+        );
+    }
+
+    private static CachedNodeSummary findFocusNode(List<CachedNodeSummary> nodes, String focusEntity) {
+        if (nodes == null || nodes.isEmpty() || focusEntity == null || focusEntity.isBlank()) {
+            return null;
+        }
+        String target = normalizeName(focusEntity);
+        if (target.isEmpty()) {
+            return null;
+        }
+        for (CachedNodeSummary node : nodes) {
+            if (normalizeName(node.name()).equals(target) || normalizeName(node.graphEntity()).equals(target)) {
+                return node;
+            }
+        }
+        for (CachedNodeSummary node : nodes) {
+            String n = normalizeName(node.name());
+            String g = normalizeName(node.graphEntity());
+            if ((!n.isEmpty() && (n.contains(target) || target.contains(n)))
+                    || (!g.isEmpty() && (g.contains(target) || target.contains(g)))) {
+                return node;
+            }
+        }
+        return null;
+    }
+
+    private List<String> loadTopMisconceptionTags(long userId, Long courseId) {
+        if (analysisMapper == null) {
+            return List.of();
+        }
+        try {
+            List<WrongQuestionAnalysisMapper.ErrorTypeCount> counts =
+                    analysisMapper.findRecentUnmasteredErrorTypes(userId, courseId);
+            if (counts == null || counts.isEmpty()) {
+                return List.of();
+            }
+            return counts.stream()
+                    .filter(c -> c != null && c.errorType() != null && !c.errorType().isBlank())
+                    .map(c -> c.errorType().strip())
+                    .distinct()
+                    .limit(2)
+                    .toList();
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
+    }
+
+    private boolean loadRecentHighLoadAlert(long userId) {
+        if (evaluationMapper == null) {
+            return false;
+        }
+        try {
+            List<EvaluationMapper.SessionRow> rows = evaluationMapper.listOwned(userId);
+            if (rows == null || rows.isEmpty()) {
+                return false;
+            }
+            for (EvaluationMapper.SessionRow row : rows) {
+                if (row == null || row.getCompletedAt() == null) {
+                    continue;
+                }
+                Integer effort = row.getPsychologicalEffort();
+                CognitiveLoadCodec.CognitiveLoad3D cl = CognitiveLoadCodec.parse(row.getFeedback());
+                return (effort != null && effort >= 7) || (cl.ecl() != null && cl.ecl() >= 5);
+            }
+            return false;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private CachedScaffoldProfile readCachedScaffoldProfile(String cacheKey) {
+        if (cacheClient == null) {
+            return null;
+        }
+        try {
+            return cacheClient.getString(cacheKey)
+                    .filter(s -> !s.isBlank())
+                    .map(raw -> json.readValue(raw, CachedScaffoldProfile.class))
+                    .orElse(null);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private void writeCachedScaffoldProfile(String cacheKey, CachedScaffoldProfile profile) {
+        if (cacheClient == null || profile == null) {
+            return;
+        }
+        try {
+            cacheClient.setString(cacheKey, writeJson(profile), SCAFFOLD_SIGNAL_TTL);
+        } catch (RuntimeException ignored) {
+            // 缓存异常不阻断信号返回
+        }
+    }
+
     private void evictUserRecommendationCache(long userId) {
         if (cacheClient == null) return;
         cacheClient.runAfterCommit(() -> {
             String catalogVer = cacheClient.currentVersion(RedisKeys.catalogVersion());
-            cacheClient.delete(RedisKeys.recommendation(userId, catalogVer), RedisKeys.dashboardOverview(userId, catalogVer));
+            cacheClient.delete(
+                    RedisKeys.recommendation(userId, catalogVer),
+                    RedisKeys.dashboardOverview(userId, catalogVer),
+                    RedisKeys.learnerScaffoldSignal(userId)
+            );
             cacheClient.bumpVersion(RedisKeys.teachingDashboardVersion());
         });
     }
@@ -857,4 +1123,27 @@ public class CognitiveDiagnosisService {
 
     private record SwitchedResource(String label, String resource, String route) { }
     private record PersistedCycle(CognitiveDiagnosisCycleEntity cycle, GuidanceResult guidance) { }
+    private record CachedNodeSummary(
+            String name,
+            String graphEntity,
+            double effectiveMasteryPercent,
+            String reviewUrgency,
+            int attemptCount,
+            int unmasteredWrongCount,
+            boolean sectionCompleted,
+            boolean prerequisiteBlocked
+    ) { }
+    private record CachedScaffoldProfile(
+            Long courseId,
+            String profileType,
+            String profileLabel,
+            List<CachedNodeSummary> nodes,
+            List<String> recentMisconceptionTags,
+            boolean recentHighLoadAlert
+    ) {
+        CachedScaffoldProfile {
+            nodes = nodes == null ? List.of() : List.copyOf(nodes);
+            recentMisconceptionTags = recentMisconceptionTags == null ? List.of() : List.copyOf(recentMisconceptionTags);
+        }
+    }
 }
