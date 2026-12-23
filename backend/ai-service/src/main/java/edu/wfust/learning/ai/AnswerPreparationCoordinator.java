@@ -52,6 +52,23 @@ final class AnswerPreparationCoordinator {
         return prepared(request, "", snapshot, comparisonId, List.of());
     }
 
+    String buildBasePrompt(QaMode mode, String question, PythonKnowledgeResponse knowledge) {
+        return promptStrategy.build(mode, question, knowledge);
+    }
+
+    AnswerService.PreparedAnswer prepareWithPedagogicalInstruction(
+            AnswerRequest request,
+            AnswerSnapshot snapshot,
+            String comparisonId,
+            String cleanBasePrompt,
+            String strategyInstruction
+    ) {
+        String combined = (strategyInstruction == null || strategyInstruction.isBlank())
+                ? cleanBasePrompt
+                : cleanBasePrompt + "\n\n" + strategyInstruction.strip();
+        return prepared(request, combined, snapshot, comparisonId, List.of());
+    }
+
     AnswerSnapshot retrieveSnapshot(AnswerRequest request, boolean rawOrder) {
         return retrieveSnapshot(request, rawOrder, !rawOrder);
     }

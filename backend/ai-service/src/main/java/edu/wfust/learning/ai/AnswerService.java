@@ -484,6 +484,15 @@ public class AnswerService {
         return comparison().compareLiterature(question, this::requireConfigured);
     }
 
+    public List<AnswerResponse> comparePedagogicalStrategy(String question) {
+        if (bulkheadDispatcher != null) {
+            return bulkheadDispatcher.executeBlocking(
+                    edu.wfust.learning.ai.agent.runtime.BulkheadDomain.COMPARE_EXPERIMENT,
+                    () -> comparison().comparePedagogicalStrategy(question, this::requireConfigured));
+        }
+        return comparison().comparePedagogicalStrategy(question, this::requireConfigured);
+    }
+
     private AnswerPreparationCoordinator preparation() {
         return new AnswerPreparationCoordinator(knowledgeClient, promptStrategy, modelClient,
                 dedicatedRankedModel, dedicatedGroundedRanked);

@@ -34,6 +34,8 @@ public final class UnderstandingEvidenceAssessor {
             "(?m)(?:^|[\\s\\n])[A-D][\\.、．\\)）]|（\\s*）|\\(\\s*\\)|_{3,}");
     private static final Pattern SIMPLE_FACT_CUE = Pattern.compile(
             "是什么|定义是|全称是|哪一年|默认值|默认端口|端口号|多少");
+    private static final Pattern MASTERY_CONFIRM_SUFFIX = Pattern.compile(
+            "(?:对吗|对不对|正确吗|完整吗|准确吗|是这样吗|没问题吧)[?？]?$");
     private static final Pattern EXPLICIT_UNDERSTOOD_CUE = Pattern.compile(
             "我已理解|我懂了|我明白了|总结来说|综上所述|因此.*(?:关系|保证|导致|等价)");
     private static final Pattern WEAK_CATALOG_PREDICATE = Pattern.compile(
@@ -104,7 +106,9 @@ public final class UnderstandingEvidenceAssessor {
             return UnderstandingAssessmentResult.empty();
         }
 
-        boolean endsWithQuestion = rawUtt.endsWith("?") || rawUtt.endsWith("？");
+        boolean rawEndsWithQuestion = rawUtt.endsWith("?") || rawUtt.endsWith("？");
+        boolean masteryConfirmCheck = rawUtt.length() >= 24 && MASTERY_CONFIRM_SUFFIX.matcher(rawUtt).find();
+        boolean endsWithQuestion = rawEndsWithQuestion && !masteryConfirmCheck;
         boolean pureShortInitQuestion = (PURE_INIT_QUESTION_PREFIX.matcher(rawUtt).find() || endsWithQuestion)
                 && rawUtt.length() < 22;
 
@@ -484,13 +488,33 @@ public final class UnderstandingEvidenceAssessor {
         if (normUtt.contains("是不是") || normUtt.contains("是否") || normUtt.contains("为什么")) {
             return false;
         }
-        int predNegCount = countNegationParity(t.predicate());
-        int quoteNegCount = countNegationParity(t.evidenceQuote());
-        int evidenceNegCount = predNegCount > 0 ? predNegCount : quoteNegCount;
-        int studentNegCount = countNegationParity(normUtt);
+        StringBuilder evidencePredScope = new StringBuilder(t.predicate());
+        for (var q : t.qualifiers()) {
+            if (q != null && "negation".equalsIgnoreCase(q.kind())) {
+                evidencePredScope.append(' ').append(q.text());
+            }
+        }
+        int evidenceNegCount = countNegationParity(evidencePredScope.toString());
+        String studentClause = extractTargetClauseWindow(normUtt, t.subject(), t.object());
+        int studentNegCount = countNegationParity(studentClause);
         boolean evidenceNegative = (evidenceNegCount % 2) == 1;
         boolean studentNegative = (studentNegCount % 2) == 1;
         return evidenceNegative != studentNegative && (evidenceNegCount > 0 || studentNegCount > 0);
+    }
+
+    private static String extractTargetClauseWindow(String normUtt, String subject, String object) {
+        String[] clauses = normUtt.split("[，,；;。！？\\n]+");
+        for (String clause : clauses) {
+            if (matchesEntity(clause, object) && matchesEntity(clause, subject)) {
+                return clause;
+            }
+        }
+        for (String clause : clauses) {
+            if (matchesEntity(clause, object)) {
+                return clause;
+            }
+        }
+        return normUtt;
     }
 
     private static int countNegationParity(String text) {
