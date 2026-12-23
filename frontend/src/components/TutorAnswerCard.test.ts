@@ -499,4 +499,88 @@ describe('TutorAnswerCard', () => {
     })
     expect(zeroWrapper.find('[data-testid="tutor-faithfulness-card"]').exists()).toBe(false)
   })
+
+  it('renders EAPD mixed-initiative bar during probing, emits prefill-reply and bailout-explain, respects interactionBusy, and shows self-bridged / probe-link states', async () => {
+    const wrapper = mount(TutorAnswerCard, {
+      props: {
+        canRegenerate: true,
+        interactionBusy: false,
+        item: {
+          mode: 'RANKED',
+          answer: '你已经抓住了两阶段锁，试想如果事务解锁后又重新加锁，会对冲突可串行化产生什么影响？',
+          triples: [
+            { subject: '两阶段锁', predicate: '保证', object: '冲突可串行化' },
+            { subject: '两阶段锁', predicate: '划分', object: '扩展阶段与收缩阶段' },
+          ],
+          metacognitiveScaffold: {
+            stage: 'MONITORING',
+            stageLabel: '元认知监控',
+            automationBiasGuarded: false,
+            stallCount: 0,
+            completedCycles: 0,
+            summary: '已识别部分理解证据，聚焦缺失的知识联系发起单点追问（1/2）。',
+            pedagogicalMove: 'TARGETED_LINK_PROBE',
+            pedagogicalMoveLabel: '单关系靶向追问',
+            understandingScore: 0.56,
+            interactionLoadScore: 0.22,
+            probeTurnCount: 1,
+            maxProbeTurns: 2,
+            targetLinkHint: '「两阶段锁」与关联概念之间的「保证机制」联系',
+            quickReplyChips: ['我认为是围绕加锁与解锁阶段的先后限制…', '这部分联系我还不确定，请给个对比例子'],
+            canBailoutToExplain: true,
+            selfBridgedThisTurn: false,
+          },
+        },
+      },
+    })
+
+    const bar = wrapper.get('[data-testid="tutor-mixed-initiative-bar"]')
+    expect(bar.text()).toContain('单关系靶向追问')
+    expect(bar.text()).toContain('1/2')
+    expect(bar.text()).toContain('「两阶段锁」与关联概念之间的「保证机制」联系')
+
+    const chips = wrapper.findAll('[data-testid="tutor-quick-reply-chip"]')
+    expect(chips).toHaveLength(2)
+    await chips[0].trigger('click')
+    expect(wrapper.emitted('prefill-reply')?.[0]).toEqual(['我认为是围绕加锁与解锁阶段的先后限制…'])
+
+    const bailoutBtn = wrapper.get('[data-testid="tutor-bailout-explain-btn"]')
+    await bailoutBtn.trigger('click')
+    expect(wrapper.emitted('bailout-explain')).toHaveLength(1)
+
+    await wrapper.setProps({ interactionBusy: true })
+    expect(wrapper.get('[data-testid="tutor-quick-reply-chip"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="tutor-bailout-explain-btn"]').attributes('disabled')).toBeDefined()
+
+    const convergedWrapper = mount(TutorAnswerCard, {
+      props: {
+        canRegenerate: true,
+        item: {
+          mode: 'RANKED',
+          answer: '总结很到位！两阶段锁通过扩展阶段与收缩阶段分离保证冲突可串行化。',
+          triples: [
+            { subject: '两阶段锁', predicate: '保证', object: '冲突可串行化' },
+            { subject: '两阶段锁', predicate: '划分', object: '扩展阶段与收缩阶段' },
+          ],
+          metacognitiveScaffold: {
+            stage: 'FADED',
+            stageLabel: '支架渐隐',
+            automationBiasGuarded: false,
+            stallCount: 0,
+            completedCycles: 1,
+            summary: '已自主补齐核心联系。',
+            pedagogicalMove: 'DIRECT_EXPLAIN',
+            pedagogicalMoveLabel: '直接结构化解释',
+            canBailoutToExplain: false,
+            selfBridgedThisTurn: true,
+          },
+        },
+      },
+    })
+
+    expect(convergedWrapper.get('[data-testid="tutor-self-bridged-badge"]').text()).toContain('已自主补齐核心联系')
+    const probeBtn = convergedWrapper.get('[data-testid="tutor-probe-link-btn"]')
+    await probeBtn.trigger('click')
+    expect(convergedWrapper.emitted('probe-missing-link')).toHaveLength(1)
+  })
 })

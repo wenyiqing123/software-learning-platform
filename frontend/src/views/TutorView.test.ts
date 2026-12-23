@@ -1677,4 +1677,67 @@ describe('TutorView', () => {
     expect(wrapper.text()).toContain('已核查：冒泡排序先修于快速排序。')
     wrapper.unmount()
   })
+
+  it('dispatches pedagogicalOverride DIRECT_EXPLAIN on bailout click, prefills composer on quick chip, and clears EAPD state on session:changed', async () => {
+    learning.streamAsk
+      .mockImplementationOnce(async (_q: string, _m: string, onEvent: (name: string, payload: any) => void) => {
+        onEvent('scaffold_state', {
+          stage: 'MONITORING',
+          stageLabel: '元认知监控',
+          automationBiasGuarded: false,
+          stallCount: 0,
+          completedCycles: 0,
+          summary: '单点追问第 1/2 轮',
+          pedagogicalMove: 'TARGETED_LINK_PROBE',
+          pedagogicalMoveLabel: '单关系靶向追问',
+          understandingScore: 0.55,
+          interactionLoadScore: 0.2,
+          probeTurnCount: 1,
+          maxProbeTurns: 2,
+          targetLinkHint: '「两阶段锁」与关联概念之间的联系',
+          quickReplyChips: ['我认为解锁后不能再加锁'],
+          canBailoutToExplain: true,
+        })
+        onEvent('delta', { content: '你认为两阶段锁对解锁与再加锁的顺序有什么规定？' })
+        return {
+          mode: 'RANKED',
+          engine: 'agentscope-v3',
+          answer: '你认为两阶段锁对解锁与再加锁的顺序有什么规定？',
+          triples: [{ subject: '两阶段锁', predicate: '保证', object: '冲突可串行化' }],
+        }
+      })
+      .mockImplementationOnce(async (_q: string, _m: string, onEvent: (name: string, payload: any) => void) => {
+        onEvent('delta', { content: '完整解释：两阶段锁分为扩展加锁阶段与收缩解锁阶段。' })
+        return {
+          mode: 'RANKED',
+          engine: 'agentscope-v3',
+          answer: '完整解释：两阶段锁分为扩展加锁阶段与收缩解锁阶段。',
+          triples: [{ subject: '两阶段锁', predicate: '保证', object: '冲突可串行化' }],
+        }
+      })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('#question-input').setValue('我知道两阶段锁，怎么保证可串行化？')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="tutor-mixed-initiative-bar"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="tutor-quick-reply-chip"]').trigger('click')
+    expect((wrapper.get('#question-input').element as HTMLTextAreaElement).value).toBe('我认为解锁后不能再加锁')
+
+    await wrapper.get('[data-testid="tutor-bailout-explain-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.streamAsk).toHaveBeenCalledTimes(2)
+    expect(learning.streamAsk.mock.calls[1][4]).toMatchObject({ pedagogicalOverride: 'DIRECT_EXPLAIN' })
+    expect(wrapper.text()).toContain('完整解释：两阶段锁分为扩展加锁阶段与收缩解锁阶段。')
+
+    await wrapper.get('#question-input').setValue('切换账号前残留输入')
+    window.dispatchEvent(new Event('session:changed'))
+    await flushPromises()
+    expect((wrapper.get('#question-input').element as HTMLTextAreaElement).value).toBe('')
+    wrapper.unmount()
+  })
 })

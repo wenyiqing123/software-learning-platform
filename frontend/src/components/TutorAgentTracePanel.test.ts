@@ -259,4 +259,33 @@ describe('TutorAgentTracePanel', () => {
     expect(badge.text()).toContain('学情策略 · 错因辨析')
     expect(badge.attributes('title')).toContain('边界值混淆')
   })
+
+  it('displays EAPD pedagogical move label, understanding score U, and interaction load L chips cleanly', () => {
+    const wrapper = mount(TutorAgentTracePanel, {
+      props: {
+        steps: sampleSteps,
+        scaffold: {
+          stage: 'MONITORING',
+          stageLabel: '元认知监控',
+          automationBiasGuarded: false,
+          stallCount: 0,
+          completedCycles: 1,
+          summary: '单点追问缺失联系',
+          pedagogicalMove: 'TARGETED_LINK_PROBE',
+          pedagogicalMoveLabel: '单关系靶向追问',
+          understandingScore: 0.64,
+          interactionLoadScore: 0.25,
+          probeTurnCount: 1,
+          maxProbeTurns: 2,
+        },
+      },
+    })
+
+    expect(wrapper.get('[data-testid="tutor-trace-pedagogical-move"]').text()).toContain('单关系靶向追问')
+    const metricsChip = wrapper.get('[data-testid="tutor-trace-evidence-metrics"]').text()
+    expect(metricsChip).toContain('U 64%')
+    expect(metricsChip).toContain('L 25%')
+    expect(wrapper.text()).not.toContain('系统提示词')
+    expect(wrapper.text()).not.toContain('RANKED')
+  })
 })

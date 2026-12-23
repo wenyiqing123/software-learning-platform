@@ -46,6 +46,7 @@ const props = withDefaults(defineProps<{
   resumeBusy?: boolean
   resumeDisabled?: boolean
   resumeError?: string
+  interactionBusy?: boolean
 }>(), {
   canRegenerate: false,
   hintDisabled: false,
@@ -67,6 +68,7 @@ const props = withDefaults(defineProps<{
   resumeBusy: false,
   resumeDisabled: false,
   resumeError: '',
+  interactionBusy: false,
 })
 
 const emit = defineEmits<{
@@ -88,6 +90,9 @@ const emit = defineEmits<{
   'revise-by-evidence': [audit: FaithfulnessAuditView]
   'load-checkpoints': [runId: string]
   'resume-run': [payload: { runId: string; fromStepIndex?: number; extraInstruction?: string }]
+  'bailout-explain': []
+  'prefill-reply': [text: string]
+  'probe-missing-link': []
 }>()
 
 const copied = ref(false)
@@ -152,6 +157,32 @@ const scaffoldAdaptationLabel = computed(() => {
       return ''
   }
 })
+const showMixedInitiativeBar = computed(() => Boolean(
+  !props.item.error
+  && activeScaffold.value?.canBailoutToExplain
+  && cleanedAnswer.value,
+))
+const probeBudgetText = computed(() => {
+  const cur = activeScaffold.value?.probeTurnCount
+  const max = activeScaffold.value?.maxProbeTurns
+  if (typeof cur === 'number' && typeof max === 'number' && max > 0) {
+    return `${Math.min(cur, max)}/${max}`
+  }
+  return ''
+})
+const quickReplyList = computed(() =>
+  (activeScaffold.value?.quickReplyChips || [])
+    .map(s => String(s || '').trim())
+    .filter(Boolean)
+    .slice(0, 3),
+)
+const isSelfBridgedTurn = computed(() => Boolean(!props.item.error && activeScaffold.value?.selfBridgedThisTurn))
+const canProbeMissingLink = computed(() => Boolean(
+  !props.item.error
+  && props.canRegenerate
+  && !activeScaffold.value?.canBailoutToExplain
+  && (props.item.triples?.length || 0) >= 2,
+))
 const activeFaithfulness = computed<FaithfulnessAuditView | null>(() => {
   const audit = props.item.faithfulnessAudit
   if (props.item.error || !audit || !props.item.triples?.length || audit.totalClaims <= 0) {
@@ -391,6 +422,14 @@ onBeforeUnmount(() => {
       >
         {{ scaffoldAdaptationLabel }}
       </span>
+      <span
+        v-if="isSelfBridgedTurn"
+        class="tutor-self-bridged-pill"
+        data-testid="tutor-self-bridged-badge"
+      >
+        <CheckCircle2 :size="12" aria-hidden="true" />
+        <span>已自主补齐核心联系</span>
+      </span>
       <span v-if="activeScaffold.summary" class="tutor-scaffold-summary">{{ activeScaffold.summary }}</span>
       <span
         v-if="activeScaffold.learnerSignalBasis"
@@ -502,6 +541,50 @@ onBeforeUnmount(() => {
         @open-graph="entity => emit('open-graph', entity)"
       />
       <span v-if="isSyncing" class="streaming-cursor" aria-hidden="true"></span>
+    </div>
+
+    <!-- EAPD 混合主动教学控制条：单关系追问阶段支持快捷思路填充与一键跳过追问看完整解释 -->
+    <div
+      v-if="showMixedInitiativeBar"
+      class="tutor-mixed-initiative-bar"
+      data-testid="tutor-mixed-initiative-bar"
+    >
+      <div class="tutor-mi-head">
+        <span class="tutor-mi-move">
+          <Lightbulb :size="13" aria-hidden="true" />
+          <span>{{ activeScaffold?.pedagogicalMoveLabel || '启发式追问引导' }}</span>
+        </span>
+        <span v-if="probeBudgetText" class="tutor-mi-budget" data-testid="tutor-probe-budget">
+          追问轮次 {{ probeBudgetText }}
+        </span>
+        <span v-if="activeScaffold?.targetLinkHint" class="tutor-mi-hint">
+          聚焦：{{ activeScaffold.targetLinkHint }}
+        </span>
+      </div>
+      <div class="tutor-mi-actions">
+        <div v-if="quickReplyList.length" class="tutor-mi-chips">
+          <button
+            v-for="(chip, cIdx) in quickReplyList"
+            :key="`mi-chip-${cIdx}`"
+            type="button"
+            class="tutor-mi-chip-btn"
+            data-testid="tutor-quick-reply-chip"
+            :disabled="interactionBusy"
+            @click="emit('prefill-reply', chip)"
+          >
+            {{ chip }}
+          </button>
+        </div>
+        <button
+          type="button"
+          class="tutor-mi-bailout-btn"
+          data-testid="tutor-bailout-explain-btn"
+          :disabled="interactionBusy"
+          @click="emit('bailout-explain')"
+        >
+          <span>跳过追问，直接看完整解释</span>
+        </button>
+      </div>
     </div>
 
     <!-- 回复正文后零闪烁渲染 KG-FVA 符号证据忠实度（规则代理）审计卡（V19 零三元组自动隐藏） -->
@@ -843,6 +926,18 @@ onBeforeUnmount(() => {
       >
         <Lightbulb :size="14" />
         <span>分步提示</span>
+      </button>
+      <button
+        v-if="canProbeMissingLink"
+        type="button"
+        class="tutor-action-btn"
+        data-testid="tutor-probe-link-btn"
+        :disabled="interactionBusy"
+        title="围绕当前图谱证据发起单点知识联系追问"
+        @click="emit('probe-missing-link')"
+      >
+        <Sparkles :size="14" />
+        <span>考考关键联系</span>
       </button>
       <button
         v-if="primaryEntity"
@@ -1851,5 +1946,120 @@ onBeforeUnmount(() => {
 
 .tutor-faithfulness-revise-btn:hover {
   background: var(--accent-soft);
+}
+
+.tutor-self-bridged-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent-soft) 85%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tutor-mixed-initiative-bar {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.tutor-mi-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.tutor-mi-move {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.tutor-mi-budget {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tutor-mi-hint {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.tutor-mi-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tutor-mi-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tutor-mi-chip-btn {
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion), border-color var(--motion), color var(--motion);
+}
+
+.tutor-mi-chip-btn:hover:not(:disabled) {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: var(--border-focus);
+}
+
+.tutor-mi-bailout-btn {
+  margin-left: auto;
+  min-height: 28px;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border-focus);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--motion), border-color var(--motion);
+}
+
+.tutor-mi-bailout-btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.tutor-mi-chip-btn:disabled,
+.tutor-mi-bailout-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 </style>

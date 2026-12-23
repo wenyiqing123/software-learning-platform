@@ -8,6 +8,7 @@ import type {
   HitlDecisionResponse,
   HitlProposalItem,
   LocalFileContextPayload,
+  PedagogicalOverrideMode,
   RejectHitlPayload,
   ResumeRunRequest,
   RunCheckpointsResponse,
@@ -144,6 +145,7 @@ export async function streamAsk(
     socraticMode?: boolean
     intentHint?: string
     localFiles?: LocalFileContextPayload[]
+    pedagogicalOverride?: PedagogicalOverrideMode | string
   }
 ) {
   const request = () => fetch('/api/ai/ask/stream', {

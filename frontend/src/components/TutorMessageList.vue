@@ -140,6 +140,9 @@ const emit = defineEmits<{
   'load-checkpoints': [runId: string]
   'resume-run': [payload: { runId: string; fromStepIndex?: number; extraInstruction?: string; messageIndex: number }]
   'unlock-hint-gate': [payload: { key: string; choice: string; note: string }]
+  'bailout-explain': [question: string]
+  'prefill-reply': [text: string]
+  'probe-missing-link': [question: string]
 }>()
 
 const streamingDisplayedAnswer = computed(() => {
@@ -482,6 +485,7 @@ defineExpose({ scrollToBottom })
                   :resume-busy="Boolean(result.runId && resumingRunId === result.runId)"
                   :resume-disabled="Boolean(loading || hintLoading)"
                   :resume-error="result.runId ? (resumeErrorByRunId?.[result.runId] || '') : ''"
+                  :interaction-busy="Boolean(loading || hintLoading)"
                   @copy="emit('copy', $event)"
                   @regenerate="emit('regenerate', questionForMessage(index))"
                   @hint="emit('request-hint', questionForMessage(index), 1, index)"
@@ -500,6 +504,9 @@ defineExpose({ scrollToBottom })
                   @revise-by-evidence="emit('revise-by-evidence', questionForMessage(index), $event)"
                   @load-checkpoints="emit('load-checkpoints', $event)"
                   @resume-run="emit('resume-run', { ...$event, messageIndex: index })"
+                  @bailout-explain="emit('bailout-explain', questionForMessage(index))"
+                  @prefill-reply="emit('prefill-reply', $event)"
+                  @probe-missing-link="emit('probe-missing-link', questionForMessage(index))"
                 />
               </template>
 

@@ -1248,6 +1248,15 @@ export interface AgentRuntimeResilienceMetrics {
   checkpointAndSteer: AgentCheckpointSteerMetrics
 }
 
+export type PedagogicalMoveCode =
+  | 'DIRECT_EXPLAIN'
+  | 'FOUNDATION_EXPLAIN_THEN_CHECK'
+  | 'TARGETED_LINK_PROBE'
+  | 'CONTRASTIVE_CHOICE_HINT'
+  | 'BUDGET_BAILOUT_EXPLAIN'
+
+export type PedagogicalOverrideMode = 'AUTO' | 'DIRECT_EXPLAIN' | 'TARGETED_PROBE' | 'FIXED_PROBING'
+
 export interface MetacognitiveScaffoldView {
   stage: 'NONE' | 'PLANNING' | 'MONITORING' | 'ADJUSTING' | 'FADED' | string
   stageLabel: string
@@ -1257,6 +1266,16 @@ export interface MetacognitiveScaffoldView {
   summary: string
   adaptationMode?: 'LOAD_REDUCED_CHUNKED' | 'MISCONCEPTION_TARGETED' | 'EXPERTISE_FAST_FADE' | string | null
   learnerSignalBasis?: string | null
+  pedagogicalMove?: PedagogicalMoveCode | string | null
+  pedagogicalMoveLabel?: string | null
+  understandingScore?: number | null
+  interactionLoadScore?: number | null
+  probeTurnCount?: number | null
+  maxProbeTurns?: number | null
+  targetLinkHint?: string | null
+  quickReplyChips?: string[] | null
+  canBailoutToExplain?: boolean | null
+  selfBridgedThisTurn?: boolean | null
 }
 
 export interface AgentScaffoldingMetrics {
@@ -1271,6 +1290,12 @@ export interface AgentScaffoldingMetrics {
   misconceptionTargetedTurns?: number
   expertiseFastFadeTurns?: number
   stallRecoveryRate?: number
+  pedagogicalMoves?: Record<string, number>
+  selfBridgedLoops?: number
+  budgetBailoutLoops?: number
+  userDirectSkipLoops?: number
+  selfBridgedRate?: number
+  avgTurnsToConvergence?: number
 }
 
 export interface AgentFaithfulnessMetrics {

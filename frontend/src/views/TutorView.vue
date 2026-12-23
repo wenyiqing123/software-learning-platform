@@ -1146,6 +1146,7 @@ function handleSessionChanged() {
   clearWorkspaceState()
   clearRuntimeRunState()
   localDirectory.resetAll()
+  question.value = ''
   intentHint.value = ''
   failedLocalFiles.value = []
   streamingAgentTrace.value = []
@@ -1652,6 +1653,16 @@ function handleRuntimeStreamEvent(name: string, payload: any, activeSessionId: n
       summary: String(payload.summary || ''),
       ...(payload.adaptationMode ? { adaptationMode: String(payload.adaptationMode) } : {}),
       ...(payload.learnerSignalBasis ? { learnerSignalBasis: String(payload.learnerSignalBasis) } : {}),
+      ...(payload.pedagogicalMove ? { pedagogicalMove: String(payload.pedagogicalMove) } : {}),
+      ...(payload.pedagogicalMoveLabel ? { pedagogicalMoveLabel: String(payload.pedagogicalMoveLabel) } : {}),
+      ...(typeof payload.understandingScore === 'number' ? { understandingScore: payload.understandingScore } : {}),
+      ...(typeof payload.interactionLoadScore === 'number' ? { interactionLoadScore: payload.interactionLoadScore } : {}),
+      ...(typeof payload.probeTurnCount === 'number' ? { probeTurnCount: payload.probeTurnCount } : {}),
+      ...(typeof payload.maxProbeTurns === 'number' ? { maxProbeTurns: payload.maxProbeTurns } : {}),
+      ...(payload.targetLinkHint ? { targetLinkHint: String(payload.targetLinkHint) } : {}),
+      ...(Array.isArray(payload.quickReplyChips) ? { quickReplyChips: payload.quickReplyChips.map(String) } : {}),
+      ...(typeof payload.canBailoutToExplain === 'boolean' ? { canBailoutToExplain: payload.canBailoutToExplain } : {}),
+      ...(typeof payload.selfBridgedThisTurn === 'boolean' ? { selfBridgedThisTurn: payload.selfBridgedThisTurn } : {}),
     }
   }
   if (name === 'faithfulness_audited' && payload && typeof payload === 'object') {
@@ -2018,7 +2029,13 @@ async function handleResumeRun(payload: {
 }
 
 async function submit(
-  options: { retry?: boolean; prompt?: string; forceHint?: boolean; intentHintOverride?: string } = {},
+  options: {
+    retry?: boolean
+    prompt?: string
+    forceHint?: boolean
+    intentHintOverride?: string
+    pedagogicalOverride?: string
+  } = {},
 ) {
   const prompt = (options.prompt ?? question.value).trim()
   const retrying = Boolean(options.retry)
@@ -2031,6 +2048,7 @@ async function submit(
   const activeIntentHint = options.intentHintOverride !== undefined
     ? options.intentHintOverride.trim()
     : intentHint.value.trim()
+  const activePedagogicalOverride = (options.pedagogicalOverride || '').trim()
 
   if ((!prompt && !attachmentsToSend.length && !localFilesToSend.length) || loading.value || hintLoading.value || uploadingFiles.value) return
   speech.unlockAudio()
@@ -2130,6 +2148,7 @@ async function submit(
         sessionId: String(activeSessionId),
         ...(socraticMode.value ? { socraticMode: true } : {}),
         ...(activeIntentHint ? { intentHint: activeIntentHint } : {}),
+        ...(activePedagogicalOverride ? { pedagogicalOverride: activePedagogicalOverride } : {}),
         ...(focusEntities.value.length ? { entities: focusEntities.value } : {}),
         ...(askAttachments.length ? { attachments: askAttachments } : {}),
         ...(askLocalFiles.length ? { localFiles: askLocalFiles } : {}),
@@ -2189,6 +2208,21 @@ function reviseByEvidence(prompt: string, audit: FaithfulnessAuditView) {
   const hintDetail = warnings.length ? `（重点核查：${warnings.join('；')}）` : ''
   const revisionPrompt = `${prompt.trim()}\n\n（请严格对照检索到的课程知识图谱三元组重新核查并修订回答${hintDetail}，仅保留有图谱依据的陈述，避免方向反转、否定冲突或遗漏限定条件。）`
   void submit({ retry: true, prompt: revisionPrompt, forceHint: false, intentHintOverride: 'qa' })
+}
+
+function handleBailoutExplain(prompt: string) {
+  if (!prompt.trim() || loading.value || hintLoading.value) return
+  void submit({ retry: true, prompt, forceHint: false, pedagogicalOverride: 'DIRECT_EXPLAIN' })
+}
+
+function handleProbeMissingLink(prompt: string) {
+  if (!prompt.trim() || loading.value || hintLoading.value) return
+  void submit({ retry: true, prompt, forceHint: false, pedagogicalOverride: 'TARGETED_PROBE' })
+}
+
+function handlePrefillReply(text: string) {
+  question.value = text
+  composerRef.value?.focus()
 }
 
 function selectQuickPrompt(prompt: string) {
@@ -2448,6 +2482,9 @@ function toggleSidebarDesktop() {
             @load-checkpoints="handleLoadCheckpoints"
             @resume-run="handleResumeRun"
             @unlock-hint-gate="handleUnlockHintGate"
+            @bailout-explain="handleBailoutExplain"
+            @prefill-reply="handlePrefillReply"
+            @probe-missing-link="handleProbeMissingLink"
           />
 
           <div class="tutor-composer-dock">

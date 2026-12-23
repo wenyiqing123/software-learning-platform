@@ -141,7 +141,8 @@ const hasAnySample = computed(() => {
       || scaf.adjustingTurns > 0
       || scaf.fadedTurns > 0
       || scaf.automationBiasInterceptions > 0
-      || scaf.completedPmaLoops > 0),
+      || scaf.completedPmaLoops > 0
+      || Object.values(scaf.pedagogicalMoves || {}).some(v => Number(v) > 0)),
   )
   const hasFaithfulnessSamples = Boolean((data.faithfulness?.auditedRuns ?? 0) > 0)
   return data.summary.totalRuns > 0 || data.hitl.totalProposals > 0 || data.recentTraces.length > 0 || hasResilienceSamples || hasScaffoldingSamples || hasFaithfulnessSamples
@@ -152,6 +153,14 @@ const SCAFFOLD_MATRIX_STAGES = [
   { key: 'MONITORING', label: '监控 (M)' },
   { key: 'ADJUSTING', label: '调整 (A)' },
   { key: 'FADED', label: '渐隐 (F)' },
+] as const
+
+const PEDAGOGICAL_MOVE_ITEMS = [
+  { key: 'DIRECT_EXPLAIN', label: '直接结构化解释' },
+  { key: 'FOUNDATION_EXPLAIN_THEN_CHECK', label: '先讲基础再单点核验' },
+  { key: 'TARGETED_LINK_PROBE', label: '单关系靶向追问' },
+  { key: 'CONTRASTIVE_CHOICE_HINT', label: '误区反例二选一辨析' },
+  { key: 'BUDGET_BAILOUT_EXPLAIN', label: '理解预算熔断直讲' },
 ] as const
 
 const scaffoldingPanel = computed(() => {
@@ -178,6 +187,22 @@ const scaffoldingPanel = computed(() => {
     0,
   )
   const hasTransitionData = Object.values(transitions).some((v) => Number(v) > 0)
+  const moveMap = raw.pedagogicalMoves || {}
+  const moveTotal = PEDAGOGICAL_MOVE_ITEMS.reduce((sum, item) => sum + Number(moveMap[item.key] || 0), 0)
+  const moveBars = PEDAGOGICAL_MOVE_ITEMS.map((item) => {
+    const count = Number(moveMap[item.key] || 0)
+    return {
+      key: item.key,
+      label: item.label,
+      count,
+      pct: moveTotal === 0 ? 0 : Math.round((count * 1000) / moveTotal) / 10,
+    }
+  })
+  const hasEapdData = moveTotal > 0
+    || (raw.selfBridgedLoops ?? 0) > 0
+    || (raw.budgetBailoutLoops ?? 0) > 0
+    || (raw.userDirectSkipLoops ?? 0) > 0
+    || (raw.avgTurnsToConvergence ?? 0) > 0
   return {
     planningTurns: raw.planningTurns ?? 0,
     monitoringTurns: raw.monitoringTurns ?? 0,
@@ -198,6 +223,15 @@ const scaffoldingPanel = computed(() => {
     entryFromNone,
     maxCellCount,
     hasTransitionData,
+    hasEapdData,
+    moveBars,
+    selfBridgedLoops: raw.selfBridgedLoops ?? 0,
+    budgetBailoutLoops: raw.budgetBailoutLoops ?? 0,
+    userDirectSkipLoops: raw.userDirectSkipLoops ?? 0,
+    selfBridgedRatePct: Math.round(((raw.selfBridgedRate ?? 0) * 1000)) / 10,
+    avgTurnsToConvergenceText: (raw.avgTurnsToConvergence ?? 0) > 0
+      ? `${Math.round((raw.avgTurnsToConvergence ?? 0) * 10) / 10} 轮`
+      : '—',
   }
 })
 
@@ -813,6 +847,49 @@ onBeforeUnmount(() => {
               </table>
             </div>
             <p v-else class="obs-empty-inline">暂未产生阶段跃迁边样本。</p>
+          </div>
+
+          <div
+            v-if="scaffoldingPanel.hasEapdData"
+            class="obs-eapd-section"
+            data-testid="agent-obs-eapd-section"
+          >
+            <div class="obs-eapd-head">
+              <strong>理解证据驱动 5 类教学动作分布（EAPD）</strong>
+              <div class="obs-subagent-row">
+                <span class="obs-subagent-chip">
+                  <strong>平均收敛轮次</strong>
+                  <span>{{ scaffoldingPanel.avgTurnsToConvergenceText }}</span>
+                </span>
+                <span class="obs-subagent-chip">
+                  <strong>知识联系自主补齐率</strong>
+                  <span>{{ scaffoldingPanel.selfBridgedRatePct }}%（{{ scaffoldingPanel.selfBridgedLoops }} 次）</span>
+                </span>
+                <span class="obs-subagent-chip">
+                  <strong>两轮熔断 / 主动跳过</strong>
+                  <span>熔断 {{ scaffoldingPanel.budgetBailoutLoops }} · 跳过 {{ scaffoldingPanel.userDirectSkipLoops }}</span>
+                </span>
+              </div>
+            </div>
+            <div class="obs-intent-bars">
+              <div
+                v-for="bar in scaffoldingPanel.moveBars"
+                :key="bar.key"
+                class="obs-intent-bar-row"
+                :data-testid="`agent-obs-move-${bar.key}`"
+              >
+                <div class="obs-intent-bar-label">
+                  <span>{{ bar.label }}</span>
+                  <span class="obs-intent-bar-count">{{ bar.count }} 次 ({{ bar.pct }}%)</span>
+                </div>
+                <div class="obs-intent-track">
+                  <span
+                    class="obs-intent-fill"
+                    :style="{ width: `${bar.count > 0 ? Math.max(4, bar.pct) : 0}%` }"
+                  ></span>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -1636,6 +1713,24 @@ onBeforeUnmount(() => {
 .obs-heatmap-table td.is-nonzero {
   color: var(--text);
   font-weight: 700;
+}
+
+.obs-eapd-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.obs-eapd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 13px;
+  color: var(--text);
 }
 
 @media (max-width: 1180px) {

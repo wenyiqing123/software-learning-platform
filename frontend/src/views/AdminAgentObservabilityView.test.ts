@@ -431,4 +431,39 @@ describe('AdminAgentObservabilityView', () => {
     expect(heatmap.get('td[title="PLANNING->MONITORING：5 次"]').text()).toBe('5')
     wrapper.unmount()
   })
+
+  it('renders EAPD 5-move pedagogical distribution, self-bridged rate, avg convergence turns, and bailout/skip counters', async () => {
+    learning.fetchAgentObservabilityOverview.mockResolvedValueOnce(sampleOverview({
+      scaffolding: {
+        planningTurns: 4,
+        monitoringTurns: 12,
+        adjustingTurns: 5,
+        fadedTurns: 9,
+        automationBiasInterceptions: 2,
+        completedPmaLoops: 7,
+        pedagogicalMoves: {
+          DIRECT_EXPLAIN: 10,
+          FOUNDATION_EXPLAIN_THEN_CHECK: 4,
+          TARGETED_LINK_PROBE: 8,
+          CONTRASTIVE_CHOICE_HINT: 3,
+          BUDGET_BAILOUT_EXPLAIN: 5,
+        },
+        selfBridgedLoops: 6,
+        budgetBailoutLoops: 3,
+        userDirectSkipLoops: 2,
+        selfBridgedRate: 0.545,
+        avgTurnsToConvergence: 1.8,
+      },
+    }))
+    const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+
+    const eapd = wrapper.get('[data-testid="agent-obs-eapd-section"]')
+    expect(eapd.text()).toContain('单关系靶向追问')
+    expect(eapd.text()).toContain('理解预算熔断直讲')
+    expect(eapd.text()).toContain('54.5%')
+    expect(eapd.text()).toContain('1.8 轮')
+    expect(eapd.text()).toContain('熔断 3 · 跳过 2')
+    wrapper.unmount()
+  })
 })

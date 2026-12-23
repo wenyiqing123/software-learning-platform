@@ -238,12 +238,27 @@ function formatAdaptationModeLabel(mode?: string | null): string {
 }
 
 const scaffoldAdaptationLabel = computed(() => formatAdaptationModeLabel(props.scaffold?.adaptationMode))
+const pedagogicalMoveText = computed(() => (props.scaffold?.pedagogicalMoveLabel || '').trim())
+const evidenceLoadChipText = computed(() => {
+  const u = props.scaffold?.understandingScore
+  const l = props.scaffold?.interactionLoadScore
+  const parts: string[] = []
+  if (typeof u === 'number' && Number.isFinite(u)) {
+    parts.push(`理解 U ${Math.round(u * 100)}%`)
+  }
+  if (typeof l === 'number' && Number.isFinite(l)) {
+    parts.push(`负荷 L ${Math.round(l * 100)}%`)
+  }
+  return parts.join(' · ')
+})
 
 const hasRuntimeTrace = computed(() =>
   Boolean(
     props.steps.length
     || props.intentRoute
     || scaffoldAdaptationLabel.value
+    || pedagogicalMoveText.value
+    || evidenceLoadChipText.value
     || props.finalLoopState
     || props.stopReason
     || stateRibbon.value.length
@@ -347,6 +362,22 @@ function triggerStepResume(stepIndex: number) {
         :title="scaffold?.learnerSignalBasis || scaffold?.summary || scaffoldAdaptationLabel"
       >
         <span>学情策略 · {{ scaffoldAdaptationLabel }}</span>
+      </span>
+      <span
+        v-if="pedagogicalMoveText"
+        class="agent-trace-scaffold-badge"
+        data-testid="tutor-trace-pedagogical-move"
+        :title="scaffold?.summary || pedagogicalMoveText"
+      >
+        <span>{{ pedagogicalMoveText }}</span>
+      </span>
+      <span
+        v-if="evidenceLoadChipText"
+        class="agent-trace-pruned-badge"
+        data-testid="tutor-trace-evidence-metrics"
+        title="图谱理解证据强度 U 与交互负荷指数 L（规则代理）"
+      >
+        <span>{{ evidenceLoadChipText }}</span>
       </span>
       <span v-if="uniqueAgents.length" class="agent-trace-roles">
         {{ uniqueAgents.join(' · ') }}
