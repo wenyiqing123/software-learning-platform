@@ -289,10 +289,51 @@ public final class AgentObservabilityModels {
             long adjustingTurns,
             long fadedTurns,
             long automationBiasInterceptions,
-            long completedPmaLoops
+            long completedPmaLoops,
+            Map<String, Long> stageTransitions,
+            long loadReducedTurns,
+            long misconceptionTargetedTurns,
+            long expertiseFastFadeTurns,
+            double stallRecoveryRate
     ) {
+        public ScaffoldingMetrics {
+            stageTransitions = stageTransitions == null ? Map.of() : Map.copyOf(stageTransitions);
+        }
+
+        public ScaffoldingMetrics(
+                long planningTurns,
+                long monitoringTurns,
+                long adjustingTurns,
+                long fadedTurns,
+                long automationBiasInterceptions,
+                long completedPmaLoops
+        ) {
+            this(planningTurns, monitoringTurns, adjustingTurns, fadedTurns, automationBiasInterceptions, completedPmaLoops,
+                    Map.of(), 0L, 0L, 0L, 0.0);
+        }
+
         public static ScaffoldingMetrics empty() {
-            return new ScaffoldingMetrics(0L, 0L, 0L, 0L, 0L, 0L);
+            return new ScaffoldingMetrics(0L, 0L, 0L, 0L, 0L, 0L, Map.of(), 0L, 0L, 0L, 0.0);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record FaithfulnessMetrics(
+            long auditedRuns,
+            long verifiedRuns,
+            long cautionRuns,
+            long contradictionAlertRuns,
+            double avgSymbolicEntailment,
+            double avgContradictionRate,
+            double avgNetFidelity,
+            double avgTripleCoverage,
+            long directionInversionCount,
+            long negationConflictCount,
+            long qualifierOmittedCount,
+            long unsupportedNumberCount
+    ) {
+        public static FaithfulnessMetrics empty() {
+            return new FaithfulnessMetrics(0L, 0L, 0L, 0L, 0.0, 0.0, 0.0, 0.0, 0L, 0L, 0L, 0L);
         }
     }
 
@@ -308,7 +349,8 @@ public final class AgentObservabilityModels {
             String generatedAt,
             List<IntentStat> intents,
             @JsonInclude(JsonInclude.Include.NON_NULL) RuntimeResilienceMetrics runtimeResilience,
-            @JsonInclude(JsonInclude.Include.NON_NULL) ScaffoldingMetrics scaffolding
+            @JsonInclude(JsonInclude.Include.NON_NULL) ScaffoldingMetrics scaffolding,
+            @JsonInclude(JsonInclude.Include.NON_NULL) FaithfulnessMetrics faithfulness
     ) {
         public OverviewResponse {
             subAgents = subAgents == null ? List.of() : List.copyOf(subAgents);
@@ -327,9 +369,25 @@ public final class AgentObservabilityModels {
                 String complianceNotice,
                 String generatedAt,
                 List<IntentStat> intents,
+                RuntimeResilienceMetrics runtimeResilience,
+                ScaffoldingMetrics scaffolding
+        ) {
+            this(runtime, summary, subAgents, tools, hitl, recentTraces, complianceNotice, generatedAt, intents, runtimeResilience, scaffolding, null);
+        }
+
+        public OverviewResponse(
+                RuntimeHealth runtime,
+                SummaryMetrics summary,
+                List<SubAgentStat> subAgents,
+                List<ToolStat> tools,
+                HitlMetrics hitl,
+                List<RecentTraceItem> recentTraces,
+                String complianceNotice,
+                String generatedAt,
+                List<IntentStat> intents,
                 RuntimeResilienceMetrics runtimeResilience
         ) {
-            this(runtime, summary, subAgents, tools, hitl, recentTraces, complianceNotice, generatedAt, intents, runtimeResilience, null);
+            this(runtime, summary, subAgents, tools, hitl, recentTraces, complianceNotice, generatedAt, intents, runtimeResilience, null, null);
         }
 
         public OverviewResponse(
@@ -343,7 +401,7 @@ public final class AgentObservabilityModels {
                 String generatedAt,
                 List<IntentStat> intents
         ) {
-            this(runtime, summary, subAgents, tools, hitl, recentTraces, complianceNotice, generatedAt, intents, null, null);
+            this(runtime, summary, subAgents, tools, hitl, recentTraces, complianceNotice, generatedAt, intents, null, null, null);
         }
 
         public OverviewResponse(
@@ -356,7 +414,7 @@ public final class AgentObservabilityModels {
                 String complianceNotice,
                 String generatedAt
         ) {
-            this(runtime, summary, subAgents, tools, hitl, recentTraces, complianceNotice, generatedAt, List.of(), null, null);
+            this(runtime, summary, subAgents, tools, hitl, recentTraces, complianceNotice, generatedAt, List.of(), null, null, null);
         }
     }
 }

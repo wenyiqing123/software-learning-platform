@@ -37,8 +37,11 @@ import edu.wfust.learning.ai.agent.runtime.DistributedSessionLeaseManager.LeaseH
 import edu.wfust.learning.ai.agent.runtime.MidRunSteeringCoordinator;
 import edu.wfust.learning.ai.agent.runtime.ToolGuardAndRetryMiddleware;
 import edu.wfust.learning.ai.agent.scaffold.AdaptiveMetacognitiveScaffoldPolicy;
+import edu.wfust.learning.ai.agent.scaffold.LearnerScaffoldSignal;
 import edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels.ScaffoldDecision;
 import edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage;
+import edu.wfust.learning.common.faithfulness.FaithfulnessModels;
+import edu.wfust.learning.common.faithfulness.KnowledgeFaithfulnessAuditor;
 import edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService;
 import edu.wfust.learning.ai.agent.workspace.WorkspaceFileTools;
 import edu.wfust.learning.ai.agent.workspace.WorkspaceModels;
@@ -206,11 +209,19 @@ public class TutorAgentOrchestrator {
     private final MidRunSteeringCoordinator steeringCoordinator;
     private final DistributedSessionLeaseManager leaseManager;
     private volatile AdaptiveMetacognitiveScaffoldPolicy scaffoldPolicy = new AdaptiveMetacognitiveScaffoldPolicy(null);
+    private volatile LearningContextClient learningContextClient;
 
     @Autowired(required = false)
     void setScaffoldPolicy(AdaptiveMetacognitiveScaffoldPolicy scaffoldPolicy) {
         if (scaffoldPolicy != null) {
             this.scaffoldPolicy = scaffoldPolicy;
+        }
+    }
+
+    @Autowired(required = false)
+    void setLearningContextClient(LearningContextClient learningContextClient) {
+        if (learningContextClient != null) {
+            this.learningContextClient = learningContextClient;
         }
     }
 
@@ -712,13 +723,27 @@ public class TutorAgentOrchestrator {
                 throw AiFailure.modelEmpty();
             }
             String verifiedAnswer = normalizeAndVerifyAnswer(rawAnswer, reqCtx);
+            FaithfulnessModels.FaithfulnessAuditReport preAudit = auditFaithfulness(request, reqCtx, verifiedAnswer);
+            if (shouldAutoRepairFaithfulnessSync(route, reqCtx, preAudit)) {
+                String repairedAnswer = attemptSingleFaithfulnessRepairSync(
+                        request, reqCtx, route, effectiveStore, subAgentModel, permissionMiddleware,
+                        middlewares, runtimeSessionId, preAudit, usageAcc);
+                if (repairedAnswer != null && !repairedAnswer.isBlank()) {
+                    String normalizedRepair = normalizeAndVerifyAnswer(repairedAnswer, reqCtx);
+                    FaithfulnessModels.FaithfulnessAuditReport repairAudit = auditFaithfulness(request, reqCtx, normalizedRepair);
+                    if (isRepairImproved(preAudit, repairAudit)) {
+                        verifiedAnswer = normalizedRepair;
+                        preAudit = repairAudit;
+                    }
+                }
+            }
             planAndExecuteService.archiveWorkspaceStepIfNeeded(request, reqCtx, workspaceFileService, verifiedAnswer);
             archiveDocOrLocalWorkspaceIfNeeded(request, reqCtx, route, docOrLocalTurn, verifiedAnswer);
             reqCtx.settleRemainingPlanSteps(true, null);
             long totalMs = elapsedMs(startedAt);
             long generationMs = elapsedMs(genStart);
             AnswerResponse response = buildAnswerResponseWithVerified(
-                    request, reqCtx, verifiedAnswer, totalMs, retrievalMs, generationMs, usageAcc.toTokenUsage());
+                    request, reqCtx, verifiedAnswer, totalMs, retrievalMs, generationMs, usageAcc.toTokenUsage(), preAudit);
             recordObservability(reqCtx, "TUTOR_ASK", totalMs, usageAcc.toTokenUsage(), "SUCCESS");
             return response;
         } catch (RuntimeException ex) {
@@ -2026,6 +2051,19 @@ public class TutorAgentOrchestrator {
             long generationMs,
             AnswerResponse.TokenUsage usage
     ) {
+        return buildAnswerResponseWithVerified(request, reqCtx, verifiedAnswer, totalMs, retrievalMs, generationMs, usage, null);
+    }
+
+    private AnswerResponse buildAnswerResponseWithVerified(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            String verifiedAnswer,
+            long totalMs,
+            long retrievalMs,
+            long generationMs,
+            AnswerResponse.TokenUsage usage,
+            FaithfulnessModels.FaithfulnessAuditReport precomputedAudit
+    ) {
         List<PythonTriple> allowedTriples = reqCtx.allowedTriples();
         boolean matched = reqCtx.hasEvidence() && !allowedTriples.isEmpty();
         AnswerResponse.Provenance provenance = new AnswerResponse.Provenance(
@@ -2043,6 +2081,22 @@ public class TutorAgentOrchestrator {
         AgentLoopState finalState = reqCtx.stateMachine().currentState();
         AgentStopReason finalReason = reqCtx.stateMachine().stopReason();
         saveRunMetadata(reqCtx, finalState, finalReason, !finalState.isResumableState());
+
+        AnswerResponse.FaithfulnessAuditView auditView = null;
+        if (!finalState.isResumableState() && matched && properties.getFaithfulness().isEnabled()) {
+            FaithfulnessModels.FaithfulnessAuditReport auditReport = precomputedAudit != null
+                    ? precomputedAudit
+                    : auditFaithfulness(request, reqCtx, verifiedAnswer);
+            if (auditReport != null) {
+                auditView = AnswerResponse.FaithfulnessAuditView.from(auditReport);
+                if (auditView != null) {
+                    reqCtx.emitTrace("faithfulness_audited", auditView.toSseMap(reqCtx.traceId()));
+                }
+                if (observabilityStore != null) {
+                    observabilityStore.recordFaithfulnessAudit(auditReport);
+                }
+            }
+        }
 
         return new AnswerResponse(
                 request.question(),
@@ -2074,8 +2128,123 @@ public class TutorAgentOrchestrator {
                 finalReason == null ? null : finalReason.name(),
                 reqCtx.checkpointCount(),
                 finalState.isResumableState(),
-                reqCtx.scaffoldView()
+                reqCtx.scaffoldView(),
+                auditView
         );
+    }
+
+    private FaithfulnessModels.FaithfulnessAuditReport auditFaithfulness(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            String verifiedAnswer
+    ) {
+        if (properties == null || !properties.getFaithfulness().isEnabled()
+                || reqCtx == null || !reqCtx.hasEvidence() || reqCtx.allowedTriples().isEmpty()
+                || verifiedAnswer == null || verifiedAnswer.isBlank()) {
+            return null;
+        }
+        try {
+            List<PythonTriple> triples = reqCtx.allowedTriples();
+            List<FaithfulnessModels.EvidenceTripleInput> inputs = new java.util.ArrayList<>(triples.size());
+            for (int i = 0; i < triples.size(); i++) {
+                PythonTriple t = triples.get(i);
+                if (t == null) {
+                    continue;
+                }
+                String quote = "";
+                List<FaithfulnessModels.QualifierInput> qualifiers = List.of();
+                if (t.provenance() != null) {
+                    quote = t.provenance().evidenceQuote() == null ? "" : t.provenance().evidenceQuote();
+                    if (t.provenance().qualifiers() != null && !t.provenance().qualifiers().isEmpty()) {
+                        qualifiers = t.provenance().qualifiers().stream()
+                                .filter(q -> q != null && q.text() != null && !q.text().isBlank())
+                                .map(q -> new FaithfulnessModels.QualifierInput(q.kind(), q.text()))
+                                .toList();
+                    }
+                }
+                inputs.add(new FaithfulnessModels.EvidenceTripleInput(
+                        i + 1, t.subject(), t.predicate(), t.object(), quote, qualifiers));
+            }
+            return KnowledgeFaithfulnessAuditor.audit(
+                    request == null ? "" : request.effectiveQuestion(),
+                    verifiedAnswer,
+                    inputs
+            ).orElse(null);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private boolean shouldAutoRepairFaithfulnessSync(
+            IntentRouteDecision route,
+            StudentRequestContext reqCtx,
+            FaithfulnessModels.FaithfulnessAuditReport report
+    ) {
+        if (properties == null || !properties.getFaithfulness().isAutoRepairSyncEnabled()
+                || report == null
+                || !FaithfulnessModels.RISK_CONTRADICTION_ALERT.equals(report.riskLevel())
+                || reqCtx == null
+                || reqCtx.remainingTimeout().toMillis() <= 4000L) {
+            return false;
+        }
+        if (route != null) {
+            TutorIntent intent = route.intent();
+            if (intent == TutorIntent.DOC_AUTHORING
+                    || intent == TutorIntent.LOCAL_FILE_INSPECT
+                    || intent == TutorIntent.STUDY_ACTION_HITL) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private String attemptSingleFaithfulnessRepairSync(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            IntentRouteDecision route,
+            AgentStateStore effectiveStore,
+            Model subAgentModel,
+            ThreeStateToolPermissionMiddleware permissionMiddleware,
+            List<MiddlewareBase> middlewares,
+            String runtimeSessionId,
+            FaithfulnessModels.FaithfulnessAuditReport preAudit,
+            UsageAccumulator usageAcc
+    ) {
+        try {
+            StringBuilder repairPrompt = new StringBuilder();
+            repairPrompt.append("【证据一致性纠偏】上一版回复检测到与课程图谱三元组存在以下矛盾点，请严格依据图谱证据改写并保留 [序号] 引用：\n");
+            for (String w : preAudit.warningSummaries()) {
+                repairPrompt.append("- ").append(w).append('\n');
+            }
+            repairPrompt.append("原问题：").append(request == null ? "" : request.effectiveQuestion());
+            ReActAgent repairAgent = buildCoordinator(
+                    false, Math.min(2, properties.getMaxIters()), effectiveStore, subAgentModel,
+                    permissionMiddleware, middlewares, route);
+            RuntimeContext repairCtx = buildRuntimeContext(reqCtx, runtimeSessionId);
+            StringBuilder repairStreamed = new StringBuilder();
+            StringBuilder repairResult = new StringBuilder();
+            Msg msg = new UserMessage(List.of(TextBlock.builder().text(repairPrompt.toString()).build()));
+            repairAgent.prepareRun(List.of(msg), repairCtx)
+                    .stream()
+                    .doOnNext(ev -> handleAgentEvent(ev, repairStreamed, repairResult, usageAcc, null))
+                    .blockLast(reqCtx.remainingTimeout());
+            String text = !repairResult.isEmpty() ? repairResult.toString() : repairStreamed.toString();
+            return text == null || text.isBlank() ? null : text;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isRepairImproved(
+            FaithfulnessModels.FaithfulnessAuditReport before,
+            FaithfulnessModels.FaithfulnessAuditReport after
+    ) {
+        if (before == null || after == null) {
+            return false;
+        }
+        return after.contradictedClaims() < before.contradictedClaims()
+                || (after.contradictedClaims() == before.contradictedClaims()
+                && after.netFidelity() > before.netFidelity());
     }
 
     private void evaluateAndEmitScaffold(
@@ -2089,6 +2258,25 @@ public class TutorAgentOrchestrator {
         }
         try {
             boolean socraticGuidance = isSocraticGuidanceTurn(request, reqCtx);
+            boolean exempt = request == null
+                    || hasExecutionPlan
+                    || request.hasLocalFiles()
+                    || (route != null && (route.intent() == TutorIntent.DOC_AUTHORING
+                    || route.intent() == TutorIntent.LOCAL_FILE_INSPECT
+                    || route.intent() == TutorIntent.STUDY_ACTION_HITL
+                    || (route.intent() == TutorIntent.SOCRATIC_OR_FEYNMAN && !socraticGuidance)));
+            LearnerScaffoldSignal learnerSignal = null;
+            if (!exempt && properties != null && properties.getScaffolding().isSignalEnabled()) {
+                LearningContextClient client = this.learningContextClient != null
+                        ? this.learningContextClient
+                        : (learnerContextTools != null ? learnerContextTools.learningClient() : null);
+                if (client != null) {
+                    String focusEntity = reqCtx.allowedTriples().isEmpty()
+                            ? null
+                            : reqCtx.allowedTriples().getFirst().subject();
+                    learnerSignal = client.fetchLearnerScaffoldSignal(reqCtx, focusEntity);
+                }
+            }
             ScaffoldDecision decision = scaffoldPolicy.evaluate(
                     request,
                     reqCtx.userId(),
@@ -2096,17 +2284,14 @@ public class TutorAgentOrchestrator {
                     route,
                     hasExecutionPlan,
                     socraticGuidance,
-                    reqCtx.allowedTriples()
+                    reqCtx.allowedTriples(),
+                    learnerSignal
             );
             reqCtx.setScaffoldDecision(decision);
             if (decision != null && decision.stage() != MetacognitiveStage.NONE) {
                 reqCtx.emitTrace("scaffold_state", decision.toSseMap(reqCtx.traceId()));
                 if (observabilityStore != null) {
-                    observabilityStore.recordScaffoldDecision(
-                            decision.stage(),
-                            decision.automationBiasGuarded(),
-                            decision.fadedThisTurn()
-                    );
+                    observabilityStore.recordScaffoldDecision(decision);
                 }
             }
         } catch (RuntimeException ignored) {

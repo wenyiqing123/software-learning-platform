@@ -43,8 +43,20 @@ public final class MetacognitiveScaffoldModels {
             boolean automationBiasGuarded,
             int stallCount,
             int completedCycles,
-            String summary
+            String summary,
+            String adaptationMode,
+            String learnerSignalBasis
     ) {
+        public MetacognitiveScaffoldView(
+                String stage,
+                String stageLabel,
+                boolean automationBiasGuarded,
+                int stallCount,
+                int completedCycles,
+                String summary
+        ) {
+            this(stage, stageLabel, automationBiasGuarded, stallCount, completedCycles, summary, null, null);
+        }
     }
 
     public record ScaffoldDecision(
@@ -55,8 +67,25 @@ public final class MetacognitiveScaffoldModels {
             int stallCount,
             int completedCycles,
             String tailPromptConstraint,
-            String summary
+            String summary,
+            MetacognitiveStage previousStage,
+            String adaptationMode,
+            String learnerSignalBasis
     ) {
+        public ScaffoldDecision(
+                MetacognitiveStage stage,
+                String stageLabel,
+                boolean automationBiasGuarded,
+                boolean fadedThisTurn,
+                int stallCount,
+                int completedCycles,
+                String tailPromptConstraint,
+                String summary
+        ) {
+            this(stage, stageLabel, automationBiasGuarded, fadedThisTurn, stallCount, completedCycles,
+                    tailPromptConstraint, summary, MetacognitiveStage.NONE, "NONE", "");
+        }
+
         public static ScaffoldDecision none() {
             return new ScaffoldDecision(
                     MetacognitiveStage.NONE,
@@ -66,6 +95,9 @@ public final class MetacognitiveScaffoldModels {
                     0,
                     0,
                     "",
+                    "",
+                    MetacognitiveStage.NONE,
+                    "NONE",
                     ""
             );
         }
@@ -74,13 +106,19 @@ public final class MetacognitiveScaffoldModels {
             if (stage == null || stage == MetacognitiveStage.NONE) {
                 return null;
             }
+            String mode = (adaptationMode == null || adaptationMode.isBlank() || "NONE".equalsIgnoreCase(adaptationMode))
+                    ? null : adaptationMode;
+            String basis = (learnerSignalBasis == null || learnerSignalBasis.isBlank())
+                    ? null : learnerSignalBasis;
             return new MetacognitiveScaffoldView(
                     stage.name(),
                     stageLabel == null || stageLabel.isBlank() ? stage.label() : stageLabel,
                     automationBiasGuarded,
                     Math.max(0, stallCount),
                     Math.max(0, completedCycles),
-                    summary == null ? "" : summary
+                    summary == null ? "" : summary,
+                    mode,
+                    basis
             );
         }
 
@@ -90,11 +128,16 @@ public final class MetacognitiveScaffoldModels {
             map.put("stage", (stage == null ? MetacognitiveStage.NONE : stage).name());
             map.put("stageLabel", stageLabel == null || stageLabel.isBlank()
                     ? (stage == null ? MetacognitiveStage.NONE : stage).label() : stageLabel);
+            map.put("previousStage", (previousStage == null ? MetacognitiveStage.NONE : previousStage).name());
             map.put("automationBiasGuarded", automationBiasGuarded);
             map.put("fadedThisTurn", fadedThisTurn);
             map.put("stallCount", Math.max(0, stallCount));
             map.put("completedCycles", Math.max(0, completedCycles));
             map.put("summary", summary == null ? "" : summary);
+            map.put("adaptationMode", adaptationMode == null || adaptationMode.isBlank() ? "NONE" : adaptationMode);
+            if (learnerSignalBasis != null && !learnerSignalBasis.isBlank()) {
+                map.put("learnerSignalBasis", learnerSignalBasis);
+            }
             return map;
         }
     }

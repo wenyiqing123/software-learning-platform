@@ -196,4 +196,98 @@ class AdaptiveMetacognitiveScaffoldPolicyTest {
         String legacyOverview = new ObjectMapper().writeValueAsString(overview);
         assertThat(legacyOverview).contains("\"automationBiasInterceptions\":1");
     }
+
+    @Test
+    void appliesDualChannelLearnerAwareRulesAndExemptsWriteTools() {
+        AclSafeRedisScaffoldStateStore store = new AclSafeRedisScaffoldStateStore();
+        Clock fixed = Clock.fixed(Instant.parse("2026-12-23T09:00:00Z"), ZoneOffset.UTC);
+        AdaptiveMetacognitiveScaffoldPolicy policy = new AdaptiveMetacognitiveScaffoldPolicy(store, fixed);
+        List<PythonTriple> triples = List.of(
+                new PythonTriple("黑盒测试", "包括", "边界值分析与等价类划分", 0.92)
+        );
+
+        // 规则 1：高主观负荷预警 -> 常规概念问答激活 LOAD_REDUCED_CHUNKED
+        LearnerScaffoldSignal highLoadSignal = new LearnerScaffoldSignal(
+                "FOUNDATION_WEAK", "基础知识薄弱型", "RED", "黑盒测试", 0.38, true,
+                List.of("边界值与等价类混淆"), true, "HIGH_SUPPORT", "基于个人规则掌握度(38%)与近期较高主观负荷自评");
+        ScaffoldDecision dLoad = policy.evaluate(
+                new AnswerRequest("请解释黑盒测试", QaMode.RANKED),
+                "u-load", "s-load", route(TutorIntent.CONCEPT_QA), false, false, triples, highLoadSignal);
+        assertThat(dLoad.stage()).isEqualTo(MetacognitiveStage.PLANNING);
+        assertThat(dLoad.previousStage()).isEqualTo(MetacognitiveStage.NONE);
+        assertThat(dLoad.adaptationMode()).isEqualTo("LOAD_REDUCED_CHUNKED");
+        assertThat(dLoad.tailPromptConstraint()).contains("分段降载", "不超过 3 个核心要点");
+        assertThat(dLoad.learnerSignalBasis()).contains("38%");
+
+        // 规则 2：历史易错标签命中当前概念 -> MISCONCEPTION_TARGETED（不泄露题库答案）
+        LearnerScaffoldSignal miscSignal = new LearnerScaffoldSignal(
+                "APPLICATION_GAP", "应用迁移不足型", "YELLOW", "黑盒测试", 0.62, false,
+                List.of("边界值与等价类混淆"), false, "BALANCED", "基于近期错题易错标签");
+        ScaffoldDecision dMisc = policy.evaluate(
+                new AnswerRequest("边界值分析怎么设计？", QaMode.RANKED),
+                "u-misc", "s-misc", route(TutorIntent.CONCEPT_QA), false, false, triples, miscSignal);
+        assertThat(dMisc.stage()).isEqualTo(MetacognitiveStage.MONITORING);
+        assertThat(dMisc.adaptationMode()).isEqualTo("MISCONCEPTION_TARGETED");
+        assertThat(dMisc.tailPromptConstraint()).contains("边界值与等价类混淆").doesNotContain("answer_json");
+
+        // 规则 3：绿区高掌握 (>=0.80) 且非整题索答/非强开苏格拉底 -> EXPERTISE_FAST_FADE
+        LearnerScaffoldSignal expertSignal = new LearnerScaffoldSignal(
+                "STEADY_MASTERED", "稳固掌握进阶型", "GREEN", "黑盒测试", 0.88, false,
+                List.of(), false, "MINIMAL_FADE", "基于个人规则掌握度(88%)");
+        ScaffoldDecision dExpert = policy.evaluate(
+                new AnswerRequest("黑盒测试有哪些进阶边界？", QaMode.RANKED),
+                "u-exp", "s-exp", route(TutorIntent.CONCEPT_QA), false, false, triples, expertSignal);
+        assertThat(dExpert.stage()).isEqualTo(MetacognitiveStage.FADED);
+        assertThat(dExpert.adaptationMode()).isEqualTo("EXPERTISE_FAST_FADE");
+        assertThat(dExpert.tailPromptConstraint()).contains("高阶快退");
+
+        // 规则 4：DOC_AUTHORING / LOCAL_FILE_INSPECT / STUDY_ACTION_HITL / Plan 仍 100% 豁免
+        assertThat(policy.evaluate(
+                new AnswerRequest("整理讲义.md", QaMode.RANKED),
+                "u-load", "s-ex", route(TutorIntent.DOC_AUTHORING), false, false, triples, highLoadSignal).stage())
+                .isEqualTo(MetacognitiveStage.NONE);
+        assertThat(policy.evaluate(
+                new AnswerRequest("加入闪卡", QaMode.RANKED),
+                "u-load", "s-ex", route(TutorIntent.STUDY_ACTION_HITL), false, false, triples, highLoadSignal).stage())
+                .isEqualTo(MetacognitiveStage.NONE);
+        assertThat(policy.evaluate(
+                new AnswerRequest("/plan 制定规划", QaMode.RANKED),
+                "u-load", "s-ex", route(TutorIntent.DIAGNOSIS_AND_PLAN), true, false, triples, highLoadSignal).stage())
+                .isEqualTo(MetacognitiveStage.NONE);
+    }
+
+    @Test
+    void learningContextClientReturnsNullOnTimeoutWithoutBlocking() throws Exception {
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/diagnosis/learner-scaffold-signal", exchange -> {
+            try {
+                Thread.sleep(700L);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            byte[] body = "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var client = new edu.wfust.learning.ai.agent.LearningContextClient(
+                    "http://127.0.0.1:" + server.getAddress().getPort(),
+                    Duration.ofMillis(400),
+                    Duration.ofMillis(400),
+                    tools.jackson.databind.json.JsonMapper.builder().build()
+            );
+            var ctx = new edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext(
+                    "42", "Bearer mock", "trace-timeout", "sess-1", false, Duration.ofSeconds(5), null);
+            long t0 = System.nanoTime();
+            LearnerScaffoldSignal result = client.fetchLearnerScaffoldSignal(ctx, "黑盒测试");
+            long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
+            assertThat(result).isNull();
+            assertThat(elapsedMs).isLessThan(1500L);
+        } finally {
+            server.stop(0);
+        }
+    }
 }

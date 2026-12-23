@@ -125,6 +125,12 @@ agentscope:
     max-steps: ${AGENTSCOPE_PLANNER_MAX_STEPS:4}
     planner-timeout: ${AGENTSCOPE_PLANNER_TIMEOUT:5s}
     planner-max-tokens: ${AGENTSCOPE_PLANNER_MAX_TOKENS:1024}
+  faithfulness:
+    enabled: ${AGENTSCOPE_FAITHFULNESS_ENABLED:true}
+    auto-repair-sync-enabled: ${AGENTSCOPE_FAITHFULNESS_AUTO_REPAIR_SYNC:false}
+  scaffolding:
+    signal-enabled: ${AGENTSCOPE_SCAFFOLDING_SIGNAL_ENABLED:true}
+    signal-timeout: ${AGENTSCOPE_SCAFFOLDING_SIGNAL_TIMEOUT:400ms}
   runtime:
     enabled: ${AGENTSCOPE_RUNTIME_ENABLED:true}
     max-loop-steps: ${AGENTSCOPE_RUNTIME_MAX_LOOP_STEPS:8}

@@ -9,6 +9,7 @@ import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.BulkheadDomainStat;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.CheckpointSteerMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.ContextOffloadMetrics;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.FaithfulnessMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.HitlMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.IntentStat;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.OverviewResponse;
@@ -27,7 +28,9 @@ import edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteView;
 import edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher;
 import edu.wfust.learning.ai.agent.runtime.AgentRunModels.SteerAction;
 import edu.wfust.learning.ai.agent.runtime.ToolErrorCategory;
+import edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels.ScaffoldDecision;
 import edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage;
+import edu.wfust.learning.common.faithfulness.FaithfulnessModels;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -160,6 +163,23 @@ public class AgentObservabilityStore {
     private long scaffoldFadedTurns;
     private long automationBiasInterceptions;
     private long completedPmaLoops;
+    private long scaffoldLoadReducedTurns;
+    private long scaffoldMisconceptionTargetedTurns;
+    private long scaffoldExpertiseFastFadeTurns;
+    private final Map<String, Long> scaffoldStageTransitions = new LinkedHashMap<>();
+
+    private long faithfulnessAuditedRuns;
+    private long faithfulnessVerifiedRuns;
+    private long faithfulnessCautionRuns;
+    private long faithfulnessContradictionAlertRuns;
+    private double faithfulnessEntailmentSum;
+    private double faithfulnessContradictionSum;
+    private double faithfulnessNetFidelitySum;
+    private double faithfulnessCoverageSum;
+    private long faithfulnessDirectionInversionCount;
+    private long faithfulnessNegationConflictCount;
+    private long faithfulnessQualifierOmittedCount;
+    private long faithfulnessUnsupportedNumberCount;
     private volatile AgentBulkheadDispatcher bulkheadDispatcher;
 
     private final Map<String, Long> subAgentInvocations = new LinkedHashMap<>();
@@ -489,7 +509,7 @@ public class AgentObservabilityStore {
     }
 
     /**
-     * 记录自适应元认知支架阶段流转与防自动化偏见拦截计数（异常全隔离，绝不保存学生原文）。
+     * 记录自适应元认知支架阶段流转、双通道适配模式与防自动化偏见拦截计数（异常全隔离，绝不保存学生原文）。
      */
     public void recordScaffoldDecision(
             MetacognitiveStage stage,
@@ -499,6 +519,28 @@ public class AgentObservabilityStore {
         if (stage == null || stage == MetacognitiveStage.NONE) {
             return;
         }
+        recordScaffoldDecision(new ScaffoldDecision(
+                stage,
+                stage.label(),
+                automationBiasGuarded,
+                completedPmaLoop,
+                0,
+                completedPmaLoop ? 1 : 0,
+                "",
+                "",
+                MetacognitiveStage.NONE,
+                "NONE",
+                ""
+        ));
+    }
+
+    public void recordScaffoldDecision(ScaffoldDecision decision) {
+        if (decision == null || decision.stage() == null || decision.stage() == MetacognitiveStage.NONE) {
+            return;
+        }
+        MetacognitiveStage stage = decision.stage();
+        MetacognitiveStage prev = decision.previousStage() == null ? MetacognitiveStage.NONE : decision.previousStage();
+        String adaptationMode = decision.adaptationMode() == null ? "NONE" : decision.adaptationMode().trim().toUpperCase();
         try {
             ensureSnapshotLoaded();
             PersistedSnapshot snapshotToPersist;
@@ -511,17 +553,72 @@ public class AgentObservabilityStore {
                     default -> {
                     }
                 }
-                if (automationBiasGuarded && stage == MetacognitiveStage.PLANNING) {
+                if (decision.automationBiasGuarded() && stage == MetacognitiveStage.PLANNING) {
                     automationBiasInterceptions++;
                 }
-                if (completedPmaLoop) {
+                if (decision.fadedThisTurn()) {
                     completedPmaLoops++;
+                }
+                if (prev != MetacognitiveStage.NONE || stage != MetacognitiveStage.NONE) {
+                    String edgeKey = prev.name() + "->" + stage.name();
+                    scaffoldStageTransitions.merge(edgeKey, 1L, Long::sum);
+                }
+                switch (adaptationMode) {
+                    case "LOAD_REDUCED_CHUNKED" -> scaffoldLoadReducedTurns++;
+                    case "MISCONCEPTION_TARGETED" -> scaffoldMisconceptionTargetedTurns++;
+                    case "EXPERTISE_FAST_FADE" -> scaffoldExpertiseFastFadeTurns++;
+                    default -> {
+                    }
                 }
                 snapshotToPersist = toPersistedSnapshotLocked();
             }
             persistSnapshotQuietly(snapshotToPersist);
         } catch (Throwable ex) {
             log.debug("Ignored observability recordScaffoldDecision error: {}", ex.getMessage());
+        }
+    }
+
+    /**
+     * 记录 KG-FVA 声明级忠实度审计脱敏指标（仅汇总数值与分类计数，绝不保存答案或声明正文）。
+     */
+    public void recordFaithfulnessAudit(FaithfulnessModels.FaithfulnessAuditReport report) {
+        if (report == null) {
+            return;
+        }
+        try {
+            ensureSnapshotLoaded();
+            PersistedSnapshot snapshotToPersist;
+            synchronized (lock) {
+                faithfulnessAuditedRuns++;
+                switch (report.riskLevel()) {
+                    case FaithfulnessModels.RISK_VERIFIED -> faithfulnessVerifiedRuns++;
+                    case FaithfulnessModels.RISK_CONTRADICTION_ALERT -> faithfulnessContradictionAlertRuns++;
+                    default -> faithfulnessCautionRuns++;
+                }
+                faithfulnessEntailmentSum += finiteOrZero(report.symbolicEntailment());
+                faithfulnessContradictionSum += finiteOrZero(report.contradictionRate());
+                faithfulnessNetFidelitySum += finiteOrZero(report.netFidelity());
+                faithfulnessCoverageSum += finiteOrZero(report.tripleCoverage());
+                for (FaithfulnessModels.ClaimVerdict v : report.claimVerdicts()) {
+                    if (v == null || v.issueFlags() == null) {
+                        continue;
+                    }
+                    for (String flag : v.issueFlags()) {
+                        switch (flag) {
+                            case FaithfulnessModels.FLAG_DIRECTION_INVERSION -> faithfulnessDirectionInversionCount++;
+                            case FaithfulnessModels.FLAG_NEGATION_CONFLICT -> faithfulnessNegationConflictCount++;
+                            case FaithfulnessModels.FLAG_QUALIFIER_OMITTED -> faithfulnessQualifierOmittedCount++;
+                            case FaithfulnessModels.FLAG_UNSUPPORTED_NUMBER -> faithfulnessUnsupportedNumberCount++;
+                            default -> {
+                            }
+                        }
+                    }
+                }
+                snapshotToPersist = toPersistedSnapshotLocked();
+            }
+            persistSnapshotQuietly(snapshotToPersist);
+        } catch (Throwable ex) {
+            log.debug("Ignored observability recordFaithfulnessAudit error: {}", ex.getMessage());
         }
     }
 
@@ -828,14 +925,42 @@ public class AgentObservabilityStore {
                     )
             );
 
+            long aToM = scaffoldStageTransitions.getOrDefault("ADJUSTING->MONITORING", 0L);
+            long aToF = scaffoldStageTransitions.getOrDefault("ADJUSTING->FADED", 0L);
+            double stallRecoveryRate = scaffoldAdjustingTurns == 0
+                    ? 0.0
+                    : roundFourDecimals(Math.min(1.0, (double) (aToM + aToF) / scaffoldAdjustingTurns));
+
             ScaffoldingMetrics scaffolding = new ScaffoldingMetrics(
                     scaffoldPlanningTurns,
                     scaffoldMonitoringTurns,
                     scaffoldAdjustingTurns,
                     scaffoldFadedTurns,
                     automationBiasInterceptions,
-                    completedPmaLoops
+                    completedPmaLoops,
+                    Map.copyOf(scaffoldStageTransitions),
+                    scaffoldLoadReducedTurns,
+                    scaffoldMisconceptionTargetedTurns,
+                    scaffoldExpertiseFastFadeTurns,
+                    stallRecoveryRate
             );
+
+            FaithfulnessMetrics faithfulness = faithfulnessAuditedRuns == 0
+                    ? FaithfulnessMetrics.empty()
+                    : new FaithfulnessMetrics(
+                            faithfulnessAuditedRuns,
+                            faithfulnessVerifiedRuns,
+                            faithfulnessCautionRuns,
+                            faithfulnessContradictionAlertRuns,
+                            roundFourDecimals(faithfulnessEntailmentSum / faithfulnessAuditedRuns),
+                            roundFourDecimals(faithfulnessContradictionSum / faithfulnessAuditedRuns),
+                            roundFourDecimals(faithfulnessNetFidelitySum / faithfulnessAuditedRuns),
+                            roundFourDecimals(faithfulnessCoverageSum / faithfulnessAuditedRuns),
+                            faithfulnessDirectionInversionCount,
+                            faithfulnessNegationConflictCount,
+                            faithfulnessQualifierOmittedCount,
+                            faithfulnessUnsupportedNumberCount
+                    );
 
             return new OverviewResponse(
                     runtime,
@@ -848,7 +973,8 @@ public class AgentObservabilityStore {
                     Instant.ofEpochMilli(clock.millis()).toString(),
                     intents,
                     runtimeResilience,
-                    scaffolding
+                    scaffolding,
+                    faithfulness
             );
         }
     }
@@ -946,7 +1072,7 @@ public class AgentObservabilityStore {
                 return;
             }
             synchronized (lock) {
-                if (this.totalRuns > 0 || this.totalProposals > 0) {
+                if (this.totalRuns > 0 || this.totalProposals > 0 || this.faithfulnessAuditedRuns > 0) {
                     return;
                 }
                 this.totalRuns = Math.max(0L, loaded.totalRuns());
@@ -990,6 +1116,24 @@ public class AgentObservabilityStore {
                 this.scaffoldFadedTurns = Math.max(0L, loaded.scaffoldFadedTurns());
                 this.automationBiasInterceptions = Math.max(0L, loaded.automationBiasInterceptions());
                 this.completedPmaLoops = Math.max(0L, loaded.completedPmaLoops());
+                this.scaffoldLoadReducedTurns = Math.max(0L, loaded.scaffoldLoadReducedTurns());
+                this.scaffoldMisconceptionTargetedTurns = Math.max(0L, loaded.scaffoldMisconceptionTargetedTurns());
+                this.scaffoldExpertiseFastFadeTurns = Math.max(0L, loaded.scaffoldExpertiseFastFadeTurns());
+                if (loaded.scaffoldStageTransitions() != null) {
+                    this.scaffoldStageTransitions.putAll(loaded.scaffoldStageTransitions());
+                }
+                this.faithfulnessAuditedRuns = Math.max(0L, loaded.faithfulnessAuditedRuns());
+                this.faithfulnessVerifiedRuns = Math.max(0L, loaded.faithfulnessVerifiedRuns());
+                this.faithfulnessCautionRuns = Math.max(0L, loaded.faithfulnessCautionRuns());
+                this.faithfulnessContradictionAlertRuns = Math.max(0L, loaded.faithfulnessContradictionAlertRuns());
+                this.faithfulnessEntailmentSum = finiteOrZero(loaded.faithfulnessEntailmentSum());
+                this.faithfulnessContradictionSum = finiteOrZero(loaded.faithfulnessContradictionSum());
+                this.faithfulnessNetFidelitySum = finiteOrZero(loaded.faithfulnessNetFidelitySum());
+                this.faithfulnessCoverageSum = finiteOrZero(loaded.faithfulnessCoverageSum());
+                this.faithfulnessDirectionInversionCount = Math.max(0L, loaded.faithfulnessDirectionInversionCount());
+                this.faithfulnessNegationConflictCount = Math.max(0L, loaded.faithfulnessNegationConflictCount());
+                this.faithfulnessQualifierOmittedCount = Math.max(0L, loaded.faithfulnessQualifierOmittedCount());
+                this.faithfulnessUnsupportedNumberCount = Math.max(0L, loaded.faithfulnessUnsupportedNumberCount());
                 if (loaded.stopReasonDistribution() != null) {
                     this.stopReasonDistribution.putAll(loaded.stopReasonDistribution());
                 }
@@ -1102,7 +1246,23 @@ public class AgentObservabilityStore {
                 scaffoldAdjustingTurns,
                 scaffoldFadedTurns,
                 automationBiasInterceptions,
-                completedPmaLoops
+                completedPmaLoops,
+                Map.copyOf(scaffoldStageTransitions),
+                scaffoldLoadReducedTurns,
+                scaffoldMisconceptionTargetedTurns,
+                scaffoldExpertiseFastFadeTurns,
+                faithfulnessAuditedRuns,
+                faithfulnessVerifiedRuns,
+                faithfulnessCautionRuns,
+                faithfulnessContradictionAlertRuns,
+                faithfulnessEntailmentSum,
+                faithfulnessContradictionSum,
+                faithfulnessNetFidelitySum,
+                faithfulnessCoverageSum,
+                faithfulnessDirectionInversionCount,
+                faithfulnessNegationConflictCount,
+                faithfulnessQualifierOmittedCount,
+                faithfulnessUnsupportedNumberCount
         );
     }
 
@@ -1128,7 +1288,15 @@ public class AgentObservabilityStore {
     }
 
     private static double roundOneDecimal(double val) {
-        return Math.round(val * 10.0) / 10.0;
+        return Double.isFinite(val) ? Math.round(val * 10.0) / 10.0 : 0.0;
+    }
+
+    private static double roundFourDecimals(double val) {
+        return Double.isFinite(val) ? Math.round(val * 10_000.0) / 10_000.0 : 0.0;
+    }
+
+    private static double finiteOrZero(Double val) {
+        return (val == null || !Double.isFinite(val)) ? 0.0 : val;
     }
 
     private static final class ToolAccumulator {
@@ -1267,8 +1435,90 @@ public class AgentObservabilityStore {
             long scaffoldAdjustingTurns,
             long scaffoldFadedTurns,
             long automationBiasInterceptions,
-            long completedPmaLoops
+            long completedPmaLoops,
+            Map<String, Long> scaffoldStageTransitions,
+            long scaffoldLoadReducedTurns,
+            long scaffoldMisconceptionTargetedTurns,
+            long scaffoldExpertiseFastFadeTurns,
+            long faithfulnessAuditedRuns,
+            long faithfulnessVerifiedRuns,
+            long faithfulnessCautionRuns,
+            long faithfulnessContradictionAlertRuns,
+            double faithfulnessEntailmentSum,
+            double faithfulnessContradictionSum,
+            double faithfulnessNetFidelitySum,
+            double faithfulnessCoverageSum,
+            long faithfulnessDirectionInversionCount,
+            long faithfulnessNegationConflictCount,
+            long faithfulnessQualifierOmittedCount,
+            long faithfulnessUnsupportedNumberCount
     ) {
+        public PersistedSnapshot(
+                long totalRuns,
+                long successRuns,
+                long failedRuns,
+                long degradedRuns,
+                long durationSumMs,
+                long totalEstimatedTokens,
+                long socraticRuns,
+                long feynmanRuns,
+                long feynmanConvergedCount,
+                long parallelFanoutRuns,
+                long fanoutWallClockSumMs,
+                long workspaceFileOperations,
+                List<Long> durationSamples,
+                long totalProposals,
+                long pendingCount,
+                long approvedCount,
+                long rejectedCount,
+                long expiredCount,
+                long failedCount,
+                Map<String, Long> subAgentInvocations,
+                List<PersistedTool> tools,
+                List<RecentTraceItem> recentTraces,
+                long routedRuns,
+                long prunedToolCallsTotal,
+                long planRuns,
+                Map<String, Long> intentDistribution,
+                long preValidationRejects,
+                long transientErrors,
+                long validationErrors,
+                long fatalErrors,
+                long toolRetryAttempts,
+                long toolRetrySuccesses,
+                long loopDetections,
+                long circuitBreaks,
+                long offloadCount,
+                long offloadReadCount,
+                long totalOffloadedChars,
+                long checkpointSaves,
+                long steerAppendCount,
+                long steerRedirectCount,
+                long steerAbortCount,
+                long resumeAttempts,
+                long resumeSuccesses,
+                Map<String, Long> stopReasonDistribution,
+                long scaffoldPlanningTurns,
+                long scaffoldMonitoringTurns,
+                long scaffoldAdjustingTurns,
+                long scaffoldFadedTurns,
+                long automationBiasInterceptions,
+                long completedPmaLoops
+        ) {
+            this(totalRuns, successRuns, failedRuns, degradedRuns, durationSumMs, totalEstimatedTokens,
+                    socraticRuns, feynmanRuns, feynmanConvergedCount, parallelFanoutRuns, fanoutWallClockSumMs,
+                    workspaceFileOperations, durationSamples, totalProposals, pendingCount, approvedCount,
+                    rejectedCount, expiredCount, failedCount, subAgentInvocations, tools, recentTraces,
+                    routedRuns, prunedToolCallsTotal, planRuns, intentDistribution,
+                    preValidationRejects, transientErrors, validationErrors, fatalErrors, toolRetryAttempts,
+                    toolRetrySuccesses, loopDetections, circuitBreaks, offloadCount, offloadReadCount,
+                    totalOffloadedChars, checkpointSaves, steerAppendCount, steerRedirectCount, steerAbortCount,
+                    resumeAttempts, resumeSuccesses, stopReasonDistribution,
+                    scaffoldPlanningTurns, scaffoldMonitoringTurns, scaffoldAdjustingTurns, scaffoldFadedTurns,
+                    automationBiasInterceptions, completedPmaLoops,
+                    Map.of(), 0L, 0L, 0L,
+                    0L, 0L, 0L, 0L, 0.0, 0.0, 0.0, 0.0, 0L, 0L, 0L, 0L);
+        }
         public PersistedSnapshot(
                 long totalRuns,
                 long successRuns,
@@ -1470,7 +1720,23 @@ public class AgentObservabilityStore {
                 @JsonProperty("scaffoldAdjustingTurns") Long scaffoldAdjustingTurns,
                 @JsonProperty("scaffoldFadedTurns") Long scaffoldFadedTurns,
                 @JsonProperty("automationBiasInterceptions") Long automationBiasInterceptions,
-                @JsonProperty("completedPmaLoops") Long completedPmaLoops
+                @JsonProperty("completedPmaLoops") Long completedPmaLoops,
+                @JsonProperty("scaffoldStageTransitions") Map<String, Long> scaffoldStageTransitions,
+                @JsonProperty("scaffoldLoadReducedTurns") Long scaffoldLoadReducedTurns,
+                @JsonProperty("scaffoldMisconceptionTargetedTurns") Long scaffoldMisconceptionTargetedTurns,
+                @JsonProperty("scaffoldExpertiseFastFadeTurns") Long scaffoldExpertiseFastFadeTurns,
+                @JsonProperty("faithfulnessAuditedRuns") Long faithfulnessAuditedRuns,
+                @JsonProperty("faithfulnessVerifiedRuns") Long faithfulnessVerifiedRuns,
+                @JsonProperty("faithfulnessCautionRuns") Long faithfulnessCautionRuns,
+                @JsonProperty("faithfulnessContradictionAlertRuns") Long faithfulnessContradictionAlertRuns,
+                @JsonProperty("faithfulnessEntailmentSum") Double faithfulnessEntailmentSum,
+                @JsonProperty("faithfulnessContradictionSum") Double faithfulnessContradictionSum,
+                @JsonProperty("faithfulnessNetFidelitySum") Double faithfulnessNetFidelitySum,
+                @JsonProperty("faithfulnessCoverageSum") Double faithfulnessCoverageSum,
+                @JsonProperty("faithfulnessDirectionInversionCount") Long faithfulnessDirectionInversionCount,
+                @JsonProperty("faithfulnessNegationConflictCount") Long faithfulnessNegationConflictCount,
+                @JsonProperty("faithfulnessQualifierOmittedCount") Long faithfulnessQualifierOmittedCount,
+                @JsonProperty("faithfulnessUnsupportedNumberCount") Long faithfulnessUnsupportedNumberCount
         ) {
             return new PersistedSnapshot(
                     zeroIfNull(totalRuns),
@@ -1522,12 +1788,32 @@ public class AgentObservabilityStore {
                     zeroIfNull(scaffoldAdjustingTurns),
                     zeroIfNull(scaffoldFadedTurns),
                     zeroIfNull(automationBiasInterceptions),
-                    zeroIfNull(completedPmaLoops)
+                    zeroIfNull(completedPmaLoops),
+                    scaffoldStageTransitions == null ? Map.of() : scaffoldStageTransitions,
+                    zeroIfNull(scaffoldLoadReducedTurns),
+                    zeroIfNull(scaffoldMisconceptionTargetedTurns),
+                    zeroIfNull(scaffoldExpertiseFastFadeTurns),
+                    zeroIfNull(faithfulnessAuditedRuns),
+                    zeroIfNull(faithfulnessVerifiedRuns),
+                    zeroIfNull(faithfulnessCautionRuns),
+                    zeroIfNull(faithfulnessContradictionAlertRuns),
+                    zeroDoubleIfNull(faithfulnessEntailmentSum),
+                    zeroDoubleIfNull(faithfulnessContradictionSum),
+                    zeroDoubleIfNull(faithfulnessNetFidelitySum),
+                    zeroDoubleIfNull(faithfulnessCoverageSum),
+                    zeroIfNull(faithfulnessDirectionInversionCount),
+                    zeroIfNull(faithfulnessNegationConflictCount),
+                    zeroIfNull(faithfulnessQualifierOmittedCount),
+                    zeroIfNull(faithfulnessUnsupportedNumberCount)
             );
         }
 
         private static long zeroIfNull(Long val) {
             return val == null ? 0L : val;
+        }
+
+        private static double zeroDoubleIfNull(Double val) {
+            return (val == null || !Double.isFinite(val)) ? 0.0 : val;
         }
     }
 }

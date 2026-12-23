@@ -3,10 +3,12 @@ package edu.wfust.learning.ai.agent;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
 import edu.wfust.learning.ai.agent.runtime.ClassifiedToolException;
 import edu.wfust.learning.ai.agent.runtime.ToolErrorCategory;
+import edu.wfust.learning.ai.agent.scaffold.LearnerScaffoldSignal;
 import edu.wfust.learning.common.TraceHeaders;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -39,6 +41,7 @@ public class LearningContextClient {
     );
 
     private final RestClient client;
+    private final RestClient signalClient;
     private final ObjectMapper json;
 
     @Autowired
@@ -46,14 +49,62 @@ public class LearningContextClient {
             @Value("${learning.service.base-url:http://127.0.0.1:8081}") String baseUrl,
             @Value("${learning.service.connect-timeout:3s}") Duration connectTimeout,
             @Value("${learning.service.read-timeout:20s}") Duration readTimeout,
+            ObjectMapper json,
+            ObjectProvider<AgentScopeProperties> propertiesProvider
+    ) {
+        this(
+                buildDefaultRestClient(baseUrl, connectTimeout, readTimeout),
+                buildSignalRestClient(baseUrl, resolveSignalTimeout(propertiesProvider)),
+                json
+        );
+    }
+
+    public LearningContextClient(
+            String baseUrl,
+            Duration connectTimeout,
+            Duration readTimeout,
             ObjectMapper json
     ) {
-        this(buildDefaultRestClient(baseUrl, connectTimeout, readTimeout), json);
+        this(
+                buildDefaultRestClient(baseUrl, connectTimeout, readTimeout),
+                buildSignalRestClient(baseUrl, Duration.ofMillis(400)),
+                json
+        );
     }
 
     LearningContextClient(RestClient client, ObjectMapper json) {
+        this(client, client, json);
+    }
+
+    LearningContextClient(RestClient client, RestClient signalClient, ObjectMapper json) {
         this.client = client;
+        this.signalClient = signalClient == null ? client : signalClient;
         this.json = json;
+    }
+
+    private static Duration resolveSignalTimeout(ObjectProvider<AgentScopeProperties> propertiesProvider) {
+        AgentScopeProperties props = propertiesProvider == null ? null : propertiesProvider.getIfAvailable();
+        if (props != null && props.getScaffolding() != null && props.getScaffolding().getSignalTimeout() != null) {
+            return props.getScaffolding().getSignalTimeout();
+        }
+        return Duration.ofMillis(400);
+    }
+
+    private static RestClient buildSignalRestClient(String baseUrl, Duration signalTimeout) {
+        Duration effective = (signalTimeout == null || signalTimeout.toMillis() < 100L)
+                ? Duration.ofMillis(400)
+                : signalTimeout;
+        Duration connect = effective.compareTo(Duration.ofMillis(400)) > 0 ? Duration.ofMillis(400) : effective;
+        HttpClient httpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(connect)
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
+        factory.setReadTimeout(effective);
+        return RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(factory)
+                .build();
     }
 
     private static RestClient buildDefaultRestClient(String baseUrl, Duration connectTimeout, Duration readTimeout) {
@@ -238,6 +289,70 @@ public class LearningContextClient {
             out.put("steps", nodes);
             return out;
         }, "先修知识路径");
+    }
+
+    /**
+     * 以短超时（默认 400ms）非阻塞拉取学生脱敏学情支架信号；
+     * 匿名、超时、网络故障或解析异常一律静默返回 null，绝不阻断主问答流程。
+     */
+    public LearnerScaffoldSignal fetchLearnerScaffoldSignal(StudentRequestContext ctx, String focusEntity) {
+        String auth = ctx == null ? null : ctx.authorizationHeader();
+        if (auth == null || auth.isBlank() || ctx.userId() == null
+                || ctx.userId().isBlank() || "anonymous".equalsIgnoreCase(ctx.userId().trim())) {
+            return null;
+        }
+        String traceId = ctx.traceId();
+        if (traceId == null || traceId.isBlank()) {
+            traceId = MDC.get(TraceHeaders.MDC_KEY);
+        }
+        final String finalTraceId = traceId;
+        final String cleanFocus = (focusEntity == null || focusEntity.isBlank()) ? null : truncate(focusEntity.trim(), 120);
+        try {
+            RestClient.RequestHeadersSpec<?> spec = signalClient.get()
+                    .uri(uriBuilder -> {
+                        uriBuilder.path("/api/diagnosis/learner-scaffold-signal");
+                        if (cleanFocus != null) {
+                            uriBuilder.queryParam("focusEntity", cleanFocus);
+                        }
+                        return uriBuilder.build();
+                    })
+                    .header("Authorization", auth);
+            if (finalTraceId != null && !finalTraceId.isBlank()) {
+                spec = spec.header(TraceHeaders.REQUEST_ID, finalTraceId);
+            }
+            String body = spec.retrieve().body(String.class);
+            if (body == null || body.isBlank()) {
+                return null;
+            }
+            JsonNode tree = json.readTree(body);
+            List<String> tags = new ArrayList<>();
+            JsonNode tagsNode = tree.path("recentMisconceptionTags");
+            if (tagsNode.isArray()) {
+                for (JsonNode t : tagsNode) {
+                    if (t != null && t.isString() && !t.asText().isBlank() && tags.size() < 2) {
+                        tags.add(t.asText().trim());
+                    }
+                }
+            }
+            Double mastery = tree.hasNonNull("focusConceptMastery") && tree.path("focusConceptMastery").isNumber()
+                    ? tree.path("focusConceptMastery").asDouble()
+                    : null;
+            return new LearnerScaffoldSignal(
+                    textOrNull(tree, "profileType"),
+                    textOrNull(tree, "profileLabel"),
+                    textOrNull(tree, "autonomyLevel"),
+                    textOrNull(tree, "focusConceptName"),
+                    mastery,
+                    tree.path("prerequisiteBlocked").asBoolean(false),
+                    tags,
+                    tree.path("recentHighLoadAlert").asBoolean(false),
+                    textOrNull(tree, "recommendedHintIntensity"),
+                    textOrNull(tree, "signalBasis")
+            );
+        } catch (Exception ex) {
+            log.debug("学情支架信号读取超时或降级（不影响主问答）: {}", ex.getMessage());
+            return null;
+        }
     }
 
     public String getPublishedMicroLesson(StudentRequestContext ctx, Long courseId, Long sectionId) {

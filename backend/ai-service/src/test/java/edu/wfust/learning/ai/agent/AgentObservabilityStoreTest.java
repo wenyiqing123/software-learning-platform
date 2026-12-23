@@ -238,4 +238,76 @@ class AgentObservabilityStoreTest {
             bulkhead.destroy();
         }
     }
+
+    @Test
+    void aggregatesFaithfulnessMetricsAndMetacognitiveTransitionsFromLegacySnapshot() {
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getSession().setStore("redis");
+        String legacyJson = """
+                {
+                  "totalRuns": 2,
+                  "successRuns": 2,
+                  "failedRuns": 0,
+                  "degradedRuns": 0,
+                  "durationSumMs": 400,
+                  "totalEstimatedTokens": 600,
+                  "socraticRuns": 1,
+                  "scaffoldPlanningTurns": 1,
+                  "scaffoldAdjustingTurns": 1
+                }
+                """;
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get("slp:as:obs:overview")).thenReturn(legacyJson);
+
+        AgentObservabilityStore store = new AgentObservabilityStore(
+                props, redis, new SanitizedStudioBridge(props), Clock.systemUTC());
+
+        store.recordScaffoldDecision(new edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels.ScaffoldDecision(
+                edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.ADJUSTING,
+                "降负荷线索 · A", false, false, 1, 0, "", "卡壳",
+                edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.MONITORING, "LOAD_REDUCED_CHUNKED", "负荷预警"));
+        store.recordScaffoldDecision(new edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels.ScaffoldDecision(
+                edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.FADED,
+                "支架消退 · 完整归纳", false, true, 0, 1, "", "恢复",
+                edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.ADJUSTING, "EXPERTISE_FAST_FADE", "掌握稳固"));
+
+        var report = new edu.wfust.learning.common.faithfulness.FaithfulnessModels.FaithfulnessAuditReport(
+                "CONTRADICTION_ALERT", 0.5, 0.5, 0.0, 0.75, 0.0,
+                2, 1, 0, 0, 1, List.of("声明#2：方向反转"),
+                List.of(
+                        new edu.wfust.learning.common.faithfulness.FaithfulnessModels.ClaimVerdict(
+                                1, "c1", "SUPPORTED", List.of(1), 1, List.of(), "ok"),
+                        new edu.wfust.learning.common.faithfulness.FaithfulnessModels.ClaimVerdict(
+                                2, "c2", "CONTRADICTED", List.of(1), 1,
+                                List.of("DIRECTION_INVERSION", "QUALIFIER_OMITTED"), "bad")
+                )
+        );
+        store.recordFaithfulnessAudit(report);
+
+        OverviewResponse overview = store.getOverview(10);
+        assertThat(overview.scaffolding().stageTransitions())
+                .containsEntry("MONITORING->ADJUSTING", 1L)
+                .containsEntry("ADJUSTING->FADED", 1L);
+        assertThat(overview.scaffolding().loadReducedTurns()).isEqualTo(1L);
+        assertThat(overview.scaffolding().expertiseFastFadeTurns()).isEqualTo(1L);
+        assertThat(overview.scaffolding().stallRecoveryRate()).isEqualTo(0.5);
+
+        assertThat(overview.faithfulness()).isNotNull();
+        assertThat(overview.faithfulness().auditedRuns()).isEqualTo(1L);
+        assertThat(overview.faithfulness().contradictionAlertRuns()).isEqualTo(1L);
+        assertThat(overview.faithfulness().avgSymbolicEntailment()).isEqualTo(0.5);
+        assertThat(overview.faithfulness().avgContradictionRate()).isEqualTo(0.5);
+        assertThat(overview.faithfulness().avgNetFidelity()).isZero();
+        assertThat(overview.faithfulness().avgTripleCoverage()).isEqualTo(0.75);
+        assertThat(overview.faithfulness().directionInversionCount()).isEqualTo(1L);
+        assertThat(overview.faithfulness().qualifierOmittedCount()).isEqualTo(1L);
+
+        // 仅允许单键 GET / SET EX
+        verify(valueOps).get("slp:as:obs:overview");
+        verify(valueOps, atLeastOnce()).set(eq("slp:as:obs:overview"), anyString(), any(Duration.class));
+        verifyNoMoreInteractions(valueOps);
+    }
 }

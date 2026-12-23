@@ -24,6 +24,8 @@ public class AgentScopeProperties {
     private IntentRouter intentRouter = new IntentRouter();
     private Planner planner = new Planner();
     private Runtime runtime = new Runtime();
+    private Faithfulness faithfulness = new Faithfulness();
+    private Scaffolding scaffolding = new Scaffolding();
 
     public boolean isEnabled() {
         return enabled;
@@ -143,6 +145,22 @@ public class AgentScopeProperties {
 
     public void setRuntime(Runtime runtime) {
         this.runtime = runtime == null ? new Runtime() : runtime;
+    }
+
+    public Faithfulness getFaithfulness() {
+        return faithfulness;
+    }
+
+    public void setFaithfulness(Faithfulness faithfulness) {
+        this.faithfulness = faithfulness == null ? new Faithfulness() : faithfulness;
+    }
+
+    public Scaffolding getScaffolding() {
+        return scaffolding;
+    }
+
+    public void setScaffolding(Scaffolding scaffolding) {
+        this.scaffolding = scaffolding == null ? new Scaffolding() : scaffolding;
     }
 
     /** 分布式会话持久化配置（适配生产 Redis ACL ~slp:* 约束）。 */
@@ -965,6 +983,43 @@ public class AgentScopeProperties {
         public int getRetryAfterSeconds() { return retryAfterSeconds; }
         public void setRetryAfterSeconds(int retryAfterSeconds) {
             this.retryAfterSeconds = Math.max(1, Math.min(60, retryAfterSeconds));
+        }
+    }
+
+    /** 声明级知识图谱忠实度核验（KG-FVA）配置。 */
+    public static class Faithfulness {
+        private boolean enabled = true;
+        private boolean autoRepairSyncEnabled = false;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+
+        public boolean isAutoRepairSyncEnabled() { return autoRepairSyncEnabled; }
+        public void setAutoRepairSyncEnabled(boolean autoRepairSyncEnabled) {
+            this.autoRepairSyncEnabled = autoRepairSyncEnabled;
+        }
+    }
+
+    /** 学情感知双通道自适应元认知支架（LAS-SRL）配置。 */
+    public static class Scaffolding {
+        private static final Duration MIN_TIMEOUT = Duration.ofMillis(100);
+        private static final Duration MAX_TIMEOUT = Duration.ofMillis(2000);
+
+        private boolean signalEnabled = true;
+        private Duration signalTimeout = Duration.ofMillis(400);
+
+        public boolean isSignalEnabled() { return signalEnabled; }
+        public void setSignalEnabled(boolean signalEnabled) { this.signalEnabled = signalEnabled; }
+
+        public Duration getSignalTimeout() { return signalTimeout; }
+        public void setSignalTimeout(Duration signalTimeout) {
+            if (signalTimeout == null || signalTimeout.compareTo(MIN_TIMEOUT) < 0) {
+                this.signalTimeout = Duration.ofMillis(400);
+            } else if (signalTimeout.compareTo(MAX_TIMEOUT) > 0) {
+                this.signalTimeout = MAX_TIMEOUT;
+            } else {
+                this.signalTimeout = signalTimeout;
+            }
         }
     }
 }

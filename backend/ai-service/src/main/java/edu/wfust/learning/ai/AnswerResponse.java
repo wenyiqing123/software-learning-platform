@@ -8,9 +8,14 @@ import edu.wfust.learning.ai.agent.routing.TutorIntentModels;
 import edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels;
 import edu.wfust.learning.ai.client.PythonEntity;
 import edu.wfust.learning.ai.client.PythonTriple;
+import edu.wfust.learning.common.faithfulness.FaithfulnessModels;
 import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.model.ChatResponse;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public record AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
                              List<PythonTriple> triples, boolean hasEvidence, long latencyMs,
@@ -29,7 +34,8 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
                              @JsonInclude(JsonInclude.Include.NON_NULL) String stopReason,
                              @JsonInclude(JsonInclude.Include.NON_NULL) Integer checkpointCount,
                              @JsonInclude(JsonInclude.Include.NON_NULL) Boolean resumable,
-                             @JsonInclude(JsonInclude.Include.NON_NULL) MetacognitiveScaffoldModels.MetacognitiveScaffoldView metacognitiveScaffold) {
+                             @JsonInclude(JsonInclude.Include.NON_NULL) MetacognitiveScaffoldModels.MetacognitiveScaffoldView metacognitiveScaffold,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) FaithfulnessAuditView faithfulnessAudit) {
     public AnswerResponse {
         entities = entities == null ? List.of() : List.copyOf(entities);
         triples = triples == null ? List.of() : List.copyOf(triples);
@@ -51,11 +57,30 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
                           TutorIntentModels.IntentRouteView intentRoute,
                           TutorPlanModels.ExecutionPlanView executionPlan,
                           String runId, String finalLoopState, String stopReason,
+                          Integer checkpointCount, Boolean resumable,
+                          MetacognitiveScaffoldModels.MetacognitiveScaffoldView metacognitiveScaffold) {
+        this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
+                timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
+                knowledgeMatched, engine, socraticMode, agentTrace, hitlProposals, intentRoute, executionPlan,
+                runId, finalLoopState, stopReason, checkpointCount, resumable, metacognitiveScaffold, null);
+    }
+
+    public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
+                          List<PythonTriple> triples, boolean hasEvidence, long latencyMs,
+                          String prompt, String error, Provenance provenance, Timings timings,
+                          TokenUsage usage, String errorCode, GroundedRankedAnswer.Trace grounding,
+                          String experimentType, String modelVariant, String resultKey,
+                          Boolean knowledgeMatched, String engine, Boolean socraticMode,
+                          List<AgentExecutionModels.AgentTraceStep> agentTrace,
+                          List<HitlProposalModels.HitlProposalView> hitlProposals,
+                          TutorIntentModels.IntentRouteView intentRoute,
+                          TutorPlanModels.ExecutionPlanView executionPlan,
+                          String runId, String finalLoopState, String stopReason,
                           Integer checkpointCount, Boolean resumable) {
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
                 timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
                 knowledgeMatched, engine, socraticMode, agentTrace, hitlProposals, intentRoute, executionPlan,
-                runId, finalLoopState, stopReason, checkpointCount, resumable, null);
+                runId, finalLoopState, stopReason, checkpointCount, resumable, null, null);
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -71,7 +96,7 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
                 timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
                 knowledgeMatched, engine, socraticMode, agentTrace, hitlProposals, intentRoute, executionPlan,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -85,7 +110,7 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
                 timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
                 knowledgeMatched, engine, socraticMode, agentTrace, hitlProposals, null, null,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -98,7 +123,7 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
                 timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
                 knowledgeMatched, engine, socraticMode, agentTrace, null, null, null,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -110,7 +135,7 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
                 timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
                 knowledgeMatched, null, null, null, null, null, null,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -120,7 +145,7 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
                 timings, usage, errorCode, grounding, null, null, mode == null ? null : mode.name(),
                 hasEvidence && triples != null && !triples.isEmpty(), null, null, null, null, null, null,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -131,7 +156,98 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
         this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
                 timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
                 hasEvidence && triples != null && !triples.isEmpty(), null, null, null, null, null, null,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ClaimVerdictView(
+            int claimIndex,
+            String claimText,
+            String status,
+            List<Integer> citedIndices,
+            Integer matchedTripleIndex,
+            List<String> issueFlags,
+            String reason
+    ) { }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record FaithfulnessAuditView(
+            String riskLevel,
+            double symbolicEntailment,
+            double contradictionRate,
+            double netFidelity,
+            double tripleCoverage,
+            Double qualifierPreservation,
+            int totalClaims,
+            int supportedClaims,
+            int partialClaims,
+            int unsupportedClaims,
+            int contradictedClaims,
+            List<String> warningSummaries,
+            List<ClaimVerdictView> claimVerdicts
+    ) {
+        public static FaithfulnessAuditView from(FaithfulnessModels.FaithfulnessAuditReport report) {
+            if (report == null) {
+                return null;
+            }
+            List<ClaimVerdictView> sortedTop6 = new ArrayList<>(report.claimVerdicts()).stream()
+                    .sorted(Comparator.comparingInt((FaithfulnessModels.ClaimVerdict v) -> statusPriority(v.status()))
+                            .thenComparingInt(FaithfulnessModels.ClaimVerdict::claimIndex))
+                    .limit(6)
+                    .map(v -> new ClaimVerdictView(
+                            v.claimIndex(),
+                            v.claimText(),
+                            v.status(),
+                            v.citedIndices(),
+                            v.matchedTripleIndex(),
+                            v.issueFlags(),
+                            v.reason()
+                    ))
+                    .toList();
+            return new FaithfulnessAuditView(
+                    report.riskLevel(),
+                    report.symbolicEntailment(),
+                    report.contradictionRate(),
+                    report.netFidelity(),
+                    report.tripleCoverage(),
+                    report.qualifierPreservation(),
+                    report.totalClaims(),
+                    report.supportedClaims(),
+                    report.partialClaims(),
+                    report.unsupportedClaims(),
+                    report.contradictedClaims(),
+                    report.warningSummaries(),
+                    sortedTop6
+            );
+        }
+
+        public Map<String, Object> toSseMap(String traceId) {
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("traceId", traceId == null ? "" : traceId);
+            map.put("riskLevel", riskLevel);
+            map.put("symbolicEntailment", symbolicEntailment);
+            map.put("contradictionRate", contradictionRate);
+            map.put("netFidelity", netFidelity);
+            map.put("tripleCoverage", tripleCoverage);
+            if (qualifierPreservation != null) {
+                map.put("qualifierPreservation", qualifierPreservation);
+            }
+            map.put("totalClaims", totalClaims);
+            map.put("supportedClaims", supportedClaims);
+            map.put("partialClaims", partialClaims);
+            map.put("unsupportedClaims", unsupportedClaims);
+            map.put("contradictedClaims", contradictedClaims);
+            map.put("warningSummaries", warningSummaries);
+            map.put("claimVerdicts", claimVerdicts);
+            return map;
+        }
+
+        private static int statusPriority(String status) {
+            if (FaithfulnessModels.STATUS_CONTRADICTED.equals(status)) return 0;
+            if (FaithfulnessModels.STATUS_UNSUPPORTED.equals(status)) return 1;
+            if (FaithfulnessModels.STATUS_PARTIAL.equals(status)) return 2;
+            return 3;
+        }
     }
 
     public record Provenance(String runId, String comparisonId, String evidenceId, String retrievalId,

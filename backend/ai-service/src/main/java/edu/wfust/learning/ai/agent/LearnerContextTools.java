@@ -30,6 +30,10 @@ public class LearnerContextTools {
         this.retryExecutor = retryExecutor;
     }
 
+    LearningContextClient learningClient() {
+        return learningClient;
+    }
+
     private String runGuarded(String toolName, StudentRequestContext ctx, java.util.function.Supplier<String> action) {
         ToolRetryExecutor exec = this.retryExecutor;
         if (exec == null) {
