@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import EvaluationAdminView from './EvaluationAdminView.vue'
 
-const learning = vi.hoisted(() => ({ evaluationSummary: vi.fn(), exportEvaluationSummary: vi.fn() }))
+const learning = vi.hoisted(() => ({ evaluationSummary: vi.fn(), exportEvaluationSummary: vi.fn(), compareEvaluations: vi.fn() }))
 vi.mock('../api/client', () => ({
   learningApi: learning,
   apiError: vi.fn((_cause: unknown, fallback: string) => fallback),
@@ -88,6 +88,140 @@ describe('EvaluationAdminView', () => {
     expect(wrapper.text()).toContain('5.8')
     expect(wrapper.text()).toContain('AMS + PMS 混合脚手架')
     expect(wrapper.text()).toContain('自主性分层与学习闭环（PAIRS-SRL）')
+    wrapper.unmount()
+  })
+
+  it('renders Paas instructional efficiency E, order balance audit, and two-condition non-parametric comparison panel with INSUFFICIENT_SAMPLE honesty', async () => {
+    learning.evaluationSummary.mockResolvedValueOnce([
+      {
+        conditionKey: 'HYBRID_AMS_PMS',
+        sampleCount: 12,
+        meanPreScore: 60,
+        medianPreScore: 60,
+        stddevPreScore: 8,
+        iqrPreScore: 10,
+        meanPostScore: 82,
+        medianPostScore: 83,
+        stddevPostScore: 7,
+        iqrPostScore: 9,
+        meanGain: 22,
+        meanEffort: 4.0,
+        medianEffort: 4,
+        stddevEffort: 1.0,
+        iqrEffort: 1.5,
+        meanElapsedSeconds: 150,
+        medianElapsedSeconds: 145,
+        stddevElapsedSeconds: 18,
+        iqrElapsedSeconds: 20,
+        feedbackCount: 10,
+        meanInstructionalEfficiency: 0.64,
+        medianInstructionalEfficiency: 0.58,
+        meanZPerformance: 0.45,
+        meanZEffort: -0.45,
+        meanGermaneLoadRatio: 0.48,
+        orderABCount: 6,
+        orderBACount: 6,
+        orderBalanceStatus: 'BALANCED',
+      },
+      {
+        conditionKey: 'METHODS',
+        sampleCount: 2,
+        meanPreScore: 59,
+        medianPreScore: 59,
+        stddevPreScore: 5,
+        iqrPreScore: 5,
+        meanPostScore: 70,
+        medianPostScore: 70,
+        stddevPostScore: 6,
+        iqrPostScore: 6,
+        meanGain: 11,
+        meanEffort: 6.2,
+        medianEffort: 6,
+        stddevEffort: 0.8,
+        iqrEffort: 1,
+        meanElapsedSeconds: 210,
+        medianElapsedSeconds: 210,
+        stddevElapsedSeconds: 15,
+        iqrElapsedSeconds: 15,
+        feedbackCount: 2,
+        meanInstructionalEfficiency: -0.64,
+        medianInstructionalEfficiency: -0.64,
+        meanZPerformance: -0.45,
+        meanZEffort: 0.45,
+        meanGermaneLoadRatio: 0.31,
+        orderABCount: 2,
+        orderBACount: 0,
+        orderBalanceStatus: 'IMBALANCED',
+      },
+    ])
+    learning.compareEvaluations.mockResolvedValueOnce({
+      conditionA: 'HYBRID_AMS_PMS',
+      conditionB: 'METHODS',
+      sampleCountA: 12,
+      sampleCountB: 2,
+      pairedParticipants: 2,
+      orderBalance: {
+        conditionAOrderAB: 6,
+        conditionAOrderBA: 6,
+        conditionABalanceStatus: 'BALANCED',
+        conditionBOrderAB: 2,
+        conditionBOrderBA: 0,
+        conditionBBalanceStatus: 'IMBALANCED',
+      },
+      metrics: [
+        {
+          metricKey: 'postScore',
+          metricLabel: '后测成绩',
+          status: 'OK',
+          nA: 12,
+          nB: 8,
+          meanA: 82,
+          meanB: 70,
+          medianA: 83,
+          medianB: 70,
+          medianDiff: 13,
+          mannWhitneyU: 16.5,
+          mannWhitneyZ: -2.41,
+          mannWhitneyPValue: 0.0158,
+          cliffsDelta: 0.656,
+          cliffsMagnitude: 'LARGE',
+          hedgesG: 1.12,
+          pairedN: 6,
+          pairedMedianDiff: 11.5,
+          wilcoxonW: 1.0,
+          wilcoxonPValue: 0.0312,
+        },
+        {
+          metricKey: 'instructionalEfficiency',
+          metricLabel: 'Paas 相对教学效率 E',
+          status: 'INSUFFICIENT_SAMPLE',
+          nA: 12,
+          nB: 2,
+          medianDiff: 1.22,
+          pairedN: 2,
+        },
+      ],
+      complianceNotice: '仅反映当前已采集样本的条件分布与非参数统计检验结果，不构成普遍因果结论。',
+    })
+
+    const wrapper = mount(EvaluationAdminView)
+    await flushPromises()
+
+    expect(learning.compareEvaluations).toHaveBeenCalledWith('HYBRID_AMS_PMS', 'METHODS')
+    const effGrid = wrapper.get('[data-testid="eval-efficiency-grid"]')
+    expect(effGrid.text()).toContain('0.64 / 0.58')
+    expect(effGrid.text()).toContain('48.0%')
+    expect(effGrid.text()).toContain('顺序平衡')
+    expect(effGrid.text()).toContain('顺序失衡')
+
+    const comparePanel = wrapper.get('[data-testid="eval-compare-panel"]')
+    expect(comparePanel.text()).toContain('16.50 / p=0.0158')
+    expect(comparePanel.text()).toContain('0.656')
+    expect(comparePanel.text()).toContain('大')
+    expect(comparePanel.text()).toContain('1.00 / p=0.0312')
+    expect(wrapper.get('[data-testid="eval-insufficient-badge"]').text()).toContain('样本不足')
+    expect(wrapper.get('[data-testid="eval-compare-compliance"]').text()).toContain('不构成普遍因果结论')
+    expect(comparePanel.text()).not.toContain('userId')
     wrapper.unmount()
   })
 })

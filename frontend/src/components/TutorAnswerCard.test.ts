@@ -399,4 +399,104 @@ describe('TutorAnswerCard', () => {
     })
     expect(nonResumableWrapper.find('[data-testid="tutor-resume-bar"]').exists()).toBe(false)
   })
+
+  it('renders KG-FVA faithfulness audit card, expands claim verdicts, jumps to citation, triggers revise, and hides on zero triples', async () => {
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+
+    const wrapper = mount(TutorAnswerCard, {
+      props: {
+        canRegenerate: true,
+        item: {
+          mode: 'RANKED',
+          answer: '快速排序先修于冒泡排序。',
+          triples: [
+            { subject: '冒泡排序', predicate: '先修于', object: '快速排序' },
+          ],
+          metacognitiveScaffold: {
+            stage: 'ADJUSTING',
+            stageLabel: '元认知调整',
+            automationBiasGuarded: false,
+            stallCount: 1,
+            completedCycles: 0,
+            summary: '结合近期主观负荷与错因开启针对性降载。',
+            adaptationMode: 'LOAD_REDUCED_CHUNKED',
+            learnerSignalBasis: '基于个人规则掌握度(42%)与近期较高主观负荷自评',
+          },
+          faithfulnessAudit: {
+            riskLevel: 'CONTRADICTION_ALERT',
+            symbolicEntailment: 0.5,
+            contradictionRate: 0.5,
+            netFidelity: 0.0,
+            tripleCoverage: 1.0,
+            qualifierPreservation: 0.5,
+            totalClaims: 2,
+            supportedClaims: 1,
+            partialClaims: 0,
+            unsupportedClaims: 0,
+            contradictedClaims: 1,
+            warningSummaries: ['存在有向关系方向反转'],
+            claimVerdicts: [
+              {
+                claimIndex: 0,
+                claimText: '快速排序先修于冒泡排序。',
+                status: 'CONTRADICTED',
+                citedIndices: [1],
+                matchedTripleIndex: 1,
+                issueFlags: ['DIRECTION_INVERSION'],
+                reason: '方向与图谱三元组相反',
+              },
+            ],
+          },
+        },
+      },
+    })
+
+    expect(wrapper.get('[data-testid="tutor-scaffold-adaptation-pill"]').text()).toBe('分段降载')
+    expect(wrapper.get('[data-testid="tutor-scaffold-signal-basis"]').text()).toContain('42%')
+
+    const card = wrapper.get('[data-testid="tutor-faithfulness-card"]')
+    expect(card.text()).toContain('符号证据忠实度（规则代理）')
+    expect(card.text()).toContain('存在证据冲突')
+    expect(card.text()).toContain('支持度 50.0%')
+    expect(card.text()).toContain('净忠实度 0.0%')
+    expect(card.text()).toContain('三元组覆盖 100.0%')
+    expect(card.text()).toContain('限定词保留 50.0%')
+
+    await card.find('summary').trigger('click')
+    expect(wrapper.get('[data-testid="tutor-faithfulness-warnings"]').text()).toContain('存在有向关系方向反转')
+    expect(wrapper.get('[data-testid="tutor-faithfulness-claims"]').text()).toContain('方向反转')
+
+    await wrapper.get('.tutor-claim-cite-btn').trigger('click')
+    expect(wrapper.emitted('inspect-citation')).toHaveLength(1)
+
+    await wrapper.get('[data-testid="tutor-faithfulness-revise-btn"]').trigger('click')
+    expect(wrapper.emitted('revise-by-evidence')).toHaveLength(1)
+
+    // V19 零三元组时必须隐藏忠实度核验卡片
+    const zeroWrapper = mount(TutorAnswerCard, {
+      props: {
+        canRegenerate: true,
+        item: {
+          answer: '图谱暂未命中。',
+          triples: [],
+          faithfulnessAudit: {
+            riskLevel: 'CAUTION',
+            symbolicEntailment: 0,
+            contradictionRate: 0,
+            netFidelity: 0,
+            tripleCoverage: 0,
+            totalClaims: 1,
+            supportedClaims: 0,
+            partialClaims: 0,
+            unsupportedClaims: 1,
+            contradictedClaims: 0,
+            warningSummaries: [],
+            claimVerdicts: [],
+          },
+        },
+      },
+    })
+    expect(zeroWrapper.find('[data-testid="tutor-faithfulness-card"]').exists()).toBe(false)
+  })
 })

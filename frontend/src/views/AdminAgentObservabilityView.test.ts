@@ -367,6 +367,68 @@ describe('AdminAgentObservabilityView', () => {
     expect(panel.text()).toContain('5 轮')
     expect(panel.text()).toContain('防盲从拦截 3 次')
     expect(panel.text()).toContain('完成闭环 2 次')
+    expect(wrapper.find('[data-testid="agent-obs-faithfulness-panel"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="agent-obs-transition-heatmap"]').text()).toContain('暂未产生阶段跃迁边样本')
+    wrapper.unmount()
+  })
+
+  it('renders KG-FVA faithfulness metrics, stall recovery rate, adaptation turns, and P->M->A->F transition heatmap', async () => {
+    learning.fetchAgentObservabilityOverview.mockResolvedValueOnce(sampleOverview({
+      faithfulness: {
+        auditedRuns: 20,
+        verifiedRuns: 15,
+        cautionRuns: 3,
+        contradictionAlertRuns: 2,
+        avgSymbolicEntailment: 0.875,
+        avgContradictionRate: 0.05,
+        avgNetFidelity: 0.825,
+        avgTripleCoverage: 0.78,
+        directionInversionCount: 1,
+        negationConflictCount: 1,
+        qualifierOmittedCount: 2,
+        unsupportedNumberCount: 1,
+      },
+      scaffolding: {
+        planningTurns: 6,
+        monitoringTurns: 11,
+        adjustingTurns: 4,
+        fadedTurns: 5,
+        automationBiasInterceptions: 3,
+        completedPmaLoops: 2,
+        loadReducedTurns: 3,
+        misconceptionTargetedTurns: 2,
+        expertiseFastFadeTurns: 1,
+        stallRecoveryRate: 0.75,
+        stageTransitions: {
+          'NONE->PLANNING': 4,
+          'PLANNING->MONITORING': 5,
+          'MONITORING->ADJUSTING': 4,
+          'ADJUSTING->MONITORING': 2,
+          'ADJUSTING->FADED': 1,
+          'MONITORING->FADED': 3,
+        },
+      },
+    }))
+    const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+
+    const fPanel = wrapper.get('[data-testid="agent-obs-faithfulness-panel"]')
+    expect(fPanel.text()).toContain('符号证据忠实度核验（规则代理）')
+    expect(fPanel.text()).toContain('已核验 20 次 · 通过 15 / 复核 3 / 冲突告警 2')
+    expect(fPanel.text()).toContain('87.5%')
+    expect(fPanel.text()).toContain('82.5%')
+    expect(fPanel.text()).toContain('方向反转')
+    expect(fPanel.text()).toContain('限定词遗漏')
+
+    expect(wrapper.get('[data-testid="agent-obs-stall-recovery"]').text()).toContain('75%')
+    expect(wrapper.get('[data-testid="agent-obs-scaffolding-panel"]').text()).toContain('分段降载')
+    expect(wrapper.get('[data-testid="agent-obs-scaffolding-panel"]').text()).toContain('熟练快退')
+
+    const heatmap = wrapper.get('[data-testid="agent-obs-transition-heatmap"]')
+    expect(heatmap.text()).toContain('首次进入 规划 (P)：4')
+    expect(heatmap.findAll('tbody tr')).toHaveLength(4)
+    expect(heatmap.findAll('tbody td')).toHaveLength(16)
+    expect(heatmap.get('td[title="PLANNING->MONITORING：5 次"]').text()).toBe('5')
     wrapper.unmount()
   })
 })

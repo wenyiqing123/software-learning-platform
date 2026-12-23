@@ -12,6 +12,7 @@ import type { ProgressStepMilestone } from '../composables/useObservableProgress
 import type {
   AgentCheckpointSummary,
   AgentLoopTransitionEvent,
+  FaithfulnessAuditView,
   HitlProposalItem,
   MetacognitiveScaffoldView,
   StudentUnresolvedQuestion,
@@ -135,6 +136,7 @@ const emit = defineEmits<{
   'reject-hitl': [payload: { proposalId: string; reason?: string }]
   'open-hitl-target': [path: string]
   'rerun-intent': [question: string, intentHint: string]
+  'revise-by-evidence': [question: string, audit: FaithfulnessAuditView]
   'load-checkpoints': [runId: string]
   'resume-run': [payload: { runId: string; fromStepIndex?: number; extraInstruction?: string; messageIndex: number }]
   'unlock-hint-gate': [payload: { key: string; choice: string; note: string }]
@@ -495,6 +497,7 @@ defineExpose({ scrollToBottom })
                   @reject-hitl="emit('reject-hitl', $event)"
                   @open-hitl-target="emit('open-hitl-target', $event)"
                   @rerun-intent="emit('rerun-intent', questionForMessage(index), $event)"
+                  @revise-by-evidence="emit('revise-by-evidence', questionForMessage(index), $event)"
                   @load-checkpoints="emit('load-checkpoints', $event)"
                   @resume-run="emit('resume-run', { ...$event, messageIndex: index })"
                 />
@@ -603,6 +606,7 @@ defineExpose({ scrollToBottom })
               streaming
               :socratic-mode="streamingSocraticMode"
               :intent-route="streamingIntentRoute || null"
+              :scaffold="streamingScaffold || null"
               :run-id="streamingRunId || null"
               :final-loop-state="streamingLoopState || null"
               :stop-reason="streamingStopReason || null"

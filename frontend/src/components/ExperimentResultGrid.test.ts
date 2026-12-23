@@ -71,4 +71,52 @@ describe('ExperimentResultGrid', () => {
     expect(timing.text()).toContain('生成 750ms')
     wrapper.unmount()
   })
+
+  it('displays reference-free KG-FVA metrics and renders DIRECT null honestly as em-dash instead of 0%', () => {
+    const wrapper = mount(ExperimentResultGrid, {
+      props: {
+        results: [
+          { resultKey: 'DIRECT', mode: 'DIRECT', answer: '直答内容', latencyMs: 300 },
+          { resultKey: 'HYBRID_KG_PASSAGE', mode: 'HYBRID_KG_PASSAGE', answer: '双源回答', latencyMs: 520, triples: [{ subject: '黑盒测试', predicate: '关注', object: '外部功能' }] },
+        ],
+        ratings: {},
+        metrics: {
+          DIRECT: {
+            rougeL: 0.4,
+            symbolicEntailment: null,
+            contradictionRate: null,
+            netFidelity: null,
+            tripleCoverage: null,
+            faithfulnessRiskLevel: null,
+          },
+          HYBRID_KG_PASSAGE: {
+            rougeL: 0.78,
+            symbolicEntailment: 0.92,
+            contradictionRate: 0.0,
+            netFidelity: 0.92,
+            tripleCoverage: 0.85,
+            faithfulnessRiskLevel: 'VERIFIED',
+          },
+        },
+        modeNames: { DIRECT: '大模型直答', HYBRID_KG_PASSAGE: '双源融合' },
+        score: (v?: number) => (v != null ? `${(v * 100).toFixed(1)}%` : '未测评'),
+        onRate: vi.fn(),
+      },
+    })
+
+    const cards = wrapper.findAll('.compare-result-card')
+    const directCard = cards[0]
+    expect(directCard.get('[data-testid="exp-metric-entailment"] dd').text()).toBe('—')
+    expect(directCard.get('[data-testid="exp-metric-contradiction"] dd').text()).toBe('—')
+    expect(directCard.get('[data-testid="exp-metric-net-fidelity"] dd').text()).toBe('—')
+    expect(directCard.get('[data-testid="exp-metric-triple-coverage"] dd').text()).toBe('—')
+    expect(directCard.get('[data-testid="exp-metric-entailment"] dd').text()).not.toContain('%')
+
+    const hybridCard = cards[1]
+    expect(hybridCard.get('[data-testid="exp-metric-entailment"] dd').text()).toBe('92.0%')
+    expect(hybridCard.get('[data-testid="exp-metric-contradiction"] dd').text()).toBe('0.0%')
+    expect(hybridCard.get('[data-testid="exp-metric-triple-coverage"] dd').text()).toContain('85.0%')
+    expect(hybridCard.get('[data-testid="exp-metric-triple-coverage"] dd').text()).toContain('核验通过')
+    wrapper.unmount()
+  })
 })

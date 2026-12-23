@@ -40,7 +40,9 @@ const hasMetricValues = computed(() =>
       || r.km !== undefined
       || r.eKm !== undefined
       || r.rKm !== undefined
-      || r.entityOrderScore !== undefined,
+      || r.entityOrderScore !== undefined
+      || r.symbolicEntailment !== undefined
+      || r.tripleCoverage !== undefined,
   ),
 )
 
@@ -136,6 +138,12 @@ onBeforeUnmount(() => {
           </span>
           <span v-if="row.entityOrderDeltaPct !== undefined" :class="{ positive: row.entityOrderDeltaPct > 0, negative: row.entityOrderDeltaPct < 0 }">
             实体保序 <AnimatedNumber :value="row.entityOrderDeltaPct" :in-view="inView" decimals="auto" suffix="%" show-plus-sign />
+          </span>
+          <span v-if="row.symbolicEntailment !== undefined">
+            符号忠实度 {{ row.symbolicEntailment.toFixed(1) }}%
+          </span>
+          <span v-if="row.tripleCoverage !== undefined">
+            三元组覆盖 {{ row.tripleCoverage.toFixed(1) }}%
           </span>
         </div>
       </article>

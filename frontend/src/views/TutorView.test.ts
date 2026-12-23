@@ -1597,4 +1597,84 @@ describe('TutorView', () => {
     expect(wrapper.find('[data-testid="tutor-steer-bar"]').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('parses faithfulness_audited SSE and scaffold adaptation fields without flicker and reruns on revise-by-evidence', async () => {
+    const auditPayload = {
+      riskLevel: 'CONTRADICTION_ALERT',
+      symbolicEntailment: 0.5,
+      contradictionRate: 0.5,
+      netFidelity: 0.0,
+      tripleCoverage: 1.0,
+      qualifierPreservation: 0.5,
+      totalClaims: 2,
+      supportedClaims: 1,
+      partialClaims: 0,
+      unsupportedClaims: 0,
+      contradictedClaims: 1,
+      warningSummaries: ['存在方向反转'],
+      claimVerdicts: [
+        {
+          claimIndex: 0,
+          claimText: '快速排序先修于冒泡排序。',
+          status: 'CONTRADICTED',
+          citedIndices: [1],
+          matchedTripleIndex: 1,
+          issueFlags: ['DIRECTION_INVERSION'],
+          reason: '方向与图谱相反',
+        },
+      ],
+    }
+    learning.streamAsk
+      .mockImplementationOnce(async (_q: string, _m: string, onEvent: (name: string, payload: any) => void) => {
+        onEvent('scaffold_state', {
+          stage: 'ADJUSTING',
+          stageLabel: '元认知调整',
+          automationBiasGuarded: false,
+          stallCount: 1,
+          completedCycles: 0,
+          summary: '分段降载引导',
+          adaptationMode: 'LOAD_REDUCED_CHUNKED',
+          learnerSignalBasis: '基于个人规则掌握度(42%)与近期较高主观负荷自评',
+        })
+        onEvent('delta', { content: '快速排序先修于冒泡排序。' })
+        onEvent('faithfulness_audited', auditPayload)
+        return {
+          mode: 'RANKED',
+          engine: 'agentscope-v3',
+          answer: '快速排序先修于冒泡排序。',
+          triples: [{ subject: '冒泡排序', predicate: '先修于', object: '快速排序' }],
+        }
+      })
+      .mockImplementationOnce(async (_q: string, _m: string, onEvent: (name: string, payload: any) => void) => {
+        onEvent('delta', { content: '已核查：冒泡排序先修于快速排序。' })
+        return {
+          mode: 'RANKED',
+          engine: 'agentscope-v3',
+          answer: '已核查：冒泡排序先修于快速排序。',
+          triples: [{ subject: '冒泡排序', predicate: '先修于', object: '快速排序' }],
+        }
+      })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('#question-input').setValue('冒泡排序和快速排序谁先学？')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="tutor-scaffold-adaptation-pill"]').text()).toBe('分段降载')
+    expect(wrapper.get('[data-testid="tutor-scaffold-signal-basis"]').text()).toContain('42%')
+    const fCard = wrapper.get('[data-testid="tutor-faithfulness-card"]')
+    expect(fCard.text()).toContain('存在证据冲突')
+
+    await fCard.find('summary').trigger('click')
+    await wrapper.get('[data-testid="tutor-faithfulness-revise-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.streamAsk).toHaveBeenCalledTimes(2)
+    expect(learning.streamAsk.mock.calls[1][0]).toContain('请严格对照检索到的课程知识图谱三元组重新核查并修订回答')
+    expect(learning.streamAsk.mock.calls[1][4]).toMatchObject({ intentHint: 'qa' })
+    expect(wrapper.text()).toContain('已核查：冒泡排序先修于快速排序。')
+    wrapper.unmount()
+  })
 })

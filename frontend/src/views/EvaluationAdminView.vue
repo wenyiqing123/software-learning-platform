@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Download, RefreshCw } from '@lucide/vue'
-import { apiError, learningApi, type EvaluationSummary } from '../api/client'
+import { apiError, learningApi, type EvaluationComparisonReport, type EvaluationSummary } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
@@ -24,6 +24,91 @@ const loading = ref(true)
 const exporting = ref(false)
 const exportProgress = useObservableProgress({ mode: 'determinate', delayMs: 150, completeHoldMs: 420 })
 const error = ref('')
+const compareConditionA = ref('')
+const compareConditionB = ref('')
+const compareLoading = ref(false)
+const compareError = ref('')
+const compareReport = ref<EvaluationComparisonReport | null>(null)
+
+const compareOptions = computed(() => {
+  const merged = new Set(knownConditions.value)
+  for (const row of rows.value) {
+    if (row.conditionKey) merged.add(row.conditionKey)
+  }
+  return [...merged]
+})
+
+function formatNum(value?: number | null, digits = 2): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+  return value.toFixed(digits)
+}
+
+function formatRatioPct(value?: number | null): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+  return `${(value * 100).toFixed(1)}%`
+}
+
+function formatPValue(value?: number | null): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+  if (value < 0.001) return '< 0.001'
+  return value.toFixed(4)
+}
+
+function orderBalanceLabel(status?: string | null): string {
+  switch ((status || '').toUpperCase()) {
+    case 'BALANCED':
+      return '顺序平衡'
+    case 'IMBALANCED':
+      return '顺序失衡'
+    default:
+      return '未分配顺序'
+  }
+}
+
+function orderBalanceClass(status?: string | null): string {
+  switch ((status || '').toUpperCase()) {
+    case 'BALANCED':
+      return 'is-balanced'
+    case 'IMBALANCED':
+      return 'is-imbalanced'
+    default:
+      return 'is-unassigned'
+  }
+}
+
+function cliffsMagnitudeLabel(mag?: string | null): string {
+  switch ((mag || '').toUpperCase()) {
+    case 'NEGLIGIBLE':
+      return '可忽略'
+    case 'SMALL':
+      return '小'
+    case 'MEDIUM':
+      return '中'
+    case 'LARGE':
+      return '大'
+    default:
+      return ''
+  }
+}
+
+async function runCompare() {
+  if (!compareConditionA.value || !compareConditionB.value) return
+  if (compareConditionA.value === compareConditionB.value) {
+    compareError.value = '请选择两个不同的实验条件进行对比检验。'
+    return
+  }
+  if (typeof learningApi.compareEvaluations !== 'function') return
+  compareLoading.value = true
+  compareError.value = ''
+  try {
+    compareReport.value = await learningApi.compareEvaluations(compareConditionA.value, compareConditionB.value)
+  } catch (cause) {
+    compareReport.value = null
+    compareError.value = apiError(cause, '双条件非参数统计检验暂时不可用')
+  } finally {
+    compareLoading.value = false
+  }
+}
 
 const CONDITION_LABELS: Record<string, string> = {
   METHODS: '问答方法对照',
@@ -49,6 +134,23 @@ async function load() {
       if (row.conditionKey) merged.add(row.conditionKey)
     }
     knownConditions.value = [...merged]
+    const distinctKeys = rows.value.map(r => r.conditionKey).filter(Boolean)
+    if (!compareConditionA.value && distinctKeys.length >= 1) {
+      compareConditionA.value = distinctKeys[0]
+    }
+    if (!compareConditionB.value) {
+      const second = distinctKeys.find(k => k !== compareConditionA.value)
+      if (second) compareConditionB.value = second
+    }
+    if (
+      distinctKeys.length >= 2
+      && compareConditionA.value
+      && compareConditionB.value
+      && compareConditionA.value !== compareConditionB.value
+      && typeof learningApi.compareEvaluations === 'function'
+    ) {
+      await runCompare()
+    }
   } catch (cause) {
     error.value = apiError(cause, '评估汇总暂时无法读取')
   } finally {
@@ -159,6 +261,139 @@ onMounted(() => void load())
     </div>
     <FeedbackState v-else-if="!error" empty empty-title="暂无已完成评估" empty-text="完成评估会进入匿名聚合汇总。" />
     <p class="evaluation-admin-note">单元格依次列出均值与中位数；SD 为标准差，IQR 为四分位距。统计为描述性结果，不作因果结论。</p>
+
+    <section v-if="rows.length" class="eval-iestat-section" data-testid="eval-iestat-section" aria-label="Paas 相对教学效率与双条件非参数统计检验">
+      <div class="eval-iestat-block">
+        <header class="eval-iestat-head">
+          <h2>Paas 相对教学效率 E、关联负荷比与顺序平衡审计</h2>
+          <p>基于当前查询范围合并有效样本池计算 Z 绩效、Z 努力与相对教学效率 E = (Z_P − Z_M) / √2，并核查 A→B 与 B→A 任务顺序平衡度。</p>
+        </header>
+        <div class="eval-efficiency-grid" data-testid="eval-efficiency-grid">
+          <article v-for="row in rows" :key="`eff-${row.conditionKey}`" class="eval-efficiency-card">
+            <div class="eval-efficiency-top">
+              <div>
+                <strong>{{ conditionLabel(row.conditionKey) }}</strong>
+                <small class="eval-cond-code">{{ row.conditionKey }}</small>
+              </div>
+              <span class="eval-order-badge" :class="orderBalanceClass(row.orderBalanceStatus)">
+                {{ orderBalanceLabel(row.orderBalanceStatus) }}
+              </span>
+            </div>
+            <dl class="eval-efficiency-metrics">
+              <div>
+                <dt>Paas 效率 E（均值 / 中位数）</dt>
+                <dd>{{ formatNum(row.meanInstructionalEfficiency, 2) }} / {{ formatNum(row.medianInstructionalEfficiency, 2) }}</dd>
+              </div>
+              <div>
+                <dt>Z 绩效 / Z 努力</dt>
+                <dd>{{ formatNum(row.meanZPerformance, 2) }} / {{ formatNum(row.meanZEffort, 2) }}</dd>
+              </div>
+              <div>
+                <dt>关联负荷占比 R_GCL</dt>
+                <dd>{{ formatRatioPct(row.meanGermaneLoadRatio) }}</dd>
+              </div>
+              <div>
+                <dt>任务顺序（A→B / B→A）</dt>
+                <dd>{{ row.orderABCount ?? 0 }} / {{ row.orderBACount ?? 0 }}</dd>
+              </div>
+            </dl>
+          </article>
+        </div>
+      </div>
+
+      <div class="eval-iestat-block" data-testid="eval-compare-panel">
+        <header class="eval-iestat-head">
+          <h2>双条件非参数统计检验</h2>
+          <p>输出 Mann-Whitney U（含并列秩方差修正与连续性修正）、Cliff's δ、Hedges' g 与同参与者配对 Wilcoxon 检验。</p>
+        </header>
+        <div class="eval-compare-toolbar">
+          <label class="eval-compare-field">
+            <span>条件 A</span>
+            <select v-model="compareConditionA" data-testid="eval-compare-select-a">
+              <option value="">选择条件 A</option>
+              <option v-for="item in compareOptions" :key="`a-${item}`" :value="item">{{ conditionLabel(item) }}</option>
+            </select>
+          </label>
+          <label class="eval-compare-field">
+            <span>条件 B</span>
+            <select v-model="compareConditionB" data-testid="eval-compare-select-b">
+              <option value="">选择条件 B</option>
+              <option v-for="item in compareOptions" :key="`b-${item}`" :value="item">{{ conditionLabel(item) }}</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            class="button button-outline"
+            data-testid="eval-compare-run"
+            :disabled="compareLoading || !compareConditionA || !compareConditionB"
+            @click="runCompare"
+          >
+            {{ compareLoading ? '检验中…' : '执行非参数检验' }}
+          </button>
+        </div>
+        <div v-if="compareError" class="inline-notice error-notice" role="alert">{{ compareError }}</div>
+        <template v-else-if="compareReport">
+          <div class="eval-compare-summary-strip" data-testid="eval-compare-summary">
+            <span><strong>{{ conditionLabel(compareReport.conditionA) }}</strong> (n={{ compareReport.sampleCountA }})</span>
+            <span>vs</span>
+            <span><strong>{{ conditionLabel(compareReport.conditionB) }}</strong> (n={{ compareReport.sampleCountB }})</span>
+            <span>配对参与者 {{ compareReport.pairedParticipants }} 人</span>
+            <span class="eval-order-badge" :class="orderBalanceClass(compareReport.orderBalance.conditionABalanceStatus)">
+              A 顺序 {{ compareReport.orderBalance.conditionAOrderAB }}/{{ compareReport.orderBalance.conditionAOrderBA }} · {{ orderBalanceLabel(compareReport.orderBalance.conditionABalanceStatus) }}
+            </span>
+            <span class="eval-order-badge" :class="orderBalanceClass(compareReport.orderBalance.conditionBBalanceStatus)">
+              B 顺序 {{ compareReport.orderBalance.conditionBOrderAB }}/{{ compareReport.orderBalance.conditionBOrderBA }} · {{ orderBalanceLabel(compareReport.orderBalance.conditionBBalanceStatus) }}
+            </span>
+          </div>
+          <div class="eval-compare-table-wrap" role="region" aria-label="双条件非参数检验结果" tabindex="0">
+            <table class="eval-compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">观测维度</th>
+                  <th scope="col">nA / nB</th>
+                  <th scope="col">中位数差</th>
+                  <th scope="col">Mann-Whitney U / p</th>
+                  <th scope="col">Cliff's δ</th>
+                  <th scope="col">Hedges' g</th>
+                  <th scope="col">配对 Wilcoxon (W / p)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="m in compareReport.metrics" :key="m.metricKey">
+                  <th scope="row">{{ m.metricLabel }}</th>
+                  <td>{{ m.nA }} / {{ m.nB }}</td>
+                  <td>{{ formatNum(m.medianDiff, 2) }}</td>
+                  <td>
+                    <span
+                      v-if="m.status === 'INSUFFICIENT_SAMPLE'"
+                      class="eval-insufficient-badge"
+                      data-testid="eval-insufficient-badge"
+                    >
+                      样本不足 (n &lt; 3)
+                    </span>
+                    <span v-else>{{ formatNum(m.mannWhitneyU, 2) }} / p={{ formatPValue(m.mannWhitneyPValue) }}</span>
+                  </td>
+                  <td>
+                    <span v-if="m.status === 'INSUFFICIENT_SAMPLE' || m.cliffsDelta == null">—</span>
+                    <span v-else>{{ formatNum(m.cliffsDelta, 3) }}<small v-if="cliffsMagnitudeLabel(m.cliffsMagnitude)">{{ cliffsMagnitudeLabel(m.cliffsMagnitude) }}</small></span>
+                  </td>
+                  <td>{{ m.status === 'INSUFFICIENT_SAMPLE' ? '—' : formatNum(m.hedgesG, 3) }}</td>
+                  <td>
+                    <span v-if="m.pairedN >= 5 && m.wilcoxonPValue != null">
+                      {{ formatNum(m.wilcoxonW, 2) }} / p={{ formatPValue(m.wilcoxonPValue) }}
+                    </span>
+                    <span v-else class="eval-muted-text">配对样本不足 ({{ m.pairedN }})</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="evaluation-admin-note" data-testid="eval-compare-compliance">
+            {{ compareReport.complianceNotice || '仅反映当前已采集样本的条件分布与统计检验结果，不构成普遍因果结论。' }}
+          </p>
+        </template>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -251,5 +486,214 @@ onMounted(() => void load())
   .evaluation-table caption {
     padding: 12px var(--card-padding);
   }
+}
+
+.eval-iestat-section {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.eval-iestat-block {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.eval-iestat-head h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.eval-iestat-head p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.eval-efficiency-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.eval-efficiency-card {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+
+.eval-efficiency-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.eval-efficiency-top strong {
+  display: block;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.eval-cond-code {
+  display: block;
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.eval-order-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.eval-order-badge.is-balanced {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.eval-order-badge.is-imbalanced {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+}
+
+.eval-order-badge.is-unassigned {
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+}
+
+.eval-efficiency-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+  margin: 0;
+}
+
+.eval-efficiency-metrics dt {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.eval-efficiency-metrics dd {
+  margin: 2px 0 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.eval-compare-toolbar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.eval-compare-field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.eval-compare-field select {
+  min-height: 36px;
+}
+
+.eval-compare-summary-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.eval-compare-summary-strip strong {
+  color: var(--text);
+}
+
+.eval-compare-table-wrap {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+
+.eval-compare-table {
+  width: 100%;
+  min-width: 660px;
+  border-collapse: collapse;
+  border-top: 1px solid var(--border-soft);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.eval-compare-table :is(th, td) {
+  padding: 8px 10px;
+  border-top: 1px solid var(--border-soft);
+  font-size: 12px;
+}
+
+.eval-compare-table thead th {
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.eval-compare-table thead th:first-child,
+.eval-compare-table tbody th {
+  text-align: left;
+}
+
+.eval-compare-table tbody th {
+  color: var(--text);
+  font-weight: 600;
+  background: transparent;
+}
+
+.eval-compare-table small {
+  margin-left: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.eval-insufficient-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--warning-soft);
+  color: var(--warning-strong);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.eval-muted-text {
+  color: var(--text-subtle);
 }
 </style>

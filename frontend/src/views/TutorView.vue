@@ -10,6 +10,7 @@ import type {
   AgentLoopTransitionEvent,
   AgentSteerAction,
   Course,
+  FaithfulnessAuditView,
   HitlProposalItem,
   KnowledgePoint,
   LocalFileContextPayload,
@@ -130,6 +131,7 @@ const streamingAgentTrace = ref<TutorAgentTraceStep[]>([])
 const streamingIntentRoute = ref<TutorIntentRoute | null>(null)
 const streamingExecutionPlan = ref<TutorExecutionPlan | null>(null)
 const streamingScaffold = ref<MetacognitiveScaffoldView | null>(null)
+const streamingFaithfulnessAudit = ref<FaithfulnessAuditView | null>(null)
 const unlockedL3HintKeys = ref<string[]>([])
 const streamingHitlProposals = ref<HitlProposalItem[]>([])
 const activeRunId = ref('')
@@ -1116,6 +1118,7 @@ function clearStreamingRuntimeFields() {
   streamingLoopTransitions.value = []
   streamingCheckpoints.value = []
   streamingScaffold.value = null
+  streamingFaithfulnessAudit.value = null
   steerBusy.value = false
   steerFeedback.value = ''
   steerError.value = ''
@@ -1647,7 +1650,13 @@ function handleRuntimeStreamEvent(name: string, payload: any, activeSessionId: n
       stallCount: typeof payload.stallCount === 'number' ? payload.stallCount : 0,
       completedCycles: typeof payload.completedCycles === 'number' ? payload.completedCycles : 0,
       summary: String(payload.summary || ''),
+      ...(payload.adaptationMode ? { adaptationMode: String(payload.adaptationMode) } : {}),
+      ...(payload.learnerSignalBasis ? { learnerSignalBasis: String(payload.learnerSignalBasis) } : {}),
     }
+  }
+  if (name === 'faithfulness_audited' && payload && typeof payload === 'object') {
+    // 流式输出阶段仅缓存核验结果，待 done 一次性挂载到消息卡片以避免界面闪烁
+    streamingFaithfulnessAudit.value = payload as FaithfulnessAuditView
   }
   if (name === 'loop_state' && payload && typeof payload === 'object') {
     const ev = payload as AgentLoopTransitionEvent
@@ -1793,6 +1802,7 @@ async function finalizeStreamAnswer(
     (data.executionPlan as TutorExecutionPlan | undefined) || streamingExecutionPlan.value,
   )
   const mergedScaffold = (data.metacognitiveScaffold as MetacognitiveScaffoldView | undefined) || streamingScaffold.value
+  const mergedFaithfulness = (data.faithfulnessAudit as FaithfulnessAuditView | undefined) || streamingFaithfulnessAudit.value || undefined
   const doneProposals = Array.isArray(data.hitlProposals) ? (data.hitlProposals as HitlProposalItem[]) : []
   const mergedHitlProposals = doneProposals.length
     ? doneProposals.map((item: HitlProposalItem) => hitlProposalOverrides.value[item.proposalId] || item)
@@ -1815,6 +1825,7 @@ async function finalizeStreamAnswer(
     ...(mergedIntentRoute ? { intentRoute: mergedIntentRoute } : {}),
     ...(mergedPlan ? { executionPlan: mergedPlan } : {}),
     ...(mergedScaffold && mergedScaffold.stage !== 'NONE' ? { metacognitiveScaffold: mergedScaffold } : {}),
+    ...(mergedFaithfulness ? { faithfulnessAudit: mergedFaithfulness } : {}),
     ...(mergedHitlProposals.length ? { hitlProposals: mergedHitlProposals } : {}),
     ...(finalSocratic ? { socraticMode: true } : {}),
     ...(resolvedRunId ? { runId: resolvedRunId } : {}),
@@ -2172,6 +2183,14 @@ function rerunWithIntent(prompt: string, nextHint: string) {
   void submit({ retry: true, prompt, forceHint: false, intentHintOverride: nextHint })
 }
 
+function reviseByEvidence(prompt: string, audit: FaithfulnessAuditView) {
+  if (!prompt.trim() || loading.value || hintLoading.value) return
+  const warnings = (audit?.warningSummaries || []).filter(Boolean).slice(0, 2)
+  const hintDetail = warnings.length ? `（重点核查：${warnings.join('；')}）` : ''
+  const revisionPrompt = `${prompt.trim()}\n\n（请严格对照检索到的课程知识图谱三元组重新核查并修订回答${hintDetail}，仅保留有图谱依据的陈述，避免方向反转、否定冲突或遗漏限定条件。）`
+  void submit({ retry: true, prompt: revisionPrompt, forceHint: false, intentHintOverride: 'qa' })
+}
+
 function selectQuickPrompt(prompt: string) {
   question.value = prompt
   composerRef.value?.focus()
@@ -2412,6 +2431,7 @@ function toggleSidebarDesktop() {
             @copy="copyAnswer"
             @regenerate="regenerateQuestion"
             @rerun-intent="rerunWithIntent"
+            @revise-by-evidence="reviseByEvidence"
             @request-hint="requestHint"
             @open-graph="openGraph"
             @quick-prompt="selectQuickPrompt"

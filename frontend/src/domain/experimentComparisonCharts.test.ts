@@ -55,4 +55,24 @@ describe('experimentComparisonCharts', () => {
     })
     expect(coverage).toBe('引用覆盖 1/2 条检索证据')
   })
+
+  it('appends KG-FVA series while keeping null for DIRECT baseline instead of 0%', () => {
+    const summary = computeBaselineDeltas(
+      [
+        { resultKey: 'DIRECT', mode: 'DIRECT', answer: '直答', latencyMs: 300 },
+        { resultKey: 'HYBRID_KG_PASSAGE', mode: 'HYBRID_KG_PASSAGE', answer: '双源', latencyMs: 500 },
+      ],
+      {
+        DIRECT: { rougeL: 0.4, symbolicEntailment: null, tripleCoverage: null },
+        HYBRID_KG_PASSAGE: { rougeL: 0.78, symbolicEntailment: 0.88, tripleCoverage: 0.75 },
+      },
+      { DIRECT: '直答', HYBRID_KG_PASSAGE: '双源' },
+    )
+
+    const option = buildExperimentBarOption(summary.rows, false)
+    const entailSeries = option.series.find(s => s.name === '符号忠实度 (%)')
+    const coverageSeries = option.series.find(s => s.name === '三元组覆盖 (%)')
+    expect(entailSeries?.data).toEqual([null, 88])
+    expect(coverageSeries?.data).toEqual([null, 75])
+  })
 })

@@ -237,4 +237,26 @@ describe('TutorAgentTracePanel', () => {
     await wrapper.get('[data-testid="tutor-trace-resume-step-1"]').trigger('click')
     expect(wrapper.emitted('resume-from-step')).toEqual([[{ runId: 'run_ckpt_01', fromStepIndex: 1 }]])
   })
+
+  it('displays learner-aware scaffold adaptation badge when scaffold mode is provided', () => {
+    const wrapper = mount(TutorAgentTracePanel, {
+      props: {
+        steps: sampleSteps,
+        scaffold: {
+          stage: 'ADJUSTING',
+          stageLabel: '元认知调整',
+          automationBiasGuarded: false,
+          stallCount: 1,
+          completedCycles: 0,
+          summary: '检测到高频错因',
+          adaptationMode: 'MISCONCEPTION_TARGETED',
+          learnerSignalBasis: '近期高频错因：边界值混淆',
+        },
+      },
+    })
+
+    const badge = wrapper.get('[data-testid="tutor-trace-scaffold-adaptation"]')
+    expect(badge.text()).toContain('学情策略 · 错因辨析')
+    expect(badge.attributes('title')).toContain('边界值混淆')
+  })
 })

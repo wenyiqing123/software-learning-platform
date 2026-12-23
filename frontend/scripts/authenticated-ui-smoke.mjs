@@ -117,7 +117,24 @@ const experimentRun = {
   evaluation: { source: 'SERVER_AI_SERVICE', experimentType: 'METHODS', note: '界面巡检夹具，不是实际实验或研究结果。', metricsByMode: { DIRECT: { rougeL: .54, bleu4: .28, bleuOrder: 4, entityRecall: .5 }, TRIPLES: { rougeL: .71, bleu4: .46, bleuOrder: 4, entityRecall: 1 }, RANKED: { rougeL: .68, bleu4: .43, bleuOrder: 4, entityRecall: 1 } } },
 }
 const experimentTask = { id: 9, title: '对照观察加工命名的解释', description: '阅读知情说明后，依次记录任务前后的测验结果。', question: quiz.stem, referenceAnswer: '以动宾短语命名。', experimentType: 'METHODS', expectedEntities: [], includeAblations: false, status: 'OPEN', groupCount: 2, assignmentCount: 3 }
-const evaluationSummary = { conditionKey: 'METHODS', sampleCount: 12, meanPreScore: 64.5, medianPreScore: 65, stddevPreScore: 8.2, iqrPreScore: 11, meanPostScore: 73.75, medianPostScore: 75, stddevPostScore: 9.1, iqrPostScore: 12, meanDelayedScore: 68.25, medianDelayedScore: 70, iqrDelayedScore: 10, meanEffort: 4.2, medianEffort: 4, stddevEffort: 1.2, iqrEffort: 2, meanIcl: 4.1, meanEcl: 2.4, meanGcl: 5.7, meanElapsedSeconds: 126, medianElapsedSeconds: 120, stddevElapsedSeconds: 12, iqrElapsedSeconds: 18, feedbackCount: 10 }
+const evaluationSummary = {
+  conditionKey: 'METHODS', sampleCount: 12,
+  meanPreScore: 64.5, medianPreScore: 65, stddevPreScore: 8.2, iqrPreScore: 11,
+  meanPostScore: 73.75, medianPostScore: 75, stddevPostScore: 9.1, iqrPostScore: 12,
+  meanDelayedScore: 68.25, medianDelayedScore: 70, iqrDelayedScore: 10,
+  meanEffort: 4.2, medianEffort: 4, stddevEffort: 1.2, iqrEffort: 2,
+  meanIcl: 4.1, meanEcl: 2.4, meanGcl: 5.7,
+  meanElapsedSeconds: 126, medianElapsedSeconds: 120, stddevElapsedSeconds: 12, iqrElapsedSeconds: 18,
+  feedbackCount: 10,
+  meanInstructionalEfficiency: 0.36,
+  medianInstructionalEfficiency: 0.31,
+  meanZPerformance: 0.25,
+  meanZEffort: -0.26,
+  meanGermaneLoadRatio: 0.467,
+  orderABCount: 6,
+  orderBACount: 6,
+  orderBalanceStatus: 'BALANCED',
+}
 const adminDraft = { id: 14, courseId: 3, sectionId: 31, title: '从业务问题到需求描述', status: 'DRAFT', generatedText: '先整理业务目标，再确认系统边界。为每项需求补写可观察的验收结果。', objectives: [], prerequisites: [], triples: evidence, commonErrors: [], selfTests: [], evidence: { graphEntity: '需求分析', tripleCount: evidence.length } }
 let pptSmokeCommitted = false
 const pptSmokeOutcome = {
@@ -600,10 +617,10 @@ function apiResponse(url, role, scenario, method, body = null) {
           experimentType: 'KG_LITERATURE',
           note: '界面巡检夹具，不是实际实验或研究结果。',
           metricsByMode: {
-            DIRECT: { rougeL: 0.42, bleu4: 0.18, bleuOrder: 4, entityRecall: 0.48, km: 0.45, eKm: 0.36, rKm: 0.28, entityOrderScore: 0.5 },
-            ABLATION_FLAT_TRIPLES: { rougeL: 0.56, bleu4: 0.3, bleuOrder: 4, entityRecall: 0.66, km: 0.58, eKm: 0.52, rKm: 0.44, entityOrderScore: 0.62 },
-            ABLATION_KGCDP_GROUPED: { rougeL: 0.67, bleu4: 0.4, bleuOrder: 4, entityRecall: 0.78, km: 0.69, eKm: 0.63, rKm: 0.56, entityOrderScore: 0.8 },
-            HYBRID_KG_PASSAGE: { rougeL: 0.75, bleu4: 0.49, bleuOrder: 4, entityRecall: 0.88, km: 0.8, eKm: 0.74, rKm: 0.67, entityOrderScore: 0.86 },
+            DIRECT: { rougeL: 0.42, bleu4: 0.18, bleuOrder: 4, entityRecall: 0.48, km: 0.45, eKm: 0.36, rKm: 0.28, entityOrderScore: 0.5, symbolicEntailment: null, contradictionRate: null, netFidelity: null, tripleCoverage: null, qualifierPreservation: null, faithfulnessRiskLevel: null },
+            ABLATION_FLAT_TRIPLES: { rougeL: 0.56, bleu4: 0.3, bleuOrder: 4, entityRecall: 0.66, km: 0.58, eKm: 0.52, rKm: 0.44, entityOrderScore: 0.62, symbolicEntailment: 0.72, contradictionRate: 0.12, netFidelity: 0.6, tripleCoverage: 0.67, qualifierPreservation: 0.5, faithfulnessRiskLevel: 'CAUTION' },
+            ABLATION_KGCDP_GROUPED: { rougeL: 0.67, bleu4: 0.4, bleuOrder: 4, entityRecall: 0.78, km: 0.69, eKm: 0.63, rKm: 0.56, entityOrderScore: 0.8, symbolicEntailment: 0.86, contradictionRate: 0.0, netFidelity: 0.86, tripleCoverage: 0.83, qualifierPreservation: 1.0, faithfulnessRiskLevel: 'VERIFIED' },
+            HYBRID_KG_PASSAGE: { rougeL: 0.75, bleu4: 0.49, bleuOrder: 4, entityRecall: 0.88, km: 0.8, eKm: 0.74, rKm: 0.67, entityOrderScore: 0.86, symbolicEntailment: 0.94, contradictionRate: 0.0, netFidelity: 0.94, tripleCoverage: 0.92, qualifierPreservation: 1.0, faithfulnessRiskLevel: 'VERIFIED' },
           },
         },
       })
@@ -636,7 +653,48 @@ function apiResponse(url, role, scenario, method, body = null) {
       ? json({ ...sample, startedAt: new Date().toISOString() })
       : json([{ ...sample, id: 11, startedAt: '2026-11-21T08:00:00Z', completedAt: '2026-11-21T08:02:00Z', psychologicalEffort: 4 }])
   }
-  if (path === '/api/admin/evaluations/summary') return json([evaluationSummary, { ...evaluationSummary, conditionKey: 'LEARNING_TASK', sampleCount: 7, meanEffort: 5, medianEffort: 5, feedbackCount: 3 }])
+  if (path === '/api/admin/evaluations/summary') return json([
+    evaluationSummary,
+    {
+      ...evaluationSummary,
+      conditionKey: 'LEARNING_TASK',
+      sampleCount: 7,
+      meanEffort: 5,
+      medianEffort: 5,
+      feedbackCount: 3,
+      meanInstructionalEfficiency: -0.36,
+      medianInstructionalEfficiency: -0.31,
+      meanZPerformance: -0.25,
+      meanZEffort: 0.26,
+      meanGermaneLoadRatio: 0.382,
+      orderABCount: 5,
+      orderBACount: 2,
+      orderBalanceStatus: 'IMBALANCED',
+    },
+  ])
+  if (path === '/api/admin/evaluations/compare') return json({
+    conditionA: 'METHODS',
+    conditionB: 'LEARNING_TASK',
+    sampleCountA: 12,
+    sampleCountB: 7,
+    pairedParticipants: 5,
+    orderBalance: {
+      conditionAOrderAB: 6,
+      conditionAOrderBA: 6,
+      conditionABalanceStatus: 'BALANCED',
+      conditionBOrderAB: 5,
+      conditionBOrderBA: 2,
+      conditionBBalanceStatus: 'IMBALANCED',
+    },
+    metrics: [
+      { metricKey: 'postScore', metricLabel: '后测成绩', status: 'OK', nA: 12, nB: 7, meanA: 73.75, meanB: 68.1, medianA: 75, medianB: 68, medianDiff: 7, mannWhitneyU: 21.5, mannWhitneyZ: -1.78, mannWhitneyPValue: 0.0751, cliffsDelta: 0.488, cliffsMagnitude: 'LARGE', hedgesG: 0.62, pairedN: 5, pairedMedianDiff: 6.0, wilcoxonW: 1.5, wilcoxonPValue: 0.0625 },
+      { metricKey: 'gain', metricLabel: '前后测增益', status: 'OK', nA: 12, nB: 7, meanA: 9.25, meanB: 5.2, medianA: 9.0, medianB: 5.0, medianDiff: 4.0, mannWhitneyU: 19.0, mannWhitneyZ: -2.01, mannWhitneyPValue: 0.0444, cliffsDelta: 0.548, cliffsMagnitude: 'LARGE', hedgesG: 0.78, pairedN: 5, pairedMedianDiff: 4.0, wilcoxonW: 1.0, wilcoxonPValue: 0.0431 },
+      { metricKey: 'psychologicalEffort', metricLabel: 'Paas 心理努力', status: 'OK', nA: 12, nB: 7, meanA: 4.2, meanB: 5.0, medianA: 4.0, medianB: 5.0, medianDiff: -1.0, mannWhitneyU: 24.0, mannWhitneyZ: -1.52, mannWhitneyPValue: 0.1285, cliffsDelta: -0.429, cliffsMagnitude: 'MEDIUM', hedgesG: -0.58, pairedN: 4, pairedMedianDiff: -1.0, wilcoxonW: null, wilcoxonPValue: null },
+      { metricKey: 'instructionalEfficiency', metricLabel: 'Paas 相对教学效率 E', status: 'OK', nA: 12, nB: 7, meanA: 0.36, meanB: -0.36, medianA: 0.31, medianB: -0.31, medianDiff: 0.62, mannWhitneyU: 14.0, mannWhitneyZ: -2.45, mannWhitneyPValue: 0.0143, cliffsDelta: 0.667, cliffsMagnitude: 'LARGE', hedgesG: 1.05, pairedN: 5, pairedMedianDiff: 0.58, wilcoxonW: 0.0, wilcoxonPValue: 0.0312 },
+      { metricKey: 'eclScore', metricLabel: '外在认知负荷 ECL', status: 'INSUFFICIENT_SAMPLE', nA: 12, nB: 2, medianDiff: -1.0, pairedN: 2 },
+    ],
+    complianceNotice: '仅反映当前已采集样本的条件分布与非参数统计检验结果，不构成普遍因果结论；小样本（n < 3）与零方差情形已按统计学规范标注。',
+  })
   if (path === '/api/admin/evaluations/export') return { status: 200, contentType: 'text/csv', body: 'participant,condition\nanon-001,METHODS\n' }
   if (path === '/api/tutor/sessions') {
     if (method === 'POST') return json({ id: 7, title: '领域事件讨论' }, 201)
@@ -785,12 +843,48 @@ function apiResponse(url, role, scenario, method, body = null) {
         stallCount: 2,
         completedCycles: 1,
         summary: '连续停滞 2 轮，先核对核心区别再展开完整结论。',
+        adaptationMode: 'LOAD_REDUCED_CHUNKED',
+        learnerSignalBasis: '基于个人规则掌握度(42%)与近期较高主观负荷自评',
       }
       const testingTriples = [
         { subject: '黑盒测试', predicate: '验证', object: '外部功能规约', score: 0.94 },
         { subject: '白盒测试', predicate: '检查', object: '内部代码路径', score: 0.92 },
         { subject: '黑盒测试', predicate: '常用方法', object: '等价类划分', score: 0.88 },
       ]
+      const faithfulnessAudit = {
+        riskLevel: 'CAUTION',
+        symbolicEntailment: 0.75,
+        contradictionRate: 0.0,
+        netFidelity: 0.75,
+        tripleCoverage: 0.67,
+        qualifierPreservation: 1.0,
+        totalClaims: 2,
+        supportedClaims: 1,
+        partialClaims: 1,
+        unsupportedClaims: 0,
+        contradictedClaims: 0,
+        warningSummaries: ['1 条声明仅获得部分三元组支撑'],
+        claimVerdicts: [
+          {
+            claimIndex: 0,
+            claimText: '黑盒测试关注外部功能规约[1]，白盒测试检查内部代码路径[2]。',
+            status: 'SUPPORTED',
+            citedIndices: [1, 2],
+            matchedTripleIndex: 1,
+            issueFlags: [],
+            reason: '与检索三元组一致',
+          },
+          {
+            claimIndex: 1,
+            claimText: '常用黑盒方法包括等价类划分[3]。',
+            status: 'PARTIAL',
+            citedIndices: [3],
+            matchedTripleIndex: 3,
+            issueFlags: ['QUALIFIER_OMITTED'],
+            reason: '建议补充输入分区边界条件说明',
+          },
+        ],
+      }
       const donePayload = {
         mode: 'RANKED',
         engine: 'agentscope-v3',
@@ -800,6 +894,7 @@ function apiResponse(url, role, scenario, method, body = null) {
         hasEvidence: true,
         knowledgeMatched: true,
         metacognitiveScaffold: scaffold,
+        faithfulnessAudit,
       }
       return {
         status: 200,
@@ -809,6 +904,7 @@ function apiResponse(url, role, scenario, method, body = null) {
           `event: scaffold_state\ndata: ${JSON.stringify({ traceId: 'trace-ams-1', ...scaffold, fadedThisTurn: false })}\n\n`,
           `event: knowledge\ndata: ${JSON.stringify({ entities: [{ canonicalName: '黑盒测试' }], triples: testingTriples, hasEvidence: true, knowledgeMatched: true })}\n\n`,
           `event: delta\ndata: ${JSON.stringify({ content: donePayload.answer })}\n\n`,
+          `event: faithfulness_audited\ndata: ${JSON.stringify(faithfulnessAudit)}\n\n`,
           `event: done\ndata: ${JSON.stringify(donePayload)}\n\n`,
         ].join(''),
       }
@@ -1461,6 +1557,32 @@ function apiResponse(url, role, scenario, method, body = null) {
         fadedTurns: 5,
         automationBiasInterceptions: 2,
         completedPmaLoops: 2,
+        loadReducedTurns: 4,
+        misconceptionTargetedTurns: 2,
+        expertiseFastFadeTurns: 1,
+        stallRecoveryRate: 0.667,
+        stageTransitions: {
+          'NONE->PLANNING': 6,
+          'PLANNING->MONITORING': 5,
+          'MONITORING->ADJUSTING': 3,
+          'ADJUSTING->MONITORING': 1,
+          'ADJUSTING->FADED': 1,
+          'MONITORING->FADED': 4,
+        },
+      },
+      faithfulness: {
+        auditedRuns: 18,
+        verifiedRuns: 13,
+        cautionRuns: 4,
+        contradictionAlertRuns: 1,
+        avgSymbolicEntailment: 0.864,
+        avgContradictionRate: 0.042,
+        avgNetFidelity: 0.822,
+        avgTripleCoverage: 0.791,
+        directionInversionCount: 1,
+        negationConflictCount: 0,
+        qualifierOmittedCount: 2,
+        unsupportedNumberCount: 1,
       },
       complianceNotice: '仅展示去标识化运行摘要、工具耗时与审批计数；不含后台约束模板文本、学生对话原文、附件载荷与题库答案。',
       generatedAt: '2026-12-15T06:05:00Z',
@@ -2178,6 +2300,12 @@ const visualScenarios = {
       await page.getByTestId('tutor-send').click()
       await page.getByTestId('tutor-scaffold-badge').waitFor({ state: 'visible' })
       await page.locator('.tutor-scaffold-guard-pill').waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-scaffold-adaptation-pill').waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-scaffold-signal-basis').waitFor({ state: 'visible' })
+      const fCard = page.getByTestId('tutor-faithfulness-card')
+      await fCard.waitFor({ state: 'visible' })
+      await fCard.locator('summary').click()
+      await page.getByTestId('tutor-faithfulness-claims').waitFor({ state: 'visible' })
       const pmsCard = page.getByTestId('pms-micro-reflection-card')
       await pmsCard.waitFor({ state: 'visible' })
       await pmsCard.locator('summary').click()
@@ -2376,6 +2504,14 @@ const visualScenarios = {
       await table.waitFor()
       if (!await table.evaluate(element => element.scrollWidth <= element.clientWidth + 1)) throw new Error('Evaluation table hides columns at desktop width')
       if (await page.locator('.page-content h1').count() !== 1) throw new Error('Embedded admin tab duplicates the page title level')
+      await page.getByTestId('eval-iestat-section').waitFor({ state: 'visible' })
+      await page.getByTestId('eval-efficiency-grid').waitFor({ state: 'visible' })
+      await page.getByTestId('eval-compare-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('eval-insufficient-badge').waitFor({ state: 'visible' })
+      await page.getByTestId('eval-compare-compliance').waitFor({ state: 'visible' })
+      const evalOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      if (evalOverflow > 1) throw new Error(`Expected zero horizontal overflow on evaluation-table, got ${evalOverflow}`)
+      await page.screenshot({ path: path.join(auditDir, `admin-evaluation-iestat-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
     } },
     { route: '/admin/micro-lessons', name: 'micro-author-forbidden', async check(page) {
       await page.getByRole('alert').getByText('当前账号没有课程阅读权限。').waitFor()
@@ -2478,10 +2614,15 @@ const visualScenarios = {
       if (await page.locator('[data-testid="agent-obs-kpi-grid"] .obs-kpi-card').count() !== 4) {
         throw new Error('Agent observability KPI grid did not render 4 cards')
       }
-      const tableWrap = page.locator('.obs-table-wrap')
+      const tableWrap = page.getByRole('region', { name: '工具性能统计' })
       await tableWrap.waitFor({ state: 'visible' })
       if (!await tableWrap.evaluate(el => el.scrollWidth <= el.clientWidth + 1)) {
         throw new Error('Agent observability tools table overflows at desktop width')
+      }
+      const heatmapWrap = page.getByRole('region', { name: '元认知阶段跃迁热力矩阵' })
+      await heatmapWrap.waitFor({ state: 'visible' })
+      if (!await heatmapWrap.evaluate(el => el.scrollWidth <= el.clientWidth + 1)) {
+        throw new Error('Agent observability transition heatmap overflows at desktop width')
       }
       await page.getByTestId('agent-obs-hitl-panel').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-intent-panel').waitFor({ state: 'visible' })
@@ -2493,6 +2634,9 @@ const visualScenarios = {
       await page.getByTestId('agent-obs-stop-reasons').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-governance-chips').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-scaffolding-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-faithfulness-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-stall-recovery').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-transition-heatmap').waitFor({ state: 'visible' })
       const obsOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       if (obsOverflow > 1) throw new Error(`Expected zero horizontal overflow on admin-agent-observability, got ${obsOverflow}`)
       await page.screenshot({ path: path.join(auditDir, `admin-agent-observability-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
@@ -2529,6 +2673,7 @@ const visualScenarios = {
       if (await page.locator('.compare-result-card').count() !== 4) throw new Error('Expected 4 literature ablation cards')
       await page.getByText('eKM').first().waitFor({ state: 'visible' })
       await page.getByText('实体保序').first().waitFor({ state: 'visible' })
+      await page.getByText('符号忠实度（规则代理）').first().waitFor({ state: 'visible' })
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       if (overflow > 1) throw new Error(`Expected zero horizontal overflow on admin-literature-ablation, got ${overflow}`)
       await page.screenshot({ path: path.join(auditDir, `admin-literature-ablation-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })

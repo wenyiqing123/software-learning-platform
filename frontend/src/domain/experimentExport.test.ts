@@ -116,4 +116,28 @@ describe('experiment csv export', () => {
     expect(resOut.promptVersion).toBe('ranked-grounded-v3')
     expect(resOut.systemPromptSha256).toBe('sha256-hash')
   })
+
+  it('appends the 6 KG-FVA faithfulness columns and preserves empty strings for null DIRECT metrics', () => {
+    const csv = experimentCsv([{
+      id: 'run-fva',
+      createdAt: '2026-12-24T00:00:00Z',
+      question: '忠实度导出',
+      ratings: {},
+      evaluation: {
+        experimentType: 'KG_LITERATURE',
+        metricsByMode: {
+          DIRECT: { symbolicEntailment: null, contradictionRate: null, netFidelity: null, tripleCoverage: null, qualifierPreservation: null, faithfulnessRiskLevel: null },
+          HYBRID_KG_PASSAGE: { symbolicEntailment: 0.9, contradictionRate: 0.0, netFidelity: 0.9, tripleCoverage: 0.75, qualifierPreservation: 1.0, faithfulnessRiskLevel: 'VERIFIED' },
+        },
+      },
+      results: [
+        { mode: 'DIRECT', resultKey: 'DIRECT', answer: '直答', latencyMs: 100 },
+        { mode: 'HYBRID_KG_PASSAGE', resultKey: 'HYBRID_KG_PASSAGE', answer: '双源', latencyMs: 220 },
+      ],
+    }])
+
+    expect(csv).toContain('symbolicEntailment,contradictionRate,netFidelity,tripleCoverage,qualifierPreservation,faithfulnessRiskLevel')
+    expect(csv).toContain('0.9,0,0.9,0.75,1,VERIFIED')
+    expect(csv).toContain(',,,,,,')
+  })
 })

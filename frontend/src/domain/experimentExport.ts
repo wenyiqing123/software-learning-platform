@@ -1,4 +1,15 @@
-export interface ExperimentExportMetric { rougeL?: number; bleu4?: number; bleuOrder?: number; entityRecall?: number }
+export interface ExperimentExportMetric {
+  rougeL?: number
+  bleu4?: number
+  bleuOrder?: number
+  entityRecall?: number
+  symbolicEntailment?: number | null
+  contradictionRate?: number | null
+  netFidelity?: number | null
+  tripleCoverage?: number | null
+  qualifierPreservation?: number | null
+  faithfulnessRiskLevel?: string | null
+}
 export interface ExperimentExportResult {
   mode: string
   resultKey?: string
@@ -94,7 +105,13 @@ function rowFor(run: ExperimentExportRun, result: ExperimentExportResult) {
     caseId: run.caseId || '',
     sourceSection: run.sourceSection || '',
     batchId: run.batchId || '',
-    batchStatus: run.batchStatus || ''
+    batchStatus: run.batchStatus || '',
+    symbolicEntailment: isFailed ? '' : (metric.symbolicEntailment ?? ''),
+    contradictionRate: isFailed ? '' : (metric.contradictionRate ?? ''),
+    netFidelity: isFailed ? '' : (metric.netFidelity ?? ''),
+    tripleCoverage: isFailed ? '' : (metric.tripleCoverage ?? ''),
+    qualifierPreservation: isFailed ? '' : (metric.qualifierPreservation ?? ''),
+    faithfulnessRiskLevel: isFailed ? '' : (metric.faithfulnessRiskLevel ?? '')
   }
 }
 
@@ -103,7 +120,8 @@ export function experimentCsv(runs: ExperimentExportRun[]): string {
     'runId', 'createdAt', 'question', 'experimentType', 'resultKey', 'mode', 'modelVariant',
     'status', 'latencyMs', 'evidenceOrder', 'promptVersion', 'promptSha256', 'systemPromptSha256',
     'model', 'temperature', 'maxTokens', 'topK', 'rougeL', 'bleu4', 'bleuOrder', 'entityRecall',
-    'manualRating', 'answer', 'error', 'suiteVersion', 'caseId', 'sourceSection', 'batchId', 'batchStatus'
+    'manualRating', 'answer', 'error', 'suiteVersion', 'caseId', 'sourceSection', 'batchId', 'batchStatus',
+    'symbolicEntailment', 'contradictionRate', 'netFidelity', 'tripleCoverage', 'qualifierPreservation', 'faithfulnessRiskLevel'
   ]
   const rows = runs.flatMap(run => run.results.map(result => {
     const row = rowFor(run, result)

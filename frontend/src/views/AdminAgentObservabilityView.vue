@@ -143,12 +143,41 @@ const hasAnySample = computed(() => {
       || scaf.automationBiasInterceptions > 0
       || scaf.completedPmaLoops > 0),
   )
-  return data.summary.totalRuns > 0 || data.hitl.totalProposals > 0 || data.recentTraces.length > 0 || hasResilienceSamples || hasScaffoldingSamples
+  const hasFaithfulnessSamples = Boolean((data.faithfulness?.auditedRuns ?? 0) > 0)
+  return data.summary.totalRuns > 0 || data.hitl.totalProposals > 0 || data.recentTraces.length > 0 || hasResilienceSamples || hasScaffoldingSamples || hasFaithfulnessSamples
 })
+
+const SCAFFOLD_MATRIX_STAGES = [
+  { key: 'PLANNING', label: '规划 (P)' },
+  { key: 'MONITORING', label: '监控 (M)' },
+  { key: 'ADJUSTING', label: '调整 (A)' },
+  { key: 'FADED', label: '渐隐 (F)' },
+] as const
 
 const scaffoldingPanel = computed(() => {
   const raw = overview.value?.scaffolding
   if (!raw) return null
+  const transitions = raw.stageTransitions || {}
+  const matrixRows = SCAFFOLD_MATRIX_STAGES.map((fromStage) => ({
+    key: fromStage.key,
+    label: fromStage.label,
+    cells: SCAFFOLD_MATRIX_STAGES.map((toStage) => ({
+      key: `${fromStage.key}->${toStage.key}`,
+      count: Number(transitions[`${fromStage.key}->${toStage.key}`] || 0),
+    })),
+  }))
+  const entryFromNone = SCAFFOLD_MATRIX_STAGES
+    .map((stage) => ({
+      key: `NONE->${stage.key}`,
+      label: `首次进入 ${stage.label}`,
+      count: Number(transitions[`NONE->${stage.key}`] || 0),
+    }))
+    .filter((item) => item.count > 0)
+  const maxCellCount = matrixRows.reduce(
+    (max, row) => Math.max(max, ...row.cells.map((c) => c.count)),
+    0,
+  )
+  const hasTransitionData = Object.values(transitions).some((v) => Number(v) > 0)
   return {
     planningTurns: raw.planningTurns ?? 0,
     monitoringTurns: raw.monitoringTurns ?? 0,
@@ -156,6 +185,49 @@ const scaffoldingPanel = computed(() => {
     fadedTurns: raw.fadedTurns ?? 0,
     automationBiasInterceptions: raw.automationBiasInterceptions ?? 0,
     completedPmaLoops: raw.completedPmaLoops ?? 0,
+    loadReducedTurns: raw.loadReducedTurns ?? 0,
+    misconceptionTargetedTurns: raw.misconceptionTargetedTurns ?? 0,
+    expertiseFastFadeTurns: raw.expertiseFastFadeTurns ?? 0,
+    stallRecoveryRatePct: Math.round(((raw.stallRecoveryRate ?? 0) * 1000)) / 10,
+    hasLearnerAdaptationData:
+      raw.loadReducedTurns !== undefined
+      || raw.misconceptionTargetedTurns !== undefined
+      || raw.expertiseFastFadeTurns !== undefined
+      || raw.stallRecoveryRate !== undefined,
+    matrixRows,
+    entryFromNone,
+    maxCellCount,
+    hasTransitionData,
+  }
+})
+
+function heatmapCellStyle(count: number, maxCount: number) {
+  if (!count || maxCount <= 0) {
+    return { backgroundColor: 'var(--surface-soft)' }
+  }
+  const intensity = Math.max(18, Math.min(72, Math.round((count / maxCount) * 72)))
+  return {
+    backgroundColor: `color-mix(in srgb, var(--accent) ${intensity}%, var(--surface-soft))`,
+  }
+}
+
+const faithfulnessPanel = computed(() => {
+  const raw = overview.value?.faithfulness
+  if (!raw) return null
+  const fmtPct = (v?: number) => `${Math.round(((Number.isFinite(v) ? (v as number) : 0) * 1000)) / 10}%`
+  return {
+    auditedRuns: raw.auditedRuns ?? 0,
+    verifiedRuns: raw.verifiedRuns ?? 0,
+    cautionRuns: raw.cautionRuns ?? 0,
+    contradictionAlertRuns: raw.contradictionAlertRuns ?? 0,
+    avgSymbolicEntailmentPct: fmtPct(raw.avgSymbolicEntailment),
+    avgContradictionRatePct: fmtPct(raw.avgContradictionRate),
+    avgNetFidelityPct: fmtPct(raw.avgNetFidelity),
+    avgTripleCoveragePct: fmtPct(raw.avgTripleCoverage),
+    directionInversionCount: raw.directionInversionCount ?? 0,
+    negationConflictCount: raw.negationConflictCount ?? 0,
+    qualifierOmittedCount: raw.qualifierOmittedCount ?? 0,
+    unsupportedNumberCount: raw.unsupportedNumberCount ?? 0,
   }
 })
 
@@ -594,6 +666,57 @@ onBeforeUnmount(() => {
         </section>
 
         <section
+          v-if="faithfulnessPanel"
+          class="obs-panel"
+          aria-label="符号证据忠实度核验与矛盾分布"
+          data-testid="agent-obs-faithfulness-panel"
+        >
+          <header class="obs-panel-head">
+            <div>
+              <h2>符号证据忠实度核验（规则代理）</h2>
+              <p>汇总回答声明对课程图谱三元组与原文限定词的符号核验分布及四类矛盾拦截计数。</p>
+            </div>
+            <span class="obs-feynman-badge">
+              已核验 {{ faithfulnessPanel.auditedRuns }} 次 · 通过 {{ faithfulnessPanel.verifiedRuns }} / 复核 {{ faithfulnessPanel.cautionRuns }} / 冲突告警 {{ faithfulnessPanel.contradictionAlertRuns }}
+            </span>
+          </header>
+          <div class="obs-subagent-row">
+            <span class="obs-subagent-chip">
+              <strong>平均支持度</strong>
+              <span>{{ faithfulnessPanel.avgSymbolicEntailmentPct }}</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>平均矛盾率</strong>
+              <span>{{ faithfulnessPanel.avgContradictionRatePct }}</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>平均净忠实度</strong>
+              <span>{{ faithfulnessPanel.avgNetFidelityPct }}</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>平均三元组覆盖</strong>
+              <span>{{ faithfulnessPanel.avgTripleCoveragePct }}</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>方向反转</strong>
+              <span>{{ faithfulnessPanel.directionInversionCount }} 次</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>否定冲突</strong>
+              <span>{{ faithfulnessPanel.negationConflictCount }} 次</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>限定词遗漏</strong>
+              <span>{{ faithfulnessPanel.qualifierOmittedCount }} 次</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>数值越界</strong>
+              <span>{{ faithfulnessPanel.unsupportedNumberCount }} 次</span>
+            </span>
+          </div>
+        </section>
+
+        <section
           v-if="scaffoldingPanel"
           class="obs-panel"
           aria-label="元认知脚手架与防盲从统计"
@@ -601,8 +724,8 @@ onBeforeUnmount(() => {
         >
           <header class="obs-panel-head">
             <div>
-              <h2>元认知脚手架与防盲从统计</h2>
-              <p>汇总自适应规划、监控、调整、渐隐阶段轮次与防盲从确认拦截次数（不含学生对话原文）。</p>
+              <h2>元认知脚手架与跃迁分析</h2>
+              <p>汇总学情感知双通道支架轮次、防盲从拦截、卡壳恢复率与 P→M→A→F 阶段跃迁矩阵（不含学生对话原文）。</p>
             </div>
             <span class="obs-feynman-badge">
               完成闭环 {{ scaffoldingPanel.completedPmaLoops }} 次 · 防盲从拦截 {{ scaffoldingPanel.automationBiasInterceptions }} 次
@@ -633,6 +756,63 @@ onBeforeUnmount(() => {
               <strong>完成 P-M-A 闭环</strong>
               <span>{{ scaffoldingPanel.completedPmaLoops }} 次</span>
             </span>
+            <template v-if="scaffoldingPanel.hasLearnerAdaptationData">
+              <span class="obs-subagent-chip" data-testid="agent-obs-stall-recovery">
+                <strong>卡壳恢复率</strong>
+                <span>{{ scaffoldingPanel.stallRecoveryRatePct }}%</span>
+              </span>
+              <span class="obs-subagent-chip">
+                <strong>分段降载</strong>
+                <span>{{ scaffoldingPanel.loadReducedTurns }} 轮</span>
+              </span>
+              <span class="obs-subagent-chip">
+                <strong>错因辨析</strong>
+                <span>{{ scaffoldingPanel.misconceptionTargetedTurns }} 轮</span>
+              </span>
+              <span class="obs-subagent-chip">
+                <strong>熟练快退</strong>
+                <span>{{ scaffoldingPanel.expertiseFastFadeTurns }} 轮</span>
+              </span>
+            </template>
+          </div>
+          <div class="obs-transition-section" data-testid="agent-obs-transition-heatmap">
+            <div class="obs-transition-head">
+              <strong>P → M → A → F 元认知行为跃迁热力矩阵</strong>
+              <div v-if="scaffoldingPanel.entryFromNone.length" class="obs-transition-entries">
+                <span
+                  v-for="entry in scaffoldingPanel.entryFromNone"
+                  :key="entry.key"
+                  class="obs-pruned-tag"
+                >
+                  {{ entry.label }}：{{ entry.count }}
+                </span>
+              </div>
+            </div>
+            <div v-if="scaffoldingPanel.hasTransitionData" class="obs-table-wrap" role="region" aria-label="元认知阶段跃迁热力矩阵" tabindex="0">
+              <table class="obs-heatmap-table">
+                <thead>
+                  <tr>
+                    <th scope="col">起始 \ 目标</th>
+                    <th v-for="col in SCAFFOLD_MATRIX_STAGES" :key="col.key" scope="col">{{ col.label }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in scaffoldingPanel.matrixRows" :key="row.key">
+                    <th scope="row">{{ row.label }}</th>
+                    <td
+                      v-for="cell in row.cells"
+                      :key="cell.key"
+                      :style="heatmapCellStyle(cell.count, scaffoldingPanel.maxCellCount)"
+                      :class="{ 'is-nonzero': cell.count > 0 }"
+                      :title="`${cell.key}：${cell.count} 次`"
+                    >
+                      {{ cell.count }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p v-else class="obs-empty-inline">暂未产生阶段跃迁边样本。</p>
           </div>
         </section>
 
@@ -1390,6 +1570,72 @@ onBeforeUnmount(() => {
 .obs-stop-cat-pill.is-error {
   color: var(--danger-strong);
   background: var(--danger-soft);
+}
+
+.obs-transition-section {
+  display: grid;
+  gap: 8px;
+}
+
+.obs-transition-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.obs-transition-entries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.obs-heatmap-table {
+  width: 100%;
+  min-width: 440px;
+  border-collapse: collapse;
+  border-top: 1px solid var(--border-soft);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.obs-heatmap-table :is(th, td) {
+  padding: 8px 10px;
+  border-top: 1px solid var(--border-soft);
+  border-right: 1px solid var(--border-soft);
+  font-size: 12px;
+}
+
+.obs-heatmap-table :is(th, td):last-child {
+  border-right: 0;
+}
+
+.obs-heatmap-table thead th {
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.obs-heatmap-table tbody th {
+  text-align: left;
+  background: var(--surface-soft);
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.obs-heatmap-table td {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.obs-heatmap-table td.is-nonzero {
+  color: var(--text);
+  font-weight: 700;
 }
 
 @media (max-width: 1180px) {

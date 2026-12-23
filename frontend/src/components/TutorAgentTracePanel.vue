@@ -4,6 +4,7 @@ import { CheckCircle2, ChevronDown, CircleAlert, Clock3, Compass, History, Light
 import type {
   AgentCheckpointSummary,
   AgentLoopTransitionEvent,
+  MetacognitiveScaffoldView,
   TutorAgentTraceStep,
   TutorIntentRoute,
 } from '../api/types'
@@ -19,6 +20,7 @@ const props = withDefaults(defineProps<{
   streaming?: boolean
   socraticMode?: boolean
   intentRoute?: TutorIntentRoute | null
+  scaffold?: MetacognitiveScaffoldView | null
   canRerunIntent?: boolean
   runId?: string | null
   finalLoopState?: string | null
@@ -34,6 +36,7 @@ const props = withDefaults(defineProps<{
   streaming: false,
   socraticMode: false,
   intentRoute: null,
+  scaffold: null,
   canRerunIntent: false,
   runId: null,
   finalLoopState: null,
@@ -221,10 +224,26 @@ const effectiveCheckpointCount = computed(() => {
   return Math.max(fromProps, props.checkpoints?.length || 0)
 })
 
+function formatAdaptationModeLabel(mode?: string | null): string {
+  switch ((mode || '').toUpperCase()) {
+    case 'LOAD_REDUCED_CHUNKED':
+      return '分段降载'
+    case 'MISCONCEPTION_TARGETED':
+      return '错因辨析'
+    case 'EXPERTISE_FAST_FADE':
+      return '熟练快退'
+    default:
+      return ''
+  }
+}
+
+const scaffoldAdaptationLabel = computed(() => formatAdaptationModeLabel(props.scaffold?.adaptationMode))
+
 const hasRuntimeTrace = computed(() =>
   Boolean(
     props.steps.length
     || props.intentRoute
+    || scaffoldAdaptationLabel.value
     || props.finalLoopState
     || props.stopReason
     || stateRibbon.value.length
@@ -320,6 +339,14 @@ function triggerStepResume(stepIndex: number) {
       >
         <Lightbulb :size="11" aria-hidden="true" />
         <span>苏格拉底引导</span>
+      </span>
+      <span
+        v-if="scaffoldAdaptationLabel"
+        class="agent-trace-scaffold-badge"
+        data-testid="tutor-trace-scaffold-adaptation"
+        :title="scaffold?.learnerSignalBasis || scaffold?.summary || scaffoldAdaptationLabel"
+      >
+        <span>学情策略 · {{ scaffoldAdaptationLabel }}</span>
       </span>
       <span v-if="uniqueAgents.length" class="agent-trace-roles">
         {{ uniqueAgents.join(' · ') }}
@@ -541,6 +568,19 @@ function triggerStepResume(stepIndex: number) {
 .agent-trace-parallel-badge {
   color: var(--info-strong);
   background: var(--info-soft);
+}
+
+.agent-trace-scaffold-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent-soft) 80%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .agent-trace-roles {

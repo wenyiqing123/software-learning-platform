@@ -49,6 +49,12 @@ interface Scores {
   eKm?: number
   rKm?: number
   entityOrderScore?: number
+  symbolicEntailment?: number | null
+  contradictionRate?: number | null
+  netFidelity?: number | null
+  tripleCoverage?: number | null
+  qualifierPreservation?: number | null
+  faithfulnessRiskLevel?: string | null
 }
 
 interface Run {
@@ -770,7 +776,7 @@ defineExpose({
             </span>
           </p>
           <p v-else-if="experimentType === 'KG_LITERATURE'" class="matrix-notice" data-testid="literature-ablation-notice">
-            固定 4 臂消融（DIRECT / 平铺三元组 / KGCDP-T 主题分组排序 / 分组三元组 + 教材原文双源），不与附加消融混跑；自动汇总 KM、eKM、rKM 与实体保序率。
+            固定 4 臂消融（DIRECT / 平铺三元组 / KGCDP-T 主题分组排序 / 分组三元组 + 教材原文双源），不与附加消融混跑；自动汇总 KM、eKM、rKM、实体保序率及无参考符号证据忠实度（规则代理）。
           </p>
         </template>
         <div class="experiment-input-pair" :class="{ 'student-mode-input': isStudentMode }">

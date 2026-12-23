@@ -11,6 +11,12 @@ export interface ExperimentMetricScores {
   eKm?: number
   rKm?: number
   entityOrderScore?: number
+  symbolicEntailment?: number | null
+  contradictionRate?: number | null
+  netFidelity?: number | null
+  tripleCoverage?: number | null
+  qualifierPreservation?: number | null
+  faithfulnessRiskLevel?: string | null
 }
 
 export interface ExperimentConditionResult {
@@ -39,6 +45,10 @@ export interface BaselineDeltaRow {
   eKm?: number
   rKm?: number
   entityOrderScore?: number
+  symbolicEntailment?: number
+  contradictionRate?: number
+  netFidelity?: number
+  tripleCoverage?: number
   rougeDeltaPct?: number
   bleuDeltaPct?: number
   entityRecallDeltaPct?: number
@@ -60,7 +70,7 @@ function keyOf(r: ExperimentConditionResult): string {
   return r.resultKey || r.mode || ''
 }
 
-function toPct(val?: number): number | undefined {
+function toPct(val?: number | null): number | undefined {
   if (typeof val !== 'number' || !Number.isFinite(val)) return undefined
   return Number((val * 100).toFixed(1))
 }
@@ -104,6 +114,10 @@ export function computeBaselineDeltas(
       eKm: toPct(m.eKm),
       rKm: toPct(m.rKm),
       entityOrderScore: toPct(m.entityOrderScore),
+      symbolicEntailment: toPct(m.symbolicEntailment),
+      contradictionRate: toPct(m.contradictionRate),
+      netFidelity: toPct(m.netFidelity),
+      tripleCoverage: toPct(m.tripleCoverage),
       rougeDeltaPct: baselineKey && key !== baselineKey ? diffPct(m.rougeL, baselineMetrics?.rougeL) : undefined,
       bleuDeltaPct: baselineKey && key !== baselineKey ? diffPct(m.bleu4, baselineMetrics?.bleu4) : undefined,
       entityRecallDeltaPct:
@@ -150,10 +164,23 @@ export function buildExperimentBarOption(rows: ReadonlyArray<BaselineDeltaRow>, 
   const hasLiteratureMetrics = rows.some(
     (r) => r.km !== undefined || r.eKm !== undefined || r.rKm !== undefined || r.entityOrderScore !== undefined,
   )
-  const legendData = hasLiteratureMetrics
-    ? ['ROUGE-L (%)', 'BLEU ≤ 4 (%)', '实体召回率 (%)', 'eKM (%)', '实体保序 (%)']
-    : ['ROUGE-L (%)', 'BLEU ≤ 4 (%)', '实体召回率 (%)']
-  const series = [
+  const hasFaithfulnessMetrics = rows.some(
+    (r) => r.symbolicEntailment !== undefined || r.tripleCoverage !== undefined,
+  )
+  const legendData = [
+    'ROUGE-L (%)',
+    'BLEU ≤ 4 (%)',
+    '实体召回率 (%)',
+    ...(hasLiteratureMetrics ? ['eKM (%)', '实体保序 (%)'] : []),
+    ...(hasFaithfulnessMetrics ? ['符号忠实度 (%)', '三元组覆盖 (%)'] : []),
+  ]
+  const series: Array<{
+    name: string
+    type: string
+    barMaxWidth: number
+    itemStyle: { color: string; borderRadius: number[] }
+    data: Array<number | null>
+  }> = [
     {
       name: 'ROUGE-L (%)',
       type: 'bar',
@@ -191,6 +218,25 @@ export function buildExperimentBarOption(rows: ReadonlyArray<BaselineDeltaRow>, 
         barMaxWidth: 18,
         itemStyle: { color: palette.series[4] || palette.series[1], borderRadius: [4, 4, 0, 0] },
         data: rows.map((r) => r.entityOrderScore ?? 0),
+      },
+    )
+  }
+  if (hasFaithfulnessMetrics) {
+    series.push(
+      {
+        name: '符号忠实度 (%)',
+        type: 'bar',
+        barMaxWidth: 18,
+        itemStyle: { color: palette.accent, borderRadius: [4, 4, 0, 0] },
+        // DIRECT 等无三元组条件诚实传 null 留空柱，绝不渲染为 0%
+        data: rows.map((r) => r.symbolicEntailment ?? null),
+      },
+      {
+        name: '三元组覆盖 (%)',
+        type: 'bar',
+        barMaxWidth: 18,
+        itemStyle: { color: palette.info, borderRadius: [4, 4, 0, 0] },
+        data: rows.map((r) => r.tripleCoverage ?? null),
       },
     )
   }

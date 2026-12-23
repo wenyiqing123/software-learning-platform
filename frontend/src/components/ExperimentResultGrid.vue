@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { computeExperimentCitationCoverage, computeTimingBreakdown } from '../domain/experimentComparisonCharts'
 import AnimatedNumber from './AnimatedNumber.vue'
 import { useInViewOnce } from '../composables/useInViewOnce'
@@ -25,9 +25,15 @@ interface Scores {
   eKm?: number
   rKm?: number
   entityOrderScore?: number
+  symbolicEntailment?: number | null
+  contradictionRate?: number | null
+  netFidelity?: number | null
+  tripleCoverage?: number | null
+  qualifierPreservation?: number | null
+  faithfulnessRiskLevel?: string | null
 }
 
-defineProps<{
+const props = defineProps<{
   results: ExperimentResult[]
   ratings: Record<string, number>
   metrics?: Record<string, Scores>
@@ -42,6 +48,49 @@ const emit = defineEmits<{
 
 const gridRef = ref<HTMLElement | null>(null)
 const { inView } = useInViewOnce(gridRef, { threshold: 0.2 })
+
+const hasAnyFaithfulness = computed(() => {
+  const map = props.metrics || {}
+  return Object.values(map).some(
+    (m) =>
+      m
+      && (m.symbolicEntailment != null
+        || m.contradictionRate != null
+        || m.netFidelity != null
+        || m.tripleCoverage != null
+        || m.faithfulnessRiskLevel != null),
+  )
+})
+
+function formatFaithfulnessPct(value?: number | null): string {
+  // DIRECT 等无三元组模式诚实返回 —，绝不渲染为 0%
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+  return `${(value * 100).toFixed(1)}%`
+}
+
+function faithfulnessRiskLabel(level?: string | null): string {
+  switch ((level || '').toUpperCase()) {
+    case 'VERIFIED':
+      return '核验通过'
+    case 'CONTRADICTION_ALERT':
+      return '冲突预警'
+    case 'CAUTION':
+      return '待复核'
+    default:
+      return ''
+  }
+}
+
+function faithfulnessRiskClass(level?: string | null): string {
+  switch ((level || '').toUpperCase()) {
+    case 'VERIFIED':
+      return 'is-verified'
+    case 'CONTRADICTION_ALERT':
+      return 'is-alert'
+    default:
+      return 'is-caution'
+  }
+}
 
 function isRankedMode(mode?: string, resultKey?: string): boolean {
   const m = (mode || '').trim().toUpperCase()
@@ -83,6 +132,33 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
         <div v-if="metrics?.[result.resultKey || result.mode || '']?.eKm != null"><dt>eKM</dt><dd>{{ score(metrics?.[result.resultKey || result.mode || '']?.eKm) }}</dd></div>
         <div v-if="metrics?.[result.resultKey || result.mode || '']?.rKm != null"><dt>rKM</dt><dd>{{ score(metrics?.[result.resultKey || result.mode || '']?.rKm) }}</dd></div>
         <div v-if="metrics?.[result.resultKey || result.mode || '']?.entityOrderScore != null"><dt>实体保序</dt><dd>{{ score(metrics?.[result.resultKey || result.mode || '']?.entityOrderScore) }}</dd></div>
+        <template v-if="hasAnyFaithfulness">
+          <div data-testid="exp-metric-entailment">
+            <dt>符号忠实度（规则代理）</dt>
+            <dd>{{ formatFaithfulnessPct(metrics?.[result.resultKey || result.mode || '']?.symbolicEntailment) }}</dd>
+          </div>
+          <div data-testid="exp-metric-contradiction">
+            <dt>矛盾率</dt>
+            <dd>{{ formatFaithfulnessPct(metrics?.[result.resultKey || result.mode || '']?.contradictionRate) }}</dd>
+          </div>
+          <div data-testid="exp-metric-net-fidelity">
+            <dt>净忠实度</dt>
+            <dd>{{ formatFaithfulnessPct(metrics?.[result.resultKey || result.mode || '']?.netFidelity) }}</dd>
+          </div>
+          <div data-testid="exp-metric-triple-coverage">
+            <dt>三元组覆盖</dt>
+            <dd>
+              {{ formatFaithfulnessPct(metrics?.[result.resultKey || result.mode || '']?.tripleCoverage) }}
+              <span
+                v-if="faithfulnessRiskLabel(metrics?.[result.resultKey || result.mode || '']?.faithfulnessRiskLevel)"
+                class="exp-faithfulness-pill"
+                :class="faithfulnessRiskClass(metrics?.[result.resultKey || result.mode || '']?.faithfulnessRiskLevel)"
+              >
+                {{ faithfulnessRiskLabel(metrics?.[result.resultKey || result.mode || '']?.faithfulnessRiskLevel) }}
+              </span>
+            </dd>
+          </div>
+        </template>
       </dl>
 
       <div class="compare-result-details">
@@ -292,6 +368,30 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
   color: var(--text);
   font-size: 13px;
   font-weight: 650;
+}
+
+.exp-faithfulness-pill {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.exp-faithfulness-pill.is-verified {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.exp-faithfulness-pill.is-caution {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+}
+
+.exp-faithfulness-pill.is-alert {
+  color: var(--danger-strong);
+  background: var(--danger-soft);
 }
 
 .compare-result-details {

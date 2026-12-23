@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Info, Lightbulb, Network, Play, RotateCcw, Send, Sparkles, Square, Volume2, VolumeX } from '@lucide/vue'
+import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Info, Lightbulb, Network, Play, RotateCcw, Send, ShieldAlert, ShieldCheck, Sparkles, Square, Volume2, VolumeX } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import TutorAgentTracePanel from './TutorAgentTracePanel.vue'
 import TutorExecutionPlanCard from './TutorExecutionPlanCard.vue'
@@ -8,6 +8,7 @@ import TutorHitlProposalCard from './TutorHitlProposalCard.vue'
 import { learningApi } from '../api/client'
 import type {
   AgentCheckpointSummary,
+  FaithfulnessAuditView,
   FeynmanEvaluateResponse,
   HitlProposalItem,
   StudentUnresolvedQuestion,
@@ -84,6 +85,7 @@ const emit = defineEmits<{
   'reject-hitl': [payload: { proposalId: string; reason?: string }]
   'open-hitl-target': [path: string]
   'rerun-intent': [intentHint: string]
+  'revise-by-evidence': [audit: FaithfulnessAuditView]
   'load-checkpoints': [runId: string]
   'resume-run': [payload: { runId: string; fromStepIndex?: number; extraInstruction?: string }]
 }>()
@@ -138,6 +140,86 @@ const activeScaffold = computed(() => {
   if (!s || !s.stage || s.stage === 'NONE') return null
   return s
 })
+const scaffoldAdaptationLabel = computed(() => {
+  switch ((activeScaffold.value?.adaptationMode || '').toUpperCase()) {
+    case 'LOAD_REDUCED_CHUNKED':
+      return '分段降载'
+    case 'MISCONCEPTION_TARGETED':
+      return '错因辨析'
+    case 'EXPERTISE_FAST_FADE':
+      return '熟练快退'
+    default:
+      return ''
+  }
+})
+const activeFaithfulness = computed<FaithfulnessAuditView | null>(() => {
+  const audit = props.item.faithfulnessAudit
+  if (props.item.error || !audit || !props.item.triples?.length || audit.totalClaims <= 0) {
+    return null
+  }
+  return audit
+})
+const faithfulnessToneClass = computed(() => {
+  const risk = (activeFaithfulness.value?.riskLevel || '').toUpperCase()
+  if (risk === 'VERIFIED') return 'is-verified'
+  if (risk === 'CONTRADICTION_ALERT') return 'is-alert'
+  return 'is-caution'
+})
+const faithfulnessRiskLabel = computed(() => {
+  const risk = (activeFaithfulness.value?.riskLevel || '').toUpperCase()
+  if (risk === 'VERIFIED') return '图谱核验通过'
+  if (risk === 'CONTRADICTION_ALERT') return '存在证据冲突'
+  return '部分待核查'
+})
+const canReviseByEvidence = computed(() => Boolean(
+  props.canRegenerate
+  && activeFaithfulness.value
+  && (activeFaithfulness.value.unsupportedClaims > 0 || activeFaithfulness.value.contradictedClaims > 0),
+))
+function formatAuditPct(value?: number | null): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+  return `${(value * 100).toFixed(1)}%`
+}
+function claimStatusLabel(status?: string): string {
+  switch ((status || '').toUpperCase()) {
+    case 'SUPPORTED':
+      return '已支撑'
+    case 'PARTIAL':
+      return '部分支撑'
+    case 'CONTRADICTED':
+      return '存在矛盾'
+    default:
+      return '证据不足'
+  }
+}
+function claimStatusClass(status?: string): string {
+  switch ((status || '').toUpperCase()) {
+    case 'SUPPORTED':
+      return 'is-supported'
+    case 'PARTIAL':
+      return 'is-partial'
+    case 'CONTRADICTED':
+      return 'is-contradicted'
+    default:
+      return 'is-unsupported'
+  }
+}
+function issueFlagLabel(flag?: string): string {
+  switch ((flag || '').toUpperCase()) {
+    case 'DIRECTION_INVERSION':
+      return '方向反转'
+    case 'NEGATION_CONFLICT':
+      return '否定冲突'
+    case 'QUALIFIER_OMITTED':
+      return '限定词遗漏'
+    case 'UNSUPPORTED_NUMBER':
+      return '数值越界'
+    case 'CITATION_MISMATCH':
+      return '引用错位'
+    default:
+      return flag || ''
+  }
+}
 const showPmsReflection = computed(() => Boolean(
   !props.item.error
   && cleanedAnswer.value
@@ -268,6 +350,7 @@ onBeforeUnmount(() => {
       :steps="item.agentTrace || []"
       :socratic-mode="Boolean(item.socraticMode)"
       :intent-route="item.intentRoute || null"
+      :scaffold="activeScaffold"
       :can-rerun-intent="canRegenerate"
       :run-id="item.runId || null"
       :final-loop-state="item.finalLoopState || null"
@@ -301,7 +384,21 @@ onBeforeUnmount(() => {
       <span v-if="activeScaffold.automationBiasGuarded" class="tutor-scaffold-guard-pill">
         防直接给答案引导
       </span>
+      <span
+        v-if="scaffoldAdaptationLabel"
+        class="tutor-scaffold-adaptation-pill"
+        data-testid="tutor-scaffold-adaptation-pill"
+      >
+        {{ scaffoldAdaptationLabel }}
+      </span>
       <span v-if="activeScaffold.summary" class="tutor-scaffold-summary">{{ activeScaffold.summary }}</span>
+      <span
+        v-if="activeScaffold.learnerSignalBasis"
+        class="tutor-scaffold-basis"
+        data-testid="tutor-scaffold-signal-basis"
+      >
+        依据：{{ activeScaffold.learnerSignalBasis }}
+      </span>
     </div>
 
     <TutorExecutionPlanCard
@@ -406,6 +503,91 @@ onBeforeUnmount(() => {
       />
       <span v-if="isSyncing" class="streaming-cursor" aria-hidden="true"></span>
     </div>
+
+    <!-- 回复正文后零闪烁渲染 KG-FVA 符号证据忠实度（规则代理）审计卡（V19 零三元组自动隐藏） -->
+    <details
+      v-if="activeFaithfulness"
+      class="tutor-faithfulness-card"
+      :class="faithfulnessToneClass"
+      data-testid="tutor-faithfulness-card"
+    >
+      <summary class="tutor-faithfulness-summary">
+        <span class="tutor-faithfulness-risk">
+          <ShieldCheck v-if="faithfulnessToneClass === 'is-verified'" :size="13" aria-hidden="true" />
+          <ShieldAlert v-else :size="13" aria-hidden="true" />
+          <span>{{ faithfulnessRiskLabel }}</span>
+        </span>
+        <span class="tutor-faithfulness-proxy-label">符号证据忠实度（规则代理）</span>
+        <span class="tutor-faithfulness-metric">支持度 {{ formatAuditPct(activeFaithfulness.symbolicEntailment) }}</span>
+        <span class="tutor-faithfulness-metric">净忠实度 {{ formatAuditPct(activeFaithfulness.netFidelity) }}</span>
+        <span class="tutor-faithfulness-metric">三元组覆盖 {{ formatAuditPct(activeFaithfulness.tripleCoverage) }}</span>
+        <span
+          v-if="activeFaithfulness.qualifierPreservation != null"
+          class="tutor-faithfulness-metric"
+        >
+          限定词保留 {{ formatAuditPct(activeFaithfulness.qualifierPreservation) }}
+        </span>
+        <span class="tutor-faithfulness-count">共 {{ activeFaithfulness.totalClaims }} 条声明</span>
+        <ChevronDown :size="13" class="tutor-faithfulness-chevron" aria-hidden="true" />
+      </summary>
+      <div class="tutor-faithfulness-body">
+        <ul
+          v-if="activeFaithfulness.warningSummaries?.length"
+          class="tutor-faithfulness-warnings"
+          data-testid="tutor-faithfulness-warnings"
+        >
+          <li v-for="(warn, wIdx) in activeFaithfulness.warningSummaries" :key="`fw-${wIdx}`">
+            {{ warn }}
+          </li>
+        </ul>
+        <ul
+          v-if="activeFaithfulness.claimVerdicts?.length"
+          class="tutor-faithfulness-claims"
+          data-testid="tutor-faithfulness-claims"
+        >
+          <li
+            v-for="verdict in activeFaithfulness.claimVerdicts"
+            :key="`claim-${verdict.claimIndex}`"
+            class="tutor-faithfulness-claim-item"
+          >
+            <div class="tutor-faithfulness-claim-head">
+              <span class="tutor-claim-status" :class="claimStatusClass(verdict.status)">
+                {{ claimStatusLabel(verdict.status) }}
+              </span>
+              <span
+                v-for="(flag, fIdx) in verdict.issueFlags || []"
+                :key="`${verdict.claimIndex}-${flag}-${fIdx}`"
+                class="tutor-claim-flag"
+              >
+                {{ issueFlagLabel(flag) }}
+              </span>
+              <button
+                v-if="verdict.matchedTripleIndex != null"
+                type="button"
+                class="tutor-claim-cite-btn"
+                :title="`定位到证据 [${verdict.matchedTripleIndex}]`"
+                @click="focusEvidenceCitation(verdict.matchedTripleIndex)"
+              >
+                证据 [{{ verdict.matchedTripleIndex }}]
+              </button>
+            </div>
+            <p class="tutor-claim-text">{{ verdict.claimText }}</p>
+            <p v-if="verdict.reason" class="tutor-claim-reason">{{ verdict.reason }}</p>
+          </li>
+        </ul>
+        <div v-if="canReviseByEvidence" class="tutor-faithfulness-actions">
+          <button
+            type="button"
+            class="tutor-faithfulness-revise-btn"
+            data-testid="tutor-faithfulness-revise-btn"
+            @click="emit('revise-by-evidence', activeFaithfulness)"
+          >
+            <RotateCcw :size="13" aria-hidden="true" />
+            <span>按图谱证据修订</span>
+          </button>
+        </div>
+      </div>
+    </details>
 
     <div v-if="!item.error && resolvedHitlProposals.length" class="tutor-hitl-stack" data-testid="tutor-hitl-stack">
       <TutorHitlProposalCard
@@ -1428,5 +1610,246 @@ onBeforeUnmount(() => {
 .pms-reflection-result p {
   margin: 0;
   color: var(--text-muted);
+}
+
+.tutor-scaffold-adaptation-pill {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tutor-scaffold-basis {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.tutor-faithfulness-card {
+  min-width: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+.tutor-faithfulness-card.is-verified {
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.tutor-faithfulness-card.is-caution {
+  border-color: color-mix(in srgb, var(--warning) 35%, transparent);
+}
+
+.tutor-faithfulness-card.is-alert {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+
+.tutor-faithfulness-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.tutor-faithfulness-summary::-webkit-details-marker {
+  display: none;
+}
+
+.tutor-faithfulness-risk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+}
+
+.tutor-faithfulness-card.is-verified .tutor-faithfulness-risk {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.tutor-faithfulness-card.is-caution .tutor-faithfulness-risk {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+}
+
+.tutor-faithfulness-card.is-alert .tutor-faithfulness-risk {
+  color: var(--danger-strong);
+  background: var(--danger-soft);
+}
+
+.tutor-faithfulness-proxy-label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tutor-faithfulness-metric {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.tutor-faithfulness-count {
+  margin-left: auto;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+
+.tutor-faithfulness-chevron {
+  color: var(--text-subtle);
+  flex-shrink: 0;
+  transition: transform var(--motion);
+}
+
+.tutor-faithfulness-card[open] .tutor-faithfulness-chevron {
+  transform: rotate(180deg);
+}
+
+.tutor-faithfulness-body {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.tutor-faithfulness-warnings {
+  margin: 0;
+  padding: 8px 10px 8px 24px;
+  border-radius: var(--radius-xs);
+  background: var(--warning-soft);
+  color: var(--warning-strong);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.tutor-faithfulness-claims {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.tutor-faithfulness-claim-item {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.tutor-faithfulness-claim-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tutor-claim-status {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.tutor-claim-status.is-supported {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.tutor-claim-status.is-partial {
+  color: var(--info-strong);
+  background: var(--info-soft);
+}
+
+.tutor-claim-status.is-unsupported {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+}
+
+.tutor-claim-status.is-contradicted {
+  color: var(--danger-strong);
+  background: var(--danger-soft);
+}
+
+.tutor-claim-flag {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--danger-soft);
+  color: var(--danger-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tutor-claim-cite-btn {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-default);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tutor-claim-cite-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--border-focus);
+}
+
+.tutor-claim-text {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.tutor-claim-reason {
+  margin: 0;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.tutor-faithfulness-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.tutor-faithfulness-revise-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border-focus);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--motion);
+}
+
+.tutor-faithfulness-revise-btn:hover {
+  background: var(--accent-soft);
 }
 </style>

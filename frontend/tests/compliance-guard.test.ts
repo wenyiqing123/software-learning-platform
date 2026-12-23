@@ -88,4 +88,22 @@ describe('thesis compliance guards', () => {
     expect(readme).not.toContain('SM-2')
     expect(guide).toContain('14 天记忆半衰期')
   })
+
+  it('labels KG-FVA faithfulness as symbolic rule proxy and avoids causal claims in IE-STAT views', () => {
+    const tutorCard = source('src/components/TutorAnswerCard.vue')
+    const obsView = source('src/views/AdminAgentObservabilityView.vue')
+    const evalAdmin = source('src/views/EvaluationAdminView.vue')
+    const expGrid = source('src/components/ExperimentResultGrid.vue')
+
+    expect(tutorCard).toContain('符号证据忠实度（规则代理）')
+    expect(obsView).toContain('符号证据忠实度核验（规则代理）')
+    expect(expGrid).toContain('符号忠实度（规则代理）')
+    expect(evalAdmin).toContain('不构成普遍因果结论')
+    for (const content of [tutorCard, obsView, evalAdmin, expGrid]) {
+      expect(content).not.toContain('DeBERTa')
+      expect(content).not.toContain('SM-2')
+      expect(content).not.toContain('已证明降低认知负荷')
+      expect(content).not.toContain('机器学习知识追踪')
+    }
+  })
 })

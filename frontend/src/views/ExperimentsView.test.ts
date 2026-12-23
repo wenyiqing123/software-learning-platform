@@ -531,10 +531,10 @@ describe('serial batch runner (M3-T13)', () => {
         source: 'SERVER_AI_SERVICE',
         experimentType: 'KG_LITERATURE',
         metricsByMode: {
-          DIRECT: { rougeL: 0.4, bleu4: 0.15, entityRecall: 0.45, km: 0.42, eKm: 0.35, rKm: 0.25, entityOrderScore: 0.5 },
-          ABLATION_FLAT_TRIPLES: { rougeL: 0.55, bleu4: 0.28, entityRecall: 0.65, km: 0.58, eKm: 0.5, rKm: 0.42, entityOrderScore: 0.6 },
-          ABLATION_KGCDP_GROUPED: { rougeL: 0.66, bleu4: 0.39, entityRecall: 0.78, km: 0.68, eKm: 0.62, rKm: 0.55, entityOrderScore: 0.8 },
-          HYBRID_KG_PASSAGE: { rougeL: 0.74, bleu4: 0.48, entityRecall: 0.88, km: 0.79, eKm: 0.72, rKm: 0.65, entityOrderScore: 0.85 },
+          DIRECT: { rougeL: 0.4, bleu4: 0.15, entityRecall: 0.45, km: 0.42, eKm: 0.35, rKm: 0.25, entityOrderScore: 0.5, symbolicEntailment: null, contradictionRate: null, netFidelity: null, tripleCoverage: null, faithfulnessRiskLevel: null },
+          ABLATION_FLAT_TRIPLES: { rougeL: 0.55, bleu4: 0.28, entityRecall: 0.65, km: 0.58, eKm: 0.5, rKm: 0.42, entityOrderScore: 0.6, symbolicEntailment: 0.72, contradictionRate: 0.1, netFidelity: 0.62, tripleCoverage: 0.68, faithfulnessRiskLevel: 'CAUTION' },
+          ABLATION_KGCDP_GROUPED: { rougeL: 0.66, bleu4: 0.39, entityRecall: 0.78, km: 0.68, eKm: 0.62, rKm: 0.55, entityOrderScore: 0.8, symbolicEntailment: 0.85, contradictionRate: 0.0, netFidelity: 0.85, tripleCoverage: 0.82, faithfulnessRiskLevel: 'VERIFIED' },
+          HYBRID_KG_PASSAGE: { rougeL: 0.74, bleu4: 0.48, entityRecall: 0.88, km: 0.79, eKm: 0.72, rKm: 0.65, entityOrderScore: 0.85, symbolicEntailment: 0.92, contradictionRate: 0.0, netFidelity: 0.92, tripleCoverage: 0.9, faithfulnessRiskLevel: 'VERIFIED' },
         },
       },
     })
@@ -561,6 +561,11 @@ describe('serial batch runner (M3-T13)', () => {
     expect(wrapper.text()).toContain('混合双源：分组三元组 + 教材原文')
     expect(wrapper.text()).toContain('eKM')
     expect(wrapper.text()).toContain('实体保序')
+    expect(wrapper.text()).toContain('符号忠实度（规则代理）')
+    const directCard = wrapper.findAll('.compare-result-card')[0]
+    expect(directCard.get('[data-testid="exp-metric-entailment"] dd').text()).toBe('—')
+    const hybridCard = wrapper.findAll('.compare-result-card')[3]
+    expect(hybridCard.get('[data-testid="exp-metric-entailment"] dd').text()).toBe('92.0%')
     wrapper.unmount()
   })
 })

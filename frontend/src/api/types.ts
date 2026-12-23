@@ -206,7 +206,115 @@ export interface AdaptivePracticeItem { questionId: number; stem: string; knowle
 export interface QuizDiagnosis { optionKey: string; optionText: string; knowledgePointId: number; knowledgePointName: string; rationale: string; sectionId?: number; sectionTitle?: string; practiceQuestionId?: number }
 export interface ConfiguredQuizDiagnosis { id: number; optionKey: string; optionText: string; knowledgePointId: number; knowledgePointName: string; rationale: string; enabled: boolean }
 export interface EvaluationSession { id: number; conditionKey: string; taskKey: string; taskOrder?: string; assignmentId?: number; consentVersion: string; startedAt: string; completedAt?: string; elapsedSeconds?: number; psychologicalEffort?: number; feedback?: string; completedPhases?: string[] }
-export interface EvaluationSummary { conditionKey: string; sampleCount: number; meanPreScore?: number; medianPreScore?: number; stddevPreScore?: number; iqrPreScore?: number; meanPostScore?: number; medianPostScore?: number; stddevPostScore?: number; iqrPostScore?: number; meanDelayedScore?: number; medianDelayedScore?: number; stddevDelayedScore?: number; iqrDelayedScore?: number; meanGain?: number; meanEffort?: number; medianEffort?: number; stddevEffort?: number; iqrEffort?: number; meanElapsedSeconds?: number; medianElapsedSeconds?: number; stddevElapsedSeconds?: number; iqrElapsedSeconds?: number; feedbackCount: number; meanIcl?: number | null; meanEcl?: number | null; meanGcl?: number | null }
+export interface EvaluationSummary {
+  conditionKey: string
+  sampleCount: number
+  meanPreScore?: number
+  medianPreScore?: number
+  stddevPreScore?: number
+  iqrPreScore?: number
+  meanPostScore?: number
+  medianPostScore?: number
+  stddevPostScore?: number
+  iqrPostScore?: number
+  meanDelayedScore?: number
+  medianDelayedScore?: number
+  stddevDelayedScore?: number
+  iqrDelayedScore?: number
+  meanGain?: number
+  meanEffort?: number
+  medianEffort?: number
+  stddevEffort?: number
+  iqrEffort?: number
+  meanElapsedSeconds?: number
+  medianElapsedSeconds?: number
+  stddevElapsedSeconds?: number
+  iqrElapsedSeconds?: number
+  feedbackCount: number
+  meanIcl?: number | null
+  meanEcl?: number | null
+  meanGcl?: number | null
+  meanInstructionalEfficiency?: number | null
+  medianInstructionalEfficiency?: number | null
+  meanZPerformance?: number | null
+  meanZEffort?: number | null
+  meanGermaneLoadRatio?: number | null
+  orderABCount?: number | null
+  orderBACount?: number | null
+  orderBalanceStatus?: 'BALANCED' | 'IMBALANCED' | 'UNASSIGNED' | string | null
+}
+export interface EvaluationOrderBalanceSummary {
+  conditionAOrderAB: number
+  conditionAOrderBA: number
+  conditionABalanceStatus: 'BALANCED' | 'IMBALANCED' | 'UNASSIGNED' | string
+  conditionBOrderAB: number
+  conditionBOrderBA: number
+  conditionBBalanceStatus: 'BALANCED' | 'IMBALANCED' | 'UNASSIGNED' | string
+}
+export interface EvaluationMetricComparison {
+  metricKey: string
+  metricLabel: string
+  status: 'OK' | 'INSUFFICIENT_SAMPLE' | string
+  nA: number
+  nB: number
+  meanA?: number | null
+  meanB?: number | null
+  medianA?: number | null
+  medianB?: number | null
+  medianDiff?: number | null
+  mannWhitneyU?: number | null
+  mannWhitneyZ?: number | null
+  mannWhitneyPValue?: number | null
+  cliffsDelta?: number | null
+  cliffsMagnitude?: 'NEGLIGIBLE' | 'SMALL' | 'MEDIUM' | 'LARGE' | string | null
+  hedgesG?: number | null
+  pairedN: number
+  pairedMedianDiff?: number | null
+  wilcoxonW?: number | null
+  wilcoxonPValue?: number | null
+}
+export interface EvaluationComparisonReport {
+  conditionA: string
+  conditionB: string
+  sampleCountA: number
+  sampleCountB: number
+  pairedParticipants: number
+  orderBalance: EvaluationOrderBalanceSummary
+  metrics: EvaluationMetricComparison[]
+  complianceNotice: string
+}
+export type FaithfulnessRiskLevel = 'VERIFIED' | 'CAUTION' | 'CONTRADICTION_ALERT'
+export type ClaimVerdictStatus = 'SUPPORTED' | 'PARTIAL' | 'UNSUPPORTED' | 'CONTRADICTED'
+export type ClaimIssueFlag =
+  | 'DIRECTION_INVERSION'
+  | 'NEGATION_CONFLICT'
+  | 'QUALIFIER_OMITTED'
+  | 'UNSUPPORTED_NUMBER'
+  | 'CITATION_MISMATCH'
+export interface ClaimVerdictView {
+  claimIndex: number
+  claimText: string
+  status: ClaimVerdictStatus | string
+  citedIndices: number[]
+  matchedTripleIndex?: number | null
+  issueFlags: (ClaimIssueFlag | string)[]
+  reason: string
+}
+export interface FaithfulnessAuditView {
+  riskLevel: FaithfulnessRiskLevel | string
+  symbolicEntailment: number
+  contradictionRate: number
+  netFidelity: number
+  tripleCoverage: number
+  qualifierPreservation?: number | null
+  totalClaims: number
+  supportedClaims: number
+  partialClaims: number
+  unsupportedClaims: number
+  contradictedClaims: number
+  warningSummaries: string[]
+  claimVerdicts: ClaimVerdictView[]
+}
 export interface TutorHintEvidence { subject: string; predicate: string; object: string; score: number }
 export type TutorIntentCode =
   | 'CONCEPT_QA'
@@ -1147,6 +1255,8 @@ export interface MetacognitiveScaffoldView {
   stallCount: number
   completedCycles: number
   summary: string
+  adaptationMode?: 'LOAD_REDUCED_CHUNKED' | 'MISCONCEPTION_TARGETED' | 'EXPERTISE_FAST_FADE' | string | null
+  learnerSignalBasis?: string | null
 }
 
 export interface AgentScaffoldingMetrics {
@@ -1156,6 +1266,26 @@ export interface AgentScaffoldingMetrics {
   fadedTurns: number
   automationBiasInterceptions: number
   completedPmaLoops: number
+  stageTransitions?: Record<string, number>
+  loadReducedTurns?: number
+  misconceptionTargetedTurns?: number
+  expertiseFastFadeTurns?: number
+  stallRecoveryRate?: number
+}
+
+export interface AgentFaithfulnessMetrics {
+  auditedRuns: number
+  verifiedRuns: number
+  cautionRuns: number
+  contradictionAlertRuns: number
+  avgSymbolicEntailment: number
+  avgContradictionRate: number
+  avgNetFidelity: number
+  avgTripleCoverage: number
+  directionInversionCount: number
+  negationConflictCount: number
+  qualifierOmittedCount: number
+  unsupportedNumberCount: number
 }
 
 export interface AgentObservabilityOverview {
@@ -1170,6 +1300,7 @@ export interface AgentObservabilityOverview {
   intents?: AgentIntentStat[]
   runtimeResilience?: AgentRuntimeResilienceMetrics | null
   scaffolding?: AgentScaffoldingMetrics | null
+  faithfulness?: AgentFaithfulnessMetrics | null
 }
 
 export type PptPipelineJobStatus =
