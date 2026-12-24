@@ -196,7 +196,7 @@ onBeforeUnmount(() => {
           <p class="eyebrow">图谱集合对比</p>
           <h2>双概念知识结构对比矩阵</h2>
         </div>
-        <div v-squash-track="{ itemSelector: '.compare-preset-btn', variant: 'surface' }" v-floating-dock="{ itemSelector: '.compare-preset-btn', variant: 'pill' }" class="compare-presets" data-testid="compare-presets">
+        <div v-squash-track="{ itemSelector: '.compare-preset-btn', variant: 'surface' }" v-floating-dock="{ itemSelector: '.compare-preset-btn', variant: 'pill', singleRowScroll: false, expandContainer: false, maxScale: 1.12, maxLiftPx: 3.5, maxMarginBonusPx: 2.5, maxTotalExpandPx: 14 }" class="compare-presets" data-testid="compare-presets">
           <span class="compare-presets-label">高频预设：</span>
           <button
             v-for="preset in CONCEPT_COMPARISON_PRESETS"
@@ -447,13 +447,11 @@ onBeforeUnmount(() => {
 
 .compare-presets {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 12px 6px 8px;
-  margin: -12px -6px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  padding: 6px 10px;
+  margin: -6px -10px;
 }
 
 .compare-presets-label {

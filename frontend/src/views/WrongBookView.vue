@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, BookOpenCheck, Check, CircleAlert, Clock3, Download, Layers, List, MessageSquarePlus, Printer, RotateCcw, Search, Sparkles } from '@lucide/vue'
 import { learningApi } from '../api/client'
@@ -254,8 +254,24 @@ async function reopenWrong(id: number) {
     if (active) busyId.value = null
   }
 }
-onMounted(() => { void load(false) })
-onBeforeUnmount(() => { active = false; requestId++ })
+const isPrinting = ref(false)
+function onBeforePrint() { isPrinting.value = true }
+function onAfterPrint() { isPrinting.value = false }
+onMounted(() => {
+  void load(false)
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeprint', onBeforePrint)
+    window.addEventListener('afterprint', onAfterPrint)
+  }
+})
+onBeforeUnmount(() => {
+  active = false
+  requestId++
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('beforeprint', onBeforePrint)
+    window.removeEventListener('afterprint', onAfterPrint)
+  }
+})
 
 function exportMarkdown() {
   if (!items.value.length) return
@@ -265,10 +281,17 @@ function exportMarkdown() {
   triggerMarkdownDownload(`wrong-book-${stamp}.md`, markdown)
 }
 
-function printHandout() {
-  if (typeof window !== 'undefined' && typeof window.print === 'function') {
+async function printHandout() {
+  if (typeof window === 'undefined' || typeof window.print !== 'function') return
+  isPrinting.value = true
+  if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '')) {
     window.print()
+    isPrinting.value = false
+    return
   }
+  await nextTick()
+  window.print()
+  isPrinting.value = false
 }
 </script>
 
@@ -316,7 +339,7 @@ function printHandout() {
         </div>
       </div>
     </section>
-    <section class="content-section wrong-list-section"><div class="section-title-row"><div><p class="eyebrow">逐题巩固</p><h2>{{ filterStatus === 'MASTERED' ? '已掌握错题' : filterStatus === 'ALL' ? '全部错题记录' : '待复习题目' }}</h2></div><div class="wrong-tools"><div v-squash-track="{ variant: 'surface' }" class="deck-view-switch no-print" role="group" aria-label="错题展示视图"><button type="button" class="deck-view-btn" :class="{ active: viewMode === 'deck' }" :aria-pressed="viewMode === 'deck'" data-testid="wrong-mode-deck" @click="viewMode = 'deck'"><Layers :size="13" />滚轮聚焦</button><button type="button" class="deck-view-btn" :class="{ active: viewMode === 'list' }" :aria-pressed="viewMode === 'list'" data-testid="wrong-mode-list" @click="viewMode = 'list'"><List :size="13" />全部列表</button></div><div v-squash-track="{ itemSelector: '.wrong-filter-pill', variant: 'surface' }" v-floating-dock="{ itemSelector: '.wrong-filter-pill', variant: 'pill', singleRowScroll: false, maxScale: 1.12, maxLiftPx: 3.5, maxMarginBonusPx: 3, maxTotalExpandPx: 14 }" class="wrong-filter-pills" role="tablist" aria-label="错题状态筛选"><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'UNMASTERED' }" :aria-selected="filterStatus === 'UNMASTERED'" @click="setFilter('UNMASTERED')"><span class="dock-label">待复习</span></button><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'MASTERED' }" :aria-selected="filterStatus === 'MASTERED'" @click="setFilter('MASTERED')"><span class="dock-label">已掌握</span></button><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'ALL' }" :aria-selected="filterStatus === 'ALL'" @click="setFilter('ALL')"><span class="dock-label">全部</span></button></div><label class="search-field"><Search :size="16" /><input v-model="search" placeholder="搜索题目或知识点" /></label></div></div>
+    <section class="content-section wrong-list-section"><div class="section-title-row"><div><p class="eyebrow">逐题巩固</p><h2>{{ filterStatus === 'MASTERED' ? '已掌握错题' : filterStatus === 'ALL' ? '全部错题记录' : '待复习题目' }}</h2></div><div class="wrong-tools"><div v-squash-track="{ variant: 'surface' }" class="deck-view-switch no-print" role="group" aria-label="错题展示视图"><button type="button" class="deck-view-btn" :class="{ active: viewMode === 'deck' }" :aria-pressed="viewMode === 'deck'" data-testid="wrong-mode-deck" @click="viewMode = 'deck'"><Layers :size="13" />滚轮聚焦</button><button type="button" class="deck-view-btn" :class="{ active: viewMode === 'list' }" :aria-pressed="viewMode === 'list'" data-testid="wrong-mode-list" @click="viewMode = 'list'"><List :size="13" />全部列表</button></div><div v-squash-track="{ itemSelector: '.wrong-filter-pill', variant: 'surface' }" v-floating-dock="{ itemSelector: '.wrong-filter-pill', variant: 'pill', singleRowScroll: false, expandContainer: false, maxScale: 1.12, maxLiftPx: 3.5, maxMarginBonusPx: 3, maxTotalExpandPx: 14 }" class="wrong-filter-pills" role="tablist" aria-label="错题状态筛选"><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'UNMASTERED' }" :aria-selected="filterStatus === 'UNMASTERED'" @click="setFilter('UNMASTERED')"><span class="dock-label">待复习</span></button><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'MASTERED' }" :aria-selected="filterStatus === 'MASTERED'" @click="setFilter('MASTERED')"><span class="dock-label">已掌握</span></button><button type="button" role="tab" class="wrong-filter-pill" :class="{ active: filterStatus === 'ALL' }" :aria-selected="filterStatus === 'ALL'" @click="setFilter('ALL')"><span class="dock-label">全部</span></button></div><label class="search-field"><Search :size="16" /><input v-model="search" placeholder="搜索题目或知识点" /></label></div></div>
       <SkeletonCrossfade
         :loading="loading && !loaded"
         :has-content="loaded"
@@ -331,7 +354,7 @@ function printHandout() {
         <div v-if="loadError" class="empty-state"><CircleAlert :size="24" /><strong>暂时无法读取错题</strong><span>连接恢复后再查看真实待复习记录。</span><button class="text-button" @click="load()">重试加载 <RotateCcw :size="14" /></button></div>
         <template v-else-if="items.length">
           <CycleExpandCards
-            v-if="viewMode === 'deck'"
+            v-if="viewMode === 'deck' && !isPrinting"
             :items="items"
             :item-key="(item) => item.id"
             :expanded-height="264"
@@ -407,7 +430,7 @@ function printHandout() {
 .wrong-kp-track { display: block; width: 100%; height: 4px; margin-top: auto; background: var(--surface-tint); border-radius: var(--radius-pill); overflow: hidden; }
 .wrong-kp-fill { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-pill); transform: scaleX(0); transform-origin: left center; transition: transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms), width 520ms var(--ease-out-expo); }
 .is-chart-in-view .wrong-kp-fill { transform: scaleX(1); }
-.wrong-filter-pills { display: inline-flex; flex-wrap: nowrap; gap: 4px; padding: 3px 6px; background: var(--surface-soft); border: 1px solid var(--border-default); border-radius: var(--radius-sm); }
+.wrong-filter-pills { display: inline-flex; flex-wrap: nowrap; gap: 6px; padding: 3px 10px; background: var(--surface-soft); border: 1px solid var(--border-default); border-radius: var(--radius-sm); }
 .wrong-filter-pill { min-height: 28px; padding: 4px 12px; color: var(--text-muted); background: transparent; border: 1px solid transparent; border-radius: var(--radius-xs); font-size: 12px; font-weight: 600; cursor: pointer; }
 .wrong-filter-pill.active { color: var(--dock-selected-text); background: var(--dock-selected-bg); border-color: var(--dock-selected-border); box-shadow: var(--dock-selected-ring); }
 .wrong-row-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }

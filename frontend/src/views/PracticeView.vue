@@ -365,7 +365,7 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
             <ListChecks :size="16" aria-hidden="true" />
             <strong>逐题复盘清单</strong>
           </div>
-          <div v-squash-track="{ itemSelector: '.review-filter-pill', variant: 'accent-soft-bordered' }" v-floating-dock="{ itemSelector: '.review-filter-pill', variant: 'pill' }" class="practice-review-filters" role="group" aria-label="复盘题目筛选">
+          <div v-squash-track="{ itemSelector: '.review-filter-pill', variant: 'accent-soft-bordered' }" v-floating-dock="{ itemSelector: '.review-filter-pill', variant: 'pill', singleRowScroll: false, expandContainer: false, maxScale: 1.12, maxLiftPx: 3.5, maxMarginBonusPx: 2.5, maxTotalExpandPx: 14 }" class="practice-review-filters" role="group" aria-label="复盘题目筛选">
             <button type="button" class="review-filter-pill" :class="{ active: reviewFilter === 'all' }" data-testid="review-filter-all" @click="reviewFilter = 'all'">
               <span class="dock-label">全部 ({{ questions.length }})</span>
             </button>
@@ -446,19 +446,37 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
             <span>查看本轮复盘</span>
           </button>
         </div>
-        <div class="navigator-slots">
+        <div
+          v-squash-track="{ itemSelector: '.navigator-slot-btn', activeClass: 'current', variant: 'nav-sub', durationMs: 320 }"
+          v-floating-dock="{
+            itemSelector: '.navigator-slot-btn',
+            variant: 'pill',
+            axis: 'x',
+            multiRow: true,
+            expandContainer: false,
+            neighborMode: 'adjacent',
+            itemOrigin: 'center center',
+            singleRowScroll: false,
+            maxScale: 1.18,
+            maxLiftPx: 3.5,
+            radiusPx: 24.5,
+            maxMarginBonusPx: 1.1,
+            maxTotalExpandPx: 8,
+          }"
+          class="navigator-slots"
+        >
           <button
             v-for="slot in navigatorSlots"
             :key="slot.questionId"
             type="button"
             class="navigator-slot-btn"
-            :class="[`status-${slot.status}`, { current: slot.isCurrent, flagged: slot.flagged }]"
+            :class="[`status-${slot.status}`, { current: slot.isCurrent, 'is-active': slot.isCurrent, flagged: slot.flagged }]"
             :aria-label="`第 ${slot.index + 1} 题${slot.flagged ? '（已标记存疑）' : ''}`"
             :aria-current="slot.isCurrent ? 'step' : undefined"
             :data-testid="`practice-nav-slot-${slot.index + 1}`"
             @click="goToQuestion(slot.index)"
           >
-            <span>{{ slot.numberLabel }}</span>
+            <span class="dock-label">{{ slot.numberLabel }}</span>
             <i v-if="slot.flagged" class="slot-flag-dot" aria-hidden="true"></i>
           </button>
         </div>
@@ -607,24 +625,80 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition:
+    scale 120ms cubic-bezier(0.2, 0, 0, 1),
+    background-color 150ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 150ms cubic-bezier(0.2, 0, 0, 1),
+    color 150ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 180ms var(--ease-out-expo);
 }
-.navigator-slot-btn.status-draft {
+@media (prefers-reduced-motion: no-preference) {
+  .navigator-slot-btn:not(:disabled):active {
+    scale: 0.96;
+  }
+}
+.navigator-slots.dock-track.squash-track[data-floating-dock="ready"] > :deep(.squash-thumb) {
+  background: var(--dock-selected-bg);
+  border: 1.5px solid var(--accent);
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+.navigator-slots.dock-track[data-floating-dock="ready"] .navigator-slot-btn:hover:not([data-dock-selected="true"]),
+.navigator-slots.dock-track[data-floating-dock="ready"] .navigator-slot-btn:focus-visible:not([data-dock-selected="true"]) {
+  color: var(--dock-selected-text);
+  background: color-mix(in srgb, var(--accent-soft) 52%, var(--surface));
+  border-color: color-mix(in srgb, var(--dock-selected-border) 68%, var(--border-default));
+  box-shadow: var(--shadow-sm);
+}
+.navigator-slot-btn.status-draft,
+.navigator-slots.dock-track[data-floating-dock="ready"].squash-track[data-squash-positioned="true"] .navigator-slot-btn.status-draft[data-dock-selected="true"] {
   background: var(--info-soft);
   color: var(--info);
   border-color: var(--info);
 }
-.navigator-slot-btn.status-correct {
+.navigator-slots.dock-track[data-floating-dock="ready"] .navigator-slot-btn.status-draft:hover:not([data-dock-selected="true"]),
+.navigator-slots.dock-track[data-floating-dock="ready"] .navigator-slot-btn.status-draft:focus-visible:not([data-dock-selected="true"]) {
+  border-color: var(--info);
+  background: color-mix(in srgb, var(--info-soft) 80%, var(--info) 20%);
+  color: var(--info-strong);
+  box-shadow: var(--shadow-sm);
+}
+.navigator-slot-btn.status-correct,
+.navigator-slots.dock-track[data-floating-dock="ready"].squash-track[data-squash-positioned="true"] .navigator-slot-btn.status-correct[data-dock-selected="true"] {
   background: var(--accent-soft);
   color: var(--accent-strong);
   border-color: var(--border-focus);
 }
-.navigator-slot-btn.status-wrong {
+.navigator-slots.dock-track[data-floating-dock="ready"] .navigator-slot-btn.status-correct:hover:not([data-dock-selected="true"]),
+.navigator-slots.dock-track[data-floating-dock="ready"] .navigator-slot-btn.status-correct:focus-visible:not([data-dock-selected="true"]) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 78%, var(--accent) 22%);
+  color: var(--accent-strong);
+  box-shadow: var(--shadow-sm);
+}
+.navigator-slot-btn.status-wrong,
+.navigator-slots.dock-track[data-floating-dock="ready"].squash-track[data-squash-positioned="true"] .navigator-slot-btn.status-wrong[data-dock-selected="true"] {
   background: var(--danger-soft);
   color: var(--danger);
   border-color: var(--danger-border);
 }
-.navigator-slot-btn.flagged {
+.navigator-slots.dock-track[data-floating-dock="ready"] .navigator-slot-btn.status-wrong:hover:not([data-dock-selected="true"]),
+.navigator-slots.dock-track[data-floating-dock="ready"] .navigator-slot-btn.status-wrong:focus-visible:not([data-dock-selected="true"]) {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger-soft) 80%, var(--danger) 20%);
+  color: var(--danger-strong);
+  box-shadow: var(--shadow-sm);
+}
+.navigator-slot-btn.flagged,
+.navigator-slots.dock-track[data-floating-dock="ready"].squash-track[data-squash-positioned="true"] .navigator-slot-btn.flagged[data-dock-selected="true"] {
   border-color: var(--warning);
+}
+.navigator-slots.dock-track[data-floating-dock="ready"] .navigator-slot-btn.flagged:not(.status-draft):not(.status-correct):not(.status-wrong):hover:not([data-dock-selected="true"]),
+.navigator-slots.dock-track[data-floating-dock="ready"] .navigator-slot-btn.flagged:not(.status-draft):not(.status-correct):not(.status-wrong):focus-visible:not([data-dock-selected="true"]) {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+  color: var(--warning-strong);
+  box-shadow: var(--shadow-sm);
 }
 .navigator-slot-btn.current {
   box-shadow: var(--focus-ring);
@@ -656,10 +730,8 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
 .practice-review-filters {
   flex-wrap: nowrap;
   gap: 8px;
-  padding: 12px 6px 8px;
-  margin: -12px -6px 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  padding: 6px 10px;
+  margin: -6px -10px 0;
 }
 .review-filter-pill {
   min-height: 28px;

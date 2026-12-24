@@ -8,6 +8,7 @@ import type { Course, CoverageAuditGap, CoverageAuditItem, CoverageAuditReport, 
 import { buildTeachingFeedbackRoute, type TeachingFeedbackTargetTab } from '../domain/teachingFeedback'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SectionHeading from '../components/SectionHeading.vue'
+import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import { vSquashTrack } from '../directives/vSquashTrack'
 import { vFloatingDock } from '../directives/vFloatingDock'
 
@@ -184,7 +185,7 @@ onBeforeUnmount(() => {
 
     <section class="content-section coverage-table-section">
       <div class="coverage-toolbar">
-        <div v-squash-track="{ itemSelector: '.coverage-filter-pill', variant: 'accent-soft-bordered' }" v-floating-dock="{ itemSelector: '.coverage-filter-pill', variant: 'pill' }" class="coverage-filter-pills" role="tablist" aria-label="按资源缺口筛选" data-testid="coverage-filter-pills">
+        <div v-squash-track="{ itemSelector: '.coverage-filter-pill', variant: 'accent-soft-bordered' }" v-floating-dock="{ itemSelector: '.coverage-filter-pill', variant: 'pill', singleRowScroll: false, expandContainer: false, maxScale: 1.1, maxLiftPx: 3, maxMarginBonusPx: 2.5, maxTotalExpandPx: 14 }" class="coverage-filter-pills" role="tablist" aria-label="按资源缺口筛选" data-testid="coverage-filter-pills">
           <button
             v-for="pill in gapFilterOptions"
             :key="pill.key"
@@ -223,10 +224,20 @@ onBeforeUnmount(() => {
         <span>{{ report.ruleDescription }}</span>
       </p>
 
-      <ContentSkeleton v-if="loading" variant="list" :rows="4" label="正在执行只读覆盖度统计" />
+      <SkeletonCrossfade
+        :loading="loading && !report"
+        :has-content="Boolean(report)"
+        :delay-ms="140"
+        :min-display-ms="220"
+        min-height="220px"
+        label="正在执行只读覆盖度统计"
+      >
+        <template #skeleton="{ exiting }">
+          <ContentSkeleton variant="list" :rows="4" :delay-ms="0" :exiting="exiting" label="正在执行只读覆盖度统计" />
+        </template>
 
-      <div v-else-if="filteredItems.length" class="coverage-table-wrap">
-        <table class="coverage-table" data-testid="coverage-audit-table">
+        <div v-if="filteredItems.length" class="coverage-table-wrap" :class="{ 'is-refreshing': loading && Boolean(report) }">
+          <table class="coverage-table" data-testid="coverage-audit-table">
           <thead>
             <tr>
               <th>知识点与所属章节</th>
@@ -299,12 +310,13 @@ onBeforeUnmount(() => {
         </table>
       </div>
 
-      <div v-else class="empty-state" data-testid="coverage-empty-state">
-        <ClipboardCheck :size="24" />
-        <strong>{{ items.length ? '当前筛选条件下没有匹配知识点' : '当前课程暂无可统计知识点' }}</strong>
-        <span>{{ items.length ? '切换上方缺口标签或清空关键词以查看完整清单。' : '请先在「课程与知识点」中维护章节与知识点后重新体检。' }}</span>
-        <button v-if="gapFilter !== 'ALL' || search" type="button" class="text-button" @click="gapFilter = 'ALL'; search = ''">重置筛选条件</button>
-      </div>
+        <div v-else-if="!loading" class="empty-state" data-testid="coverage-empty-state">
+          <ClipboardCheck :size="24" />
+          <strong>{{ items.length ? '当前筛选条件下没有匹配知识点' : '当前课程暂无可统计知识点' }}</strong>
+          <span>{{ items.length ? '切换上方缺口标签或清空关键词以查看完整清单。' : '请先在「课程与知识点」中维护章节与知识点后重新体检。' }}</span>
+          <button v-if="gapFilter !== 'ALL' || search" type="button" class="text-button" @click="gapFilter = 'ALL'; search = ''">重置筛选条件</button>
+        </div>
+      </SkeletonCrossfade>
     </section>
   </div>
 </template>
@@ -384,10 +396,8 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: nowrap;
   gap: 6px;
-  padding: 12px 6px 8px;
-  margin: -12px -6px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  padding: 6px 10px;
+  margin: -6px -10px;
 }
 
 .coverage-filter-pill {

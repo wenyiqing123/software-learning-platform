@@ -177,7 +177,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-if="searchable" class="visualization-search"><Search :size="14" /><input :value="searchValue" :placeholder="searchPlaceholder" aria-label="搜索图谱节点" @input="emit('search', ($event.target as HTMLInputElement).value)" @keydown.enter.prevent="emit('search', ($event.target as HTMLInputElement).value)" /></div>
-      <div v-floating-dock="{ itemSelector: '.el-button', variant: 'icon', maxScale: 1.18, maxLiftPx: 4, radiusPx: 92, maxMarginBonusPx: 2.5, maxTotalExpandPx: 14, selectionMode: 'reactive', singleRowScroll: false }" class="visualization-actions" aria-label="图谱工具">
+      <div v-floating-dock="{ itemSelector: '.el-button', variant: 'icon', expandContainer: false, maxScale: 1.18, maxLiftPx: 4, radiusPx: 92, maxMarginBonusPx: 2.5, maxTotalExpandPx: 14, selectionMode: 'reactive', singleRowScroll: false }" class="visualization-actions" aria-label="图谱工具">
         <ElTooltip content="2D 图谱" :placement="isFullscreen ? 'bottom' : 'top'" :teleported="!isFullscreen">
           <ElButton text :type="mode === '2d' ? 'primary' : 'info'" aria-label="2D 图谱" :aria-pressed="mode === '2d'" @click="emit('mode-change', '2d')"><Network :size="15" /></ElButton>
         </ElTooltip>
@@ -244,7 +244,7 @@ onBeforeUnmount(() => {
 .visualization-search input:is(:hover,:focus,:focus-visible,:-moz-ui-invalid){border:0;outline:0;box-shadow:none;background:transparent}
 .visualization-search input:is(:autofill,:-webkit-autofill,:-webkit-autofill:hover,:-webkit-autofill:focus){-webkit-text-fill-color:var(--text);-webkit-box-shadow:0 0 0 1000px var(--surface-soft) inset;box-shadow:0 0 0 1000px var(--surface-soft) inset;caret-color:var(--text)}
 .visualization-viewport.is-fullscreen .visualization-search input:is(:autofill,:-webkit-autofill,:-webkit-autofill:hover,:-webkit-autofill:focus),.visualization-viewport:fullscreen .visualization-search input:is(:autofill,:-webkit-autofill,:-webkit-autofill:hover,:-webkit-autofill:focus){-webkit-box-shadow:0 0 0 1000px var(--surface) inset;box-shadow:0 0 0 1000px var(--surface) inset}
-.visualization-actions{flex:none;justify-content:center;flex-wrap:nowrap;gap:4px;min-width:240px;padding:4px 8px;background:var(--surface-tint);border-radius:var(--radius-sm)}
+.visualization-actions{flex:none;justify-content:center;flex-wrap:nowrap;gap:5px;padding:4px 10px;background:var(--surface-tint);border-radius:var(--radius-sm)}
 .visualization-viewport.is-fullscreen .visualization-actions,.visualization-viewport:fullscreen .visualization-actions{margin-left:auto;background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:blur(12px);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-sm);pointer-events:auto}
 .visualization-actions :deep(.el-button){width:36px;height:36px;padding:0;margin:0;color:var(--text-muted);border:1px solid transparent;border-radius:var(--radius-sm)}
 .visualization-actions :deep(.el-button:hover){color:var(--dock-selected-text);background:var(--surface);box-shadow:var(--shadow-xs)}

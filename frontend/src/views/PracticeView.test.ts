@@ -90,4 +90,32 @@ describe('quiz diagnosis feedback', () => {
     expect(wrapper.find('[data-testid="review-entry-42"]').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('mounts floating-dock + squash-track with counter-scaled dock-label on navigator slots like sidebar submenus', async () => {
+    learning.questions.mockResolvedValue([
+      { id: 1, stem: '题1', type: 'SINGLE', options: [{ key: 'A', text: 'a' }] },
+      { id: 2, stem: '题2', type: 'SINGLE', options: [{ key: 'A', text: 'a' }] },
+      { id: 3, stem: '题3', type: 'SINGLE', options: [{ key: 'A', text: 'a' }] },
+    ])
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    const track = wrapper.get('.navigator-slots')
+    expect(track.attributes('data-floating-dock')).toBe('ready')
+    expect(track.attributes('data-squash-track')).toBe('ready')
+    expect(track.find('[data-testid="squash-thumb"]').exists()).toBe(true)
+
+    const slot1 = wrapper.get('[data-testid="practice-nav-slot-1"]')
+    const slot2 = wrapper.get('[data-testid="practice-nav-slot-2"]')
+    expect(slot1.find('.dock-label').text()).toBe('01')
+    expect(slot1.attributes('data-dock-selected')).toBe('true')
+    expect(slot2.attributes('data-dock-selected')).toBeUndefined()
+
+    await slot2.trigger('click')
+    await flushPromises()
+    expect(slot2.attributes('data-dock-selected')).toBe('true')
+    expect(slot1.attributes('data-dock-selected')).toBeUndefined()
+    wrapper.unmount()
+  })
 })
