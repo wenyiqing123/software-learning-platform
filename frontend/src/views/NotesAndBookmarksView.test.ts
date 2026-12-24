@@ -163,4 +163,58 @@ describe('NotesAndBookmarksView', () => {
     expect(wrapper.text()).toContain('2.1 数据流图建模')
     wrapper.unmount()
   })
+
+  it('caps long note cards with a bounded preview, opens the full-text reader modal, and paginates beyond 9 notes', async () => {
+    const longMarkdown = ['# MySQL 高频面试题清单', ...Array.from({ length: 18 }, (_, i) => `- 要点 ${i + 1}：存储引擎事务与行级锁机制详解`)].join('\n')
+    apiMock.notes.mockResolvedValue(
+      Array.from({ length: 11 }, (_, idx) => ({
+        id: 100 + idx,
+        sectionId: 5,
+        title: `学习笔记 ${idx + 1}`,
+        content: idx === 0 ? longMarkdown : `简短笔记 ${idx + 1}`,
+        tags: ['工作区产物'],
+        updatedAt: '2026-12-18T22:31:00',
+      })),
+    )
+
+    const { wrapper } = await mountPage()
+    await flushPromises()
+
+    // 单页严格限制最多 9 张卡片，避免页面无限拉长
+    expect(wrapper.findAll('[data-testid="notes-hub-card"]')).toHaveLength(9)
+    expect(wrapper.get('[data-testid="notes-hub-pagination"]').text()).toContain('第 1 / 2 页 · 共 11 条笔记')
+
+    // 超长笔记显示「查看全文」入口，点击后在受限高度弹窗内渲染 Markdown 全文
+    const readMoreBtns = wrapper.findAll('[data-testid="note-read-more"]')
+    expect(readMoreBtns).toHaveLength(1)
+    await readMoreBtns[0]!.trigger('click')
+    await flushPromises()
+
+    const modalBody = document.body.querySelector('[data-testid="note-reader-body"]')
+    expect(modalBody).not.toBeNull()
+    expect(modalBody!.textContent).toContain('要点 18：存储引擎事务与行级锁机制详解')
+
+    const closeBtn = document.body.querySelector('[data-testid="note-reader-close"]') as HTMLButtonElement | null
+    expect(closeBtn).not.toBeNull()
+    closeBtn!.click()
+    await flushPromises()
+
+    // 翻到第 2 页只展示剩余 2 条
+    await wrapper.get('[data-testid="notes-page-next"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="notes-hub-card"]')).toHaveLength(2)
+    expect(wrapper.text()).toContain('学习笔记 10')
+    expect(wrapper.text()).toContain('学习笔记 11')
+
+    // 在滚轮聚焦态触发 beforeprint 时，自动全量展开全部 11 条无分页卡片，afterprint 恢复聚焦态
+    await wrapper.get('[data-testid="notes-mode-deck"]').trigger('click')
+    expect(wrapper.find('[data-testid="cycle-expand-cards"]').exists()).toBe(true)
+    window.dispatchEvent(new Event('beforeprint'))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="cycle-expand-cards"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="notes-hub-card"]')).toHaveLength(11)
+    window.dispatchEvent(new Event('afterprint'))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="cycle-expand-cards"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
 })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import axios from 'axios'
 import { ArrowRight, BookOpen, Check } from '@lucide/vue'
 import { api, apiError, type Course, type MicroLessonDraft } from '../api/client'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
@@ -25,6 +26,9 @@ const loading = ref(true)
 const error = ref('')
 const completing = ref(false)
 const completeNotice = ref('')
+let lessonLoadSeq = 0
+let loadedLessonKey = ''
+let hydrating = true
 const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
 const currentSection = computed(() => sections.value.find(s => s.id === sectionId.value))
 const sectionCompleted = computed(() => Boolean(currentSection.value?.completed))
@@ -35,10 +39,56 @@ async function loadSections() {
   try { const data = (await api.get<StudyResponse>('/courses/' + courseId.value + '/study')).data; sections.value = (data.chapters || []).flatMap(chapter => chapter.sections || []); if (!sectionId.value || !sections.value.some(s => s.id === sectionId.value)) sectionId.value = sections.value[0]?.id }
   catch (cause) { error.value = apiError(cause, '课程小节暂时无法加载。') }
 }
+function isNotFoundError(cause: unknown): boolean {
+  if (axios.isAxiosError(cause)) {
+    return cause.response?.status === 404
+  }
+  if (cause && typeof cause === 'object' && 'response' in cause) {
+    const status = (cause as { response?: { status?: number } }).response?.status
+    return status === 404
+  }
+  return false
+}
 async function loadLesson() {
-  if (!courseId.value || !sectionId.value) { lesson.value = undefined; return }
-  try { lesson.value = (await api.get<MicroLessonDraft>('/courses/' + courseId.value + '/study/sections/' + sectionId.value + '/micro-lesson')).data; error.value = '' }
-  catch (cause) { lesson.value = undefined; error.value = apiError(cause, '本小节暂未发布证据微课。') }
+  const seq = ++lessonLoadSeq
+  if (!courseId.value || !sectionId.value) {
+    lesson.value = undefined
+    loadedLessonKey = ''
+    error.value = ''
+    if (!hydrating) loading.value = false
+    return
+  }
+  const targetCourseId = courseId.value
+  const targetSectionId = sectionId.value
+  const nextKey = `${targetCourseId}:${targetSectionId}`
+  if (loadedLessonKey !== nextKey) {
+    lesson.value = undefined
+    loadedLessonKey = ''
+  }
+  if (!hydrating) {
+    loading.value = true
+  }
+  try {
+    const data = (await api.get<MicroLessonDraft>('/courses/' + targetCourseId + '/study/sections/' + targetSectionId + '/micro-lesson')).data
+    if (seq !== lessonLoadSeq) return
+    lesson.value = data
+    loadedLessonKey = nextKey
+    error.value = ''
+  } catch (cause) {
+    if (seq !== lessonLoadSeq) return
+    lesson.value = undefined
+    loadedLessonKey = ''
+    // 404 表示该小节尚未由教师发布微课，属于正常业务空态而非系统报错
+    if (isNotFoundError(cause)) {
+      error.value = ''
+      return
+    }
+    error.value = apiError(cause, '证据微课暂时无法加载，请稍后重试。')
+  } finally {
+    if (seq === lessonLoadSeq && !hydrating) {
+      loading.value = false
+    }
+  }
 }
 function openSelfTest(questionId: number) {
   const kpId = lesson.value?.evidence?.knowledgePointId
@@ -85,8 +135,20 @@ watch(() => [route?.query?.courseId, route?.query?.sectionId] as const, ([nextC,
     sectionId.value = sid
   }
 })
-watch(courseId, async (next, prev) => { if (prev !== undefined && next !== prev) sectionId.value = undefined; await loadSections(); await loadLesson() })
-watch(sectionId, () => { completeNotice.value = ''; void loadLesson() })
+watch(courseId, async (next, prev) => {
+  if (hydrating) return
+  if (prev !== undefined && next !== prev) sectionId.value = undefined
+  completeNotice.value = ''
+  error.value = ''
+  await loadSections()
+  await loadLesson()
+})
+watch(sectionId, () => {
+  if (hydrating) return
+  completeNotice.value = ''
+  error.value = ''
+  void loadLesson()
+})
 onMounted(async () => {
   initProgress.start({ mode: 'stepped', totalSteps: 3, label: '正在加载课程列表…' })
   try {
@@ -98,6 +160,7 @@ onMounted(async () => {
     initProgress.setSteps(3, 3, '证据微课加载完成')
     initProgress.complete({ label: '证据微课加载完成' })
   } finally {
+    hydrating = false
     loading.value = false
   }
 })
@@ -128,8 +191,10 @@ onMounted(async () => {
       loading-title="正在加载证据微课"
       loading-text="正在读取已发布的课程微课和图谱证据，请稍候。"
       empty-title="本小节暂未发布证据微课"
-      empty-text="请选择其他课程小节，或等待教师审核发布。"
+      empty-text="请切换其他课程小节，或先阅读本节课程原文。"
+      empty-action-label="查看本小节课程原文"
       @retry="loadLesson"
+      @action="openCourseSection"
     >
       <article v-if="lesson" class="content-section lesson-content">
         <header class="lesson-heading">

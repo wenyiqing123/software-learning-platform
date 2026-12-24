@@ -336,6 +336,9 @@ defineExpose({ focusContent, getContentInput })
 
 .note-item p {
   margin: 6px 0 8px;
+  max-height: 140px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   white-space: pre-wrap;
   line-height: 1.7;
 }
