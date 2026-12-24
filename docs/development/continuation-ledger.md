@@ -773,3 +773,27 @@
   - 静态样式与构建：`scan-vue-classes.mjs --check` **96 Vue 文件 / 4,850 处类名 / 429 全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**；全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**（`3.28s`）；
   - Playwright 双视口 UI 冒烟：**238/238 场景 passed**（0 failures / 0 横向溢出，抽检截图后已彻底删除 `frontend/.ui-visual-review`）；
   - 部署与仓库：`compose.server.yml` & `compose.intranet.yml` `config --quiet` 均 `exit 0`；Flyway 严格维持 **24** 脚本（**V24**）；全部核心文档严守学术合规口径且遗忘算法禁词扫描 **0 命中**；`git diff --check master..HEAD` 退出码 **0**。
+
+### 证据自适应追问—解释对话策略与三臂对照：`EAPD`（Tasks 1–6，V24，2026-12-24）
+
+- **核心研究问题与设计边界**：基于干净 `master`（`a38ac36` V24）切出独立特性分支 `feat/evidence-adaptive-pedagogical-dialogue`，先行沉淀 [2026-12-24-evidence-adaptive-pedagogical-dialogue-design.md](file:///d:/develop/PythonProject/pythonallwork/毕设/software-learning-platform/docs/superpowers/specs/2026-12-24-evidence-adaptive-pedagogical-dialogue-design.md) 与实施计划（`48e5b8c`），聚焦解决“学习型问答智能体如何依据学生的理解证据选择适当的追问与解释方式，在促进独立理解的同时减少不必要的交互负荷”，严格保持 **0 新增 Flyway 迁移（维持 24 脚本 / V24）**、**单键 Redis ACL**、**`/api/ai/compare*` 实验物理隔离** 与 **外部 `Mecha-QA` / `edc` / `Space 1&2` 只读不改**。
+- **语义化提交链**：
+  1. `48e5b8c`（`docs(spec)`）：纳入 `EAPD` 架构设计规范与 6 阶段实施计划。
+  2. `cf1c641`（`feat(common)`）：在 `learning-common` 新增零外部依赖纯 JDK 21 `PedagogicalModels` 与 `UnderstandingEvidenceAssessor`（主宾共现、关系语义提示、限定词提及、局部子句否定极性与 `META_DESCRIPTIVE_PREDICATE` 边界处理），单测 `18/18 passed`。
+  3. `81c41f2`（`feat(ai)`）：升级 `AdaptiveMetacognitiveScaffoldPolicy` 为 7 级优先级 5 动作状态机（含 `maxProbeTurns=2` 硬上限直解、换题清零、`AnswerRequest.pedagogicalOverride`、客观题防套答守卫兼容、单键 Redis `slp:as:ams:feynman-gap:{userId}` 微反思缺口回灌）并扩展 `AgentObservabilityStore` 五动作与平均追问收敛轮次指标。
+  4. `839ecb2`（`feat(ai)`）：新增无状态物理隔离三臂对照接口 `POST /api/ai/compare/pedagogical-strategy`（`STRATEGY_ALWAYS_DIRECT` / `STRATEGY_FIXED_PROBING` / `STRATEGY_EVIDENCE_ADAPTIVE`，运行于 `BulkheadDomain.COMPARE_EXPERIMENT`），`ai-service` 全量 `296/296 passed`。
+  5. `fd3e907`（`feat(learning)`）：新增零 DDL `ExperimentTaskTypeCodec`（在不改 V14 `ck_experiment_task_type` 检查约束与不加 V25 的前提下透明编解码 `PEDAGOGICAL_STRATEGY`/`KG_LITERATURE`）、`FixedExperimentSuite` `2026.3` 6 案例多状态套件、`ExperimentMetrics.evaluatePedagogicalStrategy` 4 项指标、CSV/JSON 导出列以及 `AiExperimentController` 学生受试组单臂盲化过滤，`learning-service` 全量 `332/332 passed`。
+  6. `73c7db7`（`feat(frontend)`）：在 `TutorAnswerCard.vue` / `TutorMessageList.vue` / `TutorView.vue` 落地 `.tutor-mixed-initiative-bar`（`追问预算 1/2`、快捷回应芯片、「跳过追问，直接看完整解释」退路、「已自主补齐核心联系」徽章、「考考关键联系」入口与 `session:changed` 清理），在 `TutorAgentTracePanel.vue` 展示教学动作与 `理解 U / 负荷 L` 胶囊，在 `AdminAgentObservabilityView.vue` 增设五动作分布与收敛统计面板。
+  7. `6c6305c`（`feat(experiment)`）：在 `ExperimentsView.vue` / `ExperimentTaskAdminView.vue` / `ExperimentResultGrid.vue` / `ExperimentComparisonCharts.vue` / `experimentExport.ts` 完成 `PEDAGOGICAL_STRATEGY` 三臂对照、6 案例情境徽章、4 项新指标展示与导出、三臂 `conditionCode` 快捷预设、Playwright 双视口 `tutor-eapd-mixed-initiative` + `admin-pedagogical-strategy` 冒烟场景及双环境 `deploy/` 变量对齐。
+  8. Commit 8（`docs`）：同步更新 `README.md` 及 `docs/` 下全部 7 份核心工程与答辩文档。
+- **关键工程排障记录**：
+  1. `UnderstandingEvidenceAssessor` 否定极性溢出防护：仅统计 `predicate` 与 `negation` 限定词（绝不混入含否定背景词的 `evidenceQuote`），学生侧否定词检测收敛至主宾局部窗口 `extractTargetClauseWindow`，并豁免 `完整吗`/`对吗` 掌握确认尾缀。
+  2. H2 2.4 `CHECK` 约束连接生命周期：`PedagogicalStrategyExperimentTest` 在执行 MyBatis `SqlSession` 期间保持建表 `Connection` 存活，避免 H2 `ConditionInConstantSet` 因初始会话关闭抛出 `[90098-240]`，真实校验 `V14` `ck_experiment_task_type` 通过且非法列值被拦截。
+  3. `vue-tsc -b` 严格空类型修正：`experimentComparisonCharts.ts` 将 `diffPct` 参数签名放宽为 `number | null | undefined`，生产构建 `0 error / 0 chunk warning`。
+- **终版全量硬门禁实测结果（Temurin JDK `21.0.13+9`）**：
+  - 后端四模块：`learning-common` **18/18**、`learning-service` **332/332**、`ai-service` **296/296**、`learning-gateway` **13/13**，合计 **659/659 passed**（0 失败 / 0 错误 / 0 跳过）；
+  - Python Knowledge Bridge（`.venv` `unittest discover`）：**40/40 passed**（`4.242s`，`OK`）；
+  - 前端 Vitest（`--maxWorkers=2`）：**132 文件 / 608 用例 passed**（`148.02s`）；
+  - 静态样式与构建：`scan-vue-classes.mjs --check` **96 Vue 文件 / 4,880 处类名 / 429 全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**；全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**（`2.68s`）；
+  - Playwright 双视口 UI 冒烟：**242/242 场景 passed**（0 failures / 0 横向溢出，执行完毕后立即删除 `frontend/.ui-visual-review`）；
+  - 部署与仓库：`compose.server.yml` & `compose.intranet.yml` `config --quiet` 均 `exit 0`；Flyway 严格维持 **24** 脚本（**V24**）；全部核心文档严守学术合规口径且禁词扫描 **0 命中**；`git diff --check master..HEAD` 退出码 **0**。

@@ -629,3 +629,23 @@ git diff --check:  pass
 | **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | **0 error / 0 chunk warning**（`3.28s`） | **100% 通过** |
 | **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`，覆盖忠实度卡片、一键修订、`KG_LITERATURE` 无参考忠实度与 `DIRECT` 留空、`P→M→A→F` 跃迁热力矩阵与 `evaluation-table` 表下 `IE-STAT` 面板；目视抽检截图后彻底删除 `.ui-visual-review`） | **238/238 场景 passed**（0 failures / 0 横向溢出） | **100% 通过** |
 | **部署配置与仓库卫生** | 双环境 `docker compose --env-file ... config --quiet`、Flyway 计数、8 份核心文档禁词扫描与 `git diff --check master..HEAD` | Compose 双环境均 **exit 0**（对齐 4 项新增开关与超时变量）；Flyway 严格 **24** 脚本；禁词 **0 命中**；`git diff --check` 退出码 **0** | **100% 通过** |
+
+---
+
+## V24 证据自适应追问—解释对话策略终版验收矩阵（`EAPD`，2026-12-24）
+
+> 在分支 `feat/evidence-adaptive-pedagogical-dialogue`（基线 `a38ac36`）围绕核心研究问题“学习型问答智能体如何依据学生的理解证据选择适当的追问与解释方式，在促进独立理解的同时减少不必要的交互负荷”，严格按 **设计规范与实施计划（`48e5b8c`）→ `learning-common` 纯 JDK 21 理解证据评估器（`cf1c641`）→ `ai-service` 五动作状态机与 2 轮硬上限退路（`81c41f2`）→ `ai-service` 物理隔离三臂对照端点（`839ecb2`）→ `learning-service` `2026.3` 套件、零 DDL 任务编解码与学生单臂盲化（`fd3e907`）→ `frontend` 混合主动导学与观测台指标（`73c7db7`）→ `frontend/deploy` 三臂实验 UI、双视口冒烟与双环境配置对齐（`6c6305c`）→ 核心文档收口** 推进，严守 **Flyway V24（24 脚本）零新增迁移**、**单键 Redis ACL**、**`/api/ai/compare*` 物理隔离** 与 **外部 `Mecha-QA` / `edc` / NebulaGraph `Space 1/2` 只读不改**。
+
+| 验收维度 | 运行环境与执行命令 | 实测通过结果 | 结论 |
+| --- | --- | ---: | --- |
+| **Java 后端四模块全量回归** | Temurin JDK `21.0.13+9`；`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"` | **659/659 passed** | **100% 通过** |
+| ├─ `learning-common` | 新增 `UnderstandingEvidenceAssessorTest`（7/7），连同 `KnowledgeFaithfulnessAuditorTest`（6/6）、`AuthRevocationKeysTest`（3/3）、`TraceHeadersTest`（2/2） | **18/18 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `learning-service` | 新增 `PedagogicalStrategyExperimentTest`（5/5，覆盖 `2026.3` 6 案例、`ExperimentMetrics` 四维指标、H2 真实 V14 `CHECK` 约束零 DDL 编解码与负向 SQL 校验、学生单臂盲化隔离） | **332/332 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `ai-service` | 新增 `PedagogicalStrategyComparisonTest`（5/5）并扩展 `AdaptiveMetacognitiveScaffoldPolicyTest`（6 项 EAPD 状态跃迁/2 轮上限/换题清零/PMS 单键回灌/防套答兼容）、`AiSecurityConfigTest` 与 `AgentObservabilityStoreTest` | **296/296 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| └─ `learning-gateway` | `GatewayFiltersTest` + `GatewayRouteConfigurationTest` | **13/13 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| **Python Knowledge Bridge** | `python-knowledge-bridge/.venv`；`.\.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v` | **40/40 passed**（`4.242s`，`OK`） | **100% 通过** |
+| **前端单元与集成测试** | `cd frontend; npx vitest run --maxWorkers=2`（扩充 `TutorAnswerCard`、`TutorAgentTracePanel`、`TutorView`、`AdminAgentObservabilityView`、`ExperimentsView`、`ExperimentTaskAdminView`、`ExperimentResultGrid`、`experimentComparisonCharts`、`experimentExport`、`compliance-guard`） | **132 文件 / 608 项 passed**（`148.02s`） | **100% 通过** |
+| **AST 类名与 CSS 合规扫描** | `cd frontend; node scripts/scan-vue-classes.mjs --check` & `git grep -n "!important" frontend/src/` | **96** Vue 文件 / **4,880** 类用法 / **429** 全局类 / **0 missing classes**；4 份 CSS **104,014 B**；**0 `!important`** | **100% 合规** |
+| **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | **0 error / 0 chunk warning**（`2.68s`） | **100% 通过** |
+| **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`，新增 `tutor-eapd-mixed-initiative` 与 `admin-pedagogical-strategy` 双视口校验并核验 `agent-obs-eapd-section`，完成后自动清理 `.ui-visual-review`） | **242/242 场景 passed**（0 failures / 0 横向溢出） | **100% 通过** |
+| **部署配置与仓库卫生** | 双环境 `docker compose --env-file ... config --quiet`、Flyway 计数、8 份核心文档禁词扫描与 `git diff --check master..HEAD` | Compose 双环境均 **exit 0**（对齐 `AGENTSCOPE_SCAFFOLDING_MAX_PROBE_TURNS` 与 `AUTO_ZPD_PROBE_ENABLED`）；Flyway 严格 **24** 脚本；禁词 **0 命中**；`git diff --check` 退出码 **0** | **100% 通过** |

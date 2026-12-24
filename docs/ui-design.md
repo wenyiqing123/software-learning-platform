@@ -354,3 +354,18 @@
 5. **Paas 相对教学效率 `E` 与双条件非参数检验面板（`EvaluationAdminView.vue`）**：
    - **严禁加宽既有 12 列主评估表格**；在主表下方独立新增单层卡片区，展示池化 Paas 相对教学效率 `E`、关联负荷占比 `R_GCL`、`A→B` vs `B→A` 顺序平衡审计表，以及调用 `GET /api/admin/evaluations/compare` 的双条件非参数统计检验面板（Mann-Whitney `U`/并列秩修正、Cliff's `δ`、Hedges' `g`、配对 Wilcoxon）；小样本诚实展示 **`INSUFFICIENT_SAMPLE`** 徽章与中性非因果声明（“不构成普遍因果结论”）。
 6. **终版全仓静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **96 个 Vue 文件 / 4,850 处类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS（`styles-design-system.css` 58,044 B、`styles.css` 29,094 B、`styles-learning.css` 12,246 B、`styles-graph.css` 4,630 B）合计 **104,014 B**，全仓 **0 `!important`**、**0 `.vue <style>` `#hex`**；`npm run build` **0 error / 0 chunk warning**（`3.28s`）；Playwright 双视口（`1440×900` & `1280×800`）**238/238 场景 passed**（0 failures / 0 横向溢出，抽检 `tutor-ams-pms`、`admin-literature-ablation`、`admin-evaluation-iestat` 与 `admin-agent-observability` 截图后彻底清空 `.ui-visual-review`）。
+
+## 证据自适应追问—解释对话策略与三臂对照界面规范（`EAPD`，2026-12-24）
+
+1. **混合主动导学控制条（`TutorAnswerCard.vue` / `TutorMessageList.vue` / `TutorView.vue`）**：
+   - 在回答卡片内单层挂载 `.tutor-mixed-initiative-bar`（严格复用全局语义令牌 `var(--surface-soft)`、`var(--surface-tint)`、`var(--accent-soft)` 与 `12px`/`13px` 离散字号，零白卡套白卡、零紫蓝渐变、零 `#hex`、零 `!important`）；
+   - 当处于 `TARGETED_LINK_PROBE` 时，左侧展示教学动作标签、单点缺失联系分类提示与 **`追问预算 1/2` 胶囊**（向学生透明承诺最多追问 2 轮即讲透），中部提供可一键发送的语义快捷回应芯片（`quickReplyOptions`，如“我不太确定，请提示关键区别”），右侧提供 **「跳过追问，直接看完整解释」** 按钮（携带 `pedagogicalOverride: 'DIRECT_EXPLAIN'` 重发）；
+   - 当学生自主补齐缺口边（`selfResolvedLink === true`）或进入 `MASTERY_CONFIRM_FADE` 时，渲染正反馈徽章 **「已自主补齐核心联系」**；当处于 `DIRECT_EXPLAIN` / `CHUNKED_SCAFFOLD_EXPLAIN` 时，提供可选轻量按钮 **「考考关键联系」**（`pedagogicalOverride: 'TARGETED_LINK_PROBE'`）；登出或 `session:changed` 切号时即时清空混合主动状态，保持右侧唯一抽屉与 `TutorAvatarStage` 避让零遮挡。
+2. **轨迹面板教学动作与双指标芯片（`TutorAgentTracePanel.vue`）**：
+   - 在折叠轨迹面板内紧凑展示当前轮次 `pedagogicalMoveLabel` 教学动作徽标及 `tabular-nums` 格式的 **`理解 U xx% · 负荷 L xx%`** 评估胶囊，不向日常 `/tutor` 引入任何实验模式选择器，不泄露任何后台系统约束。
+3. **三臂教学对话策略对照实验视图（`ExperimentsView.vue` / `ExperimentTaskAdminView.vue` / `ExperimentResultGrid.vue` / `ExperimentComparisonCharts.vue`）**：
+   - `ExperimentsView.vue` 新增第四实验类型 **「追问—解释自适应策略三臂对照（EAPD）」**（`PEDAGOGICAL_STRATEGY`），切换后自动加载 `2026.3` 六案例多状态套件并在案例列表中渲染学习者情境胶囊（`零先验冷启动` / `半懂漏边` / `连续卡壳` / `高负荷预警` / `掌握确认`）；
+   - `ExperimentResultGrid.vue` 在三臂（`全程直接解释` / `固定连续追问` / `理解证据自适应`）结果卡中按需渲染 `响应教学动作`、`策略适配度`、`联系聚焦度` 与 `预估交互轮次` 4 项 `data-testid` 指标行（保留既有全部合规守卫分支）；`ExperimentComparisonCharts.vue` 以 `STRATEGY_ALWAYS_DIRECT` 为基线对比呈现 `策略适配度 (%)` 与 `联系聚焦度 (%)` 双柱状序列及交互轮次胶囊；`ExperimentTaskAdminView.vue` 支持创建 `PEDAGOGICAL_STRATEGY` 受试任务并提供三臂 `conditionCode` 快捷预设芯片（自动禁用 `includeAblations`）。
+4. **观测台五动作分布与收敛统计（`AdminAgentObservabilityView.vue`）**：
+   - 在脚手架与跃迁面板底部向后兼容增设 `[data-testid="agent-obs-eapd-section"]`，展示五类追问—解释动作横向分布条以及 `平均追问收敛轮次`、`追问后自主补齐`、`2 轮保护直解`、`主动跳过追问` 4 项核心指标。
+5. **终版全仓静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **96 个 Vue 文件 / 4,880 处类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS（`styles-design-system.css` 58,044 B、`styles.css` 29,094 B、`styles-learning.css` 12,246 B、`styles-graph.css` 4,630 B）合计 **104,014 B**，全仓 **0 `!important`**、**0 `.vue <style>` `#hex`**；`npm run build` **0 error / 0 chunk warning**（`2.68s`）；Playwright 双视口（`1440×900` & `1280×800`）**242/242 场景 passed**（0 failures / 0 横向溢出，新增 `tutor-eapd-mixed-initiative` 与 `admin-pedagogical-strategy` 并核验 `agent-obs-eapd-section`，执行完毕后立即清理 `.ui-visual-review`）。
