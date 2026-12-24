@@ -20,7 +20,7 @@ const openAssignmentsTaskId = ref<number | null>(null)
 const assignmentsLoadingId = ref<number | null>(null)
 const title = ref('')
 const description = ref('')
-const experimentType = ref<'METHODS' | 'QWEN_MATRIX' | 'KG_LITERATURE'>('METHODS')
+const experimentType = ref<'METHODS' | 'QWEN_MATRIX' | 'KG_LITERATURE' | 'PEDAGOGICAL_STRATEGY'>('METHODS')
 const question = ref('')
 const referenceAnswer = ref('')
 const expectedEntitiesText = ref('')
@@ -122,6 +122,19 @@ function applyPickedStudents(taskId: number) {
   state.assignStudentIdsText = merged.join(', ')
   pickerTaskId.value = null
   pickerSelectedIds.value = []
+}
+
+const PEDAGOGICAL_CONDITION_PRESETS = [
+  { key: 'STRATEGY_ALWAYS_DIRECT', name: '固定直接解释组', label: '固定直接解释' },
+  { key: 'STRATEGY_FIXED_PROBING', name: '固定持续追问组', label: '固定持续追问' },
+  { key: 'STRATEGY_EVIDENCE_ADAPTIVE', name: '理解证据自适应组', label: '理解证据自适应' },
+] as const
+
+function applyPedagogicalPreset(taskId: number, preset: { key: string; name: string }, index: number) {
+  const state = getActionState(taskId)
+  state.groupName = preset.name
+  state.groupCondition = preset.key
+  state.groupSortOrder = index + 1
 }
 
 function getActionState(taskId: number): TaskActionState {
@@ -469,6 +482,7 @@ onMounted(load)
               <option value="METHODS">方法对照（METHODS）</option>
               <option value="QWEN_MATRIX">Qwen 模型矩阵（QWEN_MATRIX）</option>
               <option value="KG_LITERATURE">文献四臂消融（KG_LITERATURE）</option>
+              <option value="PEDAGOGICAL_STRATEGY">追问—解释三臂对照（PEDAGOGICAL_STRATEGY）</option>
             </select>
           </label>
         </div>
@@ -481,7 +495,7 @@ onMounted(load)
           <label class="form-field"><span class="form-label">期望关键实体（逗号分隔，可选）</span><input data-testid="task-expected-entities" v-model="expectedEntitiesText" placeholder="例如：黑盒测试, 等价类划分" /></label>
           <label class="ablation-checkbox">
             <input v-model="includeAblations" type="checkbox" :disabled="experimentType !== 'METHODS'" data-testid="task-include-ablations" />
-            <span>包含消融对照条件{{ experimentType === 'QWEN_MATRIX' ? '（Qwen 矩阵不含消融）' : experimentType === 'KG_LITERATURE' ? '（文献四臂消融不支持附加消融）' : '' }}</span>
+            <span>包含消融对照条件{{ experimentType === 'QWEN_MATRIX' ? '（Qwen 矩阵不含消融）' : experimentType === 'KG_LITERATURE' ? '（文献四臂消融不支持附加消融）' : experimentType === 'PEDAGOGICAL_STRATEGY' ? '（教学策略三臂对照不支持附加消融）' : '' }}</span>
           </label>
         </div>
         <button class="primary-button" aria-label="创建实验任务" :disabled="working" @click="create">{{ working ? '正在保存…' : '创建任务草稿' }}</button>
@@ -515,6 +529,18 @@ onMounted(load)
               <!-- 配组表单 -->
               <div class="operation-panel group-panel">
                 <h4 class="sub-heading">新建实验组</h4>
+                <div v-if="task.experimentType === 'PEDAGOGICAL_STRATEGY'" class="group-preset-row">
+                  <button
+                    v-for="(preset, pIdx) in PEDAGOGICAL_CONDITION_PRESETS"
+                    :key="preset.key"
+                    type="button"
+                    class="secondary-button"
+                    :data-testid="`preset-cond-${task.id}-${preset.key}`"
+                    @click="applyPedagogicalPreset(task.id, preset, pIdx)"
+                  >
+                    预设：{{ preset.label }}
+                  </button>
+                </div>
                 <div class="form-row">
                   <input
                     data-testid="group-name"
@@ -691,6 +717,13 @@ onMounted(load)
 .experiment-task-admin-page {
   min-width: 0;
   font-variant-numeric: tabular-nums;
+}
+
+.group-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .task-create,

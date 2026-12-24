@@ -55,6 +55,10 @@ interface Scores {
   tripleCoverage?: number | null
   qualifierPreservation?: number | null
   faithfulnessRiskLevel?: string | null
+  detectedPedagogicalMove?: string | null
+  strategyFitScore?: number | null
+  linkGuidancePrecision?: number | null
+  estimatedInteractionTurns?: number | null
 }
 
 interface Run {
@@ -69,7 +73,7 @@ interface Run {
 const question = ref('数据流图中，加工的命名应采用什么形式？')
 const referenceAnswer = ref('加工命名的语法结构必须采用动词+宾语的动宾短语形式，如校验权限、生成报表')
 const expectedEntityInputs = ref(['动宾短语', '', ''])
-const experimentType = ref<'METHODS' | 'QWEN_MATRIX' | 'KG_LITERATURE'>('METHODS')
+const experimentType = ref<'METHODS' | 'QWEN_MATRIX' | 'KG_LITERATURE' | 'PEDAGOGICAL_STRATEGY'>('METHODS')
 const rankedPromptVersion = 'ranked-grounded-v3'
 const includeAblations = ref(false)
 const taskId = computed(() => {
@@ -215,9 +219,23 @@ const expectedConditions = computed(() =>
     ? 6
     : experimentType.value === 'KG_LITERATURE'
       ? 4
-      : 3 + (includeAblations.value ? 4 : 0),
+      : experimentType.value === 'PEDAGOGICAL_STRATEGY'
+        ? 3
+        : 3 + (includeAblations.value ? 4 : 0),
 )
 const executionStatusText = computed(() => executionPhase.value === 'running' ? '服务端正在并行执行并统一校验各条件' : executionPhase.value === 'complete' ? `已返回 ${latest.value?.results.length || 0} 个实际条件` : '等待运行')
+function formatLearnerScenarioLabel(state?: string | null): string {
+  switch ((state || '').toUpperCase()) {
+    case 'PARTIAL_MISSING_LINK':
+      return '半懂漏边'
+    case 'REPEATED_STALL_HIGH_LOAD':
+      return '连续卡壳'
+    case 'VERIFIED_MASTERY':
+      return '掌握确认'
+    default:
+      return ''
+  }
+}
 const modeNames: Record<string, string> = {
   ABLATION_SORTED_SCORED: '消融基线：排序且评分',
   ABLATION_WITHOUT_SCORE: '消融：不评分',
@@ -229,6 +247,9 @@ const modeNames: Record<string, string> = {
   ABLATION_FLAT_TRIPLES: '消融：平铺三元组（无分组）',
   ABLATION_KGCDP_GROUPED: '消融：KGCDP-T 主题分组排序',
   HYBRID_KG_PASSAGE: '混合双源：分组三元组 + 教材原文',
+  STRATEGY_ALWAYS_DIRECT: '固定直接解释',
+  STRATEGY_FIXED_PROBING: '固定持续追问',
+  STRATEGY_EVIDENCE_ADAPTIVE: '理解证据自适应',
   QWEN_BASE_DIRECT: 'Qwen 基座 · DIRECT',
   QWEN_BASE_TRIPLES: 'Qwen 基座 · TRIPLES',
   QWEN_BASE_RANKED: 'Qwen 基座 · RANKED',
@@ -305,8 +326,8 @@ async function loadFixedSuite() {
   fixedSuiteLoading.value = true
   fixedSuiteError.value = ''
   try {
-    const suite = experimentType.value === 'KG_LITERATURE'
-      ? await learningApi.getFixedExperimentSuite('KG_LITERATURE')
+    const suite = (experimentType.value === 'KG_LITERATURE' || experimentType.value === 'PEDAGOGICAL_STRATEGY')
+      ? await learningApi.getFixedExperimentSuite(experimentType.value)
       : await learningApi.getFixedExperimentSuite()
     fixedSuite.value = suite
     selectedCaseIds.value = suite?.cases ? suite.cases.map(c => c.caseId) : []
@@ -675,7 +696,7 @@ defineExpose({
                 />
                 <span class="case-id">{{ item.caseId }}</span>
               </label>
-              <span class="case-meta-tag">{{ item.sourceSection }} · {{ item.knowledgePoint }}<template v-if="item.factCountTier"> · {{ item.factCountTier }}</template></span>
+              <span class="case-meta-tag">{{ item.sourceSection }} · {{ item.knowledgePoint }}<template v-if="item.factCountTier"> · {{ item.factCountTier }}</template><template v-if="formatLearnerScenarioLabel(item.learnerScenarioState)"> · {{ formatLearnerScenarioLabel(item.learnerScenarioState) }}</template></span>
             </div>
             <p class="case-question">{{ item.question }}</p>
             <div class="case-card-actions">
@@ -768,6 +789,7 @@ defineExpose({
             <option value="METHODS">方法对照：固定默认模型</option>
             <option value="QWEN_MATRIX">模型对照：Qwen 基座 × LoRA × 三种方法</option>
             <option value="KG_LITERATURE">文献四臂消融：直答 / 平铺 / 分组 / 双源</option>
+            <option value="PEDAGOGICAL_STRATEGY" data-testid="exp-type-pedagogical">教学策略三臂对照：固定直接解释 / 固定持续追问 / 理解证据自适应</option>
           </select>
           <p v-if="experimentType === 'QWEN_MATRIX'" class="matrix-notice">
             此方案只调用本地 Qwen 基座和 LoRA，不调用 DeepSeek/M3E；六种组合共用一次图谱检索，逐项运行。训练标签尚未经教师审校，结果仅作探索性比较。
@@ -777,6 +799,9 @@ defineExpose({
           </p>
           <p v-else-if="experimentType === 'KG_LITERATURE'" class="matrix-notice" data-testid="literature-ablation-notice">
             固定 4 臂消融（DIRECT / 平铺三元组 / KGCDP-T 主题分组排序 / 分组三元组 + 教材原文双源），不与附加消融混跑；自动汇总 KM、eKM、rKM、实体保序率及无参考符号证据忠实度（规则代理）。
+          </p>
+          <p v-else-if="experimentType === 'PEDAGOGICAL_STRATEGY'" class="matrix-notice" data-testid="pedagogical-strategy-notice">
+            固定 3 臂教学策略对照（固定直接解释 / 固定持续追问 / 理解证据自适应），共享同一份双源图谱证据，量化不同理解状态下的策略适配度、联系聚焦度与预估交互轮次（规则代理）。
           </p>
         </template>
         <div class="experiment-input-pair" :class="{ 'student-mode-input': isStudentMode }">
@@ -807,6 +832,7 @@ defineExpose({
         <div class="experiment-actions">
           <label v-if="!isStudentMode && experimentType === 'METHODS'" class="ablation-control"><input v-model="includeAblations" type="checkbox" />附加消融实验</label>
           <span v-else-if="!isStudentMode && experimentType === 'KG_LITERATURE'">固定 4 臂文献消融；共用一次图谱证据检索并评估 KM / eKM / rKM / 实体保序率</span>
+          <span v-else-if="!isStudentMode && experimentType === 'PEDAGOGICAL_STRATEGY'">固定 3 臂追问—解释对照；共享图谱证据并量化策略适配度与预估轮次成本</span>
           <span v-else-if="!isStudentMode">串行运行 6 个条件；RANKED 每个模型均执行证据筛选和答案校验</span>
           <span v-else>指派任务受限模式：执行预设实验条件，自动汇总对比</span>
           <button
@@ -844,7 +870,7 @@ defineExpose({
       <section v-if="latest" class="content-section experiment-history">
         <div class="section-title-row">
           <div>
-            <p class="eyebrow">{{ latest.evaluation?.experimentType === 'QWEN_MATRIX' ? 'Qwen 基座 × LoRA 实验矩阵' : latest.evaluation?.experimentType === 'KG_LITERATURE' ? '文献四臂消融对比' : '本次结果' }}</p>
+            <p class="eyebrow">{{ latest.evaluation?.experimentType === 'QWEN_MATRIX' ? 'Qwen 基座 × LoRA 实验矩阵' : latest.evaluation?.experimentType === 'KG_LITERATURE' ? '文献四臂消融对比' : latest.evaluation?.experimentType === 'PEDAGOGICAL_STRATEGY' ? '追问—解释自适应三臂对照' : '本次结果' }}</p>
             <h2>{{ latest.question }}</h2>
           </div>
           <span class="history-count"><Timer :size="13" />{{ new Date(latest.createdAt).toLocaleString('zh-CN') }}</span>
@@ -964,7 +990,7 @@ defineExpose({
                 <div class="exp-history-deck-body">
                   <p class="exp-history-deck-question">{{ item.question }}</p>
                   <div class="exp-history-deck-meta">
-                    <span>{{ item.evaluation?.experimentType === 'QWEN_MATRIX' ? 'Qwen 矩阵实验' : '方法对比实验' }}</span>
+                    <span>{{ item.evaluation?.experimentType === 'QWEN_MATRIX' ? 'Qwen 矩阵实验' : item.evaluation?.experimentType === 'KG_LITERATURE' ? '文献四臂消融' : item.evaluation?.experimentType === 'PEDAGOGICAL_STRATEGY' ? '追问—解释三臂对照' : '方法对比实验' }}</span>
                     <span>共 {{ item.results?.length || 0 }} 组对比条件</span>
                     <span>{{ new Date(item.createdAt).toLocaleString('zh-CN') }}</span>
                   </div>

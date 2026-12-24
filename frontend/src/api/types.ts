@@ -194,9 +194,10 @@ export interface MicroLessonCommonError { stem: string; explanation: string; wro
 export interface MicroLessonSelfTest { questionId: number; stem: string; options: { key: string; text: string }[] }
 export interface MicroLessonPrerequisite { id: number; name: string; graphEntity: string }
 export interface MicroLessonDraft { id: number; courseId: number; sectionId: number; title: string; status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'; summary?: string; generatedText: string; objectives: string[]; triples: MicroLessonTriple[]; commonErrors: MicroLessonCommonError[]; selfTests: MicroLessonSelfTest[]; prerequisites: MicroLessonPrerequisite[]; evidence?: { courseId?: number; sectionId?: number; knowledgePointId?: number; graphEntity: string; tripleCount: number; generatedAt?: string }; createdAt?: string; publishedAt?: string }
-export interface ExperimentTask { id: number; title: string; description: string; experimentType: 'METHODS' | 'QWEN_MATRIX' | 'KG_LITERATURE'; question: string; referenceAnswer: string; expectedEntities: string[]; includeAblations: boolean; status: 'DRAFT' | 'OPEN' | 'CLOSED'; createdBy?: number; groupCount: number; assignmentCount: number }
+export type ExperimentTypeCode = 'METHODS' | 'QWEN_MATRIX' | 'KG_LITERATURE' | 'PEDAGOGICAL_STRATEGY'
+export interface ExperimentTask { id: number; title: string; description: string; experimentType: ExperimentTypeCode; question: string; referenceAnswer: string; expectedEntities: string[]; includeAblations: boolean; status: 'DRAFT' | 'OPEN' | 'CLOSED'; createdBy?: number; groupCount: number; assignmentCount: number }
 export interface ExperimentGroup { id: number; taskId: number; name: string; conditionKey: string; sortOrder: number; taskOrder?: 'A→B' | 'B→A' }
-export interface ExperimentAssignment { id: number; taskId: number; groupId: number; userId?: number; status: 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED'; title: string; description: string; experimentType: 'METHODS' | 'QWEN_MATRIX' | 'KG_LITERATURE'; question: string; referenceAnswer?: string; taskStatus: string; groupName: string; conditionKey: string; taskOrder?: 'A→B' | 'B→A'; startedAt?: string; completedAt?: string }
+export interface ExperimentAssignment { id: number; taskId: number; groupId: number; userId?: number; status: 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED'; title: string; description: string; experimentType: ExperimentTypeCode; question: string; referenceAnswer?: string; taskStatus: string; groupName: string; conditionKey: string; taskOrder?: 'A→B' | 'B→A'; startedAt?: string; completedAt?: string }
 export interface AdminExperimentAssignment { id: number; taskId: number; groupId: number; userId: number; username: string; displayName: string; groupName: string; conditionKey: string; taskOrder?: 'A→B' | 'B→A'; status: 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED'; assignedAt?: string; startedAt?: string; completedAt?: string; runCount: number }
 export interface SpacedReviewCard { wrongQuestionId: number; questionId: number; question: string; knowledgePoint?: string; questionType: string; options: { key: string; text: string }[]; wrongCount: number; dueAt: string; previousIntervalMinutes: number; sectionId?: number }
 export interface SpacedReviewResult { attemptId: number; questionId: number; correct: boolean; correctAnswer: string[]; explanation?: string; recallRating: number; intervalMinutes: number; nextDueAt: string; mastered: boolean; consecutiveSuccessfulReviews: number }
@@ -589,7 +590,15 @@ export interface FeynmanSessionResetResponse {
   sessionId: string
   reset: boolean
 }
-export interface FixedExperimentCase { caseId: string; question: string; sourceSection: string; knowledgePoint: string; factCountTier?: number | null }
+export interface FixedExperimentCase {
+  caseId: string
+  question: string
+  sourceSection: string
+  knowledgePoint: string
+  factCountTier?: number | string | null
+  learnerScenarioState?: 'PARTIAL_MISSING_LINK' | 'REPEATED_STALL_HIGH_LOAD' | 'VERIFIED_MASTERY' | string | null
+  expectedPedagogicalMove?: PedagogicalMoveCode | string | null
+}
 export interface FixedExperimentSuite { suiteVersion: string; cases: FixedExperimentCase[] }
 export interface TutorHintResult { question: string; level: number; content: string; hasEvidence: boolean; evidence: TutorHintEvidence[]; nextLevelAvailable: boolean; source: string }
 export interface AdminUserSummary {

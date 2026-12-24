@@ -119,4 +119,45 @@ describe('ExperimentResultGrid', () => {
     expect(hybridCard.get('[data-testid="exp-metric-triple-coverage"] dd').text()).toContain('核验通过')
     wrapper.unmount()
   })
+
+  it('renders 3-arm pedagogical strategy metrics (move, strategy fit, link guidance precision, estimated turns) cleanly', () => {
+    const wrapper = mount(ExperimentResultGrid, {
+      props: {
+        results: [
+          { resultKey: 'STRATEGY_ALWAYS_DIRECT', mode: 'HYBRID_KG_PASSAGE', answer: '直接完整解答', latencyMs: 300 },
+          { resultKey: 'STRATEGY_EVIDENCE_ADAPTIVE', mode: 'HYBRID_KG_PASSAGE', answer: '你认为解锁后再加锁会影响可串行化吗？', latencyMs: 410 },
+        ],
+        ratings: {},
+        metrics: {
+          STRATEGY_ALWAYS_DIRECT: {
+            rougeL: 0.7,
+            detectedPedagogicalMove: 'DIRECT_EXPLAIN',
+            strategyFitScore: 0.0,
+            linkGuidancePrecision: 0.4,
+            estimatedInteractionTurns: 1.0,
+          },
+          STRATEGY_EVIDENCE_ADAPTIVE: {
+            rougeL: 0.45,
+            detectedPedagogicalMove: 'TARGETED_LINK_PROBE',
+            strategyFitScore: 1.0,
+            linkGuidancePrecision: 0.85,
+            estimatedInteractionTurns: 2.0,
+          },
+        },
+        modeNames: {
+          STRATEGY_ALWAYS_DIRECT: '固定直接解释',
+          STRATEGY_EVIDENCE_ADAPTIVE: '理解证据自适应',
+        },
+        score: (v?: number) => (v != null ? `${(v * 100).toFixed(1)}%` : '未测评'),
+        onRate: vi.fn(),
+      },
+    })
+
+    const adaptiveCard = wrapper.findAll('.compare-result-card')[1]
+    expect(adaptiveCard.get('[data-testid="exp-metric-pedagogical-move"] dd').text()).toContain('单关系靶向追问')
+    expect(adaptiveCard.get('[data-testid="exp-metric-strategy-fit"] dd').text()).toBe('100.0%')
+    expect(adaptiveCard.get('[data-testid="exp-metric-link-precision"] dd').text()).toBe('85.0%')
+    expect(adaptiveCard.get('[data-testid="exp-metric-estimated-turns"] dd').text()).toBe('2.0 轮')
+    wrapper.unmount()
+  })
 })

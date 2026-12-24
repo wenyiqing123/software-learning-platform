@@ -75,4 +75,29 @@ describe('experimentComparisonCharts', () => {
     expect(entailSeries?.data).toEqual([null, 88])
     expect(coverageSeries?.data).toEqual([null, 75])
   })
+
+  it('uses STRATEGY_ALWAYS_DIRECT as baseline for PEDAGOGICAL_STRATEGY 3-arm chart and includes strategyFitScore series', () => {
+    const summary = computeBaselineDeltas(
+      [
+        { resultKey: 'STRATEGY_ALWAYS_DIRECT', mode: 'HYBRID_KG_PASSAGE', answer: '直讲', latencyMs: 300 },
+        { resultKey: 'STRATEGY_FIXED_PROBING', mode: 'HYBRID_KG_PASSAGE', answer: '追问', latencyMs: 350 },
+        { resultKey: 'STRATEGY_EVIDENCE_ADAPTIVE', mode: 'HYBRID_KG_PASSAGE', answer: '自适应追问', latencyMs: 390 },
+      ],
+      {
+        STRATEGY_ALWAYS_DIRECT: { rougeL: 0.7, strategyFitScore: 0.0, linkGuidancePrecision: 0.4 },
+        STRATEGY_FIXED_PROBING: { rougeL: 0.35, strategyFitScore: 0.5, linkGuidancePrecision: 0.7 },
+        STRATEGY_EVIDENCE_ADAPTIVE: { rougeL: 0.42, strategyFitScore: 1.0, linkGuidancePrecision: 0.92 },
+      },
+      {
+        STRATEGY_ALWAYS_DIRECT: '固定直接解释',
+        STRATEGY_FIXED_PROBING: '固定持续追问',
+        STRATEGY_EVIDENCE_ADAPTIVE: '理解证据自适应',
+      },
+    )
+
+    expect(summary.baselineKey).toBe('STRATEGY_ALWAYS_DIRECT')
+    const option = buildExperimentBarOption(summary.rows, false)
+    expect(option.series.find(s => s.name === '策略适配度 (%)')?.data).toEqual([0, 50, 100])
+    expect(option.series.find(s => s.name === '联系聚焦度 (%)')?.data).toEqual([40, 70, 92])
+  })
 })

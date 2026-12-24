@@ -140,4 +140,39 @@ describe('experiment csv export', () => {
     expect(csv).toContain('0.9,0,0.9,0.75,1,VERIFIED')
     expect(csv).toContain(',,,,,,')
   })
+
+  it('appends the 4 EAPD pedagogical strategy columns to CSV and JSON exports', () => {
+    const runs: ExperimentExportRun[] = [{
+      id: 'run-eapd-exp',
+      createdAt: '2026-12-24T05:00:00Z',
+      question: '两阶段锁为什么保证冲突可串行化？',
+      ratings: {},
+      evaluation: {
+        experimentType: 'PEDAGOGICAL_STRATEGY',
+        metricsByMode: {
+          STRATEGY_EVIDENCE_ADAPTIVE: {
+            detectedPedagogicalMove: 'TARGETED_LINK_PROBE',
+            strategyFitScore: 1,
+            linkGuidancePrecision: 0.85,
+            estimatedInteractionTurns: 2,
+          },
+        },
+      },
+      results: [
+        { mode: 'HYBRID_KG_PASSAGE', resultKey: 'STRATEGY_EVIDENCE_ADAPTIVE', answer: '启发追问？', latencyMs: 210 },
+      ],
+    }]
+
+    const csv = experimentCsv(runs)
+    expect(csv).toContain('detectedPedagogicalMove,strategyFitScore,linkGuidancePrecision,estimatedInteractionTurns')
+    expect(csv).toContain('TARGETED_LINK_PROBE,1,0.85,2')
+
+    const json = experimentJson(runs)
+    expect(json.runs[0].results[0]).toMatchObject({
+      detectedPedagogicalMove: 'TARGETED_LINK_PROBE',
+      strategyFitScore: 1,
+      linkGuidancePrecision: 0.85,
+      estimatedInteractionTurns: 2,
+    })
+  })
 })

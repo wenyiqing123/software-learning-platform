@@ -17,6 +17,10 @@ export interface ExperimentMetricScores {
   tripleCoverage?: number | null
   qualifierPreservation?: number | null
   faithfulnessRiskLevel?: string | null
+  detectedPedagogicalMove?: string | null
+  strategyFitScore?: number | null
+  linkGuidancePrecision?: number | null
+  estimatedInteractionTurns?: number | null
 }
 
 export interface ExperimentConditionResult {
@@ -49,11 +53,15 @@ export interface BaselineDeltaRow {
   contradictionRate?: number
   netFidelity?: number
   tripleCoverage?: number
+  strategyFitScore?: number
+  linkGuidancePrecision?: number
+  estimatedInteractionTurns?: number
   rougeDeltaPct?: number
   bleuDeltaPct?: number
   entityRecallDeltaPct?: number
   eKmDeltaPct?: number
   entityOrderDeltaPct?: number
+  strategyFitDeltaPct?: number
   latencyMs?: number
 }
 
@@ -75,7 +83,7 @@ function toPct(val?: number | null): number | undefined {
   return Number((val * 100).toFixed(1))
 }
 
-function diffPct(cur?: number, base?: number): number | undefined {
+function diffPct(cur?: number | null, base?: number | null): number | undefined {
   if (typeof cur !== 'number' || typeof base !== 'number' || !Number.isFinite(cur) || !Number.isFinite(base)) {
     return undefined
   }
@@ -94,6 +102,7 @@ export function computeBaselineDeltas(
 
   const direct =
     validResults.find((r) => keyOf(r).toUpperCase() === 'DIRECT') ||
+    validResults.find((r) => keyOf(r).toUpperCase() === 'STRATEGY_ALWAYS_DIRECT') ||
     validResults.find((r) => keyOf(r).toUpperCase().endsWith('_DIRECT')) ||
     null
 
@@ -118,6 +127,12 @@ export function computeBaselineDeltas(
       contradictionRate: toPct(m.contradictionRate),
       netFidelity: toPct(m.netFidelity),
       tripleCoverage: toPct(m.tripleCoverage),
+      strategyFitScore: toPct(m.strategyFitScore),
+      linkGuidancePrecision: toPct(m.linkGuidancePrecision),
+      estimatedInteractionTurns:
+        typeof m.estimatedInteractionTurns === 'number' && Number.isFinite(m.estimatedInteractionTurns)
+          ? Number(m.estimatedInteractionTurns.toFixed(1))
+          : undefined,
       rougeDeltaPct: baselineKey && key !== baselineKey ? diffPct(m.rougeL, baselineMetrics?.rougeL) : undefined,
       bleuDeltaPct: baselineKey && key !== baselineKey ? diffPct(m.bleu4, baselineMetrics?.bleu4) : undefined,
       entityRecallDeltaPct:
@@ -125,6 +140,8 @@ export function computeBaselineDeltas(
       eKmDeltaPct: baselineKey && key !== baselineKey ? diffPct(m.eKm, baselineMetrics?.eKm) : undefined,
       entityOrderDeltaPct:
         baselineKey && key !== baselineKey ? diffPct(m.entityOrderScore, baselineMetrics?.entityOrderScore) : undefined,
+      strategyFitDeltaPct:
+        baselineKey && key !== baselineKey ? diffPct(m.strategyFitScore, baselineMetrics?.strategyFitScore) : undefined,
       latencyMs: typeof r.latencyMs === 'number' ? r.latencyMs : undefined,
     }
   })
@@ -167,12 +184,16 @@ export function buildExperimentBarOption(rows: ReadonlyArray<BaselineDeltaRow>, 
   const hasFaithfulnessMetrics = rows.some(
     (r) => r.symbolicEntailment !== undefined || r.tripleCoverage !== undefined,
   )
+  const hasPedagogicalMetrics = rows.some(
+    (r) => r.strategyFitScore !== undefined || r.linkGuidancePrecision !== undefined,
+  )
   const legendData = [
     'ROUGE-L (%)',
     'BLEU ≤ 4 (%)',
     '实体召回率 (%)',
     ...(hasLiteratureMetrics ? ['eKM (%)', '实体保序 (%)'] : []),
     ...(hasFaithfulnessMetrics ? ['符号忠实度 (%)', '三元组覆盖 (%)'] : []),
+    ...(hasPedagogicalMetrics ? ['策略适配度 (%)', '联系聚焦度 (%)'] : []),
   ]
   const series: Array<{
     name: string
@@ -237,6 +258,24 @@ export function buildExperimentBarOption(rows: ReadonlyArray<BaselineDeltaRow>, 
         barMaxWidth: 18,
         itemStyle: { color: palette.info, borderRadius: [4, 4, 0, 0] },
         data: rows.map((r) => r.tripleCoverage ?? null),
+      },
+    )
+  }
+  if (hasPedagogicalMetrics) {
+    series.push(
+      {
+        name: '策略适配度 (%)',
+        type: 'bar',
+        barMaxWidth: 18,
+        itemStyle: { color: palette.accent, borderRadius: [4, 4, 0, 0] },
+        data: rows.map((r) => r.strategyFitScore ?? null),
+      },
+      {
+        name: '联系聚焦度 (%)',
+        type: 'bar',
+        barMaxWidth: 18,
+        itemStyle: { color: palette.warning, borderRadius: [4, 4, 0, 0] },
+        data: rows.map((r) => r.linkGuidancePrecision ?? null),
       },
     )
   }

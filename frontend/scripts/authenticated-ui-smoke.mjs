@@ -625,10 +625,43 @@ function apiResponse(url, role, scenario, method, body = null) {
         },
       })
     }
+    if (body?.experimentType === 'PEDAGOGICAL_STRATEGY') {
+      return json({
+        id: 'run-eapd-smoke-1',
+        question: body?.question || '我知道两阶段锁，但它为什么能保证并发正确性？',
+        createdAt: '2026-12-24T05:00:00Z',
+        results: [
+          { resultKey: 'STRATEGY_ALWAYS_DIRECT', mode: 'HYBRID_KG_PASSAGE', answer: '两阶段锁通过将事务划分为扩展加锁阶段与收缩解锁阶段保证冲突可串行化 [1]。', latencyMs: 310, triples: evidence },
+          { resultKey: 'STRATEGY_FIXED_PROBING', mode: 'HYBRID_KG_PASSAGE', answer: '你认为两阶段锁分为哪两个阶段，它们对加锁与解锁顺序有什么规定？', latencyMs: 360, triples: evidence },
+          { resultKey: 'STRATEGY_EVIDENCE_ADAPTIVE', mode: 'HYBRID_KG_PASSAGE', answer: '你已掌握两阶段锁概念，试想若事务释放一把锁后又重新申请新锁，会对冲突可串行化造成什么影响？', latencyMs: 390, triples: evidence },
+        ],
+        ratings: {},
+        evaluation: {
+          source: 'SERVER_AI_SERVICE',
+          experimentType: 'PEDAGOGICAL_STRATEGY',
+          note: '界面巡检夹具，不是实际实验或研究结果。',
+          metricsByMode: {
+            STRATEGY_ALWAYS_DIRECT: { rougeL: 0.72, bleu4: 0.44, bleuOrder: 4, entityRecall: 1.0, symbolicEntailment: 0.9, contradictionRate: 0.0, netFidelity: 0.9, tripleCoverage: 0.85, faithfulnessRiskLevel: 'VERIFIED', detectedPedagogicalMove: 'DIRECT_EXPLAIN', strategyFitScore: 0.0, linkGuidancePrecision: 0.45, estimatedInteractionTurns: 1.0 },
+            STRATEGY_FIXED_PROBING: { rougeL: 0.36, bleu4: 0.16, bleuOrder: 4, entityRecall: 0.5, symbolicEntailment: 0.8, contradictionRate: 0.0, netFidelity: 0.8, tripleCoverage: 0.5, faithfulnessRiskLevel: 'VERIFIED', detectedPedagogicalMove: 'TARGETED_LINK_PROBE', strategyFitScore: 1.0, linkGuidancePrecision: 0.72, estimatedInteractionTurns: 2.0 },
+            STRATEGY_EVIDENCE_ADAPTIVE: { rougeL: 0.44, bleu4: 0.22, bleuOrder: 4, entityRecall: 0.5, symbolicEntailment: 0.88, contradictionRate: 0.0, netFidelity: 0.88, tripleCoverage: 0.5, faithfulnessRiskLevel: 'VERIFIED', detectedPedagogicalMove: 'TARGETED_LINK_PROBE', strategyFitScore: 1.0, linkGuidancePrecision: 0.92, estimatedInteractionTurns: 2.0 },
+          },
+        },
+      })
+    }
     return json(experimentRun)
   }
   if (path === '/api/admin/experiments/fixed-suite') {
-    if (new URL(url).searchParams.get('experimentType') === 'KG_LITERATURE') {
+    const reqExpType = new URL(url).searchParams.get('experimentType')
+    if (reqExpType === 'PEDAGOGICAL_STRATEGY') {
+      return json({
+        suiteVersion: '2026.3',
+        cases: [
+          { caseId: 'EAPD_TX_2PL_LINK', question: '我知道两阶段锁，但它为什么能保证事务并发调度的正确性？', sourceSection: '并发控制与封锁协议', knowledgePoint: '两阶段锁', learnerScenarioState: 'PARTIAL_MISSING_LINK', expectedPedagogicalMove: 'TARGETED_LINK_PROBE' },
+          { caseId: 'EAPD_TEST_STALL_BAILOUT', question: '我已经连续卡住两次还是分不清白盒与黑盒测试，别再追问我了', sourceSection: '软件测试方法分类', knowledgePoint: '白盒测试', learnerScenarioState: 'REPEATED_STALL_HIGH_LOAD', expectedPedagogicalMove: 'BUDGET_BAILOUT_EXPLAIN' },
+        ],
+      })
+    }
+    if (reqExpType === 'KG_LITERATURE') {
       return json({
         suiteVersion: '2026.2',
         cases: [
@@ -835,6 +868,84 @@ function apiResponse(url, role, scenario, method, body = null) {
     updatedAt: '2026-11-28T01:20:00Z',
   })
   if (path === '/api/ai/ask/stream') {
+    if (scenario === 'tutor-eapd-mixed-initiative') {
+      if (body?.pedagogicalOverride === 'DIRECT_EXPLAIN') {
+        const directScaffold = {
+          stage: 'FADED',
+          stageLabel: '支架渐隐',
+          automationBiasGuarded: false,
+          stallCount: 0,
+          completedCycles: 1,
+          summary: '已响应跳过追问指令，直接给出基于图谱证据的完整解释。',
+          pedagogicalMove: 'BUDGET_BAILOUT_EXPLAIN',
+          pedagogicalMoveLabel: '理解预算熔断直讲',
+          understandingScore: 0.56,
+          interactionLoadScore: 0.22,
+          probeTurnCount: 0,
+          maxProbeTurns: 2,
+          canBailoutToExplain: false,
+          selfBridgedThisTurn: false,
+        }
+        const doneDirect = {
+          mode: 'RANKED',
+          engine: 'agentscope-v3',
+          answer: '完整解释：两阶段锁通过将加锁扩展阶段与解锁收缩阶段严格分离来保证冲突可串行化 [1]。',
+          triples: evidence,
+          entities: [{ canonicalName: '数据流图' }],
+          hasEvidence: true,
+          knowledgeMatched: true,
+          metacognitiveScaffold: directScaffold,
+        }
+        return {
+          status: 200,
+          contentType: 'text/event-stream',
+          body: [
+            'event: status\ndata: {"stage":"orchestrating"}\n\n',
+            `event: scaffold_state\ndata: ${JSON.stringify(directScaffold)}\n\n`,
+            `event: delta\ndata: ${JSON.stringify({ content: doneDirect.answer })}\n\n`,
+            `event: done\ndata: ${JSON.stringify(doneDirect)}\n\n`,
+          ].join(''),
+        }
+      }
+      const probeScaffold = {
+        stage: 'MONITORING',
+        stageLabel: '元认知监控',
+        automationBiasGuarded: false,
+        stallCount: 0,
+        completedCycles: 0,
+        summary: '已识别部分理解证据，围绕缺失联系发起单点追问（1/2）。',
+        pedagogicalMove: 'TARGETED_LINK_PROBE',
+        pedagogicalMoveLabel: '单关系靶向追问',
+        understandingScore: 0.56,
+        interactionLoadScore: 0.22,
+        probeTurnCount: 1,
+        maxProbeTurns: 2,
+        targetLinkHint: '「需求分析」与关联交付物之间的「输出规范」联系',
+        quickReplyChips: ['我认为需求分析输出规格说明书作为验收依据'],
+        canBailoutToExplain: true,
+        selfBridgedThisTurn: false,
+      }
+      const doneProbe = {
+        mode: 'RANKED',
+        engine: 'agentscope-v3',
+        answer: '你已经提到了需求分析，试想它最终交付的文档如何衔接后续验收条件？',
+        triples: evidence,
+        entities: [{ canonicalName: '需求分析' }],
+        hasEvidence: true,
+        knowledgeMatched: true,
+        metacognitiveScaffold: probeScaffold,
+      }
+      return {
+        status: 200,
+        contentType: 'text/event-stream',
+        body: [
+          'event: status\ndata: {"stage":"orchestrating"}\n\n',
+          `event: scaffold_state\ndata: ${JSON.stringify(probeScaffold)}\n\n`,
+          `event: delta\ndata: ${JSON.stringify({ content: doneProbe.answer })}\n\n`,
+          `event: done\ndata: ${JSON.stringify(doneProbe)}\n\n`,
+        ].join(''),
+      }
+    }
     if (scenario === 'tutor-ams-pms') {
       const scaffold = {
         stage: 'ADJUSTING',
@@ -1569,6 +1680,18 @@ function apiResponse(url, role, scenario, method, body = null) {
           'ADJUSTING->FADED': 1,
           'MONITORING->FADED': 4,
         },
+        pedagogicalMoves: {
+          DIRECT_EXPLAIN: 8,
+          FOUNDATION_EXPLAIN_THEN_CHECK: 4,
+          TARGETED_LINK_PROBE: 6,
+          CONTRASTIVE_CHOICE_HINT: 2,
+          BUDGET_BAILOUT_EXPLAIN: 3,
+        },
+        selfBridgedLoops: 5,
+        budgetBailoutLoops: 2,
+        userDirectSkipLoops: 1,
+        selfBridgedRate: 0.625,
+        avgTurnsToConvergence: 1.7,
       },
       faithfulness: {
         auditedRuns: 18,
@@ -2316,6 +2439,20 @@ const visualScenarios = {
       if (overflow > 1) throw new Error(`Expected zero horizontal overflow on tutor-ams-pms, got ${overflow}`)
       await page.screenshot({ path: path.join(auditDir, `tutor-ams-pms-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
     } },
+    { route: '/tutor', name: 'tutor-eapd-mixed-initiative', async check(page) {
+      await page.locator('#question-input').fill('我知道需求分析，但它怎么衔接后续验收？')
+      await page.getByTestId('tutor-send').click()
+      const miBar = page.getByTestId('tutor-mixed-initiative-bar')
+      await miBar.waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-probe-budget').getByText('1/2').waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-quick-reply-chip').first().click()
+      const prefilled = await page.locator('#question-input').inputValue()
+      if (!prefilled.includes('规格说明书')) throw new Error(`Expected quick-reply chip to prefill composer, got ${prefilled}`)
+      await page.getByTestId('tutor-bailout-explain-btn').click()
+      await page.getByText('完整解释：两阶段锁通过将加锁扩展阶段与解锁收缩阶段严格分离来保证冲突可串行化').waitFor({ state: 'visible' })
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      if (overflow > 1) throw new Error(`Expected zero horizontal overflow on tutor-eapd-mixed-initiative, got ${overflow}`)
+    } },
     { route: '/recommendations', name: 'recommendations-autonomy-srl', async check(page) {
       await page.getByTestId('pathway-chapter-summaries').waitFor({ state: 'visible' })
       await page.getByTestId('pathway-pruned-savings').waitFor({ state: 'visible' })
@@ -2637,6 +2774,7 @@ const visualScenarios = {
       await page.getByTestId('agent-obs-faithfulness-panel').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-stall-recovery').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-transition-heatmap').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-eapd-section').waitFor({ state: 'visible' })
       const obsOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       if (obsOverflow > 1) throw new Error(`Expected zero horizontal overflow on admin-agent-observability, got ${obsOverflow}`)
       await page.screenshot({ path: path.join(auditDir, `admin-agent-observability-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
@@ -2677,6 +2815,18 @@ const visualScenarios = {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       if (overflow > 1) throw new Error(`Expected zero horizontal overflow on admin-literature-ablation, got ${overflow}`)
       await page.screenshot({ path: path.join(auditDir, `admin-literature-ablation-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
+    } },
+    { route: '/admin/experiments', name: 'admin-pedagogical-strategy', async check(page) {
+      await page.locator('#experiment-type').selectOption('PEDAGOGICAL_STRATEGY')
+      await page.getByText('2026.3').waitFor({ state: 'visible' })
+      await page.getByText('半懂漏边').first().waitFor({ state: 'visible' })
+      await page.locator('button.button-dark').first().click()
+      await page.getByText('追问—解释自适应三臂对照').waitFor({ state: 'visible' })
+      if (await page.locator('.compare-result-card').count() !== 3) throw new Error('Expected 3 pedagogical strategy cards')
+      await page.getByText('策略适配度').first().waitFor({ state: 'visible' })
+      await page.getByText('预估交互轮次').first().waitFor({ state: 'visible' })
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      if (overflow > 1) throw new Error(`Expected zero horizontal overflow on admin-pedagogical-strategy, got ${overflow}`)
     } },
   ],
   GUEST: [],

@@ -409,4 +409,48 @@ describe('ExperimentTaskAdminView', () => {
     }))
     wrapper.unmount()
   })
+
+  it('supports PEDAGOGICAL_STRATEGY task creation without ablations and quick 3-arm condition presets', async () => {
+    http.get.mockImplementation((url: string) => {
+      if (url === '/admin/experiment-tasks') {
+        return Promise.resolve({
+          data: [{
+            id: 19,
+            title: '追问与解释自适应实证任务',
+            description: '三臂被试间对照',
+            experimentType: 'PEDAGOGICAL_STRATEGY',
+            question: '我知道两阶段锁，怎么保证可串行化？',
+            status: 'DRAFT',
+            groupCount: 0,
+            assignmentCount: 0,
+          }],
+        })
+      }
+      return Promise.resolve({ data: [] })
+    })
+
+    const wrapper = mount(ExperimentTaskAdminView)
+    await flushPromises()
+
+    const ablationBox = wrapper.get('[data-testid="task-include-ablations"]')
+    await wrapper.get('[data-testid="task-experiment-type"]').setValue('PEDAGOGICAL_STRATEGY')
+    await flushPromises()
+    expect((ablationBox.element as HTMLInputElement).checked).toBe(false)
+    expect(ablationBox.attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="task-title"]').setValue('追问—解释三臂任务')
+    await wrapper.get('[data-testid="task-question"]').setValue('我知道两阶段锁，怎么保证可串行化？')
+    await wrapper.get('button[aria-label="创建实验任务"]').trigger('click')
+    await flushPromises()
+
+    expect(http.post).toHaveBeenCalledWith('/admin/experiment-tasks', expect.objectContaining({
+      experimentType: 'PEDAGOGICAL_STRATEGY',
+      includeAblations: false,
+    }))
+
+    await wrapper.get('[data-testid="preset-cond-19-STRATEGY_EVIDENCE_ADAPTIVE"]').trigger('click')
+    expect((wrapper.get('[data-testid="group-name"]').element as HTMLInputElement).value).toBe('理解证据自适应组')
+    expect((wrapper.get('[data-testid="group-condition"]').element as HTMLInputElement).value).toBe('STRATEGY_EVIDENCE_ADAPTIVE')
+    wrapper.unmount()
+  })
 })

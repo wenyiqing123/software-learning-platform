@@ -9,6 +9,10 @@ export interface ExperimentExportMetric {
   tripleCoverage?: number | null
   qualifierPreservation?: number | null
   faithfulnessRiskLevel?: string | null
+  detectedPedagogicalMove?: string | null
+  strategyFitScore?: number | null
+  linkGuidancePrecision?: number | null
+  estimatedInteractionTurns?: number | null
 }
 export interface ExperimentExportResult {
   mode: string
@@ -111,7 +115,11 @@ function rowFor(run: ExperimentExportRun, result: ExperimentExportResult) {
     netFidelity: isFailed ? '' : (metric.netFidelity ?? ''),
     tripleCoverage: isFailed ? '' : (metric.tripleCoverage ?? ''),
     qualifierPreservation: isFailed ? '' : (metric.qualifierPreservation ?? ''),
-    faithfulnessRiskLevel: isFailed ? '' : (metric.faithfulnessRiskLevel ?? '')
+    faithfulnessRiskLevel: isFailed ? '' : (metric.faithfulnessRiskLevel ?? ''),
+    detectedPedagogicalMove: isFailed ? '' : (metric.detectedPedagogicalMove ?? ''),
+    strategyFitScore: isFailed ? '' : (metric.strategyFitScore ?? ''),
+    linkGuidancePrecision: isFailed ? '' : (metric.linkGuidancePrecision ?? ''),
+    estimatedInteractionTurns: isFailed ? '' : (metric.estimatedInteractionTurns ?? ''),
   }
 }
 
@@ -121,7 +129,8 @@ export function experimentCsv(runs: ExperimentExportRun[]): string {
     'status', 'latencyMs', 'evidenceOrder', 'promptVersion', 'promptSha256', 'systemPromptSha256',
     'model', 'temperature', 'maxTokens', 'topK', 'rougeL', 'bleu4', 'bleuOrder', 'entityRecall',
     'manualRating', 'answer', 'error', 'suiteVersion', 'caseId', 'sourceSection', 'batchId', 'batchStatus',
-    'symbolicEntailment', 'contradictionRate', 'netFidelity', 'tripleCoverage', 'qualifierPreservation', 'faithfulnessRiskLevel'
+    'symbolicEntailment', 'contradictionRate', 'netFidelity', 'tripleCoverage', 'qualifierPreservation', 'faithfulnessRiskLevel',
+    'detectedPedagogicalMove', 'strategyFitScore', 'linkGuidancePrecision', 'estimatedInteractionTurns',
   ]
   const rows = runs.flatMap(run => run.results.map(result => {
     const row = rowFor(run, result)

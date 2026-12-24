@@ -31,6 +31,10 @@ interface Scores {
   tripleCoverage?: number | null
   qualifierPreservation?: number | null
   faithfulnessRiskLevel?: string | null
+  detectedPedagogicalMove?: string | null
+  strategyFitScore?: number | null
+  linkGuidancePrecision?: number | null
+  estimatedInteractionTurns?: number | null
 }
 
 const props = defineProps<{
@@ -61,6 +65,40 @@ const hasAnyFaithfulness = computed(() => {
         || m.faithfulnessRiskLevel != null),
   )
 })
+
+const hasAnyPedagogical = computed(() => {
+  const map = props.metrics || {}
+  return Object.values(map).some(
+    (m) =>
+      m
+      && (m.detectedPedagogicalMove != null
+        || m.strategyFitScore != null
+        || m.linkGuidancePrecision != null
+        || m.estimatedInteractionTurns != null),
+  )
+})
+
+function formatPedagogicalMoveLabel(move?: string | null): string {
+  switch ((move || '').toUpperCase()) {
+    case 'DIRECT_EXPLAIN':
+      return '直接结构化解释'
+    case 'FOUNDATION_EXPLAIN_THEN_CHECK':
+      return '先讲基础再单点核验'
+    case 'TARGETED_LINK_PROBE':
+      return '单关系靶向追问'
+    case 'CONTRASTIVE_CHOICE_HINT':
+      return '误区反例二选一辨析'
+    case 'BUDGET_BAILOUT_EXPLAIN':
+      return '理解预算熔断直讲'
+    default:
+      return move || '—'
+  }
+}
+
+function formatTurnEstimate(turns?: number | null): string {
+  if (typeof turns !== 'number' || !Number.isFinite(turns)) return '—'
+  return `${turns.toFixed(1)} 轮`
+}
 
 function formatFaithfulnessPct(value?: number | null): string {
   // DIRECT 等无三元组模式诚实返回 —，绝不渲染为 0%
@@ -157,6 +195,24 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
                 {{ faithfulnessRiskLabel(metrics?.[result.resultKey || result.mode || '']?.faithfulnessRiskLevel) }}
               </span>
             </dd>
+          </div>
+        </template>
+        <template v-if="hasAnyPedagogical">
+          <div data-testid="exp-metric-pedagogical-move">
+            <dt>响应教学动作</dt>
+            <dd>{{ formatPedagogicalMoveLabel(metrics?.[result.resultKey || result.mode || '']?.detectedPedagogicalMove) }}</dd>
+          </div>
+          <div data-testid="exp-metric-strategy-fit">
+            <dt>策略适配度</dt>
+            <dd>{{ formatFaithfulnessPct(metrics?.[result.resultKey || result.mode || '']?.strategyFitScore) }}</dd>
+          </div>
+          <div data-testid="exp-metric-link-precision">
+            <dt>联系聚焦度</dt>
+            <dd>{{ formatFaithfulnessPct(metrics?.[result.resultKey || result.mode || '']?.linkGuidancePrecision) }}</dd>
+          </div>
+          <div data-testid="exp-metric-estimated-turns">
+            <dt>预估交互轮次</dt>
+            <dd>{{ formatTurnEstimate(metrics?.[result.resultKey || result.mode || '']?.estimatedInteractionTurns) }}</dd>
           </div>
         </template>
       </dl>

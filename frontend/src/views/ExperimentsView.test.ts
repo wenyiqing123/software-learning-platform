@@ -568,4 +568,100 @@ describe('serial batch runner (M3-T13)', () => {
     expect(hybridCard.get('[data-testid="exp-metric-entailment"] dd').text()).toBe('92.0%')
     wrapper.unmount()
   })
+
+  it('switches to PEDAGOGICAL_STRATEGY 3-arm comparison, reloads suite 2026.3 with learner scenario badges, disables ablations, and renders 3-arm pedagogical metrics', async () => {
+    experimentApi.getFixedExperimentSuite
+      .mockResolvedValueOnce({
+        suiteVersion: '2026.1',
+        cases: [{ caseId: 'REQ_ACCEPTANCE', question: '需求验收问题', sourceSection: '第1节', knowledgePoint: '需求分析' }],
+      })
+      .mockResolvedValueOnce({
+        suiteVersion: '2026.3',
+        cases: [
+          {
+            caseId: 'EAPD_TX_2PL_LINK',
+            question: '我知道两阶段锁，但它为什么能保证并发正确性？',
+            sourceSection: '并发控制与封锁协议',
+            knowledgePoint: '两阶段锁',
+            learnerScenarioState: 'PARTIAL_MISSING_LINK',
+            expectedPedagogicalMove: 'TARGETED_LINK_PROBE',
+          },
+          {
+            caseId: 'EAPD_TEST_STALL_BAILOUT',
+            question: '我已经连续卡住两次还是分不清白盒与黑盒测试，别再追问我了',
+            sourceSection: '软件测试方法分类',
+            knowledgePoint: '白盒测试',
+            learnerScenarioState: 'REPEATED_STALL_HIGH_LOAD',
+            expectedPedagogicalMove: 'BUDGET_BAILOUT_EXPLAIN',
+          },
+        ],
+      })
+    experimentApi.runExperiment.mockResolvedValueOnce({
+      id: 'run-eapd-1',
+      question: '我知道两阶段锁，但它为什么能保证并发正确性？',
+      createdAt: '2026-12-24T05:00:00Z',
+      results: [
+        { resultKey: 'STRATEGY_ALWAYS_DIRECT', mode: 'HYBRID_KG_PASSAGE', answer: '直接完整讲解：两阶段锁通过扩展阶段与收缩阶段分离保证冲突可串行化。', latencyMs: 320 },
+        { resultKey: 'STRATEGY_FIXED_PROBING', mode: 'HYBRID_KG_PASSAGE', answer: '你觉得两阶段锁分为哪两个阶段？', latencyMs: 380 },
+        { resultKey: 'STRATEGY_EVIDENCE_ADAPTIVE', mode: 'HYBRID_KG_PASSAGE', answer: '你已经抓住了两阶段锁，试想解锁后若重新加锁会对冲突可串行化产生什么影响？', latencyMs: 410 },
+      ],
+      ratings: {},
+      evaluation: {
+        source: 'SERVER_AI_SERVICE',
+        experimentType: 'PEDAGOGICAL_STRATEGY',
+        metricsByMode: {
+          STRATEGY_ALWAYS_DIRECT: {
+            rougeL: 0.72,
+            entityRecall: 1.0,
+            detectedPedagogicalMove: 'DIRECT_EXPLAIN',
+            strategyFitScore: 0.0,
+            linkGuidancePrecision: 0.45,
+            estimatedInteractionTurns: 1.0,
+          },
+          STRATEGY_FIXED_PROBING: {
+            rougeL: 0.35,
+            entityRecall: 0.5,
+            detectedPedagogicalMove: 'TARGETED_LINK_PROBE',
+            strategyFitScore: 1.0,
+            linkGuidancePrecision: 0.7,
+            estimatedInteractionTurns: 2.0,
+          },
+          STRATEGY_EVIDENCE_ADAPTIVE: {
+            rougeL: 0.42,
+            entityRecall: 0.5,
+            detectedPedagogicalMove: 'TARGETED_LINK_PROBE',
+            strategyFitScore: 1.0,
+            linkGuidancePrecision: 0.92,
+            estimatedInteractionTurns: 2.0,
+          },
+        },
+      },
+    })
+
+    const wrapper = await renderExperiments()
+    await wrapper.get('#experiment-type').setValue('PEDAGOGICAL_STRATEGY')
+    await flushPromises()
+
+    expect(experimentApi.getFixedExperimentSuite).toHaveBeenLastCalledWith('PEDAGOGICAL_STRATEGY')
+    expect(wrapper.text()).toContain('2026.3')
+    expect(wrapper.text()).toContain('半懂漏边')
+    expect(wrapper.text()).toContain('连续卡壳')
+    expect(wrapper.find('[data-testid="pedagogical-strategy-notice"]').exists()).toBe(true)
+    expect(wrapper.find('.ablation-control').exists()).toBe(false)
+
+    await wrapper.get('button.button-dark').trigger('click')
+    await flushPromises()
+
+    expect(experimentApi.runExperiment).toHaveBeenCalledWith(expect.objectContaining({
+      experimentType: 'PEDAGOGICAL_STRATEGY',
+      includeAblations: false,
+    }))
+    expect(wrapper.text()).toContain('追问—解释自适应三臂对照')
+    expect(wrapper.text()).toContain('固定直接解释')
+    expect(wrapper.text()).toContain('固定持续追问')
+    expect(wrapper.text()).toContain('理解证据自适应')
+    expect(wrapper.text()).toContain('策略适配度')
+    expect(wrapper.text()).toContain('预估交互轮次')
+    wrapper.unmount()
+  })
 })

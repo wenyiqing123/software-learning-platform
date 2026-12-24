@@ -42,7 +42,9 @@ const hasMetricValues = computed(() =>
       || r.rKm !== undefined
       || r.entityOrderScore !== undefined
       || r.symbolicEntailment !== undefined
-      || r.tripleCoverage !== undefined,
+      || r.tripleCoverage !== undefined
+      || r.strategyFitScore !== undefined
+      || r.linkGuidancePrecision !== undefined,
   ),
 )
 
@@ -144,6 +146,12 @@ onBeforeUnmount(() => {
           </span>
           <span v-if="row.tripleCoverage !== undefined">
             三元组覆盖 {{ row.tripleCoverage.toFixed(1) }}%
+          </span>
+          <span v-if="row.strategyFitDeltaPct !== undefined" :class="{ positive: row.strategyFitDeltaPct > 0, negative: row.strategyFitDeltaPct < 0 }">
+            策略适配度 <AnimatedNumber :value="row.strategyFitDeltaPct" :in-view="inView" decimals="auto" suffix="%" show-plus-sign />
+          </span>
+          <span v-if="row.estimatedInteractionTurns !== undefined">
+            预估 {{ row.estimatedInteractionTurns.toFixed(1) }} 轮
           </span>
         </div>
       </article>
