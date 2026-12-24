@@ -445,9 +445,14 @@ const skeletonStyle = computed(() => (
     var(--shimmer-highlight, color-mix(in srgb, var(--surface) 76%, transparent)) 48%,
     transparent 100%
   );
-  animation: skeleton-sweep 1.45s linear infinite;
-  will-change: transform;
   pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-block::after {
+    animation: skeleton-sweep 1.45s linear infinite;
+    will-change: transform;
+  }
 }
 
 @keyframes skeleton-sweep {
@@ -912,6 +917,7 @@ const skeletonStyle = computed(() => (
   .skeleton-block::after {
     animation: none;
     opacity: 0;
+    will-change: auto;
   }
 }
 </style>

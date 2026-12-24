@@ -513,7 +513,13 @@ function milestoneStateClass(state: ProgressStepMilestone['state']): string {
 .real-progress-fade-enter-from,
 .real-progress-fade-leave-to {
   opacity: 0;
-  transform: translateY(-2px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .real-progress-fade-enter-from,
+  .real-progress-fade-leave-to {
+    transform: translateY(-2px);
+  }
 }
 
 @keyframes real-progress-sweep {
@@ -526,12 +532,17 @@ function milestoneStateClass(state: ProgressStepMilestone['state']): string {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .real-progress-fill {
+    will-change: auto;
+  }
+
   .real-progress-indeterminate-bar,
   .real-progress-segment.is-tone-active::after {
     animation: none;
     transform: translateX(0);
     width: 100%;
     opacity: 0.72;
+    will-change: auto;
   }
 
   .real-progress-fade-enter-active,

@@ -43,6 +43,14 @@ export interface FloatingDockOptions {
   singleRowScroll?: boolean
   /** 选中样式色调标记，默认 'light-blue' */
   selectedTone?: 'light-blue'
+  /** 是否允许通过子项动态外边距撑开容器（默认 true；紧邻兄弟控件的 inline-flex 工具栏建议设为 false，改用纯合成层 translate3d 避让以消除外框位移） */
+  expandContainer?: boolean
+  /** 是否启用多行换行网格二维指针邻近感应（默认 false；开启后仅激活指针所在行，跨行子项零误触） */
+  multiRow?: boolean
+  /** 零回流模式下的邻项避让范围：'row'（默认，整行累积平移）或 'adjacent'（仅同行左右直接相邻项局部弹性避让，其余按钮间距与位置严格不变） */
+  neighborMode?: 'row' | 'adjacent'
+  /** 子项缩放变换原点覆盖（多行卡片居中外扩可传 'center center'） */
+  itemOrigin?: 'center bottom' | 'center center'
   /** 是否禁用 */
   disabled?: boolean
 }
@@ -62,6 +70,10 @@ interface NormalizedDockOptions {
   selectionMode: DockSelectionMode
   singleRowScroll: boolean
   selectedTone: 'light-blue'
+  expandContainer: boolean
+  multiRow: boolean
+  neighborMode: 'row' | 'adjacent'
+  itemOrigin?: 'center bottom' | 'center center'
   disabled: boolean
 }
 
@@ -74,6 +86,7 @@ interface DockItemPose {
 interface DockFrameEntry {
   el: HTMLElement
   metric: DockItemBaseMetric
+  effectiveMaxScale: number
   renderScale: number
   renderLift: number
   marginLeft: number
@@ -92,6 +105,7 @@ interface FloatingDockRuntime {
   clickedEl: HTMLElement | null
   pointerActive: boolean
   pointerContentCoord: number | null
+  pointerCrossCoord: number | null
   lastClientX: number | null
   lastClientY: number | null
   lastPointerType: string
@@ -127,6 +141,9 @@ function normalizeOptions(value: FloatingDockBindingValue): NormalizedDockOption
       selectionMode: 'auto',
       singleRowScroll: true,
       selectedTone: 'light-blue',
+      expandContainer: true,
+      multiRow: false,
+      neighborMode: 'row',
       disabled: true,
     }
   }
@@ -142,6 +159,9 @@ function normalizeOptions(value: FloatingDockBindingValue): NormalizedDockOption
       selectionMode: value === 'icon' ? 'reactive' : 'auto',
       singleRowScroll: value === 'pill',
       selectedTone: 'light-blue',
+      expandContainer: true,
+      multiRow: false,
+      neighborMode: 'row',
       disabled: false,
     }
   }
@@ -151,6 +171,7 @@ function normalizeOptions(value: FloatingDockBindingValue): NormalizedDockOption
   const baseMotion = getFloatingDockPreset(variant)
   const defaultAxis: FloatingDockAxis | 'auto' = variant === 'menu' ? 'y' : 'x'
   const axisMode = opts.axis ?? defaultAxis
+  const multiRow = Boolean(opts.multiRow)
 
   return {
     itemSelector: opts.itemSelector ?? DEFAULT_ITEM_SELECTOR,
@@ -169,8 +190,12 @@ function normalizeOptions(value: FloatingDockBindingValue): NormalizedDockOption
       ...(opts.maxCrossExpandPx !== undefined ? { maxCrossExpandPx: Math.max(0, opts.maxCrossExpandPx) } : {}),
     },
     selectionMode: opts.selectionMode ?? (variant === 'icon' ? 'reactive' : 'auto'),
-    singleRowScroll: opts.singleRowScroll ?? (variant === 'pill' && axisMode !== 'y'),
+    singleRowScroll: opts.singleRowScroll ?? (!multiRow && variant === 'pill' && axisMode !== 'y'),
     selectedTone: opts.selectedTone ?? 'light-blue',
+    expandContainer: opts.expandContainer ?? !multiRow,
+    multiRow,
+    neighborMode: opts.neighborMode ?? 'row',
+    itemOrigin: opts.itemOrigin,
     disabled: Boolean(opts.disabled),
   }
 }
@@ -184,6 +209,10 @@ function areDockOptionsEqual(a: NormalizedDockOptions, b: NormalizedDockOptions)
     && a.selectionMode === b.selectionMode
     && a.singleRowScroll === b.singleRowScroll
     && a.selectedTone === b.selectedTone
+    && a.expandContainer === b.expandContainer
+    && a.multiRow === b.multiRow
+    && a.neighborMode === b.neighborMode
+    && a.itemOrigin === b.itemOrigin
     && a.disabled === b.disabled
     && a.motion.maxScale === b.motion.maxScale
     && a.motion.maxLiftPx === b.motion.maxLiftPx
@@ -218,6 +247,7 @@ function isReactiveSelected(el: HTMLElement): boolean {
     || el.getAttribute('aria-pressed') === 'true'
     || el.getAttribute('aria-checked') === 'true'
     || el.getAttribute('aria-current') === 'page'
+    || el.getAttribute('aria-current') === 'step'
     || el.getAttribute('aria-current') === 'true'
   )
 }
@@ -385,7 +415,7 @@ function syncCoordinatedSquashThumb(trackEl: HTMLElement, runtime: FloatingDockR
   const activeEl = resolveSquashTrackedItem(runtime.items)
   if (!activeEl) return
 
-  const defaultOrigin = runtime.resolvedAxis === 'y' ? 'center center' : 'center bottom'
+  const defaultOrigin = runtime.opts.itemOrigin ?? (runtime.resolvedAxis === 'y' ? 'center center' : 'center bottom')
   const pose = runtime.poses.get(activeEl) ?? { scale: 1, liftPx: 0, origin: defaultOrigin }
   const visual = measureRelativeRect(trackEl, activeEl, false)
   if (visual.width <= 0.5 || visual.height <= 0.5) return
@@ -438,7 +468,8 @@ function applyAllRestState(trackEl: HTMLElement, runtime: FloatingDockRuntime) {
   }
   runtime.pointerActive = false
   runtime.pointerContentCoord = null
-  const defaultOrigin = runtime.resolvedAxis === 'y' ? 'center center' : 'center bottom'
+  runtime.pointerCrossCoord = null
+  const defaultOrigin = runtime.opts.itemOrigin ?? (runtime.resolvedAxis === 'y' ? 'center center' : 'center bottom')
   for (const el of runtime.items) {
     clearItemInlineStyles(el, runtime.opts.labelSelector)
     runtime.poses.set(el, { scale: 1, liftPx: 0, origin: defaultOrigin })
@@ -459,6 +490,61 @@ function computePointerContentCoord(trackEl: HTMLElement, axis: FloatingDockAxis
   return clientX - rect.left + (trackEl.scrollLeft || 0)
 }
 
+function computePointerCrossCoord(trackEl: HTMLElement, axis: FloatingDockAxis, clientX: number, clientY: number): number {
+  const rect = trackEl.getBoundingClientRect()
+  if (axis === 'y') {
+    return clientX - rect.left + (trackEl.scrollLeft || 0)
+  }
+  return clientY - rect.top + (trackEl.scrollTop || 0)
+}
+
+function computeCosineFalloff(distancePx: number, radiusPx: number): number {
+  if (!Number.isFinite(distancePx) || !Number.isFinite(radiusPx) || radiusPx <= 0) return 0
+  const absDist = Math.abs(distancePx)
+  if (absDist >= radiusPx) return 0
+  return 0.5 * (1 + Math.cos((Math.PI * absDist) / radiusPx))
+}
+
+function computeMultiRowItemInfluence(
+  metric: DockItemBaseMetric,
+  pointerPrimary: number,
+  pointerCross: number,
+  radiusPx: number,
+  axis: FloatingDockAxis,
+  adjacentIsolation: boolean,
+): number {
+  const basePrimary = axis === 'y' ? metric.baseHeight : metric.baseWidth
+  const baseCross = axis === 'y' ? metric.baseWidth : metric.baseHeight
+  const centerPrimary = axis === 'y' ? (metric.centerOffsetY ?? metric.centerOffsetX) : metric.centerOffsetX
+  const centerCross = axis === 'y' ? metric.centerOffsetX : (metric.centerOffsetY ?? 0)
+
+  const dCross = Math.abs(pointerCross - centerCross)
+  const crossHalf = baseCross * 0.5
+  const crossFalloff = Math.min(6.5, Math.max(3, baseCross * 0.2))
+  if (dCross >= crossHalf + crossFalloff) return 0
+  const crossWeight = dCross <= crossHalf
+    ? 1
+    : computeCosineFalloff(dCross - crossHalf, crossFalloff)
+
+  const dPrimary = Math.abs(pointerPrimary - centerPrimary)
+  if (dPrimary >= radiusPx) return 0
+  if (!adjacentIsolation) {
+    return computeCosineFalloff(dPrimary, radiusPx) * crossWeight
+  }
+  const plateauHalf = Math.min(basePrimary * 0.36, radiusPx * 0.54)
+  const primaryWeight = dPrimary <= plateauHalf
+    ? 1
+    : computeCosineFalloff(dPrimary - plateauHalf, Math.max(1, radiusPx - plateauHalf))
+  return primaryWeight * crossWeight
+}
+
+function areMetricsSameRow(a: DockItemBaseMetric, b: DockItemBaseMetric): boolean {
+  const ay = a.centerOffsetY ?? 0
+  const by = b.centerOffsetY ?? 0
+  const tol = Math.max(4, Math.min(a.baseHeight, b.baseHeight) * 0.45)
+  return Math.abs(ay - by) <= tol
+}
+
 function tickDockFrame(trackEl: HTMLElement, nowMs: number) {
   const runtime = runtimeMap.get(trackEl)
   if (!runtime || !trackEl.isConnected) return
@@ -476,7 +562,7 @@ function tickDockFrame(trackEl: HTMLElement, nowMs: number) {
 
   const motion = runtime.opts.motion
   const axis = runtime.resolvedAxis
-  const itemOrigin: 'center bottom' | 'center center' = axis === 'y' ? 'center center' : 'center bottom'
+  const itemOrigin: 'center bottom' | 'center center' = runtime.opts.itemOrigin ?? (axis === 'y' ? 'center center' : 'center bottom')
   const labelOrigin = axis === 'y' ? 'left center' : 'center center'
   const isHovering = runtime.pointerActive && runtime.pointerContentCoord !== null
   const stiffness = isHovering ? motion.hoverStiffness : motion.exitStiffness
@@ -490,13 +576,32 @@ function tickDockFrame(trackEl: HTMLElement, nowMs: number) {
     const metric = runtime.baseMetrics.get(el)
     if (!metric) continue
 
-    const target = computeDockTargetMetrics(
+    let target = computeDockTargetMetrics(
       metric,
-      isHovering ? runtime.pointerContentCoord : null,
+      isHovering && !runtime.opts.multiRow ? runtime.pointerContentCoord : null,
       motion,
       false,
       axis,
     )
+    if (isHovering && runtime.opts.multiRow && runtime.pointerContentCoord !== null && runtime.pointerCrossCoord !== null) {
+      const influence = computeMultiRowItemInfluence(
+        metric,
+        runtime.pointerContentCoord,
+        runtime.pointerCrossCoord,
+        motion.radiusPx,
+        axis,
+        runtime.opts.neighborMode === 'adjacent',
+      )
+      const scale = 1 + (target.effectiveMaxScale - 1) * influence
+      const liftPx = Math.max(0, motion.maxLiftPx) * influence
+      target = {
+        ...target,
+        influence,
+        scale,
+        liftPx,
+        labelScale: scale > 0.1 ? 1 / scale : 1,
+      }
+    }
 
     let state = runtime.states.get(el)
     if (!state) {
@@ -528,6 +633,7 @@ function tickDockFrame(trackEl: HTMLElement, nowMs: number) {
     frameEntries.push({
       el,
       metric,
+      effectiveMaxScale: target.effectiveMaxScale,
       renderScale,
       renderLift,
       marginLeft: renderMargin,
@@ -539,7 +645,73 @@ function tickDockFrame(trackEl: HTMLElement, nowMs: number) {
   const clientWidth = axis === 'x' ? (trackEl.clientWidth || 0) : 0
   const rightSafety = 2
 
-  if (axis === 'x' && clientWidth > 0 && frameEntries.length > 0) {
+  if (!runtime.opts.expandContainer) {
+    // 零布局回流模式：保持容器宽度与外侧兄弟控件纹丝不动，仅通过合成层 translate3d 提供平滑避让与呼吸间距
+    if (axis === 'x' && frameEntries.length > 0 && runtime.opts.neighborMode === 'adjacent') {
+      const len = frameEntries.length
+      const rawOutPush = new Array<number>(len).fill(0)
+      for (let idx = 0; idx < len; idx++) {
+        const cur = frameEntries[idx]!
+        const scaleDelta = Math.max(0, cur.renderScale - 1)
+        if (scaleDelta <= 0.0008) continue
+        const maxDelta = Math.max(0.002, cur.effectiveMaxScale - 1)
+        const overhang = scaleDelta * cur.metric.baseWidth * 0.5
+        const progress = Math.min(1.25, scaleDelta / maxDelta)
+        rawOutPush[idx] = overhang + motion.maxMarginBonusPx * progress
+      }
+      for (let idx = 0; idx < len; idx++) {
+        const entry = frameEntries[idx]!
+        entry.marginLeft = 0
+        entry.marginRight = 0
+        let fromLeft = 0
+        let fromRight = 0
+        if (idx > 0 && rawOutPush[idx - 1]! > 0 && areMetricsSameRow(frameEntries[idx - 1]!.metric, entry.metric)) {
+          const prev = frameEntries[idx - 1]!
+          const prevRight = prev.metric.centerOffsetX + prev.metric.baseWidth * 0.5
+          const curLeft = entry.metric.centerOffsetX - entry.metric.baseWidth * 0.5
+          const gap = Math.max(0, curLeft - prevRight)
+          fromLeft = gap > 0 ? Math.min(rawOutPush[idx - 1]!, gap * 0.62) : rawOutPush[idx - 1]!
+        }
+        if (idx + 1 < len && rawOutPush[idx + 1]! > 0 && areMetricsSameRow(entry.metric, frameEntries[idx + 1]!.metric)) {
+          const next = frameEntries[idx + 1]!
+          const curRight = entry.metric.centerOffsetX + entry.metric.baseWidth * 0.5
+          const nextLeft = next.metric.centerOffsetX - next.metric.baseWidth * 0.5
+          const gap = Math.max(0, nextLeft - curRight)
+          fromRight = gap > 0 ? Math.min(rawOutPush[idx + 1]!, gap * 0.62) : rawOutPush[idx + 1]!
+        }
+        entry.shiftX = fromLeft - fromRight
+      }
+    } else if (axis === 'x' && frameEntries.length > 0) {
+      const offsets = new Array<number>(frameEntries.length).fill(0)
+      for (let idx = 0; idx < frameEntries.length - 1; idx++) {
+        const cur = frameEntries[idx]!
+        const next = frameEntries[idx + 1]!
+        const curRestRight = cur.metric.centerOffsetX + cur.metric.baseWidth * 0.5
+        const nextRestLeft = next.metric.centerOffsetX - next.metric.baseWidth * 0.5
+        const baseGap = Math.max(0, nextRestLeft - curRestRight)
+        const curOverhang = Math.max(0, (cur.renderScale - 1) * cur.metric.baseWidth * 0.5)
+        const nextOverhang = Math.max(0, (next.renderScale - 1) * next.metric.baseWidth * 0.5)
+        const maxDelta = Math.max(0.002, motion.maxScale - 1)
+        const breathWeight = Math.min(1, Math.max(0, ((cur.renderScale - 1) + (next.renderScale - 1)) / maxDelta))
+        const desiredBreath = Math.min(1.5, motion.maxMarginBonusPx * 0.5) * breathWeight
+        const push = Math.max(0, (curOverhang + nextOverhang + desiredBreath) - baseGap)
+        offsets[idx + 1] = offsets[idx]! + push
+      }
+      const totalPush = offsets[offsets.length - 1] ?? 0
+      const centerBias = totalPush * 0.5
+      for (let idx = 0; idx < frameEntries.length; idx++) {
+        const entry = frameEntries[idx]!
+        entry.marginLeft = 0
+        entry.marginRight = 0
+        entry.shiftX = offsets[idx]! - centerBias
+      }
+    } else {
+      for (const entry of frameEntries) {
+        entry.marginLeft = 0
+        entry.marginRight = 0
+      }
+    }
+  } else if (axis === 'x' && clientWidth > 0 && frameEntries.length > 0) {
     const curScrollLeft = trackEl.scrollLeft || 0
     const visibleRight = curScrollLeft + clientWidth - rightSafety
     const lastEntry = frameEntries[frameEntries.length - 1]!
@@ -672,6 +844,7 @@ function setupRuntime(trackEl: HTMLElement, opts: NormalizedDockOptions) {
     clickedEl: null,
     pointerActive: false,
     pointerContentCoord: null,
+    pointerCrossCoord: null,
     lastClientX: null,
     lastClientY: null,
     lastPointerType: 'mouse',
@@ -724,6 +897,7 @@ function setupRuntime(trackEl: HTMLElement, opts: NormalizedDockOptions) {
     onScroll: () => {
       if (!runtime.pointerActive || runtime.lastClientX === null || runtime.lastClientY === null) return
       runtime.pointerContentCoord = computePointerContentCoord(trackEl, runtime.resolvedAxis, runtime.lastClientX, runtime.lastClientY)
+      runtime.pointerCrossCoord = computePointerCrossCoord(trackEl, runtime.resolvedAxis, runtime.lastClientX, runtime.lastClientY)
     },
     onClick: (e: MouseEvent) => {
       if (runtime.opts.disabled) return
@@ -844,6 +1018,7 @@ function handlePointerCoordinate(
   runtime.lastClientX = clientX
   runtime.lastClientY = clientY
   runtime.pointerContentCoord = computePointerContentCoord(trackEl, runtime.resolvedAxis, clientX, clientY)
+  runtime.pointerCrossCoord = computePointerCrossCoord(trackEl, runtime.resolvedAxis, clientX, clientY)
   runtime.pointerActive = true
   scheduleDockLoop(trackEl, runtime)
 }
@@ -852,6 +1027,7 @@ function handlePointerLeave(trackEl: HTMLElement, runtime: FloatingDockRuntime) 
   if (!runtime.pointerActive && !runtime.dockActive) return
   runtime.pointerActive = false
   runtime.pointerContentCoord = null
+  runtime.pointerCrossCoord = null
   runtime.lastClientX = null
   runtime.lastClientY = null
   if (prefersReducedMotion() || runtime.opts.disabled) {

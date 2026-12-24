@@ -144,7 +144,8 @@
 .metric-tile.green{border-top-color:var(--accent)}
 .metric-tile.orange{border-top-color:var(--warning)}
 .metric-tile.blue{border-top-color:var(--info)}
-@media (hover:hover){.metric-tile:hover{box-shadow:var(--shadow-sm);transform:translateY(-1px)}}
+@media (hover:hover){.metric-tile:hover{box-shadow:var(--shadow-sm)}}
+@media (hover:hover) and (prefers-reduced-motion:no-preference){.metric-tile:hover{transform:translateY(-1px)}}
 .metric-tile p{margin:0;color:var(--text-muted);font-size:12px}
 .metric-tile strong{margin-top:8px;color:var(--text);font-size:24px;line-height:1.2;font-weight:700;font-variant-numeric:tabular-nums}
 .metric-tile span{margin-top:6px;color:var(--text-subtle);font-size:12px}

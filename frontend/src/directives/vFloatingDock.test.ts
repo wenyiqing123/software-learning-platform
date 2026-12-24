@@ -654,4 +654,166 @@ describe('vFloatingDock directive', () => {
       wrapper.unmount()
     }
   })
+
+  it('keeps container layout margins untouched while preserving hover scale, lift, neighbor push via translate3d, and counter-scaled labels when expandContainer is false', async () => {
+    Object.defineProperty(window, 'matchMedia', {
+      value: vi.fn().mockReturnValue({ matches: false } as MediaQueryList),
+      configurable: true,
+      writable: true,
+    })
+
+    const raf = createManualRafDriver()
+
+    const FixedWidthFilter = defineComponent({
+      directives: { floatingDock: vFloatingDock },
+      template: `
+        <div class="fixed-pills" v-floating-dock="{ itemSelector: '.pill-btn', variant: 'pill', singleRowScroll: false, expandContainer: false, maxScale: 1.12, maxLiftPx: 3.5, maxMarginBonusPx: 3, maxTotalExpandPx: 14 }">
+          <button type="button" class="pill-btn active"><span class="dock-label">待复习</span></button>
+          <button type="button" class="pill-btn"><span class="dock-label">已掌握</span></button>
+          <button type="button" class="pill-btn"><span class="dock-label">全部</span></button>
+        </div>
+      `,
+    })
+
+    const wrapper = mount(FixedWidthFilter, { attachTo: document.body })
+    const containerEl = wrapper.element as HTMLElement
+
+    try {
+      mockDockGeometry(containerEl, [
+        { left: 10, top: 4, width: 60, height: 28 },
+        { left: 76, top: 4, width: 60, height: 28 },
+        { left: 142, top: 4, width: 48, height: 28 },
+      ])
+
+      const btns = wrapper.findAll('.pill-btn').map((w) => w.element as HTMLElement)
+      const labels = wrapper.findAll('.dock-label').map((w) => w.element as HTMLElement)
+
+      // 悬停中间「已掌握」(center = 106)
+      containerEl.dispatchEvent(new MouseEvent('mousemove', { clientX: 106, clientY: 18, bubbles: true }))
+      raf.stepFrames(18)
+
+      const pose0 = parseTransform(btns[0]!.style.transform)
+      const pose1 = parseTransform(btns[1]!.style.transform)
+      const shift0 = Number.parseFloat(/translate3d\(([-\d.]+)px/.exec(btns[0]!.style.transform)?.[1] ?? '0')
+      const shift2 = Number.parseFloat(/translate3d\(([-\d.]+)px/.exec(btns[2]!.style.transform)?.[1] ?? '0')
+
+      // 绝不写入 marginLeft/marginRight 撑宽容器推动外侧工具栏
+      for (const btn of btns) {
+        expect(btn.style.marginLeft).toBe('')
+        expect(btn.style.marginRight).toBe('')
+      }
+
+      // 原交互动效完整保留：放大、上浮、相邻合成层避让、文字反向缩放
+      expect(pose1.scale).toBeGreaterThan(1.1)
+      expect(pose1.liftY).toBeLessThan(-3)
+      expect(pose0.scale).toBeGreaterThan(1.02)
+      expect(shift0).toBeLessThan(0)
+      expect(shift2).toBeGreaterThan(0)
+
+      const labelScale = Number.parseFloat(/scale\(([\d.]+)\)/.exec(labels[1]!.style.transform)?.[1] ?? '1')
+      expect(labelScale * pose1.scale).toBeCloseTo(1, 2)
+
+      // 离场回弹收敛后清理全部内联样式
+      containerEl.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }))
+      for (let f = 0; f < 55; f++) {
+        raf.stepFrames(1)
+      }
+      expect(containerEl.dataset.dockActive).toBe('false')
+      expect(btns[1]!.style.transform).toBe('')
+      expect(labels[1]!.style.transform).toBe('')
+      expect(raf.pendingCount()).toBe(0)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('supports multiRow + neighborMode="adjacent" with spring lift, counter-scaled labels, immediate-only parting, and zero cross-row spill', async () => {
+    Object.defineProperty(window, 'matchMedia', {
+      value: vi.fn().mockReturnValue({ matches: false } as MediaQueryList),
+      configurable: true,
+      writable: true,
+    })
+
+    const raf = createManualRafDriver()
+
+    const MultiRowSheet = defineComponent({
+      directives: { floatingDock: vFloatingDock },
+      template: `
+        <div
+          class="sheet-grid"
+          v-floating-dock="{
+            itemSelector: '.slot-btn',
+            variant: 'pill',
+            axis: 'x',
+            multiRow: true,
+            expandContainer: false,
+            neighborMode: 'adjacent',
+            itemOrigin: 'center center',
+            singleRowScroll: false,
+            maxScale: 1.18,
+            maxLiftPx: 3.5,
+            radiusPx: 24.5,
+            maxMarginBonusPx: 1.1,
+            maxTotalExpandPx: 8,
+          }"
+        >
+          <button v-for="n in 8" :key="n" type="button" class="slot-btn"><span class="dock-label">0{{ n }}</span></button>
+        </div>
+      `,
+    })
+
+    const wrapper = mount(MultiRowSheet, { attachTo: document.body })
+    const containerEl = wrapper.element as HTMLElement
+
+    try {
+      // 第一行 01..05 (top=0)，第二行 06..08 (top=39)，36x32, gap=7
+      mockDockGeometry(containerEl, [
+        { left: 0, top: 0, width: 36, height: 32 },
+        { left: 43, top: 0, width: 36, height: 32 },
+        { left: 86, top: 0, width: 36, height: 32 },
+        { left: 129, top: 0, width: 36, height: 32 },
+        { left: 172, top: 0, width: 36, height: 32 },
+        { left: 0, top: 39, width: 36, height: 32 },
+        { left: 43, top: 39, width: 36, height: 32 },
+        { left: 86, top: 39, width: 36, height: 32 },
+      ])
+
+      const btns = wrapper.findAll('.slot-btn').map((w) => w.element as HTMLElement)
+      const labels = wrapper.findAll('.dock-label').map((w) => w.element as HTMLElement)
+
+      // 1) 悬停第一行中间项 03 (center = 104, 16)
+      containerEl.dispatchEvent(new MouseEvent('mousemove', { clientX: 104, clientY: 16, bubbles: true }))
+      raf.stepFrames(18)
+
+      const shiftOf = (el: HTMLElement) => Number.parseFloat(/translate3d\(([-\d.]+)px/.exec(el.style.transform)?.[1] ?? '0')
+      const pose2 = parseTransform(btns[2]!.style.transform)
+      expect(pose2.scale).toBeGreaterThan(1.15)
+      expect(pose2.liftY).toBeLessThan(-3)
+      // 仅 02 左移、04 右移；01 与 05（不相邻同行）以及第二行正下方 08 纹丝不动
+      expect(shiftOf(btns[1]!)).toBeLessThan(-3)
+      expect(shiftOf(btns[3]!)).toBeGreaterThan(3)
+      expect(shiftOf(btns[0]!)).toBe(0)
+      expect(shiftOf(btns[4]!)).toBe(0)
+      expect(shiftOf(btns[7]!)).toBe(0)
+      expect(parseTransform(btns[7]!.style.transform).scale).toBeCloseTo(1, 3)
+
+      const labelScale2 = Number.parseFloat(/scale\(([\d.]+)\)/.exec(labels[2]!.style.transform)?.[1] ?? '1')
+      expect(labelScale2 * pose2.scale).toBeCloseTo(1, 2)
+
+      // 2) 悬停第一行末项 05 (center = 190, 16)：绝不误推第二行首项 06
+      containerEl.dispatchEvent(new MouseEvent('mousemove', { clientX: 190, clientY: 16, bubbles: true }))
+      raf.stepFrames(22)
+      expect(shiftOf(btns[3]!)).toBeLessThan(-3)
+      expect(shiftOf(btns[5]!)).toBe(0)
+
+      // 3) 离场弹性收敛清空全部内联样式
+      containerEl.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }))
+      for (let f = 0; f < 55; f++) raf.stepFrames(1)
+      expect(containerEl.dataset.dockActive).toBe('false')
+      expect(btns[4]!.style.transform).toBe('')
+      expect(raf.pendingCount()).toBe(0)
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })

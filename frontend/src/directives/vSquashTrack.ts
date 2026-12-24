@@ -146,7 +146,8 @@ function findActiveItem(trackEl: HTMLElement, opts: NormalizedOptions): HTMLElem
     }
   }
   for (const item of candidates) {
-    if (item.getAttribute('aria-current') === 'page') {
+    const ariaCurrent = item.getAttribute('aria-current')
+    if (ariaCurrent === 'page' || ariaCurrent === 'step' || ariaCurrent === 'true') {
       return item
     }
   }
