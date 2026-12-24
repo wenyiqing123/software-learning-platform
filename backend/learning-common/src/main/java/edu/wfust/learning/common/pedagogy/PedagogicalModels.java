@@ -15,7 +15,6 @@ public final class PedagogicalModels {
 
     public static final String MISCONCEPTION_DIRECTION_INVERSION = "DIRECTION_INVERSION";
     public static final String MISCONCEPTION_NEGATION_CONFLICT = "NEGATION_CONFLICT";
-    public static final String MISCONCEPTION_HISTORICAL = "HISTORICAL_MISCONCEPTION";
 
     public enum PedagogicalMove {
         DIRECT_EXPLAIN("直接结构化精讲"),
@@ -71,10 +70,7 @@ public final class PedagogicalModels {
             List<EvidenceTripleInput> rankedTriples,
             Set<String> priorVerifiedLinkKeys,
             List<String> feynmanMissingLinkKeys,
-            Double focusConceptMastery,
-            boolean prerequisiteBlocked,
-            boolean recentHighLoadAlert,
-            List<String> recentMisconceptionTags
+            Double focusConceptMastery
     ) {
         public UnderstandingAssessmentInput {
             studentUtterance = studentUtterance == null ? "" : studentUtterance.strip();
@@ -82,7 +78,6 @@ public final class PedagogicalModels {
             rankedTriples = rankedTriples == null ? List.of() : List.copyOf(rankedTriples);
             priorVerifiedLinkKeys = priorVerifiedLinkKeys == null ? Set.of() : Set.copyOf(priorVerifiedLinkKeys);
             feynmanMissingLinkKeys = feynmanMissingLinkKeys == null ? List.of() : List.copyOf(feynmanMissingLinkKeys);
-            recentMisconceptionTags = recentMisconceptionTags == null ? List.of() : List.copyOf(recentMisconceptionTags);
         }
     }
 

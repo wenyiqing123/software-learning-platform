@@ -158,6 +158,12 @@ class PedagogicalStrategyExperimentTest {
                 assertThat(litTask.expectedEntities()).containsExactly("黑盒测试");
 
                 service.setStatus(created.id(), "OPEN");
+                // 非法自定义 conditionKey（如 COND_A）在创建实验组阶段即被 400 拦截
+                assertThatThrownBy(() -> service.addGroup(created.id(),
+                        new ExperimentTaskService.GroupRequest("非法条件组", "COND_A", 1, "A→B")))
+                        .isInstanceOf(ResponseStatusException.class)
+                        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+
                 var group = service.addGroup(created.id(),
                         new ExperimentTaskService.GroupRequest("自适应组", "STRATEGY_EVIDENCE_ADAPTIVE", 1, "A→B"));
                 service.assign(created.id(), group.id(), List.of(101L));
@@ -288,6 +294,20 @@ class PedagogicalStrategyExperimentTest {
         assertThat(studentView.results()).hasSize(1);
         assertThat(studentView.results().getFirst().get("resultKey")).isEqualTo("STRATEGY_FIXED_PROBING");
         assertThat(studentView.evaluation()).doesNotContainKeys("referenceAnswer", "expectedEntities");
+
+        // Fail-Closed 防护：若历史脏数据出现无效或空白 conditionKey，必须返回 409 CONFLICT，严禁静默回退返回全部 3 臂
+        when(taskService.getAssignedRunSpec(102L, 10L)).thenReturn(new ExperimentTaskService.AssignedRunSpec(
+                78L, 10L, "我知道两阶段锁，但它为什么能保证并发正确性？", "参考答案",
+                List.of("两阶段锁", "冲突可串行化"), "PEDAGOGICAL_STRATEGY", false, "COND_A"
+        ));
+        var badCondStudent = new UsernamePasswordAuthenticationToken(
+                "102", "N/A", List.of(new SimpleGrantedAuthority("ROLE_STUDENT")));
+        assertThatThrownBy(() -> controller.run(
+                badCondStudent, "Bearer stu2",
+                new AiExperimentController.RunRequest(null, false, null, null, null, 10L)
+        ))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
     }
 
     @Test

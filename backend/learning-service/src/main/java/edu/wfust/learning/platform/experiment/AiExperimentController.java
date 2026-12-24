@@ -6,6 +6,7 @@ import edu.wfust.learning.common.faithfulness.FaithfulnessModels;
 import edu.wfust.learning.platform.entity.AiExperimentEntity;
 import edu.wfust.learning.platform.mapper.AiExperimentMapper;
 import edu.wfust.learning.platform.experimenttask.ExperimentTaskService;
+import edu.wfust.learning.platform.experimenttask.ExperimentTaskTypeCodec;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.http.HttpStatus;
@@ -91,6 +92,10 @@ public class AiExperimentController {
             referenceAnswer=spec.referenceAnswer()==null?"":spec.referenceAnswer().strip();
             expectedEntities=spec.expectedEntities()==null?List.of():spec.expectedEntities();
             assignedConditionKey=spec.assignedConditionKey();
+            if("PEDAGOGICAL_STRATEGY".equals(experimentType)
+                    && !ExperimentTaskTypeCodec.isValidPedagogicalArmCondition(assignedConditionKey)){
+                throw new ResponseStatusException(HttpStatus.CONFLICT,"当前实验组条件标识未绑定有效的教学策略实验臂");
+            }
         }
 
         var results=switch(experimentType){
@@ -100,16 +105,16 @@ public class AiExperimentController {
             default -> ai.compare(question,includeAblations,authorization);
         };
         results=sanitizeResults(results);
-        // 真人受控教学策略实验被试盲法隔离：学生端仅保留所属实验组单臂结果，严防同屏暴露直接解释臂答案
-        if(!isAdmin && "PEDAGOGICAL_STRATEGY".equals(experimentType)
-                && assignedConditionKey!=null && !assignedConditionKey.isBlank()){
-            String targetCond=assignedConditionKey.strip();
+        // 真人受控教学策略实验被试盲法隔离（Fail-Closed）：学生端仅保留所属实验组单臂结果，匹配为空时直接 409 拒绝，严防回退暴露全部三臂答案
+        if(!isAdmin && "PEDAGOGICAL_STRATEGY".equals(experimentType)){
+            String targetCond=assignedConditionKey==null?"":assignedConditionKey.strip();
             List<Map<String,Object>> blinded=results.stream()
                     .filter(r->targetCond.equalsIgnoreCase(String.valueOf(r.getOrDefault("resultKey",""))))
                     .toList();
-            if(!blinded.isEmpty()){
-                results=blinded;
+            if(blinded.isEmpty()){
+                throw new ResponseStatusException(HttpStatus.CONFLICT,"当前实验组条件标识未绑定有效的教学策略实验臂");
             }
+            results=blinded;
         }
         var perMode=new LinkedHashMap<String,Object>();
         for(var result:results){

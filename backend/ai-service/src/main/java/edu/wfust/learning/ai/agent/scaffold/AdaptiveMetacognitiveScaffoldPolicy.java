@@ -46,6 +46,8 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
             Pattern.compile("我已理解|我懂了|明白了.*总结|请给出完整总结|总结一下");
     private static final Pattern RELATIONAL_INQUIRY_PATTERN =
             Pattern.compile("为什么|如何|怎么|区别|异同|联系|关系|影响|导致|原理|对比|机制|关联|如果");
+    private static final Pattern OBJECTIVE_FOLLOWUP_PATTERN =
+            Pattern.compile("(?i)(?:这道题|本题|哪项|哪个选项|选\\s*[A-D]|[A-D]\\s*(?:项|选项|对吗|对不对|正确|错误))");
     private static final int MAX_VERIFIED_HISTORY = 12;
 
     private final AclSafeRedisScaffoldStateStore stateStore;
@@ -149,7 +151,7 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
                 ? null
                 : stateStore.load(userId, sessionId).orElse(null);
 
-        boolean topicSwitched = isTopicSwitched(rawPrev, retrievedTriples, override);
+        boolean topicSwitched = isTopicSwitched(rawPrev, question, retrievedTriples, override);
         MetacognitiveStage previousStage = (rawPrev == null || topicSwitched)
                 ? MetacognitiveStage.NONE
                 : rawPrev.stageEnum();
@@ -176,10 +178,7 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
                         evidenceInputs,
                         priorVerifiedKeys,
                         feynmanMissingLinkKeys == null ? List.of() : feynmanMissingLinkKeys,
-                        signal == null ? null : signal.focusConceptMastery(),
-                        signal != null && signal.prerequisiteBlocked(),
-                        signal != null && signal.recentHighLoadAlert(),
-                        signal == null ? List.of() : signal.recentMisconceptionTags()
+                        signal == null ? null : signal.focusConceptMastery()
                 )
         );
 
@@ -205,8 +204,7 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
                 && !isSocraticGuidanceTurn
                 && !isStall
                 && !highLoadAlert
-                && !"TARGETED_PROBE".equals(override)
-                && !"FIXED_PROBING".equals(override);
+                && !"TARGETED_PROBE".equals(override);
         String matchedMisconception = findMatchingMisconceptionTag(signal, question, retrievedTriples);
 
         int effectiveStall = (prevActive && isStall) ? (prevStallCount + 1) : (isStall ? 1 : prevStallCount);
@@ -271,16 +269,6 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
                 summary = "已按直接精讲策略输出完整图谱循证解析。";
                 extraTail = "\n[教学策略 · 直接结构化精讲] 请直接给出结构清晰、证据充分的完整解答与 `[序号]` 图谱引文，无需反问。";
             }
-        } else if ("FIXED_PROBING".equals(override)) {
-            // 优先级 2：受控对照实验固定持续追问臂（无预算熔断）
-            stage = prevActive ? MetacognitiveStage.MONITORING : MetacognitiveStage.PLANNING;
-            move = PedagogicalMove.TARGETED_LINK_PROBE;
-            nextProbeTurns = prevProbeTurns + 1;
-            nextTurnsInCycle = prevActive ? prevTurnsInCycle + 1 : 1;
-            canBailout = true;
-            quickChips = buildQuickReplyChips(move, targetLink);
-            summary = "固定追问对照模式：持续以启发式问题引导学生推导知识联系。";
-            extraTail = buildTargetedProbeTail(targetLink, nextProbeTurns, maxProbeTurns);
         } else if (prevActive && !guarded
                 && (prevProbeTurns >= maxProbeTurns || effectiveStall >= 2 || loadScore >= 0.80)) {
             // 优先级 3：概念理解交互负荷预算硬熔断（满 2 轮追问或第 2 次卡壳强制直讲）
@@ -360,6 +348,7 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
             summary = "检测到历史易混标签「" + matchedMisconception + "」，已附加定向概念辨析提醒。";
             extraTail = "[学情感知支架 · 错因定向辨析] 请结合当前课程图谱证据，额外用 1~2 句对比澄清该生近期易混点（「" + matchedMisconception + "」），仅做概念辨析而不提及或泄露任何题库答案。";
         } else if (shouldTriggerTargetedProbe(
+                prevActive,
                 isSocraticGuidanceTurn,
                 automationBias,
                 guarded,
@@ -387,6 +376,24 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
                         + nextProbeTurns + "/" + maxProbeTurns + " 轮预算）。";
             }
             extraTail = buildTargetedProbeTail(targetLink, nextProbeTurns, maxProbeTurns);
+        } else if (prevActive) {
+            // 活跃追问周期兜底收敛（无剩余缺口边或中度摩擦负荷上升）：显式收敛至 FADED 并清理 Redis 计数，杜绝悬空僵尸状态
+            stage = MetacognitiveStage.FADED;
+            boolean elevatedLoadBailout = loadScore >= 0.55 && targetLink != null;
+            move = elevatedLoadBailout ? PedagogicalMove.BUDGET_BAILOUT_EXPLAIN : PedagogicalMove.DIRECT_EXPLAIN;
+            fadedThisTurn = true;
+            budgetBailoutThisTurn = elevatedLoadBailout;
+            nextStallCount = 0;
+            nextProbeTurns = 0;
+            nextTurnsInCycle = prevTurnsInCycle + 1;
+            completedCycles = completedCycles + 1;
+            turnsInConvergedLoop = nextTurnsInCycle;
+            summary = elevatedLoadBailout
+                    ? "检测到交互摩擦负荷上升，已及时停止追问并切换为完整体系解析。"
+                    : "当前核心知识联系已梳理完毕，支架已平稳消退并输出完整归纳。";
+            extraTail = elevatedLoadBailout
+                    ? buildBailoutExplainTail(targetLink)
+                    : "\n[教学策略 · 直接结构化精讲] 请结合当前课程图谱证据给出结构清晰的完整归纳与 `[序号]` 引文，无需继续反问。";
         } else {
             return ScaffoldDecision.none();
         }
@@ -469,6 +476,7 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
     }
 
     private static boolean shouldTriggerTargetedProbe(
+            boolean prevActive,
             boolean isSocraticGuidanceTurn,
             boolean automationBias,
             boolean guarded,
@@ -482,6 +490,9 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
         if (isSocraticGuidanceTurn || automationBias || guarded || "TARGETED_PROBE".equals(override)) {
             return true;
         }
+        if (prevActive) {
+            return assessment.targetMissingLink() != null && loadScore < 0.55;
+        }
         if (!autoZpdEnabled || signal == null || assessment.targetMissingLink() == null || assessment.singleFactLookup()) {
             return false;
         }
@@ -494,6 +505,7 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
 
     private static boolean isTopicSwitched(
             ScaffoldSessionState prev,
+            String question,
             List<PythonTriple> triples,
             String override
     ) {
@@ -503,7 +515,31 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
         if ("DIRECT_EXPLAIN".equals(override) || triples == null || triples.isEmpty()) {
             return false;
         }
-        String prevEntity = prev.lastEntity().trim().toLowerCase(Locale.ROOT);
+        String q = question == null ? "" : question.trim();
+        if (prev.stageEnum().isActiveGuidance() && prev.automationBiasGuarded()
+                && (DIRECT_ANSWER_REQUEST_PATTERN.matcher(q).find()
+                || OBJECTIVE_FOLLOWUP_PATTERN.matcher(q).find()
+                || q.length() <= 36)) {
+            return false;
+        }
+
+        List<String> anchorEntities = new ArrayList<>(3);
+        anchorEntities.add(prev.lastEntity().trim().toLowerCase(Locale.ROOT));
+        if (prev.pendingTargetLinkKey() != null && !prev.pendingTargetLinkKey().isBlank()) {
+            String[] parts = prev.pendingTargetLinkKey().split("\\|", -1);
+            if (parts.length >= 1 && !parts[0].isBlank()) {
+                anchorEntities.add(parts[0].trim().toLowerCase(Locale.ROOT));
+            }
+            if (parts.length >= 3 && !parts[2].isBlank()) {
+                anchorEntities.add(parts[2].trim().toLowerCase(Locale.ROOT));
+            }
+        }
+        String qLower = q.toLowerCase(Locale.ROOT);
+        for (String anchor : anchorEntities) {
+            if (!anchor.isEmpty() && qLower.contains(anchor)) {
+                return false;
+            }
+        }
         int limit = Math.min(6, triples.size());
         for (int i = 0; i < limit; i++) {
             PythonTriple t = triples.get(i);
@@ -512,15 +548,17 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
             }
             String s = t.subject() == null ? "" : t.subject().trim().toLowerCase(Locale.ROOT);
             String o = t.object() == null ? "" : t.object().trim().toLowerCase(Locale.ROOT);
-            if ((!s.isEmpty() && (s.contains(prevEntity) || prevEntity.contains(s)))
-                    || (!o.isEmpty() && (o.contains(prevEntity) || prevEntity.contains(o)))) {
-                return false;
+            for (String anchor : anchorEntities) {
+                if ((!s.isEmpty() && (s.contains(anchor) || anchor.contains(s)))
+                        || (!o.isEmpty() && (o.contains(anchor) || anchor.contains(o)))) {
+                    return false;
+                }
             }
         }
         return true;
     }
 
-    private static List<EvidenceTripleInput> toEvidenceTripleInputs(List<PythonTriple> triples) {
+    public static List<EvidenceTripleInput> toEvidenceTripleInputs(List<PythonTriple> triples) {
         if (triples == null || triples.isEmpty()) {
             return List.of();
         }

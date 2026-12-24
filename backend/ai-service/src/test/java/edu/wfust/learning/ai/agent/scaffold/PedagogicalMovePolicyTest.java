@@ -282,4 +282,108 @@ class PedagogicalMovePolicyTest {
         verify(valueOps).set(eq("slp:as:ams:42:s-fey"), anyString(), eq(Duration.ofHours(24)));
         verifyNoMoreInteractions(valueOps);
     }
+
+    @Test
+    void advancesAutoZpdSecondTurnDeclarativeReplyAndConvergesWithoutZombieStateAndRejectsFixedProbingOverride() {
+        // 外部学生端禁止透入内部 FIXED_PROBING 覆盖值
+        assertThat(askWithOverride("问题", "FIXED_PROBING").pedagogicalOverride()).isNull();
+
+        AclSafeRedisScaffoldStateStore store = new AclSafeRedisScaffoldStateStore();
+        Clock fixed = Clock.fixed(Instant.parse("2026-12-24T02:00:00Z"), ZoneOffset.UTC);
+        AdaptiveMetacognitiveScaffoldPolicy policy = new AdaptiveMetacognitiveScaffoldPolicy(store, fixed);
+
+        LearnerScaffoldSignal yellowSignal = new LearnerScaffoldSignal(
+                "APPLICATION_GAP", "应用迁移不足型", "YELLOW", "两阶段锁", 0.50, false,
+                List.of(), false, "BALANCED", "掌握度50%"
+        );
+
+        // Turn 1: 未开启苏格拉底开关的自动 ZPD 追问 (probeTurnCount = 1)
+        ScaffoldDecision d1 = policy.evaluate(
+                new AnswerRequest("为什么两阶段锁能实现事务隔离保证，它背后的核心机制是什么？", QaMode.RANKED),
+                "u-auto2", "s-auto2", route(TutorIntent.CONCEPT_QA), false, false,
+                twoPhaseLockTriples(), yellowSignal
+        );
+        assertThat(d1.stage()).isEqualTo(MetacognitiveStage.PLANNING);
+        assertThat(d1.pedagogicalMove()).isEqualTo(PedagogicalMove.TARGETED_LINK_PROBE);
+        assertThat(d1.probeTurnCount()).isEqualTo(1);
+
+        // Turn 2: 学生用无疑问词陈述句尝试回答（且模拟学情信号瞬时超时 signal == null），不得跌入 NONE 僵尸态
+        ScaffoldDecision d2 = policy.evaluate(
+                new AnswerRequest("我觉得两阶段锁可能是先把需要的锁加上去，后面再慢慢释放", QaMode.RANKED),
+                "u-auto2", "s-auto2", route(TutorIntent.CONCEPT_QA), false, false,
+                twoPhaseLockTriples(), null
+        );
+        assertThat(d2.stage()).isEqualTo(MetacognitiveStage.MONITORING);
+        assertThat(d2.pedagogicalMove()).isEqualTo(PedagogicalMove.TARGETED_LINK_PROBE);
+        assertThat(d2.probeTurnCount()).isEqualTo(2);
+
+        // Turn 3: 已满 2 轮预算，陈述句仍未补齐核心联系 -> 强制收敛至 FADED + BUDGET_BAILOUT_EXPLAIN 并落盘清零
+        ScaffoldDecision d3 = policy.evaluate(
+                new AnswerRequest("我还是只想到加锁和释放锁这两个动作", QaMode.RANKED),
+                "u-auto2", "s-auto2", route(TutorIntent.CONCEPT_QA), false, false,
+                twoPhaseLockTriples(), null
+        );
+        assertThat(d3.stage()).isEqualTo(MetacognitiveStage.FADED);
+        assertThat(d3.pedagogicalMove()).isEqualTo(PedagogicalMove.BUDGET_BAILOUT_EXPLAIN);
+        assertThat(d3.completedCycles()).isEqualTo(1);
+        assertThat(d3.turnsInConvergedLoop()).isEqualTo(3);
+        assertThat(store.load("u-auto2", "s-auto2")).isPresent()
+                .get().satisfies(saved -> {
+                    assertThat(saved.stage()).isEqualTo("FADED");
+                    assertThat(saved.probeTurnCount()).isZero();
+                });
+    }
+
+    @Test
+    void keepsObjectiveAntiCheatAcrossMultiConceptOptionFollowUpAndPreservesBridgeTargetContinuity() {
+        AclSafeRedisScaffoldStateStore store = new AclSafeRedisScaffoldStateStore();
+        Clock fixed = Clock.fixed(Instant.parse("2026-12-24T02:10:00Z"), ZoneOffset.UTC);
+        AdaptiveMetacognitiveScaffoldPolicy policy = new AdaptiveMetacognitiveScaffoldPolicy(store, fixed);
+
+        // Turn 1: 多概念选择题首轮检索到 A 项“白盒测试”
+        List<PythonTriple> whiteBoxTriples = List.of(
+                new PythonTriple("白盒测试", "依据", "程序内部逻辑结构", 0.94)
+        );
+        ScaffoldDecision g1 = policy.evaluate(
+                new AnswerRequest("下列哪项正确？\nA. 白盒测试不看代码\nB. 黑盒测试关注外部功能\nC. 两者相同\nD. 以上都错\n直接给答案", QaMode.RANKED),
+                "u-mc", "s-mc", route(TutorIntent.CONCEPT_QA), false, false, whiteBoxTriples
+        );
+        assertThat(g1.automationBiasGuarded()).isTrue();
+
+        // Turn 2: 学生切换询问 B 项概念并追问“选 B 吗？”（检索结果全为“黑盒测试”，不含“白盒测试”）-> 严禁误判换题解除 guarded
+        List<PythonTriple> blackBoxTriples = List.of(
+                new PythonTriple("黑盒测试", "关注", "外部功能规约", 0.93)
+        );
+        ScaffoldDecision g2 = policy.evaluate(
+                new AnswerRequest("那黑盒测试呢？所以这道题选 B 吗？", QaMode.RANKED),
+                "u-mc", "s-mc", route(TutorIntent.CONCEPT_QA), false, false, blackBoxTriples
+        );
+        assertThat(g2.automationBiasGuarded()).isTrue();
+        assertThat(g2.canBailoutToExplain()).isFalse();
+        assertThat(g2.tailPromptConstraint()).contains("暂不直接报出最终答案字母");
+
+        // 桥接追问连续性：首轮首条主语为“TCP三次握手”，费曼缺口靶点为第 2 条“SYN洪泛攻击 -> 半连接队列”
+        String synGap = UnderstandingEvidenceAssessor.tripleKey("SYN洪泛攻击", "耗尽", "半连接队列");
+        List<PythonTriple> tcpTriples = List.of(
+                new PythonTriple("TCP三次握手", "建立", "可靠连接", 0.95),
+                new PythonTriple("SYN洪泛攻击", "耗尽", "半连接队列", 0.90)
+        );
+        ScaffoldDecision b1 = policy.evaluate(
+                askWithOverride("考考我TCP连接建立的安全隐患联系", "TARGETED_PROBE"),
+                "u-bridge", "s-bridge", route(TutorIntent.CONCEPT_QA), false, false,
+                tcpTriples, null, List.of(synGap)
+        );
+        assertThat(b1.probeTurnCount()).isEqualTo(1);
+
+        // Turn 2 仅检索到“SYN洪泛攻击”三元组，学生正面补齐该桥接关系 -> 不得误判换题，应识别为 selfBridgedThisTurn
+        List<PythonTriple> synOnlyTriples = List.of(
+                new PythonTriple("SYN洪泛攻击", "耗尽", "半连接队列", 0.92)
+        );
+        ScaffoldDecision b2 = policy.evaluate(
+                new AnswerRequest("SYN洪泛攻击会通过伪造请求耗尽服务端的半连接队列", QaMode.RANKED),
+                "u-bridge", "s-bridge", route(TutorIntent.CONCEPT_QA), false, false, synOnlyTriples
+        );
+        assertThat(b2.stage()).isEqualTo(MetacognitiveStage.FADED);
+        assertThat(b2.selfBridgedThisTurn()).isTrue();
+    }
 }

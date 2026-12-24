@@ -46,6 +46,8 @@ public final class UnderstandingEvidenceAssessor {
             "不知道|不清楚|不明白|不确定|搞不懂|什么关系|怎么联系|如何关联");
     private static final Pattern PAREN_SUFFIX = Pattern.compile("[（(][^）)]{1,24}[）)]$");
     private static final Pattern STOP_CHARS = Pattern.compile("[\\s\\p{Punct}，。！？、；：“”‘’（）【】《》的与和或在是中对及了着过]+");
+    private static final Pattern REPEATED_STALL_OR_BAILOUT_CUE = Pattern.compile(
+            "连续卡住|卡住两次|第二次卡|别再追问|不要再追问|不要再反问|直接帮我理清|直接讲解|请直接给出|还是想不到|还是不会|太难了直接讲");
 
     private static final List<DirectionRule> DIRECTION_RULES = List.of(
             new DirectionRule(
@@ -83,6 +85,16 @@ public final class UnderstandingEvidenceAssessor {
 
     public static String tripleKey(String subject, String predicate, String object) {
         return normalizeForKey(subject) + "|" + normalizeForKey(predicate) + "|" + normalizeForKey(object);
+    }
+
+    /**
+     * 供离线三臂策略对照生成与评测同源识别连续卡壳/请求直接讲解情境，避免双端规则漂移。
+     */
+    public static boolean hasRepeatedStallOrBailoutCue(String utterance) {
+        if (utterance == null || utterance.isBlank()) {
+            return false;
+        }
+        return REPEATED_STALL_OR_BAILOUT_CUE.matcher(stripUntrustedBlocks(utterance)).find();
     }
 
     public static UnderstandingAssessmentResult assess(UnderstandingAssessmentInput input) {
@@ -565,7 +577,7 @@ public final class UnderstandingEvidenceAssessor {
             return "";
         }
         int tagIdx = text.indexOf("<untrusted_");
-        return (tagIdx > 0 ? text.substring(0, tagIdx) : text).strip();
+        return (tagIdx >= 0 ? text.substring(0, tagIdx) : text).strip();
     }
 
     private static String buildBasisSummary(

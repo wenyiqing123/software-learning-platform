@@ -1264,7 +1264,7 @@ export type PedagogicalMoveCode =
   | 'CONTRASTIVE_CHOICE_HINT'
   | 'BUDGET_BAILOUT_EXPLAIN'
 
-export type PedagogicalOverrideMode = 'AUTO' | 'DIRECT_EXPLAIN' | 'TARGETED_PROBE' | 'FIXED_PROBING'
+export type PedagogicalOverrideMode = 'AUTO' | 'DIRECT_EXPLAIN' | 'TARGETED_PROBE'
 
 export interface MetacognitiveScaffoldView {
   stage: 'NONE' | 'PLANNING' | 'MONITORING' | 'ADJUSTING' | 'FADED' | string

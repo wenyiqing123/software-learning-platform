@@ -784,14 +784,14 @@
   4. `839ecb2`（`feat(ai)`）：新增无状态物理隔离三臂对照接口 `POST /api/ai/compare/pedagogical-strategy`（`STRATEGY_ALWAYS_DIRECT` / `STRATEGY_FIXED_PROBING` / `STRATEGY_EVIDENCE_ADAPTIVE`，运行于 `BulkheadDomain.COMPARE_EXPERIMENT`），`ai-service` 全量 `296/296 passed`。
   5. `fd3e907`（`feat(learning)`）：新增零 DDL `ExperimentTaskTypeCodec`（在不改 V14 `ck_experiment_task_type` 检查约束与不加 V25 的前提下透明编解码 `PEDAGOGICAL_STRATEGY`/`KG_LITERATURE`）、`FixedExperimentSuite` `2026.3` 6 案例多状态套件、`ExperimentMetrics.evaluatePedagogicalStrategy` 4 项指标、CSV/JSON 导出列以及 `AiExperimentController` 学生受试组单臂盲化过滤，`learning-service` 全量 `332/332 passed`。
   6. `73c7db7`（`feat(frontend)`）：在 `TutorAnswerCard.vue` / `TutorMessageList.vue` / `TutorView.vue` 落地 `.tutor-mixed-initiative-bar`（`追问预算 1/2`、快捷回应芯片、「跳过追问，直接看完整解释」退路、「已自主补齐核心联系」徽章、「考考关键联系」入口与 `session:changed` 清理），在 `TutorAgentTracePanel.vue` 展示教学动作与 `理解 U / 负荷 L` 胶囊，在 `AdminAgentObservabilityView.vue` 增设五动作分布与收敛统计面板。
-  7. `6c6305c`（`feat(experiment)`）：在 `ExperimentsView.vue` / `ExperimentTaskAdminView.vue` / `ExperimentResultGrid.vue` / `ExperimentComparisonCharts.vue` / `experimentExport.ts` 完成 `PEDAGOGICAL_STRATEGY` 三臂对照、6 案例情境徽章、4 项新指标展示与导出、三臂 `conditionCode` 快捷预设、Playwright 双视口 `tutor-eapd-mixed-initiative` + `admin-pedagogical-strategy` 冒烟场景及双环境 `deploy/` 变量对齐。
-  8. Commit 8（`docs`）：同步更新 `README.md` 及 `docs/` 下全部 7 份核心工程与答辩文档。
+  7. `6c6305c`（`feat(experiment)`）：在 `ExperimentsView.vue` / `ExperimentTaskAdminView.vue` / `ExperimentResultGrid.vue` / `ExperimentComparisonCharts.vue` / `experimentExport.ts` 完成 `PEDAGOGICAL_STRATEGY` 三臂对照、6 案例情境徽章、4 项新指标展示与导出、三臂 `conditionKey` 快捷预设、Playwright 双视口 `tutor-eapd-mixed-initiative` + `admin-pedagogical-strategy` 冒烟场景及双环境 `deploy/` 变量对齐。
+  8. `720ce27` & 独立五轴代码审查加固提交：同步更新 `README.md` 及 `docs/` 下全部 7 份核心工程与答辩文档，并完成独立代码审查发现项修复（`ExperimentTaskService.addGroup` 三臂 `conditionKey` 强校验 + `AiExperimentController` 学生受试 Fail-Closed `409` 盲法防护、自动 ZPD 无开关陈述句第 2 轮推进与收敛防僵尸态、多概念客观题跨选项追问 `automationBiasGuarded` 保持与桥接靶点延续、`AnswerRequest` 拦截外部 `FIXED_PROBING`、`stripUntrustedBlocks` `tagIdx >= 0` 边界修复与精确 DTO 契约对齐）。
 - **关键工程排障记录**：
-  1. `UnderstandingEvidenceAssessor` 否定极性溢出防护：仅统计 `predicate` 与 `negation` 限定词（绝不混入含否定背景词的 `evidenceQuote`），学生侧否定词检测收敛至主宾局部窗口 `extractTargetClauseWindow`，并豁免 `完整吗`/`对吗` 掌握确认尾缀。
+  1. `UnderstandingEvidenceAssessor` 否定极性溢出与零偏移不可信块防护：仅统计 `predicate` 与 `negation` 限定词（绝不混入含否定背景词的 `evidenceQuote`），学生侧否定词检测收敛至主宾局部窗口 `extractTargetClauseWindow`，豁免 `完整吗`/`对吗` 掌握确认尾缀，并对 `tagIdx == 0` 的前导 `<untrusted_` 块完整剥离。
   2. H2 2.4 `CHECK` 约束连接生命周期：`PedagogicalStrategyExperimentTest` 在执行 MyBatis `SqlSession` 期间保持建表 `Connection` 存活，避免 H2 `ConditionInConstantSet` 因初始会话关闭抛出 `[90098-240]`，真实校验 `V14` `ck_experiment_task_type` 通过且非法列值被拦截。
   3. `vue-tsc -b` 严格空类型修正：`experimentComparisonCharts.ts` 将 `diffPct` 参数签名放宽为 `number | null | undefined`，生产构建 `0 error / 0 chunk warning`。
 - **终版全量硬门禁实测结果（Temurin JDK `21.0.13+9`）**：
-  - 后端四模块：`learning-common` **18/18**、`learning-service` **332/332**、`ai-service` **296/296**、`learning-gateway` **13/13**，合计 **659/659 passed**（0 失败 / 0 错误 / 0 跳过）；
+  - 后端四模块：`learning-common` **18/18**、`learning-service` **332/332**、`ai-service` **298/298**、`learning-gateway` **13/13**，合计 **661/661 passed**（0 失败 / 0 错误 / 0 跳过）；
   - Python Knowledge Bridge（`.venv` `unittest discover`）：**40/40 passed**（`4.242s`，`OK`）；
   - 前端 Vitest（`--maxWorkers=2`）：**132 文件 / 608 用例 passed**（`148.02s`）；
   - 静态样式与构建：`scan-vue-classes.mjs --check` **96 Vue 文件 / 4,880 处类名 / 429 全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**；全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**（`2.68s`）；

@@ -18,8 +18,20 @@ public final class ExperimentTaskTypeCodec {
             "KG_LITERATURE",
             "PEDAGOGICAL_STRATEGY"
     );
+    public static final Set<String> PEDAGOGICAL_STRATEGY_ARMS = Set.of(
+            "STRATEGY_ALWAYS_DIRECT",
+            "STRATEGY_FIXED_PROBING",
+            "STRATEGY_EVIDENCE_ADAPTIVE"
+    );
 
     private ExperimentTaskTypeCodec() {
+    }
+
+    public static boolean isValidPedagogicalArmCondition(String rawConditionKey) {
+        if (rawConditionKey == null || rawConditionKey.isBlank()) {
+            return false;
+        }
+        return PEDAGOGICAL_STRATEGY_ARMS.contains(rawConditionKey.trim().toUpperCase(Locale.ROOT));
     }
 
     public static String normalize(String rawType) {

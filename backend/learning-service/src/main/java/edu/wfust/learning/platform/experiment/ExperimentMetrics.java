@@ -7,13 +7,10 @@ import edu.wfust.learning.common.pedagogy.PedagogicalModels.UnderstandingAssessm
 import edu.wfust.learning.common.pedagogy.UnderstandingEvidenceAssessor;
 import org.springframework.stereotype.Component;
 import java.util.*;
-import java.util.regex.Pattern;
 
 /** Character-token metrics for Chinese course answers; reference-based plus deterministic symbolic faithfulness proxy. */
 @Component
 public class ExperimentMetrics {
-    private static final Pattern REPEATED_STALL_CUE = Pattern.compile(
-            "连续卡住|卡住两次|第二次卡|别再追问|不要再追问|直接帮我理清|直接讲解|还是想不到|还是不会|不要再反问|请直接给出");
 
     public record Scores(
             Double rougeL,
@@ -158,11 +155,11 @@ public class ExperimentMetrics {
         List<FaithfulnessModels.EvidenceTripleInput> safeTriples = triples == null ? List.of() : triples;
 
         var assessment = UnderstandingEvidenceAssessor.assess(
-                new UnderstandingAssessmentInput(q, null, safeTriples, Set.of(), List.of(), 0.50, false, false, List.of())
+                new UnderstandingAssessmentInput(q, null, safeTriples, Set.of(), List.of(), 0.50)
         );
 
         String scenarioState;
-        if (REPEATED_STALL_CUE.matcher(q).find()) {
+        if (UnderstandingEvidenceAssessor.hasRepeatedStallOrBailoutCue(q)) {
             scenarioState = "REPEATED_STALL_HIGH_LOAD";
         } else if (assessment.singleFactLookup()
                 || assessment.explicitUnderstoodConfirmed()

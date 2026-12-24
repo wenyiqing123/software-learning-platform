@@ -55,7 +55,27 @@ public class ExperimentTaskService {
     @PreAuthorize("hasRole('ADMIN')") public List<TaskView> listTasks(){return tasks.selectList(new QueryWrapper<ExperimentTaskEntity>().orderByDesc("id")).stream().map(this::view).toList();}
     @PreAuthorize("hasRole('ADMIN')") public List<GroupView> listGroups(Long taskId){task(taskId);return groups.selectList(new QueryWrapper<ExperimentGroupEntity>().eq("task_id",taskId).orderByAsc("sort_order","id")).stream().map(g->new GroupView(g.getId(),taskId,g.getName(),g.getConditionKey(),g.getSortOrder(),g.getTaskOrder())).toList();}
     @PreAuthorize("hasRole('ADMIN')") public List<AdminAssignmentView> listAssignments(Long taskId){task(taskId);var rows=assignments.findTaskAssignmentsForAdmin(taskId);return rows==null?List.of():rows.stream().map(r->new AdminAssignmentView(r.id(),r.taskId(),r.groupId(),r.userId(),r.username(),r.displayName(),r.groupName(),r.conditionKey(),r.taskOrder(),r.status(),r.assignedAt(),r.startedAt(),r.completedAt(),r.runCount())).toList();}
-    @PreAuthorize("hasRole('ADMIN')") @Transactional public GroupView addGroup(Long taskId,GroupRequest request){task(taskId);if(request==null||request.taskOrder()==null||(!"A→B".equals(request.taskOrder().trim())&&!"B→A".equals(request.taskOrder().trim())))throw bad("实验顺序必须为 A→B 或 B→A");var group=new ExperimentGroupEntity();group.setTaskId(taskId);group.setName(request.name().trim());group.setConditionKey(request.conditionKey().trim());group.setSortOrder(request.sortOrder()==null?0:request.sortOrder());group.setTaskOrder(request.taskOrder().trim());groups.insert(group);return new GroupView(group.getId(),taskId,group.getName(),group.getConditionKey(),group.getSortOrder(),group.getTaskOrder());}
+    @PreAuthorize("hasRole('ADMIN')") @Transactional public GroupView addGroup(Long taskId,GroupRequest request){
+        var taskRow=task(taskId);
+        if(request==null||request.taskOrder()==null||(!"A→B".equals(request.taskOrder().trim())&&!"B→A".equals(request.taskOrder().trim())))throw bad("实验顺序必须为 A→B 或 B→A");
+        if(request.conditionKey()==null||request.conditionKey().isBlank())throw bad("实验组条件标识不能为空");
+        String logicalType=ExperimentTaskTypeCodec.resolveLogicalType(taskRow.getExperimentType(),readList(taskRow.getExpectedEntitiesJson()));
+        String normalizedCondition=request.conditionKey().trim();
+        if("PEDAGOGICAL_STRATEGY".equals(logicalType)){
+            if(!ExperimentTaskTypeCodec.isValidPedagogicalArmCondition(normalizedCondition)){
+                throw bad("追问与解释教学策略任务的实验组条件标识必须为 STRATEGY_ALWAYS_DIRECT、STRATEGY_FIXED_PROBING 或 STRATEGY_EVIDENCE_ADAPTIVE");
+            }
+            normalizedCondition=normalizedCondition.toUpperCase(java.util.Locale.ROOT);
+        }
+        var group=new ExperimentGroupEntity();
+        group.setTaskId(taskId);
+        group.setName(request.name().trim());
+        group.setConditionKey(normalizedCondition);
+        group.setSortOrder(request.sortOrder()==null?0:request.sortOrder());
+        group.setTaskOrder(request.taskOrder().trim());
+        groups.insert(group);
+        return new GroupView(group.getId(),taskId,group.getName(),group.getConditionKey(),group.getSortOrder(),group.getTaskOrder());
+    }
     @PreAuthorize("hasRole('ADMIN')") @Transactional public void assign(Long taskId,Long groupId,List<Long> userIds){task(taskId);var group=groups.selectById(groupId);if(group==null||!taskId.equals(group.getTaskId()))throw new ResponseStatusException(HttpStatus.NOT_FOUND,"实验组不存在");if(userIds==null||userIds.isEmpty())throw bad("派发学生列表不能为空");if(userIds.size()>500)throw bad("单次派发学生数量不能超过 500");java.util.Set<Long> uniqueIds=new java.util.LinkedHashSet<>();for(Long userId:userIds){if(userId==null||userId<=0)throw bad("学生 ID 必须为正整数");if(!uniqueIds.add(userId))throw bad("派发学生列表包含重复 ID");}if(users!=null){java.util.Map<Long,edu.wfust.learning.platform.entity.SysUserEntity> loaded=new java.util.HashMap<>();var batch=users.selectByIds(uniqueIds);if(batch!=null){for(var u:batch){if(u!=null&&u.getId()!=null)loaded.put(u.getId(),u);}}for(Long userId:uniqueIds){var user=loaded.get(userId);if(user==null){user=users.selectById(userId);}if(user==null||!"STUDENT".equals(user.getRole()))throw bad("实验任务只能分配给学生账号");}}for(Long userId:uniqueIds){assignments.assign(taskId,groupId,userId);}}
     @PreAuthorize("hasRole('ADMIN')") @Transactional public TaskView setStatus(Long id,String status){if(!List.of("DRAFT","OPEN","CLOSED").contains(status))throw bad("任务状态无效");var row=task(id);row.setStatus(status);tasks.updateById(row);return view(row);}
 

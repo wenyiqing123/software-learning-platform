@@ -15,6 +15,7 @@ import type {
   KnowledgePoint,
   LocalFileContextPayload,
   MetacognitiveScaffoldView,
+  PedagogicalOverrideMode,
   SaveWorkspaceNotePayload,
   SaveWorkspaceNoteResponse,
   StudentUnresolvedQuestion,
@@ -2034,7 +2035,7 @@ async function submit(
     prompt?: string
     forceHint?: boolean
     intentHintOverride?: string
-    pedagogicalOverride?: string
+    pedagogicalOverride?: PedagogicalOverrideMode
   } = {},
 ) {
   const prompt = (options.prompt ?? question.value).trim()
@@ -2048,7 +2049,7 @@ async function submit(
   const activeIntentHint = options.intentHintOverride !== undefined
     ? options.intentHintOverride.trim()
     : intentHint.value.trim()
-  const activePedagogicalOverride = (options.pedagogicalOverride || '').trim()
+  const activePedagogicalOverride = options.pedagogicalOverride
 
   if ((!prompt && !attachmentsToSend.length && !localFilesToSend.length) || loading.value || hintLoading.value || uploadingFiles.value) return
   speech.unlockAudio()

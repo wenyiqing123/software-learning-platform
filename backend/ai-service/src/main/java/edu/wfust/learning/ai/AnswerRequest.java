@@ -64,7 +64,7 @@ public record AnswerRequest(@Size(max = 2000) String question, QaMode mode,
         }
         String upper = raw.trim().toUpperCase(Locale.ROOT);
         return switch (upper) {
-            case "AUTO", "DIRECT_EXPLAIN", "TARGETED_PROBE", "FIXED_PROBING" -> upper;
+            case "AUTO", "DIRECT_EXPLAIN", "TARGETED_PROBE" -> upper;
             default -> null;
         };
     }

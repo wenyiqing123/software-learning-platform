@@ -638,10 +638,10 @@ git diff --check:  pass
 
 | 验收维度 | 运行环境与执行命令 | 实测通过结果 | 结论 |
 | --- | --- | ---: | --- |
-| **Java 后端四模块全量回归** | Temurin JDK `21.0.13+9`；`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"` | **659/659 passed** | **100% 通过** |
-| ├─ `learning-common` | 新增 `UnderstandingEvidenceAssessorTest`（7/7），连同 `KnowledgeFaithfulnessAuditorTest`（6/6）、`AuthRevocationKeysTest`（3/3）、`TraceHeadersTest`（2/2） | **18/18 passed** | 0 失败 / 0 错误 / 0 跳过 |
-| ├─ `learning-service` | 新增 `PedagogicalStrategyExperimentTest`（5/5，覆盖 `2026.3` 6 案例、`ExperimentMetrics` 四维指标、H2 真实 V14 `CHECK` 约束零 DDL 编解码与负向 SQL 校验、学生单臂盲化隔离） | **332/332 passed** | 0 失败 / 0 错误 / 0 跳过 |
-| ├─ `ai-service` | 新增 `PedagogicalStrategyComparisonTest`（5/5）并扩展 `AdaptiveMetacognitiveScaffoldPolicyTest`（6 项 EAPD 状态跃迁/2 轮上限/换题清零/PMS 单键回灌/防套答兼容）、`AiSecurityConfigTest` 与 `AgentObservabilityStoreTest` | **296/296 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| **Java 后端四模块全量回归** | Temurin JDK `21.0.13+9`；`mvn -f backend/pom.xml test "-Dsurefire.failIfNoSpecifiedTests=false"` | **661/661 passed** | **100% 通过** |
+| ├─ `learning-common` | 新增 `UnderstandingEvidenceAssessorTest`（7/7，含零偏移 `<untrusted_` 剥离与同源连续卡壳识别），连同 `KnowledgeFaithfulnessAuditorTest`（6/6）、`AuthRevocationKeysTest`（3/3）、`TraceHeadersTest`（2/2） | **18/18 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `learning-service` | 新增 `PedagogicalStrategyExperimentTest`（5/5，覆盖 `2026.3` 6 案例、`ExperimentMetrics` 四维指标、H2 真实 V14 `CHECK` 约束零 DDL 编解码、建组 `conditionKey` 强校验与学生单臂 Fail-Closed `409` 盲法隔离） | **332/332 passed** | 0 失败 / 0 错误 / 0 跳过 |
+| ├─ `ai-service` | 新增 `PedagogicalStrategyComparisonTest`（5/5）与 `PedagogicalMovePolicyTest`（9/9，含自动 ZPD 无开关陈述句第 2 轮推进与收敛、多概念客观题跨选项追问防套答、桥接靶点延续、换题清零、PMS 单键回灌），并扩展 `AiSecurityConfigTest` 与 `AgentObservabilityStoreTest` | **298/298 passed** | 0 失败 / 0 错误 / 0 跳过 |
 | └─ `learning-gateway` | `GatewayFiltersTest` + `GatewayRouteConfigurationTest` | **13/13 passed** | 0 失败 / 0 错误 / 0 跳过 |
 | **Python Knowledge Bridge** | `python-knowledge-bridge/.venv`；`.\.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py" -v` | **40/40 passed**（`4.242s`，`OK`） | **100% 通过** |
 | **前端单元与集成测试** | `cd frontend; npx vitest run --maxWorkers=2`（扩充 `TutorAnswerCard`、`TutorAgentTracePanel`、`TutorView`、`AdminAgentObservabilityView`、`ExperimentsView`、`ExperimentTaskAdminView`、`ExperimentResultGrid`、`experimentComparisonCharts`、`experimentExport`、`compliance-guard`） | **132 文件 / 608 项 passed**（`148.02s`） | **100% 通过** |

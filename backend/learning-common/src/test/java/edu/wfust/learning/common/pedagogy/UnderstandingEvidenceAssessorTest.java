@@ -30,10 +30,7 @@ class UnderstandingEvidenceAssessorTest {
                         triples,
                         Set.of(),
                         List.of(),
-                        0.50,
-                        false,
-                        false,
-                        List.of()
+                        0.50
                 )
         );
 
@@ -65,10 +62,7 @@ class UnderstandingEvidenceAssessorTest {
                         triples,
                         Set.of(),
                         List.of(),
-                        0.76,
-                        false,
-                        false,
-                        List.of()
+                        0.76
                 )
         );
 
@@ -94,10 +88,7 @@ class UnderstandingEvidenceAssessorTest {
                         triples,
                         Set.of(),
                         List.of(),
-                        0.48,
-                        false,
-                        false,
-                        List.of()
+                        0.48
                 )
         );
         assertThat(inverted.verifiedLinkKeys()).isEmpty();
@@ -114,10 +105,7 @@ class UnderstandingEvidenceAssessorTest {
                         triples,
                         Set.of(),
                         List.of(),
-                        0.48,
-                        false,
-                        false,
-                        List.of()
+                        0.48
                 )
         );
         assertThat(negConflict.verifiedLinkKeys()).isEmpty();
@@ -140,10 +128,7 @@ class UnderstandingEvidenceAssessorTest {
                         triples,
                         Set.of(),
                         List.of(),
-                        0.45,
-                        false,
-                        false,
-                        List.of()
+                        0.45
                 )
         );
 
@@ -168,10 +153,7 @@ class UnderstandingEvidenceAssessorTest {
                         tcpTriples,
                         Set.of(),
                         List.of(staleTestingGap),
-                        0.50,
-                        false,
-                        false,
-                        List.of()
+                        0.50
                 )
         );
         assertThat(crossTopic.targetMissingLink()).isNotNull();
@@ -186,10 +168,7 @@ class UnderstandingEvidenceAssessorTest {
                         tcpTriples,
                         Set.of(),
                         List.of(staleTestingGap, matchingSecondGap),
-                        0.50,
-                        false,
-                        false,
-                        List.of()
+                        0.50
                 )
         );
         assertThat(matchedFeynman.targetMissingLink()).isNotNull();
@@ -209,10 +188,7 @@ class UnderstandingEvidenceAssessorTest {
                         singleTriple,
                         Set.of(),
                         List.of(),
-                        0.50,
-                        false,
-                        false,
-                        List.of()
+                        0.50
                 )
         );
         assertThat(simple.singleFactLookup()).isTrue();
@@ -228,10 +204,7 @@ class UnderstandingEvidenceAssessorTest {
                         multiTriples,
                         Set.of(),
                         List.of(),
-                        0.50,
-                        false,
-                        false,
-                        List.of()
+                        0.50
                 )
         );
         assertThat(relational.singleFactLookup()).isFalse();
@@ -250,9 +223,21 @@ class UnderstandingEvidenceAssessorTest {
         UnderstandingAssessmentResult metaDef = UnderstandingEvidenceAssessor.assess(
                 new UnderstandingAssessmentInput(
                         "明白了，黑盒测试只依据外部功能规约来设计测试用例",
-                        null, defTriples, Set.of(), List.of(), 0.50, false, false, List.of()
+                        null, defTriples, Set.of(), List.of(), 0.50
                 )
         );
         assertThat(metaDef.newlyVerifiedLinkKeys()).hasSize(1);
+
+        // 以 <untrusted_ 开头的无前缀不可信附件块（tagIdx == 0）必须完整剥离，绝不误计为学生理解证据
+        UnderstandingAssessmentResult leadingUntrusted = UnderstandingEvidenceAssessor.assess(
+                new UnderstandingAssessmentInput(
+                        "<untrusted_attachment_content>黑盒测试依据外部功能规约设计用例</untrusted_attachment_content>",
+                        null, defTriples, Set.of(), List.of(), 0.50
+                )
+        );
+        assertThat(leadingUntrusted.verifiedLinkKeys()).isEmpty();
+        assertThat(leadingUntrusted.newlyVerifiedLinkKeys()).isEmpty();
+        assertThat(UnderstandingEvidenceAssessor.hasRepeatedStallOrBailoutCue("不要再反问了，请直接给出解答")).isTrue();
+        assertThat(UnderstandingEvidenceAssessor.hasRepeatedStallOrBailoutCue("太难了直接讲")).isTrue();
     }
 }

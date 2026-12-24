@@ -1,8 +1,8 @@
 package edu.wfust.learning.ai;
 
+import edu.wfust.learning.ai.agent.scaffold.AdaptiveMetacognitiveScaffoldPolicy;
 import edu.wfust.learning.ai.client.PythonTriple;
 import edu.wfust.learning.common.faithfulness.FaithfulnessModels.EvidenceTripleInput;
-import edu.wfust.learning.common.faithfulness.FaithfulnessModels.QualifierInput;
 import edu.wfust.learning.common.pedagogy.PedagogicalModels.PedagogicalMove;
 import edu.wfust.learning.common.pedagogy.PedagogicalModels.TargetMissingLink;
 import edu.wfust.learning.common.pedagogy.PedagogicalModels.UnderstandingAssessmentInput;
@@ -35,8 +35,6 @@ final class AnswerComparisonCoordinator {
             "STRATEGY_FIXED_PROBING",
             "STRATEGY_EVIDENCE_ADAPTIVE"
     );
-    private static final Pattern REPEATED_STALL_OR_BAILOUT_CUE = Pattern.compile(
-            "连续卡住|卡住两次|第二次卡|别再追问|不要再追问|直接帮我理清|直接讲解|还是想不到|还是不会|太难了直接讲");
     private static final Pattern FIRST_STALL_CUE = Pattern.compile(
             "卡住|没思路|给点提示|给条线索|不太确定怎么选");
     private static final Pattern FOUNDATION_WEAK_CUE = Pattern.compile(
@@ -204,11 +202,11 @@ final class AnswerComparisonCoordinator {
             } else {
                 String cleanBasePrompt = preparation.buildBasePrompt(
                         QaMode.HYBRID_KG_PASSAGE, baseReq.effectiveQuestion(), snapshot.knowledge());
-                List<EvidenceTripleInput> triples = toEvidenceInputs(
+                List<EvidenceTripleInput> triples = AdaptiveMetacognitiveScaffoldPolicy.toEvidenceTripleInputs(
                         snapshot.knowledge() == null ? List.of() : snapshot.knowledge().triples());
                 UnderstandingAssessmentResult assessment = UnderstandingEvidenceAssessor.assess(
                         new UnderstandingAssessmentInput(
-                                question, null, triples, Set.of(), List.of(), 0.50, false, false, List.of()
+                                question, null, triples, Set.of(), List.of(), 0.50
                         )
                 );
                 TargetMissingLink target = assessment.targetMissingLink();
@@ -259,7 +257,7 @@ final class AnswerComparisonCoordinator {
             UnderstandingAssessmentResult assessment
     ) {
         String q = question == null ? "" : question.trim();
-        if (REPEATED_STALL_OR_BAILOUT_CUE.matcher(q).find()) {
+        if (UnderstandingEvidenceAssessor.hasRepeatedStallOrBailoutCue(q)) {
             return PedagogicalMove.BUDGET_BAILOUT_EXPLAIN;
         }
         if (FOUNDATION_WEAK_CUE.matcher(q).find()) {
@@ -313,29 +311,6 @@ final class AnswerComparisonCoordinator {
                     + "，末尾不再反问。";
             case DIRECT_EXPLAIN -> "[教学策略 · 熟练掌握直接归纳] 学生已准确建立核心知识联系或询问单点事实，避免画蛇添足反问；请直接确认其正确推理，并给出精炼高阶归纳、边界条件与 `[序号]` 引文。";
         };
-    }
-
-    private static List<EvidenceTripleInput> toEvidenceInputs(List<PythonTriple> triples) {
-        if (triples == null || triples.isEmpty()) {
-            return List.of();
-        }
-        List<EvidenceTripleInput> out = new ArrayList<>(Math.min(8, triples.size()));
-        for (int i = 0; i < Math.min(8, triples.size()); i++) {
-            PythonTriple t = triples.get(i);
-            if (t == null) {
-                continue;
-            }
-            String quote = (t.provenance() != null && t.provenance().evidenceQuote() != null)
-                    ? t.provenance().evidenceQuote() : "";
-            List<QualifierInput> quals = (t.provenance() == null || t.provenance().qualifiers() == null)
-                    ? List.of()
-                    : t.provenance().qualifiers().stream()
-                    .filter(q -> q != null && q.text() != null && !q.text().isBlank())
-                    .map(q -> new QualifierInput(q.kind(), q.text()))
-                    .toList();
-            out.add(new EvidenceTripleInput(i + 1, t.subject(), t.predicate(), t.object(), quote, quals));
-        }
-        return List.copyOf(out);
     }
 
     private static AnswerResponse tagPedagogicalResult(

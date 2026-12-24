@@ -145,7 +145,7 @@ export async function streamAsk(
     socraticMode?: boolean
     intentHint?: string
     localFiles?: LocalFileContextPayload[]
-    pedagogicalOverride?: PedagogicalOverrideMode | string
+    pedagogicalOverride?: PedagogicalOverrideMode
   }
 ) {
   const request = () => fetch('/api/ai/ask/stream', {
