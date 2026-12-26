@@ -22,8 +22,11 @@ public class QuizController {
     public QuizController(QuizService quizService) { this.quizService = quizService; }
 
     @GetMapping("/quizzes")
-    public List<QuizService.QuestionView> questions(@RequestParam(required = false) Long knowledgePointId) {
-        return quizService.questions(knowledgePointId);
+    public List<QuizService.QuestionView> questions(
+            @RequestParam(required = false) Long knowledgePointId,
+            @RequestParam(required = false) Long courseId
+    ) {
+        return quizService.questions(knowledgePointId, courseId);
     }
 
     @PostMapping("/quizzes/{questionId}/submit")

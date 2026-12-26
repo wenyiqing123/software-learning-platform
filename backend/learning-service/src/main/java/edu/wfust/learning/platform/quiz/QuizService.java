@@ -108,8 +108,13 @@ public class QuizService {
     }
 
     public List<QuestionView> questions(Long knowledgePointId) {
+        return questions(knowledgePointId, null);
+    }
+
+    public List<QuestionView> questions(Long knowledgePointId, Long courseId) {
         QueryWrapper<QuizQuestionEntity> query = new QueryWrapper<QuizQuestionEntity>().eq("enabled", true)
                 .inSql("course_id", "SELECT id FROM course WHERE enabled = 1").orderByAsc("id");
+        if (courseId != null) query.eq("course_id", courseId);
         if (knowledgePointId != null) query.eq("knowledge_point_id", knowledgePointId);
         List<QuizQuestionEntity> rows = questionMapper.selectList(query);
         if (rows.isEmpty()) return List.of();
@@ -324,8 +329,16 @@ public class QuizService {
 
     private QuestionView toView(QuizQuestionEntity question, Map<Long, KnowledgePointEntity> pointMap) {
         KnowledgePointEntity point = question.getKnowledgePointId() == null ? null : pointMap.get(question.getKnowledgePointId());
-        return new QuestionView(question.getId(), question.getQuestionType(), question.getStem(), readOptions(question.getOptionsJson()),
-                point == null ? null : point.getName(), question.getDifficulty());
+        return new QuestionView(
+                question.getId(),
+                question.getCourseId(),
+                question.getKnowledgePointId(),
+                question.getQuestionType(),
+                question.getStem(),
+                readOptions(question.getOptionsJson()),
+                point == null ? null : point.getName(),
+                question.getDifficulty()
+        );
     }
 
     private Map<Long, KnowledgePointEntity> loadPointsByIds(Collection<Long> ids) {
@@ -379,7 +392,20 @@ public class QuizService {
     }
 
     public record OptionView(String key, String text) { }
-    public record QuestionView(Long id, String type, String stem, List<OptionView> options, String knowledgePoint, Integer difficulty) { }
+    public record QuestionView(
+            Long id,
+            Long courseId,
+            Long knowledgePointId,
+            String type,
+            String stem,
+            List<OptionView> options,
+            String knowledgePoint,
+            Integer difficulty
+    ) {
+        public QuestionView(Long id, String type, String stem, List<OptionView> options, String knowledgePoint, Integer difficulty) {
+            this(id, null, null, type, stem, options, knowledgePoint, difficulty);
+        }
+    }
     public record SubmitAnswerResponse(Long attemptId, Long questionId, boolean correct, List<String> correctAnswer, String explanation, long totalAttempts) { }
     public record WrongQuestionView(
             Long id,

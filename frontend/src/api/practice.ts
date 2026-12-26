@@ -15,7 +15,13 @@ import type {
   WrongQuestionView
 } from './types'
 
-export const questions = (knowledgePointId?: number) => api.get('/quizzes', { params: { knowledgePointId } }).then((r) => r.data)
+export const questions = (knowledgePointId?: number, courseId?: number) =>
+  api.get('/quizzes', {
+    params: {
+      ...(knowledgePointId !== undefined ? { knowledgePointId } : {}),
+      ...(courseId !== undefined ? { courseId } : {}),
+    },
+  }).then((r) => r.data)
 export const submitAnswer = (questionId: number, answer: string[]) => api.post('/quizzes/' + questionId + '/submit', { answer }).then((r) => r.data)
 export const wrongBook = (includeMastered?: boolean) =>
   api.get<WrongQuestionView[]>('/wrong-book', includeMastered ? { params: { includeMastered: true } } : undefined).then((r) => r.data)

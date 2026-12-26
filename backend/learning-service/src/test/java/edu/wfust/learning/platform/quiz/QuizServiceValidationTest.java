@@ -64,4 +64,33 @@ class QuizServiceValidationTest {
         var rows = service.wrongQuestions(9L, true);
         assertThat(rows).extracting(QuizService.WrongQuestionView::status).containsExactly("UNMASTERED", "MASTERED");
     }
+
+    @Test void questionsSupportsCourseIdFilterAndProjectsCourseAndKnowledgePointIdsWithoutAnswer() {
+        var questions = mock(QuizQuestionMapper.class);
+        var points = mock(KnowledgePointMapper.class);
+        var kp = new edu.wfust.learning.platform.entity.KnowledgePointEntity();
+        kp.setId(15L); kp.setCourseId(5L); kp.setName("DDL（表操作）");
+        when(points.selectByIds(any())).thenReturn(List.of(kp));
+
+        var question = new QuizQuestionEntity();
+        question.setId(88L); question.setCourseId(5L); question.setKnowledgePointId(15L);
+        question.setEnabled(true); question.setQuestionType("MULTIPLE");
+        question.setStem("主键约束同时强制哪两项特征？");
+        question.setOptionsJson("[{\"key\":\"A\",\"text\":\"非空\"},{\"key\":\"B\",\"text\":\"唯一\"}]");
+        question.setAnswerJson("[\"A\",\"B\"]");
+        when(questions.selectList(any())).thenReturn(List.of(question));
+
+        var service = new QuizService(questions, mock(QuizAttemptMapper.class), mock(WrongQuestionMapper.class),
+                points, new ObjectMapper(), mock(LearningEventPublisher.class));
+
+        var views = service.questions(null, 5L);
+        assertThat(views).hasSize(1);
+        assertThat(views.getFirst().courseId()).isEqualTo(5L);
+        assertThat(views.getFirst().knowledgePointId()).isEqualTo(15L);
+        assertThat(views.getFirst().knowledgePoint()).isEqualTo("DDL（表操作）");
+
+        var tree = new ObjectMapper().valueToTree(views);
+        assertThat(tree.get(0).has("answer")).isFalse();
+        assertThat(tree.get(0).has("answerJson")).isFalse();
+    }
 }

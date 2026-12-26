@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, GraduationCap, MessageSquarePlus, Pencil } from '@lucide/vue'
+import { Bookmark, BookmarkPlus, ChevronLeft, ChevronRight, GraduationCap, MessageSquarePlus, Network, Pencil } from '@lucide/vue'
 import { api } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import LearningNotesPanel from '../components/LearningNotesPanel.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
+import CourseSelectionGraphPopover from '../components/CourseSelectionGraphPopover.vue'
+import CourseInlineQuizCard from '../components/CourseInlineQuizCard.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import { vReveal } from '../directives/vReveal'
@@ -48,6 +50,7 @@ const sectionNotesCount = ref(0)
 const bookmarkSaving = ref(false)
 const bookmarkNotice = ref('')
 const selectionToolbar = ref({ visible: false, text: '', top: 0, left: 0 })
+const selectionGraphPopover = ref({ open: false, entity: '' })
 const sections = computed(() => study.value?.chapters.flatMap(ch => ch.sections) ?? [])
 const active = computed(() => sections.value.find(s => s.id === activeId.value) ?? sections.value[0])
 const sectionAnchors = computed(() => {
@@ -455,8 +458,37 @@ function inspectTextSelection() {
     visible: true,
     text,
     top: Math.max(12, Math.round(rect.top - 48)),
-    left: Math.min(Math.max(12, Math.round(rect.left + rect.width / 2 - 148)), Math.max(12, vw - 310)),
+    left: Math.min(Math.max(12, Math.round(rect.left + rect.width / 2 - 190)), Math.max(12, vw - 396)),
   }
+}
+function lookupSelectedInGraph() {
+  const snippet = selectionToolbar.value.text.trim()
+  if (!snippet) return
+  clearNativeSelection()
+  selectionGraphPopover.value = { open: true, entity: snippet }
+}
+function openFullGraphFromPopover(term: string) {
+  selectionGraphPopover.value.open = false
+  void router.push({
+    path: '/knowledge',
+    query: {
+      entity: term,
+      ...(courseId.value ? { courseId: String(courseId.value) } : {}),
+    },
+  })
+}
+function askTutorFromPopover(term: string) {
+  const sec = active.value
+  selectionGraphPopover.value.open = false
+  void router.push({
+    path: '/tutor',
+    query: {
+      ...(courseId.value ? { courseId: String(courseId.value) } : {}),
+      ...(sec ? { sectionId: String(sec.id), knowledgePointId: String(sec.knowledgePointId) } : {}),
+      entity: term,
+      prompt: `请结合课程知识图谱讲解概念“${term}”及其在本节中的关联要点。`,
+    },
+  })
 }
 function clearNativeSelection() {
   hideSelectionToolbar()
@@ -562,6 +594,7 @@ watch(activeId, (next, prev) => {
   sectionBookmarked.value = false
   sectionNotesCount.value = 0
   hideSelectionToolbar()
+  selectionGraphPopover.value.open = false
   lockedAnchorId = null
   anchorJumpLockUntil = 0
   activeAnchorId.value = 'anchor-objectives'
@@ -756,6 +789,12 @@ onBeforeUnmount(() => {
           <section id="anchor-objectives" class="study-objectives"><h3>本节学习目标</h3><ul><li v-for="objective in active.objectives" :key="objective">{{ objective }}</li></ul></section>
           <section v-for="(block, blockIdx) in active.content" :id="'anchor-block-' + blockIdx" :key="block.heading" class="reading-block"><h3>{{ block.heading }}</h3><MarkdownContent v-for="paragraph in block.paragraphs" :key="paragraph" :content="paragraph" /></section>
            <section v-if="active.resources.length" id="anchor-resources" class="study-resources"><h3>延伸阅读</h3><div v-for="resource in active.resources" :key="resource.url"><a v-if="safeUrl(resource.url)" :href="safeUrl(resource.url)" target="_blank" rel="noopener noreferrer">{{ resource.title }} ↗</a><strong v-else>{{ resource.title }}</strong><p>{{ resource.description }}</p></div></section>
+           <CourseInlineQuizCard
+             :knowledge-point-id="active.knowledgePointId"
+             :knowledge-point-name="active.knowledgePointName"
+             :has-next-section="position < sections.length - 1"
+             @next-section="sections[position + 1] && chooseSection(sections[position + 1]!)"
+           />
            <footer class="study-footer"><div><p>滚动至页面底部自动标记本节已读；阅读记录与练习掌握度分别统计。</p><span v-if="autoReadNotice" class="auto-read-status" role="status">{{ autoReadNotice }}</span></div><div class="section-paging"><button class="text-button" :disabled="position <= 0" @click="sections[position - 1] && chooseSection(sections[position - 1]!)">上一节</button><button class="text-button" :disabled="position >= sections.length - 1" @click="sections[position + 1] && chooseSection(sections[position + 1]!)">下一节 →</button></div></footer>
         </article>
         <aside
@@ -830,11 +869,19 @@ onBeforeUnmount(() => {
         :style="{ top: selectionToolbar.top + 'px', left: selectionToolbar.left + 'px' }"
         @mousedown.prevent
       >
+        <button type="button" class="selection-tool-btn" data-testid="selection-to-graph" @click="lookupSelectedInGraph"><Network :size="14" /><span>查图谱证据</span></button>
         <button type="button" class="selection-tool-btn" data-testid="selection-to-note" @click="excerptToNote"><BookmarkPlus :size="14" /><span>摘录到笔记</span></button>
         <button type="button" class="selection-tool-btn" data-testid="selection-to-tutor" @click="askSelectedInTutor"><MessageSquarePlus :size="14" /><span>问 AI 助教</span></button>
         <button type="button" class="selection-tool-btn" data-testid="selection-to-feynman" @click="feynmanSelected"><GraduationCap :size="14" /><span>费曼试讲</span></button>
       </div>
     </Teleport>
+    <CourseSelectionGraphPopover
+      :open="selectionGraphPopover.open"
+      :entity="selectionGraphPopover.entity"
+      @close="selectionGraphPopover.open = false"
+      @open-graph="openFullGraphFromPopover"
+      @ask-tutor="askTutorFromPopover"
+    />
   </div>
 </template>
 

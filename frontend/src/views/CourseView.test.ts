@@ -507,6 +507,94 @@ describe('CourseView', () => {
       wrapper.unmount()
     }
   })
+
+  it('supports in-page selection graph lookup without route jump and lazy end-of-section 3-question micro quiz with cross-section reset', async () => {
+    http.get.mockImplementation(async (path: string, cfg?: { params?: Record<string, unknown> }) => {
+      if (path === '/courses') return { data: [{ id: 1, name: '软件工程导论', term: '2026秋', description: '软件工程核心基础' }] }
+      if (path === '/courses/1/study') return { data: structuredClone(mockStudyData) }
+      if (path === '/learning/notes') return { data: [] }
+      if (path === '/learning/bookmarks') return { data: { bookmarked: false } }
+      if (path === '/knowledge/graph') {
+        expect(cfg?.params?.entity).toBe('用例图')
+        return {
+          data: {
+            available: true,
+            nodes: [{ id: '用例图', label: '用例图' }, { id: '参与者', label: '参与者' }],
+            edges: [{ source: '用例图', target: '参与者', label: '关联' }],
+            evidence: [{ subject: '用例图', predicate: '刻画', object: '参与者与系统功能目标', score: 0.91 }],
+          },
+        }
+      }
+      if (path === '/quizzes') {
+        expect(cfg?.params?.knowledgePointId).toBe(11)
+        return {
+          data: [
+            { id: 501, type: 'SINGLE', stem: '用例图主要表达什么？', options: [{ key: 'A', text: '系统功能需求' }, { key: 'B', text: '内存布局' }] },
+            { id: 502, type: 'TRUE_FALSE', stem: '用例图包含参与者。', options: [{ key: 'TRUE', text: '正确' }, { key: 'FALSE', text: '错误' }] },
+          ],
+        }
+      }
+      throw new Error('unexpected path: ' + path)
+    })
+    http.post.mockImplementation(async (path: string, body: { answer?: string[] }) => {
+      if (path === '/quizzes/501/submit') {
+        expect(body.answer).toEqual(['A'])
+        return { data: { questionId: 501, correct: true, correctAnswer: ['A'], explanation: '用例图从外部视角刻画系统功能需求。' } }
+      }
+      throw new Error('unexpected post: ' + path)
+    })
+
+    const { wrapper, router } = await mountCourseView({ courseId: '1', sectionId: '101' })
+    const articleEl = wrapper.get('article.study-reading').element
+
+    // 1. 模拟在正文中划词“用例图”并点击“查图谱证据”
+    vi.spyOn(window, 'getSelection').mockReturnValue({
+      isCollapsed: false,
+      anchorNode: articleEl.firstChild,
+      focusNode: articleEl.firstChild,
+      rangeCount: 1,
+      toString: () => '用例图',
+      removeAllRanges: vi.fn(),
+      getRangeAt: () => ({
+        getBoundingClientRect: () => ({ top: 200, left: 260, width: 80, height: 22 }),
+      }),
+    } as unknown as Selection)
+
+    await wrapper.get('article.study-reading').trigger('mouseup')
+    await flushPromises()
+
+    const graphLookupBtn = document.body.querySelector('[data-testid="selection-to-graph"]') as HTMLButtonElement | null
+    expect(graphLookupBtn).not.toBeNull()
+    graphLookupBtn!.click()
+    await flushPromises()
+
+    // 停留在当前阅读页未跳走，页内弹出真实图谱证据浮层
+    expect(router.currentRoute.value.path).toBe('/courses')
+    const popover = document.body.querySelector('[data-testid="course-selection-graph-popover"]')
+    expect(popover).not.toBeNull()
+    expect(popover!.textContent).toContain('用例图')
+    expect(popover!.textContent).toContain('参与者与系统功能目标')
+
+    // 2. 节末微自测：初始未请求 /quizzes，点击展开后懒加载并可原位判分
+    expect(http.get.mock.calls.some(([p]) => p === '/quizzes')).toBe(false)
+    await wrapper.get('[data-testid="course-inline-quiz-toggle"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="course-inline-quiz"]').text()).toContain('用例图主要表达什么？')
+    await wrapper.get('[data-testid="inline-quiz-opt-A"]').trigger('click')
+    await wrapper.get('[data-testid="inline-quiz-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="course-inline-quiz"]').text()).toContain('用例图从外部视角刻画系统功能需求。')
+
+    // 切换到下一小节 102 时自动收起并清零旧小节自测结果，杜绝串台
+    await wrapper.findAll('.outline-item')[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="course-inline-quiz"]').text()).not.toContain('用例图主要表达什么？')
+
+    vi.restoreAllMocks()
+    wrapper.unmount()
+  })
 })
 
 afterEach(() => {

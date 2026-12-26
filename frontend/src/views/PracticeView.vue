@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight, CircleHelp, Flag, Lightbulb, ListChecks, Sparkles } from '@lucide/vue'
+import { ArrowRight, ChevronDown, ChevronUp, CircleHelp, Filter, Flag, Lightbulb, ListChecks, RotateCcw, Sparkles } from '@lucide/vue'
 import { learningApi, type QuizDiagnosis } from '../api/client'
 import { useLearningMetrics } from '../composables/useLearningMetrics'
+import { readLastLearningContext, rememberLearningContext } from '../domain/learningContext'
 import SectionHeading from '../components/SectionHeading.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
 import WrongQuestionWorkbenchModal from '../components/WrongQuestionWorkbenchModal.vue'
@@ -20,15 +21,40 @@ import {
 import { vSquashTrack } from '../directives/vSquashTrack'
 import { vFloatingDock } from '../directives/vFloatingDock'
 
+interface CourseOption { id: number; name: string; term?: string }
 interface QuizOption { key: string; text: string }
-interface QuizQuestion { id: number; stem: string; type: 'SINGLE' | 'MULTIPLE' | 'TRUE_FALSE' | 'JUDGE'; options: QuizOption[]; knowledgePoint?: string }
+interface QuizQuestion {
+  id: number
+  courseId?: number
+  knowledgePointId?: number
+  stem: string
+  type: 'SINGLE' | 'MULTIPLE' | 'TRUE_FALSE' | 'JUDGE'
+  options: QuizOption[]
+  knowledgePoint?: string
+}
 interface SubmitResult { questionId: number; correct: boolean; correctAnswer: string[]; explanation?: string }
 interface WrongItem { id: number; questionId: number; status?: string }
+interface StoredPracticeProgress {
+  draftsById: Record<number, string[]>
+  outcomesById: Record<number, PracticeQuestionOutcome>
+  flaggedIds: number[]
+  diagnosesById: Record<number, QuizDiagnosis[]>
+}
 class QuestionLoadError extends Error {}
+const NAV_FOLD_THRESHOLD = 24
+const PRACTICE_STORAGE_PREFIX = 'slp:practice-progress:v1:'
 const route = useRoute()
 const router = useRouter()
 const { overview } = useLearningMetrics()
-const questions = ref<QuizQuestion[]>([])
+const courses = ref<CourseOption[]>([])
+const coursesLoaded = ref(false)
+const courseChoiceInitialized = ref(false)
+const selectedCourseId = ref<number | 'ALL'>('ALL')
+const selectedKpFilter = ref<string>('ALL')
+const selectedTypeFilter = ref<'ALL' | 'SINGLE' | 'MULTIPLE' | 'TRUE_FALSE'>('ALL')
+const selectedStatusFilter = ref<'ALL' | 'UNANSWERED' | 'WRONG' | 'FLAGGED'>('ALL')
+const navigatorExpanded = ref(false)
+const rawQuestions = ref<QuizQuestion[]>([])
 const index = ref(0)
 const selected = ref<string[]>([])
 const result = ref<SubmitResult | null>(null)
@@ -48,6 +74,43 @@ const flaggedIds = ref<number[]>([])
 const diagnosesById = ref<Record<number, QuizDiagnosis[]>>({})
 const reviewFilter = ref<PracticeReviewFilter>('all')
 let loadId = 0
+
+const targeted = computed(() => route.query.questionId !== undefined || route.query.wrongItemId !== undefined)
+const batchIds = computed(() => parseQuestionIds(route.query.questionIds))
+const isBatch = computed(() => batchIds.value.length > 0)
+const showFilterToolbar = computed(() => !targeted.value && !isBatch.value && route.query.knowledgePointId === undefined)
+
+const kpFilterOptions = computed(() => {
+  const seen = new Set<string>()
+  for (const q of rawQuestions.value) {
+    if (q.knowledgePoint && q.knowledgePoint.trim()) {
+      seen.add(q.knowledgePoint.trim())
+    }
+  }
+  return Array.from(seen)
+})
+
+const questions = computed(() => {
+  if (!showFilterToolbar.value) return rawQuestions.value
+  const activeResultId = result.value?.questionId
+  return rawQuestions.value.filter((q) => {
+    if (selectedKpFilter.value !== 'ALL' && (q.knowledgePoint || '').trim() !== selectedKpFilter.value) {
+      return false
+    }
+    if (selectedTypeFilter.value !== 'ALL') {
+      const normalizedType = q.type === 'JUDGE' ? 'TRUE_FALSE' : q.type
+      if (normalizedType !== selectedTypeFilter.value) return false
+    }
+    if (selectedStatusFilter.value !== 'ALL' && q.id !== activeResultId) {
+      const outcome = outcomesById.value[q.id]
+      if (selectedStatusFilter.value === 'UNANSWERED' && outcome) return false
+      if (selectedStatusFilter.value === 'WRONG' && (!outcome || outcome.correct)) return false
+      if (selectedStatusFilter.value === 'FLAGGED' && !flaggedIds.value.includes(q.id)) return false
+    }
+    return true
+  })
+})
+
 const question = computed(() => questions.value[index.value])
 const options = computed(() => question.value?.options || [])
 const progress = computed(() => questions.value.length ? ((index.value + 1) / questions.value.length) * 100 : 0)
@@ -56,9 +119,6 @@ const isTrueFalse = computed(() => question.value?.type === 'TRUE_FALSE' || ques
 const questionType = computed(() => ({ SINGLE: '单选题', MULTIPLE: '多选题', TRUE_FALSE: '判断题', JUDGE: '判断题' }[question.value?.type || 'SINGLE']))
 const correctAnswers = computed(() => result.value?.correctAnswer || [])
 const sessionAccuracy = computed(() => submissions.value.length ? Math.round(submissions.value.filter(Boolean).length / submissions.value.length * 100) + '%' : '—')
-const targeted = computed(() => route.query.questionId !== undefined || route.query.wrongItemId !== undefined)
-const batchIds = computed(() => parseQuestionIds(route.query.questionIds))
-const isBatch = computed(() => batchIds.value.length > 0)
 const batchCompleted = ref(false)
 const batchOutcomes = ref<Array<{ questionId: number; stem: string; knowledgePoint?: string; correct: boolean }>>([])
 const navigatorSlots = computed(() =>
@@ -68,6 +128,18 @@ const navigatorSlots = computed(() =>
     outcomesById: outcomesById.value,
     flaggedIds: flaggedIds.value,
   }),
+)
+const shouldFoldNavigator = computed(() => navigatorSlots.value.length > NAV_FOLD_THRESHOLD)
+const visibleNavigatorSlots = computed(() => {
+  const all = navigatorSlots.value
+  if (all.length <= NAV_FOLD_THRESHOLD || navigatorExpanded.value) return all
+  const start = Math.max(0, Math.min(index.value - 11, all.length - NAV_FOLD_THRESHOLD))
+  return all.slice(start, start + NAV_FOLD_THRESHOLD)
+})
+const hasStoredProgress = computed(() =>
+  Object.keys(draftsById.value).length > 0
+  || Object.keys(outcomesById.value).length > 0
+  || flaggedIds.value.length > 0,
 )
 const sessionSummary = computed(() =>
   computeSessionSummary(questions.value, outcomesById.value, flaggedIds.value),
@@ -81,6 +153,124 @@ const isCurrentFlagged = computed(() =>
 const batchCorrectCount = computed(() => sessionSummary.value.correctCount)
 const batchAccuracy = computed(() => sessionSummary.value.accuracyLabel)
 const missedPoints = computed(() => sessionSummary.value.missedPoints)
+
+function practiceStorageKey(): string {
+  try {
+    const uid = localStorage.getItem('slp-user-id')?.trim() || 'guest'
+    return `${PRACTICE_STORAGE_PREFIX}${uid}`
+  } catch {
+    return `${PRACTICE_STORAGE_PREFIX}guest`
+  }
+}
+
+function savePracticeProgress() {
+  try {
+    const payload: StoredPracticeProgress = {
+      draftsById: draftsById.value,
+      outcomesById: outcomesById.value,
+      flaggedIds: flaggedIds.value,
+      diagnosesById: diagnosesById.value,
+    }
+    sessionStorage.setItem(practiceStorageKey(), JSON.stringify(payload))
+  } catch {
+    // 隐私模式或容量受限时忽略本地暂存失败
+  }
+}
+
+function restorePracticeProgress() {
+  try {
+    const raw = sessionStorage.getItem(practiceStorageKey())
+    if (!raw) return false
+    const parsed = JSON.parse(raw) as Partial<StoredPracticeProgress>
+    draftsById.value = parsed.draftsById && typeof parsed.draftsById === 'object' ? parsed.draftsById : {}
+    outcomesById.value = parsed.outcomesById && typeof parsed.outcomesById === 'object' ? parsed.outcomesById : {}
+    flaggedIds.value = Array.isArray(parsed.flaggedIds) ? parsed.flaggedIds.filter((id): id is number => typeof id === 'number') : []
+    diagnosesById.value = parsed.diagnosesById && typeof parsed.diagnosesById === 'object' ? parsed.diagnosesById : {}
+    submissions.value = Object.values(outcomesById.value).map((item) => Boolean(item.correct))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function purgeAllPracticeStorage() {
+  try {
+    const keys: string[] = []
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const key = sessionStorage.key(i)
+      if (key && key.startsWith(PRACTICE_STORAGE_PREFIX)) keys.push(key)
+    }
+    for (const key of keys) sessionStorage.removeItem(key)
+  } catch {
+    // 忽略受限存储环境
+  }
+}
+
+function clearPracticeSessionState(wipeStorage = true) {
+  draftsById.value = {}
+  outcomesById.value = {}
+  flaggedIds.value = []
+  diagnosesById.value = {}
+  submissions.value = []
+  batchOutcomes.value = []
+  selected.value = []
+  result.value = null
+  diagnoses.value = []
+  diagnosisError.value = ''
+  submitError.value = ''
+  if (wipeStorage) purgeAllPracticeStorage()
+}
+
+function onSessionChanged() {
+  clearPracticeSessionState(true)
+}
+
+function applyQuestionSnapshot(targetQuestion: QuizQuestion | undefined) {
+  if (!targetQuestion) {
+    selected.value = []
+    result.value = null
+    diagnoses.value = []
+    return
+  }
+  const outcome = outcomesById.value[targetQuestion.id]
+  if (outcome) {
+    selected.value = [...outcome.selected]
+    result.value = {
+      questionId: outcome.questionId,
+      correct: outcome.correct,
+      correctAnswer: outcome.correctAnswer,
+      explanation: outcome.explanation,
+    }
+    diagnoses.value = diagnosesById.value[targetQuestion.id] ?? []
+  } else {
+    selected.value = [...(draftsById.value[targetQuestion.id] ?? [])]
+    result.value = null
+    diagnoses.value = []
+  }
+}
+
+async function ensureCoursesLoaded() {
+  if (!coursesLoaded.value && typeof (learningApi as { courses?: () => Promise<CourseOption[]> }).courses === 'function') {
+    try {
+      const list = await (learningApi as { courses: () => Promise<CourseOption[]> }).courses()
+      courses.value = Array.isArray(list) ? list : []
+    } catch {
+      courses.value = []
+    } finally {
+      coursesLoaded.value = true
+    }
+  }
+  if (!courseChoiceInitialized.value) {
+    courseChoiceInitialized.value = true
+    const routeCid = route.query.courseId !== undefined && typeof route.query.courseId === 'string' && /^[1-9]\d*$/.test(route.query.courseId)
+      ? Number(route.query.courseId)
+      : undefined
+    const preferredCid = routeCid ?? readLastLearningContext()?.courseId
+    if (showFilterToolbar.value && preferredCid && courses.value.some((c) => c.id === preferredCid)) {
+      selectedCourseId.value = preferredCid
+    }
+  }
+}
 
 function parseQuestionIds(value: unknown): number[] {
   if (typeof value !== 'string' || !value.trim()) return []
@@ -96,18 +286,12 @@ function queryId(value: unknown): number | undefined {
 
 async function loadQuestions() {
   const request = ++loadId
-  questions.value = []
+  rawQuestions.value = []
   index.value = 0
   selected.value = []
   result.value = null
   wrongItemId.value = undefined
-  submissions.value = []
   batchCompleted.value = false
-  batchOutcomes.value = []
-  draftsById.value = {}
-  outcomesById.value = {}
-  flaggedIds.value = []
-  diagnosesById.value = {}
   reviewFilter.value = 'all'
   diagnoses.value = []
   diagnosisError.value = ''
@@ -116,6 +300,8 @@ async function loadQuestions() {
   loadingQuestions.value = true
   submitting.value = false
   try {
+    await ensureCoursesLoaded()
+    if (request !== loadId) return
     const pointId = queryId(route.query.knowledgePointId)
     let targetId = queryId(route.query.questionId)
     const reviewId = queryId(route.query.wrongItemId)
@@ -126,7 +312,12 @@ async function loadQuestions() {
       if (!item || (targetId !== undefined && item.questionId !== targetId)) throw new QuestionLoadError('该复习链接不可用，错题可能已掌握，请从错题列表重新进入。')
       targetId = item.questionId
     }
-    const available: QuizQuestion[] = await learningApi.questions(pointId)
+    const effectiveCourseId = showFilterToolbar.value && selectedCourseId.value !== 'ALL'
+      ? selectedCourseId.value
+      : undefined
+    const available: QuizQuestion[] = effectiveCourseId !== undefined
+      ? await learningApi.questions(pointId, effectiveCourseId)
+      : await learningApi.questions(pointId)
     if (request !== loadId) return
     if (!Array.isArray(available)) throw new QuestionLoadError('题库返回的数据不可用，请稍后重试。')
     let filtered = targetId === undefined ? available : available.filter(item => item.id === targetId)
@@ -136,8 +327,12 @@ async function loadQuestions() {
       if (!filtered.length) throw new QuestionLoadError('未找到该题单中的有效题目，请重新从专项练习或错题列表进入。')
     }
     if (targetId !== undefined && !filtered.length) throw new QuestionLoadError('未找到目标题目，题目可能已停用或不属于所选知识点。')
-    questions.value = filtered
+    rawQuestions.value = filtered
     wrongItemId.value = reviewId
+    if (!restorePracticeProgress()) {
+      clearPracticeSessionState(false)
+    }
+    applyQuestionSnapshot(questions.value[0])
   } catch (cause) {
     if (request === loadId) serviceError.value = cause instanceof QuestionLoadError
       ? cause.message : '题库服务暂不可用，请检查网络后重试。'
@@ -161,6 +356,7 @@ function persistDraftForCurrent() {
     delete next[question.value.id]
     draftsById.value = next
   }
+  savePracticeProgress()
 }
 
 function goToQuestion(targetIndex: number) {
@@ -171,22 +367,7 @@ function goToQuestion(targetIndex: number) {
   index.value = targetIndex
   submitError.value = ''
   diagnosisError.value = ''
-  const targetQuestion = questions.value[targetIndex]
-  const outcome = outcomesById.value[targetQuestion.id]
-  if (outcome) {
-    selected.value = [...outcome.selected]
-    result.value = {
-      questionId: outcome.questionId,
-      correct: outcome.correct,
-      correctAnswer: outcome.correctAnswer,
-      explanation: outcome.explanation,
-    }
-    diagnoses.value = diagnosesById.value[targetQuestion.id] ?? []
-  } else {
-    selected.value = [...(draftsById.value[targetQuestion.id] ?? [])]
-    result.value = null
-    diagnoses.value = []
-  }
+  applyQuestionSnapshot(questions.value[targetIndex])
 }
 
 function toggleFlagCurrent() {
@@ -195,6 +376,29 @@ function toggleFlagCurrent() {
   flaggedIds.value = flaggedIds.value.includes(q.id)
     ? flaggedIds.value.filter(id => id !== q.id)
     : [...flaggedIds.value, q.id]
+  savePracticeProgress()
+}
+
+function onCourseFilterChange() {
+  selectedKpFilter.value = 'ALL'
+  navigatorExpanded.value = false
+  if (typeof selectedCourseId.value === 'number') {
+    rememberLearningContext({ courseId: selectedCourseId.value })
+  }
+  void loadQuestions()
+}
+
+function onSubFilterChange() {
+  persistDraftForCurrent()
+  index.value = 0
+  batchCompleted.value = false
+  applyQuestionSnapshot(questions.value[0])
+}
+
+function resetCurrentPracticeProgress() {
+  clearPracticeSessionState(true)
+  index.value = 0
+  applyQuestionSnapshot(questions.value[0])
 }
 
 function toggleOption(key: string) {
@@ -233,6 +437,7 @@ async function submit() {
     const nextDrafts = { ...draftsById.value }
     delete nextDrafts[questionId]
     draftsById.value = nextDrafts
+    savePracticeProgress()
     const nextOutcome = { questionId, stem: currentQ?.stem || '', knowledgePoint: currentQ?.knowledgePoint, correct: response.correct }
     const existingIdx = batchOutcomes.value.findIndex(item => item.questionId === questionId)
     if (existingIdx >= 0) batchOutcomes.value.splice(existingIdx, 1, nextOutcome)
@@ -254,6 +459,7 @@ async function loadDiagnosis(questionId: number, answer: string[], request: numb
       const safeMatches = Array.isArray(matches) ? matches : []
       diagnoses.value = safeMatches
       diagnosesById.value = { ...diagnosesById.value, [questionId]: safeMatches }
+      savePracticeProgress()
     }
   } catch {
     if (request === loadId) diagnosisError.value = '暂时无法读取错因关联，请稍后重试。'
@@ -287,6 +493,7 @@ function retryQuestion() {
     const nextDiag = { ...diagnosesById.value }
     delete nextDiag[q.id]
     diagnosesById.value = nextDiag
+    savePracticeProgress()
   }
   selected.value = []
   result.value = null
@@ -311,13 +518,70 @@ function openKnowledge() {
   void router.push({ path: '/knowledge', query: question.value?.knowledgePoint ? { entity: question.value.knowledgePoint } : undefined })
 }
 watch(() => [route.query.knowledgePointId, route.query.questionId, route.query.wrongItemId, route.query.questionIds], () => { void loadQuestions() }, { immediate: true })
-onMounted(() => window.addEventListener('keydown', onAnswerKey))
-onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswerKey) })
+onMounted(() => {
+  window.addEventListener('keydown', onAnswerKey)
+  window.addEventListener('session:changed', onSessionChanged)
+})
+onBeforeUnmount(() => {
+  loadId++
+  window.removeEventListener('keydown', onAnswerKey)
+  window.removeEventListener('session:changed', onSessionChanged)
+})
 </script>
 
 <template>
   <div class="page-stack">
     <SectionHeading :title="wrongItemId !== undefined ? '重新练习这道错题' : '课程练习'" description="服务端实时判分并同步错题状态" />
+    <section
+      v-if="showFilterToolbar && (courses.length > 0 || rawQuestions.length > 1)"
+      class="practice-filter-bar workspace-toolbar"
+      data-testid="practice-filter-bar"
+      aria-label="课程练习筛选"
+    >
+      <label v-if="courses.length > 0">
+        <Filter :size="14" aria-hidden="true" />课程
+        <select v-model="selectedCourseId" data-testid="practice-filter-course" @change="onCourseFilterChange">
+          <option value="ALL">全部启用课程</option>
+          <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}{{ c.term ? ` · ${c.term}` : '' }}</option>
+        </select>
+      </label>
+      <label v-if="kpFilterOptions.length > 1">
+        知识点
+        <select v-model="selectedKpFilter" data-testid="practice-filter-kp" @change="onSubFilterChange">
+          <option value="ALL">全部知识点</option>
+          <option v-for="kp in kpFilterOptions" :key="kp" :value="kp">{{ kp }}</option>
+        </select>
+      </label>
+      <label>
+        题型
+        <select v-model="selectedTypeFilter" data-testid="practice-filter-type" @change="onSubFilterChange">
+          <option value="ALL">全部题型</option>
+          <option value="SINGLE">单选题</option>
+          <option value="MULTIPLE">多选题</option>
+          <option value="TRUE_FALSE">判断题</option>
+        </select>
+      </label>
+      <label>
+        状态
+        <select v-model="selectedStatusFilter" data-testid="practice-filter-status" @change="onSubFilterChange">
+          <option value="ALL">全部状态</option>
+          <option value="UNANSWERED">仅未作答</option>
+          <option value="WRONG">仅已答错</option>
+          <option value="FLAGGED">仅已标存疑</option>
+        </select>
+      </label>
+      <span class="practice-filter-summary">当前共 {{ questions.length }} 题</span>
+      <button
+        v-if="hasStoredProgress"
+        type="button"
+        class="text-button practice-reset-btn"
+        data-testid="practice-reset-session"
+        @click="resetCurrentPracticeProgress"
+      >
+        <RotateCcw :size="13" aria-hidden="true" />
+        <span>清空暂存记录</span>
+      </button>
+    </section>
     <div v-if="serviceError" class="inline-notice" role="alert"><CircleHelp :size="16" />{{ serviceError }}<button class="text-button" @click="loadQuestions">重试</button><button v-if="targeted" class="text-button" @click="router.push('/wrong-book')">返回错题列表</button></div>
     <SkeletonCrossfade
       :loading="loadingQuestions"
@@ -432,16 +696,28 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
             <i class="legend-chip is-wrong">错</i>
             <i class="legend-chip is-flagged">存疑</i>
           </div>
-          <button
-            v-if="sessionSummary.answeredCount > 0"
-            type="button"
-            class="button button-outline button-small"
-            data-testid="practice-open-review-btn"
-            @click="openReviewSummary"
-          >
-            <ListChecks :size="14" aria-hidden="true" />
-            <span>查看本轮复盘</span>
-          </button>
+          <div class="navigator-head-actions">
+            <button
+              v-if="shouldFoldNavigator"
+              type="button"
+              class="text-button navigator-fold-btn"
+              data-testid="practice-nav-collapse-toggle"
+              @click="navigatorExpanded = !navigatorExpanded"
+            >
+              <component :is="navigatorExpanded ? ChevronUp : ChevronDown" :size="14" aria-hidden="true" />
+              <span>{{ navigatorExpanded ? '收起答题卡' : `展开全部 (${navigatorSlots.length})` }}</span>
+            </button>
+            <button
+              v-if="sessionSummary.answeredCount > 0"
+              type="button"
+              class="button button-outline button-small"
+              data-testid="practice-open-review-btn"
+              @click="openReviewSummary"
+            >
+              <ListChecks :size="14" aria-hidden="true" />
+              <span>查看本轮复盘</span>
+            </button>
+          </div>
         </div>
         <div
           v-squash-track="{ itemSelector: '.navigator-slot-btn', activeClass: 'current', variant: 'nav-sub', durationMs: 320 }"
@@ -463,7 +739,7 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
           class="navigator-slots"
         >
           <button
-            v-for="slot in navigatorSlots"
+            v-for="slot in visibleNavigatorSlots"
             :key="slot.questionId"
             type="button"
             class="navigator-slot-btn"
@@ -522,6 +798,44 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
 </template>
 
 <style scoped>
+.practice-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.practice-filter-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.practice-filter-bar select {
+  min-width: 0;
+  max-width: 240px;
+}
+.practice-filter-summary {
+  margin-left: auto;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.practice-reset-btn,
+.navigator-fold-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.navigator-head-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
 .practice-batch-summary {
   display: grid;
   gap: 16px;
