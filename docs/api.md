@@ -323,3 +323,13 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
   - **`POST /api/experiments/run` 与 `POST /api/admin/experiment-tasks`**：支持 `experimentType = "PEDAGOGICAL_STRATEGY"`（强制拒绝 `includeAblations = true` 返回 `400`）；通过零 DDL 编解码器 `ExperimentTaskTypeCodec` 在保持 Flyway `V24`（24 脚本）及 `V14` `ck_experiment_task_type` 检查约束原封不动的前提下持久化任务类型；`POST /api/admin/experiment-tasks/{id}/groups` 强制校验 `PEDAGOGICAL_STRATEGY` 任务的 `conditionKey` 必须属于三臂合法标识（否则 `400`），学生受试模式下按 `experiment_group.condition_key` 执行 **Fail-Closed 单臂盲法过滤**（未绑定有效策略臂时返回 `409 Conflict`，严禁回退暴露全部三臂结果）；`ExperimentMetrics.Scores` 与 CSV/JSON 导出向后兼容追加 4 个字段：`detectedPedagogicalMove`、`strategyFitScore`、`linkGuidancePrecision`、`estimatedInteractionTurns`。
 - **管理端观测台追问—解释收敛统计（`GET /api/ai/admin/agent-observability/overview`）**：
   - `ScaffoldingMetrics` 向后兼容追加 `pedagogicalMoves`（`Map<String, Long>` 五动作计数）、`selfBridgedLoops`、`budgetBailoutLoops`、`userDirectSkipLoops`、`selfBridgedRate`、`avgTurnsToConvergence`（保留全部历史构造重载兼容旧版 Redis 快照）。
+
+
+## 2026-12-27 补充接口与运维契约说明（零新增后端接口 / V24）
+
+- 本批优化（`53d8758..542eb10`）严格维持 **0 新增后端业务接口与 0 新增 Flyway 迁移（V24）**，全部前端增量能力复用既有 REST/SSE 契约（`/quizzes`、`/reports/learning`、`/admin/teaching-dashboard`、`/knowledge/graph`、`/knowledge/weak-edges`、`/flashcards`、`/admin/evaluations/summary`、`/ai/admin/agent-observability/overview`）。
+- **契约脱敏变更**：Python Bridge `GET /health`（内部 `8999`）移除宿主机绝对路径 `project_root`、`scoring_model_path` 与内部 `nebula` 连接串，改为：
+  ```json
+  { "status": "UP", "nebulaConfigured": true, "scoringModelConfigured": true }
+  ```
+  所有健康探测方仅依赖 HTTP `200` 与 `status == "UP"`；NebulaGraph 不可达时 `/api/knowledge/retrieve` 保持返回 HTTP `503`。

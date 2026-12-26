@@ -369,3 +369,10 @@
 4. **观测台五动作分布与收敛统计（`AdminAgentObservabilityView.vue`）**：
    - 在脚手架与跃迁面板底部向后兼容增设 `[data-testid="agent-obs-eapd-section"]`，基于 `scaffolding.pedagogicalMoves` 展示五类追问—解释动作横向分布条以及 `平均追问收敛轮次`（`avgTurnsToConvergence`）、`追问后自主补齐`（`selfBridgedLoops`）、`2 轮保护直解`（`budgetBailoutLoops`）、`主动跳过追问`（`userDirectSkipLoops`）4 项核心指标。
 5. **终版全仓静态与双视口基线**：`scan-vue-classes.mjs --check` 扫描 **96 个 Vue 文件 / 4,880 处类名用法 / 429 个全局类 / 0 missing classes**；4 份全局 CSS（`styles-design-system.css` 58,044 B、`styles.css` 29,094 B、`styles-learning.css` 12,246 B、`styles-graph.css` 4,630 B）合计 **104,014 B**，全仓 **0 `!important`**、**0 `.vue <style>` `#hex`**；`npm run build` **0 error / 0 chunk warning**（`3.10s`）；Playwright 双视口（`1440×900` & `1280×800`）**242/242 场景 passed**（0 failures / 0 横向溢出，新增 `tutor-eapd-mixed-initiative` 与 `admin-pedagogical-strategy` 并核验 `agent-obs-eapd-section`，执行完毕后立即清理 `.ui-visual-review`）。
+
+
+## 2026-12-27 响应式修复、轻量 PWA 与交互闭环更新
+
+- **平板与手机响应式修复（`styles.css`）**：在 `@media (max-width: 900px)` 隐藏窄侧栏 `.nav-sublist` 并提前将顶栏 `使用文档`/`快速检索` 压缩为 `34px` 图标按钮（消除此前 `768px` 宽度左侧文字截断与顶栏 `771/768` 溢出）；在 `@media (max-width: 620px)` 收起冗余面包屑前缀并启用省略号防挤出。经 `light-1280`、`dark-768`、`light-390` × 24 条路由实测 **`72/72 ISSUES=0`**。
+- **全站静态设计系统审计**：102 个 `.vue` 文件 **`5391` 处模板类名 / `0 missing classes`**，`<style>` 中 **`0 !important`**、**`0 #hex`**、**`0 transition: all`**、**`0 v-html`**。
+- **新增交互面**：`/practice?mode=exam` 限时模拟考场与错题专测、`/flashcards` 正面三元组骨架提示、`/learning-report` 连学节奏条与自定义目标/考试倒计时、`/study-plan` 专注分钟数统计、`/tutor` 会话搜索与对话导出 Markdown、`/teaching-dashboard` 匿名周报导出、`/admin/experiments?tab=evaluation` 论文实证数据包（MD/JSON），以及无 Service Worker 的 `manifest.webmanifest` + `icon.svg` 安装入口。

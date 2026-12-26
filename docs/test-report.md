@@ -649,3 +649,22 @@ git diff --check:  pass
 | **前端生产构建与类型检查** | `cd frontend; npm run build`（`vue-tsc -b && vite build`） | **0 error / 0 chunk warning**（`2.68s`） | **100% 通过** |
 | **Playwright 双视口 UI 冒烟** | `cd frontend; node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`，新增 `tutor-eapd-mixed-initiative` 与 `admin-pedagogical-strategy` 双视口校验并核验 `agent-obs-eapd-section`，完成后自动清理 `.ui-visual-review`） | **242/242 场景 passed**（0 failures / 0 横向溢出） | **100% 通过** |
 | **部署配置与仓库卫生** | 双环境 `docker compose --env-file ... config --quiet`、Flyway 计数、8 份核心文档禁词扫描与 `git diff --check master..HEAD` | Compose 双环境均 **exit 0**（对齐 `AGENTSCOPE_SCAFFOLDING_MAX_PROBE_TURNS` 与 `AUTO_ZPD_PROBE_ENABLED`）；Flyway 严格 **24** 脚本；禁词 **0 命中**；`git diff --check` 退出码 **0** | **100% 通过** |
+
+
+## 追加验收：2026-12-27 夜间多轮自主迭代与真机全栈复核（V24）
+
+- **前端新增功能与体验收口（`53d8758..542eb10`，0 新增 Flyway 迁移）**：落地课程限时模拟考场与错题专测、Streak 连学节奏/自定义目标/考前倒计时/报告打印 PDF、教师端匿名周报 CSV/Markdown 导出、概念闪卡懒加载三元组骨架提示、笔记跨页直达、轻量 PWA（无 Service Worker）、助教会话搜索/Markdown 导出/默认提问芯片、掌握图谱 PNG 导出、管理端论文实证数据包（MD/JSON），并修复 `styles.css` 平板断点 `.nav-sublist`/顶栏重叠与手机面包屑遮挡缺陷。
+- **后端与 Bridge 安全/并发加固（`542eb10`）**：`python-knowledge-bridge/app.py` 脱敏 `GET /health` 宿主机绝对路径与内网地址、迁移 `@app.on_event` 至 FastAPI `lifespan`；`AgentRunController.java` 将 `ResumeSseSession` 阻塞 IO 锁由 `synchronized` 替换为 `ReentrantLock` 防 JDK 21 虚拟线程 Pinning；新增 `scripts/backup-mysql.ps1`（`--no-tablespaces` + SHA256）与 `scripts/restore-mysql.ps1`（`-DryRun` + `-ConfirmRestore`）。
+- **精确自动化门禁**：
+  - 后端四模块（Temurin JDK `21.0.13+9`）：**`665/665 passed`**（`learning-common` `18`、`learning-service` `336`、`ai-service` `298`、`learning-gateway` `13`；`AgentBulkheadConcurrencyTest` `qa=120/120 fanout=80/80 fastWallMs=132 heavyRejected=24/24`）；
+  - Python Knowledge Bridge：**`41/41 passed`**（`3.562s`，`OK`）；
+  - 前端全量 Vitest：**`139` 文件 / `660` passed**（含 `compliance-guard.test.ts` 全绿，清理高频视图路由测试告警）；
+  - 静态规范与生产构建：`scan-vue-classes` `102` Vue 文件 / `5391` 用法 / **`0 missing classes`**；全站 `.vue` `<style>` `0 !important`、`0 #hex`、`0 transition: all`、`0 v-html`；`npm run build` **`0 error / 0 chunk warning`**（`3.08s`）；
+  - 多视口双主题 Playwright 巡检：`light-1280` / `dark-768` / `light-390` × 24 条核心路由 **`72/72 ISSUES=0`**；生产 `dist/` 新功能双视口冒烟 `10/10 OVERFLOW_OK`，`/manifest.webmanifest` 与 `/icon.svg` HTTP `200`。
+- **真机全栈端到端与离线降级实测**：
+  - `slp-nebula` Linux 命名卷 4 容器全健康冷启动 **`24.15s`**；停服后 Bridge 检索诚实返回 HTTP **`503`**；
+  - 新版 Bridge `GET /health` 返回 `{"status":"UP","nebulaConfigured":true,"scoringModelConfigured":true}`；
+  - `Space 3`（黑盒测试）冷检索 **`7.56s`** / 热检索 **`280ms`**（返回 `6` 条三元组）；
+  - 经 `gateway:8080` 执行 `scripts/smoke-test.ps1`：**`18/18 PASS`**（`2.57s`），本轮测试账号 `163/164` 已精确清理至 `0` 残留；
+  - MySQL 安全备份实测：`1.51 MB` / `1.04s`（零权限警告），`-DryRun` SHA256 一致且无 `-ConfirmRestore` / 篡改 hash 均被拒绝。
+- **合规备注**：Flyway 严格维持 **24** 个脚本（V24）；Redis ACL 生产代码禁用命令 `0` 命中；违规调度算法禁词扫描 `0` 命中；未触碰外部 `Mecha-QA` 与 NebulaGraph `Space 1/2`。
