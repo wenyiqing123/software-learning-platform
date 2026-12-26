@@ -15,6 +15,7 @@ import RevealSection from '../components/RevealSection.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
 import { vReveal } from '../directives/vReveal'
 import { courseHref, readLastLearningContext, practiceHref } from '../domain/learningContext'
+import { computeStudyStreak } from '../domain/studyStreak'
 import {
   clampMasteryPercent,
   effectiveMasteryPercent,
@@ -93,6 +94,7 @@ const radarPoints = computed(() =>
   })),
 )
 const weeklyTotal = computed(() => days.value.reduce((sum, day) => sum + day.count, 0))
+const streak = computed(() => computeStudyStreak(overview.value?.activity || [], now.value, 5))
 const maxActivity = computed(() => Math.max(...days.value.map(day => day.count), 1))
 const accuracyDetail = computed(() => !overview.value ? '答题记录暂不可用'
   : overview.value.completed === 0 ? '尚无答题记录' : '正确率 ' + overview.value.accuracy + '%')
@@ -301,7 +303,11 @@ onBeforeUnmount(() => {
           <div v-if="overview" class="weekly-chart" role="img" aria-label="按 Asia/Shanghai 日期统计的近七天每日答题量柱状图"><div v-for="(day, index) in days" :key="day.key" class="bar-column" :title="day.key + '：' + day.count + ' 题'"><span class="bar-value"><AnimatedNumber :value="day.count" :ready="Boolean(overview)" :in-view="activityInView" suffix="题" /></span><div class="bar-track"><i :class="{ today: index === 6 }" :style="{ height: day.count / maxActivity * 100 + '%', '--bar-delay': `${Math.min(index * 55, 330)}ms` }"></i></div><span class="bar-day">{{ day.label }}</span></div></div>
           <div v-else class="empty-state"><strong>答题记录暂不可用</strong></div>
         </SkeletonCrossfade>
-        <div class="activity-footer"><span><Flame :size="15" /><template v-if="overview">近七天共提交 <AnimatedNumber :value="weeklyTotal" :ready="Boolean(overview)" :in-view="activityInView" /> 题</template><template v-else>等待服务端答题记录</template></span><span class="week-total">按答题次数统计</span></div>
+        <div class="activity-footer">
+          <span><Flame :size="15" /><template v-if="overview">近七天共提交 <AnimatedNumber :value="weeklyTotal" :ready="Boolean(overview)" :in-view="activityInView" /> 题</template><template v-else>等待服务端答题记录</template></span>
+          <span v-if="overview" class="dash-streak-pill" data-testid="dashboard-streak-pill">连续学习 {{ streak.currentStreak }} 天</span>
+          <span class="week-total">按答题次数统计</span>
+        </div>
       </section>
     </RevealSection>
     <RevealSection :delay="110">
@@ -339,6 +345,7 @@ onBeforeUnmount(() => {
 .dash-retention-alert-copy small{color:var(--text-muted);font-variant-numeric:tabular-nums}
 .dash-retention-alert-actions{display:flex;align-items:center;gap:12px;font-size:13px}
 .dash-rule-note{margin:12px 0 0;color:var(--text-muted);font-size:12px;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.dash-streak-pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent-strong);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 @media (max-width:620px){
   .path-row{grid-template-columns:20px 34px minmax(0,1fr)}
   .path-row .path-percent{grid-column:3;grid-auto-flow:column;justify-content:start;justify-items:start;align-items:center;gap:8px}

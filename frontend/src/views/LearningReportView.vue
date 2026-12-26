@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight, BarChart3, BookOpenCheck, ChevronLeft, ChevronRight, CircleAlert, Download, FileText, RotateCcw, Target } from '@lucide/vue'
+import { ArrowRight, BarChart3, BookOpenCheck, ChevronLeft, ChevronRight, CircleAlert, Download, FileText, Flame, Printer, RotateCcw, Target } from '@lucide/vue'
 import { api, apiError, learningApi, type LearningReport, type StudyPortfolio } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
@@ -14,6 +14,7 @@ import StudyPortfolioHandoutPanel from '../components/StudyPortfolioHandoutPanel
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { useObservableProgress } from '../composables/useObservableProgress'
 import { vReveal } from '../directives/vReveal'
+import { computeStudyStreak } from '../domain/studyStreak'
 
 interface Course { id: number; name: string; term: string }
 const router = useRouter()
@@ -42,6 +43,9 @@ const reportHeatmapDays = computed(() =>
     correct: day.correct,
     readingCompleted: day.readingCompleted,
   })),
+)
+const reportStreak = computed(() =>
+  computeStudyStreak(report.value?.dailyActivity ?? [], new Date(), 5),
 )
 const reportRadarPoints = computed(() =>
   (report.value?.knowledge ?? []).map((kp) => ({
@@ -163,6 +167,18 @@ async function download() {
 }
 function onBeforePrint() { isPrinting.value = true }
 function onAfterPrint() { isPrinting.value = false }
+async function printReport() {
+  if (typeof window === 'undefined' || typeof window.print !== 'function') return
+  isPrinting.value = true
+  if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '')) {
+    window.print()
+    isPrinting.value = false
+    return
+  }
+  await nextTick()
+  window.print()
+  isPrinting.value = false
+}
 onMounted(async () => {
   if (typeof window !== 'undefined') {
     window.addEventListener('beforeprint', onBeforePrint)
@@ -213,6 +229,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <button class="button button-outline" aria-label="刷新学习报告" :disabled="viewMode === 'handout' ? portfolioLoading : loading" @click="reloadActiveView"><RotateCcw :size="15" />刷新</button>
+        <button v-if="viewMode === 'analytics'" type="button" class="button button-outline no-print" :disabled="!report" data-testid="report-print-pdf" @click="printReport"><Printer :size="15" />打印 / 另存 PDF</button>
         <button v-if="viewMode === 'analytics'" class="button button-dark" :disabled="!report || exporting" @click="download"><Download :size="15" />{{ exporting ? '导出中…' : '导出 CSV' }}</button>
       </div>
     </SectionHeading>
@@ -264,6 +281,19 @@ onBeforeUnmount(() => {
           <article><span>复习正确率</span><strong><AnimatedNumber :value="report.reviews.accuracy" :ready="Boolean(report)" decimals="auto" suffix="%" /></strong><small><AnimatedNumber :value="report.reviews.correct" :ready="Boolean(report)" /> / <AnimatedNumber :value="report.reviews.reviews" :ready="Boolean(report)" /> 次到期复习</small></article>
           <article><span>计划执行</span><strong><AnimatedNumber :value="report.plans.completedMinutes" :ready="Boolean(report)" /> / <AnimatedNumber :value="report.plans.plannedMinutes" :ready="Boolean(report)" /> 分钟</strong><small><AnimatedNumber :value="report.plans.completedTasks" :ready="Boolean(report)" /> / <AnimatedNumber :value="report.plans.totalTasks" :ready="Boolean(report)" /> 个任务 · <AnimatedNumber :value="planRate" :ready="Boolean(report)" suffix="%" /></small></article>
         </StaggerGroup>
+        <section class="report-streak-strip" data-testid="report-streak-strip" aria-label="学习节奏与连续天数">
+          <div class="report-streak-head">
+            <span class="report-streak-title"><Flame :size="15" aria-hidden="true" />学习节奏</span>
+            <div class="report-streak-metrics">
+              <span>当前连续 <strong>{{ reportStreak.currentStreak }}</strong> 天</span>
+              <span>最长连续 <strong>{{ reportStreak.longestStreak }}</strong> 天</span>
+              <span>近 7 天活跃 <strong>{{ reportStreak.activeDaysInWeek }} / {{ reportStreak.weeklyGoalDays }}</strong> 天</span>
+            </div>
+          </div>
+          <div class="report-streak-track" aria-hidden="true">
+            <i :style="{ transform: `scaleX(${reportStreak.goalProgressPct / 100})` }"></i>
+          </div>
+        </section>
         <div v-if="report.diagnosisClosure && report.diagnosisClosure.completedCycles > 0" class="report-closure-strip" data-testid="report-closure-strip">
           <strong>认知诊断与再诊断闭环进展</strong>
           <span>已完成 <AnimatedNumber :value="report.diagnosisClosure.completedCycles" :ready="Boolean(report)" /> 轮学习路径闭环 · 攻克薄弱知识点 <AnimatedNumber :value="report.diagnosisClosure.resolvedWeakPoints" :ready="Boolean(report)" /> 项 · 平均掌握度提升 <AnimatedNumber :value="report.diagnosisClosure.averageGain" :ready="Boolean(report)" decimals="auto" show-plus-sign suffix="%" /></span>
@@ -384,6 +414,13 @@ onBeforeUnmount(() => {
 .knowledge-panel-inner{display:grid;min-width:0}
 .knowledge-report-list{grid-template-columns:repeat(2,minmax(0,1fr))}
 .report-closure-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:12px 16px;background:var(--accent-soft);border-radius:var(--radius-md);color:var(--accent-strong);font-size:13px;overflow-wrap:anywhere}
+.report-streak-strip{display:grid;gap:10px;padding:12px 16px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md)}
+.report-streak-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;font-size:13px;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.report-streak-title{display:inline-flex;align-items:center;gap:6px;color:var(--accent-strong);font-weight:600}
+.report-streak-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px}
+.report-streak-metrics strong{color:var(--text);font-size:14px}
+.report-streak-track{height:6px;overflow:hidden;border-radius:var(--radius-pill);background:var(--surface-tint)}
+.report-streak-track i{display:block;width:100%;height:100%;border-radius:inherit;background:var(--accent);transform-origin:left center;transition:transform 420ms var(--ease-out-expo)}
 .remediation-report,.remediation-panel-inner{display:grid;gap:14px;min-width:0}
 .remediation-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .remediation-kpis article{display:grid;gap:4px;padding:12px;border-radius:var(--radius-sm);background:var(--surface-soft);border:1px solid var(--border-soft)}
@@ -404,5 +441,10 @@ onBeforeUnmount(() => {
 @media(max-width:900px){.remediation-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis article:nth-child(2){border-inline-end:0}.report-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}}
 @media(max-width:700px){.report-columns,.knowledge-report-list{grid-template-columns:1fr}.report-period{width:100%;margin-left:0}.report-panel{padding:var(--card-padding)}.report-activity :is(th,td){padding-inline:8px}}
 @media(max-width:460px){.remediation-kpis,.report-kpis{grid-template-columns:1fr}.report-kpis article{border-inline-end:0}.report-kpis article+article{border-top:1px solid var(--border-soft)}}
-@media(prefers-reduced-motion:reduce){.chapter-progress i,.knowledge-progress i,.error-type-progress i{transform:none;transition:none}.error-type-item{transition:none}}
+@media(prefers-reduced-motion:reduce){.chapter-progress i,.knowledge-progress i,.error-type-progress i,.report-streak-track i{transform:none;transition:none}.error-type-item{transition:none}}
+@media print{
+  .no-print{display:none}
+  .report-kpis,.report-panel,.report-streak-strip{box-shadow:none;break-inside:avoid}
+  .report-page{gap:12px}
+}
 </style>

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { BarChart3, CircleAlert, RefreshCw, Users } from '@lucide/vue'
+import { BarChart3, CircleAlert, Download, FileText, RefreshCw, Users } from '@lucide/vue'
 import { api, apiError, type TeachingCommonMistake, type TeachingDashboard } from '../api/client'
 import { buildTeachingFeedbackRoute } from '../domain/teachingFeedback'
+import { buildTeachingReportCsv, buildTeachingReportMarkdown, triggerTextDownload } from '../domain/studyStreak'
 
 type TeachingWeakPoint = TeachingDashboard['weakPoints'][number]
 import SectionHeading from '../components/SectionHeading.vue'
@@ -72,12 +73,28 @@ function openIntervention(tab: 'micro-lessons' | 'course' | 'diagnosis', item: T
   })
   void router?.push(target)
 }
+function exportCsv() {
+  if (!dashboard.value) return
+  const csv = buildTeachingReportCsv(dashboard.value)
+  triggerTextDownload(`teaching-weekly-report-${dashboard.value.from || 'export'}.csv`, csv, 'text/csv;charset=utf-8')
+}
+function exportMarkdown() {
+  if (!dashboard.value) return
+  const md = buildTeachingReportMarkdown(dashboard.value)
+  triggerTextDownload(`teaching-weekly-report-${dashboard.value.from || 'export'}.md`, md, 'text/markdown;charset=utf-8')
+}
 onMounted(async()=>{await loadCourses();await load()})
 </script>
 
 <template>
   <div class="page-stack teaching-dashboard-page">
-    <SectionHeading v-reveal title="教学看板" description="课程层面匿名聚合趋势（不含学生身份、私人笔记与评价原文）"><button class="button button-outline" aria-label="刷新教学看板" :disabled="loading" @click="load"><RefreshCw :size="15"/>刷新</button></SectionHeading>
+    <SectionHeading v-reveal title="教学看板" description="课程层面匿名聚合趋势（不含学生身份、私人笔记与评价原文）">
+      <div class="teaching-head-actions">
+        <button type="button" class="button button-outline" :disabled="!dashboard || loading" data-testid="teaching-export-csv" @click="exportCsv"><Download :size="15"/>导出周报 CSV</button>
+        <button type="button" class="button button-outline" :disabled="!dashboard || loading" data-testid="teaching-export-md" @click="exportMarkdown"><FileText :size="15"/>导出 Markdown</button>
+        <button class="button button-outline" aria-label="刷新教学看板" :disabled="loading" @click="load"><RefreshCw :size="15"/>刷新</button>
+      </div>
+    </SectionHeading>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16"/>{{ error }}<button class="text-button" @click="load">重试</button></div>
     <section class="dashboard-filters workspace-toolbar"><label><Users :size="15"/>课程<select v-model="courseId" data-testid="dashboard-course" @change="load"><option :value="undefined">全部启用课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><label><BarChart3 :size="15"/>范围<select v-model.number="days" data-testid="dashboard-days" @change="load"><option :value="7">近 7 天</option><option :value="14">近 14 天</option><option :value="30">近 30 天</option></select></label><span v-if="dashboard" class="dashboard-period">{{ dashboard.from }} 至 {{ dashboard.to }} · {{ dashboard.courseName }}</span></section>
     <AsyncContentBoundary
@@ -164,6 +181,7 @@ onMounted(async()=>{await loadCourses();await load()})
 
 <style scoped>
 .teaching-dashboard-page{min-width:0}
+.teaching-head-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .dashboard-filters{gap:12px 20px}
 .dashboard-filters label{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;color:var(--text-muted);font-size:13px}
 .dashboard-filters select{min-width:0;max-width:100%}

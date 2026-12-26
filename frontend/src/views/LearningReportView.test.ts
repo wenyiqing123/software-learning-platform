@@ -172,4 +172,17 @@ describe('learning report page', () => {
     expect(wrapper.text()).toContain('报告知识点-14')
     wrapper.unmount()
   })
+
+  it('displays study streak rhythm strip and triggers window.print for PDF export in analytics mode', async () => {
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="report-streak-strip"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="report-print-pdf"]').trigger('click')
+    expect(printSpy).toHaveBeenCalledTimes(1)
+
+    printSpy.mockRestore()
+    wrapper.unmount()
+  })
 })

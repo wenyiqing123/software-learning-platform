@@ -170,4 +170,24 @@ describe('TeachingDashboardView', () => {
     })
     wrapper.unmount()
   })
+
+  it('exports anonymous weekly teaching report as CSV and Markdown blobs', async () => {
+    const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:teaching-report')
+    const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    const wrapper = mount(TeachingDashboardView)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="teaching-export-csv"]').trigger('click')
+    await wrapper.get('[data-testid="teaching-export-md"]').trigger('click')
+    expect(createObjectUrl).toHaveBeenCalledTimes(2)
+    expect(clickSpy).toHaveBeenCalledTimes(2)
+    expect(revokeObjectUrl).toHaveBeenCalledTimes(2)
+
+    createObjectUrl.mockRestore()
+    revokeObjectUrl.mockRestore()
+    clickSpy.mockRestore()
+    wrapper.unmount()
+  })
 })

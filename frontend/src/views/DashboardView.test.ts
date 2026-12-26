@@ -101,6 +101,7 @@ describe('DashboardView', () => {
     expect(wrapper.find('a.learning-next-card.next-primary').attributes('href')).toContain('/courses')
     expect(wrapper.find('a.learning-next-card').attributes('href')).toContain('/courses')
     expect(wrapper.findAll('a.learning-next-card')[2].attributes('href')).toContain('/practice')
+    expect(wrapper.get('[data-testid="dashboard-streak-pill"]').text()).toContain('连续学习 0 天')
     wrapper.unmount()
   })
 
