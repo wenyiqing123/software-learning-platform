@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ReviewView from './ReviewView.vue'
 import StudyPlanView from './StudyPlanView.vue'
+import { resetFocusTimer, useFocusTimer } from '../composables/useFocusTimer'
 
 const learning = vi.hoisted(() => ({
   spacedReviewsDue: vi.fn(), spacedReviewsPaused: vi.fn(), submitSpacedReview: vi.fn(),
@@ -23,6 +24,7 @@ async function mountWithRouter(component: typeof ReviewView | typeof StudyPlanVi
 }
 beforeEach(() => {
   vi.resetAllMocks()
+  resetFocusTimer()
   learning.spacedReviewsDue.mockResolvedValue([structuredClone(card)])
   learning.spacedReviewsPaused.mockResolvedValue([])
   learning.submitSpacedReview.mockResolvedValue({ attemptId: 2, questionId: 31, correct: true, correctAnswer: ['A'], explanation: '加工描述处理逻辑', recallRating: 2, intervalMinutes: 4320, nextDueAt: '2026-11-22T08:00:00', mastered: false, consecutiveSuccessfulReviews: 1 })
@@ -162,6 +164,23 @@ describe('daily plan page', () => {
     const banner = wrapper.get('[data-testid="plan-srl-reflection-banner"]')
     expect(banner.text()).toContain('今日计划阶段任务已完成，前往认知诊断重新评估掌握增益')
     expect(banner.get('a').attributes('href')).toBe('/recommendations')
+    wrapper.unmount()
+  })
+
+  it('starts focus timer with matching duration preset and jumps directly to task path when clicking 专注开始', async () => {
+    const wrapper = await mountWithRouter(StudyPlanView, '/study-plan')
+    await flushPromises()
+
+    const focusStartBtn = wrapper.get('[data-testid="plan-task-focus-start"]')
+    expect(focusStartBtn.text()).toContain('专注开始')
+    await focusStartBtn.trigger('click')
+    await flushPromises()
+
+    const timer = useFocusTimer()
+    expect(timer.running.value).toBe(true)
+    expect(timer.selectedTaskId.value).toBe(4)
+    expect(timer.selectedPresetKey.value).toBe('sprint15')
+    expect(wrapper.vm.$router.currentRoute.value.fullPath).toBe('/courses?courseId=1&sectionId=101')
     wrapper.unmount()
   })
 })

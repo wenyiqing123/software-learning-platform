@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { BellRing, Pause, Play, RotateCcw, Timer } from '@lucide/vue'
+import { inject, watch } from 'vue'
+import { routerKey } from 'vue-router'
+import {
+  ArrowRight,
+  BellRing,
+  BookOpenCheck,
+  CheckCircle2,
+  Coffee,
+  Pause,
+  Play,
+  RotateCcw,
+  Timer,
+} from '@lucide/vue'
+import { useFocusTimer, type FocusablePlanTask } from '../composables/useFocusTimer'
+import { vSquashTrack } from '../directives/vSquashTrack'
 
-export interface FocusablePlanTask {
-  id: number
-  title: string
-  state: string
-  minutes?: number
-}
+export type { FocusablePlanTask }
 
 const props = withDefaults(
   defineProps<{
@@ -15,96 +23,35 @@ const props = withDefaults(
   }>(),
   {
     tasks: () => [],
-  }
+  },
 )
 
-const PRESETS = [
-  { key: 'focus25', label: '25 分钟专注', seconds: 25 * 60 },
-  { key: 'sprint15', label: '15 分钟短冲', seconds: 15 * 60 },
-  { key: 'break5', label: '5 分钟休息', seconds: 5 * 60 },
-] as const
+const router = inject(routerKey, null)
+const timer = useFocusTimer()
 
-const pendingTasks = computed(() => props.tasks.filter((t) => t.state === 'PENDING'))
-const selectedPresetKey = ref<'focus25' | 'sprint15' | 'break5'>('focus25')
-const selectedTaskId = ref<number | undefined>(pendingTasks.value[0]?.id)
-const remainingSeconds = ref(25 * 60)
-const running = ref(false)
-const finishedNotice = ref('')
-let timerHandle: ReturnType<typeof setInterval> | null = null
-
-watch(pendingTasks, (next) => {
-  if (!next.length) {
-    selectedTaskId.value = undefined
-  } else if (!next.some((t) => t.id === selectedTaskId.value)) {
-    selectedTaskId.value = next[0].id
-  }
-})
-
-const totalDurationSeconds = computed(() => {
-  const found = PRESETS.find((p) => p.key === selectedPresetKey.value)
-  return found ? found.seconds : 25 * 60
-})
-
-const formattedClock = computed(() => {
-  const mins = Math.floor(remainingSeconds.value / 60)
-  const secs = remainingSeconds.value % 60
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-})
-
-const progressPct = computed(() => {
-  const total = totalDurationSeconds.value || 1
-  return Math.min(100, Math.max(0, Math.round(((total - remainingSeconds.value) / total) * 100)))
-})
-
-const focusedTaskTitle = computed(() =>
-  pendingTasks.value.find((t) => t.id === selectedTaskId.value)?.title || '',
+watch(
+  () => props.tasks,
+  (next) => {
+    timer.syncTasks(next || [])
+  },
+  { immediate: true, deep: true },
 )
 
-function stopTicking() {
-  if (timerHandle !== null) {
-    clearInterval(timerHandle)
-    timerHandle = null
-  }
-  running.value = false
+function onTaskSelectChange(event: Event) {
+  const raw = (event.target as HTMLSelectElement).value
+  timer.selectTask(raw === '' ? null : Number(raw))
 }
 
-function selectPreset(key: 'focus25' | 'sprint15' | 'break5') {
-  stopTicking()
-  selectedPresetKey.value = key
-  finishedNotice.value = ''
-  remainingSeconds.value = totalDurationSeconds.value
+function formatTaskOptionLabel(item: FocusablePlanTask): string {
+  if (item.state === 'COMPLETED') return `${item.title}（已完成·复盘）`
+  if (item.state === 'SKIPPED') return `${item.title}（已跳过）`
+  return item.title
 }
 
-function toggleRun() {
-  if (running.value) {
-    stopTicking()
-    return
-  }
-  if (remainingSeconds.value <= 0) {
-    remainingSeconds.value = totalDurationSeconds.value
-  }
-  finishedNotice.value = ''
-  running.value = true
-  timerHandle = setInterval(() => {
-    if (remainingSeconds.value <= 1) {
-      remainingSeconds.value = 0
-      stopTicking()
-      finishedNotice.value = selectedPresetKey.value === 'break5'
-        ? '休息时间结束，可以回到今日学习任务继续保持专注。'
-        : '专注计时已结束！请在对应阅读、答题或复习界面完成真实学习操作后，再手动标记任务完成。'
-    } else {
-      remainingSeconds.value -= 1
-    }
-  }, 1000)
+function jumpToTask(path?: string) {
+  if (!path || !router || typeof router.push !== 'function') return
+  void router.push(path)
 }
-
-function resetTimer() {
-  stopTicking()
-  finishedNotice.value = ''
-  remainingSeconds.value = totalDurationSeconds.value
-}
-
-onBeforeUnmount(stopTicking)
 </script>
 
 <template>
@@ -112,21 +59,23 @@ onBeforeUnmount(stopTicking)
     <div class="pomodoro-head">
       <div class="pomodoro-title-group">
         <span class="pomodoro-icon"><Timer :size="17" /></span>
-        <div>
-          <p class="eyebrow">FOCUS TIMER</p>
-          <h3>番茄专注计时</h3>
-        </div>
+        <h3>番茄专注计时</h3>
       </div>
 
-      <div class="pomodoro-presets" role="group" aria-label="专注时长预设">
+      <div
+        v-squash-track="{ itemSelector: '.pomodoro-preset-btn', variant: 'surface' }"
+        class="pomodoro-presets"
+        role="group"
+        aria-label="专注时长预设"
+      >
         <button
-          v-for="preset in PRESETS"
+          v-for="preset in timer.presets"
           :key="preset.key"
           type="button"
           class="pomodoro-preset-btn"
-          :class="{ active: selectedPresetKey === preset.key }"
+          :class="{ active: timer.selectedPresetKey.value === preset.key }"
           :data-testid="`pomodoro-preset-${preset.key}`"
-          @click="selectPreset(preset.key)"
+          @click="timer.selectPreset(preset.key)"
         >
           {{ preset.label }}
         </button>
@@ -135,17 +84,31 @@ onBeforeUnmount(stopTicking)
 
     <div class="pomodoro-body">
       <div class="pomodoro-clock-wrap">
-        <strong class="pomodoro-clock" data-testid="pomodoro-clock">{{ formattedClock }}</strong>
+        <strong class="pomodoro-clock" data-testid="pomodoro-clock">
+          {{ timer.formattedClock.value }}
+        </strong>
         <div class="pomodoro-bar">
-          <i :style="{ width: progressPct + '%' }"></i>
+          <i :style="{ width: `${timer.progressPct.value}%` }"></i>
         </div>
       </div>
 
       <div class="pomodoro-controls">
-        <label v-if="pendingTasks.length" class="pomodoro-task-picker">
+        <label class="pomodoro-task-picker">
           <span>关联任务</span>
-          <select v-model="selectedTaskId" aria-label="专注关联任务">
-            <option v-for="t in pendingTasks" :key="t.id" :value="t.id">{{ t.title }}</option>
+          <select
+            :value="timer.selectedTaskId.value ?? ''"
+            aria-label="专注关联任务"
+            data-testid="pomodoro-task-select"
+            @change="onTaskSelectChange"
+          >
+            <option value="">自由专注（不绑定具体计划项）</option>
+            <option
+              v-for="t in timer.selectableTasks.value"
+              :key="t.id"
+              :value="t.id"
+            >
+              {{ formatTaskOptionLabel(t) }}
+            </option>
           </select>
         </label>
         <div class="pomodoro-actions">
@@ -153,16 +116,26 @@ onBeforeUnmount(stopTicking)
             type="button"
             class="button button-dark button-small"
             data-testid="pomodoro-toggle"
-            @click="toggleRun"
+            @click="timer.toggleRun()"
           >
-            <Pause v-if="running" :size="14" /><Play v-else :size="14" />
-            <span>{{ running ? '暂停' : remainingSeconds === totalDurationSeconds ? '开始专注' : '继续计时' }}</span>
+            <Pause v-if="timer.running.value" :size="14" />
+            <Play v-else :size="14" />
+            <span>
+              {{
+                timer.running.value
+                  ? '暂停'
+                  : timer.phase.value === 'paused' &&
+                      timer.remainingSeconds.value < timer.totalDurationSeconds.value
+                    ? '继续计时'
+                    : '开始专注'
+              }}
+            </span>
           </button>
           <button
             type="button"
             class="button button-outline button-small"
             data-testid="pomodoro-reset"
-            @click="resetTimer"
+            @click="timer.resetTimer()"
           >
             <RotateCcw :size="14" />重置
           </button>
@@ -170,13 +143,99 @@ onBeforeUnmount(stopTicking)
       </div>
     </div>
 
-    <p v-if="focusedTaskTitle && !finishedNotice" class="pomodoro-subcopy">
-      正在围绕「{{ focusedTaskTitle }}」保持专注 · 计时结束不会跳过真实学习验收校验。
+    <div v-if="timer.focusedTask.value && !timer.finishedNotice.value" class="pomodoro-focus-row">
+      <p class="pomodoro-subcopy">
+        正在围绕「{{ timer.focusedTaskTitle.value }}」保持专注 · 切往其他页面后自动切换为右下角全局悬浮倒计时，计时结束不会跳过真实学习验收校验。
+      </p>
+      <div class="pomodoro-focus-meta">
+        <span
+          v-if="timer.focusedTask.value.state === 'COMPLETED'"
+          class="pomodoro-done-chip"
+        >
+          <CheckCircle2 :size="12" aria-hidden="true" />已完成
+        </span>
+        <button
+          v-if="timer.focusedTask.value.path"
+          type="button"
+          class="pomodoro-jump-link"
+          data-testid="pomodoro-jump-task"
+          @click="jumpToTask(timer.focusedTask.value.path)"
+        >
+          <span>前往该任务学习页</span>
+          <ArrowRight :size="13" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+    <p v-else-if="timer.isActiveSession.value && !timer.finishedNotice.value" class="pomodoro-subcopy">
+      自由专注进行中 · 切换到课程阅读、练习或 AI 助教页时将自动显示悬浮倒计时。
     </p>
-    <p v-if="finishedNotice" class="pomodoro-finish-alert" role="status" data-testid="pomodoro-finish-alert">
-      <BellRing :size="14" aria-hidden="true" />
-      <span>{{ finishedNotice }}</span>
-    </p>
+
+    <div
+      v-if="timer.verificationFeedback.value"
+      class="pomodoro-verify-banner"
+      :class="`is-${timer.verificationFeedback.value.kind}`"
+      role="status"
+    >
+      <span>{{ timer.verificationFeedback.value.message }}</span>
+      <button
+        v-if="
+          timer.verificationFeedback.value.kind === 'blocked' &&
+          timer.verificationFeedback.value.taskPath
+        "
+        type="button"
+        class="pomodoro-jump-link"
+        @click="jumpToTask(timer.verificationFeedback.value.taskPath)"
+      >
+        <span>前往完成学习</span>
+        <ArrowRight :size="13" aria-hidden="true" />
+      </button>
+    </div>
+
+    <div
+      v-if="timer.finishedNotice.value"
+      class="pomodoro-finish-alert"
+      role="status"
+      data-testid="pomodoro-finish-alert"
+    >
+      <div class="pomodoro-finish-copy">
+        <BellRing :size="14" aria-hidden="true" />
+        <span>{{ timer.finishedNotice.value }}</span>
+      </div>
+      <div class="pomodoro-finish-actions">
+        <template v-if="!timer.currentPreset.value.isBreak">
+          <button
+            v-if="timer.focusedTask.value && timer.focusedTask.value.state === 'PENDING'"
+            type="button"
+            class="button button-dark button-small"
+            :disabled="timer.verifyingTask.value"
+            data-testid="pomodoro-verify-complete"
+            @click="timer.completeFocusedTask()"
+          >
+            <BookOpenCheck :size="14" />
+            <span>{{ timer.verifyingTask.value ? '核验中…' : '核验并标记完成' }}</span>
+          </button>
+          <button
+            type="button"
+            class="button button-outline button-small"
+            data-testid="pomodoro-start-break"
+            @click="timer.startBreak()"
+          >
+            <Coffee :size="14" />
+            <span>休息 5 分钟</span>
+          </button>
+        </template>
+        <button
+          v-else
+          type="button"
+          class="button button-dark button-small"
+          data-testid="pomodoro-next-round"
+          @click="timer.startNextFocusRound()"
+        >
+          <Play :size="14" />
+          <span>开始下一轮专注</span>
+        </button>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -246,6 +305,10 @@ onBeforeUnmount(stopTicking)
   background: var(--surface);
   box-shadow: var(--shadow-xs);
 }
+.pomodoro-presets.squash-ready .pomodoro-preset-btn.active {
+  background: transparent;
+  box-shadow: none;
+}
 .pomodoro-body {
   display: flex;
   align-items: center;
@@ -303,6 +366,45 @@ onBeforeUnmount(stopTicking)
   display: flex;
   gap: 8px;
 }
+.pomodoro-focus-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.pomodoro-focus-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.pomodoro-done-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+.pomodoro-jump-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pomodoro-jump-link:hover {
+  background: var(--surface-tint);
+}
 .pomodoro-subcopy {
   margin: 0;
   color: var(--text-subtle);
@@ -310,18 +412,50 @@ onBeforeUnmount(stopTicking)
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.pomodoro-finish-alert {
-  margin: 0;
-  padding: 8px 12px;
+.pomodoro-verify-banner {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 13px;
+  font-weight: 600;
+}
+.pomodoro-verify-banner.is-blocked,
+.pomodoro-verify-banner.is-error {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.pomodoro-finish-alert {
+  margin: 0;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-strong);
   font-size: 13px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+.pomodoro-finish-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pomodoro-finish-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 @media (max-width: 620px) {
   .pomodoro-presets {

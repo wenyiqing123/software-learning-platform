@@ -24,8 +24,10 @@ import {
 } from './domain/navigation'
 import ChangePasswordDialog from './components/ChangePasswordDialog.vue'
 import CommandPalette from './components/CommandPalette.vue'
+import FocusTimerFloatingWidget from './components/FocusTimerFloatingWidget.vue'
 import HoverMenu from './components/HoverMenu.vue'
 import KeyboardShortcutsModal from './components/KeyboardShortcutsModal.vue'
+import { resetFocusTimer } from './composables/useFocusTimer'
 import { prefetchRoute, prefetchRoutes } from './domain/routePrefetch'
 import { isEditableShortcutContext } from './domain/shortcuts'
 import { vSquashTrack } from './directives/vSquashTrack'
@@ -289,6 +291,7 @@ function refreshShell(background = false) {
     resetSession()
     resetLearningMetrics()
     resetAdminUnresolvedCount()
+    resetFocusTimer()
     resetStatus?.()
     teacherNotifications.reset?.()
     return
@@ -338,6 +341,7 @@ async function logout() {
     resetSession()
     resetLearningMetrics()
     resetAdminUnresolvedCount()
+    resetFocusTimer()
     resetStatus?.()
     window.dispatchEvent(new Event('session:changed'))
     loggingOut.value = false
@@ -365,6 +369,7 @@ watch(() => route.fullPath, () => {
 watch(() => session.user.value?.id, (nextId, prevId) => {
   if (prevId !== undefined && nextId !== prevId) {
     teacherNotifications.reset?.()
+    resetFocusTimer()
   }
 })
 watch([isStudent, activePath], ([student, path]) => {
@@ -864,6 +869,10 @@ const currentYear = new Date().getFullYear()
   </Teleport>
   <CommandPalette v-if="activePath !== '/login'" v-model:open="commandPaletteOpen" :role="session.user.value?.role || 'STUDENT'" :is-dark="isDark" @toggle-theme="toggleTheme()" />
   <KeyboardShortcutsModal v-if="activePath !== '/login'" v-model:open="shortcutsHelpOpen" :role="session.user.value?.role || 'STUDENT'" />
+  <FocusTimerFloatingWidget
+    :enabled="isStudent && activePath !== '/login'"
+    :avoid-bottom-toast="Boolean(teacherNotifications.latestToast.value)"
+  />
   <Teleport to="body">
     <aside
       v-if="isStudent && activePath !== '/login' && teacherNotifications.latestToast.value"
