@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="知序学习平台">
+  <rect width="128" height="128" rx="28" fill="#0f665e" />
+  <g fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24 52 L64 34 L104 52 L64 70 Z" />
+    <path d="M40 60 V82 C40 89 51 95 64 95 C77 95 88 89 88 82 V60" />
+    <path d="M104 52 V78" />
+  </g>
+  <circle cx="104" cy="82" r="4" fill="#ffffff" />
+</svg>

@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter, RouterLink, RouterView } from 'vue-router'
 import ElConfigProvider from 'element-plus/es/components/config-provider/index.mjs'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import { Activity, BarChart3, Bell, BookOpen, CalendarCheck, Check, ChevronDown, ChevronRight, CircleHelp, FlaskConical, GraduationCap, Keyboard, KeyRound, LayoutDashboard, LogOut, Moon, Network, PanelLeftClose, PanelLeftOpen, RefreshCw, BookOpenCheck, Search, Sun, X } from '@lucide/vue'
+import { Activity, BarChart3, Bell, BookOpen, CalendarCheck, Check, ChevronDown, ChevronRight, CircleHelp, Download, FlaskConical, GraduationCap, Keyboard, KeyRound, LayoutDashboard, LogOut, Moon, Network, PanelLeftClose, PanelLeftOpen, RefreshCw, BookOpenCheck, Search, Sun, X } from '@lucide/vue'
 import { learningApi } from './api/client'
 import { resetAdminUnresolvedCount, useAdminUnresolvedCount } from './composables/useAdminUnresolvedCount'
 import { resetLearningMetrics, useLearningMetrics } from './composables/useLearningMetrics'
@@ -41,6 +41,29 @@ const userMenuOpen = ref(false)
 const showChangePassword = ref(false)
 const commandPaletteOpen = ref(false)
 const shortcutsHelpOpen = ref(false)
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+const installPromptEvent = ref<BeforeInstallPromptEvent | null>(null)
+function onBeforeInstallPrompt(event: Event) {
+  event.preventDefault()
+  installPromptEvent.value = event as BeforeInstallPromptEvent
+}
+function onAppInstalled() {
+  installPromptEvent.value = null
+}
+async function installDesktopApp() {
+  const promptEvt = installPromptEvent.value
+  if (!promptEvt) return
+  installPromptEvent.value = null
+  try {
+    await promptEvt.prompt()
+    await promptEvt.userChoice
+  } catch {
+    // 忽略用户取消或浏览器拒绝安装异常
+  }
+}
 const { isDark, toggleTheme } = useTheme()
 const teacherNotifications = useTeacherReplyNotifications()
 const isAdmin = computed(() => session.user.value?.role === 'ADMIN')
@@ -442,6 +465,8 @@ onMounted(() => {
   window.addEventListener('keydown', onGlobalKeydown)
   window.addEventListener('pointerdown', onGlobalOutsideInteract, true)
   window.addEventListener('click', onGlobalOutsideInteract, true)
+  window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt)
+  window.addEventListener('appinstalled', onAppInstalled)
 })
 onBeforeUnmount(() => {
   cancelFlyoutClose()
@@ -451,6 +476,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('pointerdown', onGlobalOutsideInteract, true)
   window.removeEventListener('click', onGlobalOutsideInteract, true)
+  window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt)
+  window.removeEventListener('appinstalled', onAppInstalled)
 })
 function onRouteBeforeEnter() {
   if (!route.hash && typeof window !== 'undefined' && !/jsdom/i.test(navigator.userAgent || '')) {
@@ -794,6 +821,16 @@ const currentYear = new Date().getFullYear()
               </button>
             </template>
             <template #default="{ close }">
+              <button
+                v-if="installPromptEvent"
+                class="user-menu-item"
+                role="menuitem"
+                data-testid="pwa-install-btn"
+                @click="close(); installDesktopApp()"
+              >
+                <Download :size="15" />
+                <span>安装桌面应用</span>
+              </button>
               <button class="user-menu-item" role="menuitem" @click="close(); showChangePassword = true">
                 <KeyRound :size="15" />
                 <span>修改密码</span>

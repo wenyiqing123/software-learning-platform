@@ -1,0 +1,19 @@
+{
+  "name": "知序 · 软件工程学习平台",
+  "short_name": "知序",
+  "description": "课程知识图谱、智能问答与主动回忆学习平台",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#0f665e",
+  "background_color": "#f7f8fa",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
