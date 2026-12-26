@@ -8,6 +8,7 @@ import MetricTile from '../components/MetricTile.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import LearningAnalyticsCharts from '../components/LearningAnalyticsCharts.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
+import DashboardOnboardingCard from '../components/DashboardOnboardingCard.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import CycleExpandCards from '../components/CycleExpandCards.vue'
 import RevealSection from '../components/RevealSection.vue'
@@ -105,9 +106,62 @@ const activitySectionRef = ref<HTMLElement | null>(null)
 const { inView: focusInView } = useInViewOnce(focusWrapRef, { threshold: 0.2 })
 const { inView: learningInView } = useInViewOnce(learningSectionRef, { threshold: 0.2 })
 const { inView: activityInView } = useInViewOnce(activitySectionRef, { threshold: 0.2 })
+
+function currentOnboardingStorageKey(): string {
+  try {
+    const uid = localStorage.getItem('slp-user-id') || 'guest'
+    return `slp:onboarding-dismissed:${uid}`
+  } catch {
+    return 'slp:onboarding-dismissed:guest'
+  }
+}
+function readOnboardingDismissed(): boolean {
+  try {
+    return localStorage.getItem(currentOnboardingStorageKey()) === '1'
+  } catch {
+    return false
+  }
+}
+const onboardingDismissed = ref(readOnboardingDismissed())
+const onboardingSessionActive = ref(false)
+const showOnboarding = computed(() =>
+  !onboardingDismissed.value &&
+  !loading.value &&
+  !error.value &&
+  Boolean(overview.value) &&
+  (overview.value!.completed === 0 || onboardingSessionActive.value),
+)
+function dismissOnboarding() {
+  onboardingDismissed.value = true
+  onboardingSessionActive.value = false
+  try {
+    localStorage.setItem(currentOnboardingStorageKey(), '1')
+  } catch {
+    // 忽略受限存储异常
+  }
+}
+function onDashboardSessionChanged() {
+  onboardingSessionActive.value = false
+  onboardingDismissed.value = readOnboardingDismissed()
+  refreshContext()
+  try {
+    if (localStorage.getItem('slp-access-token')) {
+      void reload()
+    }
+  } catch {
+    // 忽略受限存储异常
+  }
+}
+
 function refreshContext() { lastContext.value = readLastLearningContext() }
-onMounted(() => window.addEventListener('learning:changed', refreshContext))
-onBeforeUnmount(() => window.removeEventListener('learning:changed', refreshContext))
+onMounted(() => {
+  window.addEventListener('learning:changed', refreshContext)
+  window.addEventListener('session:changed', onDashboardSessionChanged)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('learning:changed', refreshContext)
+  window.removeEventListener('session:changed', onDashboardSessionChanged)
+})
 </script>
 
 <template>
@@ -130,6 +184,12 @@ onBeforeUnmount(() => window.removeEventListener('learning:changed', refreshCont
       </MetricTile>
     </StaggerGroup>
     <div v-if="error" class="inline-notice" role="alert"><span class="notice-dot"></span>{{ error }}<button class="text-button" :disabled="loading || refreshing" @click="reload()">重试</button></div>
+    <DashboardOnboardingCard
+      v-if="showOnboarding"
+      :points="points"
+      @session-started="onboardingSessionActive = true"
+      @dismiss="dismissOnboarding"
+    />
     <RevealSection tag="section" class="dashboard-hero" :delay="45" aria-label="课程学习概览">
       <div class="section-title-row"><h2>快捷继续学习</h2><button class="text-button" @click="emit('navigate', 'knowledge')">探索知识 <ArrowUpRight :size="16" /></button></div>
       <section class="learning-next-strip" aria-label="继续学习入口">
