@@ -1,0 +1,132 @@
+name: slp-nebula
+
+services:
+  metad:
+    image: vesoft/nebula-metad:v3.8.0
+    environment:
+      USER: root
+    command:
+      - --meta_server_addrs=metad:9559
+      - --local_ip=metad
+      - --ws_ip=metad
+      - --port=9559
+      - --data_path=/data/meta
+      - --logtostderr=true
+      - --redirect_stdout=false
+      - --v=0
+      - --minloglevel=0
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://metad:19559/status"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 4s
+    ports:
+      - "127.0.0.1:9559:9559"
+      - "127.0.0.1:19559:19559"
+      - "19560"
+    volumes:
+      - meta:/data/meta:rw
+
+  storaged:
+    image: vesoft/nebula-storaged:v3.8.0
+    environment:
+      USER: root
+    command:
+      - --meta_server_addrs=metad:9559
+      - --local_ip=storaged
+      - --ws_ip=storaged
+      - --port=9779
+      - --data_path=/data/storage
+      - --logtostderr=true
+      - --redirect_stdout=false
+      - --v=0
+      - --minloglevel=0
+    depends_on:
+      metad:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://storaged:19779/status"]
+      interval: 5s
+      timeout: 5s
+      retries: 18
+      start_period: 5s
+    ports:
+      - "127.0.0.1:9779:9779"
+      - "127.0.0.1:19779:19779"
+      - "19780"
+    volumes:
+      - storage:/data/storage:rw
+
+  graphd:
+    image: vesoft/nebula-graphd:v3.8.0
+    environment:
+      USER: root
+    command:
+      - --local_ip=graphd
+      - --ws_ip=graphd
+      - --meta_server_addrs=metad:9559
+      - --port=9669
+      - --logtostderr=true
+      - --redirect_stdout=false
+      - --v=0
+      - --minloglevel=0
+    depends_on:
+      storaged:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://graphd:19669/status"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 4s
+    ports:
+      - "127.0.0.1:9669:9669"
+      - "127.0.0.1:19669:19669"
+      - "19670"
+
+  studio:
+    image: vesoft/nebula-graph-studio:v3.10.0
+    environment:
+      USER: root
+    ports:
+      - "127.0.0.1:7001:7001"
+    depends_on:
+      graphd:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:7001/"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 6s
+
+  storage-activator:
+    profiles: ["init"]
+    image: docker.io/vesoft/nebula-console:nightly
+    entrypoint: ""
+    command:
+      - sh
+      - -c
+      - |
+        for i in $$(seq 1 20); do
+          output=$$(nebula-console -addr graphd -port 9669 -u root -p nebula -e 'ADD HOSTS "storaged":9779' 2>&1);
+          if [ $$? -eq 0 ] || echo "$$output" | grep -q "Existed"; then
+            echo "Storage host storaged:9779 activated.";
+            exit 0;
+          fi;
+          sleep 2;
+        done;
+        echo "$$output";
+        exit 1
+    depends_on:
+      graphd:
+        condition: service_healthy
+
+volumes:
+  meta:
+    name: slp_nebula_meta
+    external: true
+  storage:
+    name: slp_nebula_storage
+    external: true
