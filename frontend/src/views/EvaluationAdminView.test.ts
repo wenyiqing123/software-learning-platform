@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import EvaluationAdminView from './EvaluationAdminView.vue'
 
-const learning = vi.hoisted(() => ({ evaluationSummary: vi.fn(), exportEvaluationSummary: vi.fn(), compareEvaluations: vi.fn() }))
+const learning = vi.hoisted(() => ({ evaluationSummary: vi.fn(), exportEvaluationSummary: vi.fn(), compareEvaluations: vi.fn(), fetchAgentObservabilityOverview: vi.fn() }))
 vi.mock('../api/client', () => ({
   learningApi: learning,
   apiError: vi.fn((_cause: unknown, fallback: string) => fallback),
@@ -222,6 +222,22 @@ describe('EvaluationAdminView', () => {
     expect(wrapper.get('[data-testid="eval-insufficient-badge"]').text()).toContain('样本不足')
     expect(wrapper.get('[data-testid="eval-compare-compliance"]').text()).toContain('不构成普遍因果结论')
     expect(comparePanel.text()).not.toContain('userId')
+    wrapper.unmount()
+  })
+
+  it('exports anonymous research evidence pack as Markdown and JSON snapshots', async () => {
+    learning.fetchAgentObservabilityOverview.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mount(EvaluationAdminView)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="eval-export-pack-md"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="eval-export-pack-json"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.fetchAgentObservabilityOverview).toHaveBeenCalledTimes(2)
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(2)
+    expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
 })

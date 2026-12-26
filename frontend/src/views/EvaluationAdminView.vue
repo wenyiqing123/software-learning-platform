@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { Download, RefreshCw } from '@lucide/vue'
-import { apiError, learningApi, type EvaluationComparisonReport, type EvaluationSummary } from '../api/client'
+import { apiError, learningApi, type AgentObservabilityOverview, type EvaluationComparisonReport, type EvaluationSummary } from '../api/client'
+import { buildResearchEvidencePackJson, buildResearchEvidencePackMarkdown } from '../domain/researchEvidencePack'
+import { triggerTextDownload } from '../domain/studyStreak'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
@@ -22,6 +24,7 @@ const knownConditions = ref<string[]>([
 ])
 const loading = ref(true)
 const exporting = ref(false)
+const exportingPack = ref(false)
 const exportProgress = useObservableProgress({ mode: 'determinate', delayMs: 150, completeHoldMs: 420 })
 const error = ref('')
 const compareConditionA = ref('')
@@ -183,6 +186,35 @@ async function download() {
   }
 }
 
+async function exportResearchPack(format: 'md' | 'json') {
+  if (exportingPack.value) return
+  exportingPack.value = true
+  try {
+    let observability: AgentObservabilityOverview | null = null
+    if (typeof learningApi.fetchAgentObservabilityOverview === 'function') {
+      try {
+        observability = await learningApi.fetchAgentObservabilityOverview(50)
+      } catch {
+        observability = null
+      }
+    }
+    const payload = {
+      evaluations: rows.value,
+      compareReport: compareReport.value,
+      observability,
+      exportedAt: new Date(),
+    }
+    const stamp = new Date().toISOString().slice(0, 10)
+    if (format === 'json') {
+      triggerTextDownload(`research-evidence-pack-${stamp}.json`, buildResearchEvidencePackJson(payload), 'application/json;charset=utf-8')
+    } else {
+      triggerTextDownload(`research-evidence-pack-${stamp}.md`, buildResearchEvidencePackMarkdown(payload), 'text/markdown;charset=utf-8')
+    }
+  } finally {
+    exportingPack.value = false
+  }
+}
+
 onMounted(() => void load())
 </script>
 
@@ -191,6 +223,8 @@ onMounted(() => void load())
     <SectionHeading :embedded="embedded" title="去标识化学习评估汇总" description="按条件汇总描述性统计（导出仅含匿名编号与评估记录）">
       <div class="row-actions">
         <button class="button button-outline" :disabled="loading" @click="load"><RefreshCw :size="15" />刷新</button>
+        <button type="button" class="button button-outline" :disabled="loading || exportingPack || !rows.length" data-testid="eval-export-pack-md" @click="exportResearchPack('md')"><Download :size="15" />实证包 MD</button>
+        <button type="button" class="button button-outline" :disabled="loading || exportingPack || !rows.length" data-testid="eval-export-pack-json" @click="exportResearchPack('json')"><Download :size="15" />实证包 JSON</button>
         <button class="button button-dark" :disabled="loading || exporting" @click="download"><Download :size="15" />{{ exporting ? '导出中…' : '导出匿名 CSV' }}</button>
       </div>
     </SectionHeading>
