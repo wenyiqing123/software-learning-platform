@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Database, FolderKanban, GraduationCap, MessageCircleQuestion, MessageSquare, Network, PanelLeftOpen, Plus, Settings, Sparkles, Volume2, VolumeX, X } from '@lucide/vue'
+import { Database, Download, FolderKanban, GraduationCap, MessageCircleQuestion, MessageSquare, Network, PanelLeftOpen, Plus, Settings, Sparkles, Volume2, VolumeX, X } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiError, learningApi } from '../api/client'
 import type { TutorSession, StreamAskAttachmentPayload } from '../api/tutor'
@@ -55,6 +55,8 @@ import {
   type TutorQuickPrompt,
 } from '../domain/tutorChat'
 import { contextFromQuery, graphHref, type LearningContext } from '../domain/learningContext'
+import { triggerMarkdownDownload } from '../domain/studyExport'
+import { buildTutorConversationMarkdown } from '../domain/tutorExport'
 import LearningContextActions from '../components/LearningContextActions.vue'
 import TutorConversationList from '../components/TutorConversationList.vue'
 import TutorMessageList from '../components/TutorMessageList.vue'
@@ -779,7 +781,12 @@ const quickPrompts = computed<TutorQuickPrompt[]>(() => {
   const target = entityVal || pointVal
 
   if (!target) {
-    return []
+    return [
+      { tag: '苏格拉底引导', title: '拆解核心概念', prompt: '我想复习软件工程中的黑盒测试与白盒测试，请先通过 1~2 个启发式问题帮我厘清两者的边界。' },
+      { tag: '先修梳理', title: '查看先修依赖路径', prompt: '请结合课程知识图谱，帮我梳理学习数据流图前必须掌握的先修概念与常见依赖关系。' },
+      { tag: '错因剖析', title: '排查易混误区', prompt: '帮我分析需求分析阶段最容易混淆的 3 个概念，并给出判断口诀或对比维度。' },
+      { tag: '复习规划', title: '制定今日微计划', prompt: '请结合我的薄弱知识点和今日待复习进度，帮我拟定一份 20 分钟的高效复习计划提案。' },
+    ]
   }
 
   return [
@@ -802,6 +809,13 @@ const activeSessionTitle = computed(() => {
   if (!sessionId.value) return ''
   return sessions.value.find(s => s.id === sessionId.value)?.title || ''
 })
+
+function exportActiveConversation() {
+  if (!messages.value.length) return
+  const markdown = buildTutorConversationMarkdown(activeSessionTitle.value || 'AI 学习助教对话', messages.value)
+  const stamp = new Date().toISOString().slice(0, 10)
+  triggerMarkdownDownload(`tutor-session-${stamp}.md`, markdown)
+}
 
 async function resolvePointContext() {
   const entity = queryValue(route.query.entity)
@@ -2377,6 +2391,17 @@ function toggleSidebarDesktop() {
           </div>
 
           <div class="tutor-topbar-right">
+            <button
+              v-if="activeActivity === 'chat' && messages.length > 0"
+              type="button"
+              class="tutor-topbar-workspace-btn"
+              data-testid="tutor-export-md"
+              title="导出当前会话为 Markdown 复习记录"
+              @click="exportActiveConversation"
+            >
+              <Download :size="14" aria-hidden="true" />
+              <span>导出对话</span>
+            </button>
             <button
               v-if="activeActivity === 'chat'"
               type="button"

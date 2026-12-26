@@ -32,4 +32,24 @@ describe('TutorConversationList', () => {
     expect(wrapper.text()).toContain('还没有学习会话')
     expect(wrapper.find('[data-testid="tutor-new-session"]').exists()).toBe(true)
   })
+
+  it('filters sessions by keyword and shows no-match hint cleanly', async () => {
+    const wrapper = mount(TutorConversationList, {
+      props: {
+        sessions: [
+          { id: 1, title: '黑白盒测试对比' },
+          { id: 2, title: '数据流图分解原则' },
+        ],
+        activeId: 1,
+      },
+    })
+
+    const input = wrapper.get('[data-testid="tutor-session-search"]')
+    await input.setValue('数据流')
+    expect(wrapper.findAll('.tutor-conversation-item')).toHaveLength(1)
+    expect(wrapper.text()).toContain('数据流图分解原则')
+
+    await input.setValue('不存在的关键词')
+    expect(wrapper.find('[data-testid="tutor-session-no-match"]').exists()).toBe(true)
+  })
 })

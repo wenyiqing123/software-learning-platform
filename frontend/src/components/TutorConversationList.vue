@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { Check, MessageSquare, MessageSquarePlus, PanelLeftClose, Pencil, Plus, Trash2, X } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import { Check, MessageSquare, MessageSquarePlus, PanelLeftClose, Pencil, Plus, Search, Trash2, X } from '@lucide/vue'
 import type { TutorSession } from '../api/tutor'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   sessions: TutorSession[]
   activeId: number | null
   disabled?: boolean
@@ -23,6 +23,13 @@ const emit = defineEmits<{
 
 const editingId = ref<number | null>(null)
 const draftTitle = ref('')
+const searchQuery = ref('')
+
+const filteredSessions = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return props.sessions
+  return props.sessions.filter((item) => (item.title || '').toLowerCase().includes(q))
+})
 
 function beginRename(session: TutorSession) {
   editingId.value = session.id
@@ -79,10 +86,30 @@ function submitRename(id: number) {
     </div>
 
     <div v-else class="tutor-conversation-body">
+      <div class="tutor-session-search" role="search">
+        <Search :size="13" aria-hidden="true" />
+        <input
+          v-model="searchQuery"
+          type="search"
+          aria-label="筛选历史会话"
+          placeholder="搜索会话标题…"
+          data-testid="tutor-session-search"
+        />
+        <button
+          v-if="searchQuery"
+          type="button"
+          class="icon-button tutor-search-clear"
+          aria-label="清空会话搜索"
+          @click="searchQuery = ''"
+        >
+          <X :size="12" />
+        </button>
+      </div>
       <p class="tutor-sidebar-caption">近期会话</p>
-      <nav class="tutor-conversation-items" aria-label="历史会话列表">
+      <p v-if="!filteredSessions.length" class="tutor-session-no-match" data-testid="tutor-session-no-match">未找到匹配的会话</p>
+      <nav v-else class="tutor-conversation-items" aria-label="历史会话列表">
         <div
-          v-for="session in sessions"
+          v-for="session in filteredSessions"
           :key="session.id"
           class="tutor-conversation-item"
           :class="{ active: activeId === session.id }"
@@ -243,6 +270,60 @@ function submitRename(id: number) {
   font-size: 12px;
   font-weight: 650;
   flex-shrink: 0;
+}
+
+.tutor-session-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin-bottom: 10px;
+  padding: 0 8px;
+  color: var(--text-subtle);
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
+}
+
+.tutor-session-search:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: var(--focus-ring);
+}
+
+.tutor-session-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.tutor-session-search input:is(:hover, :focus, :focus-visible) {
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.tutor-search-clear {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+}
+
+.tutor-session-no-match {
+  margin: 12px 0 0;
+  padding: 0 8px;
+  color: var(--text-subtle);
+  font-size: 12px;
 }
 
 .tutor-conversation-items {
