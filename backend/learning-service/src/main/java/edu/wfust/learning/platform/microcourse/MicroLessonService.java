@@ -17,6 +17,7 @@ import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
 import edu.wfust.learning.platform.mapper.MicroLessonMapper;
 import edu.wfust.learning.platform.mapper.QuizQuestionMapper;
+import edu.wfust.learning.platform.seed.Space3TeachingAssetBootstrap;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -51,11 +52,12 @@ public class MicroLessonService {
     private final TransactionTemplate transactionTemplate;
     private final CognitiveDiagnosisCycleMapper cycleMapper;
     private final RedisCacheClient cache;
+    private final Space3TeachingAssetBootstrap assetBootstrap;
 
     public MicroLessonService(CourseMapper courses, CourseStudyMapper study, KnowledgePointMapper points,
                               QuizQuestionMapper questions, MicroLessonMapper drafts, PythonGraphClient graph,
                               AiMicroLessonClient ai, ObjectMapper json, Clock clock) {
-        this(courses, study, points, questions, drafts, graph, ai, json, clock, (TransactionTemplate) null, (CognitiveDiagnosisCycleMapper) null, (RedisCacheClient) null);
+        this(courses, study, points, questions, drafts, graph, ai, json, clock, (TransactionTemplate) null, (CognitiveDiagnosisCycleMapper) null, (RedisCacheClient) null, (Space3TeachingAssetBootstrap) null);
     }
 
     @Autowired
@@ -64,18 +66,20 @@ public class MicroLessonService {
                               AiMicroLessonClient ai, ObjectMapper json, Clock clock,
                               ObjectProvider<TransactionTemplate> transactionTemplateProvider,
                               ObjectProvider<CognitiveDiagnosisCycleMapper> cycleMapperProvider,
-                              ObjectProvider<RedisCacheClient> cacheProvider) {
+                              ObjectProvider<RedisCacheClient> cacheProvider,
+                              ObjectProvider<Space3TeachingAssetBootstrap> assetBootstrapProvider) {
         this(courses, study, points, questions, drafts, graph, ai, json, clock,
                 transactionTemplateProvider == null ? null : transactionTemplateProvider.getIfAvailable(),
                 cycleMapperProvider == null ? null : cycleMapperProvider.getIfAvailable(),
-                cacheProvider == null ? null : cacheProvider.getIfAvailable());
+                cacheProvider == null ? null : cacheProvider.getIfAvailable(),
+                assetBootstrapProvider == null ? null : assetBootstrapProvider.getIfAvailable());
     }
 
     MicroLessonService(CourseMapper courses, CourseStudyMapper study, KnowledgePointMapper points,
                        QuizQuestionMapper questions, MicroLessonMapper drafts, PythonGraphClient graph,
                        AiMicroLessonClient ai, ObjectMapper json, Clock clock,
                        TransactionTemplate transactionTemplate) {
-        this(courses, study, points, questions, drafts, graph, ai, json, clock, transactionTemplate, (CognitiveDiagnosisCycleMapper) null, (RedisCacheClient) null);
+        this(courses, study, points, questions, drafts, graph, ai, json, clock, transactionTemplate, (CognitiveDiagnosisCycleMapper) null, (RedisCacheClient) null, (Space3TeachingAssetBootstrap) null);
     }
 
     MicroLessonService(CourseMapper courses, CourseStudyMapper study, KnowledgePointMapper points,
@@ -84,11 +88,22 @@ public class MicroLessonService {
                        TransactionTemplate transactionTemplate,
                        CognitiveDiagnosisCycleMapper cycleMapper,
                        RedisCacheClient cache) {
+        this(courses, study, points, questions, drafts, graph, ai, json, clock, transactionTemplate, cycleMapper, cache, (Space3TeachingAssetBootstrap) null);
+    }
+
+    MicroLessonService(CourseMapper courses, CourseStudyMapper study, KnowledgePointMapper points,
+                       QuizQuestionMapper questions, MicroLessonMapper drafts, PythonGraphClient graph,
+                       AiMicroLessonClient ai, ObjectMapper json, Clock clock,
+                       TransactionTemplate transactionTemplate,
+                       CognitiveDiagnosisCycleMapper cycleMapper,
+                       RedisCacheClient cache,
+                       Space3TeachingAssetBootstrap assetBootstrap) {
         this.courses = courses; this.study = study; this.points = points; this.questions = questions;
         this.drafts = drafts; this.graph = graph; this.ai = ai; this.json = json; this.clock = clock;
         this.transactionTemplate = transactionTemplate;
         this.cycleMapper = cycleMapper;
         this.cache = cache;
+        this.assetBootstrap = assetBootstrap;
     }
 
     @PreAuthorize("hasRole('ADMIN')")
@@ -181,6 +196,9 @@ public class MicroLessonService {
 
     @PreAuthorize("isAuthenticated()")
     public DraftView published(Long courseId, Long sectionId) {
+        if (assetBootstrap != null && !assetBootstrap.isFullyCompleted()) {
+            assetBootstrap.seedIfNeeded();
+        }
         enabledCourse(courseId);
         MicroLessonDraftEntity row = drafts.published(courseId, sectionId);
         if (row == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "本小节暂未发布微课");

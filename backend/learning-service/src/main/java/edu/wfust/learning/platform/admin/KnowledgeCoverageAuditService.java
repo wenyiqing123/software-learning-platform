@@ -3,6 +3,9 @@ package edu.wfust.learning.platform.admin;
 import edu.wfust.learning.platform.entity.CourseEntity;
 import edu.wfust.learning.platform.mapper.AdminContentAuditMapper;
 import edu.wfust.learning.platform.mapper.CourseMapper;
+import edu.wfust.learning.platform.seed.Space3TeachingAssetBootstrap;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -20,13 +23,35 @@ public class KnowledgeCoverageAuditService {
 
     private final CourseMapper courses;
     private final AdminContentAuditMapper auditMapper;
+    private final Space3TeachingAssetBootstrap assetBootstrap;
 
     public KnowledgeCoverageAuditService(CourseMapper courses, AdminContentAuditMapper auditMapper) {
+        this(courses, auditMapper, (Space3TeachingAssetBootstrap) null);
+    }
+
+    @Autowired
+    public KnowledgeCoverageAuditService(
+        CourseMapper courses,
+        AdminContentAuditMapper auditMapper,
+        ObjectProvider<Space3TeachingAssetBootstrap> assetBootstrapProvider
+    ) {
+        this(courses, auditMapper, assetBootstrapProvider == null ? null : assetBootstrapProvider.getIfAvailable());
+    }
+
+    KnowledgeCoverageAuditService(
+        CourseMapper courses,
+        AdminContentAuditMapper auditMapper,
+        Space3TeachingAssetBootstrap assetBootstrap
+    ) {
         this.courses = courses;
         this.auditMapper = auditMapper;
+        this.assetBootstrap = assetBootstrap;
     }
 
     public CoverageAuditReport audit(Long courseId) {
+        if (assetBootstrap != null && !assetBootstrap.isFullyCompleted()) {
+            assetBootstrap.seedIfNeeded();
+        }
         String courseName = "全部课程";
         if (courseId != null) {
             CourseEntity course = courses.selectById(courseId);
