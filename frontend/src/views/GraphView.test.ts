@@ -4,18 +4,25 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import GraphView from './GraphView.vue'
 
 const graphApi = vi.hoisted(() => ({
-  instances: [] as Array<{ on: ReturnType<typeof vi.fn>; render: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }>,
+  instances: [] as Array<{ options?: unknown; on: ReturnType<typeof vi.fn>; render: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> }>,
   graph: vi.fn(),
   knowledgePoints: vi.fn(),
   learningPath: vi.fn(),
+  weakKnowledgeEdges: vi.fn(),
+  submitWrongQuestionVerifyAttempt: vi.fn(),
+  submitAnswer: vi.fn(),
 }))
 
 vi.mock('@antv/g6', () => ({
   Graph: class {
+    options?: unknown
     on = vi.fn()
     render = vi.fn().mockResolvedValue(undefined)
     destroy = vi.fn()
-    constructor() { graphApi.instances.push(this) }
+    constructor(opts?: unknown) {
+      this.options = opts
+      graphApi.instances.push(this)
+    }
   },
 }))
 vi.mock('../components/ThreeGraphCanvas.vue', () => ({ default: { template: '<div data-testid="three-graph" />', props: ['nodes', 'edges', 'selectedId'] } }))
@@ -280,5 +287,201 @@ describe('knowledge graph view modes', () => {
     await flushPromises()
     expect(richWrapper.find('[data-testid="knowledge-graph"]').exists()).toBe(true)
     richWrapper.unmount()
+  })
+
+  it('highlights personal weak knowledge edges with dashed G6 stroke and lights them solid after 2-step cloze + server verification', async () => {
+    graphApi.weakKnowledgeEdges.mockResolvedValue({
+      focusEntity: '需求分析',
+      weakPointCount: 1,
+      items: [
+        {
+          id: 'weak-11-1',
+          courseId: 1,
+          knowledgePointId: 11,
+          knowledgePointName: '需求分析',
+          subject: '需求分析',
+          predicate: '引出',
+          object: '系统设计',
+          score: 0.92,
+          sourceKind: 'WRONG_QUESTION',
+          remediationMode: 'WRONG_REMEDIATION',
+          effectiveMastery: 35,
+          reasonHint: '错题待消错（阶段衔接混淆）：混淆了需求分析与系统设计交付物边界。',
+          clozeKind: 'PREDICATE',
+          clozeOptions: ['包含', '引出', '依赖于', '替代'],
+          sourceQuestionId: 101,
+          verificationQuestion: {
+            id: 102,
+            courseId: 1,
+            knowledgePointId: 11,
+            type: 'SINGLE',
+            stem: '需求分析阶段完成后直接引出的下一核心设计阶段是？',
+            options: [
+              { key: 'A', text: '系统设计' },
+              { key: 'B', text: '退役销毁' },
+            ],
+            knowledgePoint: '需求分析',
+            difficulty: 2,
+          },
+        },
+      ],
+    })
+    graphApi.submitWrongQuestionVerifyAttempt.mockResolvedValue({
+      attemptId: 9001,
+      sourceQuestionId: 101,
+      attemptQuestionId: 102,
+      correct: true,
+      correctAnswer: ['A'],
+      explanation: '需求分析确认做什么，随后引出系统设计解决怎么做。',
+      verificationMode: 'SIMILAR_VARIANT',
+      verifiedCount: 2,
+      targetVerifyCount: 2,
+      autoMastered: true,
+      remediationStatus: 'VERIFIED',
+      projectedMasteryDelta: 25,
+      nextAction: '已完成验证式消错！',
+    })
+
+    let learningChangedCount = 0
+    const onLearningChanged = () => { learningChangedCount++ }
+    window.addEventListener('learning:changed', onLearningChanged)
+
+    const wrapper = await renderGraphMode()
+    try {
+      await wrapper.get('[data-testid="graph-weak-edges-toggle"]').trigger('click')
+      await flushPromises()
+
+      expect(graphApi.weakKnowledgeEdges).toHaveBeenCalledWith({ courseId: undefined, entity: '需求分析' })
+      expect(wrapper.find('[data-testid="weak-edge-repair-panel"]').exists()).toBe(true)
+
+      // 校验 G6 最新渲染实例已将该薄弱边设为虚线 lineDash: [6, 5]
+      const dashedInstance = graphApi.instances[graphApi.instances.length - 1]!
+      const dashedEdges = (dashedInstance.options as { data?: { edges?: Array<{ style?: { lineDash?: number[] } }> } })?.data?.edges ?? []
+      expect(dashedEdges[0]?.style?.lineDash).toEqual([6, 5])
+
+      // Step 1：完成三元组关系完形校准（选“引出”）
+      await wrapper.get('[data-testid="weak-cloze-opt-引出"]').trigger('click')
+      await flushPromises()
+
+      // Step 2：完成关联变式真题服务端判分（选 A 并提交）
+      await wrapper.get('[data-testid="weak-verify-opt-A"]').trigger('click')
+      await wrapper.get('[data-testid="weak-verify-submit"]').trigger('click')
+      await flushPromises()
+
+      expect(graphApi.submitWrongQuestionVerifyAttempt).toHaveBeenCalledWith(101, {
+        attemptQuestionId: 102,
+        answer: ['A'],
+      })
+      expect(learningChangedCount).toBeGreaterThanOrEqual(1)
+      expect(wrapper.get('[data-testid="weak-edge-repair-panel"]').text()).toContain('已点亮修补')
+
+      // 校验修补通过后 G6 重绘为实线边（lineDash 清空）
+      const repairedInstance = graphApi.instances[graphApi.instances.length - 1]!
+      const repairedEdges = (repairedInstance.options as { data?: { edges?: Array<{ style?: { lineDash?: number[] } }> } })?.data?.edges ?? []
+      expect(repairedEdges[0]?.style?.lineDash).toBeUndefined()
+    } finally {
+      window.removeEventListener('learning:changed', onLearningChanged)
+      wrapper.unmount()
+    }
+  })
+
+  it('guards weak-edge repair against wrong cloze or failed grading and purges state on session:changed', async () => {
+    graphApi.weakKnowledgeEdges.mockResolvedValue({
+      focusEntity: '需求分析',
+      weakPointCount: 1,
+      items: [
+        {
+          id: 'weak-11-2',
+          courseId: 1,
+          knowledgePointId: 11,
+          knowledgePointName: '需求分析',
+          subject: '需求分析',
+          predicate: '引出',
+          object: '系统设计',
+          score: 0.9,
+          sourceKind: 'LOW_RETENTION',
+          remediationMode: 'MASTERY_BOOST',
+          effectiveMastery: 42,
+          reasonHint: '按 14 天记忆半衰期计算当前有效保持度为 42%（低于 60% 巩固阈值）。',
+          clozeKind: 'PREDICATE',
+          clozeOptions: ['包含', '引出', '依赖于', '替代'],
+          sourceQuestionId: 105,
+          verificationQuestion: {
+            id: 105,
+            courseId: 1,
+            knowledgePointId: 11,
+            type: 'SINGLE',
+            stem: '需求分析之后衔接的阶段是？',
+            options: [
+              { key: 'A', text: '系统设计' },
+              { key: 'B', text: '编码部署' },
+            ],
+            knowledgePoint: '需求分析',
+            difficulty: 1,
+          },
+        },
+      ],
+    })
+    graphApi.submitAnswer.mockResolvedValueOnce({
+      correct: false,
+      correctAnswer: ['A'],
+      explanation: '请区分设计阶段与部署阶段。',
+    })
+
+    const wrapper = await renderGraphMode()
+    try {
+      await wrapper.get('[data-testid="graph-weak-edges-toggle"]').trigger('click')
+      await flushPromises()
+
+      // 选错完形谓词时不解锁步骤 2
+      await wrapper.get('[data-testid="weak-cloze-opt-包含"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="weak-cloze-retry-hint"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="weak-verify-submit"]').exists()).toBe(false)
+
+      // 选对完形谓词解锁步骤 2，但服务端判分返回 correct: false 时保持虚线不误点亮
+      await wrapper.get('[data-testid="weak-cloze-opt-引出"]').trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-testid="weak-verify-opt-B"]').trigger('click')
+      await wrapper.get('[data-testid="weak-verify-submit"]').trigger('click')
+      await flushPromises()
+
+      expect(graphApi.submitAnswer).toHaveBeenCalledWith(105, ['B'])
+      expect(wrapper.find('[data-testid="weak-verify-retry-hint"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="weak-edge-repaired-banner"]').exists()).toBe(false)
+      const latestInstance = graphApi.instances[graphApi.instances.length - 1]!
+      const latestEdges = (latestInstance.options as { data?: { edges?: Array<{ style?: { lineDash?: number[] } }> } })?.data?.edges ?? []
+      expect(latestEdges[0]?.style?.lineDash).toEqual([6, 5])
+
+      // 切号/登出时自动清零薄弱边诊断状态
+      window.dispatchEvent(new Event('session:changed'))
+      await flushPromises()
+      expect(wrapper.find('[data-testid="weak-edge-repair-panel"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('auto-opens weak knowledge edge diagnosis when navigated with ?weakEdges=1 query deep link', async () => {
+    graphApi.weakKnowledgeEdges.mockResolvedValue({
+      focusEntity: '需求分析',
+      weakPointCount: 1,
+      items: [],
+    })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/knowledge', component: GraphView },
+        { path: '/tutor', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/knowledge?entity=需求分析&weakEdges=1')
+    await router.isReady()
+    const wrapper = mount(GraphView, { global: { plugins: [router] } })
+    await flushPromises()
+
+    expect(graphApi.weakKnowledgeEdges).toHaveBeenCalledWith({ courseId: undefined, entity: '需求分析' })
+    expect(wrapper.find('[data-testid="weak-edge-repair-panel"]').exists()).toBe(true)
+    wrapper.unmount()
   })
 })

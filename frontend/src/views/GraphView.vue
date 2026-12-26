@@ -2,8 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Graph } from '@antv/g6'
-import { ArrowUpRight, BookOpen, CheckSquare, CircleHelp, Clock3, GitCommitHorizontal, GraduationCap, Network, Plus, Sparkles } from '@lucide/vue'
-import { learningApi, type GraphResponse, type KnowledgePoint } from '../api/client'
+import { ArrowUpRight, BookOpen, CheckSquare, CircleHelp, Clock3, GitCommitHorizontal, GraduationCap, Network, Plus, Sparkles, Wrench } from '@lucide/vue'
+import { learningApi, type GraphEdge, type GraphNode, type GraphResponse, type KnowledgePoint, type WeakKnowledgeEdgeItem } from '../api/client'
 import { useTheme } from '../composables/useTheme'
 import { computeNodeDegrees, findEntityBridgePath, mergeGraphResponses, selectSpecificNeighborsForExpansion } from '../domain/graphAlgorithms'
 import { bindGraphViewportSync, graphViewportPadding, type GraphViewportInstance } from '../domain/graphViewport'
@@ -16,6 +16,7 @@ import ThreeGraphCanvas from '../components/ThreeGraphCanvas.vue'
 import GraphEvidenceDrawer, { type EvidenceTriple } from '../components/GraphEvidenceDrawer.vue'
 import ConceptComparisonPanel from '../components/ConceptComparisonPanel.vue'
 import GraphTripleQuizPanel from '../components/GraphTripleQuizPanel.vue'
+import WeakEdgeRepairPanel from '../components/WeakEdgeRepairPanel.vue'
 import BlurReveal from '../components/BlurReveal.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
@@ -60,10 +61,68 @@ const expandingHop = ref(false)
 const bridgeTarget = ref('')
 const bridgeChecked = ref(false)
 const relationFilter = ref('ALL')
+const weakModeOpen = ref(route.query.weakEdges === '1' || route.query.weakEdges === 'true')
+const weakEdgesLoading = ref(false)
+const weakEdgesError = ref('')
+const weakEdgeItems = ref<WeakKnowledgeEdgeItem[]>([])
+const selectedWeakEdgeId = ref('')
+const repairedWeakEdgeIds = ref<string[]>([])
+const repairedWeakEdgeKeys = ref<string[]>([])
+let weakReqSeq = 0
+
+function makeEdgeTripleKey(source: string, label: string, target: string): string {
+  return `${source.trim()}\t${label.trim()}\t${target.trim()}`
+}
+
+const activeWeakEdgeByKey = computed(() => {
+  const map = new Map<string, WeakKnowledgeEdgeItem>()
+  if (!weakModeOpen.value) return map
+  for (const item of weakEdgeItems.value) {
+    map.set(makeEdgeTripleKey(item.subject, item.predicate, item.object), item)
+  }
+  return map
+})
+
+const repairedWeakKeySet = computed(() => new Set(repairedWeakEdgeKeys.value))
+
+const displayGraphNodes = computed<GraphNode[]>(() => {
+  if (!weakModeOpen.value || !weakEdgeItems.value.length || !graphData.value.available) {
+    return graphData.value.nodes
+  }
+  const seen = new Set(graphData.value.nodes.map((n) => n.id))
+  const extra: GraphNode[] = []
+  for (const item of weakEdgeItems.value) {
+    for (const endpoint of [item.subject, item.object]) {
+      const id = endpoint.trim()
+      if (id && !seen.has(id)) {
+        seen.add(id)
+        extra.push({ id, label: id })
+      }
+    }
+  }
+  return extra.length ? [...graphData.value.nodes, ...extra] : graphData.value.nodes
+})
+
+const displayGraphEdges = computed<GraphEdge[]>(() => {
+  if (!weakModeOpen.value || !weakEdgeItems.value.length || !graphData.value.available) {
+    return graphData.value.edges
+  }
+  const seen = new Set(graphData.value.edges.map((e) => makeEdgeTripleKey(e.source, e.label, e.target)))
+  const extra: GraphEdge[] = []
+  for (const item of weakEdgeItems.value) {
+    const key = makeEdgeTripleKey(item.subject, item.predicate, item.object)
+    if (!seen.has(key)) {
+      seen.add(key)
+      extra.push({ source: item.subject, target: item.object, label: item.predicate, score: item.score })
+    }
+  }
+  return extra.length ? [...graphData.value.edges, ...extra] : graphData.value.edges
+})
+
 const { isDark } = useTheme()
-const relationOptions = computed(() => Array.from(new Set(graphData.value.edges.map(edge => edge.label))).sort())
-const visibleEdges = computed(() => relationFilter.value === 'ALL' ? graphData.value.edges : graphData.value.edges.filter(edge => edge.label === relationFilter.value))
-const nodeDegrees = computed(() => computeNodeDegrees(graphData.value.nodes, visibleEdges.value))
+const relationOptions = computed(() => Array.from(new Set(displayGraphEdges.value.map(edge => edge.label))).sort())
+const visibleEdges = computed(() => relationFilter.value === 'ALL' ? displayGraphEdges.value : displayGraphEdges.value.filter(edge => edge.label === relationFilter.value))
+const nodeDegrees = computed(() => computeNodeDegrees(displayGraphNodes.value, visibleEdges.value))
 const bridgeResult = computed(() => {
   if (!bridgeChecked.value || !bridgeTarget.value.trim()) return null
   return findEntityBridgePath(visibleEdges.value, selectedNode.value, bridgeTarget.value)
@@ -90,17 +149,19 @@ async function drawGraph() {
   await nextTick()
   if (!graphHost.value) return
   destroyGraph()
-  if (!graphData.value.nodes.length || !graphData.value.edges.length) return
+  if (!displayGraphNodes.value.length || !visibleEdges.value.length) return
 
   const dark = isDark.value
   const palette = graph2d(dark)
+  const weakByKey = activeWeakEdgeByKey.value
+  const repairedKeys = repairedWeakKeySet.value
   const instance = new Graph({
     container: graphHost.value,
     autoResize: true,
     autoFit: 'view',
     padding: graphViewportPadding(isFullscreen.value),
     data: {
-      nodes: graphData.value.nodes.map((node) => {
+      nodes: displayGraphNodes.value.map((node) => {
         const isSelected = node.id === selectedNode.value
         const isBridge = bridgeNodeSet.value.has(node.id)
         const degree = nodeDegrees.value.get(node.id) || 0
@@ -125,24 +186,44 @@ async function drawGraph() {
           },
         }
       }),
-      edges: visibleEdges.value.map((edge, index) => ({
-        id: 'edge-' + index,
-        source: edge.source,
-        target: edge.target,
-        data: { label: edge.label },
-        style: {
-          stroke: bridgeNodeSet.value.has(edge.source) && bridgeNodeSet.value.has(edge.target)
-            ? palette.edgeBridgeStroke
-            : palette.edgeDefaultStroke,
-          lineWidth: bridgeNodeSet.value.has(edge.source) && bridgeNodeSet.value.has(edge.target) ? 2.2 : 1.4,
-          endArrow: true,
-          labelText: edge.label,
-          labelFill: palette.edgeLabelFill,
-          labelFontSize: 12,
-          labelBackground: true,
-          labelBackgroundFill: palette.edgeLabelBackgroundFill,
-        },
-      })),
+      edges: visibleEdges.value.map((edge, index) => {
+        const tripleKey = makeEdgeTripleKey(edge.source, edge.label, edge.target)
+        const weakItem = weakByKey.get(tripleKey)
+        const isRepairedEdge = Boolean(weakItem && repairedKeys.has(tripleKey))
+        const isUnrepairedWeakEdge = Boolean(weakItem && !isRepairedEdge)
+        const isBridgeEdge = bridgeNodeSet.value.has(edge.source) && bridgeNodeSet.value.has(edge.target)
+        const strokeColor = isRepairedEdge
+          ? palette.edgeRepairedStroke
+          : isUnrepairedWeakEdge
+            ? palette.edgeWeakStroke
+            : isBridgeEdge
+              ? palette.edgeBridgeStroke
+              : palette.edgeDefaultStroke
+        const strokeWidth = isRepairedEdge
+          ? 2.4
+          : isUnrepairedWeakEdge
+            ? 2.3
+            : isBridgeEdge
+              ? 2.2
+              : 1.4
+        return {
+          id: weakItem ? 'weak-g6-' + weakItem.id : 'edge-' + index,
+          source: edge.source,
+          target: edge.target,
+          data: { label: edge.label, weakEdgeId: weakItem?.id },
+          style: {
+            stroke: strokeColor,
+            lineWidth: strokeWidth,
+            ...(isUnrepairedWeakEdge ? { lineDash: [6, 5] } : {}),
+            endArrow: true,
+            labelText: edge.label,
+            labelFill: palette.edgeLabelFill,
+            labelFontSize: 12,
+            labelBackground: true,
+            labelBackgroundFill: palette.edgeLabelBackgroundFill,
+          },
+        }
+      }),
     },
     layout: { type: 'force', preventOverlap: true, linkDistance: 160, nodeSize: 56, gravity: 14 },
     behaviors: ['drag-canvas', 'zoom-canvas', 'drag-element', 'click-select'],
@@ -153,6 +234,12 @@ async function drawGraph() {
   instance.on('node:click', (event) => {
     const nodeId = (event as { target?: { id?: string } }).target?.id
     if (typeof nodeId === 'string') { selectedNode.value = nodeId; evidenceOpen.value = true }
+  })
+  instance.on('edge:click', (event) => {
+    const rawId = (event as { target?: { id?: string } }).target?.id
+    if (typeof rawId === 'string' && rawId.startsWith('weak-g6-')) {
+      selectedWeakEdgeId.value = rawId.slice('weak-g6-'.length)
+    }
   })
   await instance.render()
   viewportSync.syncFit(false)
@@ -200,7 +287,11 @@ async function searchEntity(value = entity.value) {
       }
     }
     graphData.value = merged
-    if (renderMode.value === '2d') void drawGraph()
+    if (weakModeOpen.value) {
+      await loadWeakEdges(normalized)
+    } else if (renderMode.value === '2d') {
+      void drawGraph()
+    }
     if (merged.available) graphRenderSeq.value++
     if (isTwoHop) expandProgress.complete({ label: '2 跳邻域图谱检索完成' })
   } catch {
@@ -342,16 +433,95 @@ function setHopDepth(depth: 1 | 2) {
   if (mode.value === 'graph') void searchEntity(entity.value)
 }
 
+async function loadWeakEdges(focusTarget = selectedNode.value) {
+  if (typeof learningApi.weakKnowledgeEdges !== 'function') return
+  const seq = ++weakReqSeq
+  weakEdgesLoading.value = true
+  weakEdgesError.value = ''
+  try {
+    const res = await learningApi.weakKnowledgeEdges({
+      courseId: courseId.value,
+      entity: focusTarget.trim() || undefined,
+    })
+    if (seq !== weakReqSeq) return
+    const items = Array.isArray(res?.items) ? res.items : []
+    weakEdgeItems.value = items
+    if (!items.some((item) => item.id === selectedWeakEdgeId.value)) {
+      selectedWeakEdgeId.value = items[0]?.id ?? ''
+    }
+    if (mode.value === 'graph' && renderMode.value === '2d' && graphData.value.available) {
+      await drawGraph()
+    }
+  } catch {
+    if (seq !== weakReqSeq) return
+    weakEdgeItems.value = []
+    weakEdgesError.value = '薄弱知识边诊断暂时不可用，请确认知识图谱服务已连接。'
+    if (mode.value === 'graph' && renderMode.value === '2d' && graphData.value.available) {
+      await drawGraph()
+    }
+  } finally {
+    if (seq === weakReqSeq) {
+      weakEdgesLoading.value = false
+    }
+  }
+}
+
+async function toggleWeakMode() {
+  weakModeOpen.value = !weakModeOpen.value
+  if (weakModeOpen.value) {
+    await loadWeakEdges(selectedNode.value)
+  } else {
+    weakEdgesError.value = ''
+    if (mode.value === 'graph' && renderMode.value === '2d' && graphData.value.available) {
+      await drawGraph()
+    }
+  }
+}
+
+function handleWeakEdgeRepaired(item: WeakKnowledgeEdgeItem) {
+  if (!repairedWeakEdgeIds.value.includes(item.id)) {
+    repairedWeakEdgeIds.value = [...repairedWeakEdgeIds.value, item.id]
+  }
+  const key = makeEdgeTripleKey(item.subject, item.predicate, item.object)
+  if (!repairedWeakEdgeKeys.value.includes(key)) {
+    repairedWeakEdgeKeys.value = [...repairedWeakEdgeKeys.value, key]
+  }
+  if (mode.value === 'graph' && renderMode.value === '2d' && graphData.value.available) {
+    void drawGraph()
+  }
+}
+
+function resetWeakSessionState() {
+  weakReqSeq++
+  weakModeOpen.value = false
+  weakEdgesLoading.value = false
+  weakEdgesError.value = ''
+  weakEdgeItems.value = []
+  selectedWeakEdgeId.value = ''
+  repairedWeakEdgeIds.value = []
+  repairedWeakEdgeKeys.value = []
+  if (mode.value === 'graph' && renderMode.value === '2d' && graphData.value.available) {
+    void drawGraph()
+  }
+}
+
 watch(relationFilter, () => {
   if (renderMode.value === '2d') void drawGraph()
   if (graphData.value.available) graphRenderSeq.value++
 })
 watch(isDark, () => { if (mode.value === 'graph' && renderMode.value === '2d' && graphData.value.available) void drawGraph() })
+watch(() => route.query.weakEdges, (next) => {
+  if ((next === '1' || next === 'true') && !weakModeOpen.value) {
+    mode.value = 'graph'
+    void toggleWeakMode()
+  }
+})
 
 onMounted(() => {
   void loadKnowledgePoints()
   if (mode.value === 'graph') searchEntity(routeEntity || new URLSearchParams(window.location.search).get('entity') || entity.value)
   window.addEventListener('knowledge:select', onSelectEntity)
+  window.addEventListener('session:changed', resetWeakSessionState)
 })
 function onSelectEntity(event: Event) {
   const value = (event as CustomEvent<string>).detail
@@ -366,6 +536,7 @@ function onSelectEntity(event: Event) {
 onBeforeUnmount(() => {
   if (searchTimer) clearTimeout(searchTimer)
   window.removeEventListener('knowledge:select', onSelectEntity)
+  window.removeEventListener('session:changed', resetWeakSessionState)
   destroyGraph()
 })
 </script>
@@ -381,10 +552,21 @@ onBeforeUnmount(() => {
     <GraphTripleQuizPanel v-else-if="mode === 'quiz'" id="kg-triple-quiz-panel" role="tabpanel" :graph-data="graphData" :selected-entity="selectedNode" :graph-error="error" :expanding="expandingHop" :loading="loading" @expand-hop="expandSelectedNode" @focus-entity="focusComparedEntity" @retry="searchEntity()" />
     <div v-else id="knowledge-graph-panel" class="graph-browser" role="tabpanel">
     <section class="graph-toolbar" aria-label="图谱数据概况">
-      <span class="graph-count" :class="{ 'is-loading-stat': loading }"><Network :size="16" />{{ graphData.nodes.length }} 个实体</span>
-      <span class="graph-count" :class="{ 'is-loading-stat': loading }">{{ graphData.edges.length }} 条关系</span>
+      <span class="graph-count" :class="{ 'is-loading-stat': loading }"><Network :size="16" />{{ displayGraphNodes.length }} 个实体</span>
+      <span class="graph-count" :class="{ 'is-loading-stat': loading }">{{ displayGraphEdges.length }} 条关系</span>
       <span class="graph-count" :class="{ 'is-loading-stat': loading }">当前查询：{{ selectedNode }}</span>
       <div class="graph-hop-controls">
+        <button
+          type="button"
+          class="button button-outline button-small graph-weak-toggle"
+          :class="{ 'is-weak-active': weakModeOpen }"
+          :aria-pressed="weakModeOpen"
+          data-testid="graph-weak-edges-toggle"
+          @click="toggleWeakMode()"
+        >
+          <Wrench :size="14" aria-hidden="true" />
+          <span>{{ weakModeOpen ? '关闭薄弱边诊断' : '薄弱知识边诊断' }}</span>
+        </button>
         <div v-squash-track="{ itemSelector: '.graph-hop-btn', variant: 'accent-soft' }" class="graph-hop-pills" role="group" aria-label="图谱探索跳数">
           <button type="button" class="graph-hop-btn" :class="{ active: hopDepth === 1 }" data-testid="graph-hop-1" @click="setHopDepth(1)">1 跳邻域</button>
           <button type="button" class="graph-hop-btn" :class="{ active: hopDepth === 2 }" data-testid="graph-hop-2" @click="setHopDepth(2)">2 跳扩展</button>
@@ -429,10 +611,10 @@ onBeforeUnmount(() => {
           @mode-change="switchRenderMode"
           @fullscreen-change="onFullscreenChange"
         >
-          <ThreeGraphCanvas v-if="renderMode === '3d'" :nodes="graphData.nodes" :edges="visibleEdges" :selected-id="selectedNode" @select="selectedNode = $event" />
+          <ThreeGraphCanvas v-if="renderMode === '3d'" :nodes="displayGraphNodes" :edges="visibleEdges" :selected-id="selectedNode" @select="selectedNode = $event" />
           <div v-else ref="graphHost" class="graph-canvas" data-testid="knowledge-graph"></div>
           <template #footer>
-            <div class="graph-viewport-footer"><div class="graph-legend"><span><i class="legend-node"></i>课程知识点</span><span><i class="legend-line"></i>知识关系</span><span class="graph-hint"><CircleHelp :size="14" />拖动节点或画布探索</span></div><div v-squash-track="{ itemSelector: 'button', variant: 'surface' }" v-floating-dock="{ itemSelector: 'button', variant: 'pill', singleRowScroll: false, expandContainer: false, maxLiftPx: 3.5, maxScale: 1.12, maxMarginBonusPx: 2.5, maxTotalExpandPx: 14 }" class="graph-examples"><span>快速查看</span><button v-for="item in exampleEntities" :key="item" :class="{ active: entity.trim() === item }" :aria-pressed="entity.trim() === item" @click="searchEntity(item)"><span class="dock-label">{{ item }}</span></button></div></div>
+            <div class="graph-viewport-footer"><div class="graph-legend"><span><i class="legend-node"></i>课程知识点</span><span><i class="legend-line"></i>知识关系</span><span v-if="weakModeOpen"><i class="legend-line-weak"></i>待修补薄弱边</span><span v-if="weakModeOpen && repairedWeakEdgeIds.length"><i class="legend-line-repaired"></i>已点亮修补</span><span class="graph-hint"><CircleHelp :size="14" />拖动节点或画布探索</span></div><div v-squash-track="{ itemSelector: 'button', variant: 'surface' }" v-floating-dock="{ itemSelector: 'button', variant: 'pill', singleRowScroll: false, expandContainer: false, maxLiftPx: 3.5, maxScale: 1.12, maxMarginBonusPx: 2.5, maxTotalExpandPx: 14 }" class="graph-examples"><span>快速查看</span><button v-for="item in exampleEntities" :key="item" :class="{ active: entity.trim() === item }" :aria-pressed="entity.trim() === item" @click="searchEntity(item)"><span class="dock-label">{{ item }}</span></button></div></div>
           </template>
           <template #overlay>
             <article v-if="selectedNode" class="fullscreen-node-card">
@@ -455,6 +637,18 @@ onBeforeUnmount(() => {
             <ContentSkeleton variant="graph-sidebar" :delay-ms="0" :exiting="exiting" label="正在整理实体关联与证据三元组" />
           </template>
           <div v-if="!loading" ref="entityPanelRef" class="entity-panel-body" :class="{ 'is-chart-in-view': entityPanelInView }">
+            <WeakEdgeRepairPanel
+              v-if="weakModeOpen"
+              :loading="weakEdgesLoading"
+              :error="weakEdgesError"
+              :items="weakEdgeItems"
+              :selected-edge-id="selectedWeakEdgeId"
+              :repaired-ids="repairedWeakEdgeIds"
+              @select="selectedWeakEdgeId = $event"
+              @repaired="handleWeakEdgeRepaired"
+              @retry="loadWeakEdges(selectedNode)"
+              @focus-entity="searchEntity($event)"
+            />
             <BlurReveal :active="!loading" :reveal-key="graphRenderSeq" :blur-px="10" :duration-ms="540" :delay-ms="80">
               <p class="eyebrow">{{ graphData.available ? '当前选中实体' : '查询实体' }}</p><h2>{{ selectedNode }}</h2><span v-if="graphData.available" class="entity-type">课程知识点</span>
               <div class="entity-stats"><div><strong><AnimatedNumber :value="selectedRelations.length" :ready="!loading" :in-view="entityPanelInView" /></strong><span>关联关系</span></div><div><strong><AnimatedNumber :value="graphData.evidence.length" :ready="!loading" :in-view="entityPanelInView" /></strong><span>证据三元组</span></div></div>
@@ -621,6 +815,25 @@ onBeforeUnmount(() => {
 .graph-hop-btn.active {
   color: var(--accent-strong);
   background: var(--accent-soft);
+}
+.graph-weak-toggle.is-weak-active {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger-strong);
+}
+.legend-line-weak {
+  display: inline-block;
+  width: 16px;
+  height: 0;
+  border-top: 2px dashed var(--danger);
+  vertical-align: middle;
+}
+.legend-line-repaired {
+  display: inline-block;
+  width: 16px;
+  height: 2px;
+  background: var(--accent);
+  vertical-align: middle;
 }
 .graph-bridge-panel {
   display: grid;

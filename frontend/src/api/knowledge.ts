@@ -1,6 +1,15 @@
 import type { AxiosProgressEvent } from 'axios'
 import { api } from './http'
-import type { GraphResponse, KnowledgePoint, LearningReport, MasteryMap, PrerequisitePath, PrerequisiteQualityReport, StudyPortfolio } from './types'
+import type {
+  GraphResponse,
+  KnowledgePoint,
+  LearningReport,
+  MasteryMap,
+  PrerequisitePath,
+  PrerequisiteQualityReport,
+  StudyPortfolio,
+  WeakKnowledgeEdgesResponse,
+} from './types'
 
 export const knowledgePoints = (courseId?: number) => api.get<KnowledgePoint[]>('/knowledge/points', { params: courseId ? { courseId } : undefined }).then((r) => r.data)
 export const learningPath = (targetId: number) => api.get<PrerequisitePath>('/knowledge/learning-path', { params: { targetId } }).then((r) => r.data)
@@ -18,3 +27,10 @@ export const exportLearningReport = (
   ...(onDownloadProgress ? { onDownloadProgress } : {}),
 }).then((r) => r.data as Blob)
 export const graph = (entity: string) => api.get<GraphResponse>('/knowledge/graph', { params: { entity } }).then((r) => r.data)
+export const weakKnowledgeEdges = (params: { courseId?: number; entity?: string } = {}) =>
+  api.get<WeakKnowledgeEdgesResponse>('/knowledge/weak-edges', {
+    params: {
+      ...(params.courseId !== undefined ? { courseId: params.courseId } : {}),
+      ...(params.entity ? { entity: params.entity } : {}),
+    },
+  }).then((r) => r.data)

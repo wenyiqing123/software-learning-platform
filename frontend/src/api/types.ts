@@ -14,6 +14,40 @@ export interface TripleProvenance {
 export interface GraphNode { id: string; label: string; category?: string }
 export interface GraphEdge { source: string; target: string; label: string; score?: number }
 export interface GraphResponse { nodes: GraphNode[]; edges: GraphEdge[]; evidence: unknown[]; available: boolean }
+export interface WeakEdgeQuestionOption { key: string; text: string }
+export interface WeakEdgeQuestionView {
+  id: number
+  courseId?: number | null
+  knowledgePointId?: number | null
+  type: 'SINGLE' | 'MULTIPLE' | 'TRUE_FALSE' | string
+  stem: string
+  options: WeakEdgeQuestionOption[]
+  knowledgePoint?: string
+  difficulty?: number
+}
+export interface WeakKnowledgeEdgeItem {
+  id: string
+  courseId?: number | null
+  knowledgePointId: number
+  knowledgePointName: string
+  subject: string
+  predicate: string
+  object: string
+  score: number
+  sourceKind: 'WRONG_QUESTION' | 'LOW_RETENTION' | string
+  remediationMode: 'WRONG_REMEDIATION' | 'MASTERY_BOOST' | string
+  effectiveMastery: number
+  reasonHint: string
+  clozeKind: 'PREDICATE' | string
+  clozeOptions: string[]
+  sourceQuestionId: number
+  verificationQuestion: WeakEdgeQuestionView
+}
+export interface WeakKnowledgeEdgesResponse {
+  focusEntity: string
+  weakPointCount: number
+  items: WeakKnowledgeEdgeItem[]
+}
 export type ReviewUrgency = 'FRESH' | 'FADING' | 'DUE'
 export interface KnowledgePoint { id: number; courseId: number; chapterId: number; name: string; graphEntity: string; description?: string; sortOrder: number; mastery: number; peakMastery?: number; effectiveMastery?: number; daysSinceLastPractice?: number; reviewUrgency?: ReviewUrgency }
 export interface PrerequisitePathNode { id: number; courseId: number; chapterId: number; name: string; graphEntity: string; mastery: number; prerequisiteIds: number[]; status: 'MASTERED' | 'IN_PROGRESS' | 'UP_NEXT' | 'BLOCKED'; peakMastery?: number; effectiveMastery?: number; daysSinceLastPractice?: number; reviewUrgency?: ReviewUrgency }
