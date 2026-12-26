@@ -23,6 +23,7 @@ async function mountPage() {
       { path: '/notes', component: NotesAndBookmarksView },
       { path: '/courses', component: { template: '<div />' } },
       { path: '/practice', component: { template: '<div />' } },
+      { path: '/flashcards', component: { template: '<div />' } },
       { path: '/knowledge', component: { template: '<div />' } },
     ],
   })
@@ -76,6 +77,8 @@ describe('NotesAndBookmarksView', () => {
     await flushPromises()
 
     expect(wrapper.findAll('[data-testid="notes-hub-card"]')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="note-go-flashcards"]').attributes('href')).toBe('/flashcards')
+    expect(wrapper.find('[data-testid="note-go-weak-edges"]').attributes('href')).toContain('/knowledge?weakEdges=1')
 
     // 按标签筛选
     const tagBtn = wrapper.findAll('.notes-tag-pill').find((btn) => btn.text().includes('#易错点'))

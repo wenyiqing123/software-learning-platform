@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, CircleAlert, Eye, GraduationCap, Layers, Network, RotateCw } from '@lucide/vue'
+import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, CircleAlert, Eye, GraduationCap, Layers, Lightbulb, Network, RotateCw } from '@lucide/vue'
 import { api, apiError, learningApi } from '../api/client'
 import type { FlashcardItem } from '../api/flashcards'
 import { getSpacedRatingPreviews } from '../domain/graphAlgorithms'
@@ -32,6 +32,105 @@ const error = ref('')
 const feedbackNotice = ref('')
 const sessionReviewedCount = ref(0)
 let cardLoadSeq = 0
+let hintReqSeq = 0
+
+interface KgHintTriple {
+  source: string
+  label: string
+  target: string
+  revealed: boolean
+}
+
+const hintOpen = ref(false)
+const hintLoading = ref(false)
+const hintError = ref('')
+const hintUnavailable = ref(false)
+const hintTriples = ref<KgHintTriple[]>([])
+
+function resetKgHintState() {
+  hintReqSeq += 1
+  hintOpen.value = false
+  hintLoading.value = false
+  hintError.value = ''
+  hintUnavailable.value = false
+  hintTriples.value = []
+}
+
+function extractHintTriples(edges: unknown[], evidence: unknown[]): KgHintTriple[] {
+  const out: KgHintTriple[] = []
+  const seen = new Set<string>()
+  const push = (source: unknown, label: unknown, target: unknown) => {
+    const s = typeof source === 'string' ? source.trim() : ''
+    const l = typeof label === 'string' ? label.trim() : ''
+    const t = typeof target === 'string' ? target.trim() : ''
+    if (!s || !l || !t) return
+    const key = `${s}|${l}|${t}`
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push({ source: s, label: l, target: t, revealed: false })
+  }
+  for (const edge of edges) {
+    if (out.length >= 3) break
+    if (edge && typeof edge === 'object') {
+      const e = edge as Record<string, unknown>
+      push(e.source, e.label ?? e.relation ?? e.predicate, e.target)
+    }
+  }
+  if (out.length < 3) {
+    for (const ev of evidence) {
+      if (out.length >= 3) break
+      if (ev && typeof ev === 'object') {
+        const item = ev as Record<string, unknown>
+        push(
+          item.source ?? item.subject ?? item.head,
+          item.label ?? item.predicate ?? item.relation,
+          item.target ?? item.object ?? item.tail,
+        )
+      }
+    }
+  }
+  return out
+}
+
+async function toggleKgHint() {
+  const card = currentCard.value
+  if (!card) return
+  if (hintOpen.value) {
+    resetKgHintState()
+    return
+  }
+  const entity = card.graphEntity || card.name
+  const seq = ++hintReqSeq
+  hintOpen.value = true
+  hintLoading.value = true
+  hintError.value = ''
+  hintUnavailable.value = false
+  hintTriples.value = []
+  try {
+    const res = await learningApi.graph(entity)
+    if (seq !== hintReqSeq) return
+    if (res?.available === false) {
+      hintUnavailable.value = true
+      return
+    }
+    hintTriples.value = extractHintTriples(
+      Array.isArray(res?.edges) ? res.edges : [],
+      Array.isArray(res?.evidence) ? res.evidence : [],
+    )
+  } catch (cause) {
+    if (seq !== hintReqSeq) return
+    hintError.value = apiError(cause, '知识图谱骨架线索暂时无法读取，请稍后重试。')
+  } finally {
+    if (seq === hintReqSeq) {
+      hintLoading.value = false
+    }
+  }
+}
+
+function revealKgHint(index: number) {
+  const target = hintTriples.value[index]
+  if (target) target.revealed = true
+}
 
 const ratingPreviews = getSpacedRatingPreviews()
 
@@ -44,6 +143,7 @@ const cardResetKey = computed(() =>
 function resetCardToFront() {
   cardResetEpoch.value += 1
   flipped.value = false
+  resetKgHintState()
 }
 
 async function loadCourses() {
@@ -344,6 +444,52 @@ onBeforeUnmount(() => {
             <h2 class="flashcard-concept">{{ currentCard.name }}</h2>
             <p class="flashcard-entity-pill">图谱实体：{{ currentCard.graphEntity || currentCard.name }}</p>
             <p class="flashcard-prompt-copy">请尝试不看提示，口头复述该概念的核心定义、工程用途及常见联系…</p>
+            <div class="flashcard-hint-actions" @click.stop @keydown.space.stop>
+              <button
+                type="button"
+                class="button button-outline button-small"
+                data-testid="flashcard-kg-hint-toggle"
+                :aria-expanded="hintOpen"
+                @click.stop="toggleKgHint"
+              >
+                <Lightbulb :size="14" aria-hidden="true" />
+                {{ hintOpen ? '收起图谱线索' : '三元组骨架提示' }}
+              </button>
+            </div>
+            <div
+              v-if="hintOpen"
+              class="flashcard-hint-box"
+              data-testid="flashcard-kg-hint-box"
+              role="region"
+              aria-label="知识图谱三元组骨架线索"
+              @click.stop
+              @keydown.space.stop
+            >
+              <p v-if="hintLoading" class="flashcard-hint-meta">正在检索图谱三元组骨架…</p>
+              <p v-else-if="hintUnavailable" class="flashcard-hint-meta">知识图谱服务暂未在线，暂时无法加载骨架线索。</p>
+              <p v-else-if="hintError" class="flashcard-hint-meta">{{ hintError }}</p>
+              <p v-else-if="!hintTriples.length" class="flashcard-hint-meta">当前概念暂未检索到可展示的三元组线索。</p>
+              <ul v-else class="flashcard-hint-list">
+                <li v-for="(triple, tIdx) in hintTriples" :key="`${triple.source}-${triple.target}-${tIdx}`" class="flashcard-hint-item">
+                  <span class="flashcard-hint-triple">
+                    <strong>{{ triple.source }}</strong>
+                    <span class="flashcard-hint-rel" :class="{ 'is-revealed': triple.revealed }">
+                      {{ triple.revealed ? triple.label : '？' }}
+                    </span>
+                    <strong>{{ triple.target }}</strong>
+                  </span>
+                  <button
+                    v-if="!triple.revealed"
+                    type="button"
+                    class="text-button"
+                    :data-testid="`flashcard-kg-hint-reveal-${tIdx}`"
+                    @click.stop="revealKgHint(tIdx)"
+                  >
+                    揭晓关系
+                  </button>
+                </li>
+              </ul>
+            </div>
             <span class="flashcard-flip-cta"><Eye :size="15" aria-hidden="true" />点击卡片或按空格键查看参考要点</span>
           </div>
         </template>
@@ -496,6 +642,14 @@ onBeforeUnmount(() => {
 .flashcard-concept { margin: 0; font-size: 24px; color: var(--text); line-height: 1.3; overflow-wrap: anywhere; }
 .flashcard-entity-pill { margin: 0; padding: 4px 12px; max-width: 100%; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-strong); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .flashcard-prompt-copy { margin: 4px 0 0; max-width: 52ch; color: var(--text-muted); font-size: 14px; line-height: 1.65; }
+.flashcard-hint-actions { display: flex; justify-content: center; }
+.flashcard-hint-box { width: min(560px, 100%); padding: 10px 14px; border: 1px dashed var(--border-default); border-radius: var(--radius-sm); background: var(--surface-tint); text-align: left; }
+.flashcard-hint-meta { margin: 0; color: var(--text-muted); font-size: 12px; text-align: center; }
+.flashcard-hint-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.flashcard-hint-item { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; color: var(--text); }
+.flashcard-hint-triple { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.flashcard-hint-rel { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--surface); border: 1px solid var(--border-default); color: var(--text-muted); font-size: 12px; font-weight: 600; }
+.flashcard-hint-rel.is-revealed { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
 .flashcard-flip-cta { margin-top: 8px; display: inline-flex; align-items: center; gap: 6px; color: var(--accent-strong); font-size: 13px; font-weight: 600; }
 
 .flashcard-back-body {

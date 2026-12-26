@@ -497,6 +497,24 @@ async function printHandout() {
                 >
                   <CheckSquare :size="14" />专项练习<ArrowUpRight :size="13" />
                 </RouterLink>
+                <RouterLink
+                  v-if="item.knowledgePointId"
+                  class="text-button"
+                  to="/flashcards"
+                  data-testid="note-go-flashcards"
+                  @click.stop
+                >
+                  <Layers :size="14" />去闪卡<ArrowUpRight :size="13" />
+                </RouterLink>
+                <RouterLink
+                  v-if="item.knowledgePointId"
+                  class="text-button"
+                  :to="{ path: '/knowledge', query: { weakEdges: '1' } }"
+                  data-testid="note-go-weak-edges"
+                  @click.stop
+                >
+                  <Network :size="14" />图谱诊断<ArrowUpRight :size="13" />
+                </RouterLink>
               </div>
               <div class="notes-hub-card-tools">
                 <button
@@ -614,6 +632,22 @@ async function printHandout() {
                   :to="{ path: '/practice', query: { knowledgePointId: String(note.knowledgePointId) } }"
                 >
                   <CheckSquare :size="14" />专项练习<ArrowUpRight :size="13" />
+                </RouterLink>
+                <RouterLink
+                  v-if="note.knowledgePointId"
+                  class="text-button"
+                  to="/flashcards"
+                  data-testid="note-go-flashcards"
+                >
+                  <Layers :size="14" />去闪卡<ArrowUpRight :size="13" />
+                </RouterLink>
+                <RouterLink
+                  v-if="note.knowledgePointId"
+                  class="text-button"
+                  :to="{ path: '/knowledge', query: { weakEdges: '1' } }"
+                  data-testid="note-go-weak-edges"
+                >
+                  <Network :size="14" />图谱诊断<ArrowUpRight :size="13" />
                 </RouterLink>
               </footer>
             </template>
@@ -880,6 +914,22 @@ async function printHandout() {
               @click="viewingNote = null"
             >
               <CheckSquare :size="14" />专项练习<ArrowUpRight :size="13" />
+            </RouterLink>
+            <RouterLink
+              v-if="viewingNote.knowledgePointId"
+              class="text-button"
+              to="/flashcards"
+              @click="viewingNote = null"
+            >
+              <Layers :size="14" />去闪卡<ArrowUpRight :size="13" />
+            </RouterLink>
+            <RouterLink
+              v-if="viewingNote.knowledgePointId"
+              class="text-button"
+              :to="{ path: '/knowledge', query: { weakEdges: '1' } }"
+              @click="viewingNote = null"
+            >
+              <Network :size="14" />图谱诊断<ArrowUpRight :size="13" />
             </RouterLink>
           </div>
         </footer>

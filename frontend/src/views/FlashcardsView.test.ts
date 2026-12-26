@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   getCourses: vi.fn(),
   flashcards: vi.fn(),
   reviewFlashcard: vi.fn(),
+  graph: vi.fn(),
 }))
 
 vi.mock('../api/client', () => ({
@@ -15,6 +16,7 @@ vi.mock('../api/client', () => ({
   learningApi: {
     flashcards: mocks.flashcards,
     reviewFlashcard: mocks.reviewFlashcard,
+    graph: mocks.graph,
   },
 }))
 
@@ -155,6 +157,48 @@ describe('FlashcardsView', () => {
     expect(surface.attributes('aria-pressed')).toBe('true')
     expect(router.currentRoute.value.path).toBe('/knowledge')
     expect(router.currentRoute.value.query).toEqual({ entity: '需求分析', courseId: '1' })
+    wrapper.unmount()
+  })
+
+  it('lazy-loads masked Space 3 KG triple skeleton hints on front face, reveals on click, discards stale race, and resets on card switch', async () => {
+    let resolveCard1!: (val: unknown) => void
+    mocks.graph.mockImplementationOnce(() => new Promise((res) => { resolveCard1 = res }))
+
+    const { wrapper } = await mountFlashcards()
+    expect(mocks.graph).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-testid="flashcard-kg-hint-toggle"]').trigger('click')
+    expect(mocks.graph).toHaveBeenCalledWith('需求分析')
+
+    // 切到第 2 张卡后再让第 1 张卡的旧请求返回 -> 严禁串台展示旧提示
+    await wrapper.get('[data-testid="flashcard-next"]').trigger('click')
+    await flushPromises()
+    resolveCard1({
+      available: true,
+      nodes: [],
+      edges: [{ source: '需求分析', label: '引出', target: '系统设计', score: 0.9 }],
+      evidence: [],
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="flashcard-kg-hint-box"]').exists()).toBe(false)
+
+    // 为第 2 张卡重新请求真实三元组线索，默认遮蔽谓词，点击后揭晓
+    mocks.graph.mockResolvedValueOnce({
+      available: true,
+      nodes: [],
+      edges: [{ source: '数据流图DFD', label: '包含', target: '加工', score: 0.95 }],
+      evidence: [],
+    })
+    await wrapper.get('[data-testid="flashcard-kg-hint-toggle"]').trigger('click')
+    await flushPromises()
+
+    const hintBox = wrapper.get('[data-testid="flashcard-kg-hint-box"]')
+    expect(hintBox.text()).toContain('数据流图DFD')
+    expect(hintBox.text()).toContain('加工')
+    expect(hintBox.text()).not.toContain('包含')
+
+    await wrapper.get('[data-testid="flashcard-kg-hint-reveal-0"]').trigger('click')
+    expect(wrapper.get('[data-testid="flashcard-kg-hint-box"]').text()).toContain('包含')
     wrapper.unmount()
   })
 })
