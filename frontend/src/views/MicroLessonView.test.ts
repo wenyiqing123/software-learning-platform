@@ -72,7 +72,7 @@ describe('MicroLessonView', () => {
       throw new Error('unexpected path: ' + path)
     })
 
-    const wrapper = mount(MicroLessonView)
+    const wrapper = await mountMicroLesson()
     await flushPromises()
     expect(wrapper.find('.feedback-error').exists()).toBe(true)
     expect(wrapper.text()).toContain('暂时无法完成请求')
@@ -107,7 +107,7 @@ describe('MicroLessonView', () => {
       throw new Error('unexpected path: ' + path)
     })
 
-    const wrapper = mount(MicroLessonView)
+    const wrapper = await mountMicroLesson()
     await flushPromises()
     expect(wrapper.text()).toContain('加工表示数据变换')
 
@@ -166,7 +166,13 @@ describe('MicroLessonView', () => {
 
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: '/micro-lessons', component: MicroLessonView }],
+      routes: [
+        { path: '/micro-lessons', component: MicroLessonView },
+        { path: '/knowledge', component: { template: '<div />' } },
+        { path: '/tutor', component: { template: '<div />' } },
+        { path: '/practice', component: { template: '<div />' } },
+        { path: '/courses', component: { template: '<div />' } },
+      ],
     })
     await router.push('/micro-lessons?courseId=2&knowledgePointId=42')
     await router.isReady()

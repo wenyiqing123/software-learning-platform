@@ -18,6 +18,9 @@ async function mountWithRouter(component: typeof ReviewView | typeof StudyPlanVi
     { path: '/wrong-book', component: { template: '<div />' } },
     { path: '/courses', component: { template: '<div />' } },
     { path: '/recommendations', component: { template: '<div />' } },
+    { path: '/knowledge', component: { template: '<div />' } },
+    { path: '/tutor', component: { template: '<div />' } },
+    { path: '/practice', component: { template: '<div />' } },
   ] })
   await router.push(path); await router.isReady()
   return mount(component, { global: { plugins: [router] } })

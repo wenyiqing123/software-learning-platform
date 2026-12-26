@@ -20,6 +20,8 @@ async function mountPage() {
     { path: '/courses', component: { template: '<div />' } },
     { path: '/practice', component: { template: '<div />' } },
     { path: '/review', component: { template: '<div />' } },
+    { path: '/knowledge', component: { template: '<div />' } },
+    { path: '/tutor', component: { template: '<div />' } },
   ] })
   await router.push('/mastery-map')
   await router.isReady()

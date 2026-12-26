@@ -14,7 +14,7 @@ const reading = { courseId: 1, name: '软件工程', code: 'SE', term: '2026 秋
     { id: 102, knowledgePointId: 12, knowledgePointName: 'DFD', graphEntity: '数据流图DFD', title: '理解数据流', objectives: ['检查平衡'], content: [{ heading: '数据与处理', paragraphs: ['描述数据的变换。'] }], resources: [], completed: false },
   ] }] }
 async function render(component: typeof CourseView | typeof AdminView, path = '/courses') {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/courses', component: CourseView }, { path: '/admin', component: AdminView }, { path: '/knowledge', component: { template: '<div />' } }, { path: '/practice', component: { template: '<div />' } }] })
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/courses', component: CourseView }, { path: '/admin', component: AdminView }, { path: '/knowledge', component: { template: '<div />' } }, { path: '/practice', component: { template: '<div />' } }, { path: '/tutor', component: { template: '<div />' } }] })
   await router.push(path); await router.isReady()
   const wrapper = mount(component, { global: { plugins: [router] } })
   await flushPromises()
