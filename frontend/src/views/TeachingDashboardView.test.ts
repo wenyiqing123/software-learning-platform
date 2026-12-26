@@ -25,9 +25,22 @@ beforeEach(() => {
   })
 })
 
+function makeTeachingRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/teaching-dashboard', component: TeachingDashboardView },
+      { path: '/admin/content', component: { template: '<div>Content</div>' } },
+    ],
+  })
+}
+
 describe('TeachingDashboardView', () => {
   it('shows anonymous aggregate metrics and reloads selected range', async () => {
-    const wrapper = mount(TeachingDashboardView)
+    const router = makeTeachingRouter()
+    await router.push('/teaching-dashboard')
+    await router.isReady()
+    const wrapper = mount(TeachingDashboardView, { global: { plugins: [router] } })
     await flushPromises()
     expect(wrapper.text()).toContain('匿名聚合')
     expect(wrapper.text()).toContain('4 人')
@@ -54,7 +67,10 @@ describe('TeachingDashboardView', () => {
       if (path === '/admin/teaching-dashboard') return { data: null }
       throw new Error('unexpected path: ' + path)
     })
-    const wrapper = mount(TeachingDashboardView)
+    const router = makeTeachingRouter()
+    await router.push('/teaching-dashboard')
+    await router.isReady()
+    const wrapper = mount(TeachingDashboardView, { global: { plugins: [router] } })
     await flushPromises()
     expect(wrapper.text()).toContain('暂无教学聚合数据')
     expect(wrapper.find('.teaching-kpis').exists()).toBe(false)
@@ -90,7 +106,10 @@ describe('TeachingDashboardView', () => {
       throw new Error('unexpected path: ' + path)
     })
 
-    const wrapper = mount(TeachingDashboardView)
+    const router = makeTeachingRouter()
+    await router.push('/teaching-dashboard')
+    await router.isReady()
+    const wrapper = mount(TeachingDashboardView, { global: { plugins: [router] } })
     await flushPromises()
     const panel = wrapper.get('[data-testid="teaching-diagnosis-panel"]')
     expect(panel.text()).toContain('6 次')
@@ -175,8 +194,17 @@ describe('TeachingDashboardView', () => {
     const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:teaching-report')
     const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/teaching-dashboard', component: TeachingDashboardView },
+        { path: '/admin/content', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/teaching-dashboard')
+    await router.isReady()
 
-    const wrapper = mount(TeachingDashboardView)
+    const wrapper = mount(TeachingDashboardView, { global: { plugins: [router] } })
     await flushPromises()
 
     await wrapper.get('[data-testid="teaching-export-csv"]').trigger('click')

@@ -16,9 +16,25 @@ beforeEach(() => {
   })
 })
 
+async function mountMicroLesson() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/micro-lessons', component: MicroLessonView },
+      { path: '/knowledge', component: { template: '<div />' } },
+      { path: '/tutor', component: { template: '<div />' } },
+      { path: '/practice', component: { template: '<div />' } },
+      { path: '/courses', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/micro-lessons')
+  await router.isReady()
+  return mount(MicroLessonView, { global: { plugins: [router] } })
+}
+
 describe('MicroLessonView', () => {
   it('shows only the published evidence and learning structure', async () => {
-    const wrapper = mount(MicroLessonView)
+    const wrapper = await mountMicroLesson()
     await flushPromises()
     expect(wrapper.text()).toContain('加工表示数据变换')
     expect(wrapper.text()).toContain('加工 — 命名 — 动宾短语')
@@ -36,7 +52,7 @@ describe('MicroLessonView', () => {
       throw new Error('unexpected path: ' + path)
     })
 
-    const wrapper = mount(MicroLessonView)
+    const wrapper = await mountMicroLesson()
     await flushPromises()
     expect(wrapper.find('.feedback-error').exists()).toBe(false)
     expect(wrapper.find('.feedback-empty').exists()).toBe(true)
