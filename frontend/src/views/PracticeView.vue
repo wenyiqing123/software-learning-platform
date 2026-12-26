@@ -9,6 +9,7 @@ import SectionHeading from '../components/SectionHeading.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
 import WrongQuestionWorkbenchModal from '../components/WrongQuestionWorkbenchModal.vue'
 import PracticeQuestionCard from '../components/PracticeQuestionCard.vue'
+import PracticeMockExamPanel from '../components/PracticeMockExamPanel.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import {
@@ -79,6 +80,12 @@ const targeted = computed(() => route.query.questionId !== undefined || route.qu
 const batchIds = computed(() => parseQuestionIds(route.query.questionIds))
 const isBatch = computed(() => batchIds.value.length > 0)
 const showFilterToolbar = computed(() => !targeted.value && !isBatch.value && route.query.knowledgePointId === undefined)
+const practiceMode = ref<'drill' | 'exam'>(route.query.mode === 'exam' ? 'exam' : 'drill')
+watch(() => route.query.mode, (next) => {
+  if (showFilterToolbar.value) {
+    practiceMode.value = next === 'exam' ? 'exam' : 'drill'
+  }
+})
 
 const kpFilterOptions = computed(() => {
   const seen = new Set<string>()
@@ -531,7 +538,40 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-stack">
-    <SectionHeading :title="wrongItemId !== undefined ? '重新练习这道错题' : '课程练习'" description="服务端实时判分并同步错题状态" />
+    <SectionHeading :title="wrongItemId !== undefined ? '重新练习这道错题' : '课程练习'" description="服务端实时判分并同步错题状态">
+      <div
+        v-if="showFilterToolbar"
+        v-squash-track="{ variant: 'surface' }"
+        class="practice-mode-switch"
+        role="tablist"
+        aria-label="练习模式切换"
+      >
+        <button
+          type="button"
+          role="tab"
+          class="practice-mode-btn"
+          :class="{ active: practiceMode === 'drill' }"
+          :aria-selected="practiceMode === 'drill'"
+          data-testid="practice-mode-drill"
+          @click="practiceMode = 'drill'"
+        >
+          逐题精练
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="practice-mode-btn"
+          :class="{ active: practiceMode === 'exam' }"
+          :aria-selected="practiceMode === 'exam'"
+          data-testid="practice-mode-exam"
+          @click="practiceMode = 'exam'"
+        >
+          限时模拟考场
+        </button>
+      </div>
+    </SectionHeading>
+    <PracticeMockExamPanel v-if="showFilterToolbar && practiceMode === 'exam'" />
+    <template v-else>
     <section
       v-if="showFilterToolbar && (courses.length > 0 || rawQuestions.length > 1)"
       class="practice-filter-bar workspace-toolbar"
@@ -787,6 +827,7 @@ onBeforeUnmount(() => {
     </template>
     <div v-else-if="!serviceError" class="empty-state"><CircleHelp :size="24" /><strong>当前范围暂无可用题目</strong><span>可返回课程列表选择其他知识点。</span><button class="text-button" @click="router.push('/courses')">查看课程 <ArrowRight :size="14" /></button></div>
     </SkeletonCrossfade>
+    </template>
     <WrongQuestionWorkbenchModal
       :open="workbenchOpen"
       :question-id="question?.id ?? null"
@@ -1173,6 +1214,31 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   font-size: 12px;
   cursor: pointer;
+}
+.practice-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+}
+.practice-mode-btn {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color var(--motion), background-color var(--motion);
+}
+.practice-mode-btn.active {
+  color: var(--accent-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
 }
 .batch-summary-actions {
   display: flex;
