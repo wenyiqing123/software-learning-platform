@@ -43,6 +43,7 @@ import java.util.Objects;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -224,9 +225,10 @@ public class AgentRunController {
         private final SseEmitter emitter;
         private final ScheduledExecutorService deadlines;
         private final Runnable releaseAll;
+        private final ReentrantLock lock = new ReentrantLock();
         private volatile Disposable disposable;
         private volatile ScheduledFuture<?> deadlineFuture;
-        private boolean terminal;
+        private volatile boolean terminal;
 
         private ResumeSseSession(
                 TutorAgentOrchestrator orchestrator,
@@ -250,91 +252,126 @@ public class AgentRunController {
             this.releaseAll = releaseAll;
         }
 
-        synchronized void start() {
-            emitter.onCompletion(this::cancel);
-            emitter.onError(err -> cancel());
-            emitter.onTimeout(this::timeout);
-            if (deadlines != null) {
-                deadlineFuture = deadlines.schedule(this::timeout, timeoutBudget.toMillis(), TimeUnit.MILLISECONDS);
+        void start() {
+            lock.lock();
+            try {
+                emitter.onCompletion(this::cancel);
+                emitter.onError(err -> cancel());
+                emitter.onTimeout(this::timeout);
+                if (deadlines != null) {
+                    deadlineFuture = deadlines.schedule(this::timeout, timeoutBudget.toMillis(), TimeUnit.MILLISECONDS);
+                }
+                send("status", Map.of("stage", "generating", "resumingRunId", prepared.metadata().runId()));
+                this.disposable = orchestrator.startResumeStream(
+                        prepared,
+                        studentId,
+                        authorization,
+                        traceId,
+                        timeoutBudget,
+                        this::sendTrace,
+                        chunk -> send("delta", Map.of("content", chunk)),
+                        this::complete,
+                        this::fail
+                );
+            } finally {
+                lock.unlock();
             }
-            send("status", Map.of("stage", "generating", "resumingRunId", prepared.metadata().runId()));
-            this.disposable = orchestrator.startResumeStream(
-                    prepared,
-                    studentId,
-                    authorization,
-                    traceId,
-                    timeoutBudget,
-                    this::sendTrace,
-                    chunk -> send("delta", Map.of("content", chunk)),
-                    this::complete,
-                    this::fail
-            );
         }
 
-        private synchronized void sendTrace(String eventName, Map<String, Object> payload) {
-            if (!terminal && eventName != null && payload != null) {
-                send(eventName, payload);
+        private void sendTrace(String eventName, Map<String, Object> payload) {
+            lock.lock();
+            try {
+                if (!terminal && eventName != null && payload != null) {
+                    send(eventName, payload);
+                }
+            } finally {
+                lock.unlock();
             }
         }
 
-        private synchronized void complete(AnswerResponse response) {
-            if (terminal) {
-                return;
+        private void complete(AnswerResponse response) {
+            lock.lock();
+            try {
+                if (terminal) {
+                    return;
+                }
+                if (send("done", response)) {
+                    terminal = true;
+                    cleanup(false);
+                    emitter.complete();
+                }
+            } finally {
+                lock.unlock();
             }
-            if (send("done", response)) {
+        }
+
+        private void fail(Throwable err) {
+            lock.lock();
+            try {
+                if (terminal) {
+                    return;
+                }
+                AiFailure failure = err instanceof AiFailure known ? known : AiFailure.model(err);
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("code", failure.code());
+                payload.put("message", failure.getMessage());
+                payload.put("configured", failure.configured());
+                if (traceId != null && !traceId.isBlank()) {
+                    payload.put("traceId", traceId);
+                }
+                send("error", payload);
                 terminal = true;
                 cleanup(false);
                 emitter.complete();
+            } finally {
+                lock.unlock();
             }
         }
 
-        private synchronized void fail(Throwable err) {
-            if (terminal) {
-                return;
-            }
-            AiFailure failure = err instanceof AiFailure known ? known : AiFailure.model(err);
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("code", failure.code());
-            payload.put("message", failure.getMessage());
-            payload.put("configured", failure.configured());
-            if (traceId != null && !traceId.isBlank()) {
-                payload.put("traceId", traceId);
-            }
-            send("error", payload);
-            terminal = true;
-            cleanup(false);
-            emitter.complete();
-        }
-
-        private synchronized void timeout() {
-            if (terminal) {
-                return;
-            }
-            if (disposable != null) {
-                disposable.dispose();
-            }
-            fail(new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "RESUME_TIMEOUT", "断点续跑请求超时，请稍后重试。", true));
-        }
-
-        private synchronized void cancel() {
-            if (terminal) {
-                return;
-            }
-            terminal = true;
-            cleanup(true);
-        }
-
-        private synchronized boolean send(String name, Object payload) {
-            if (terminal) {
-                return false;
-            }
+        private void timeout() {
+            lock.lock();
             try {
-                emitter.send(SseEmitter.event().name(name).data(payload, MediaType.APPLICATION_JSON));
-                return true;
-            } catch (IOException | IllegalStateException ex) {
+                if (terminal) {
+                    return;
+                }
+                if (disposable != null) {
+                    disposable.dispose();
+                }
+                fail(new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "RESUME_TIMEOUT", "断点续跑请求超时，请稍后重试。", true));
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        private void cancel() {
+            lock.lock();
+            try {
+                if (terminal) {
+                    return;
+                }
                 terminal = true;
                 cleanup(true);
-                return false;
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        private boolean send(String name, Object payload) {
+            lock.lock();
+            try {
+                if (terminal) {
+                    return false;
+                }
+                try {
+                    emitter.send(SseEmitter.event().name(name).data(payload, MediaType.APPLICATION_JSON));
+                    return true;
+                } catch (IOException | IllegalStateException ex) {
+                    terminal = true;
+                    cleanup(true);
+                    return false;
+                }
+            } finally {
+                lock.unlock();
             }
         }
 

@@ -69,6 +69,17 @@ class AppObservabilityTests(unittest.TestCase):
         self.assertEqual(parse_err.headers.get("x-request-id"), "trace-parse-500")
         self.assertNotIn("C:\\secret\\internal", parse_err.text)
 
+    def test_health_does_not_leak_host_paths_or_internal_nebula_endpoint(self):
+        resp = asyncio.run(self._request("GET", "/health"))
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertEqual(payload.get("status"), "UP")
+        self.assertNotIn("project_root", payload)
+        self.assertNotIn("scoring_model_path", payload)
+        self.assertNotIn("nebula", payload)
+        self.assertTrue(payload.get("nebulaConfigured"))
+        self.assertTrue(payload.get("scoringModelConfigured"))
+
 
 if __name__ == "__main__":
     unittest.main()

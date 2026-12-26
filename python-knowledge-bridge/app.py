@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import contextvars
 import hmac
 import logging
@@ -47,7 +48,18 @@ logger = logging.getLogger("uvicorn.error")
 if not any(isinstance(flt, _TraceIdLogFilter) for flt in logger.filters):
     logger.addFilter(_TraceIdLogFilter())
 knowledge_service = KnowledgeService(settings)
-app = FastAPI(title="Software Learning Knowledge & TTS Bridge", version="0.2.0")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    asyncio.create_task(asyncio.to_thread(warmup_voice_clone))
+    try:
+        yield
+    finally:
+        knowledge_service.close()
+
+
+app = FastAPI(title="Software Learning Knowledge & TTS Bridge", version="0.2.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -91,9 +103,8 @@ def _require_internal_token(request: Request) -> None:
 def health() -> dict:
     return {
         "status": "UP",
-        "project_root": str(settings.project_root),
-        "scoring_model_path": str(settings.scoring_model_path),
-        "nebula": f"{settings.nebula_host}:{settings.nebula_port}",
+        "nebulaConfigured": bool(settings.nebula_host and settings.nebula_port),
+        "scoringModelConfigured": bool(settings.scoring_model_path),
     }
 
 
@@ -229,16 +240,6 @@ def upsert_knowledge_triples_internal(request: TriplesUpsertRequest) -> TriplesU
     except Exception as exc:
         logger.exception("[traceId=%s] 知识图谱受控写入失败", REQUEST_ID_CTX.get(), exc_info=exc)
         raise HTTPException(status_code=503, detail="知识图谱写入服务暂不可用") from exc
-
-
-@app.on_event("startup")
-async def startup_warmup() -> None:
-    asyncio.create_task(asyncio.to_thread(warmup_voice_clone))
-
-
-@app.on_event("shutdown")
-def shutdown() -> None:
-    knowledge_service.close()
 
 
 if __name__ == "__main__":
