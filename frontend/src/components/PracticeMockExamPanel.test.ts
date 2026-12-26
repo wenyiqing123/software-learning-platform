@@ -124,4 +124,32 @@ describe('PracticeMockExamPanel', () => {
     expect(wrapper.get('[data-testid="mock-exam-result"]').text()).toContain('已到时间自动交卷')
     wrapper.unmount()
   })
+
+  it('supports preset wrong-book question ids for timed wrong-question drills', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/practice', component: PracticeMockExamPanel },
+        { path: '/knowledge', component: { template: '<div />' } },
+        { path: '/wrong-book', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/practice?mode=exam&source=wrong-book&questionIds=102')
+    await router.isReady()
+    const wrapper = mount(PracticeMockExamPanel, {
+      props: { presetQuestionIds: [102], presetTitle: '错题专测' },
+      global: { plugins: [router] },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('错题专测（共 1 题）')
+    expect(wrapper.find('[data-testid="mock-exam-course"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="mock-exam-start"]').trigger('click')
+    await flushPromises()
+
+    expect(mockApi.questions).toHaveBeenCalledWith(undefined, undefined)
+    expect(wrapper.text()).toContain('测试用例需要包含预期输出')
+    expect(wrapper.text()).not.toContain('等价类划分属于哪类测试方法')
+    wrapper.unmount()
+  })
 })

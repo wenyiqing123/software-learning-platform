@@ -230,6 +230,16 @@ function startBatchReview() {
   if (!ids.length) return
   void router.push({ path: '/practice', query: { questionIds: ids.join(',') } })
 }
+function startWrongTimedExam() {
+  const pool = items.value.filter(item => item.status !== 'MASTERED')
+  const source = pool.length ? pool : pending.value
+  const ids = source.slice(0, 20).map(item => item.questionId).filter(id => Number.isSafeInteger(id) && id > 0)
+  if (!ids.length) return
+  void router.push({
+    path: '/practice',
+    query: { mode: 'exam', source: 'wrong-book', questionIds: ids.join(',') },
+  })
+}
 async function markMastered(id: number) {
   if (busyId.value !== null) return
   busyId.value = id
@@ -318,6 +328,7 @@ async function printHandout() {
       <div class="wrong-heading-actions no-print">
         <button type="button" class="button button-outline" :disabled="loading || !loaded || !items.length" data-testid="wrong-export-md" @click="exportMarkdown"><Download :size="15" />导出讲义</button>
         <button type="button" class="button button-outline" :disabled="loading || !loaded || !items.length" data-testid="wrong-print" @click="printHandout"><Printer :size="15" />打印清单</button>
+        <button type="button" class="button button-outline" :disabled="loading || !loaded || !pending.length" data-testid="wrong-timed-exam" @click="startWrongTimedExam">限时错题专测</button>
         <button class="button button-outline" :disabled="loading || !loaded || pending.length < 2" data-testid="wrong-batch-review" @click="startBatchReview">连续复习（{{ pending.length }} 题）</button>
         <button class="button button-dark" :disabled="loading || !loaded || !pending.length" @click="review(pending[0])"><RotateCcw :size="16" />开始复习</button>
       </div>

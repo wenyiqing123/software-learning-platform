@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Graph } from '@antv/g6'
-import { ArrowRight, ChevronLeft, ChevronRight, CircleAlert, Clock3, GitFork, ListTree, Network, RotateCcw, RotateCw } from '@lucide/vue'
+import { ArrowRight, ChevronLeft, ChevronRight, CircleAlert, Clock3, Download, GitFork, ListTree, Network, RotateCcw, RotateCw } from '@lucide/vue'
 import { api, apiError, learningApi, type MasteryMap, type MasteryMapNode } from '../api/client'
 import { useTheme } from '../composables/useTheme'
 import { buildPrerequisiteRoadmapStages } from '../domain/graphAlgorithms'
@@ -52,6 +52,7 @@ const masteryListRef = ref<HTMLElement | null>(null)
 const pageSize = ref<6 | 10 | 20>(6)
 const currentPage = ref(1)
 const isPrinting = ref(false)
+const exportNotice = ref('')
 
 function isRoadmapFlipped(nodeId: number) {
   return Boolean(roadmapFlippedIds.value[nodeId])
@@ -298,6 +299,38 @@ async function loadCourses() {
 function practice(node: MasteryMapNode) { void router.push({ path: '/practice', query: { knowledgePointId: String(node.id) } }) }
 function study(node: MasteryMapNode) { void router.push({ path: '/courses', query: { courseId: String(node.courseId), knowledgePointId: String(node.id) } }) }
 function review() { void router.push({ path: '/review' }) }
+async function exportMasteryPng() {
+  exportNotice.value = ''
+  if (mapViewMode.value !== 'graph' || renderMode.value !== '2d') {
+    exportNotice.value = '请先切换至「关系画布 · 2D」模式后再导出高清 PNG 图片。'
+    return
+  }
+  const graphAny = graph as unknown as { toDataURL?: (type?: string) => Promise<string> | string } | null
+  let dataUrl = ''
+  try {
+    if (graphAny && typeof graphAny.toDataURL === 'function') {
+      dataUrl = await graphAny.toDataURL('image/png')
+    } else {
+      const canvas = host.value?.querySelector('canvas')
+      if (canvas && typeof canvas.toDataURL === 'function') {
+        dataUrl = canvas.toDataURL('image/png')
+      }
+    }
+  } catch {
+    dataUrl = ''
+  }
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+    exportNotice.value = '当前环境未能生成图谱画布图片，请稍后重试或使用浏览器打印保存。'
+    return
+  }
+  const link = document.createElement('a')
+  link.href = dataUrl
+  link.download = `mastery-map-${new Date().toISOString().slice(0, 10)}.png`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  exportNotice.value = '已导出个人掌握图谱 PNG 图片'
+}
 function onCourseChange() {
   currentPage.value = 1
   const nextQuery = { ...route.query }
@@ -336,8 +369,12 @@ onBeforeUnmount(() => {
 <template>
   <div class="page-stack mastery-page">
     <SectionHeading v-reveal title="个性化掌握图谱" description="基于答题记录、复习队列与课程先修配置生成">
-      <button class="button button-outline" :disabled="loading" @click="load"><RotateCcw :size="15" />刷新</button>
+      <div class="mastery-head-actions no-print">
+        <button type="button" class="button button-outline" :disabled="loading || !map?.nodes?.length" data-testid="mastery-export-png" @click="exportMasteryPng"><Download :size="15" />导出图谱 PNG</button>
+        <button class="button button-outline" :disabled="loading" @click="load"><RotateCcw :size="15" />刷新</button>
+      </div>
     </SectionHeading>
+    <div v-if="exportNotice" class="inline-notice no-print" role="status" data-testid="mastery-export-notice">{{ exportNotice }}</div>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16" />{{ error }}<button class="text-button" @click="load">重试</button></div>
     <section class="mastery-controls workspace-toolbar"><label><Network :size="15" />课程<select v-model.number="courseId" @change="onCourseChange"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><div v-squash-track="{ itemSelector: '.mastery-view-btn', variant: 'accent-soft' }" class="mastery-view-switch" role="tablist" aria-label="掌握视图形态"><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'graph' }" :aria-selected="mapViewMode === 'graph'" data-testid="mastery-view-graph" @click="switchMapViewMode('graph')"><GitFork :size="14" />关系画布</button><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'roadmap' }" :aria-selected="mapViewMode === 'roadmap'" data-testid="mastery-view-roadmap" @click="switchMapViewMode('roadmap')"><ListTree :size="14" />能力路线图</button></div><span v-if="map" class="mastery-summary">{{ map.courseName }} · {{ map.nodes.length }} 个知识点 · {{ map.edges.length }} 条先修关系</span></section>
     <SkeletonCrossfade
@@ -587,6 +624,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.mastery-head-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .mastery-controls,.mastery-node-list{border-radius:var(--radius-md)}
 .mastery-controls{gap:12px}
 .mastery-controls label,.mastery-legend span{display:flex;align-items:center;gap:8px;color:var(--text-muted)}

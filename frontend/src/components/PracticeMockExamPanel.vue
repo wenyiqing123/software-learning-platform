@@ -34,7 +34,15 @@ interface CourseOption {
   term?: string
 }
 
+const props = defineProps<{
+  presetQuestionIds?: number[]
+  presetTitle?: string
+}>()
+
 const router = useRouter()
+
+const hasPresetQuestions = computed(() => Array.isArray(props.presetQuestionIds) && props.presetQuestionIds.length > 0)
+const effectivePresetTitle = computed(() => (props.presetTitle || '').trim() || '错题专测')
 
 const phase = ref<'setup' | 'running' | 'grading' | 'result'>('setup')
 const courses = ref<CourseOption[]>([])
@@ -105,6 +113,7 @@ function stopTimer() {
 }
 
 function persistRunningSnapshot() {
+  if (hasPresetQuestions.value) return
   if (phase.value !== 'running' || !selectedCourseId.value || !examQuestions.value.length) return
   saveMockExamSnapshot({
     courseId: selectedCourseId.value,
@@ -162,7 +171,7 @@ async function loadCourses() {
 }
 
 async function startExam() {
-  if (!selectedCourseId.value || starting.value) return
+  if ((!selectedCourseId.value && !hasPresetQuestions.value) || starting.value) return
   const seq = ++activeSeq
   starting.value = true
   setupError.value = ''
@@ -171,17 +180,36 @@ async function startExam() {
     const apiRecord = learningApi as Record<string, unknown>
     const pool = await (apiRecord.questions as (kpId?: number, cId?: number) => Promise<MockExamQuestion[]>)(
       undefined,
-      selectedCourseId.value,
+      hasPresetQuestions.value ? undefined : selectedCourseId.value,
     )
     if (seq !== activeSeq) return
     const validPool = Array.isArray(pool) ? pool : []
     if (!validPool.length) {
-      setupError.value = '当前课程暂未配置可用练习题，请切换其他课程。'
+      setupError.value = hasPresetQuestions.value
+        ? '当前待复习错题暂无法组卷，请返回错题本刷新后再试。'
+        : '当前课程暂未配置可用练习题，请切换其他课程。'
       return
     }
-    const picked = pickExamQuestions(validPool, targetQuestionCount.value)
-    const courseMeta = courses.value.find((c) => c.id === selectedCourseId.value)
-    examCourseName.value = courseMeta?.name || `课程 #${selectedCourseId.value}`
+    let picked: MockExamQuestion[]
+    if (hasPresetQuestions.value) {
+      const idSet = new Set(props.presetQuestionIds!)
+      const byId = new Map<number, MockExamQuestion>()
+      for (const q of validPool) {
+        if (idSet.has(q.id)) byId.set(q.id, q)
+      }
+      picked = props.presetQuestionIds!
+        .map((id) => byId.get(id))
+        .filter((q): q is MockExamQuestion => Boolean(q))
+      if (!picked.length) {
+        setupError.value = '所选错题在当前题库中不可用，请刷新错题本后重试。'
+        return
+      }
+      examCourseName.value = effectivePresetTitle.value
+    } else {
+      picked = pickExamQuestions(validPool, targetQuestionCount.value)
+      const courseMeta = courses.value.find((c) => c.id === selectedCourseId.value)
+      examCourseName.value = courseMeta?.name || `课程 #${selectedCourseId.value}`
+    }
     examQuestions.value = picked
     currentIndex.value = 0
     answersById.value = {}
@@ -191,7 +219,7 @@ async function startExam() {
     handInReason.value = 'manual'
     endTimeMs = Date.now() + durationMinutes.value * 60 * 1000
     phase.value = 'running'
-    persistRunningSnapshot()
+    if (!hasPresetQuestions.value) persistRunningSnapshot()
     startTimer()
   } catch {
     if (seq === activeSeq) {
@@ -334,6 +362,7 @@ onMounted(async () => {
   window.addEventListener('session:changed', onSessionChanged)
   await loadCourses()
 
+  if (hasPresetQuestions.value) return
   const restored = readMockExamSnapshot()
   if (restored && restored.questions.length > 0) {
     selectedCourseId.value = restored.courseId
@@ -364,19 +393,19 @@ onBeforeUnmount(() => {
   <section class="mock-exam-shell" data-testid="mock-exam-panel" aria-label="课程限时模拟考场">
     <div v-if="phase === 'setup'" class="mock-setup-card">
       <div class="mock-setup-head">
-        <h2>课程限时模拟自测</h2>
-        <p>模拟考场期间屏蔽即时正误与解析剧透，倒计时结束自动交卷，交卷后由服务端统一判分生成薄弱知识点报告。</p>
+        <h2>{{ hasPresetQuestions ? `${effectivePresetTitle}（共 ${props.presetQuestionIds!.length} 题）` : '课程限时模拟自测' }}</h2>
+        <p>{{ hasPresetQuestions ? '基于错题本筛选题目组卷，期间屏蔽即时正误提示，交卷后统一判分巩固。' : '模拟考场期间屏蔽即时正误与解析剧透，倒计时结束自动交卷，交卷后由服务端统一判分生成薄弱知识点报告。' }}</p>
       </div>
 
       <div class="mock-setup-grid">
-        <label class="mock-field">
+        <label v-if="!hasPresetQuestions" class="mock-field">
           <span>选择考试课程</span>
           <select v-model.number="selectedCourseId" data-testid="mock-exam-course" :disabled="loadingCourses">
             <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}{{ c.term ? ` · ${c.term}` : '' }}</option>
           </select>
         </label>
 
-        <div class="mock-field">
+        <div v-if="!hasPresetQuestions" class="mock-field">
           <span>试卷题量</span>
           <div class="mock-pill-row" role="group" aria-label="试卷题量">
             <button
@@ -431,12 +460,12 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="button button-dark"
-          :disabled="!selectedCourseId || starting"
+          :disabled="(!selectedCourseId && !hasPresetQuestions) || starting"
           data-testid="mock-exam-start"
           @click="startExam"
         >
           <Sparkles :size="15" aria-hidden="true" />
-          <span>{{ starting ? '正在组卷…' : '开始限时模拟考' }}</span>
+          <span>{{ starting ? '正在组卷…' : hasPresetQuestions ? '开始限时错题专测' : '开始限时模拟考' }}</span>
         </button>
         <span class="mock-rule-hint">提示：答卷中支持数字键 1~4 选择选项、←/→ 切题，刷新当前标签页自动续考。</span>
       </div>

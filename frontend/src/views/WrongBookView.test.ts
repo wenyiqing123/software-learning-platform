@@ -44,6 +44,19 @@ describe('WrongBookView', () => {
     wrapper.unmount()
   })
 
+  it('launches timed wrong-book mock exam with filtered pending question ids', async () => {
+    const { wrapper, router } = await mountPage()
+    await wrapper.get('[data-testid="wrong-timed-exam"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/practice')
+    expect(router.currentRoute.value.query).toEqual({
+      mode: 'exam',
+      source: 'wrong-book',
+      questionIds: '101,102',
+    })
+    wrapper.unmount()
+  })
+
   it('removes a question only after the mastered request succeeds', async () => {
     const { wrapper } = await mountPage()
     await wrapper.find('button[title="标记为已掌握"]').trigger('click')

@@ -79,6 +79,9 @@ let loadId = 0
 const targeted = computed(() => route.query.questionId !== undefined || route.query.wrongItemId !== undefined)
 const batchIds = computed(() => parseQuestionIds(route.query.questionIds))
 const isBatch = computed(() => batchIds.value.length > 0)
+const isWrongBookTimedExam = computed(
+  () => route.query.mode === 'exam' && route.query.source === 'wrong-book' && batchIds.value.length > 0,
+)
 const showFilterToolbar = computed(() => !targeted.value && !isBatch.value && route.query.knowledgePointId === undefined)
 const practiceMode = ref<'drill' | 'exam'>(route.query.mode === 'exam' ? 'exam' : 'drill')
 watch(() => route.query.mode, (next) => {
@@ -538,7 +541,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-stack">
-    <SectionHeading :title="wrongItemId !== undefined ? '重新练习这道错题' : '课程练习'" description="服务端实时判分并同步错题状态">
+    <SectionHeading :title="isWrongBookTimedExam ? '限时错题专测' : wrongItemId !== undefined ? '重新练习这道错题' : '课程练习'" description="服务端实时判分并同步错题状态">
       <div
         v-if="showFilterToolbar"
         v-squash-track="{ variant: 'surface' }"
@@ -570,7 +573,12 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </SectionHeading>
-    <PracticeMockExamPanel v-if="showFilterToolbar && practiceMode === 'exam'" />
+    <PracticeMockExamPanel
+      v-if="isWrongBookTimedExam"
+      :preset-question-ids="batchIds"
+      preset-title="错题专测"
+    />
+    <PracticeMockExamPanel v-else-if="showFilterToolbar && practiceMode === 'exam'" />
     <template v-else>
     <section
       v-if="showFilterToolbar && (courses.length > 0 || rawQuestions.length > 1)"

@@ -43,6 +43,7 @@ describe('personal mastery map', () => {
     expect(learning.masteryMap).toHaveBeenCalledWith(undefined)
     expect(graphApi.instances).toHaveLength(1)
     expect(graphApi.instances[0].render).toHaveBeenCalledOnce()
+    expect(wrapper.find('[data-testid="mastery-export-png"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('需求分析')
     expect(wrapper.text()).toContain('掌握程度')
     expect(wrapper.text()).toContain('已掌握')
