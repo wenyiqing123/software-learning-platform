@@ -19,6 +19,10 @@ const courses = ref<Course[]>([])
 const sections = ref<StudySection[]>([])
 const queryCourseId = Number(route?.query?.courseId)
 const querySectionId = Number(route?.query?.sectionId)
+const queryKnowledgePointId = computed(() => {
+  const raw = Number(route?.query?.knowledgePointId)
+  return Number.isInteger(raw) && raw > 0 ? raw : undefined
+})
 const courseId = ref<number | undefined>(Number.isInteger(queryCourseId) && queryCourseId > 0 ? queryCourseId : undefined)
 const sectionId = ref<number | undefined>(Number.isInteger(querySectionId) && querySectionId > 0 ? querySectionId : undefined)
 const lesson = ref<MicroLessonDraft>()
@@ -36,8 +40,17 @@ const sectionCompleted = computed(() => Boolean(currentSection.value?.completed)
 async function loadCourses() { try { courses.value = (await api.get<Course[]>('/courses')).data; if (!courseId.value || !courses.value.some(c => c.id === courseId.value)) courseId.value = courses.value[0]?.id } catch (cause) { error.value = apiError(cause, '课程列表暂时无法加载。') } }
 async function loadSections() {
   if (!courseId.value) return
-  try { const data = (await api.get<StudyResponse>('/courses/' + courseId.value + '/study')).data; sections.value = (data.chapters || []).flatMap(chapter => chapter.sections || []); if (!sectionId.value || !sections.value.some(s => s.id === sectionId.value)) sectionId.value = sections.value[0]?.id }
-  catch (cause) { error.value = apiError(cause, '课程小节暂时无法加载。') }
+  try {
+    const data = (await api.get<StudyResponse>('/courses/' + courseId.value + '/study')).data
+    sections.value = (data.chapters || []).flatMap(chapter => chapter.sections || [])
+    if (!sectionId.value || !sections.value.some(s => s.id === sectionId.value)) {
+      const targetKpId = queryKnowledgePointId.value
+      const matchedByKp = targetKpId ? sections.value.find(s => s.knowledgePointId === targetKpId) : undefined
+      sectionId.value = matchedByKp?.id ?? sections.value[0]?.id
+    }
+  } catch (cause) {
+    error.value = apiError(cause, '课程小节暂时无法加载。')
+  }
 }
 function isNotFoundError(cause: unknown): boolean {
   if (axios.isAxiosError(cause)) {
@@ -125,14 +138,23 @@ async function completeMicroLesson() {
     completing.value = false
   }
 }
-watch(() => [route?.query?.courseId, route?.query?.sectionId] as const, ([nextC, nextS]) => {
+watch(() => [route?.query?.courseId, route?.query?.sectionId, route?.query?.knowledgePointId] as const, ([nextC, nextS, nextKp]) => {
   const cid = Number(nextC)
   const sid = Number(nextS)
+  const kpId = Number(nextKp)
   if (Number.isInteger(cid) && cid > 0 && cid !== courseId.value) {
     courseId.value = cid
+    return
   }
   if (Number.isInteger(sid) && sid > 0 && sid !== sectionId.value) {
     sectionId.value = sid
+    return
+  }
+  if (!Number.isInteger(sid) && Number.isInteger(kpId) && kpId > 0) {
+    const matched = sections.value.find(s => s.knowledgePointId === kpId)
+    if (matched && matched.id !== sectionId.value) {
+      sectionId.value = matched.id
+    }
   }
 })
 watch(courseId, async (next, prev) => {

@@ -1070,10 +1070,30 @@ onMounted(async () => {
   void localDirectory.bindSessionScope(currentUserId.value, sessionId.value)
   try {
     sessions.value = await learningApi.sessions()
+    const initSessionRaw = queryValue(route.query.sessionId)
+    if (initSessionRaw && /^[1-9]\d*$/.test(initSessionRaw)) {
+      const targetSid = Number(initSessionRaw)
+      if (sessions.value.some(s => s.id === targetSid)) {
+        selectSessionById(targetSid)
+      }
+    }
   } catch (e) {
     historyError.value = apiError(e, '会话历史暂不可用')
   }
 })
+
+watch(
+  () => route.query.sessionId,
+  (next) => {
+    const raw = queryValue(next)
+    if (raw && /^[1-9]\d*$/.test(raw)) {
+      const targetSid = Number(raw)
+      if (targetSid !== sessionId.value && sessions.value.some(s => s.id === targetSid)) {
+        selectSessionById(targetSid)
+      }
+    }
+  },
+)
 
 watch(
   () => route.query.questionId,

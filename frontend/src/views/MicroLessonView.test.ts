@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import MicroLessonView from './MicroLessonView.vue'
 
 const http = vi.hoisted(() => ({ get: vi.fn() }))
@@ -99,6 +100,65 @@ describe('MicroLessonView', () => {
     expect(wrapper.text()).not.toContain('加工表示数据变换')
     expect(wrapper.find('.feedback-empty').exists()).toBe(true)
     expect(wrapper.find('.feedback-error').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('resolves target section from ?courseId & ?knowledgePointId query deep link when sectionId is omitted', async () => {
+    http.get.mockImplementation(async (path: string) => {
+      if (path === '/courses') {
+        return {
+          data: [
+            { id: 1, name: '软件工程', term: '2026 秋季' },
+            { id: 2, name: '软件测试', term: '2026 秋季' },
+          ],
+        }
+      }
+      if (path === '/courses/2/study') {
+        return {
+          data: {
+            chapters: [
+              {
+                id: 10,
+                name: '测试方法',
+                sections: [
+                  { id: 201, title: '软件测试基础', knowledgePointId: 41 },
+                  { id: 202, title: '黑盒测试用例设计', knowledgePointId: 42 },
+                ],
+              },
+            ],
+          },
+        }
+      }
+      if (path === '/courses/2/study/sections/202/micro-lesson') {
+        return {
+          data: {
+            id: 88,
+            title: '黑盒测试用例设计',
+            status: 'PUBLISHED',
+            generatedText: '等价类划分与边界值分析是核心黑盒技术。',
+            objectives: [],
+            triples: [],
+            commonErrors: [],
+            selfTests: [],
+            prerequisites: [],
+            evidence: { graphEntity: '黑盒测试', tripleCount: 2 },
+          },
+        }
+      }
+      throw new Error('unexpected path: ' + path)
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/micro-lessons', component: MicroLessonView }],
+    })
+    await router.push('/micro-lessons?courseId=2&knowledgePointId=42')
+    await router.isReady()
+
+    const wrapper = mount(MicroLessonView, { global: { plugins: [router] } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('等价类划分与边界值分析是核心黑盒技术')
     wrapper.unmount()
   })
 })

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { CheckCircle2, Clock3, MessageCircleQuestion, RotateCcw, Search, Send } from '@lucide/vue'
 import { apiError, learningApi } from '../api/client'
 import type { AdminUnresolvedQuestionItem, AdminUnresolvedQuestionSummary, UnresolvedQuestionStatus } from '../api/types'
@@ -18,6 +18,7 @@ const emit = defineEmits<{
   'pending-change': [count: number]
 }>()
 const router = useRouter()
+const route = useRoute()
 
 const statusFilter = ref<'ALL' | UnresolvedQuestionStatus>('ALL')
 const keyword = ref('')
@@ -32,7 +33,25 @@ const summary = ref<AdminUnresolvedQuestionSummary>({
   items: [],
 })
 
-const selectedId = ref<number | null>(null)
+const initialRouteQuestionId = Number(route?.query?.questionId)
+const selectedId = ref<number | null>(
+  Number.isInteger(initialRouteQuestionId) && initialRouteQuestionId > 0 ? initialRouteQuestionId : null,
+)
+watch(
+  () => route?.query?.questionId,
+  (next) => {
+    const targetId = Number(next)
+    if (!Number.isInteger(targetId) || targetId <= 0 || targetId === selectedId.value || submitting.value || isDirty.value) {
+      return
+    }
+    const found = summary.value.items.find(item => item.id === targetId)
+    selectedId.value = targetId
+    if (found) {
+      feedback.value = null
+      syncDraftToSelection(found)
+    }
+  },
+)
 const draftReply = ref('')
 const submitting = ref(false)
 const replyLength = computed(() => draftReply.value.trim().length)
