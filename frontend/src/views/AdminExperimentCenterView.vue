@@ -20,7 +20,7 @@ const activeTab = computed(() => tabs.find(tab => tab.key === activeKey.value) |
 
 <template>
   <div class="page-stack admin-center-page">
-    <SectionHeading eyebrow="管理员工作台 · 研究与评价" title="实验与评价中心" description="统一管理问答对照、实验任务分组、去标识化评价统计与智能体运行观测。" />
+    <SectionHeading title="实验与评价中心" description="问答对照、实验任务、去标识化评估与智能体观测" />
     <KeepAlive>
       <component :is="activeTab.component" embedded />
     </KeepAlive>

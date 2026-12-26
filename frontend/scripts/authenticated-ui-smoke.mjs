@@ -2756,30 +2756,36 @@ const visualScenarios = {
       if (!await tableWrap.evaluate(el => el.scrollWidth <= el.clientWidth + 1)) {
         throw new Error('Agent observability tools table overflows at desktop width')
       }
-      const heatmapWrap = page.getByRole('region', { name: '元认知阶段跃迁热力矩阵' })
-      await heatmapWrap.waitFor({ state: 'visible' })
-      if (!await heatmapWrap.evaluate(el => el.scrollWidth <= el.clientWidth + 1)) {
-        throw new Error('Agent observability transition heatmap overflows at desktop width')
-      }
       await page.getByTestId('agent-obs-hitl-panel').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-intent-panel').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-intent-CONCEPT_QA').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-traces-panel').getByText('STU-7F2A91').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-copy-trace').first().click()
+
+      await page.getByTestId('agent-obs-tab-runtime').click()
       await page.getByTestId('agent-obs-resilience-panel').waitFor({ state: 'visible' })
       for (const domain of ['TUTOR_QA', 'FANOUT_SUBAGENT', 'PPT_PIPELINE', 'COMPARE_EXPERIMENT']) {
         await page.getByTestId(`agent-obs-bulkhead-${domain}`).waitFor({ state: 'visible' })
       }
       await page.getByTestId('agent-obs-stop-reasons').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-governance-chips').waitFor({ state: 'visible' })
+
+      await page.getByTestId('agent-obs-tab-pedagogy').click()
+      const heatmapWrap = page.getByRole('region', { name: '元认知阶段跃迁热力矩阵' })
+      await heatmapWrap.waitFor({ state: 'visible' })
+      if (!await heatmapWrap.evaluate(el => el.scrollWidth <= el.clientWidth + 1)) {
+        throw new Error('Agent observability transition heatmap overflows at desktop width')
+      }
       await page.getByTestId('agent-obs-scaffolding-panel').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-faithfulness-panel').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-stall-recovery').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-transition-heatmap').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-eapd-section').waitFor({ state: 'visible' })
+
+      await page.getByTestId('agent-obs-tab-routing').click()
       const obsOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       if (obsOverflow > 1) throw new Error(`Expected zero horizontal overflow on admin-agent-observability, got ${obsOverflow}`)
       await page.screenshot({ path: path.join(auditDir, `admin-agent-observability-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
-      await page.getByTestId('agent-obs-traces-panel').getByText('STU-7F2A91').waitFor({ state: 'visible' })
-      await page.getByTestId('agent-obs-copy-trace').first().click()
       await page.getByTestId('agent-obs-refresh').click()
       await page.getByTestId('agent-obs-compliance-note').waitFor({ state: 'visible' })
     } },

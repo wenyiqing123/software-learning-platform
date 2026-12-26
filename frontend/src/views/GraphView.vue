@@ -372,7 +372,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-stack graph-page">
-    <SectionHeading eyebrow="多学科知识网络" title="知识图谱" description="从一个概念出发，沿着关系探索各门课程的知识脉络。">
+    <SectionHeading title="知识图谱" description="检索概念节点与跨课程关联脉络">
       <button class="button button-outline" @click="emit('navigate', 'tutor', selectedNode)"><Sparkles :size="16" />围绕此知识提问</button>
     </SectionHeading>
     <div v-squash-track="{ variant: 'surface' }" class="graph-mode-switch" role="tablist" aria-label="知识关系视图"><button :class="{ active: mode === 'graph' }" role="tab" aria-label="图谱浏览" :aria-selected="mode === 'graph'" aria-controls="knowledge-graph-panel" @click="switchMode('graph')">图谱浏览</button><button :class="{ active: mode === 'path' }" role="tab" aria-label="先修学习路径" :aria-selected="mode === 'path'" aria-controls="prerequisite-path-panel" @click="switchMode('path')">先修学习路径</button><button :class="{ active: mode === 'compare' }" role="tab" aria-label="概念对比" :aria-selected="mode === 'compare'" aria-controls="concept-comparison-panel" data-testid="graph-mode-compare" @click="switchMode('compare')">概念对比</button><button :class="{ active: mode === 'quiz' }" role="tab" aria-label="关系辨析" :aria-selected="mode === 'quiz'" aria-controls="kg-triple-quiz-panel" data-testid="graph-mode-quiz" @click="switchMode('quiz')">关系辨析</button></div>

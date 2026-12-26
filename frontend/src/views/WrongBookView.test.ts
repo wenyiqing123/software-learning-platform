@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import WrongBookView from './WrongBookView.vue'
+import * as studyExport from '../domain/studyExport'
 
 const learning = vi.hoisted(() => ({ wrongBook: vi.fn(), markWrongMastered: vi.fn() }))
 vi.mock('../api/client', () => ({ learningApi: learning }))
@@ -135,5 +136,43 @@ describe('WrongBookView', () => {
     await remounted.get('[data-testid="wrong-mode-list"]').trigger('click')
     expect(remounted.findAll('article.wrong-row')).toHaveLength(2)
     remounted.unmount()
+  })
+
+  it('paginates list view at 8 items per page while exporting all filtered wrong questions in Markdown', async () => {
+    const elevenRows = Array.from({ length: 11 }, (_, idx) => ({
+      id: 100 + idx + 1,
+      questionId: 500 + idx + 1,
+      question: `错题题干-${String(idx + 1).padStart(2, '0')}`,
+      knowledgePoint: idx < 9 ? '黑盒测试' : '白盒测试',
+      wrongCount: 1,
+      status: 'UNMASTERED',
+    }))
+    learning.wrongBook.mockResolvedValueOnce(elevenRows)
+
+    const buildSpy = vi.spyOn(studyExport, 'buildWrongBookMarkdown')
+    const downloadSpy = vi.spyOn(studyExport, 'triggerMarkdownDownload').mockImplementation(() => {})
+
+    const { wrapper } = await mountPage()
+    expect(wrapper.findAll('article.wrong-row')).toHaveLength(8)
+    expect(wrapper.get('[data-testid="wrong-pagination"]').text()).toContain('第 1 / 2 页')
+
+    // 导出讲义必须消费全量 11 条过滤集，而非当前页 8 条切片
+    await wrapper.get('[data-testid="wrong-export-md"]').trigger('click')
+    expect(buildSpy).toHaveBeenCalledTimes(1)
+    expect(buildSpy.mock.calls[0][0]).toHaveLength(11)
+    expect(downloadSpy).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('[data-testid="wrong-page-next"]').trigger('click')
+    expect(wrapper.findAll('article.wrong-row')).toHaveLength(3)
+    expect(wrapper.text()).toContain('错题题干-11')
+
+    // 筛选仅剩 2 条时自动归第 1 页并隐藏分页栏
+    await wrapper.get('[data-testid="wrong-kp-pill-白盒测试"]').trigger('click')
+    expect(wrapper.findAll('article.wrong-row')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="wrong-pagination"]').exists()).toBe(false)
+
+    buildSpy.mockRestore()
+    downloadSpy.mockRestore()
+    wrapper.unmount()
   })
 })

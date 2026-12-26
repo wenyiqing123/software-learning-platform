@@ -317,7 +317,7 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
 
 <template>
   <div class="page-stack">
-    <SectionHeading :eyebrow="wrongItemId !== undefined ? '错题定向复习' : '课程练习'" :title="wrongItemId !== undefined ? '重新练习这道错题' : '课程练习'" description="提交后由服务端判分，答题记录和错题状态以保存结果为准。" />
+    <SectionHeading :title="wrongItemId !== undefined ? '重新练习这道错题' : '课程练习'" description="服务端实时判分并同步错题状态" />
     <div v-if="serviceError" class="inline-notice" role="alert"><CircleHelp :size="16" />{{ serviceError }}<button class="text-button" @click="loadQuestions">重试</button><button v-if="targeted" class="text-button" @click="router.push('/wrong-book')">返回错题列表</button></div>
     <SkeletonCrossfade
       :loading="loadingQuestions"
@@ -332,10 +332,7 @@ onBeforeUnmount(() => { loadId++; window.removeEventListener('keydown', onAnswer
       </template>
       <section v-if="batchCompleted" class="content-section practice-batch-summary" data-testid="practice-batch-summary">
       <div class="batch-summary-header">
-        <div>
-          <p class="eyebrow">连续练习总结</p>
-          <h2>本轮题单复盘与知识点巩固</h2>
-        </div>
+        <h2>本轮题单复盘与知识点巩固</h2>
         <button type="button" class="text-button" data-testid="practice-back-to-quiz" @click="goToQuestion(index)">
           返回做题视图
         </button>

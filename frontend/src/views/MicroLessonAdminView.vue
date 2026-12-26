@@ -209,9 +209,8 @@ onBeforeUnmount(() => {
   <div class="page-stack micro-lesson-admin-page">
     <SectionHeading
       :embedded="props.embedded"
-      eyebrow="EVIDENCE-BOUND MICRO LESSON"
       title="证据微课草稿"
-      description="基于真实课程小节和知识图谱证据生成，审核发布后才对学生可见。"
+      description="基于课程小节与图谱证据生成草稿，审核发布后可见"
     />
     <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>
     <div v-if="notice" class="inline-notice success" role="status">{{ notice }}</div>
@@ -275,10 +274,7 @@ onBeforeUnmount(() => {
       </section>
       <section class="draft-list">
         <div class="panel-heading">
-          <div>
-            <p class="eyebrow">DRAFT HISTORY</p>
-            <h2>草稿记录</h2>
-          </div>
+          <h2>草稿记录</h2>
         </div>
         <div v-if="!drafts.length" class="empty-state">当前课程还没有微课草稿。</div>
         <article v-for="draft in drafts" :key="draft.id" class="draft-card">

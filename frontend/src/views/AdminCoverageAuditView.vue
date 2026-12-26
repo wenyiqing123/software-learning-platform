@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowRight, CheckCircle2, CircleAlert, ClipboardCheck, RotateCcw, Search } from '@lucide/vue'
+import { ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, ClipboardCheck, RotateCcw, Search } from '@lucide/vue'
 import { adminCoverageAudit } from '../api/admin'
 import { api, apiError } from '../api/http'
 import type { Course, CoverageAuditGap, CoverageAuditItem, CoverageAuditReport, CoverageGapCode } from '../api/types'
@@ -19,6 +19,8 @@ const courses = ref<Course[]>([])
 const selectedCourseId = ref<number | undefined>(undefined)
 const gapFilter = ref<'ALL' | CoverageGapCode>('ALL')
 const search = ref('')
+const pageSize = ref<10 | 20 | 50>(10)
+const currentPage = ref(1)
 const loading = ref(true)
 const error = ref('')
 const report = ref<CoverageAuditReport | null>(null)
@@ -53,6 +55,22 @@ const filteredItems = computed<CoverageAuditItem[]>(() => {
       || item.courseName.toLocaleLowerCase().includes(query)
     )
   })
+})
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / pageSize.value)))
+
+const pagedItems = computed<CoverageAuditItem[]>(() => {
+  const safePage = Math.min(Math.max(1, currentPage.value), totalPages.value)
+  const start = (safePage - 1) * pageSize.value
+  return filteredItems.value.slice(start, start + pageSize.value)
+})
+
+watch([gapFilter, search, pageSize], () => {
+  currentPage.value = 1
+})
+
+watch(totalPages, (maxPage) => {
+  if (currentPage.value > maxPage) currentPage.value = maxPage
 })
 
 const gapFilterOptions = computed<Array<{ key: 'ALL' | CoverageGapCode; label: string; count: number }>>(() => [
@@ -129,6 +147,7 @@ function jumpToFeedbackWorkflow(item: CoverageAuditItem, mode: 'micro' | 'bank')
 }
 
 watch(selectedCourseId, () => {
+  currentPage.value = 1
   void loadAudit()
 })
 
@@ -147,9 +166,8 @@ onBeforeUnmount(() => {
   <div class="page-stack coverage-audit-page" data-testid="coverage-audit-panel">
     <SectionHeading
       :embedded="props.embedded"
-      eyebrow="内容质量体检"
       title="知识资产覆盖度体检"
-      description="按课程知识点聚合启用练习题、干扰项错因诊断、已发布微课与概念闪卡关联情况，快速定位缺口并跳转补录。"
+      description="核查课程知识点的题目、错因、微课与闪卡覆盖缺口"
     >
       <span class="admin-badge">只读 SQL 审计</span>
     </SectionHeading>
@@ -249,7 +267,7 @@ onBeforeUnmount(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in filteredItems" :key="item.knowledgePointId" :data-testid="`coverage-row-${item.knowledgePointId}`">
+            <tr v-for="item in pagedItems" :key="item.knowledgePointId" :data-testid="`coverage-row-${item.knowledgePointId}`">
               <td>
                 <div class="coverage-point-cell">
                   <strong>{{ item.knowledgePointName }}</strong>
@@ -310,10 +328,50 @@ onBeforeUnmount(() => {
         </table>
       </div>
 
-        <div v-else-if="!loading" class="empty-state" data-testid="coverage-empty-state">
+        <nav
+          v-if="totalPages > 1"
+          class="coverage-pagination no-print"
+          data-testid="coverage-pagination"
+          aria-label="覆盖度体检表格分页"
+        >
+          <div class="coverage-page-btns">
+            <button
+              type="button"
+              class="button button-outline button-small"
+              :disabled="currentPage <= 1"
+              data-testid="coverage-page-prev"
+              @click="currentPage = Math.max(1, currentPage - 1)"
+            >
+              <ChevronLeft :size="14" />上一页
+            </button>
+            <button
+              type="button"
+              class="button button-outline button-small"
+              :disabled="currentPage >= totalPages"
+              data-testid="coverage-page-next"
+              @click="currentPage = Math.min(totalPages, currentPage + 1)"
+            >
+              下一页<ChevronRight :size="14" />
+            </button>
+          </div>
+          <div class="coverage-page-meta">
+            <span>第 {{ currentPage }} / {{ totalPages }} 页 · 共 {{ filteredItems.length }} 个知识点</span>
+            <select
+              v-model.number="pageSize"
+              aria-label="每页显示知识点数"
+              data-testid="coverage-page-size"
+            >
+              <option :value="10">10 条/页</option>
+              <option :value="20">20 条/页</option>
+              <option :value="50">50 条/页</option>
+            </select>
+          </div>
+        </nav>
+
+        <div v-else-if="!filteredItems.length && !loading" class="empty-state" data-testid="coverage-empty-state">
           <ClipboardCheck :size="24" />
           <strong>{{ items.length ? '当前筛选条件下没有匹配知识点' : '当前课程暂无可统计知识点' }}</strong>
-          <span>{{ items.length ? '切换上方缺口标签或清空关键词以查看完整清单。' : '请先在「课程与知识点」中维护章节与知识点后重新体检。' }}</span>
+          <span>{{ items.length ? '可切换缺口筛选或清空关键词。' : '请先在「课程与知识点」中维护章节与知识点。' }}</span>
           <button v-if="gapFilter !== 'ALL' || search" type="button" class="text-button" @click="gapFilter = 'ALL'; search = ''">重置筛选条件</button>
         </div>
       </SkeletonCrossfade>
@@ -625,6 +683,35 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.coverage-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.coverage-page-btns,
+.coverage-page-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.coverage-page-meta {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.coverage-page-meta select {
+  min-height: 32px;
+  padding: 0 26px 0 10px;
+  font-size: 13px;
 }
 
 @media (max-width: 1100px) {

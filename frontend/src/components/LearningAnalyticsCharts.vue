@@ -116,10 +116,7 @@ onBeforeUnmount(() => {
   >
     <article v-if="showHeatmap && heatmapDays.length" ref="heatmapCardRef" class="analytics-chart-card">
       <header class="analytics-chart-head">
-        <div>
-          <p class="eyebrow">ACTIVITY HEATMAP</p>
-          <h2>{{ heatmapTitle }}</h2>
-        </div>
+        <h2>{{ heatmapTitle }}</h2>
         <div class="chart-head-actions no-print">
           <small>按日期与星期矩阵呈现活跃度</small>
           <button
@@ -139,10 +136,7 @@ onBeforeUnmount(() => {
 
     <article v-if="showRadar && radarPoints.length >= 3" ref="radarCardRef" class="analytics-chart-card">
       <header class="analytics-chart-head">
-        <div>
-          <p class="eyebrow">MASTERY RADAR</p>
-          <h2>{{ radarTitle }}</h2>
-        </div>
+        <h2>{{ radarTitle }}</h2>
         <div class="chart-head-actions no-print">
           <small>最多展示 8 个核心知识点当前保持度</small>
           <button

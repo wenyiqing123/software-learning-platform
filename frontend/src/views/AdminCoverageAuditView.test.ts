@@ -170,4 +170,67 @@ describe('AdminCoverageAuditView', () => {
     })
     wrapper.unmount()
   })
+
+  it('paginates multi-course knowledge points at 10 rows per page and resets on filter or page-size change', async () => {
+    const twentyFourItems = Array.from({ length: 24 }, (_, idx) => {
+      const id = idx + 1
+      return {
+        knowledgePointId: id,
+        courseId: 3,
+        courseName: '软件工程',
+        chapterId: 1,
+        chapterName: '第一章',
+        knowledgePointName: `考点-${String(id).padStart(2, '0')}`,
+        graphEntity: `实体-${id}`,
+        enabled: true,
+        sectionCount: 1,
+        hasDescription: true,
+        questionCount: id <= 20 ? 2 : 0,
+        diagnosisCount: 1,
+        publishedMicroLessonCount: 1,
+        draftMicroLessonCount: 0,
+        flashcardReviewCount: 0,
+        flashcardReady: true,
+        gaps: id <= 20
+          ? []
+          : [{ code: 'NO_QUESTIONS' as const, label: '无练习题', actionLabel: '补录题库', targetTab: 'question-bank' as const }],
+      }
+    })
+    mocks.adminCoverageAudit.mockResolvedValueOnce({
+      courseId: null,
+      courseName: '全部课程',
+      ruleDescription: '确定性规则审计说明',
+      summary: {
+        totalPoints: 24,
+        fullyCoveredPoints: 20,
+        missingQuestionsCount: 4,
+        missingDiagnosisCount: 0,
+        missingMicroLessonCount: 0,
+        missingFlashcardCount: 0,
+        coveredQuestionsTotal: 40,
+        coveredDiagnosisTotal: 24,
+        publishedMicroLessonsTotal: 24,
+        flashcardReviewRecordsTotal: 0,
+      },
+      items: twentyFourItems,
+    })
+
+    const { wrapper } = await mountAuditView()
+    expect(wrapper.findAll('tbody tr')).toHaveLength(10)
+    expect(wrapper.get('[data-testid="coverage-pagination"]').text()).toContain('第 1 / 3 页')
+
+    await wrapper.get('[data-testid="coverage-page-next"]').trigger('click')
+    await wrapper.get('[data-testid="coverage-page-next"]').trigger('click')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(4)
+    expect(wrapper.get('tbody').text()).toContain('考点-24')
+
+    await wrapper.get('[data-testid="coverage-page-size"]').setValue('20')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(20)
+    expect(wrapper.get('[data-testid="coverage-pagination"]').text()).toContain('第 1 / 2 页')
+
+    await wrapper.get('[data-testid="coverage-filter-NO_QUESTIONS"]').trigger('click')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(4)
+    expect(wrapper.find('[data-testid="coverage-pagination"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })

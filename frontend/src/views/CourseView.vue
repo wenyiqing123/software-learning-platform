@@ -664,7 +664,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-stack">
-    <SectionHeading v-reveal eyebrow="理解概念 · 建立联系 · 检验所学" title="课程学习" description="按章节阅读课程内容，再前往知识图谱与配套练习。">
+    <SectionHeading v-reveal title="课程学习" description="按章节阅读课件并衔接图谱与练习">
       <label class="course-picker">当前课程 <select v-model="courseId" aria-label="当前课程" :disabled="loading || saving" @change="chooseCourse"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label>
     </SectionHeading>
     <div v-if="error" class="study-notice" role="alert">{{ error }} <button class="text-button" @click="loadCourses">重新加载</button></div>

@@ -31,7 +31,7 @@ function onPendingChange(count: number) {
 
 <template>
   <div class="page-stack admin-center-page">
-    <SectionHeading eyebrow="管理员工作台 · 内容资产" title="内容与题库中心" description="在同一个工作台维护课程、知识点、题库版本、错因诊断、已发布微课与学生未解疑问答疑。" />
+    <SectionHeading title="内容与题库中心" description="统一维护课程、题库版本、错因诊断、微课与学生答疑" />
     <component :is="activeTab.component" embedded @pending-change="onPendingChange" />
   </div>
 </template>

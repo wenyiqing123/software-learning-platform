@@ -1,15 +1,27 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Activity, Check, Copy, Cpu, Database, RefreshCw, ShieldCheck } from '@lucide/vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Activity, Check, ChevronLeft, ChevronRight, Copy, Cpu, Database, RefreshCw, ShieldCheck } from '@lucide/vue'
 import { apiError, learningApi, type AgentObservabilityOverview } from '../api/client'
 import { formatBulkheadDomainLabel, formatStopReasonLabel, resolveStopCategoryBadge } from '../domain/agentRuntime'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
+import { vSquashTrack } from '../directives/vSquashTrack'
 
 defineProps<{ embedded?: boolean }>()
 
+type ObsSectionTab = 'routing' | 'runtime' | 'pedagogy' | 'all'
+const OBS_SECTION_TABS: ReadonlyArray<{ id: ObsSectionTab; label: string }> = [
+  { id: 'routing', label: '总览与路由追踪' },
+  { id: 'runtime', label: '运行时舱壁与容错' },
+  { id: 'pedagogy', label: '教学策略与忠实度' },
+  { id: 'all', label: '全部展开' },
+]
+
 const overview = ref<AgentObservabilityOverview | null>(null)
 const limit = ref(30)
+const obsSectionTab = ref<ObsSectionTab>('routing')
+const tracePage = ref(1)
+const TRACE_PAGE_SIZE = 8
 const loading = ref(true)
 const error = ref('')
 const copiedTraceId = ref('')
@@ -405,11 +417,33 @@ const hitlSegments = computed(() => {
   }))
 })
 
+const totalTracePages = computed(() => {
+  const total = overview.value?.recentTraces?.length ?? 0
+  return Math.max(1, Math.ceil(total / TRACE_PAGE_SIZE))
+})
+
+const pagedRecentTraces = computed(() => {
+  const list = overview.value?.recentTraces ?? []
+  const safePage = Math.min(Math.max(1, tracePage.value), totalTracePages.value)
+  const start = (safePage - 1) * TRACE_PAGE_SIZE
+  return list.slice(start, start + TRACE_PAGE_SIZE)
+})
+
+const showRoutingSection = computed(() => obsSectionTab.value === 'routing' || obsSectionTab.value === 'all')
+const showRuntimeSection = computed(() => obsSectionTab.value === 'runtime' || obsSectionTab.value === 'all')
+const showPedagogySection = computed(() => obsSectionTab.value === 'pedagogy' || obsSectionTab.value === 'all')
+const showTracesSection = computed(() => obsSectionTab.value !== 'pedagogy')
+
+watch(totalTracePages, (maxPage) => {
+  if (tracePage.value > maxPage) tracePage.value = maxPage
+})
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
     overview.value = await learningApi.fetchAgentObservabilityOverview(limit.value)
+    tracePage.value = 1
   } catch (cause) {
     error.value = apiError(cause, '智能体运行观测数据暂不可用')
   } finally {
@@ -442,7 +476,7 @@ onBeforeUnmount(() => {
     <SectionHeading
       :embedded="embedded"
       title="智能体运行观测台"
-      description="聚合多智能体委派分布、工具耗时、HITL 审批状态与去标识化执行追踪。"
+      description="多智能体委派、工具耗时、HITL 审批与脱敏执行追踪"
     >
       <div class="row-actions">
         <select
@@ -540,12 +574,36 @@ onBeforeUnmount(() => {
       />
 
       <template v-else>
-        <section class="obs-panel" aria-label="意图路由与多步规划分布" data-testid="agent-obs-intent-panel">
+        <div
+          v-squash-track="{ itemSelector: '.obs-section-tab', variant: 'accent-soft' }"
+          class="obs-section-tabs"
+          role="tablist"
+          aria-label="智能体观测视图分段"
+          data-testid="agent-obs-section-tabs"
+        >
+          <button
+            v-for="tab in OBS_SECTION_TABS"
+            :key="tab.id"
+            type="button"
+            role="tab"
+            class="obs-section-tab"
+            :class="{ active: obsSectionTab === tab.id }"
+            :aria-selected="obsSectionTab === tab.id"
+            :data-testid="`agent-obs-tab-${tab.id}`"
+            @click="obsSectionTab = tab.id"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+
+        <section
+          v-if="showRoutingSection"
+          class="obs-panel"
+          aria-label="意图路由与多步规划分布"
+          data-testid="agent-obs-intent-panel"
+        >
           <header class="obs-panel-head">
-            <div>
-              <h2>混合意图路由与多步规划分布</h2>
-              <p>汇总 6 类意图识别、动态工具裁剪与 Plan-and-Execute 多步规划执行统计。</p>
-            </div>
+            <h2>混合意图路由与多步规划分布</h2>
             <span class="obs-feynman-badge">
               多步规划 {{ intentMetrics.planRuns }} 次 · 占比 {{ intentMetrics.planRatio }}%
             </span>
@@ -593,16 +651,13 @@ onBeforeUnmount(() => {
         </section>
 
         <section
-          v-if="resiliencePanel.present"
+          v-if="showRuntimeSection && resiliencePanel.present"
           class="obs-panel"
           aria-label="运行时调度、容错与续跑监控"
           data-testid="agent-obs-resilience-panel"
         >
           <header class="obs-panel-head">
-            <div>
-              <h2>运行时调度、容错与续跑监控</h2>
-              <p>汇总四域虚拟线程舱壁并发隔离、三类停止条件分布、工具三分法容错重试、冷外存卸载与快照干预续跑统计。</p>
-            </div>
+            <h2>运行时调度、容错与续跑监控</h2>
             <span class="obs-feynman-badge">
               总放行 {{ resiliencePanel.totalAccepted }} · 限流拒绝 {{ resiliencePanel.totalRejected }}
             </span>
@@ -699,17 +754,21 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
+        <p
+          v-else-if="obsSectionTab === 'runtime' && !resiliencePanel.present"
+          class="obs-panel obs-empty-inline"
+        >
+          当前快照暂未记录四域舱壁与容错运行指标。
+        </p>
+
         <section
-          v-if="faithfulnessPanel"
+          v-if="showPedagogySection && faithfulnessPanel"
           class="obs-panel"
           aria-label="符号证据忠实度核验与矛盾分布"
           data-testid="agent-obs-faithfulness-panel"
         >
           <header class="obs-panel-head">
-            <div>
-              <h2>符号证据忠实度核验（规则代理）</h2>
-              <p>汇总回答声明对课程图谱三元组与原文限定词的符号核验分布及四类矛盾拦截计数。</p>
-            </div>
+            <h2>符号证据忠实度核验（规则代理）</h2>
             <span class="obs-feynman-badge">
               已核验 {{ faithfulnessPanel.auditedRuns }} 次 · 通过 {{ faithfulnessPanel.verifiedRuns }} / 复核 {{ faithfulnessPanel.cautionRuns }} / 冲突告警 {{ faithfulnessPanel.contradictionAlertRuns }}
             </span>
@@ -751,16 +810,13 @@ onBeforeUnmount(() => {
         </section>
 
         <section
-          v-if="scaffoldingPanel"
+          v-if="showPedagogySection && scaffoldingPanel"
           class="obs-panel"
           aria-label="元认知脚手架与防盲从统计"
           data-testid="agent-obs-scaffolding-panel"
         >
           <header class="obs-panel-head">
-            <div>
-              <h2>元认知脚手架与跃迁分析</h2>
-              <p>汇总学情感知双通道支架轮次、防盲从拦截、卡壳恢复率与 P→M→A→F 阶段跃迁矩阵（不含学生对话原文）。</p>
-            </div>
+            <h2>元认知脚手架与跃迁分析</h2>
             <span class="obs-feynman-badge">
               完成闭环 {{ scaffoldingPanel.completedPmaLoops }} 次 · 防盲从拦截 {{ scaffoldingPanel.automationBiasInterceptions }} 次
             </span>
@@ -893,12 +949,21 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <section class="obs-panel" aria-label="SubAgent 与工具性能明细" data-testid="agent-obs-tools-panel">
+        <p
+          v-if="obsSectionTab === 'pedagogy' && !faithfulnessPanel && !scaffoldingPanel"
+          class="obs-panel obs-empty-inline"
+        >
+          当前快照暂未记录符号忠实度核验与元认知支架样本。
+        </p>
+
+        <section
+          v-if="showRoutingSection"
+          class="obs-panel"
+          aria-label="SubAgent 与工具性能明细"
+          data-testid="agent-obs-tools-panel"
+        >
           <header class="obs-panel-head">
-            <div>
-              <h2>智能体委派与工具调用明细</h2>
-              <p>汇总专职子智能体委派频次及只读/提案工具成功率和耗时分布。</p>
-            </div>
+            <h2>智能体委派与工具调用明细</h2>
             <span class="obs-feynman-badge">
               费曼多轮 {{ overview.summary.feynmanRuns }} 次 · 收敛 {{ overview.summary.feynmanConvergedCount }} 次
             </span>
@@ -941,12 +1006,14 @@ onBeforeUnmount(() => {
           <p v-else class="obs-empty-inline">暂未产生工具调用明细。</p>
         </section>
 
-        <section class="obs-panel" aria-label="HITL 写提案审批状态分布" data-testid="agent-obs-hitl-panel">
+        <section
+          v-if="showRoutingSection"
+          class="obs-panel"
+          aria-label="HITL 写提案审批状态分布"
+          data-testid="agent-obs-hitl-panel"
+        >
           <header class="obs-panel-head">
-            <div>
-              <h2>HITL 写操作人工审批分布</h2>
-              <p>全部写库提案均需学生确认授权；展示终态比例与待确认存量。</p>
-            </div>
+            <h2>HITL 写操作人工审批分布</h2>
             <span class="obs-hitl-total">总提案 {{ overview.hitl.totalProposals }}</span>
           </header>
 
@@ -971,17 +1038,22 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <section class="obs-panel" aria-label="最近脱敏执行追踪时间线" data-testid="agent-obs-traces-panel">
+        <section
+          v-if="showTracesSection"
+          class="obs-panel"
+          aria-label="最近脱敏执行追踪时间线"
+          data-testid="agent-obs-traces-panel"
+        >
           <header class="obs-panel-head">
-            <div>
-              <h2>最近脱敏执行追踪时间线</h2>
-              <p>展示去标识化会话标签、委派链路、耗时与全链路 TraceId（支持一键复制排查）。</p>
-            </div>
+            <h2>最近脱敏执行追踪时间线</h2>
+            <span v-if="overview.recentTraces.length" class="obs-hitl-total">
+              共 {{ overview.recentTraces.length }} 条
+            </span>
           </header>
 
           <ul v-if="overview.recentTraces.length" class="obs-trace-list">
             <li
-              v-for="(item, idx) in overview.recentTraces"
+              v-for="(item, idx) in pagedRecentTraces"
               :key="`${item.traceId}-${idx}`"
               class="obs-trace-row"
               data-testid="agent-obs-trace-row"
@@ -1035,7 +1107,35 @@ onBeforeUnmount(() => {
               </div>
             </li>
           </ul>
-          <p v-else class="obs-empty-inline">暂无最近追踪记录。</p>
+          <nav
+            v-if="totalTracePages > 1"
+            class="obs-traces-pagination no-print"
+            data-testid="agent-obs-traces-pagination"
+            aria-label="脱敏执行追踪分页"
+          >
+            <button
+              type="button"
+              class="button button-outline button-small"
+              :disabled="tracePage <= 1"
+              data-testid="agent-obs-traces-prev"
+              @click="tracePage = Math.max(1, tracePage - 1)"
+            >
+              <ChevronLeft :size="14" />上一页
+            </button>
+            <span class="obs-traces-page-status">
+              第 {{ tracePage }} / {{ totalTracePages }} 页 · 共 {{ overview.recentTraces.length }} 条追踪
+            </span>
+            <button
+              type="button"
+              class="button button-outline button-small"
+              :disabled="tracePage >= totalTracePages"
+              data-testid="agent-obs-traces-next"
+              @click="tracePage = Math.min(totalTracePages, tracePage + 1)"
+            >
+              下一页<ChevronRight :size="14" />
+            </button>
+          </nav>
+          <p v-else-if="!overview.recentTraces.length" class="obs-empty-inline">暂无最近追踪记录。</p>
         </section>
       </template>
 
@@ -1137,6 +1237,55 @@ onBeforeUnmount(() => {
   color: var(--text-subtle);
   font-size: 12px;
   line-height: 1.4;
+}
+
+.obs-section-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.obs-section-tab {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.obs-section-tab:hover:not(.active) {
+  color: var(--text);
+}
+
+.obs-section-tab.active {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.obs-traces-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 6px;
+}
+
+.obs-traces-page-status {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .obs-panel {

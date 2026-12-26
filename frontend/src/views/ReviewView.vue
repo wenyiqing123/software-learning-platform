@@ -221,7 +221,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-stack">
-    <SectionHeading eyebrow="记忆巩固" title="到期复习" description="结合客观答题结果与主观回忆评分安排下一次复习。">
+    <SectionHeading title="到期复习" description="结合答题表现与回忆评分安排下次复习">
       <button v-if="pausedCards.length" class="button button-outline" :disabled="loading" @click="showPaused"><Pause :size="15" />暂停题目 {{ pausedCards.length }}</button>
       <button class="button button-outline" :disabled="loading" @click="load"><RotateCcw :size="15" />刷新队列</button>
     </SectionHeading>
@@ -292,10 +292,7 @@ onBeforeUnmount(() => {
       aria-label="未来七天到期复习分布"
     >
       <div class="review-forecast-head">
-        <div>
-          <p class="eyebrow">REVIEW LOAD FORECAST</p>
-          <h3>未来 7 天到期复习分布</h3>
-        </div>
+        <h3>未来 7 天到期复习分布</h3>
         <div class="chart-head-actions no-print">
           <span class="review-forecast-meta">
             当前到期 <AnimatedNumber :value="dueCards.length" :ready="!loading" :in-view="forecastInView" /> 题 · 已暂停 <AnimatedNumber :value="forecast.pausedCount" :ready="!loading" :in-view="forecastInView" /> 题

@@ -285,7 +285,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-stack evaluation-page">
-    <SectionHeading eyebrow="研究评估" title="学习投入与效果记录" description="分别记录测验成绩、任务用时与心理努力自评，不等同于完整认知负荷测量。">
+    <SectionHeading title="学习投入与效果记录" description="记录测验成绩、任务用时与心理努力自评（不等同于完整认知负荷测量）">
       <span class="evaluation-status"><ShieldCheck :size="15" />数据按账号隔离</span>
     </SectionHeading>
 

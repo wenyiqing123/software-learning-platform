@@ -185,9 +185,8 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   <div class="page-stack guide-page" data-testid="student-guide-page">
     <SectionHeading
       v-reveal
-      eyebrow="学生端平台使用文档"
-      title="知序智能化学习平台 · 使用指南"
-      description="帮助你快速掌握课程研读、知识图谱探索、AI 助教与教师实时答疑、间隔重复复习及效率快捷键的完整学习闭环。"
+      title="平台使用指南"
+      description="课程阅读、知识图谱、AI 助教、间隔复习与快捷键速查"
     />
 
     <StaggerGroup tag="div" class="guide-quick-strip" :step-ms="45" :max-delay-ms="135" aria-label="高频直达入口">

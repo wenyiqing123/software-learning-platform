@@ -244,7 +244,7 @@ onMounted(initialize)
 
 <template>
   <div class="page-stack diagnosis-admin-page">
-    <SectionHeading :embedded="props.embedded" eyebrow="教学管理" title="错因关联配置" description="为课程干扰项配置混淆知识点和补救依据；未配置项不会被系统确定性解释。">
+    <SectionHeading :embedded="props.embedded" title="错因关联配置" description="为干扰项配置混淆知识点与补救依据（未配置项不做确定性解释）">
       <span class="admin-badge">ADMIN</span>
     </SectionHeading>
     <RealProgressBar

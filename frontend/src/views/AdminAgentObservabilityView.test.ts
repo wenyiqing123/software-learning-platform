@@ -330,6 +330,10 @@ describe('AdminAgentObservabilityView', () => {
     const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
     await flushPromises()
 
+    // 默认在「总览与路由」分段，不堆叠运行时舱壁面板；切到「运行时舱壁」后呈现
+    expect(wrapper.find('[data-testid="agent-obs-resilience-panel"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="agent-obs-tab-runtime"]').trigger('click')
+
     const panel = wrapper.get('[data-testid="agent-obs-resilience-panel"]')
     expect(panel.text()).toContain('总放行 216 · 限流拒绝 8')
     expect(wrapper.get('[data-testid="agent-obs-bulkhead-INTERACTIVE_QA"]').text()).toContain('4/16 活跃')
@@ -360,6 +364,7 @@ describe('AdminAgentObservabilityView', () => {
     const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
     await flushPromises()
 
+    await wrapper.get('[data-testid="agent-obs-tab-pedagogy"]').trigger('click')
     const panel = wrapper.get('[data-testid="agent-obs-scaffolding-panel"]')
     expect(panel.text()).toContain('6 轮')
     expect(panel.text()).toContain('11 轮')
@@ -412,6 +417,7 @@ describe('AdminAgentObservabilityView', () => {
     const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
     await flushPromises()
 
+    await wrapper.get('[data-testid="agent-obs-tab-pedagogy"]').trigger('click')
     const fPanel = wrapper.get('[data-testid="agent-obs-faithfulness-panel"]')
     expect(fPanel.text()).toContain('符号证据忠实度核验（规则代理）')
     expect(fPanel.text()).toContain('已核验 20 次 · 通过 15 / 复核 3 / 冲突告警 2')
@@ -458,12 +464,87 @@ describe('AdminAgentObservabilityView', () => {
     const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
     await flushPromises()
 
+    await wrapper.get('[data-testid="agent-obs-tab-pedagogy"]').trigger('click')
     const eapd = wrapper.get('[data-testid="agent-obs-eapd-section"]')
     expect(eapd.text()).toContain('单关系靶向追问')
     expect(eapd.text()).toContain('理解预算熔断直讲')
     expect(eapd.text()).toContain('54.5%')
     expect(eapd.text()).toContain('1.8 轮')
     expect(eapd.text()).toContain('熔断 3 · 跳过 2')
+    wrapper.unmount()
+  })
+
+  it('segments panels into focused tabs and paginates recentTraces when traces exceed 8 items', async () => {
+    const twelveTraces = Array.from({ length: 12 }, (_, idx) => ({
+      traceId: `trace-page-${idx + 1}`,
+      anonSessionTag: `STU-${String(idx + 1).padStart(4, '0')}`,
+      activityType: 'TUTOR_STREAM',
+      engine: 'agentscope-v3',
+      socraticMode: false,
+      delegatedAgents: ['GraphEvidenceCoach'],
+      toolCount: 2,
+      durationMs: 320,
+      estimatedTokens: 480,
+      status: 'SUCCESS' as const,
+      timestamp: '2026-12-26T08:00:00Z',
+    }))
+    learning.fetchAgentObservabilityOverview.mockResolvedValueOnce(
+      sampleOverview({
+        runtimeResilience: {
+          bulkheads: [],
+          stopReasons: { FINAL_ANSWER: 12 },
+          toolGovernance: {
+            preValidationRejects: 0,
+            transientErrors: 0,
+            validationErrors: 0,
+            fatalErrors: 0,
+            retryAttempts: 0,
+            retrySuccesses: 0,
+            loopDetections: 0,
+            circuitBreaks: 0,
+          },
+          contextOffload: { offloadCount: 0, offloadReadCount: 0, totalOffloadedChars: 0 },
+          checkpointAndSteer: {
+            checkpointSaves: 0,
+            steerAppendCount: 0,
+            steerRedirectCount: 0,
+            steerAbortCount: 0,
+            resumeAttempts: 0,
+            resumeSuccesses: 0,
+          },
+        },
+        scaffolding: {
+          planningTurns: 2,
+          monitoringTurns: 3,
+          adjustingTurns: 1,
+          fadedTurns: 1,
+          automationBiasInterceptions: 0,
+          completedPmaLoops: 1,
+        },
+        recentTraces: twelveTraces,
+      }),
+    )
+
+    const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+
+    // 默认 routing 分段：仅渲染路由/工具/HITL/追踪，隐藏运行时与教学支架面板
+    expect(wrapper.find('[data-testid="agent-obs-intent-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="agent-obs-resilience-panel"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="agent-obs-scaffolding-panel"]').exists()).toBe(false)
+
+    // 最近追踪列表默认每页 8 条
+    expect(wrapper.findAll('[data-testid="agent-obs-trace-row"]')).toHaveLength(8)
+    expect(wrapper.get('[data-testid="agent-obs-traces-pagination"]').text()).toContain('第 1 / 2 页')
+    await wrapper.get('[data-testid="agent-obs-traces-next"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="agent-obs-trace-row"]')).toHaveLength(4)
+    expect(wrapper.text()).toContain('STU-0012')
+
+    // 切到「全部展开」分段可同时查看所有面板
+    await wrapper.get('[data-testid="agent-obs-tab-all"]').trigger('click')
+    expect(wrapper.find('[data-testid="agent-obs-intent-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="agent-obs-resilience-panel"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="agent-obs-scaffolding-panel"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

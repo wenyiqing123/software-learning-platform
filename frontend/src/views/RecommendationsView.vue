@@ -180,7 +180,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-stack">
-    <SectionHeading v-reveal eyebrow="基于你的学习记录" title="为你推荐" description="基于掌握度、错题与先修关系的可解释规则推荐。">
+    <SectionHeading v-reveal title="为你推荐" description="基于掌握度、错题与先修关系的可解释规则推荐。">
       <div class="rec-header-tools">
         <div v-squash-track="{ variant: 'surface' }" class="rec-mode-switch" role="tablist" aria-label="推荐展示模式">
           <button type="button" role="tab" class="rec-mode-btn" :class="{ active: viewMode === 'deck' }" :aria-selected="viewMode === 'deck'" data-testid="rec-mode-deck" @click="viewMode = 'deck'">滚轮聚焦</button>

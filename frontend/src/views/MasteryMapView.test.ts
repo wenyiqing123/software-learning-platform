@@ -157,4 +157,75 @@ describe('personal mastery map', () => {
 
     wrapper.unmount()
   })
+
+  it('paginates the bottom mastery node list, resets on filter/page-size change, and syncs page when selecting a graph node', async () => {
+    const fourteenNodes = Array.from({ length: 14 }, (_, idx) => {
+      const id = idx + 1
+      return {
+        id,
+        courseId: 1,
+        chapterId: 1,
+        name: `知识点-${String(id).padStart(2, '0')}`,
+        graphEntity: `实体-${id}`,
+        mastery: id <= 11 ? 85 : 20,
+        attemptCount: 4,
+        correctCount: id <= 11 ? 4 : 1,
+        dueReviewCount: 0,
+        status: (id <= 11 ? 'MASTERED' : 'BLOCKED') as 'MASTERED' | 'BLOCKED',
+        prerequisiteIds: [],
+      }
+    })
+    learning.masteryMap.mockResolvedValueOnce({
+      courseId: 1,
+      courseName: '软件测试',
+      nodes: fourteenNodes,
+      edges: [],
+    })
+
+    const { wrapper } = await mountPage()
+    await flushPromises()
+
+    // 默认每页 6 条，共 14 个节点分 3 页
+    expect(wrapper.findAll('.mastery-node')).toHaveLength(6)
+    expect(wrapper.text()).toContain('知识点-01')
+    expect(wrapper.text()).toContain('知识点-06')
+    expect(wrapper.text()).not.toContain('知识点-07')
+
+    const pager = wrapper.get('[data-testid="mastery-pagination"]')
+    expect(pager.text()).toContain('第 1 / 3 页')
+    expect(pager.text()).toContain('共 14 个知识点')
+
+    // 点击下一页到第 2 页（07..12）
+    await wrapper.get('[data-testid="mastery-page-next"]').trigger('click')
+    expect(wrapper.findAll('.mastery-node')).toHaveLength(6)
+    expect(wrapper.text()).toContain('知识点-07')
+    expect(wrapper.text()).toContain('知识点-12')
+    expect(wrapper.text()).not.toContain('知识点-01')
+
+    // 点击页码按钮跳到第 3 页（13..14）
+    await wrapper.get('[data-testid="mastery-page-btn-3"]').trigger('click')
+    expect(wrapper.findAll('.mastery-node')).toHaveLength(2)
+    expect(wrapper.text()).toContain('知识点-13')
+    expect(wrapper.text()).toContain('知识点-14')
+
+    // 在上方 G6 画布点击第 2 页的节点（id=9）时，下方列表自动翻到对应页并高亮选中项
+    const nodeClickCall = graphApi.instances[0].on.mock.calls.find((call) => call[0] === 'node:click')
+    expect(nodeClickCall).toBeTruthy()
+    nodeClickCall![1]({ target: { id: '9' } })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('[data-testid="mastery-pagination"]').text()).toContain('第 2 / 3 页')
+    expect(wrapper.get('.mastery-node.selected').text()).toContain('知识点-09')
+
+    // 切换每页条数为 10 条/页 -> 自动回到第 1 页（共 2 页）
+    await wrapper.get('[data-testid="mastery-page-size"]').setValue('10')
+    expect(wrapper.findAll('.mastery-node')).toHaveLength(10)
+    expect(wrapper.get('[data-testid="mastery-pagination"]').text()).toContain('第 1 / 2 页')
+
+    // 切换状态筛选到「先修阻塞」（仅 3 条 <= 10 条/页）-> 自动归回第 1 页并隐藏冗余分页条
+    await wrapper.get('[data-testid="mastery-filter-BLOCKED"]').trigger('click')
+    expect(wrapper.findAll('.mastery-node')).toHaveLength(3)
+    expect(wrapper.find('[data-testid="mastery-pagination"]').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
 })

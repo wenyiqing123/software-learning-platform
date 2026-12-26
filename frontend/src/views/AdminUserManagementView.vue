@@ -393,9 +393,8 @@ onBeforeUnmount(() => {
 <template>
   <div class="page-stack admin-users-page">
     <SectionHeading
-      eyebrow="管理员工作台 · 用户治理"
       title="用户与学情管理"
-      description="管理平台账号状态与安全会话，按白名单脱敏查看单用户课程进度、知识点掌握及错题概况（不包含私人笔记与匿名评价原文）。"
+      description="账号会话治理与脱敏学情概览（不含私人笔记与评价原文）"
     >
       <button type="button" class="button button-outline" :disabled="initialLoading || refreshing" @click="loadUsers(page, true)">
         <RefreshCw :size="15" :class="{ spinning: refreshing }" />刷新

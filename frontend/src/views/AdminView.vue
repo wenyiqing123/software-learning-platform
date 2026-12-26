@@ -344,7 +344,7 @@ onMounted(initialize)
 
 <template>
   <div class="page-stack admin-page">
-    <SectionHeading :embedded="props.embedded" eyebrow="教学管理" title="课程与题库管理" description="维护课程信息、知识点映射与客观题。所有更改均由管理员权限校验。"><span class="admin-badge">ADMIN</span></SectionHeading>
+    <SectionHeading :embedded="props.embedded" title="课程与题库管理" description="维护课程、知识点映射与客观题"><span class="admin-badge">ADMIN</span></SectionHeading>
     <RealProgressBar
       :visible="initProgress.visible.value"
       :mode="initProgress.mode.value"

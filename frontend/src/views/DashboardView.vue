@@ -112,7 +112,7 @@ onBeforeUnmount(() => window.removeEventListener('learning:changed', refreshCont
 
 <template>
   <div class="page-stack">
-    <SectionHeading v-reveal eyebrow="课程学习空间" title="今天，从一个知识点开始" description="把知识点串起来，让每次练习都更有方向。">
+    <SectionHeading v-reveal title="学习概览" description="今日学习进度、掌握保持与待复习入口">
       <button class="button button-outline" @click="emit('navigate', 'tutor')"><Sparkles :size="16" />问问 AI 助教</button>
     </SectionHeading>
     <StaggerGroup tag="section" class="metric-grid" :step-ms="45" :max-delay-ms="180" aria-label="学习统计" :aria-busy="loading || refreshing">
@@ -131,7 +131,7 @@ onBeforeUnmount(() => window.removeEventListener('learning:changed', refreshCont
     </StaggerGroup>
     <div v-if="error" class="inline-notice" role="alert"><span class="notice-dot"></span>{{ error }}<button class="text-button" :disabled="loading || refreshing" @click="reload()">重试</button></div>
     <RevealSection tag="section" class="dashboard-hero" :delay="45" aria-label="课程学习概览">
-      <div class="section-title-row"><div><p class="eyebrow">课程学习路径</p><h2>循序渐进，把核心课程学扎实。</h2></div><button class="text-button" @click="emit('navigate', 'knowledge')">探索知识 <ArrowUpRight :size="16" /></button></div>
+      <div class="section-title-row"><h2>快捷继续学习</h2><button class="text-button" @click="emit('navigate', 'knowledge')">探索知识 <ArrowUpRight :size="16" /></button></div>
       <section class="learning-next-strip" aria-label="继续学习入口">
         <RouterLink class="learning-next-card next-primary" :to="lastLearningHref"><span class="next-icon"><BookOpen :size="17" /></span><span><small>继续上次学习</small><strong>{{ lastContext ? '回到上次阅读的小节' : '选择课程开始阅读' }}</strong></span><ArrowUpRight :size="16" /></RouterLink>
         <RouterLink class="learning-next-card" to="/review"><span class="next-icon next-warm"><RotateCcw :size="17" /></span><span><small>今日待复习</small><strong>{{ overview?.wrongCount ? '有 ' + overview.wrongCount + ' 道错题待处理' : '查看到期复习队列' }}</strong></span><ArrowUpRight :size="16" /></RouterLink>
@@ -141,10 +141,7 @@ onBeforeUnmount(() => window.removeEventListener('learning:changed', refreshCont
     <RevealSection v-if="focusPoints.length" tag="section" class="content-section dash-focus-section" :delay="65" aria-label="知识点掌握聚焦轮巡">
       <div ref="focusWrapRef" class="dash-focus-wrap" :class="{ 'is-chart-in-view': focusInView }">
         <div class="section-title-row">
-          <div>
-            <p class="eyebrow">重点知识点轮巡</p>
-            <h2>掌握保持与复习聚焦</h2>
-          </div>
+          <h2>掌握保持与复习聚焦</h2>
           <button class="text-button" @click="emit('navigate', 'knowledge')">查看完整图谱 <ArrowUpRight :size="15" /></button>
         </div>
         <CycleExpandCards
@@ -188,7 +185,7 @@ onBeforeUnmount(() => window.removeEventListener('learning:changed', refreshCont
       </div>
     </RevealSection>
     <RevealSection class="dashboard-columns" :delay="85">
-      <section ref="learningSectionRef" class="content-section learning-section" :class="{ 'is-refreshing': refreshing, 'is-chart-in-view': learningInView }"><div class="section-title-row"><div><p class="eyebrow">课程知识路径</p><h2>知识点掌握记录</h2></div><button class="text-button" @click="emit('navigate', 'knowledge')">打开知识图谱 <ArrowUpRight :size="15" /></button></div>
+      <section ref="learningSectionRef" class="content-section learning-section" :class="{ 'is-refreshing': refreshing, 'is-chart-in-view': learningInView }"><div class="section-title-row"><h2>知识点掌握记录</h2><button class="text-button" @click="emit('navigate', 'knowledge')">打开知识图谱 <ArrowUpRight :size="15" /></button></div>
         <SkeletonCrossfade
           :loading="loading && !milestones.length"
           :has-content="!loading || milestones.length > 0"
@@ -231,7 +228,7 @@ onBeforeUnmount(() => window.removeEventListener('learning:changed', refreshCont
         </div>
         <p class="dash-rule-note" data-testid="dashboard-retention-rule">{{ RETENTION_RULE_SUMMARY }}</p>
       </section>
-      <section ref="activitySectionRef" class="content-section activity-section" :class="{ 'is-refreshing': refreshing, 'is-chart-in-view': activityInView }"><div class="section-title-row"><div><p class="eyebrow">近七天 · 北京时间</p><h2>每日答题记录</h2></div><span class="week-total"><Clock3 :size="15" /> {{ days[0].key.slice(5) }} – {{ days[6].key.slice(5) }}</span></div>
+      <section ref="activitySectionRef" class="content-section activity-section" :class="{ 'is-refreshing': refreshing, 'is-chart-in-view': activityInView }"><div class="section-title-row"><h2>每日答题记录</h2><span class="week-total"><Clock3 :size="15" /> {{ days[0].key.slice(5) }} – {{ days[6].key.slice(5) }}</span></div>
         <SkeletonCrossfade
           :loading="loading && !overview"
           :has-content="!loading || Boolean(overview)"
@@ -250,7 +247,7 @@ onBeforeUnmount(() => window.removeEventListener('learning:changed', refreshCont
     <RevealSection :delay="110">
       <LearningAnalyticsCharts :show-heatmap="false" :radar-points="radarPoints" radar-title="知识点保持度能力分布" />
     </RevealSection>
-    <RevealSection tag="section" class="recommend-strip" :delay="140"><div class="recommend-symbol"><Sparkles :size="20" /></div><div><p class="eyebrow">学习建议</p><h2>从知识图谱中选择概念，或先完成一组练习</h2><span>答题与复习记录将用于生成个性化学习建议</span></div><button class="button button-dark" @click="emit('navigate', 'recommendations')">查看推荐 <ArrowUpRight :size="16" /></button><CircleCheck class="recommend-check" :size="20" /></RevealSection>
+    <RevealSection tag="section" class="recommend-strip" :delay="140"><div class="recommend-symbol"><Sparkles :size="20" /></div><div><h2>个性化学习推荐</h2><span>基于答题与复习记录生成下一步建议</span></div><button class="button button-dark" @click="emit('navigate', 'recommendations')">查看推荐 <ArrowUpRight :size="16" /></button><CircleCheck class="recommend-check" :size="20" /></RevealSection>
   </div>
 </template>
 

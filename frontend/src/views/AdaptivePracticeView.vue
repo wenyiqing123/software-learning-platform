@@ -82,7 +82,7 @@ onMounted(() => {
 
 <template>
   <div class="page-stack">
-    <SectionHeading v-reveal eyebrow="规则式选题" title="自适应专项练习" description="从真实题库中优先安排到期错题、薄弱知识点和先修关系相关题目。">
+    <SectionHeading v-reveal title="自适应专项练习" description="优先抽取到期错题、薄弱点与先修关联题目">
       <div class="adaptive-heading-actions">
         <button
           v-if="items.length"

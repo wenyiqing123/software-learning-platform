@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight, BarChart3, BookOpenCheck, CircleAlert, Download, FileText, RotateCcw, Target } from '@lucide/vue'
+import { ArrowRight, BarChart3, BookOpenCheck, ChevronLeft, ChevronRight, CircleAlert, Download, FileText, RotateCcw, Target } from '@lucide/vue'
 import { api, apiError, learningApi, type LearningReport, type StudyPortfolio } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
@@ -27,6 +27,9 @@ const portfolio = ref<StudyPortfolio | null>(null)
 const loading = ref(true)
 const portfolioLoading = ref(false)
 const exporting = ref(false)
+const knowledgePage = ref(1)
+const knowledgePageSize = ref<10 | 20 | 40>(10)
+const isPrinting = ref(false)
 const exportProgress = useObservableProgress({ mode: 'determinate', delayMs: 150, completeHoldMs: 420 })
 const error = ref('')
 const portfolioError = ref('')
@@ -99,7 +102,24 @@ async function loadPortfolio() {
     if (seq === portfolioLoadSeq) portfolioLoading.value = false
   }
 }
+const totalKnowledgePages = computed(() => {
+  const count = report.value?.knowledge?.length ?? 0
+  return Math.max(1, Math.ceil(count / knowledgePageSize.value))
+})
+const pagedKnowledge = computed(() => {
+  const list = report.value?.knowledge ?? []
+  if (isPrinting.value) return list
+  const safePage = Math.min(Math.max(1, knowledgePage.value), totalKnowledgePages.value)
+  const start = (safePage - 1) * knowledgePageSize.value
+  return list.slice(start, start + knowledgePageSize.value)
+})
+watch(knowledgePageSize, () => { knowledgePage.value = 1 })
+watch(totalKnowledgePages, (maxPage) => {
+  if (knowledgePage.value > maxPage) knowledgePage.value = maxPage
+})
+
 function handleFilterChange() {
+  knowledgePage.value = 1
   if (viewMode.value === 'handout') {
     report.value = null
     void loadPortfolio()
@@ -141,7 +161,13 @@ async function download() {
     exportProgress.fail('报告导出失败', msg)
   } finally { exporting.value = false }
 }
+function onBeforePrint() { isPrinting.value = true }
+function onAfterPrint() { isPrinting.value = false }
 onMounted(async () => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeprint', onBeforePrint)
+    window.addEventListener('afterprint', onAfterPrint)
+  }
   await loadCourses()
   if (viewMode.value === 'handout') {
     loading.value = false
@@ -150,11 +176,17 @@ onMounted(async () => {
     await load()
   }
 })
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('beforeprint', onBeforePrint)
+    window.removeEventListener('afterprint', onAfterPrint)
+  }
+})
 </script>
 
 <template>
   <div class="page-stack report-page">
-    <SectionHeading v-reveal class="no-print" eyebrow="学习过程记录" title="阶段性学习报告" description="按时间范围汇总可追溯的阅读、练习、复习和计划执行数据，不用单一分数给学习者贴标签。">
+    <SectionHeading v-reveal class="no-print" title="阶段性学习报告" description="按周期汇总阅读、练习、复习与计划执行数据">
       <div class="report-actions">
         <div class="report-mode-tabs" role="tablist" aria-label="报告视图模式">
           <button
@@ -245,10 +277,7 @@ onMounted(async () => {
         >
           <div ref="remediationPanelRef" class="remediation-panel-inner" :class="{ 'is-chart-in-view': remediationInView }">
             <div class="report-panel-heading">
-              <div>
-                <p class="eyebrow">WRONG QUESTION CLOSED LOOP</p>
-                <h2>错题闭环消错与高频错因</h2>
-              </div>
+              <h2>错题闭环消错与高频错因</h2>
               <button type="button" class="text-button" data-testid="report-go-wrong-book" @click="goWrongBook()">
                 前往错题本攻克 <ArrowRight :size="14" />
               </button>
@@ -292,7 +321,7 @@ onMounted(async () => {
                 </div>
               </button>
             </div>
-            <p v-else class="report-empty">暂未积累错因分析记录，在错题本中执行 AI 剖析后将在此汇总高频错因。</p>
+            <p v-else class="report-empty">暂无错因剖析记录。</p>
           </div>
         </RevealSection>
         <RevealSection :delay="60">
@@ -315,7 +344,7 @@ onMounted(async () => {
             <p v-else class="report-empty">当前范围内暂无章节进度。</p>
           </div>
         </RevealSection>
-        <RevealSection tag="section" class="report-panel knowledge-report" :delay="125"><div ref="knowledgePanelRef" class="knowledge-panel-inner" :class="{ 'is-chart-in-view': knowledgeInView }"><div class="report-panel-heading"><div><p class="eyebrow">BY KNOWLEDGE POINT</p><h2>知识点掌握记录</h2></div><span>掌握度来自答题统计</span></div><div class="knowledge-report-list"><article v-for="(point, pIdx) in report.knowledge" :key="point.pointId"><div class="knowledge-name"><strong>{{ point.pointName }}</strong><span><AnimatedNumber :value="Math.round(point.mastery)" :ready="Boolean(report)" :in-view="knowledgeInView" suffix="%" /></span></div><div class="knowledge-progress"><i :style="{ width: point.mastery + '%', '--bar-delay': `${Math.min(pIdx * 45, 270)}ms` }"></i></div><small>{{ point.correct }} / {{ point.attempts }} 次答对<span v-if="point.dueReviewCount"> · 待复习 {{ point.dueReviewCount }}</span></small><button v-if="point.dueReviewCount || point.mastery < 100" type="button" class="text-button knowledge-wrong-link" @click="goWrongBook(point.pointName)">攻克相关错题 <ArrowRight :size="13" /></button></article></div></div></RevealSection>
+        <RevealSection tag="section" class="report-panel knowledge-report" :delay="125"><div ref="knowledgePanelRef" class="knowledge-panel-inner" :class="{ 'is-chart-in-view': knowledgeInView }"><div class="report-panel-heading"><h2>知识点掌握记录</h2><span>掌握度来自答题统计</span></div><div class="knowledge-report-list"><article v-for="(point, pIdx) in pagedKnowledge" :key="point.pointId"><div class="knowledge-name"><strong>{{ point.pointName }}</strong><span><AnimatedNumber :value="Math.round(point.mastery)" :ready="Boolean(report)" :in-view="knowledgeInView" suffix="%" /></span></div><div class="knowledge-progress"><i :style="{ width: point.mastery + '%', '--bar-delay': `${Math.min(pIdx * 45, 270)}ms` }"></i></div><small>{{ point.correct }} / {{ point.attempts }} 次答对<span v-if="point.dueReviewCount"> · 待复习 {{ point.dueReviewCount }}</span></small><button v-if="point.dueReviewCount || point.mastery < 100" type="button" class="text-button knowledge-wrong-link" @click="goWrongBook(point.pointName)">攻克相关错题 <ArrowRight :size="13" /></button></article></div><nav v-if="totalKnowledgePages > 1" class="report-knowledge-pagination no-print" data-testid="report-knowledge-pagination" aria-label="知识点掌握记录分页"><div class="report-page-btns"><button type="button" class="button button-outline button-small" :disabled="knowledgePage <= 1" data-testid="report-knowledge-prev" @click="knowledgePage = Math.max(1, knowledgePage - 1)"><ChevronLeft :size="14" />上一页</button><button type="button" class="button button-outline button-small" :disabled="knowledgePage >= totalKnowledgePages" data-testid="report-knowledge-next" @click="knowledgePage = Math.min(totalKnowledgePages, knowledgePage + 1)">下一页<ChevronRight :size="14" /></button></div><div class="report-page-meta"><span>第 {{ knowledgePage }} / {{ totalKnowledgePages }} 页 · 共 {{ report.knowledge.length }} 个知识点</span><select v-model.number="knowledgePageSize" aria-label="每页显示知识点数" data-testid="report-knowledge-page-size"><option :value="10">10 条/页</option><option :value="20">20 条/页</option><option :value="40">40 条/页</option></select></div></nav></div></RevealSection>
       </div>
     </AsyncContentBoundary>
   </div>
@@ -368,6 +397,10 @@ onMounted(async () => {
 .error-type-progress i{display:block;height:100%;background:var(--danger);border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms),width 520ms var(--ease-out-expo)}
 .is-chart-in-view .error-type-progress i{transform:scaleX(1)}
 .knowledge-wrong-link{justify-self:start;font-size:12px;padding:0}
+.report-knowledge-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border-soft)}
+.report-page-btns,.report-page-meta{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px}
+.report-page-meta{color:var(--text-muted);font-size:13px}
+.report-page-meta select{min-height:32px;padding:0 26px 0 10px;font-size:13px}
 @media(max-width:900px){.remediation-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis article:nth-child(2){border-inline-end:0}.report-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}}
 @media(max-width:700px){.report-columns,.knowledge-report-list{grid-template-columns:1fr}.report-period{width:100%;margin-left:0}.report-panel{padding:var(--card-padding)}.report-activity :is(th,td){padding-inline:8px}}
 @media(max-width:460px){.remediation-kpis,.report-kpis{grid-template-columns:1fr}.report-kpis article{border-inline-end:0}.report-kpis article+article{border-top:1px solid var(--border-soft)}}

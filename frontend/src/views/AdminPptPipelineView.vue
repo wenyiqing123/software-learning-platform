@@ -758,9 +758,8 @@ onBeforeUnmount(() => {
   <div class="page-stack ppt-pipeline-page" data-testid="ppt-pipeline-page">
     <SectionHeading
       :embedded="embedded"
-      eyebrow="知识图谱与多智能体编排"
       title="PPT 智能建课流水线"
-      description="上传 .pptx 课件自动完成分页解析、iter2 三元组抽取与课程题库编排，经管理员可视化审校确认后受控写入 Space 3。"
+      description="解析 .pptx 抽取三元组与题库，审校后受控写入 Space 3"
     >
       <div class="ppt-actions">
         <span class="ppt-space-pill" data-testid="ppt-target-space-badge">

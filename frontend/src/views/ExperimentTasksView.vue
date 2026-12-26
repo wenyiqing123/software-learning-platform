@@ -54,9 +54,8 @@ onMounted(load)
   <div class="page-stack experiment-tasks-page">
     <header class="page-heading">
       <div>
-        <p class="eyebrow">SERVER-MANAGED EXPERIMENTS</p>
         <h1>实验任务</h1>
-        <p>任务、分组、顺序和完成状态由服务器记录；先阅读知情说明，再开始前测和实验任务。</p>
+        <p>阅读知情说明后按服务端分组顺序完成前测与实验任务</p>
       </div>
     </header>
     <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>

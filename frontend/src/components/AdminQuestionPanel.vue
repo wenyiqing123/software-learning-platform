@@ -36,7 +36,7 @@ watch(() => props.courseId, () => {
 </script>
 
 <template>
-  <section class="question-maintenance-panel"><div class="panel-heading"><div><p class="eyebrow">02 / 客观题</p><h2>题库维护</h2></div><label class="course-filter">所属课程<select :value="courseId" aria-label="题库课程" :disabled="saving || courseLoading" @change="emit('selectCourse', Number(($event.target as HTMLSelectElement).value))"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}{{ course.enabled ? '' : '（已停用）' }}</option></select></label></div>
+  <section class="question-maintenance-panel"><div class="panel-heading"><h2>题库维护</h2><label class="course-filter">所属课程<select :value="courseId" aria-label="题库课程" :disabled="saving || courseLoading" @change="emit('selectCourse', Number(($event.target as HTMLSelectElement).value))"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}{{ course.enabled ? '' : '（已停用）' }}</option></select></label></div>
     <div v-if="!selectedCourse" class="admin-empty">请先创建课程。</div><template v-else><p v-if="!selectedCourse.enabled" class="admin-message error">该课程已停用，请先启用课程再新增、编辑或启用题目。</p><div v-if="courseLoading" class="admin-empty" role="status">正在加载课程题库…</div><div v-else class="admin-columns"><div><label class="search-label">搜索题干<input :value="search" aria-label="搜索题干" placeholder="输入题干关键词" @input="emit('updateSearch', ($event.target as HTMLInputElement).value)" /></label>
       <div class="question-filter-bar" aria-label="题目多维筛选">
         <select v-model="typeFilter" aria-label="按题型筛选"><option value="ALL">全部题型</option><option value="SINGLE">单选题</option><option value="MULTIPLE">多选题</option><option value="TRUE_FALSE">判断题</option></select>

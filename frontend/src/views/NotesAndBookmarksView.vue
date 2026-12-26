@@ -301,9 +301,8 @@ async function printHandout() {
   <div class="page-stack notes-hub-page">
     <SectionHeading
       v-reveal
-      eyebrow="个人知识沉淀"
       title="笔记与收藏"
-      description="集中检索各课程小节记下的理解与标签，随时回到收藏小节或重点知识点继续巩固。"
+      description="检索小节笔记、标签与收藏知识点"
     >
       <div class="notes-hub-heading-actions no-print">
         <button

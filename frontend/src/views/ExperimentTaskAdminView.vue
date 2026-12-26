@@ -432,9 +432,8 @@ onMounted(load)
   <div class="page-stack experiment-task-admin-page">
     <header class="page-heading">
       <div>
-        <p class="eyebrow">EXPERIMENT TASK CONTROL</p>
         <component :is="props.embedded ? 'h2' : 'h1'">实验任务管理</component>
-        <p>集中维护指定问题、实验条件和开放状态，参与者完成情况来自真实服务器运行。</p>
+        <p>维护指派问题、实验条件与开放状态</p>
       </div>
       <button
         type="button"

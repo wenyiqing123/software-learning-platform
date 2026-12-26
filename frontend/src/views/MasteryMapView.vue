@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Graph } from '@antv/g6'
-import { ArrowRight, CircleAlert, Clock3, GitFork, ListTree, Network, RotateCcw, RotateCw } from '@lucide/vue'
+import { ArrowRight, ChevronLeft, ChevronRight, CircleAlert, Clock3, GitFork, ListTree, Network, RotateCcw, RotateCw } from '@lucide/vue'
 import { api, apiError, learningApi, type MasteryMap, type MasteryMapNode } from '../api/client'
 import { useTheme } from '../composables/useTheme'
 import { buildPrerequisiteRoadmapStages } from '../domain/graphAlgorithms'
@@ -49,6 +49,9 @@ const evidenceOpen = ref(false)
 const roadmapFlippedIds = ref<Record<number, boolean>>({})
 const roadmapResetEpoch = ref(0)
 const masteryListRef = ref<HTMLElement | null>(null)
+const pageSize = ref<6 | 10 | 20>(6)
+const currentPage = ref(1)
+const isPrinting = ref(false)
 
 function isRoadmapFlipped(nodeId: number) {
   return Boolean(roadmapFlippedIds.value[nodeId])
@@ -72,8 +75,7 @@ function resetRoadmapFlips() {
 }
 
 function openNodeEvidence(nodeId: number) {
-  selectedNodeId.value = nodeId
-  evidenceOpen.value = true
+  selectNodeAndSyncPage(nodeId, true)
 }
 const { inView: masteryListInView } = useInViewOnce(masteryListRef, { threshold: 0.2 })
 const { isDark } = useTheme()
@@ -96,6 +98,66 @@ const filteredNodes = computed(() => {
       return nodes
   }
 })
+
+interface MasteryPageButtonItem {
+  key: string
+  page: number | null
+  label: string
+}
+
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredNodes.value.length / pageSize.value)))
+
+const pagedNodes = computed(() => {
+  const safePage = Math.min(Math.max(1, currentPage.value), totalPages.value)
+  const start = (safePage - 1) * pageSize.value
+  return filteredNodes.value.slice(start, start + pageSize.value)
+})
+
+const displayedNodes = computed(() => (isPrinting.value ? filteredNodes.value : pagedNodes.value))
+
+const visiblePageItems = computed<MasteryPageButtonItem[]>(() => {
+  const total = totalPages.value
+  const current = currentPage.value
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, idx) => ({
+      key: `p-${idx + 1}`,
+      page: idx + 1,
+      label: String(idx + 1),
+    }))
+  }
+  const pages = new Set<number>([1, total, current, current - 1, current + 1])
+  if (current <= 3) {
+    pages.add(2); pages.add(3); pages.add(4)
+  } else if (current >= total - 2) {
+    pages.add(total - 1); pages.add(total - 2); pages.add(total - 3)
+  }
+  const sorted = Array.from(pages).filter((p) => p >= 1 && p <= total).sort((a, b) => a - b)
+  const items: MasteryPageButtonItem[] = []
+  for (let i = 0; i < sorted.length; i++) {
+    const p = sorted[i]
+    const prev = sorted[i - 1]
+    if (prev !== undefined && p - prev > 1) {
+      items.push({ key: `gap-${prev}-${p}`, page: null, label: '…' })
+    }
+    items.push({ key: `p-${p}`, page: p, label: String(p) })
+  }
+  return items
+})
+
+function goToPage(nextPage: number) {
+  const clamped = Math.min(Math.max(1, nextPage), totalPages.value)
+  if (clamped === currentPage.value) return
+  currentPage.value = clamped
+}
+
+function selectNodeAndSyncPage(nodeId: number, openDrawer = false) {
+  selectedNodeId.value = nodeId
+  if (openDrawer) evidenceOpen.value = true
+  const idx = filteredNodes.value.findIndex((item) => item.id === nodeId)
+  if (idx >= 0) {
+    currentPage.value = Math.floor(idx / pageSize.value) + 1
+  }
+}
 
 function destroyGraph() {
   viewportSync?.destroy()
@@ -163,7 +225,7 @@ async function draw() {
   instance.on('afterlayout', () => { viewportSync?.syncFit(false) })
   instance.on('node:click', (event) => {
     const id = (event as { target?: { id?: string } }).target?.id
-    if (id) { selectedNodeId.value = Number(id); evidenceOpen.value = true }
+    if (id) selectNodeAndSyncPage(Number(id), true)
   })
   await instance.render()
   viewportSync.syncFit(false)
@@ -204,7 +266,14 @@ function switchMapViewMode(next: 'graph' | 'roadmap') {
   }
 }
 watch(statusFilter, () => {
+  currentPage.value = 1
   resetRoadmapFlips()
+})
+watch(pageSize, () => {
+  currentPage.value = 1
+})
+watch(totalPages, (maxPage) => {
+  if (currentPage.value > maxPage) currentPage.value = maxPage
 })
 watch(isDark, () => {
   if (mapViewMode.value === 'graph' && renderMode.value === '2d' && map.value) void draw()
@@ -230,6 +299,7 @@ function practice(node: MasteryMapNode) { void router.push({ path: '/practice', 
 function study(node: MasteryMapNode) { void router.push({ path: '/courses', query: { courseId: String(node.courseId), knowledgePointId: String(node.id) } }) }
 function review() { void router.push({ path: '/review' }) }
 function onCourseChange() {
+  currentPage.value = 1
   const nextQuery = { ...route.query }
   if (courseId.value) nextQuery.courseId = String(courseId.value)
   else delete nextQuery.courseId
@@ -240,16 +310,32 @@ watch(() => route.query.courseId, (raw) => {
   const next = Number(raw) || undefined
   if (next !== courseId.value) {
     courseId.value = next
+    currentPage.value = 1
     void load()
   }
 })
-onMounted(async () => { await loadCourses(); await load() })
-onBeforeUnmount(destroyGraph)
+function onBeforePrint() { isPrinting.value = true }
+function onAfterPrint() { isPrinting.value = false }
+onMounted(async () => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeprint', onBeforePrint)
+    window.addEventListener('afterprint', onAfterPrint)
+  }
+  await loadCourses()
+  await load()
+})
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('beforeprint', onBeforePrint)
+    window.removeEventListener('afterprint', onAfterPrint)
+  }
+  destroyGraph()
+})
 </script>
 
 <template>
   <div class="page-stack mastery-page">
-    <SectionHeading v-reveal eyebrow="个人学习状态" title="个性化掌握图谱" description="节点状态来自当前账户的答题记录与复习队列，先修边来自课程配置。">
+    <SectionHeading v-reveal title="个性化掌握图谱" description="基于答题记录、复习队列与课程先修配置生成">
       <button class="button button-outline" :disabled="loading" @click="load"><RotateCcw :size="15" />刷新</button>
     </SectionHeading>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16" />{{ error }}<button class="text-button" @click="load">重试</button></div>
@@ -364,7 +450,7 @@ onBeforeUnmount(destroyGraph)
           @mode-change="switchRenderMode"
           @fullscreen-change="onFullscreenChange"
         >
-          <ThreeGraphCanvas v-if="renderMode === '3d'" :nodes="graphNodes" :edges="graphEdges" :selected-id="selectedNodeId ? String(selectedNodeId) : undefined" @select="selectedNodeId = Number($event)" />
+          <ThreeGraphCanvas v-if="renderMode === '3d'" :nodes="graphNodes" :edges="graphEdges" :selected-id="selectedNodeId ? String(selectedNodeId) : undefined" @select="selectNodeAndSyncPage(Number($event), false)" />
           <div v-else ref="host" class="mastery-canvas" aria-label="个人掌握关系图"></div>
           <template #footer><div class="mastery-legend"><strong class="mastery-legend-title">掌握程度</strong><span><i class="legend-dot legend-mastered"></i>已掌握</span><span><i class="legend-dot legend-in-progress"></i>学习中/下一步</span><span><i class="legend-dot legend-blocked"></i>先修阻塞</span></div></template>
           <template #overlay>
@@ -388,45 +474,111 @@ onBeforeUnmount(destroyGraph)
               <button v-for="tab in [{ id: 'ALL', label: '全部节点' }, { id: 'WEAK', label: '薄弱待巩固' }, { id: 'DUE', label: '遗忘预警/待复习' }, { id: 'BLOCKED', label: '先修阻塞' }, { id: 'MASTERED', label: '已掌握' }]" :key="tab.id" type="button" role="tab" class="mastery-filter-chip" :class="{ active: statusFilter === tab.id }" :aria-selected="statusFilter === tab.id" :data-testid="`mastery-filter-${tab.id}`" @click="statusFilter = tab.id as any"><span class="dock-label">{{ tab.label }}</span></button>
             </div>
             <div v-if="!filteredNodes.length" class="empty-state"><strong>当前筛选条件下暂无知识点</strong><button class="text-button" @click="statusFilter = 'ALL'">查看全部节点</button></div>
-            <section v-else ref="masteryListRef" class="mastery-node-list" :class="{ 'is-chart-in-view': masteryListInView }">
-              <article v-for="(node, mIdx) in filteredNodes" :key="node.id" role="button" tabindex="0" class="mastery-node" :class="[statusClass(node.status), { selected: selectedNodeId === node.id }]" @click="selectedNodeId = node.id; evidenceOpen = true" @keydown.enter.prevent="selectedNodeId = node.id; evidenceOpen = true" @keydown.space.prevent="selectedNodeId = node.id; evidenceOpen = true">
-                <div class="mastery-node-main">
-                  <div class="mastery-node-top">
-                    <span class="eyebrow">{{ node.graphEntity }}</span>
-                    <div class="mastery-node-badges">
-                      <span
-                        v-if="retentionAlertLabel(node)"
-                        class="retention-alert-badge"
-                        :class="'urgency-' + normalizeReviewUrgency(node).toLowerCase()"
-                        :data-testid="`mastery-retention-alert-${node.id}`"
-                      >
-                        <Clock3 :size="12" aria-hidden="true" />
-                        {{ retentionAlertLabel(node) }}
-                      </span>
-                      <strong>{{ statusLabel(node.status) }}</strong>
+            <template v-else>
+              <section ref="masteryListRef" class="mastery-node-list" :class="{ 'is-chart-in-view': masteryListInView }">
+                <article v-for="(node, mIdx) in displayedNodes" :key="node.id" role="button" tabindex="0" class="mastery-node" :class="[statusClass(node.status), { selected: selectedNodeId === node.id }]" @click="selectedNodeId = node.id; evidenceOpen = true" @keydown.enter.prevent="selectedNodeId = node.id; evidenceOpen = true" @keydown.space.prevent="selectedNodeId = node.id; evidenceOpen = true">
+                  <div class="mastery-node-main">
+                    <div class="mastery-node-top">
+                      <span class="eyebrow">{{ node.graphEntity }}</span>
+                      <div class="mastery-node-badges">
+                        <span
+                          v-if="retentionAlertLabel(node)"
+                          class="retention-alert-badge"
+                          :class="'urgency-' + normalizeReviewUrgency(node).toLowerCase()"
+                          :data-testid="`mastery-retention-alert-${node.id}`"
+                        >
+                          <Clock3 :size="12" aria-hidden="true" />
+                          {{ retentionAlertLabel(node) }}
+                        </span>
+                        <strong>{{ statusLabel(node.status) }}</strong>
+                      </div>
                     </div>
+                    <h2>{{ node.name }}</h2>
+                    <div class="mastery-progress" :aria-label="`${node.name} 当前保持度 ${effectiveMasteryPercent(node)}%，历史峰值 ${peakMasteryPercent(node)}%`">
+                      <span class="mastery-progress-peak" :style="{ width: peakMasteryPercent(node) + '%', '--bar-delay': `${Math.min(mIdx * 45, 270)}ms` }"></span>
+                      <i :style="{ width: effectiveMasteryPercent(node) + '%', '--bar-delay': `${Math.min(mIdx * 45, 270)}ms` }"></i>
+                    </div>
+                    <div class="mastery-meta">
+                      <span>当前保持度 <AnimatedNumber :value="effectiveMasteryPercent(node)" :ready="!loading" :in-view="masteryListInView" suffix="%" /></span>
+                      <span>历史峰值 <AnimatedNumber :value="peakMasteryPercent(node)" :ready="!loading" :in-view="masteryListInView" suffix="%" /></span>
+                      <span>{{ node.correctCount }} / {{ node.attemptCount }} 次答对</span>
+                      <span v-if="typeof node.feynmanScore === 'number'" :data-testid="`mastery-feynman-${node.id}`">费曼复述 <AnimatedNumber :value="Math.round(node.feynmanScore)" :ready="!loading" :in-view="masteryListInView" suffix="%" /></span>
+                      <span v-if="node.dueReviewCount">待复习 {{ node.dueReviewCount }}</span>
+                    </div>
+                    <LearningContextActions compact :context="{ courseId: node.courseId, knowledgePointId: node.id, entity: node.graphEntity }" />
                   </div>
-                  <h2>{{ node.name }}</h2>
-                  <div class="mastery-progress" :aria-label="`${node.name} 当前保持度 ${effectiveMasteryPercent(node)}%，历史峰值 ${peakMasteryPercent(node)}%`">
-                    <span class="mastery-progress-peak" :style="{ width: peakMasteryPercent(node) + '%', '--bar-delay': `${Math.min(mIdx * 45, 270)}ms` }"></span>
-                    <i :style="{ width: effectiveMasteryPercent(node) + '%', '--bar-delay': `${Math.min(mIdx * 45, 270)}ms` }"></i>
+                  <div class="mastery-actions">
+                    <button class="text-button" :data-testid="`mastery-study-${node.id}`" @click.stop="study(node)">课程阅读<ArrowRight :size="13" /></button>
+                    <button class="text-button" :data-testid="`mastery-practice-${node.id}`" @click.stop="practice(node)">专项练习<ArrowRight :size="13" /></button>
+                    <button v-if="retentionAlertLabel(node) || node.dueReviewCount > 0" class="text-button mastery-review-btn" :data-testid="`mastery-review-${node.id}`" @click.stop="review()">间隔复习<ArrowRight :size="13" /></button>
                   </div>
-                  <div class="mastery-meta">
-                    <span>当前保持度 <AnimatedNumber :value="effectiveMasteryPercent(node)" :ready="!loading" :in-view="masteryListInView" suffix="%" /></span>
-                    <span>历史峰值 <AnimatedNumber :value="peakMasteryPercent(node)" :ready="!loading" :in-view="masteryListInView" suffix="%" /></span>
-                    <span>{{ node.correctCount }} / {{ node.attemptCount }} 次答对</span>
-                    <span v-if="typeof node.feynmanScore === 'number'" :data-testid="`mastery-feynman-${node.id}`">费曼复述 <AnimatedNumber :value="Math.round(node.feynmanScore)" :ready="!loading" :in-view="masteryListInView" suffix="%" /></span>
-                    <span v-if="node.dueReviewCount">待复习 {{ node.dueReviewCount }}</span>
+                </article>
+              </section>
+
+              <nav
+                v-if="totalPages > 1"
+                class="mastery-pagination no-print"
+                data-testid="mastery-pagination"
+                aria-label="掌握知识点列表分页"
+              >
+                <div class="mastery-page-controls">
+                  <button
+                    type="button"
+                    class="button button-outline button-small"
+                    :disabled="currentPage <= 1"
+                    data-testid="mastery-page-prev"
+                    @click="goToPage(currentPage - 1)"
+                  >
+                    <ChevronLeft :size="14" />上一页
+                  </button>
+                  <div
+                    v-squash-track="{ itemSelector: '.mastery-page-num', variant: 'accent-soft-bordered' }"
+                    class="mastery-page-numbers"
+                  >
+                    <template v-for="item in visiblePageItems" :key="item.key">
+                      <button
+                        v-if="item.page !== null"
+                        type="button"
+                        class="mastery-page-num"
+                        :class="{ active: item.page === currentPage }"
+                        :aria-current="item.page === currentPage ? 'page' : undefined"
+                        :data-testid="`mastery-page-btn-${item.page}`"
+                        @click="goToPage(item.page)"
+                      >
+                        {{ item.label }}
+                      </button>
+                      <span v-else class="mastery-page-ellipsis" aria-hidden="true">{{ item.label }}</span>
+                    </template>
                   </div>
-                  <LearningContextActions compact :context="{ courseId: node.courseId, knowledgePointId: node.id, entity: node.graphEntity }" />
+                  <button
+                    type="button"
+                    class="button button-outline button-small"
+                    :disabled="currentPage >= totalPages"
+                    data-testid="mastery-page-next"
+                    @click="goToPage(currentPage + 1)"
+                  >
+                    下一页<ChevronRight :size="14" />
+                  </button>
                 </div>
-                <div class="mastery-actions">
-                  <button class="text-button" :data-testid="`mastery-study-${node.id}`" @click.stop="study(node)">课程阅读<ArrowRight :size="13" /></button>
-                  <button class="text-button" :data-testid="`mastery-practice-${node.id}`" @click.stop="practice(node)">专项练习<ArrowRight :size="13" /></button>
-                  <button v-if="retentionAlertLabel(node) || node.dueReviewCount > 0" class="text-button mastery-review-btn" :data-testid="`mastery-review-${node.id}`" @click.stop="review()">间隔复习<ArrowRight :size="13" /></button>
+
+                <div class="mastery-pagination-meta">
+                  <span class="mastery-pagination-status">
+                    第 {{ currentPage }} / {{ totalPages }} 页 · 共 {{ filteredNodes.length }} 个知识点
+                  </span>
+                  <label class="mastery-page-size-picker">
+                    <select
+                      v-model.number="pageSize"
+                      aria-label="每页显示知识点数"
+                      data-testid="mastery-page-size"
+                    >
+                      <option :value="6">6 条/页</option>
+                      <option :value="10">10 条/页</option>
+                      <option :value="20">20 条/页</option>
+                    </select>
+                  </label>
                 </div>
-              </article>
-            </section>
+              </nav>
+            </template>
           </div>
         </BlurReveal>
       </div>
@@ -469,6 +621,15 @@ onBeforeUnmount(destroyGraph)
 .is-chart-in-view .mastery-progress-peak,.is-chart-in-view .mastery-progress i{transform:scaleX(1)}
 .mastery-meta{margin-top:8px;color:var(--text-muted);font-size:12px}
 .mastery-review-btn{color:var(--warning-strong)}
+.mastery-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 16px;padding:10px 14px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);font-variant-numeric:tabular-nums}
+.mastery-page-controls,.mastery-page-numbers,.mastery-pagination-meta,.mastery-page-size-picker{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px}
+.mastery-page-num{min-width:32px;min-height:32px;padding:0 8px;border:1px solid var(--border-default);border-radius:var(--radius-xs);background:var(--surface);color:var(--text-muted);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;transition:border-color var(--motion-fast),color var(--motion-fast),background-color var(--motion-fast)}
+.mastery-page-num:hover:not(.active){border-color:var(--border-strong);color:var(--text);background:var(--surface-soft)}
+.mastery-page-num.active{color:var(--dock-selected-text);background:var(--dock-selected-bg);border-color:var(--dock-selected-border)}
+.mastery-page-ellipsis{padding:0 4px;color:var(--text-subtle);font-size:13px}
+.mastery-pagination-meta{gap:12px;margin-left:auto}
+.mastery-pagination-status{color:var(--text-muted);font-size:13px}
+.mastery-page-size-picker select{min-height:32px;padding:0 26px 0 10px;font-size:13px}
 .mastery-filter-bar{display:flex;flex-wrap:nowrap;gap:8px;padding:12px 6px 8px;margin:-12px -6px 0;overflow-x:auto;scrollbar-width:none;font-variant-numeric:tabular-nums}
 .mastery-filter-chip{min-height:30px;padding:4px 12px;color:var(--text-muted);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-pill);font-size:12px;font-weight:600;cursor:pointer}
 .mastery-filter-chip.active{color:var(--dock-selected-text);background:var(--dock-selected-bg);border-color:var(--dock-selected-border)}
@@ -501,7 +662,8 @@ onBeforeUnmount(destroyGraph)
 .roadmap-back-close{flex-shrink:0;min-height:28px;font-size:12px}
 .roadmap-card-actions{margin-top:auto;display:flex;flex-wrap:wrap;gap:6px 10px;padding-top:6px;border-top:1px solid var(--border-soft)}
 .roadmap-card-actions .text-button{min-height:32px}
-@media(max-width:700px){.mastery-summary{width:100%;margin-left:0}.mastery-node{grid-template-columns:minmax(0,1fr)}.mastery-canvas{min-height:320px}.roadmap-stage{grid-template-columns:1fr}.roadmap-stage-rail{padding-right:0;padding-bottom:12px;border-right:0;border-bottom:1px solid var(--border-soft)}}
+@media(max-width:700px){.mastery-summary{width:100%;margin-left:0}.mastery-node{grid-template-columns:minmax(0,1fr)}.mastery-canvas{min-height:320px}.roadmap-stage{grid-template-columns:1fr}.roadmap-stage-rail{padding-right:0;padding-bottom:12px;border-right:0;border-bottom:1px solid var(--border-soft)}.mastery-pagination{justify-content:center}.mastery-pagination-meta{margin-left:0;justify-content:center}}
 @media(max-width:620px){.mastery-node,.roadmap-stage{padding:var(--card-padding)}.roadmap-card{--flip-padding:14px}}
+@media print{.mastery-pagination{display:none}}
 @media(prefers-reduced-motion:reduce){.mastery-progress-peak,.mastery-progress i{transform:none;transition:none}}
 </style>

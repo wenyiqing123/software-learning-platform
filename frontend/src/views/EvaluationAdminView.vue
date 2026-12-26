@@ -188,7 +188,7 @@ onMounted(() => void load())
 
 <template>
   <div class="page-stack evaluation-admin-page">
-    <SectionHeading :embedded="embedded" title="去标识化学习评估汇总" description="按条件展示描述性统计；导出仅包含匿名编号及评估记录。">
+    <SectionHeading :embedded="embedded" title="去标识化学习评估汇总" description="按条件汇总描述性统计（导出仅含匿名编号与评估记录）">
       <div class="row-actions">
         <button class="button button-outline" :disabled="loading" @click="load"><RefreshCw :size="15" />刷新</button>
         <button class="button button-dark" :disabled="loading || exporting" @click="download"><Download :size="15" />{{ exporting ? '导出中…' : '导出匿名 CSV' }}</button>

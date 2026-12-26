@@ -77,7 +77,7 @@ onMounted(async()=>{await loadCourses();await load()})
 
 <template>
   <div class="page-stack teaching-dashboard-page">
-    <SectionHeading v-reveal eyebrow="管理员视角 · 匿名聚合" title="教学看板" description="只展示课程层面的学习趋势，不显示学生身份、私有笔记或原始评估文本。"><button class="button button-outline" aria-label="刷新教学看板" :disabled="loading" @click="load"><RefreshCw :size="15"/>刷新</button></SectionHeading>
+    <SectionHeading v-reveal title="教学看板" description="课程层面匿名聚合趋势（不含学生身份、私人笔记与评价原文）"><button class="button button-outline" aria-label="刷新教学看板" :disabled="loading" @click="load"><RefreshCw :size="15"/>刷新</button></SectionHeading>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16"/>{{ error }}<button class="text-button" @click="load">重试</button></div>
     <section class="dashboard-filters workspace-toolbar"><label><Users :size="15"/>课程<select v-model="courseId" data-testid="dashboard-course" @change="load"><option :value="undefined">全部启用课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><label><BarChart3 :size="15"/>范围<select v-model.number="days" data-testid="dashboard-days" @change="load"><option :value="7">近 7 天</option><option :value="14">近 14 天</option><option :value="30">近 30 天</option></select></label><span v-if="dashboard" class="dashboard-period">{{ dashboard.from }} 至 {{ dashboard.to }} · {{ dashboard.courseName }}</span></section>
     <AsyncContentBoundary
@@ -105,18 +105,17 @@ onMounted(async()=>{await loadCourses();await load()})
         </RevealSection>
         <RevealSection v-if="dashboard.dailyActivity.length || dashboard.weakPoints.length" tag="section" class="teaching-columns" :delay="95" aria-label="学情明细">
           <section v-if="dashboard.dailyActivity.length" class="teaching-panel">
-            <div class="teaching-panel-heading"><p class="eyebrow">活动明细</p><h2>每日学习活动</h2></div>
+            <div class="teaching-panel-heading"><h2>每日学习活动</h2></div>
             <table aria-label="每日学习活动"><thead><tr><th scope="col">日期</th><th scope="col">活跃人数</th><th scope="col">答题</th><th scope="col">答对</th><th scope="col">阅读</th></tr></thead><tbody><tr v-for="row in dashboard.dailyActivity" :key="row.date"><td>{{ row.date }}</td><td>{{ row.activeLearners }}</td><td>{{ row.attempts }}</td><td>{{ row.correct }}</td><td>{{ row.completedReads }}</td></tr></tbody></table>
           </section>
           <section v-if="dashboard.weakPoints.length" class="teaching-panel">
-            <div class="teaching-panel-heading"><p class="eyebrow">掌握明细</p><h2>薄弱知识点</h2></div>
+            <div class="teaching-panel-heading"><h2>薄弱知识点</h2></div>
             <div ref="weakListRef" class="weak-point-list" :class="{'is-chart-in-view':weakListInView}"><article v-for="(point,pIdx) in dashboard.weakPoints" :key="point.pointId"><div><strong>{{ point.pointName }}</strong><span><AnimatedNumber :value="point.averageMastery" :ready="Boolean(dashboard)" :in-view="weakListInView" decimals="auto" suffix="%" /></span></div><div class="weak-progress"><i :style="{width:point.averageMastery+'%','--bar-delay':`${Math.min(pIdx*45,270)}ms`}"></i></div><div class="weak-point-foot"><small>{{ point.learners }} 名学习者 · {{ point.attempts }} 次答题</small><div class="weak-actions"><button type="button" class="text-button" :data-testid="`weak-intervene-micro-${point.pointId}`" @click="openGovernance('micro-lessons', point)">草拟微课</button><button type="button" class="text-button" @click="openGovernance('course', point)">维护题目</button><button type="button" class="text-button" @click="openGovernance('diagnosis', point)">配置错因</button></div></div></article></div>
           </section>
         </RevealSection>
         <RevealSection v-if="hasDiagnosisSummary && dashboard.diagnosisSummary" tag="section" class="teaching-panel teaching-diagnosis-panel" :delay="120" data-testid="teaching-diagnosis-panel" aria-label="班级认知诊断画像分布">
           <div ref="diagnosisInnerRef" class="diagnosis-panel-inner" :class="{'is-chart-in-view':diagnosisInView}">
             <div class="teaching-panel-heading">
-              <p class="eyebrow">闭环统计 · 匿名聚合</p>
               <h2>班级认知诊断画像分布与闭环增益</h2>
             </div>
             <div class="diagnosis-summary-metrics">

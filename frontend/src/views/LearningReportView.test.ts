@@ -136,4 +136,40 @@ describe('learning report page', () => {
     expect(wrapper.find('[data-testid="handout-section-feynman"]').text()).toContain('暂无记录')
     wrapper.unmount()
   })
+
+  it('paginates bottom knowledge mastery rows at 10 items per page and removes English eyebrow clutter', async () => {
+    const fourteenPoints = Array.from({ length: 14 }, (_, idx) => ({
+      pointId: idx + 1,
+      pointName: `报告知识点-${String(idx + 1).padStart(2, '0')}`,
+      mastery: 70,
+      attempts: 4,
+      correct: 3,
+      dueReviewCount: 0,
+    }))
+    learning.learningReport.mockResolvedValueOnce({
+      from: '2026-11-13',
+      to: '2026-11-19',
+      days: 7,
+      courseName: '全部课程',
+      reading: { totalSections: 36, completedSections: 12, completedInPeriod: 4 },
+      practice: { attempts: 20, correct: 15, accuracy: 75 },
+      reviews: { reviews: 4, correct: 3, accuracy: 75 },
+      plans: { totalTasks: 4, completedTasks: 3, plannedMinutes: 60, completedMinutes: 45 },
+      dailyActivity: [],
+      chapters: [],
+      knowledge: fourteenPoints,
+    })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('BY KNOWLEDGE POINT')
+    expect(wrapper.findAll('.knowledge-report-list article')).toHaveLength(10)
+    expect(wrapper.get('[data-testid="report-knowledge-pagination"]').text()).toContain('第 1 / 2 页')
+
+    await wrapper.get('[data-testid="report-knowledge-next"]').trigger('click')
+    expect(wrapper.findAll('.knowledge-report-list article')).toHaveLength(4)
+    expect(wrapper.text()).toContain('报告知识点-14')
+    wrapper.unmount()
+  })
 })

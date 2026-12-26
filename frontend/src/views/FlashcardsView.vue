@@ -228,9 +228,8 @@ onBeforeUnmount(() => {
 <template>
   <div class="page-stack flashcards-page">
     <SectionHeading
-      eyebrow="主动回忆 · 检索巩固"
       title="概念闪卡"
-      description="先在脑中尝试复述知识点核心定义与边界，再翻面核对小节学习目标并按回忆难易安排下一次间隔。"
+      description="主动回忆核心定义并按熟练度排期复习"
     >
       <div class="flashcard-filters">
         <label class="flashcard-course-select">

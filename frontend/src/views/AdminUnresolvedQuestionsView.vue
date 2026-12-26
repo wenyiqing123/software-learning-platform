@@ -336,9 +336,8 @@ onBeforeUnmount(() => {
     <SectionHeading
       v-if="!embedded"
       v-reveal
-      eyebrow="管理员工作台 · 师生答疑闭环"
       title="学生未解决问题答疑台"
-      description="集中受理 AI 助教因图谱知识暂未覆盖而自动转交的学生提问，提交解答后实时推送至对应学生。"
+      description="受理图谱未覆盖的转交提问并实时推送教师解答"
     />
 
     <StaggerGroup tag="div" class="unresolved-kpi-grid" :step-ms="45" :max-delay-ms="135" aria-label="学生答疑队列概览">

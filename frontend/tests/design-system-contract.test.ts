@@ -85,6 +85,29 @@ describe('design system source contracts', () => {
     expect(style('styles-design-system.css')).not.toMatch(/\.page-heading h1\{[^}]*font-size:(?:2[5-9]|[3-9]\d)px/)
   })
 
+  it('keeps page and section headings visually restrained and free of decorative top-level eyebrows', () => {
+    const compactDesign = style('styles-design-system.css').replace(/\s+/g, '')
+    const compactStyles = style('styles.css').replace(/\s+/g, '')
+
+    expect(compactDesign).toContain('--fs-display:20px')
+    expect(compactDesign).toContain('--fs-title-lg:18px')
+    expect(compactStyles).toMatch(/\.section-headingh1,\.page-headingh1\{[^}]*font-weight:600/)
+    expect(compactStyles).toMatch(/\.section-description,\.page-heading>div>p:not\(\.eyebrow\)\{[^}]*color:var\(--text-subtle\)/)
+    expect(compactStyles).toMatch(/\.section-description,\.page-heading>div>p:not\(\.eyebrow\)\{[^}]*font-size:var\(--fs-caption\)/)
+
+    const viewsDir = resolve(process.cwd(), 'src', 'views')
+    const offenders: string[] = []
+    for (const file of collectFiles(viewsDir, ['.vue'])) {
+      const content = readFileSync(file, 'utf8')
+      for (const match of content.matchAll(/<SectionHeading[\s\S]*?(?:\/>|>)/g)) {
+        if (/\s:?eyebrow\s*=/.test(match[0])) {
+          offenders.push(relative(viewsDir, file))
+        }
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
   it('assigns shell layout and responsive media rules exclusively to styles.css', () => {
     const styles = style('styles.css')
     const designSystem = style('styles-design-system.css')

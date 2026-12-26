@@ -95,10 +95,7 @@ function resetQuiz() {
 <template>
   <section class="content-section kg-quiz-panel" data-testid="kg-triple-quiz-panel" aria-label="图谱概念关系辨析快测">
     <header class="kg-quiz-head">
-      <div>
-        <p class="eyebrow">KG TRIPLE CLOZE · 图谱真值自测</p>
-        <h2>概念关系辨析快测（中心实体：{{ selectedEntity }}）</h2>
-      </div>
+      <h2>概念关系辨析快测（中心实体：{{ selectedEntity }}）</h2>
       <div class="kg-quiz-meta">
         <span class="kg-quiz-chip"><Database :size="13" aria-hidden="true" />可用三元组 {{ quizResult.tripleCount }} 条</span>
         <button

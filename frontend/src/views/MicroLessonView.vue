@@ -168,7 +168,7 @@ onMounted(async () => {
 
 <template>
   <div class="page-stack micro-lesson-page">
-    <SectionHeading eyebrow="课程学习" title="证据微课" description="只展示已审核发布的课程微课，内容来源和图谱证据会一并保留。" />
+    <SectionHeading title="证据微课" description="展示已审核发布微课与对应图谱证据" />
     <RealProgressBar
       :visible="initProgress.visible.value"
       :mode="initProgress.mode.value"

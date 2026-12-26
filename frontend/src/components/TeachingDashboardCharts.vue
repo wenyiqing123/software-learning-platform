@@ -78,7 +78,7 @@ onBeforeUnmount(() => {
   <section class="teaching-chart-grid" aria-label="教学数据可视化">
     <article ref="activityCardRef" class="teaching-chart-card">
       <div class="teaching-panel-heading">
-        <div><p class="eyebrow">LEARNING ACTIVITY</p><h2>学习活动趋势</h2></div>
+        <h2>学习活动趋势</h2>
         <div class="chart-head-actions no-print">
           <small>答题、答对与阅读完成</small>
           <button v-if="dailyActivity.length" type="button" class="chart-export-btn" data-testid="export-teaching-activity-png" aria-label="导出教学活动趋势图 PNG" @click="exportActivity">
@@ -92,7 +92,7 @@ onBeforeUnmount(() => {
     </article>
     <article ref="weakCardRef" class="teaching-chart-card">
       <div class="teaching-panel-heading">
-        <div><p class="eyebrow">MASTERY DISTRIBUTION</p><h2>薄弱知识点掌握度</h2></div>
+        <h2>薄弱知识点掌握度</h2>
         <div class="chart-head-actions no-print">
           <small>按平均掌握度升序</small>
           <button v-if="weakPoints.length" type="button" class="chart-export-btn" data-testid="export-teaching-weakpoints-png" aria-label="导出薄弱知识点排行图 PNG" @click="exportWeakPoints">

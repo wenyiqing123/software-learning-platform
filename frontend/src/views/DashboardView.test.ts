@@ -38,7 +38,9 @@ beforeEach(() => {
 describe('DashboardView', () => {
   it('renders overview metrics and context-aware next actions', async () => {
     const { wrapper } = await mountPage()
-    expect(wrapper.text()).toContain('今天，从一个知识点开始')
+    expect(wrapper.text()).toContain('学习概览')
+    expect(wrapper.text()).not.toContain('今天，从一个知识点开始')
+    expect(wrapper.text()).not.toContain('课程学习空间')
     expect(wrapper.text()).toContain('42%')
     expect(wrapper.text()).toContain('有 2 道错题待处理')
     expect(wrapper.find('.dashboard-hero').exists()).toBe(true)

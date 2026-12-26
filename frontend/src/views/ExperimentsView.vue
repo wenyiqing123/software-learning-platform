@@ -602,7 +602,7 @@ defineExpose({
     <SectionHeading
       :embedded="embedded"
       :title="isStudentMode ? '任务实验运行' : '问答实验'"
-      :description="isStudentMode ? '当前为受限实验任务运行环境，服务端将自动加载指派题目与评测环境。' : '固定问题与实验条件，对照问答策略或 Qwen 基座与 LoRA。'"
+      :description="isStudentMode ? '受限实验环境，由服务端自动加载指派题目' : '固定问题与实验条件，对照问答策略与模型表现'"
     >
       <div v-if="!isStudentMode" class="experiment-export-actions">
         <button class="button button-outline" :disabled="!history.length" @click="exportResults"><ArrowDownToLine :size="16" />导出 JSON</button>

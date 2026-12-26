@@ -312,9 +312,8 @@ onMounted(async () => { loading.value = true; await loadCourses(); await loadVer
   <div class="page-stack question-bank-page">
     <SectionHeading
       :embedded="props.embedded"
-      eyebrow="QUESTION BANK CONTROL"
       title="题库导入与版本管理"
-      description="先导入草稿并检查逐行结果，发布后才会将合法题目开放给学生。"
+      description="导入草稿并校验逐行结果，发布后对学生开放"
     />
     <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>
     <div v-if="notice" class="inline-notice success" role="status">{{ notice }}</div>
@@ -341,13 +340,13 @@ onMounted(async () => { loading.value = true; await loadCourses(); await loadVer
       </section>
       <section v-if="workspaceView !== 'versions'" class="question-bank-columns">
         <article class="question-bank-panel">
-          <div class="panel-heading"><div><p class="eyebrow">NEW VERSION</p><h2>创建导入草稿</h2></div></div>
+          <div class="panel-heading"><h2>创建导入草稿</h2></div>
           <label class="form-field"><span class="form-label">版本名称<span class="form-required" aria-hidden="true">*</span></span><input data-testid="version-name" v-model="versionName" maxlength="120" placeholder="例如：2026 秋季第一次题库" /></label>
           <label class="form-field"><span class="form-label">来源文件名</span><input data-testid="source-filename" v-model="sourceFilename" maxlength="255" placeholder="questions.json" /></label>
           <button class="primary-button" aria-label="创建题库草稿" :disabled="working" @click="createVersion">{{ working ? '正在处理…' : '创建草稿' }}</button>
         </article>
         <article class="question-bank-panel">
-          <div class="panel-heading"><div><p class="eyebrow">BATCH IMPORT</p><h2>导入题目 JSON</h2></div><div class="import-head-actions"><button type="button" class="template-button" data-testid="download-bank-template" @click="downloadTemplate">下载 JSON 模板</button><label class="file-button">选择文件<input type="file" accept=".json,application/json" @change="readFile" /></label></div></div>
+          <div class="panel-heading"><h2>导入题目 JSON</h2><div class="import-head-actions"><button type="button" class="template-button" data-testid="download-bank-template" @click="downloadTemplate">下载 JSON 模板</button><label class="file-button">选择文件<input type="file" accept=".json,application/json" @change="readFile" /></label></div></div>
           <textarea data-testid="questions-json" v-model="questionsJson" rows="12" placeholder="粘贴题目数组，或上传 JSON 文件"></textarea>
           <div v-if="jsonPrecheck" class="precheck-banner" :class="{ ok: jsonPrecheck.valid }" data-testid="json-precheck">
             <strong v-if="jsonPrecheck.valid">预检通过：已识别 {{ jsonPrecheck.total }} 道题目结构</strong>
