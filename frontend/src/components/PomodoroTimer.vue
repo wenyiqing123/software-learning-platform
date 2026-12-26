@@ -143,6 +143,11 @@ function jumpToTask(path?: string) {
       </div>
     </div>
 
+    <div class="pomodoro-stats-bar" data-testid="focus-minutes-summary">
+      <span>今日已专注 <strong>{{ timer.focusMinutesSummary.value.todayMinutes }}</strong> 分钟</span>
+      <span>近 7 天累计 <strong>{{ timer.focusMinutesSummary.value.weekMinutes }}</strong> 分钟</span>
+    </div>
+
     <div v-if="timer.focusedTask.value && !timer.finishedNotice.value" class="pomodoro-focus-row">
       <p class="pomodoro-subcopy">
         正在围绕「{{ timer.focusedTaskTitle.value }}」保持专注 · 切往其他页面后自动切换为右下角全局悬浮倒计时，计时结束不会跳过真实学习验收校验。
@@ -308,6 +313,21 @@ function jumpToTask(path?: string) {
 .pomodoro-presets.squash-ready .pomodoro-preset-btn.active {
   background: transparent;
   box-shadow: none;
+}
+.pomodoro-stats-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 6px 12px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-tint);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pomodoro-stats-bar strong {
+  color: var(--accent-strong);
 }
 .pomodoro-body {
   display: flex;

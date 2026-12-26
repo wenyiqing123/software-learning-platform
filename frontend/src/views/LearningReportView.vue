@@ -14,7 +14,7 @@ import StudyPortfolioHandoutPanel from '../components/StudyPortfolioHandoutPanel
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { useObservableProgress } from '../composables/useObservableProgress'
 import { vReveal } from '../directives/vReveal'
-import { computeStudyStreak } from '../domain/studyStreak'
+import { computeStudyStreak, daysUntilExam, readStudyGoalPrefs, saveStudyGoalPrefs } from '../domain/studyStreak'
 
 interface Course { id: number; name: string; term: string }
 const router = useRouter()
@@ -44,9 +44,37 @@ const reportHeatmapDays = computed(() =>
     readingCompleted: day.readingCompleted,
   })),
 )
+const goalPrefs = ref(readStudyGoalPrefs())
+const goalEditorOpen = ref(false)
+const draftGoalDays = ref(goalPrefs.value.weeklyGoalDays)
+const draftExamDate = ref(goalPrefs.value.examDate)
+const draftExamLabel = ref(goalPrefs.value.examLabel)
+
 const reportStreak = computed(() =>
-  computeStudyStreak(report.value?.dailyActivity ?? [], new Date(), 5),
+  computeStudyStreak(report.value?.dailyActivity ?? [], new Date(), goalPrefs.value.weeklyGoalDays),
 )
+const examCountdownDays = computed(() => daysUntilExam(goalPrefs.value.examDate))
+
+function toggleGoalEditor() {
+  if (!goalEditorOpen.value) {
+    draftGoalDays.value = goalPrefs.value.weeklyGoalDays
+    draftExamDate.value = goalPrefs.value.examDate
+    draftExamLabel.value = goalPrefs.value.examLabel
+  }
+  goalEditorOpen.value = !goalEditorOpen.value
+}
+
+function saveGoalSettings() {
+  goalPrefs.value = saveStudyGoalPrefs({
+    weeklyGoalDays: draftGoalDays.value,
+    examDate: draftExamDate.value,
+    examLabel: draftExamLabel.value,
+  })
+  goalEditorOpen.value = false
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('study-goal:changed'))
+  }
+}
 const reportRadarPoints = computed(() =>
   (report.value?.knowledge ?? []).map((kp) => ({
     name: kp.pointName,
@@ -288,11 +316,48 @@ onBeforeUnmount(() => {
               <span>当前连续 <strong>{{ reportStreak.currentStreak }}</strong> 天</span>
               <span>最长连续 <strong>{{ reportStreak.longestStreak }}</strong> 天</span>
               <span>近 7 天活跃 <strong>{{ reportStreak.activeDaysInWeek }} / {{ reportStreak.weeklyGoalDays }}</strong> 天</span>
+              <span v-if="examCountdownDays !== null" class="report-exam-pill" data-testid="report-exam-countdown">
+                {{ goalPrefs.examLabel ? `距${goalPrefs.examLabel}` : '距目标考试' }} {{ examCountdownDays === 0 ? '就是今天' : `${examCountdownDays} 天` }}
+              </span>
+              <button
+                type="button"
+                class="text-button no-print"
+                data-testid="report-goal-toggle"
+                @click="toggleGoalEditor"
+              >
+                {{ goalEditorOpen ? '收起目标' : '目标设置' }}
+              </button>
             </div>
           </div>
           <div class="report-streak-track" aria-hidden="true">
             <i :style="{ transform: `scaleX(${reportStreak.goalProgressPct / 100})` }"></i>
           </div>
+          <form
+            v-if="goalEditorOpen"
+            class="report-goal-panel no-print"
+            data-testid="report-goal-panel"
+            @submit.prevent="saveGoalSettings"
+          >
+            <label>
+              每周目标
+              <select v-model.number="draftGoalDays" data-testid="report-goal-days">
+                <option :value="3">3 天/周</option>
+                <option :value="4">4 天/周</option>
+                <option :value="5">5 天/周</option>
+                <option :value="6">6 天/周</option>
+                <option :value="7">7 天/周</option>
+              </select>
+            </label>
+            <label>
+              考试名称
+              <input v-model="draftExamLabel" maxlength="32" placeholder="如：软工期末" data-testid="report-exam-label" />
+            </label>
+            <label>
+              考试日期
+              <input v-model="draftExamDate" type="date" data-testid="report-exam-date" />
+            </label>
+            <button type="submit" class="button button-dark button-small" data-testid="report-goal-save">保存目标</button>
+          </form>
         </section>
         <div v-if="report.diagnosisClosure && report.diagnosisClosure.completedCycles > 0" class="report-closure-strip" data-testid="report-closure-strip">
           <strong>认知诊断与再诊断闭环进展</strong>
@@ -421,6 +486,10 @@ onBeforeUnmount(() => {
 .report-streak-metrics strong{color:var(--text);font-size:14px}
 .report-streak-track{height:6px;overflow:hidden;border-radius:var(--radius-pill);background:var(--surface-tint)}
 .report-streak-track i{display:block;width:100%;height:100%;border-radius:inherit;background:var(--accent);transform-origin:left center;transition:transform 420ms var(--ease-out-expo)}
+.report-exam-pill{display:inline-flex;align-items:center;padding:2px 9px;border-radius:var(--radius-pill);background:var(--warning-soft);color:var(--warning-strong);font-size:12px;font-weight:600;white-space:nowrap}
+.report-goal-panel{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;padding-top:10px;border-top:1px solid var(--border-soft);font-size:12px;color:var(--text-muted)}
+.report-goal-panel label{display:inline-flex;align-items:center;gap:6px}
+.report-goal-panel :is(select,input){min-height:30px;padding:2px 8px;font-size:12px}
 .remediation-report,.remediation-panel-inner{display:grid;gap:14px;min-width:0}
 .remediation-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .remediation-kpis article{display:grid;gap:4px;padding:12px;border-radius:var(--radius-sm);background:var(--surface-soft);border:1px solid var(--border-soft)}

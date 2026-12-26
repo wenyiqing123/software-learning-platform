@@ -179,6 +179,16 @@ describe('learning report page', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="report-streak-strip"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="report-goal-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="report-goal-days"]').setValue('6')
+    await wrapper.get('[data-testid="report-exam-label"]').setValue('软工期末')
+    const future = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)
+    await wrapper.get('[data-testid="report-exam-date"]').setValue(future)
+    await wrapper.get('[data-testid="report-goal-panel"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="report-streak-strip"]').text()).toContain('/ 6')
+    expect(wrapper.get('[data-testid="report-exam-countdown"]').text()).toContain('距软工期末')
+
     await wrapper.get('[data-testid="report-print-pdf"]').trigger('click')
     expect(printSpy).toHaveBeenCalledTimes(1)
 

@@ -251,3 +251,145 @@ export function triggerTextDownload(filename: string, content: string, mimeType:
   link.remove()
   URL.revokeObjectURL(url)
 }
+
+export interface StudyGoalPrefs {
+  weeklyGoalDays: number
+  examDate: string
+  examLabel: string
+}
+
+export interface FocusMinutesSummary {
+  todayMinutes: number
+  weekMinutes: number
+}
+
+function currentLocalUserBucket(): string {
+  if (typeof localStorage === 'undefined') return 'guest'
+  try {
+    return (localStorage.getItem('slp-user-id') || 'guest').trim() || 'guest'
+  } catch {
+    return 'guest'
+  }
+}
+
+function goalStorageKey(): string {
+  return `slp:study-goal:${currentLocalUserBucket()}`
+}
+
+function focusLogStorageKey(): string {
+  return `slp:focus-minutes:${currentLocalUserBucket()}`
+}
+
+/** 读取当前学生的每周活跃目标天数（3~7）与可选考试日期 */
+export function readStudyGoalPrefs(): StudyGoalPrefs {
+  const fallback: StudyGoalPrefs = { weeklyGoalDays: 5, examDate: '', examLabel: '' }
+  if (typeof localStorage === 'undefined') return fallback
+  try {
+    const raw = localStorage.getItem(goalStorageKey())
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as Partial<StudyGoalPrefs>
+    const goal = Number(parsed?.weeklyGoalDays)
+    return {
+      weeklyGoalDays: Number.isFinite(goal) ? Math.min(7, Math.max(3, Math.round(goal))) : 5,
+      examDate: typeof parsed?.examDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.examDate) ? parsed.examDate : '',
+      examLabel: typeof parsed?.examLabel === 'string' ? parsed.examLabel.trim().slice(0, 32) : '',
+    }
+  } catch {
+    return fallback
+  }
+}
+
+/** 持久化当前学生的每周活跃目标天数（3~7）与可选考试日期 */
+export function saveStudyGoalPrefs(prefs: StudyGoalPrefs): StudyGoalPrefs {
+  const normalized: StudyGoalPrefs = {
+    weeklyGoalDays: Number.isFinite(prefs.weeklyGoalDays)
+      ? Math.min(7, Math.max(3, Math.round(prefs.weeklyGoalDays)))
+      : 5,
+    examDate: /^\d{4}-\d{2}-\d{2}$/.test((prefs.examDate || '').trim()) ? prefs.examDate.trim() : '',
+    examLabel: (prefs.examLabel || '').trim().slice(0, 32),
+  }
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(goalStorageKey(), JSON.stringify(normalized))
+    } catch {
+      // 忽略受限存储异常
+    }
+  }
+  return normalized
+}
+
+/** 计算距离目标考试日期的剩余天数（按 Asia/Shanghai 日历天；已过期或格式非法返回 null） */
+export function daysUntilExam(examDate: string, now: Date = new Date()): number | null {
+  const targetMs = parseDateKeyUtc(examDate || '')
+  const todayMs = parseDateKeyUtc(toShanghaiDateKey(now))
+  if (targetMs === null || todayMs === null) return null
+  const diffDays = Math.round((targetMs - todayMs) / DAY_MS)
+  return diffDays >= 0 ? diffDays : null
+}
+
+function readRawFocusBuckets(): Record<string, number> {
+  if (typeof localStorage === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(focusLogStorageKey())
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (!parsed || typeof parsed !== 'object') return {}
+    const clean: Record<string, number> = {}
+    for (const [k, v] of Object.entries(parsed)) {
+      const n = Number(v)
+      if (parseDateKeyUtc(k) !== null && Number.isFinite(n) && n > 0) {
+        clean[k] = Math.round(n)
+      }
+    }
+    return clean
+  } catch {
+    return {}
+  }
+}
+
+/** 记录一轮已完成专注分钟数（仅保留近 14 个日历天避免存储膨胀） */
+export function recordFocusMinutes(minutes: number, now: Date = new Date()): FocusMinutesSummary {
+  const add = Math.max(0, Math.round(Number(minutes) || 0))
+  const todayKey = toShanghaiDateKey(now)
+  const todayMs = parseDateKeyUtc(todayKey)
+  const buckets = readRawFocusBuckets()
+  if (add > 0) {
+    buckets[todayKey] = (buckets[todayKey] || 0) + add
+  }
+  if (todayMs !== null) {
+    for (const key of Object.keys(buckets)) {
+      const ms = parseDateKeyUtc(key)
+      if (ms === null || todayMs - ms > 13 * DAY_MS) {
+        delete buckets[key]
+      }
+    }
+  }
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(focusLogStorageKey(), JSON.stringify(buckets))
+    } catch {
+      // 忽略受限存储异常
+    }
+  }
+  return summarizeFocusBuckets(buckets, now)
+}
+
+function summarizeFocusBuckets(buckets: Record<string, number>, now: Date): FocusMinutesSummary {
+  const todayKey = toShanghaiDateKey(now)
+  const todayMs = parseDateKeyUtc(todayKey)
+  let weekMinutes = 0
+  if (todayMs !== null) {
+    for (let offset = 0; offset < 7; offset++) {
+      weekMinutes += buckets[formatUtcKey(todayMs - offset * DAY_MS)] || 0
+    }
+  }
+  return {
+    todayMinutes: buckets[todayKey] || 0,
+    weekMinutes,
+  }
+}
+
+/** 读取当前学生今日与近 7 天累计专注分钟数 */
+export function readFocusMinutesSummary(now: Date = new Date()): FocusMinutesSummary {
+  return summarizeFocusBuckets(readRawFocusBuckets(), now)
+}

@@ -15,7 +15,7 @@ import RevealSection from '../components/RevealSection.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
 import { vReveal } from '../directives/vReveal'
 import { courseHref, readLastLearningContext, practiceHref } from '../domain/learningContext'
-import { computeStudyStreak } from '../domain/studyStreak'
+import { computeStudyStreak, daysUntilExam, readStudyGoalPrefs } from '../domain/studyStreak'
 import {
   clampMasteryPercent,
   effectiveMasteryPercent,
@@ -94,7 +94,13 @@ const radarPoints = computed(() =>
   })),
 )
 const weeklyTotal = computed(() => days.value.reduce((sum, day) => sum + day.count, 0))
-const streak = computed(() => computeStudyStreak(overview.value?.activity || [], now.value, 5))
+const goalPrefsVersion = ref(0)
+const studyGoalPrefs = computed(() => {
+  void goalPrefsVersion.value
+  return readStudyGoalPrefs()
+})
+const streak = computed(() => computeStudyStreak(overview.value?.activity || [], now.value, studyGoalPrefs.value.weeklyGoalDays))
+const examCountdownDays = computed(() => daysUntilExam(studyGoalPrefs.value.examDate, now.value))
 const maxActivity = computed(() => Math.max(...days.value.map(day => day.count), 1))
 const accuracyDetail = computed(() => !overview.value ? '答题记录暂不可用'
   : overview.value.completed === 0 ? '尚无答题记录' : '正确率 ' + overview.value.accuracy + '%')
@@ -155,14 +161,19 @@ function onDashboardSessionChanged() {
   }
 }
 
+function onStudyGoalChanged() {
+  goalPrefsVersion.value += 1
+}
 function refreshContext() { lastContext.value = readLastLearningContext() }
 onMounted(() => {
   window.addEventListener('learning:changed', refreshContext)
   window.addEventListener('session:changed', onDashboardSessionChanged)
+  window.addEventListener('study-goal:changed', onStudyGoalChanged)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('learning:changed', refreshContext)
   window.removeEventListener('session:changed', onDashboardSessionChanged)
+  window.removeEventListener('study-goal:changed', onStudyGoalChanged)
 })
 </script>
 
@@ -306,6 +317,9 @@ onBeforeUnmount(() => {
         <div class="activity-footer">
           <span><Flame :size="15" /><template v-if="overview">近七天共提交 <AnimatedNumber :value="weeklyTotal" :ready="Boolean(overview)" :in-view="activityInView" /> 题</template><template v-else>等待服务端答题记录</template></span>
           <span v-if="overview" class="dash-streak-pill" data-testid="dashboard-streak-pill">连续学习 {{ streak.currentStreak }} 天</span>
+          <span v-if="examCountdownDays !== null" class="dash-countdown-pill" data-testid="dashboard-exam-countdown">
+            {{ studyGoalPrefs.examLabel ? `距${studyGoalPrefs.examLabel}` : '距考试' }} {{ examCountdownDays === 0 ? '就是今天' : `${examCountdownDays} 天` }}
+          </span>
           <span class="week-total">按答题次数统计</span>
         </div>
       </section>
@@ -346,6 +360,7 @@ onBeforeUnmount(() => {
 .dash-retention-alert-actions{display:flex;align-items:center;gap:12px;font-size:13px}
 .dash-rule-note{margin:12px 0 0;color:var(--text-muted);font-size:12px;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .dash-streak-pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent-strong);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dash-countdown-pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:var(--radius-pill);background:var(--warning-soft);color:var(--warning-strong);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 @media (max-width:620px){
   .path-row{grid-template-columns:20px 34px minmax(0,1fr)}
   .path-row .path-percent{grid-column:3;grid-auto-flow:column;justify-content:start;justify-items:start;align-items:center;gap:8px}

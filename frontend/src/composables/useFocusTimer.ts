@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { learningApi } from '../api/client'
+import { readFocusMinutesSummary, recordFocusMinutes } from '../domain/studyStreak'
 
 export type FocusPresetKey = 'focus25' | 'sprint15' | 'break5'
 export type FocusTimerPhase = 'idle' | 'running' | 'paused' | 'completed'
@@ -70,6 +71,11 @@ const collapsed = ref(false)
 const customPosition = ref<FocusWidgetPosition | null>(null)
 const verifyingTask = ref(false)
 const verificationFeedback = ref<FocusTaskVerificationFeedback | null>(null)
+const focusStatsVersion = ref(0)
+const focusMinutesSummary = computed(() => {
+  void focusStatsVersion.value
+  return readFocusMinutesSummary()
+})
 
 let endTimeMs: number | null = null
 let timerHandle: ReturnType<typeof setInterval> | null = null
@@ -208,6 +214,11 @@ function finishCountdown() {
   remainingSeconds.value = 0
   hasCompletedRound.value = true
   collapsed.value = false
+  const preset = presetByKey(selectedPresetKey.value)
+  if (!preset.isBreak) {
+    recordFocusMinutes(Math.round(preset.seconds / 60))
+    focusStatsVersion.value += 1
+  }
   finishedNotice.value = buildFinishMessage(selectedPresetKey.value)
   persistToStorage()
 }
@@ -557,6 +568,7 @@ export function restoreFocusTimerFromStorage() {
 
 function onAccountBoundaryCheck() {
   const nextOwner = currentOwnerKey()
+  focusStatsVersion.value += 1
   if (!nextOwner || (activeOwnerKey && nextOwner !== activeOwnerKey)) {
     resetFocusTimer()
     return
@@ -626,6 +638,7 @@ export function useFocusTimer() {
     customPosition,
     verifyingTask,
     verificationFeedback,
+    focusMinutesSummary,
     syncTasks,
     selectTask,
     selectPreset,

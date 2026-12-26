@@ -3,6 +3,11 @@ import {
   buildTeachingReportCsv,
   buildTeachingReportMarkdown,
   computeStudyStreak,
+  daysUntilExam,
+  readFocusMinutesSummary,
+  readStudyGoalPrefs,
+  recordFocusMinutes,
+  saveStudyGoalPrefs,
 } from './studyStreak'
 
 describe('studyStreak and anonymous teaching report export helpers', () => {
@@ -75,5 +80,30 @@ describe('studyStreak and anonymous teaching report export helpers', () => {
     expect(md).toContain('活跃学习者：12 人')
     expect(md).toContain('数据流图')
     expect(md).toContain('概念混淆')
+  })
+
+  it('persists per-user study goal prefs, exam countdown, and rolling focus minutes', () => {
+    localStorage.clear()
+    localStorage.setItem('slp-user-id', '101')
+    saveStudyGoalPrefs({ weeklyGoalDays: 9, examDate: '2027-01-10', examLabel: '软件测试期末' })
+    expect(readStudyGoalPrefs()).toEqual({ weeklyGoalDays: 7, examDate: '2027-01-10', examLabel: '软件测试期末' })
+    expect(daysUntilExam('2027-01-10', new Date('2027-01-03T10:00:00+08:00'))).toBe(7)
+    expect(daysUntilExam('2027-01-01', new Date('2027-01-03T10:00:00+08:00'))).toBeNull()
+
+    recordFocusMinutes(25, new Date('2027-01-03T10:00:00+08:00'))
+    recordFocusMinutes(15, new Date('2027-01-01T10:00:00+08:00'))
+    recordFocusMinutes(30, new Date('2026-12-20T10:00:00+08:00'))
+    expect(readFocusMinutesSummary(new Date('2027-01-03T10:00:00+08:00'))).toEqual({
+      todayMinutes: 25,
+      weekMinutes: 40,
+    })
+
+    // 切换账号后互不串扰
+    localStorage.setItem('slp-user-id', '202')
+    expect(readStudyGoalPrefs().weeklyGoalDays).toBe(5)
+    expect(readFocusMinutesSummary(new Date('2027-01-03T10:00:00+08:00'))).toEqual({
+      todayMinutes: 0,
+      weekMinutes: 0,
+    })
   })
 })
