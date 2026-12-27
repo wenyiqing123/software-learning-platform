@@ -668,3 +668,14 @@ git diff --check:  pass
   - 经 `gateway:8080` 执行 `scripts/smoke-test.ps1`：**`18/18 PASS`**（`2.57s`），本轮测试账号 `163/164` 已精确清理至 `0` 残留；
   - MySQL 安全备份实测：`1.51 MB` / `1.04s`（零权限警告），`-DryRun` SHA256 一致且无 `-ConfirmRestore` / 篡改 hash 均被拒绝。
 - **合规备注**：Flyway 严格维持 **24** 个脚本（V24）；Redis ACL 生产代码禁用命令 `0` 命中；违规调度算法禁词扫描 `0` 命中；未触碰外部 `Mecha-QA` 与 NebulaGraph `Space 1/2`。
+
+## 追加验收：2026-12-27 Swarm P0-01~P0-10 与核心 P1 加固全量门禁（`feat/swarm-p0-p1-hardening`，V24）
+
+- **范围**：依据已核验审计报告 [`docs/superpowers/audit/swarm-optimization-and-innovation-report.md`](superpowers/audit/swarm-optimization-and-innovation-report.md)，完成全部 `P0-01`~`P0-10` 必修隐患与核心 `P1`（网关/CSV/Prompt 边界/`ReentrantLock` SSE/SQL 单扫/`echarts/core` 按需瘦身/无障碍与 `1280×800` 单行顶栏/Compose 默认口令与读超时）修复，**未混入任何 `P2` 功能、0 新增 Flyway 迁移（V24）**。
+- **精确自动化门禁数字**：
+  - **后端 Maven 四模块（Temurin JDK `21.0.13+9`）**：**`674/674 passed`**（`learning-common` **19**、`learning-service` **340**、`ai-service` **302**、`learning-gateway` **13**；0 失败 / 0 错误 / 0 跳过）；
+  - **Python Knowledge Bridge 单元测试**：**`42/42 passed`**（`7.542s`，`OK`；含 `lifespan` 预热任务追踪与取消）；
+  - **前端全量 Vitest**：**`139` 文件 / `668` passed**（0 失败，含 `P0-07`~`P0-10`、`P1-11`/`P1-12` 回归用例、`design-system-contract` 与 `compliance-guard` 全绿）；
+  - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`102` Vue 文件 / `5,401` 用法 / `429` 全局类 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`3.10s`），`echarts/core` 优化后 **`charts` chunk 从 `1,117.02 kB` 降至 `638.49 kB`（gzip `214.04 kB`，`-42.8%`）**；
+  - **Playwright 双视口 UI 冒烟**：`node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`）**`242/242` passed**（0 横向溢出；新增 `1280×800` `/tutor` 单行顶栏 `<= 52px`、工作区抽屉 `Tab` 焦点陷阱、热力矩阵 `<= 48%` 透明度校验；目视抽检截图后已删除 `.ui-visual-review`）；
+  - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；核心文档违规算法禁词 **`0` 命中**。

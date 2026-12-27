@@ -327,7 +327,12 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 
 ## 2026-12-27 补充接口与运维契约说明（零新增后端接口 / V24）
 
-- 本批优化（`53d8758..542eb10`）严格维持 **0 新增后端业务接口与 0 新增 Flyway 迁移（V24）**，全部前端增量能力复用既有 REST/SSE 契约（`/quizzes`、`/reports/learning`、`/admin/teaching-dashboard`、`/knowledge/graph`、`/knowledge/weak-edges`、`/flashcards`、`/admin/evaluations/summary`、`/ai/admin/agent-observability/overview`）。
+- 历史批（`53d8758..542eb10`）及本轮安全/并发加固分支（`feat/swarm-p0-p1-hardening`，严格维持 **0 新增后端业务接口与 0 新增 Flyway 迁移 / V24**）全部复用既有 REST/SSE 契约。
+- **鉴权与防泄露加固（`P0-01`、`P1-03`、`P1-06`、`P1-07`）**：
+  - `POST /api/quiz-diagnosis`（`QuizDiagnosisController` / `QuizDiagnosisService`）：强制提取 `Authentication` 的学生 `userId` 并校验存在真实 `quiz_attempt` 记录，未作答直接返回 **`403 Forbidden`**（阻断标准答案与错因预言机），同时将传入选项与本人实际错选集合求交集；
+  - 网关 `TtsJwtAuthGlobalFilter` 将 `/api/auth/logout` 纳入公开透传路径并归入 `GatewayRateLimitGlobalFilter.RouteGroup.AUTH` 限流组，确保 Access Token 过期后仍可撤销 `refreshToken`；`TraceAndSecurityGlobalFilter` 同步剥离外部注入的 `X-Internal-Token`；
+  - 全部 CSV 导出端点（含 `EvaluationService.csvSafe`、`PptPipelineOrchestrator.csvCell` 与前端工具）统一收口至 `CsvSanitizer`（跳过 ASCII/不间断 `\u00A0`/全角 `\u3000` 前导空白并拦截 `\n` 公式前缀）；
+  - `deploy/compose.intranet.yml` 将 `NEBULA_PASSWORD` 改为必填 `:?`；`deploy/compose.server.yml` 与 `.env.server.example` 将 `AI_SERVICE_READ_TIMEOUT` 默认由 `60s` 提升至 `75s`；两套编排均移除 `learning-service` 多余的 `ai_workspace_data` 卷挂载（仅保留在 `ai-service`）。
 - **契约脱敏变更**：Python Bridge `GET /health`（内部 `8999`）移除宿主机绝对路径 `project_root`、`scoring_model_path` 与内部 `nebula` 连接串，改为：
   ```json
   { "status": "UP", "nebulaConfigured": true, "scoringModelConfigured": true }

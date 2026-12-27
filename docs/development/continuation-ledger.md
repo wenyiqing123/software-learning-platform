@@ -797,3 +797,19 @@
   - 静态样式与构建：`scan-vue-classes.mjs --check` **96 Vue 文件 / 4,880 处类名 / 429 全局类 / 0 missing classes**；4 份全局 CSS 共 **104,014 B**；全仓 **0 `!important`**；`npm run build` **0 error / 0 chunk warning**（`2.68s`）；
   - Playwright 双视口 UI 冒烟：**242/242 场景 passed**（0 failures / 0 横向溢出，执行完毕后立即删除 `frontend/.ui-visual-review`）；
   - 部署与仓库：`compose.server.yml` & `compose.intranet.yml` `config --quiet` 均 `exit 0`；Flyway 严格维持 **24** 脚本（**V24**）；全部核心文档严守学术合规口径且禁词扫描 **0 命中**；`git diff --check master..HEAD` 退出码 **0**。
+
+## 2026-12-27 分支 `feat/swarm-p0-p1-hardening`：Swarm P0-01~P0-10 与核心 P1 加固台账（V24，未合入 `master` / 未推送）
+
+- **提交链路**：
+  1. `ea0a3ac`：`docs(audit): add verified swarm optimization and innovation report`（5 人专家只读审计报告，严格排除已实现与违反红线项）；
+  2. `2dd6123`：`fix(backend,bridge,gateway): resolve P0-01..P0-06 and core P1 security/concurrency/SQL gaps`（35 文件，`+959/-309`）；
+  3. `410a1f8`：`fix(frontend): resolve P0-07..P0-10, adopt echarts/core tree-shaking, and harden a11y/1280 layout`（21 文件，`+691/-113`）；
+  4. 本次 Commit 4：`chore(deploy,docs): harden compose defaults and refresh 8 core V24 baseline docs`。
+- **精确验证数字**：
+  - 后端四模块（Temurin JDK `21.0.13+9`）：`learning-common` **19/19**、`learning-service` **340/340**、`ai-service` **302/302**、`learning-gateway` **13/13**，合计 **`674/674`**；
+  - Python Bridge：`42/42` passed（`7.542s`，`OK`）；
+  - 前端 Vitest：`139` 文件 / **`668`** passed（`TutorView.test.ts` 30/30、`design-system-contract` 12/12、`compliance-guard` 6/6 全绿）；
+  - 静态与构建：`scan-vue-classes` **`102` Vue / `5,401` 用法 / `429` 全局类 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`charts` chunk **`1,117.02 kB` -> `638.49 kB`**, gzip `214.04 kB`, **`-42.8%`**）；
+  - Playwright 双视口 UI 冒烟：**`242/242`** passed（`0` 横向溢出，抽检 `1280×800` 单行顶栏/工作区抽屉/观测台双主题截图后彻底删除 `.ui-visual-review`）；
+  - Compose/迁移/合规：双环境 `config --quiet` 均 **`exit 0`**；Flyway 严格 **`24`** 脚本；8 份核心文档违规禁词 **`0` 命中**。
+- **边界声明**：本分支严格未包含任何 `P2` 新功能，未修改 `master`，未执行 `git push`；待人工验收后合入。

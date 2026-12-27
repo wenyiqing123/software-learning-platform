@@ -376,3 +376,9 @@
 - **平板与手机响应式修复（`styles.css`）**：在 `@media (max-width: 900px)` 隐藏窄侧栏 `.nav-sublist` 并提前将顶栏 `使用文档`/`快速检索` 压缩为 `34px` 图标按钮（消除此前 `768px` 宽度左侧文字截断与顶栏 `771/768` 溢出）；在 `@media (max-width: 620px)` 收起冗余面包屑前缀并启用省略号防挤出。经 `light-1280`、`dark-768`、`light-390` × 24 条路由实测 **`72/72 ISSUES=0`**。
 - **全站静态设计系统审计**：102 个 `.vue` 文件 **`5391` 处模板类名 / `0 missing classes`**，`<style>` 中 **`0 !important`**、**`0 #hex`**、**`0 transition: all`**、**`0 v-html`**。
 - **新增交互面**：`/practice?mode=exam` 限时模拟考场与错题专测、`/flashcards` 正面三元组骨架提示、`/learning-report` 连学节奏条与自定义目标/考试倒计时、`/study-plan` 专注分钟数统计、`/tutor` 会话搜索与对话导出 Markdown、`/teaching-dashboard` 匿名周报导出、`/admin/experiments?tab=evaluation` 论文实证数据包（MD/JSON），以及无 Service Worker 的 `manifest.webmanifest` + `icon.svg` 安装入口。
+
+## 2026-12-27 Swarm P0/P1 无障碍、对比度与减包基线（`feat/swarm-p0-p1-hardening`）
+
+- **对比度与语义令牌修正（`P0-10`、`P1-12`）**：`AdminAgentObservabilityView.vue` 热力矩阵 `heatmapCellStyle` 混合上限由 `72%` 收敛至 `48%`，恢复浅/深双主题 WCAG AA 可读性（`6.49:1` / `6.17:1` 估算基线）；浅色 `--chart-4` 由 `#c98772` 加深至 `#b26752`（白底 `4.24:1`、`surface-soft` `3.94:1`，满足 WCAG 1.4.11 `>= 3.0:1`）；观测台工具指标拆分为「工具纯成功率」与「含待确认完成率」，剪贴板失败显式展示 `inline-notice` 错误提示。
+- **无障碍、焦点管理与 `1280×800` 单行顶栏（`P1-11`、`P1-12`）**：`TutorWorkspaceDrawer.vue` 列表由嵌套删除按钮的 `tablist` 重构为合规 `role="list"` + `aria-current` + 方向键导航，补齐抽屉 `Tab`/`Shift+Tab` 焦点陷阱与关闭回焦、CSV 超 60 行截断提示与切文件清理转存状态；`TutorView.vue` 增加 `901–1360px` 紧凑单行顶栏规则（实测 `1280×800` 高度 `<= 52px`）；`ExperimentComparisonCharts.vue` 动态预留 `grid.top` 并动态生成 `aria-label`；`obs-hitl-bar` 动态拼入各状态占比。
+- **打包减重与双视口基线**：`domain/chartExport.ts` 迁移至 `echarts/core` 按需注册（仅 `Bar`/`Line`/`Heatmap`/`Radar` + `CanvasRenderer`），**`charts` chunk 由 `1,117.02 kB` 降至 `638.49 kB`（gzip `214.04 kB`，`-42.8%`）**；全站 **102 Vue 文件 / 5,401 用法 / 0 missing classes**、**0 `!important`**、**0 error / 0 chunk warning**；Playwright 双视口 **`242/242` passed**（0 横向溢出，抽检 `tutor-header-1280x800`、`tutor-workspace-drawer-1280x800` 及观测台双主题截图后彻底删除 `.ui-visual-review`）。

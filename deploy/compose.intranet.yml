@@ -156,7 +156,7 @@ services:
       NEBULA_HOST: ${NEBULA_HOST:-nebula-graphd}
       NEBULA_PORT: ${NEBULA_PORT:-9669}
       NEBULA_ACCOUNT: ${NEBULA_ACCOUNT:-root}
-      NEBULA_PASSWORD: ${NEBULA_PASSWORD:-nebula}
+      NEBULA_PASSWORD: ${NEBULA_PASSWORD:?Set NEBULA_PASSWORD}
       NEBULA_SPACE_ID: ${NEBULA_SPACE_ID:-3}
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -329,8 +329,6 @@ services:
         condition: service_healthy
       python-bridge:
         condition: service_healthy
-    volumes:
-      - ai_workspace_data:/app/data/agent-workspace
     environment:
       TZ: ${TZ:-Asia/Shanghai}
       SPRING_PROFILES_ACTIVE: docker
