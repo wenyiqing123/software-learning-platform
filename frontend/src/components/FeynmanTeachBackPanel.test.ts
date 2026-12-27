@@ -24,6 +24,7 @@ async function mountPanel(props: { initialKnowledgePoint?: string; courseId?: nu
       { path: '/practice', component: { template: '<div />' } },
       { path: '/courses', component: { template: '<div />' } },
       { path: '/flashcards', component: { template: '<div />' } },
+      { path: '/recommendations', component: { template: '<div />' } },
     ],
   })
   await router.push('/tutor')

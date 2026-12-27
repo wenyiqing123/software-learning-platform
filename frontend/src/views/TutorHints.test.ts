@@ -16,7 +16,15 @@ const learning = vi.hoisted(() => ({
 vi.mock('../api/client', () => ({ learningApi: learning, apiError: (_e: unknown, fallback: string) => fallback }))
 
 async function mountTutor() {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/tutor', component: TutorView }] })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/tutor', component: TutorView },
+      { path: '/courses', component: { template: '<div />' } },
+      { path: '/knowledge', component: { template: '<div />' } },
+      { path: '/practice', component: { template: '<div />' } },
+    ],
+  })
   await router.push('/tutor')
   await router.isReady()
   return mount(TutorView, { global: { plugins: [router] } })

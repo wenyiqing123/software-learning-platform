@@ -120,6 +120,7 @@ async function mountRecommendations() {
       { path: '/review', component: { template: '<div />' } },
       { path: '/flashcards', component: { template: '<div />' } },
       { path: '/tutor', component: { template: '<div />' } },
+      { path: '/study-plan', component: { template: '<div />' } },
     ],
   })
   await router.push('/recommendations')

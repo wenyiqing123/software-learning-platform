@@ -127,7 +127,10 @@ describe('EvaluationView', () => {
 
     const memoryRouter = createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: '/evaluation', component: EvaluationView }]
+      routes: [
+        { path: '/evaluation', component: EvaluationView },
+        { path: '/experiment-run', component: { template: '<div />' } },
+      ]
     })
     await memoryRouter.push('/evaluation?taskId=101&assignmentId=55')
     await memoryRouter.isReady()

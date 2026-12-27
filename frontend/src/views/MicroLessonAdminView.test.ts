@@ -26,23 +26,35 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks())
 
+async function mountAdmin(path = '/admin/content?tab=micro-lessons', props?: { embedded?: boolean }) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/admin/content', component: MicroLessonAdminView }],
+  })
+  await router.push(path)
+  await router.isReady()
+  const wrapper = mount(MicroLessonAdminView, {
+    ...(props ? { props } : {}),
+    global: { plugins: [router] },
+  })
+  await flushPromises()
+  return { wrapper, router }
+}
+
 describe('MicroLessonAdminView', () => {
   it('renders H1 by default and H2 when embedded', async () => {
-    const standalone = mount(MicroLessonAdminView)
-    await flushPromises()
+    const { wrapper: standalone } = await mountAdmin()
     expect(standalone.find('h1').text()).toBe('证据微课草稿')
     expect(standalone.find('h2').text()).not.toBe('证据微课草稿')
     standalone.unmount()
 
-    const embedded = mount(MicroLessonAdminView, { props: { embedded: true } })
-    await flushPromises()
+    const { wrapper: embedded } = await mountAdmin('/admin/content?tab=micro-lessons', { embedded: true })
     expect(embedded.find('h2').text()).toBe('证据微课草稿')
     embedded.unmount()
   })
 
   it('generates an evidence-bound draft and publishes it explicitly', async () => {
-    const wrapper = mount(MicroLessonAdminView)
-    await flushPromises()
+    const { wrapper } = await mountAdmin()
     await wrapper.get('button[aria-label="生成证据微课草稿"]').trigger('click')
     await flushPromises()
     expect(http.post).toHaveBeenCalledWith('/admin/micro-lessons/generate', { courseId: 1, sectionId: 21 })

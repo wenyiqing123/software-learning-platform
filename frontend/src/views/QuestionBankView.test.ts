@@ -43,8 +43,7 @@ describe('QuestionBankView', () => {
   it('requires confirmation before publishing a populated draft', async () => {
     imported = true
     const confirm = vi.spyOn(window, 'confirm')
-    const wrapper = mount(QuestionBankView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
     await wrapper.get('button[aria-label="发布题库版本 11"]').trigger('click')
     await flushPromises()
     expect(confirm).not.toHaveBeenCalled()
@@ -65,8 +64,7 @@ describe('QuestionBankView', () => {
       }
       throw new Error('unexpected post: ' + path)
     })
-    const wrapper = mount(QuestionBankView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
     await wrapper.get('[data-testid="version-name"]').setValue('第一次导入')
     await wrapper.get('[data-testid="source-filename"]').setValue('questions.json')
     await wrapper.get('button[aria-label="创建题库草稿"]').trigger('click')
@@ -197,8 +195,7 @@ describe('QuestionBankView', () => {
       return baseGet(path)
     })
 
-    const wrapper = mount(QuestionBankView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
 
     await wrapper.get('[data-testid="questions-json"]').setValue('[{"courseId":1,"type":"ESSAY"}]')
     expect(wrapper.get('[data-testid="json-precheck"]').text()).toContain('前端预检提示')
@@ -226,8 +223,7 @@ describe('QuestionBankView', () => {
       throw new Error('unexpected post: ' + path)
     })
 
-    const wrapper = mount(QuestionBankView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
 
     await wrapper.get('[data-testid="questions-json"]').setValue('[{"courseId":1,"knowledgePointId":2,"type":"SINGLE","stem":"题目","options":[{"key":"A","text":"一"},{"key":"B","text":"二"}],"answer":["A"],"explanation":"解析","difficulty":2}]')
     await wrapper.get('button[aria-label="导入题目"]').trigger('click')

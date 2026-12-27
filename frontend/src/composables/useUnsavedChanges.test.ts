@@ -137,7 +137,7 @@ describe('useUnsavedChanges and useFormBaseline', () => {
     wrapper.unmount()
   })
 
-  it('installs beforeunload listener and removes it on unmount', () => {
+  it('installs beforeunload listener and removes it on unmount', async () => {
     const addEventSpy = vi.spyOn(window, 'addEventListener')
     const removeEventSpy = vi.spyOn(window, 'removeEventListener')
 
@@ -150,7 +150,10 @@ describe('useUnsavedChanges and useFormBaseline', () => {
       template: '<div>Unload Component</div>',
     })
 
-    const wrapper = mount(TestComponent)
+    const router = createTestRouter(TestComponent)
+    await router.push('/')
+    await router.isReady()
+    const wrapper = mount(TestComponent, { global: { plugins: [router] } })
     expect(addEventSpy).toHaveBeenCalledWith('beforeunload', expect.any(Function))
 
     // 触发 beforeunload 事件测试同步 returnValue
@@ -201,7 +204,10 @@ describe('useUnsavedChanges and useFormBaseline', () => {
       template: '<div>Tab Component</div>',
     })
 
-    const wrapper = mount(TestComponent)
+    const router = createTestRouter(TestComponent)
+    await router.push('/')
+    await router.isReady()
+    const wrapper = mount(TestComponent, { global: { plugins: [router] } })
     const canLeaveRejected = await wrapper.vm.hook.confirmIfDirty()
     expect(canLeaveRejected).toBe(false)
     expect(confirmSpy).toHaveBeenCalled()
