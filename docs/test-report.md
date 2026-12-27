@@ -690,3 +690,14 @@ git diff --check:  pass
   - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`102` Vue 文件 / `5,433` 用法 / `429` 全局类 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.94s`），`charts` chunk **`667.60 kB`（gzip `222.80 kB`）**，较瘦身前 `1,117.02 kB` 仍净降 **`-449.42 kB`（`-40.2%`）**；
   - **Playwright 双视口 UI 冒烟**：`node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`）**`242/242` passed**（0 横向溢出；含 `tutor-faithfulness-patch-card`、`eval-paas-scatter-panel` 双主题真实 `theme-toggle-btn` 切换与 `admin-obs-crossfilter` 热力矩阵点击过滤及复位）；
   - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**（对齐 6 项 `AGENTSCOPE_CRAG_*` / `AGENTSCOPE_FAITHFULNESS_STREAM_PATCH_*` 变量）；Flyway 严格 **`24`** 脚本；8 份核心文档违规算法禁词 **`0` 命中**。
+
+## 追加验收：2026-12-27 六篇顶会顶刊文献驱动四大创新全量门禁（`feat/six-papers-four-innovations`，V24）
+
+- **范围**：全栈落地 F1（`JOL` 学习判断元认知校准 + 10 秒遮蔽微测）、F2（逆向费曼“给迷糊学伴挑错”可教智能体与 V20 同构算分同步）、F3（HippoRAG 式 Hub 抑制型 `PPR + BM25 + RRF` 多跳检索与 2048 条目向量 LRU 缓存，严格隔离 `Space 1` 与 `topK=0`）、F4（PPT 建课 `Space 3` 只读拓扑快照、跨图谱有界 BFS 先修环路/冲突阻断与 EDC 存量规范实体一键归并），**严格保持 0 新增 Flyway 迁移（24 脚本 / V24）且 `learning-service` 业务源码零修改**。
+- **精确自动化门禁数字**：
+  - **后端 Maven 四模块（Temurin JDK `21.0.13+9`）**：**`693/693 passed`**（`learning-common` **30**、`learning-service` **340**、`ai-service` **310**、`learning-gateway` **13**；0 失败 / 0 错误 / 0 跳过；新增 `MetacognitiveCalibrationAndInjectorTest`、`CrossGraphTopologyAuditorTest`、`JolCalibrationAndTuteeTest`、`PptCrossGraphAuditTest` 并扩充 `AiSecurityConfigTest` 与 `GatewayRouteConfigurationTest`）；
+  - **Python Knowledge Bridge 单元测试**：**`46/46 passed`**（`3.637s`，`OK`；新增 `test_ppr_and_snapshot.py` 覆盖 2 跳桥接召回、`Space 1`/`topK=0` 零改动隔离、向量 LRU 命中与按空间失效、双参 `FakeScorer` 兼容及 `/internal/knowledge/graph-snapshot` `401/403/200` 边界）；
+  - **前端全量 Vitest**：**`141` 文件 / `679` passed**（`150.23s`，0 失败，新增 `TutorJolCalibrationCard.test.ts` 并扩充 `kgTripleQuiz.test.ts`、`TutorAnswerCard.test.ts`、`FeynmanTeachBackPanel.test.ts`、`AdminPptPipelineView.test.ts`、`AdminAgentObservabilityView.test.ts`，`design-system-contract` 与 `compliance-guard` 全绿）；
+  - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`103` Vue 文件 / `5,515` 用法 / `429` 全局类 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.80s`，`charts` chunk **`667.60 kB`**）；
+  - **Playwright 双视口 UI 冒烟**：`node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`）**`244/244` passed**（0 横向溢出；覆盖 `tutor-jol-calibration-card` 遮蔽与揭晓、`feynman-tutee-critique` 学伴挑错闭环、`admin-ppt-pipeline` 跨图谱环路详情与规范实体归并、`admin-agent-observability` 校准统计芯片，目视抽检双视口截图后彻底清空 `.ui-visual-review`）；
+  - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**（对齐 `BRIDGE_HYBRID_PPR_ENABLED`、`BRIDGE_SCORING_CACHE_SIZE`、`AGENTSCOPE_PPT_CROSS_GRAPH_AUDIT_ENABLED`）；Flyway 严格 **`24`** 脚本；8 份核心文档违规算法禁词 **`0` 命中**。

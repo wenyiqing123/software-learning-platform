@@ -828,3 +828,21 @@
   - 静态样式、包体积与构建：`scan-vue-classes.mjs --check` **`102` 文件 / `5,433` 用法 / `429` 全局类 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.94s`，`charts` chunk **`667.60 kB`** / gzip `222.80 kB`，较瘦身前 `1,117.02 kB` 净降 **`-40.2%`**）；
   - Playwright 双视口 UI 冒烟：**`242/242` passed**（0 横向溢出，复核深色散点图与交叉筛选截图后清理 `.ui-visual-review`）；
   - 部署与卫生：双环境 `docker compose config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；核心文档禁词 **`0` 命中**。
+
+### 六篇顶会顶刊文献驱动四大创新收官：`JOL` 微校准 + 费曼可教学伴 + HippoRAG 多跳检索 + 建课跨图谱环路/消歧（`feat/six-papers-four-innovations`，V24，2026-12-27）
+
+- **分支与严格边界**：基于干净 `master`（`dac20a5`）切出 `feat/six-papers-four-innovations`（暂不合入 `master`、暂不推送远程），配套 6 篇 OA 顶会顶刊原文 PDF 已下载校验并归档至工作区上级 `主要参考文献/` 目录；全栈严守 **0 新增 Flyway 迁移（维持 24 脚本 / V24）**、**`learning-service` 业务源码零修改**、**单键 Redis ACL**、**`Space 1/2` 与 `/api/ai/compare*` 物理隔离**。
+- **语义化本地提交链**：
+  1. `80c9be8`（`docs(spec,plan)`）：纳入设计规范 `docs/superpowers/specs/2026-12-27-six-papers-four-innovations-design.md` 与实施计划 `docs/superpowers/plans/2026-12-27-six-papers-four-innovations-plan.md`。
+  2. `2ab553b`（`feat(bridge)`）：新增 `ppr_hybrid_ranker.py`（未覆盖词元辅助种子、逆度数惩罚 PPR + Okapi BM25 + 三路加权 RRF）、`scoring.py` 2048 条目 L2 归一化向量 LRU 缓存与按空间失效、双参 `FakeScorer` 兼容以及 `GET /internal/knowledge/graph-snapshot?spaceId=3`（`X-Internal-Token` + `Space 1/2` `403`），Bridge 单测 `46/46 OK`。
+  3. `4aec188`（`feat(common)`）：在 `learning-common` 新增零外部依赖纯 JDK 21 `MetacognitiveCalibrationEvaluator`、`KgMisconceptionInjector`（含真实子图防碰撞与 V20 同构四档评分）及 `CrossGraphTopologyAuditor`（正逆先修归一有界 BFS `<=6` 跳环路检测、逆边/极性冲突阻断与 EDC 实体归并建议），`learning-common` 单测 `30/30 passed`。
+  4. `e124e47`（`feat(ai,gateway)`）：落地 `TutorCalibrationController`（`POST /api/ai/tutor/jol-calibration`）、`FeynmanTuteeModels` 与 `FeynmanController`/`FeynmanEvaluationService` 学伴挑战及核验端点（零答案泄露、跨生 `404` 隔离、自剧透拦截回退）、`AgentObservabilityStore` 向后兼容 `calibration` 统计、`PptPipelineBridgeClient.fetchSpace3GraphSnapshot` 与 `Iter2TripleExtractionService` 跨图谱审计接入，四模块 Maven `693/693 passed`。
+  5. `399a4f1`（`feat(frontend)`）：新增 `buildSingleTurnCalibrationCheck`、`TutorJolCalibrationCard.vue`（正文 `.is-jol-masked` 模糊遮蔽与取消/重跑自动复位）、`FeynmanTeachBackPanel.vue` 学伴挑错双模式（配 `useDelayedLoading` 防快响应频闪与 V20 画像自动同步）、`AdminPptPipelineView.vue` 环路告警与一键规范实体归并、`AdminAgentObservabilityView.vue` 校准芯片及 Playwright 双视口冒烟（`244/244 passed`，目视核验截图后彻底删除 `.ui-visual-review`）。
+  6. Commit 6（`chore(deploy,docs)`）：双环境 `compose.*.yml` 与 `.env.*.example` 对齐 `BRIDGE_HYBRID_PPR_ENABLED`、`BRIDGE_SCORING_CACHE_SIZE`、`AGENTSCOPE_PPT_CROSS_GRAPH_AUDIT_ENABLED` 并刷新全仓 8 份核心文档。
+- **终版全量硬门禁实测结果**：
+  - 后端四模块（Temurin JDK `21.0.13+9`）：**`693/693 passed`**（`30 + 340 + 310 + 13`，0 失败 / 0 错误）；
+  - Python Bridge（`.venv` `unittest discover`）：**`46/46 passed`**（`3.637s`，`OK`）；
+  - 前端 Vitest（`--maxWorkers=2`）：**`141` 文件 / `679` passed**（`150.23s`）；
+  - 静态样式、包体积与构建：`scan-vue-classes.mjs --check` **`103` 文件 / `5,515` 用法 / `429` 全局类 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.80s`，`charts` chunk **`667.60 kB`**）；
+  - Playwright 双视口 UI 冒烟：**`244/244` passed**（0 横向溢出，`.ui-visual-review` 已清空）；
+  - 部署与卫生：双环境 `docker compose config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；8 份核心文档违规算法禁词 **`0` 命中**。
