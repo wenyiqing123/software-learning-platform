@@ -547,4 +547,24 @@ describe('AdminAgentObservabilityView', () => {
     expect(wrapper.find('[data-testid="agent-obs-scaffolding-panel"]').exists()).toBe(true)
     wrapper.unmount()
   })
+
+  it('exports a de-identified JSON snapshot with safe object URL cleanup', async () => {
+    const createObjectURL = vi.fn(() => 'blob:obs-snapshot')
+    const revokeObjectURL = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: createObjectURL })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: revokeObjectURL })
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="agent-obs-export-json"]').trigger('click')
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:obs-snapshot')
+    expect(wrapper.get('[data-testid="agent-obs-export-notice"]').text()).toContain('已导出脱敏智能体运行观测 JSON 快照')
+
+    clickSpy.mockRestore()
+    wrapper.unmount()
+  })
 })

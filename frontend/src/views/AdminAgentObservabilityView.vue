@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Activity, Check, ChevronLeft, ChevronRight, Copy, Cpu, Database, RefreshCw, ShieldCheck } from '@lucide/vue'
+import { Activity, Check, ChevronLeft, ChevronRight, Copy, Cpu, Database, Download, RefreshCw, ShieldCheck } from '@lucide/vue'
 import { apiError, learningApi, type AgentObservabilityOverview } from '../api/client'
 import { formatBulkheadDomainLabel, formatStopReasonLabel, resolveStopCategoryBadge } from '../domain/agentRuntime'
 import SectionHeading from '../components/SectionHeading.vue'
@@ -25,6 +25,7 @@ const TRACE_PAGE_SIZE = 8
 const loading = ref(true)
 const error = ref('')
 const copiedTraceId = ref('')
+const exportNotice = ref('')
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 
 const ACTIVITY_LABELS: Record<string, string> = {
@@ -465,6 +466,27 @@ async function copyTraceId(traceId: string) {
   }, 1800)
 }
 
+function exportObservabilitySnapshot() {
+  if (!overview.value) return
+  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return
+  const snapshot = {
+    schemaVersion: 'slp-agent-observability-v1',
+    exportedAt: new Date().toISOString(),
+    limit: limit.value,
+    overview: overview.value,
+  }
+  const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `agent-observability-${new Date().toISOString().slice(0, 10)}.json`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+  exportNotice.value = '已导出脱敏智能体运行观测 JSON 快照'
+}
+
 onMounted(() => void load())
 onBeforeUnmount(() => {
   if (copyTimer) clearTimeout(copyTimer)
@@ -493,6 +515,16 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="button button-outline"
+          data-testid="agent-obs-export-json"
+          :disabled="loading || !overview"
+          @click="exportObservabilitySnapshot"
+        >
+          <Download :size="15" aria-hidden="true" />
+          <span>导出快照 JSON</span>
+        </button>
+        <button
+          type="button"
+          class="button button-outline"
           data-testid="agent-obs-refresh"
           :disabled="loading"
           @click="load"
@@ -504,6 +536,7 @@ onBeforeUnmount(() => {
     </SectionHeading>
 
     <div v-if="error" class="inline-notice error-notice" role="alert">{{ error }}</div>
+    <div v-if="exportNotice" class="inline-notice success" role="status" data-testid="agent-obs-export-notice">{{ exportNotice }}</div>
 
     <FeedbackState
       v-if="loading && !overview"
