@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   AlertCircle,
+  Bookmark,
   BookOpen,
   BookOpenCheck,
   Compass,
@@ -30,6 +31,7 @@ import type {
   Course,
   CoverageAuditItem,
   KnowledgePoint,
+  LearningBookmarkItem,
   LearningNote,
   WrongQuestionView,
 } from '../api/types'
@@ -48,6 +50,7 @@ type PaletteItemKind =
   | 'micro'
   | 'wrong'
   | 'note'
+  | 'bookmark'
   | 'session'
   | 'ticket'
   | 'coverage'
@@ -103,6 +106,7 @@ const indexProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, com
 const courseItems = ref<Course[]>([])
 const knowledgeItems = ref<KnowledgePoint[]>([])
 const noteItems = ref<LearningNote[]>([])
+const bookmarkItems = ref<LearningBookmarkItem[]>([])
 const sessionItems = ref<TutorSession[]>([])
 const wrongItems = ref<WrongQuestionView[]>([])
 const pendingTicketItems = ref<AdminUnresolvedQuestionItem[]>([])
@@ -160,7 +164,7 @@ const categoryTabs = computed<PaletteCategoryTab[]>(() => {
       label: '课程与微课',
       match: (item) => item.kind === 'course' || item.kind === 'knowledge' || item.kind === 'micro',
     },
-    { key: 'wrong-note', label: '错题与笔记', match: (item) => item.kind === 'wrong' || item.kind === 'note' },
+    { key: 'wrong-note', label: '错题·笔记·收藏', match: (item) => item.kind === 'wrong' || item.kind === 'note' || item.kind === 'bookmark' },
     { key: 'session', label: '助教会话', match: (item) => item.kind === 'session' },
   ]
 })
@@ -173,6 +177,7 @@ function resetSearchIndex() {
   courseItems.value = []
   knowledgeItems.value = []
   noteItems.value = []
+  bookmarkItems.value = []
   sessionItems.value = []
   wrongItems.value = []
   pendingTicketItems.value = []
@@ -210,7 +215,7 @@ async function ensureStudentSearchIndex() {
   if (isAdmin.value || loadedStudentData.value || loadingData.value) return
   const seq = ++indexReqSeq
   loadingData.value = true
-  indexProgress.start({ mode: 'stepped', totalSteps: 5, label: '正在同步学习检索索引…' })
+  indexProgress.start({ mode: 'stepped', totalSteps: 6, label: '正在同步学习检索索引…' })
   try {
     const apiRecord = learningApi as Record<string, unknown>
     const callCourses =
@@ -225,6 +230,10 @@ async function ensureStudentSearchIndex() {
       typeof learningApi.notes === 'function'
         ? learningApi.notes()
         : Promise.resolve([])
+    const callBookmarks =
+      typeof apiRecord.bookmarksList === 'function'
+        ? (apiRecord.bookmarksList as () => Promise<LearningBookmarkItem[]>)()
+        : Promise.resolve([])
     const callSessions =
       typeof learningApi.sessions === 'function'
         ? learningApi.sessions()
@@ -234,10 +243,11 @@ async function ensureStudentSearchIndex() {
         ? (apiRecord.wrongBook as () => Promise<WrongQuestionView[]>)()
         : Promise.resolve([])
 
-    const [coursesRes, kpsRes, notesRes, sessionsRes, wrongRes] = await Promise.allSettled([
+    const [coursesRes, kpsRes, notesRes, bookmarksRes, sessionsRes, wrongRes] = await Promise.allSettled([
       callCourses.finally(() => { if (seq === indexReqSeq) indexProgress.advanceStep('正在同步学习检索索引…') }),
       callKps.finally(() => { if (seq === indexReqSeq) indexProgress.advanceStep('正在同步学习检索索引…') }),
       callNotes.finally(() => { if (seq === indexReqSeq) indexProgress.advanceStep('正在同步学习检索索引…') }),
+      callBookmarks.finally(() => { if (seq === indexReqSeq) indexProgress.advanceStep('正在同步学习检索索引…') }),
       callSessions.finally(() => { if (seq === indexReqSeq) indexProgress.advanceStep('正在同步学习检索索引…') }),
       callWrongBook.finally(() => { if (seq === indexReqSeq) indexProgress.advanceStep('正在同步学习检索索引…') }),
     ])
@@ -246,6 +256,7 @@ async function ensureStudentSearchIndex() {
     courseItems.value = coursesRes.status === 'fulfilled' && Array.isArray(coursesRes.value) ? coursesRes.value : []
     knowledgeItems.value = kpsRes.status === 'fulfilled' && Array.isArray(kpsRes.value) ? kpsRes.value : []
     noteItems.value = notesRes.status === 'fulfilled' && Array.isArray(notesRes.value) ? notesRes.value : []
+    bookmarkItems.value = bookmarksRes.status === 'fulfilled' && Array.isArray(bookmarksRes.value) ? bookmarksRes.value : []
     sessionItems.value = sessionsRes.status === 'fulfilled' && Array.isArray(sessionsRes.value) ? sessionsRes.value : []
     wrongItems.value =
       wrongRes.status === 'fulfilled' && Array.isArray(wrongRes.value)
@@ -668,7 +679,34 @@ const allItems = computed<PaletteItem[]>(() => {
       hint: note.tags?.length ? `标签: ${note.tags.join(' / ')}` : (note.content || '').slice(0, 40),
       keywords: `笔记 ${note.title || ''} ${note.content || ''} ${(note.tags || []).join(' ')}`,
       kind: 'note',
-      run: () => navigateTo('/notes'),
+      run: () => navigateTo('/notes', { noteId: note.id }),
+    })
+  }
+
+  // 6.5 收藏内容直达
+  for (const bm of bookmarkItems.value) {
+    const kindText = bm.targetType === 'SECTION' ? '课程小节' : '知识点'
+    items.push({
+      id: `bookmark:${bm.targetType}:${bm.targetId}`,
+      group: '收藏直达',
+      label: bm.title || `收藏${kindText}`,
+      hint: `${bm.courseName ? bm.courseName + ' · ' : ''}已收藏${kindText}${bm.knowledgePointName && bm.targetType === 'SECTION' ? ' · ' + bm.knowledgePointName : ''}`,
+      keywords: `收藏 ${kindText} ${bm.title || ''} ${bm.courseName || ''} ${bm.knowledgePointName || ''} ${bm.graphEntity || ''}`,
+      kind: 'bookmark',
+      run: () => {
+        if (bm.targetType === 'SECTION') {
+          navigateTo('/courses', {
+            ...(bm.courseId ? { courseId: bm.courseId } : {}),
+            sectionId: bm.targetId,
+          })
+        } else if (bm.courseId && bm.knowledgePointId) {
+          navigateTo('/courses', { courseId: bm.courseId, knowledgePointId: bm.knowledgePointId })
+        } else if (bm.graphEntity) {
+          navigateTo('/knowledge', { entity: bm.graphEntity })
+        } else {
+          navigateTo('/notes', { tab: 'bookmarks' })
+        }
+      },
     })
   }
 
@@ -904,6 +942,7 @@ onBeforeUnmount(() => {
             <BookOpen v-else-if="item.kind === 'knowledge'" :size="16" />
             <AlertCircle v-else-if="item.kind === 'wrong'" :size="16" />
             <FileText v-else-if="item.kind === 'note'" :size="16" />
+            <Bookmark v-else-if="item.kind === 'bookmark'" :size="16" />
             <MessageCircleQuestion v-else-if="item.kind === 'ticket'" :size="16" />
             <ShieldAlert v-else-if="item.kind === 'coverage'" :size="16" />
             <MessageSquare v-else :size="16" />

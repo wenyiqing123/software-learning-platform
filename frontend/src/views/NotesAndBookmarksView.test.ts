@@ -16,7 +16,7 @@ vi.mock('../api/client', () => ({
   apiError: (_cause: unknown, fallback: string) => fallback,
 }))
 
-async function mountPage() {
+async function mountPage(initialPath = '/notes') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -27,7 +27,7 @@ async function mountPage() {
       { path: '/knowledge', component: { template: '<div />' } },
     ],
   })
-  await router.push('/notes')
+  await router.push(initialPath)
   await router.isReady()
   return { wrapper: mount(NotesAndBookmarksView, { global: { plugins: [router] } }), router }
 }
@@ -219,5 +219,33 @@ describe('NotesAndBookmarksView', () => {
     await flushPromises()
     expect(wrapper.find('[data-testid="cycle-expand-cards"]').exists()).toBe(true)
     wrapper.unmount()
+  })
+
+  it('deep-links ?noteId to open the reader modal, copies markdown safely, and respects ?tab=bookmarks', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.spyOn(window, 'navigator', 'get').mockReturnValue({ clipboard: { writeText } } as unknown as Navigator)
+
+    const { wrapper } = await mountPage('/notes?noteId=11')
+    await flushPromises()
+
+    const modalBody = document.body.querySelector('[data-testid="note-reader-body"]')
+    expect(modalBody).not.toBeNull()
+    expect(modalBody!.textContent).toContain('父图与子图的输入输出数据流必须守恒。')
+
+    const copyBtn = document.body.querySelector('[data-testid="note-reader-copy"]') as HTMLButtonElement | null
+    expect(copyBtn).not.toBeNull()
+    copyBtn!.click()
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('# 数据流图分解原则\n\n父图与子图的输入输出数据流必须守恒。')
+    expect(wrapper.text()).toContain('已复制笔记内容')
+
+    wrapper.unmount()
+
+    const { wrapper: bookmarkWrapper } = await mountPage('/notes?tab=bookmarks')
+    await flushPromises()
+    expect(bookmarkWrapper.findAll('[data-testid="bookmark-hub-card"]')).toHaveLength(1)
+    expect(bookmarkWrapper.text()).toContain('2.1 数据流图建模')
+    bookmarkWrapper.unmount()
+    vi.restoreAllMocks()
   })
 })

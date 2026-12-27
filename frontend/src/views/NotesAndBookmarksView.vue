@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ArrowUpRight, Bookmark, BookmarkX, BookOpen, CheckSquare, ChevronLeft, ChevronRight, Download, Eye, FileText, Layers, List, Network, Pencil, Printer, RotateCcw, Save, Search, Trash2, X } from '@lucide/vue'
-import { RouterLink } from 'vue-router'
+import { ArrowUpRight, Bookmark, BookmarkX, BookOpen, Check, CheckSquare, ChevronLeft, ChevronRight, Copy, Download, Eye, FileText, Layers, List, Network, Pencil, Printer, RotateCcw, Save, Search, Trash2, X } from '@lucide/vue'
+import { RouterLink, useRoute } from 'vue-router'
 import { apiError, type LearningBookmarkItem, type LearningNote } from '../api/client'
 import * as notesApi from '../api/notes'
 import { buildNotesMarkdown, triggerMarkdownDownload } from '../domain/studyExport'
@@ -19,6 +19,7 @@ import { vReveal } from '../directives/vReveal'
 import { vSquashTrack } from '../directives/vSquashTrack'
 import { vFloatingDock } from '../directives/vFloatingDock'
 
+const route = useRoute()
 const notes = ref<LearningNote[]>([])
 const bookmarks = ref<LearningBookmarkItem[]>([])
 const loading = ref(true)
@@ -28,12 +29,13 @@ const error = ref('')
 const notice = ref('')
 const keyword = ref('')
 const activeTag = ref('')
-const activeTab = ref<'notes' | 'bookmarks'>('notes')
+const activeTab = ref<'notes' | 'bookmarks'>(route.query.tab === 'bookmarks' ? 'bookmarks' : 'notes')
 const { viewMode } = useDeckViewMode('slp-view-mode-notes-hub', 'list')
 const restoreDeckAfterEdit = ref(false)
 const editingNoteId = ref<number | null>(null)
 const confirmDeleteNote = ref<LearningNote | null>(null)
 const viewingNote = ref<LearningNote | null>(null)
+const copiedNoteId = ref<number | null>(null)
 const isPrinting = ref(false)
 const NOTES_PAGE_SIZE = 9
 const NOTE_PREVIEW_CHAR_LIMIT = 160
@@ -43,6 +45,8 @@ const bookmarksPage = ref(1)
 const editDraft = reactive({ title: '', content: '', tags: '' })
 let editBaseline: { title: string; content: string; tags: string } | null = null
 let notesLoadSeq = 0
+let lastAppliedNoteQuery = ''
+let copyResetTimer: ReturnType<typeof setTimeout> | null = null
 
 const isEditDirty = computed(() =>
   editingNoteId.value !== null
@@ -117,6 +121,35 @@ watch(totalBookmarkPages, (maxPage) => {
   if (bookmarksPage.value > maxPage) bookmarksPage.value = maxPage
 })
 
+function applyRouteDeepLink() {
+  if (route.query.tab === 'bookmarks') {
+    activeTab.value = 'bookmarks'
+    lastAppliedNoteQuery = ''
+    return
+  }
+  const rawNoteId = typeof route.query.noteId === 'string' ? route.query.noteId.trim() : ''
+  if (!rawNoteId) {
+    lastAppliedNoteQuery = ''
+    return
+  }
+  if (rawNoteId === lastAppliedNoteQuery) return
+  const targetId = Number(rawNoteId)
+  if (!Number.isInteger(targetId) || targetId <= 0) {
+    lastAppliedNoteQuery = rawNoteId
+    return
+  }
+  const found = notes.value.find((item) => item.id === targetId)
+  if (found) {
+    activeTab.value = 'notes'
+    viewingNote.value = found
+    lastAppliedNoteQuery = rawNoteId
+  }
+}
+
+watch(() => [route.query.tab, route.query.noteId], () => {
+  applyRouteDeepLink()
+})
+
 function isLongNote(content?: string): boolean {
   if (!content) return false
   if (content.length > NOTE_PREVIEW_CHAR_LIMIT) return true
@@ -179,6 +212,7 @@ async function loadAll() {
       activeTag.value = ''
     }
     hasLoadedOnce.value = true
+    applyRouteDeepLink()
   } catch (cause) {
     if (seq === notesLoadSeq) error.value = apiError(cause, '暂时无法读取个人笔记与收藏，请稍后重试。')
   } finally {
@@ -266,11 +300,36 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (copyResetTimer) {
+    clearTimeout(copyResetTimer)
+    copyResetTimer = null
+  }
   if (typeof window !== 'undefined') {
     window.removeEventListener('beforeprint', onBeforePrint)
     window.removeEventListener('afterprint', onAfterPrint)
   }
 })
+
+async function copyNoteMarkdown(note: LearningNote) {
+  const heading = (note.title || '').trim()
+  const payload = heading ? `# ${heading}\n\n${note.content}` : note.content
+  try {
+    if (!window.navigator.clipboard?.writeText) {
+      throw new Error('clipboard unavailable')
+    }
+    await window.navigator.clipboard.writeText(payload)
+    copiedNoteId.value = note.id
+    notice.value = '已复制笔记内容'
+    error.value = ''
+    if (copyResetTimer) clearTimeout(copyResetTimer)
+    copyResetTimer = setTimeout(() => {
+      if (copiedNoteId.value === note.id) copiedNoteId.value = null
+      copyResetTimer = null
+    }, 1800)
+  } catch {
+    error.value = '当前浏览器不支持自动复制，请手动选中复制。'
+  }
+}
 
 function exportHandout() {
   const scopeParts: string[] = []
@@ -864,6 +923,16 @@ async function printHandout() {
             </small>
           </div>
           <div class="note-reader-actions">
+            <button
+              type="button"
+              class="button button-outline button-small"
+              data-testid="note-reader-copy"
+              @click="copyNoteMarkdown(viewingNote)"
+            >
+              <Check v-if="copiedNoteId === viewingNote.id" :size="14" />
+              <Copy v-else :size="14" />
+              {{ copiedNoteId === viewingNote.id ? '已复制' : '复制' }}
+            </button>
             <button
               type="button"
               class="button button-outline button-small"

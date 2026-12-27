@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   notes: vi.fn(),
   sessions: vi.fn(),
   wrongBook: vi.fn(),
+  bookmarksList: vi.fn(),
   adaptivePractice: vi.fn(),
   adminUnresolvedQuestions: vi.fn(),
   adminCoverageAudit: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock('../api/client', () => ({
     notes: mocks.notes,
     sessions: mocks.sessions,
     wrongBook: mocks.wrongBook,
+    bookmarksList: mocks.bookmarksList,
     adaptivePractice: mocks.adaptivePractice,
     adminUnresolvedQuestions: mocks.adminUnresolvedQuestions,
     adminCoverageAudit: mocks.adminCoverageAudit,
@@ -53,6 +55,18 @@ describe('CommandPalette', () => {
     ])
     mocks.wrongBook.mockResolvedValue([
       { id: 55, questionId: 205, question: '等价类划分时无效等价类是否需要单独覆盖？', knowledgePoint: '黑盒测试', wrongCount: 2, status: 'OPEN' },
+    ])
+    mocks.bookmarksList.mockResolvedValue([
+      {
+        targetType: 'SECTION',
+        targetId: 5,
+        title: '2.1 数据流图建模',
+        courseId: 1,
+        courseName: '软件工程',
+        knowledgePointId: 2,
+        knowledgePointName: '数据流图',
+        graphEntity: '数据流图DFD',
+      },
     ])
     mocks.adaptivePractice.mockResolvedValue([
       { questionId: 301, stem: '题1', mastery: 30, wrongCount: 1, due: true, score: 90, reason: '薄弱' },
@@ -276,6 +290,7 @@ describe('CommandPalette', () => {
         { path: '/micro-lessons', component: { template: '<div />' } },
         { path: '/practice', component: { template: '<div />' } },
         { path: '/tutor', component: { template: '<div />' } },
+        { path: '/notes', component: { template: '<div />' } },
       ],
     })
     await router.push('/dashboard')
@@ -341,6 +356,32 @@ describe('CommandPalette', () => {
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/tutor')
     expect(router.currentRoute.value.query.sessionId).toBe('7')
+
+    // 5. 笔记携带 noteId 深链直达
+    await wrapper.setProps({ open: false })
+    await wrapper.setProps({ open: true })
+    await flushPromises()
+    const input5 = document.body.querySelector('[data-testid="command-palette-input"]') as HTMLInputElement
+    input5.value = '架构权衡笔记'
+    input5.dispatchEvent(new Event('input'))
+    await flushPromises()
+    input5.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/notes')
+    expect(router.currentRoute.value.query.noteId).toBe('12')
+
+    // 6. 收藏内容直达对应课程小节
+    await wrapper.setProps({ open: false })
+    await wrapper.setProps({ open: true })
+    await flushPromises()
+    const input6 = document.body.querySelector('[data-testid="command-palette-input"]') as HTMLInputElement
+    input6.value = '数据流图建模'
+    input6.dispatchEvent(new Event('input'))
+    await flushPromises()
+    input6.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/courses')
+    expect(router.currentRoute.value.query).toMatchObject({ courseId: '1', sectionId: '5' })
 
     wrapper.unmount()
   })
