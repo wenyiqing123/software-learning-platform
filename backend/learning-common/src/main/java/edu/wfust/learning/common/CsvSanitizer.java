@@ -17,13 +17,17 @@ public final class CsvSanitizer {
             return "'" + raw;
         }
         int idx = 0;
-        while (idx < raw.length() && raw.charAt(idx) == ' ') {
+        while (idx < raw.length() && isWhitespaceLike(raw.charAt(idx))) {
             idx++;
         }
         if (idx < raw.length() && isDangerousPrefix(raw.charAt(idx))) {
             return "'" + raw;
         }
         return raw;
+    }
+
+    private static boolean isWhitespaceLike(char ch) {
+        return Character.isWhitespace(ch) || ch == '\u00A0' || ch == '\u3000';
     }
 
     public static String escapeCell(Object value) {
@@ -62,6 +66,6 @@ public final class CsvSanitizer {
     }
 
     private static boolean isDangerousPrefix(char ch) {
-        return ch == '=' || ch == '+' || ch == '-' || ch == '@' || ch == '\t' || ch == '\r';
+        return ch == '=' || ch == '+' || ch == '-' || ch == '@' || ch == '\t' || ch == '\r' || ch == '\n';
     }
 }

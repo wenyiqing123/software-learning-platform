@@ -4,10 +4,12 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import edu.wfust.learning.platform.cache.RedisCacheClient;
 import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.entity.KnowledgePointEntity;
+import edu.wfust.learning.platform.entity.QuizAttemptEntity;
 import edu.wfust.learning.platform.entity.QuizOptionDiagnosisEntity;
 import edu.wfust.learning.platform.entity.QuizQuestionEntity;
 import edu.wfust.learning.platform.entity.WrongQuestionAnalysisEntity;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
+import edu.wfust.learning.platform.mapper.QuizAttemptMapper;
 import edu.wfust.learning.platform.mapper.QuizDiagnosisMapper;
 import edu.wfust.learning.platform.mapper.QuizOptionDiagnosisMapper;
 import edu.wfust.learning.platform.mapper.QuizQuestionMapper;
@@ -37,15 +39,23 @@ public class QuizDiagnosisService {
     private final ObjectMapper json;
     private final WrongQuestionAnalysisMapper analysisMapper;
     private final RedisCacheClient cache;
+    private final QuizAttemptMapper attempts;
 
     public QuizDiagnosisService(QuizQuestionMapper questions, KnowledgePointMapper points,
                                 QuizOptionDiagnosisMapper diagnoses, QuizDiagnosisMapper query, ObjectMapper json) {
-        this(questions, points, diagnoses, query, json, (WrongQuestionAnalysisMapper) null, (RedisCacheClient) null);
+        this(questions, points, diagnoses, query, json, (WrongQuestionAnalysisMapper) null, (RedisCacheClient) null, null);
     }
 
     QuizDiagnosisService(QuizQuestionMapper questions, KnowledgePointMapper points,
                          QuizOptionDiagnosisMapper diagnoses, QuizDiagnosisMapper query, ObjectMapper json,
                          WrongQuestionAnalysisMapper analysisMapper, RedisCacheClient cache) {
+        this(questions, points, diagnoses, query, json, analysisMapper, cache, null);
+    }
+
+    QuizDiagnosisService(QuizQuestionMapper questions, KnowledgePointMapper points,
+                         QuizOptionDiagnosisMapper diagnoses, QuizDiagnosisMapper query, ObjectMapper json,
+                         WrongQuestionAnalysisMapper analysisMapper, RedisCacheClient cache,
+                         QuizAttemptMapper attempts) {
         this.questions = questions;
         this.points = points;
         this.diagnoses = diagnoses;
@@ -53,24 +63,52 @@ public class QuizDiagnosisService {
         this.json = json;
         this.analysisMapper = analysisMapper;
         this.cache = cache;
+        this.attempts = attempts;
     }
 
     @Autowired
     public QuizDiagnosisService(QuizQuestionMapper questions, KnowledgePointMapper points,
                                 QuizOptionDiagnosisMapper diagnoses, QuizDiagnosisMapper query, ObjectMapper json,
                                 ObjectProvider<WrongQuestionAnalysisMapper> analysisMapperProvider,
-                                ObjectProvider<RedisCacheClient> cacheProvider) {
+                                ObjectProvider<RedisCacheClient> cacheProvider,
+                                ObjectProvider<QuizAttemptMapper> attemptsProvider) {
         this(questions, points, diagnoses, query, json,
                 analysisMapperProvider == null ? null : analysisMapperProvider.getIfAvailable(),
-                cacheProvider == null ? null : cacheProvider.getIfAvailable());
+                cacheProvider == null ? null : cacheProvider.getIfAvailable(),
+                attemptsProvider == null ? null : attemptsProvider.getIfAvailable());
     }
 
-    public List<DiagnosisView> diagnose(Long questionId, List<String> selected) {
+    public List<DiagnosisView> diagnose(Long userId, Long questionId, List<String> selected) {
         QuizQuestionEntity question = question(questionId);
         if (!Boolean.TRUE.equals(question.getEnabled())) throw notFound();
+        if (userId == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "请先登录后再查看错因诊断");
+        }
+        List<QuizAttemptEntity> userAttempts = attempts == null ? List.of()
+                : attempts.selectList(new QueryWrapper<QuizAttemptEntity>()
+                .eq("user_id", userId)
+                .eq("question_id", questionId));
+        if (userAttempts == null || userAttempts.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "请先完成该题作答后再查看错因诊断");
+        }
         Set<String> correct = new HashSet<>(answers(question.getAnswerJson()));
+        Set<String> attemptedWrongKeys = new HashSet<>();
+        for (QuizAttemptEntity attempt : userAttempts) {
+            if (attempt == null || Boolean.TRUE.equals(attempt.getIsCorrect())) {
+                continue;
+            }
+            for (String submitted : answers(attempt.getSubmittedAnswerJson())) {
+                String normalized = key(submitted);
+                if (!normalized.isEmpty() && !correct.contains(normalized)) {
+                    attemptedWrongKeys.add(normalized);
+                }
+            }
+        }
+        if (attemptedWrongKeys.isEmpty()) {
+            return List.of();
+        }
         List<String> keys = selected == null ? List.of() : selected.stream().filter(key -> key != null && !key.isBlank())
-            .map(this::key).distinct().filter(key -> !correct.contains(key)).toList();
+            .map(this::key).distinct().filter(attemptedWrongKeys::contains).toList();
         if (keys.isEmpty()) return List.of();
         Map<String, String> optionText = options(question.getOptionsJson());
         return query.matching(questionId, keys).stream()

@@ -15,13 +15,23 @@ public interface TeachingDashboardMapper {
 
     @Select("""
         SELECT
-          (SELECT COUNT(DISTINCT a.user_id) FROM quiz_attempt a JOIN sys_user ua ON ua.id=a.user_id AND ua.role='STUDENT' JOIN quiz_question q ON q.id=a.question_id JOIN course c2 ON c2.id=q.course_id AND c2.enabled=TRUE WHERE a.submitted_at>=#{start} AND a.submitted_at<#{end} AND (#{courseId} IS NULL OR c2.id=#{courseId})) AS activeLearners,
+          qa.activeLearners AS activeLearners,
           (SELECT COUNT(*) FROM course_study_section s JOIN course c3 ON c3.id=s.course_id AND c3.enabled=TRUE WHERE #{courseId} IS NULL OR c3.id=#{courseId}) AS totalSections,
           (SELECT COUNT(*) FROM course_study_progress p JOIN sys_user up ON up.id=p.user_id AND up.role='STUDENT' JOIN course_study_section s2 ON s2.id=p.section_id JOIN course c4 ON c4.id=s2.course_id AND c4.enabled=TRUE WHERE p.completed=TRUE AND p.updated_at>=#{start} AND p.updated_at<#{end} AND (#{courseId} IS NULL OR c4.id=#{courseId})) AS completedReads,
-          (SELECT COUNT(*) FROM quiz_attempt a2 JOIN sys_user ua2 ON ua2.id=a2.user_id AND ua2.role='STUDENT' JOIN quiz_question q2 ON q2.id=a2.question_id JOIN course c5 ON c5.id=q2.course_id AND c5.enabled=TRUE WHERE a2.submitted_at>=#{start} AND a2.submitted_at<#{end} AND (#{courseId} IS NULL OR c5.id=#{courseId})) AS attempts,
-          (SELECT COALESCE(SUM(CASE WHEN a3.is_correct=TRUE THEN 1 ELSE 0 END),0) FROM quiz_attempt a3 JOIN sys_user ua3 ON ua3.id=a3.user_id AND ua3.role='STUDENT' JOIN quiz_question q3 ON q3.id=a3.question_id JOIN course c6 ON c6.id=q3.course_id AND c6.enabled=TRUE WHERE a3.submitted_at>=#{start} AND a3.submitted_at<#{end} AND (#{courseId} IS NULL OR c6.id=#{courseId})) AS correct,
+          qa.attempts AS attempts,
+          qa.correct AS correct,
           (SELECT COUNT(*) FROM wrong_question w JOIN sys_user uw ON uw.id=w.user_id AND uw.role='STUDENT' JOIN quiz_question q4 ON q4.id=w.question_id AND q4.enabled=TRUE JOIN course c7 ON c7.id=q4.course_id AND c7.enabled=TRUE WHERE w.status<>'MASTERED' AND (#{courseId} IS NULL OR c7.id=#{courseId})) AS openWrong,
           (SELECT COALESCE(AVG(m.mastery_score),0) FROM knowledge_mastery m JOIN sys_user um ON um.id=m.user_id AND um.role='STUDENT' JOIN knowledge_point kp ON kp.id=m.knowledge_point_id AND kp.enabled=TRUE JOIN course c8 ON c8.id=kp.course_id AND c8.enabled=TRUE WHERE (#{courseId} IS NULL OR c8.id=#{courseId})) AS averageMastery
+        FROM (
+          SELECT COUNT(DISTINCT a.user_id) AS activeLearners,
+                 COUNT(*) AS attempts,
+                 COALESCE(SUM(CASE WHEN a.is_correct=TRUE THEN 1 ELSE 0 END),0) AS correct
+          FROM quiz_attempt a
+          JOIN sys_user ua ON ua.id=a.user_id AND ua.role='STUDENT'
+          JOIN quiz_question q ON q.id=a.question_id
+          JOIN course c2 ON c2.id=q.course_id AND c2.enabled=TRUE
+          WHERE a.submitted_at>=#{start} AND a.submitted_at<#{end} AND (#{courseId} IS NULL OR c2.id=#{courseId})
+        ) qa
         """)
     Overview overview(@Param("courseId") Long courseId, @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
 
@@ -99,20 +109,25 @@ public interface TeachingDashboardMapper {
         ) top_w
         JOIN quiz_question q ON q.id = top_w.questionId
         LEFT JOIN knowledge_point kp ON kp.id = q.knowledge_point_id
-        LEFT JOIN wrong_question_analysis a ON a.id = (
-            SELECT a1.id
-            FROM wrong_question_analysis a1
-            JOIN sys_user u1 ON u1.id = a1.user_id AND u1.role = 'STUDENT'
-            WHERE a1.question_id = top_w.questionId
-            ORDER BY (
-                SELECT COUNT(*)
-                FROM wrong_question_analysis a2
-                JOIN sys_user u2 ON u2.id = a2.user_id AND u2.role = 'STUDENT'
-                WHERE a2.question_id = a1.question_id
-                  AND a2.error_type = a1.error_type
-            ) DESC, a1.updated_at DESC, a1.id DESC
-            LIMIT 1
-        )
+        LEFT JOIN (
+            SELECT ranked.id, ranked.question_id, ranked.error_type, ranked.root_cause, ranked.related_triples_json
+            FROM (
+                SELECT a1.id, a1.question_id, a1.error_type, a1.root_cause, a1.related_triples_json,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY a1.question_id
+                           ORDER BY COALESCE(ec.cnt, 0) DESC, a1.updated_at DESC, a1.id DESC
+                       ) AS rn
+                FROM wrong_question_analysis a1
+                JOIN sys_user u1 ON u1.id = a1.user_id AND u1.role = 'STUDENT'
+                LEFT JOIN (
+                    SELECT a2.question_id, a2.error_type, COUNT(*) AS cnt
+                    FROM wrong_question_analysis a2
+                    JOIN sys_user u2 ON u2.id = a2.user_id AND u2.role = 'STUDENT'
+                    GROUP BY a2.question_id, a2.error_type
+                ) ec ON ec.question_id = a1.question_id AND ec.error_type = a1.error_type
+            ) ranked
+            WHERE ranked.rn = 1
+        ) a ON a.question_id = top_w.questionId
         ORDER BY top_w.totalWrongCount DESC, top_w.wrongLearners DESC, q.id ASC
         """)
     List<CommonMistake> commonMistakes(@Param("courseId") Long courseId);

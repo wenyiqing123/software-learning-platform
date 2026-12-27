@@ -26,10 +26,13 @@ class TeachingDashboardMapperRoleTest {
 
         assertThat(sql).contains("sys_user ua ON ua.id=a.user_id AND ua.role='STUDENT'");
         assertThat(sql).contains("sys_user up ON up.id=p.user_id AND up.role='STUDENT'");
-        assertThat(sql).contains("sys_user ua2 ON ua2.id=a2.user_id AND ua2.role='STUDENT'");
-        assertThat(sql).contains("sys_user ua3 ON ua3.id=a3.user_id AND ua3.role='STUDENT'");
         assertThat(sql).contains("sys_user uw ON uw.id=w.user_id AND uw.role='STUDENT'");
         assertThat(sql).contains("sys_user um ON um.id=m.user_id AND um.role='STUDENT'");
+        // overview 合并为单次 quiz_attempt 条件聚合扫描（消除重复扫描 3 遍）
+        assertThat(sql.split("FROM quiz_attempt", -1)).hasSize(2);
+        assertThat(sql).contains("qa.activeLearners AS activeLearners");
+        assertThat(sql).contains("qa.attempts AS attempts");
+        assertThat(sql).contains("qa.correct AS correct");
 
         // totalSections 属于课程章节静态总量，不应包含用户过滤
         assertThat(sql).contains("SELECT COUNT(*) FROM course_study_section s JOIN course c3 ON c3.id=s.course_id AND c3.enabled=TRUE");

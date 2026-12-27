@@ -24,7 +24,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 网关轻量级固定窗口限流过滤器：
@@ -44,6 +46,8 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
     private final Clock clock;
     private final List<IpSubnet> trustedProxySubnets;
     private final ConcurrentHashMap<String, WindowBucket> buckets = new ConcurrentHashMap<>();
+    private final AtomicBoolean cleaning = new AtomicBoolean(false);
+    private final AtomicLong lastCleanupMillis = new AtomicLong(0L);
 
     @Autowired
     public GatewayRateLimitGlobalFilter(
@@ -102,7 +106,7 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
         long nowMillis = clock.millis();
         long currentWindow = nowMillis / WINDOW_MILLIS;
 
-        cleanupIfOversized(currentWindow);
+        cleanupIfOversized(currentWindow, nowMillis);
 
         String bucketKey = resolveClientIp(exchange) + "|" + group.name();
         WindowBucket bucket = buckets.compute(bucketKey, (key, existing) -> {
@@ -129,25 +133,34 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
         return exchange.getResponse().writeWith(Mono.just(buffer));
     }
 
-    private void cleanupIfOversized(long currentWindow) {
+    private void cleanupIfOversized(long currentWindow, long nowMillis) {
         if (buckets.size() <= MAX_TRACKED_BUCKETS) {
             return;
         }
-        buckets.entrySet().removeIf(entry -> entry.getValue().windowIndex < currentWindow);
-        if (buckets.size() <= MAX_TRACKED_BUCKETS) {
+        long prev = lastCleanupMillis.get();
+        if (nowMillis - prev < 1_000L || !cleaning.compareAndSet(false, true)) {
             return;
         }
-        int targetKeep = (MAX_TRACKED_BUCKETS * 3) / 4;
-        int toEvict = buckets.size() - targetKeep;
-        List<Map.Entry<String, WindowBucket>> snapshot = new ArrayList<>(buckets.entrySet());
-        snapshot.sort(Comparator
-                .<Map.Entry<String, WindowBucket>>comparingLong(e -> e.getValue().windowIndex)
-                .thenComparingInt(e -> e.getValue().counter.get()));
-        for (int i = 0; i < snapshot.size() && toEvict > 0; i++) {
-            Map.Entry<String, WindowBucket> victim = snapshot.get(i);
-            if (buckets.remove(victim.getKey(), victim.getValue())) {
-                toEvict--;
+        try {
+            lastCleanupMillis.set(nowMillis);
+            buckets.entrySet().removeIf(entry -> entry.getValue().windowIndex < currentWindow);
+            if (buckets.size() <= MAX_TRACKED_BUCKETS) {
+                return;
             }
+            int targetKeep = (MAX_TRACKED_BUCKETS * 3) / 4;
+            int toEvict = buckets.size() - targetKeep;
+            List<Map.Entry<String, WindowBucket>> snapshot = new ArrayList<>(buckets.entrySet());
+            snapshot.sort(Comparator
+                    .<Map.Entry<String, WindowBucket>>comparingLong(e -> e.getValue().windowIndex)
+                    .thenComparingInt(e -> e.getValue().counter.get()));
+            for (int i = 0; i < snapshot.size() && toEvict > 0; i++) {
+                Map.Entry<String, WindowBucket> victim = snapshot.get(i);
+                if (buckets.remove(victim.getKey(), victim.getValue())) {
+                    toEvict--;
+                }
+            }
+        } finally {
+            cleaning.set(false);
         }
     }
 
@@ -165,7 +178,8 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
     }
 
     private static RouteGroup resolveGroup(String path) {
-        if ("/api/auth/login".equals(path) || "/api/auth/register".equals(path) || "/api/auth/refresh".equals(path)) {
+        if ("/api/auth/login".equals(path) || "/api/auth/register".equals(path)
+                || "/api/auth/refresh".equals(path) || "/api/auth/logout".equals(path)) {
             return RouteGroup.AUTH;
         }
         if (path.startsWith("/api/tts")) {

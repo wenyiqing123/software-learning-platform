@@ -250,16 +250,7 @@ public class EvaluationService {
     private String write(List<String> responses){try{return json.writeValueAsString(responses==null?List.of():responses);}catch(Exception e){throw new IllegalStateException("无法保存测量答案",e);}}
     private static Double round(Double value){return value==null||!Double.isFinite(value)?null:Math.round(value*100.0)/100.0;}
     private static String csvSafe(Object value){
-        if(value==null)return "";
-        String text=String.valueOf(value);
-        if(!text.isEmpty()){
-            char first=text.charAt(0);
-            if(first=='='||first=='+'||first=='-'||first=='@'||first=='\t'||first=='\r'){
-                text="'"+text;
-            }
-        }
-        String escaped=text.replace("\"","\"\"");
-        return escaped.contains(",")||escaped.contains("\n")||escaped.contains("\r")||escaped.contains("\"")?"\""+escaped+"\"":escaped;
+        return edu.wfust.learning.common.CsvSanitizer.escapeCell(value);
     }
     private static String numValue(Number value){
         if(value==null)return "";

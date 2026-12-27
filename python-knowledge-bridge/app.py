@@ -167,7 +167,7 @@ async def parse_uploaded_files(files: List[UploadFile] = File(...)) -> ParseFile
     total_bytes = 0
     try:
         for upload in files:
-            chunks: list[bytes] = []
+            raw_buf = bytearray()
             file_bytes = 0
             while True:
                 chunk = await upload.read(chunk_size)
@@ -179,8 +179,8 @@ async def parse_uploaded_files(files: List[UploadFile] = File(...)) -> ParseFile
                 total_bytes += len(chunk)
                 if total_bytes > max_total_bytes:
                     raise ValueError("单次批量上传总大小超过 30 MB 限制")
-                chunks.append(chunk)
-            raw = b"".join(chunks)
+                raw_buf.extend(chunk)
+            raw = bytes(raw_buf)
             parsed = await asyncio.to_thread(
                 parse_file_bytes,
                 upload.filename or "未命名文件",
@@ -207,7 +207,7 @@ async def parse_uploaded_files(files: List[UploadFile] = File(...)) -> ParseFile
 )
 async def parse_pptx_slides_internal(file: UploadFile = File(...)) -> ParsePptxSlidesResponse:
     chunk_size = 64 * 1024
-    chunks: list[bytes] = []
+    raw_buf = bytearray()
     file_bytes = 0
     try:
         while True:
@@ -217,8 +217,8 @@ async def parse_pptx_slides_internal(file: UploadFile = File(...)) -> ParsePptxS
             file_bytes += len(chunk)
             if file_bytes > MAX_FILE_BYTES:
                 raise ValueError(f"文件 {file.filename or '未命名课件'} 超过 15 MB 大小限制")
-            chunks.append(chunk)
-        raw = b"".join(chunks)
+            raw_buf.extend(chunk)
+        raw = bytes(raw_buf)
         parsed = await asyncio.to_thread(
             parse_pptx_slides,
             file.filename or "未命名课件.pptx",

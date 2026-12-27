@@ -525,7 +525,14 @@ class NebulaRetriever:
                     continue
                 err_msg = e_res.error_msg() or "写入边失败"
                 lower_err = err_msg.lower()
-                if "session" in lower_err or "connection" in lower_err or "timeout" in lower_err:
+                if (
+                    "session" in lower_err
+                    or "connection" in lower_err
+                    or "timeout" in lower_err
+                    or "broken pipe" in lower_err
+                    or "eof" in lower_err
+                    or "socket" in lower_err
+                ):
                     raise RuntimeError(f"NebulaGraph 写入边连接异常: {err_msg}")
                 for head, rel, tail, h_vid, t_vid, rank in chunk:
                     single_nql = (

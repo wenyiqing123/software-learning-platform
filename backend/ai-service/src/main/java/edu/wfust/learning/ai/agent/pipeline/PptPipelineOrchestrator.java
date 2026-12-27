@@ -45,6 +45,9 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.locks.ReentrantLock;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -83,6 +86,7 @@ public class PptPipelineOrchestrator implements DisposableBean {
     public record StartJobRequest(
             String filename,
             byte[] fileBytes,
+            Path tempFilePath,
             String subjectName,
             String mode,
             Long existingCourseId,
@@ -92,7 +96,24 @@ public class PptPipelineOrchestrator implements DisposableBean {
             String term,
             String description,
             String versionName
-    ) { }
+    ) {
+        public StartJobRequest(
+                String filename,
+                byte[] fileBytes,
+                String subjectName,
+                String mode,
+                Long existingCourseId,
+                int targetSpaceId,
+                String courseCode,
+                String courseTitle,
+                String term,
+                String description,
+                String versionName
+        ) {
+            this(filename, fileBytes, null, subjectName, mode, existingCourseId, targetSpaceId,
+                    courseCode, courseTitle, term, description, versionName);
+        }
+    }
 
     public record ExportedTriplesFile(
             String filename,
@@ -109,6 +130,7 @@ public class PptPipelineOrchestrator implements DisposableBean {
         final CourseConfigHint hint;
         final long startedNanos;
         volatile byte[] fileBytes;
+        volatile Path tempFilePath;
         volatile ParsedPptxResponse parsed;
         volatile ExtractionResult extraction;
         volatile PlanResult planResult;
@@ -122,6 +144,7 @@ public class PptPipelineOrchestrator implements DisposableBean {
                 String subjectName,
                 CourseConfigHint hint,
                 byte[] fileBytes,
+                Path tempFilePath,
                 long startedNanos
         ) {
             this.jobId = jobId;
@@ -131,7 +154,19 @@ public class PptPipelineOrchestrator implements DisposableBean {
             this.subjectName = subjectName;
             this.hint = hint;
             this.fileBytes = fileBytes;
+            this.tempFilePath = tempFilePath;
             this.startedNanos = startedNanos;
+        }
+
+        void deleteTempFileQuietly() {
+            Path p = this.tempFilePath;
+            this.tempFilePath = null;
+            if (p != null) {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {
+                }
+            }
         }
     }
 
@@ -150,7 +185,7 @@ public class PptPipelineOrchestrator implements DisposableBean {
     private final Scheduler fanoutScheduler;
     private final ScheduledExecutorService heartbeatScheduler;
     private final boolean ownsExecutors;
-    private final ConcurrentHashMap<String, CopyOnWriteArrayList<SseEmitter>> jobEmitters = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CopyOnWriteArrayList<EmittingHandle>> jobEmitters = new ConcurrentHashMap<>();
     private volatile AgentBulkheadDispatcher bulkheadDispatcher;
 
     @Autowired(required = false)
@@ -280,25 +315,35 @@ public class PptPipelineOrchestrator implements DisposableBean {
             throw new AiFailure(HttpStatus.PAYLOAD_TOO_LARGE, "PPTX_FILE_TOO_LARGE",
                     "上传课件超过大小上限（" + (maxBytes / (1024 * 1024)) + " MB）。", true);
         }
-        byte[] bytes;
+        Path tempFile;
         try {
-            bytes = file.getBytes();
+            tempFile = Files.createTempFile("slp-pptx-", ".pptx");
+            file.transferTo(tempFile);
         } catch (IOException ioEx) {
             throw new AiFailure(HttpStatus.BAD_REQUEST, "INVALID_PPTX_FILE", "无法读取上传的课件文件。", true, ioEx);
         }
-        return startJob(adminUserId, new StartJobRequest(
-                file.getOriginalFilename(),
-                bytes,
-                subjectName,
-                mode,
-                existingCourseId,
-                targetSpaceId,
-                courseCode,
-                courseTitle,
-                term,
-                description,
-                versionName
-        ));
+        try {
+            return startJob(adminUserId, new StartJobRequest(
+                    file.getOriginalFilename(),
+                    null,
+                    tempFile,
+                    subjectName,
+                    mode,
+                    existingCourseId,
+                    targetSpaceId,
+                    courseCode,
+                    courseTitle,
+                    term,
+                    description,
+                    versionName
+            ));
+        } catch (RuntimeException ex) {
+            try {
+                Files.deleteIfExists(tempFile);
+            } catch (IOException ignored) {
+            }
+            throw ex;
+        }
     }
 
     public PptPipelineJobSummary startJob(String adminUserId, StartJobRequest req) {
@@ -322,11 +367,22 @@ public class PptPipelineOrchestrator implements DisposableBean {
                     "仅支持 .pptx 格式的 PowerPoint 课件文件。", true);
         }
         byte[] bytes = req.fileBytes();
-        if (bytes == null || bytes.length == 0) {
+        Path tempPath = req.tempFilePath();
+        long fileLength;
+        if (tempPath != null && Files.isRegularFile(tempPath)) {
+            try {
+                fileLength = Files.size(tempPath);
+            } catch (IOException ex) {
+                throw new AiFailure(HttpStatus.BAD_REQUEST, "INVALID_PPTX_FILE", "无法读取上传的课件临时文件。", true, ex);
+            }
+        } else {
+            fileLength = bytes == null ? 0L : bytes.length;
+        }
+        if (fileLength == 0L) {
             throw new AiFailure(HttpStatus.BAD_REQUEST, "INVALID_PPTX_FILE", "上传的 PPTX 课件内容为空。", true);
         }
         long maxBytes = properties.getPptPipeline().getMaxFileBytes();
-        if (bytes.length > maxBytes) {
+        if (fileLength > maxBytes) {
             throw new AiFailure(HttpStatus.PAYLOAD_TOO_LARGE, "PPTX_FILE_TOO_LARGE",
                     "上传课件超过大小上限（" + (maxBytes / (1024 * 1024)) + " MB）。", true);
         }
@@ -376,13 +432,14 @@ public class PptPipelineOrchestrator implements DisposableBean {
                 req.versionName()
         );
         PipelineExecutionContext execCtx = new PipelineExecutionContext(
-                jobId, adminUserId.trim(), traceId, safeFilename, subjectTag, hint, bytes, System.nanoTime());
+                jobId, adminUserId.trim(), traceId, safeFilename, subjectTag, hint, bytes, tempPath, System.nanoTime());
 
         Permit permit = bulkheadDispatcher != null ? bulkheadDispatcher.acquire(BulkheadDomain.PPT_PIPELINE) : null;
         execCtx.bulkheadPermit = permit;
         try {
             coordinatorExecutor.execute(() -> runPipelineAsync(execCtx));
         } catch (RejectedExecutionException rejected) {
+            execCtx.deleteTempFileQuietly();
             if (permit != null) {
                 permit.release();
             }
@@ -413,55 +470,36 @@ public class PptPipelineOrchestrator implements DisposableBean {
 
     public SseEmitter streamJob(String adminUserId, String jobId) {
         PptPipelineJob job = requireOwnedJob(adminUserId, jobId);
-        long timeoutMillis = Math.max(300_000L, properties.getPptPipeline().getStageTimeout().toMillis() * 3L);
+        long timeoutMillis = Math.min(200_000L, Math.max(60_000L, properties.getPptPipeline().getStageTimeout().toMillis() * 2L));
         SseEmitter emitter = new SseEmitter(timeoutMillis);
 
-        CopyOnWriteArrayList<SseEmitter> emitters =
+        CopyOnWriteArrayList<EmittingHandle> emitters =
                 jobEmitters.computeIfAbsent(job.jobId(), k -> new CopyOnWriteArrayList<>());
-        emitters.add(emitter);
+        EmittingHandle handle = new EmittingHandle(emitter, emitters, job.jobId());
+        emitters.add(handle);
 
-        AtomicBoolean closed = new AtomicBoolean(false);
         ScheduledFuture<?> heartbeat = heartbeatScheduler.scheduleAtFixedRate(
                 () -> {
-                    if (closed.get()) return;
-                    try {
-                        emitter.send(SseEmitter.event()
-                                .name("heartbeat")
-                                .data(Map.of("jobId", job.jobId(), "timestamp", clock.instant().toString())));
-                    } catch (IOException | IllegalStateException ex) {
-                        closed.set(true);
-                        emitters.remove(emitter);
+                    if (!handle.send("heartbeat", Map.of("jobId", job.jobId(), "timestamp", clock.instant().toString()), false)) {
+                        handle.cleanup();
                     }
                 },
                 SSE_HEARTBEAT_SECONDS,
                 SSE_HEARTBEAT_SECONDS,
                 TimeUnit.SECONDS
         );
+        handle.attachHeartbeat(heartbeat);
 
-        Runnable cleanup = () -> {
-            if (closed.compareAndSet(false, true)) {
-                heartbeat.cancel(false);
-            }
-            emitters.remove(emitter);
-            if (emitters.isEmpty()) {
-                jobEmitters.remove(job.jobId(), emitters);
-            }
-        };
-        emitter.onCompletion(cleanup);
+        emitter.onCompletion(handle::cleanup);
         emitter.onTimeout(() -> {
-            cleanup.run();
-            emitter.complete();
+            handle.cleanup();
+            handle.completeEmitter();
         });
-        emitter.onError(err -> cleanup.run());
+        emitter.onError(err -> handle.cleanup());
 
-        try {
-            sendEventToEmitter(emitter, eventNameForStatus(job.status()), job.toView());
-            if (job.status().isStreamTerminal()) {
-                cleanup.run();
-                emitter.complete();
-            }
-        } catch (IOException | IllegalStateException ex) {
-            cleanup.run();
+        boolean sent = handle.send(eventNameForStatus(job.status()), job.toView(), job.status().isStreamTerminal());
+        if (!sent || job.status().isStreamTerminal()) {
+            handle.cleanup();
         }
         return emitter;
     }
@@ -691,6 +729,7 @@ public class PptPipelineOrchestrator implements DisposableBean {
                 ctx.bulkheadPermit.release();
             }
             ctx.fileBytes = null;
+            ctx.deleteTempFileQuietly();
             restoreTraceMdc(prevTrace);
         }
     }
@@ -699,7 +738,13 @@ public class PptPipelineOrchestrator implements DisposableBean {
         if (isJobCancelled(ctx.jobId)) {
             throw new AiFailure(HttpStatus.CONFLICT, "PPT_JOB_CANCELLED", "任务已取消。", true);
         }
-        ParsedPptxResponse parsed = bridgeClient.parsePptxSlides(ctx.sourceFilename, ctx.fileBytes, ctx.traceId);
+        ParsedPptxResponse parsed;
+        if (ctx.tempFilePath != null) {
+            parsed = bridgeClient.parsePptxSlides(ctx.sourceFilename, ctx.tempFilePath, ctx.traceId);
+            ctx.deleteTempFileQuietly();
+        } else {
+            parsed = bridgeClient.parsePptxSlides(ctx.sourceFilename, ctx.fileBytes, ctx.traceId);
+        }
         ctx.fileBytes = null;
         if (parsed.totalSlides() > properties.getPptPipeline().getMaxSlides()) {
             throw new AiFailure(HttpStatus.BAD_REQUEST, "PPT_TOO_MANY_SLIDES",
@@ -975,31 +1020,20 @@ public class PptPipelineOrchestrator implements DisposableBean {
 
     private static String csvCell(String raw) {
         String clean = EvidenceAndAntiCheatMiddleware.scrubModelOutput(raw).replace('\r', ' ').replace('\n', ' ').trim();
-        if (!clean.isEmpty()) {
-            char first = clean.charAt(0);
-            if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t') {
-                clean = "'" + clean;
-            }
-        }
-        return "\"" + clean.replace("\"", "\"\"") + "\"";
+        return edu.wfust.learning.common.CsvSanitizer.quoteAlways(clean);
     }
 
     private void publishJobUpdate(PptPipelineJob job) {
-        CopyOnWriteArrayList<SseEmitter> emitters = jobEmitters.get(job.jobId());
+        CopyOnWriteArrayList<EmittingHandle> emitters = jobEmitters.get(job.jobId());
         if (emitters == null || emitters.isEmpty()) {
             return;
         }
         String eventName = eventNameForStatus(job.status());
         PptPipelineJobView view = job.toView();
-        for (SseEmitter emitter : emitters) {
-            try {
-                sendEventToEmitter(emitter, eventName, view);
-                if (job.status().isStreamTerminal()) {
-                    emitters.remove(emitter);
-                    emitter.complete();
-                }
-            } catch (IOException | IllegalStateException ex) {
-                emitters.remove(emitter);
+        boolean terminal = job.status().isStreamTerminal();
+        for (EmittingHandle handle : emitters) {
+            if (!handle.send(eventName, view, terminal) || terminal) {
+                handle.cleanup();
             }
         }
         if (emitters.isEmpty()) {
@@ -1007,8 +1041,71 @@ public class PptPipelineOrchestrator implements DisposableBean {
         }
     }
 
-    private static void sendEventToEmitter(SseEmitter emitter, String eventName, PptPipelineJobView view) throws IOException {
-        emitter.send(SseEmitter.event().name(eventName).data(view));
+    private final class EmittingHandle {
+        private final SseEmitter emitter;
+        private final CopyOnWriteArrayList<EmittingHandle> ownerList;
+        private final String jobId;
+        private final ReentrantLock writeLock = new ReentrantLock();
+        private final AtomicBoolean closed = new AtomicBoolean(false);
+        private volatile ScheduledFuture<?> heartbeat;
+
+        private EmittingHandle(SseEmitter emitter, CopyOnWriteArrayList<EmittingHandle> ownerList, String jobId) {
+            this.emitter = emitter;
+            this.ownerList = ownerList;
+            this.jobId = jobId;
+        }
+
+        void attachHeartbeat(ScheduledFuture<?> future) {
+            if (closed.get()) {
+                future.cancel(false);
+            } else {
+                this.heartbeat = future;
+            }
+        }
+
+        boolean send(String eventName, Object data, boolean completeAfter) {
+            writeLock.lock();
+            try {
+                if (closed.get()) {
+                    return false;
+                }
+                emitter.send(SseEmitter.event().name(eventName).data(data));
+                if (completeAfter) {
+                    closed.set(true);
+                    emitter.complete();
+                }
+                return true;
+            } catch (IOException | IllegalStateException ex) {
+                closed.set(true);
+                return false;
+            } finally {
+                writeLock.unlock();
+            }
+        }
+
+        void completeEmitter() {
+            writeLock.lock();
+            try {
+                emitter.complete();
+            } catch (IllegalStateException ignored) {
+            } finally {
+                writeLock.unlock();
+            }
+        }
+
+        void cleanup() {
+            if (closed.compareAndSet(false, true)) {
+                // already marked closed below
+            }
+            ScheduledFuture<?> hb = this.heartbeat;
+            if (hb != null) {
+                hb.cancel(false);
+            }
+            ownerList.remove(this);
+            if (ownerList.isEmpty()) {
+                jobEmitters.remove(jobId, ownerList);
+            }
+        }
     }
 
     private static String eventNameForStatus(PptJobStatus status) {

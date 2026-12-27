@@ -340,7 +340,7 @@ class PptPipelineServicesTest {
         AgentObservabilityStore obsStore = new AgentObservabilityStore();
 
         PptPipelineBridgeClient bridgeClient = mock(PptPipelineBridgeClient.class);
-        when(bridgeClient.parsePptxSlides(eq("arch.pptx"), any(), anyString())).thenReturn(
+        when(bridgeClient.parsePptxSlides(eq("arch.pptx"), any(byte[].class), anyString())).thenReturn(
                 new ParsedPptxResponse("arch.pptx", 2, 2, false, List.of(
                         new SlidePayload(1, "分层架构", "分层架构遵循依赖倒置原则", "", 15),
                         new SlidePayload(2, "依赖倒置", "高层模块不依赖低层模块", "", 15)

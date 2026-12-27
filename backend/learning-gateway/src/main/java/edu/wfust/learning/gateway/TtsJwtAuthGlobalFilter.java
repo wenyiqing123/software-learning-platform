@@ -36,6 +36,7 @@ public class TtsJwtAuthGlobalFilter implements GlobalFilter, Ordered {
             "/api/auth/login",
             "/api/auth/register",
             "/api/auth/refresh",
+            "/api/auth/logout",
             "/api/ai/matrix-health"
     );
 

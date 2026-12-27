@@ -12,6 +12,10 @@ class CsvSanitizerTest {
         assertThat(CsvSanitizer.neutralizeFormula("  -1+1")).isEqualTo("'  -1+1");
         assertThat(CsvSanitizer.neutralizeFormula("@IMPORTDATA()")).isEqualTo("'@IMPORTDATA()");
         assertThat(CsvSanitizer.neutralizeFormula("\t=1+1")).isEqualTo("'\t=1+1");
+        assertThat(CsvSanitizer.neutralizeFormula("\u00A0=CMD")).isEqualTo("'\u00A0=CMD");
+        assertThat(CsvSanitizer.neutralizeFormula("\u3000@SUM(A1)")).isEqualTo("'\u3000@SUM(A1)");
+        assertThat(CsvSanitizer.neutralizeFormula("\n+1")).isEqualTo("'\n+1");
+        assertThat(CsvSanitizer.neutralizeFormula(" =1+1")).isEqualTo("' =1+1");
         assertThat(CsvSanitizer.neutralizeFormula("普通文本")).isEqualTo("普通文本");
 
         assertThat(CsvSanitizer.escapeCell(-0.25)).isEqualTo("-0.25");

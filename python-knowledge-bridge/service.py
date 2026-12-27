@@ -60,6 +60,7 @@ class KnowledgeService:
             )
         self._triple_cache: Dict[int, Tuple[float, List[List[str]]]] = {}
         self._cache_lock = threading.RLock()
+        self._space_locks: Dict[int, threading.Lock] = {}
 
     def retrieve(self, request: RetrieveRequest) -> RetrieveResponse:
         space_id = request.space_id or self.settings.default_space_id
@@ -149,6 +150,14 @@ class KnowledgeService:
             has_evidence=bool(triple_hits),
         )
 
+    def _space_lock(self, space_id: int) -> threading.Lock:
+        with self._cache_lock:
+            lock = self._space_locks.get(space_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._space_locks[space_id] = lock
+            return lock
+
     def _triple_catalog(self, space_id: int) -> List[List[str]]:
         if not hasattr(self.retriever, "list_triples"):
             return []
@@ -157,6 +166,13 @@ class KnowledgeService:
             cached = self._triple_cache.get(space_id)
             if cached and now - cached[0] < self.settings.entity_cache_seconds:
                 return cached[1]
+        # 按 space_id 分锁加载，避免全图 RPC 阻塞其它图空间查询
+        with self._space_lock(space_id):
+            now = time.time()
+            with self._cache_lock:
+                cached = self._triple_cache.get(space_id)
+                if cached and now - cached[0] < self.settings.entity_cache_seconds:
+                    return cached[1]
             try:
                 rows = self.retriever.list_triples(space_id)
             except Exception as exc:
@@ -167,7 +183,8 @@ class KnowledgeService:
                 for r in rows
                 if isinstance(r, (list, tuple)) and len(r) >= 3
             ]
-            self._triple_cache[space_id] = (now, cleaned)
+            with self._cache_lock:
+                self._triple_cache[space_id] = (now, cleaned)
             return cleaned
 
     @staticmethod

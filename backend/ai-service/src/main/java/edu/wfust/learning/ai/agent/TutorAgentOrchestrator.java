@@ -2401,7 +2401,7 @@ public class TutorAgentOrchestrator {
                 traceEmitter,
                 meta.runId(),
                 meta.questionDigest(),
-                AgentLoopState.PAUSED_FOR_STEER,
+                meta.latestState() != null ? meta.latestState() : AgentLoopState.PAUSED_FOR_STEER,
                 ckpt.stepIndex()
         );
         reqCtx.setToolGuardEnabled(properties.getRuntime().isEnabled());

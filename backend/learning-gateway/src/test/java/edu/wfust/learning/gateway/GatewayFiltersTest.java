@@ -232,6 +232,18 @@ class GatewayFiltersTest {
         }).block();
         assertThat(forwardedInternalHeader.get()).isNull();
 
+        // 同时剥离外部伪造的 X-Internal-Token
+        var spoofedBridgeHeader = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/ai/compare")
+                        .header("X-Internal-Token", "forged-bridge-secret")
+                        .build());
+        AtomicReference<String> forwardedBridgeHeader = new AtomicReference<>("untouched");
+        traceFilter.filter(spoofedBridgeHeader, ex -> {
+            forwardedBridgeHeader.set(ex.getRequest().getHeaders().getFirst("X-Internal-Token"));
+            return Mono.empty();
+        }).block();
+        assertThat(forwardedBridgeHeader.get()).isNull();
+
         Clock fixedClock = Clock.fixed(Instant.parse("2026-11-30T10:00:15Z"), ZoneOffset.UTC);
         var defaultFilter = new GatewayRateLimitGlobalFilter(true, 2, 10, 20, 10, fixedClock);
         GatewayFilterChain okChain = ex -> Mono.empty();
@@ -251,6 +263,24 @@ class GatewayFiltersTest {
                 .build());
         defaultFilter.filter(blockedRefresh, okChain).block();
         assertThat(blockedRefresh.getResponse().getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+
+        // /api/auth/logout 归入 AUTH 限流组，且允许携带过期 Bearer 透传至下游撤销 refreshToken
+        var blockedLogout = MockServerWebExchange.from(MockServerHttpRequest.post("/api/auth/logout")
+                .remoteAddress(new InetSocketAddress("10.1.1.9", 1000))
+                .build());
+        defaultFilter.filter(blockedLogout, okChain).block();
+        assertThat(blockedLogout.getResponse().getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+
+        var jwtFilter = new TtsJwtAuthGlobalFilter("0123456789abcdef0123456789abcdef", (GatewayTokenRevocationChecker) null);
+        AtomicBoolean logoutForwarded = new AtomicBoolean(false);
+        var logoutExchange = MockServerWebExchange.from(MockServerHttpRequest.post("/api/auth/logout")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer expired.or.revoked.jwt")
+                .build());
+        jwtFilter.filter(logoutExchange, ex -> {
+            logoutForwarded.set(true);
+            return Mono.empty();
+        }).block();
+        assertThat(logoutForwarded.get()).isTrue();
 
         // 2) 超过 4096 桶上限时按低频/过期淘汰至 75%，绝不清空高计数活跃限流桶
         for (int i = 0; i < 4150; i++) {

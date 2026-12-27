@@ -115,6 +115,7 @@ public class AgentObservabilityStore {
             .configure(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES, false);
     private final Object lock = new Object();
     private final AtomicBoolean snapshotLoaded = new AtomicBoolean(false);
+    private volatile long nextLoadRetryEpochMs = 0L;
 
     private long totalRuns;
     private long successRuns;
@@ -1093,7 +1094,11 @@ public class AgentObservabilityStore {
     }
 
     private void ensureSnapshotLoaded() {
-        if (!snapshotLoaded.compareAndSet(false, true) || !useRedis()) {
+        if (!useRedis() || snapshotLoaded.get()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now < nextLoadRetryEpochMs || !snapshotLoaded.compareAndSet(false, true)) {
             return;
         }
         try {
@@ -1214,12 +1219,18 @@ public class AgentObservabilityStore {
                 }
             }
         } catch (Exception ex) {
-            log.warn("Failed to load observability snapshot from Redis, keeping in-memory metrics: {}", ex.getMessage());
+            nextLoadRetryEpochMs = System.currentTimeMillis() + 10_000L;
+            snapshotLoaded.set(false);
+            log.warn("Failed to load observability snapshot from Redis, keeping in-memory metrics (will retry): {}", ex.getMessage());
         }
     }
 
     private void persistSnapshotQuietly(PersistedSnapshot snapshot) {
         if (!useRedis() || snapshot == null) {
+            return;
+        }
+        if (!snapshotLoaded.get()) {
+            // 首次基线快照尚未成功加载，严禁以内存空值覆盖 Redis 历史统计
             return;
         }
         try {

@@ -358,6 +358,13 @@ public class AclSafeRedisContextOffloadStore implements ContextOffloadStore {
 
     private boolean writeDiskOverflow(String safeUser, String safeSession, String filename, String content) {
         try {
+            long maxDiskBytes = Math.max(properties.getSession().getMaxEntryBytes() * 4L,
+                    properties.getWorkspace().getMaxTotalBytes() / 2L);
+            byte[] encoded = content.getBytes(StandardCharsets.UTF_8);
+            if (encoded.length > maxDiskBytes) {
+                return false;
+            }
+            pruneExpiredOrOversizedOffloadFiles(maxDiskBytes, encoded.length);
             Path sessionDir = resolveValidatedSessionDir(safeUser, safeSession);
             if (sessionDir == null) {
                 return false;
@@ -367,11 +374,54 @@ public class AclSafeRedisContextOffloadStore implements ContextOffloadStore {
             if (!target.startsWith(sessionDir) || Files.isSymbolicLink(target)) {
                 return false;
             }
-            Files.writeString(target, content, StandardCharsets.UTF_8);
+            Files.write(target, encoded);
             return true;
         } catch (IOException ex) {
             log.warn("Context offload disk write failed for {}/{}/{}: {}", safeUser, safeSession, filename, ex.getMessage());
             return false;
+        }
+    }
+
+    private void pruneExpiredOrOversizedOffloadFiles(long maxDiskBytes, long incomingBytes) {
+        if (!Files.isDirectory(offloadRoot)) {
+            return;
+        }
+        long cutoffMs = System.currentTimeMillis() - properties.getSession().getTtl().toMillis();
+        List<Path> activeFiles = new ArrayList<>();
+        long totalBytes = 0L;
+        try (var stream = Files.walk(offloadRoot, 3)) {
+            for (Path p : stream.toList()) {
+                if (Files.isSymbolicLink(p) || !Files.isRegularFile(p)) {
+                    continue;
+                }
+                long mtime = Files.getLastModifiedTime(p).toMillis();
+                if (mtime < cutoffMs) {
+                    Files.deleteIfExists(p);
+                } else {
+                    activeFiles.add(p);
+                    totalBytes += Files.size(p);
+                }
+            }
+            if (totalBytes + incomingBytes > maxDiskBytes) {
+                activeFiles.sort((a, b) -> {
+                    try {
+                        return Files.getLastModifiedTime(a).compareTo(Files.getLastModifiedTime(b));
+                    } catch (IOException ex) {
+                        return 0;
+                    }
+                });
+                for (Path victim : activeFiles) {
+                    if (totalBytes + incomingBytes <= maxDiskBytes) {
+                        break;
+                    }
+                    long size = Files.size(victim);
+                    if (Files.deleteIfExists(victim)) {
+                        totalBytes = Math.max(0L, totalBytes - size);
+                    }
+                }
+            }
+        } catch (IOException ex) {
+            log.debug("Context offload disk prune skipped: {}", ex.getMessage());
         }
     }
 

@@ -389,4 +389,12 @@ class EvaluationServiceTest {
         assertThat(report.metrics()).hasSize(7);
         assertThat(report.complianceNotice()).doesNotContain("已证明降低认知负荷", "采集生理信号");
     }
+
+    @Test void neutralizesLeadingWhitespaceAndFullWidthFormulaInjectionInExportCsv() {
+        when(mapper.completedRows(null)).thenReturn(List.of(
+                new EvaluationMapper.DetailRow(1L, " =SUM(A1)", "\u3000@evil", "A→B", 100, 5, 60.0, 80.0, null, false, null)
+        ));
+        String csv = service.exportAnonymized(null);
+        assertThat(csv).contains("' =SUM(A1)").contains("'\u3000@evil");
+    }
 }

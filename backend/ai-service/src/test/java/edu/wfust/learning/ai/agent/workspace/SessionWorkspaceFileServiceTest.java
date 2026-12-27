@@ -330,4 +330,30 @@ class SessionWorkspaceFileServiceTest {
         verify(redis).delete("slp:as:ws:owner:sess-persist");
         verify(redis, never()).keys(anyString());
     }
+
+    @Test
+    void preservesCtxOffloadDuringGlobalQuotaEviction() throws Exception {
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getSession().setStore("memory");
+        props.getWorkspace().setBaseDir(tempRoot.toString());
+        props.getWorkspace().setMaxFilesPerSession(10);
+        props.getWorkspace().setMaxFileBytes(50000);
+        props.getWorkspace().setMaxSessionBytes(60000);
+        // AgentScopeProperties.setMaxTotalBytes 最小钳位为 65536 (64KB)
+        props.getWorkspace().setMaxTotalBytes(65536);
+        props.getWorkspace().setExpireByTtl(false);
+
+        Path offloadFile = tempRoot.resolve(".ctx_offload").resolve("42").resolve("sess-active").resolve("off-1-abcd.txt");
+        Files.createDirectories(offloadFile.getParent());
+        Files.writeString(offloadFile, "1234567890", java.nio.charset.StandardCharsets.UTF_8);
+
+        SessionWorkspaceFileService service = new SessionWorkspaceFileService(props, null, Clock.systemUTC());
+        service.writeFile("10", "old-sess", "old.txt", "a".repeat(40000), "旧文件");
+        // 新写入触发全局配额 LRU 淘汰（10 + 40000 + 30000 = 70010 > 65536），应淘汰 old-sess 但保留 .ctx_offload
+        service.writeFile("42", "new-sess", "new.txt", "b".repeat(30000), "新文件");
+
+        assertThat(Files.exists(offloadFile)).isTrue();
+        assertThat(Files.exists(tempRoot.resolve("10").resolve("old-sess"))).isFalse();
+        assertThat(Files.exists(tempRoot.resolve("42").resolve("new-sess").resolve("new.txt"))).isTrue();
+    }
 }

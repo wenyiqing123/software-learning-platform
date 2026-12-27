@@ -300,7 +300,13 @@ public final class AttachmentPromptSupport {
     }
 
     private static String neutralizeBoundaryTags(String text) {
-        return CLOSING_DELIMITER_PATTERN.matcher(text).replaceAll("< /untrusted_attachment_content");
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        String neutralized = CLOSING_DELIMITER_PATTERN.matcher(text).replaceAll("< /untrusted_attachment_content");
+        neutralized = neutralized.replaceAll("(?i)<\\s*(/?)\\s*untrusted_attachment_content", "< $1untrusted_attachment_content");
+        neutralized = neutralized.replaceAll("(?i)<\\s*(/?)\\s*untrusted_user_input", "< $1untrusted_user_input");
+        return neutralized;
     }
 
     private static AiFailure invalidImage() {

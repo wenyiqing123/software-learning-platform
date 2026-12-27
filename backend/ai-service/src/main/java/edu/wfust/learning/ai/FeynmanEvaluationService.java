@@ -151,9 +151,12 @@ public class FeynmanEvaluationService {
             }
 
             int currentRound = previousState == null ? 1 : previousState.round() + 1;
-            String safeExplanation = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(explanation);
+            String safeTopic = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(topic)
+                    .replaceAll("(?i)<\\s*(/?)\\s*untrusted_user_input", "< $1untrusted_user_input");
+            String safeExplanation = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(explanation)
+                    .replaceAll("(?i)<\\s*(/?)\\s*untrusted_user_input", "< $1untrusted_user_input");
             String systemPrompt = buildEvaluationSystemPrompt();
-            String userPrompt = buildEvaluationUserPrompt(topic, safeExplanation, evidenceTriples, previousState, currentRound);
+            String userPrompt = buildEvaluationUserPrompt(safeTopic, safeExplanation, evidenceTriples, previousState, currentRound);
             var modelResponse = callModelWithTokenFallback(userPrompt, systemPrompt);
             String rawText = modelResponse.getResult().getOutput().getText();
 
@@ -364,15 +367,7 @@ public class FeynmanEvaluationService {
                 deterministicMissing.add(triple);
             }
         }
-        String cleanedFeedback = EvidenceAndAntiCheatMiddleware.scrubModelOutput(rawText == null ? "" : rawText.trim());
-        List<String> fallbackFeedback;
-        if (cleanedFeedback.isBlank()) {
-            fallbackFeedback = List.of("本次已完成图谱要点比对，建议对照遗漏关联继续补充说明。");
-        } else if (isLikelyRawOrTruncatedJson(cleanedFeedback)) {
-            fallbackFeedback = List.of("本次结构化诊断结果未完整生成，请稍后重试，或先对照下方课程图谱证据核对遗漏要点。");
-        } else {
-            fallbackFeedback = List.of(cleanedFeedback);
-        }
+        List<String> fallbackFeedback = List.of("结构化诊断结果未完整生成，本次已完成图谱要点比对，请对照下方课程图谱证据核对遗漏要点并继续补充说明。");
 
         List<String> limitedRoundCovered = limitList(deterministicCovered);
         MergeResult merged = mergeCoveredPoints(previousCumulative, limitedRoundCovered);

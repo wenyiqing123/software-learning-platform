@@ -19,6 +19,7 @@ import jakarta.validation.Valid;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -66,6 +67,14 @@ public class AgentRunController {
     private final DistributedSessionLeaseManager leaseManager;
     private final AgentBulkheadDispatcher bulkheadDispatcher;
     private final ScheduledExecutorService deadlines;
+    private volatile Duration streamTimeout = Duration.ofSeconds(120);
+
+    @Autowired(required = false)
+    void setStreamTimeout(@Value("${ai.stream.timeout:120s}") Duration streamTimeout) {
+        if (streamTimeout != null && streamTimeout.toSeconds() >= 10 && streamTimeout.compareTo(Duration.ofMinutes(10)) <= 0) {
+            this.streamTimeout = streamTimeout;
+        }
+    }
 
     public AgentRunController(
             MidRunSteeringCoordinator steeringCoordinator,
@@ -157,7 +166,9 @@ public class AgentRunController {
         if (response != null) {
             response.setHeader("X-Accel-Buffering", "no");
         }
-        Duration timeoutBudget = Duration.ofSeconds(115);
+        Duration timeoutBudget = streamTimeout.compareTo(Duration.ofSeconds(10)) > 0
+                ? streamTimeout.minusSeconds(5)
+                : Duration.ofSeconds(5);
         SseEmitter emitter = new SseEmitter(timeoutBudget.toMillis() + 5_000L);
         String traceId = MDC.get(TraceHeaders.MDC_KEY);
         LeaseHandle finalUserSlot = userQuotaSlot;
@@ -224,6 +235,14 @@ public class AgentRunController {
         private final Duration timeoutBudget;
         private final SseEmitter emitter;
         private final ScheduledExecutorService deadlines;
+    private volatile Duration streamTimeout = Duration.ofSeconds(120);
+
+    @Autowired(required = false)
+    void setStreamTimeout(@Value("${ai.stream.timeout:120s}") Duration streamTimeout) {
+        if (streamTimeout != null && streamTimeout.toSeconds() >= 10 && streamTimeout.compareTo(Duration.ofMinutes(10)) <= 0) {
+            this.streamTimeout = streamTimeout;
+        }
+    }
         private final Runnable releaseAll;
         private final ReentrantLock lock = new ReentrantLock();
         private volatile Disposable disposable;
@@ -261,20 +280,36 @@ public class AgentRunController {
                 if (deadlines != null) {
                     deadlineFuture = deadlines.schedule(this::timeout, timeoutBudget.toMillis(), TimeUnit.MILLISECONDS);
                 }
-                send("status", Map.of("stage", "generating", "resumingRunId", prepared.metadata().runId()));
-                this.disposable = orchestrator.startResumeStream(
-                        prepared,
-                        studentId,
-                        authorization,
-                        traceId,
-                        timeoutBudget,
-                        this::sendTrace,
-                        chunk -> send("delta", Map.of("content", chunk)),
-                        this::complete,
-                        this::fail
-                );
             } finally {
                 lock.unlock();
+            }
+            if (!send("status", Map.of("stage", "generating", "resumingRunId", prepared.metadata().runId()))) {
+                return;
+            }
+            Disposable started = orchestrator.startResumeStream(
+                    prepared,
+                    studentId,
+                    authorization,
+                    traceId,
+                    timeoutBudget,
+                    this::sendTrace,
+                    chunk -> send("delta", Map.of("content", chunk)),
+                    this::complete,
+                    this::fail
+            );
+            boolean shouldDispose = false;
+            lock.lock();
+            try {
+                if (terminal) {
+                    shouldDispose = true;
+                } else {
+                    this.disposable = started;
+                }
+            } finally {
+                lock.unlock();
+            }
+            if (shouldDispose && started != null) {
+                started.dispose();
             }
         }
 
@@ -319,7 +354,9 @@ public class AgentRunController {
                 if (traceId != null && !traceId.isBlank()) {
                     payload.put("traceId", traceId);
                 }
-                send("error", payload);
+                if (!send("error", payload)) {
+                    return;
+                }
                 terminal = true;
                 cleanup(false);
                 emitter.complete();

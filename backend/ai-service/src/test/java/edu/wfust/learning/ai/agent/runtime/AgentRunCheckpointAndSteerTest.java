@@ -6,6 +6,7 @@ import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
 import edu.wfust.learning.ai.agent.AgentObservabilityStore;
 import edu.wfust.learning.ai.agent.AgentScopeProperties;
 import edu.wfust.learning.ai.agent.TutorAgentOrchestrator;
+import edu.wfust.learning.ai.agent.TutorAgentOrchestrator.PreparedResume;
 import edu.wfust.learning.ai.agent.runtime.AgentRunModels.AgentLoopStoppedException;
 import edu.wfust.learning.ai.agent.runtime.AgentRunModels.CheckpointEnvelope;
 import edu.wfust.learning.ai.agent.runtime.AgentRunModels.CheckpointSummary;
@@ -50,6 +51,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -314,5 +316,47 @@ class AgentRunCheckpointAndSteerTest {
                         .content("{}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("RUN_RESUME_CONFLICT"));
+    }
+
+    @Test
+    void resumeAbortsImmediatelyWithoutStartingStreamWhenFirstStatusSendFails() throws Exception {
+        String runId = "run_io_fail_1";
+        RunMetadataEnvelope meta = new RunMetadataEnvelope(
+                runId, "101", "sess-io", "问题", false, "CONCEPT_QA",
+                AgentLoopState.PAUSED_FOR_STEER, AgentStopReason.USER_STEER_ABORT, 1, 1, true, false,
+                "2026-12-18T10:00:00Z", 0L);
+        CheckpointEnvelope ckpt = new CheckpointEnvelope(
+                runId, "101", "sess-io", "问题", false, "CONCEPT_QA",
+                1, AgentLoopState.PAUSED_FOR_STEER, AgentStopReason.USER_STEER_ABORT,
+                null, "摘要", List.of(), List.of(), "部分回答", null, "2026-12-18T10:00:00Z", 0L);
+        PreparedResume prepared = new PreparedResume(meta, ckpt, null, null, null, null);
+        TutorAgentOrchestrator mockOrch = mock(TutorAgentOrchestrator.class);
+        AgentRunController controller = new AgentRunController(null, null, mockOrch, null, null, null);
+
+        org.springframework.web.servlet.mvc.method.annotation.SseEmitter brokenEmitter =
+                mock(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.class);
+        doThrow(new java.io.IOException("client disconnected")).when(brokenEmitter).send(any(org.springframework.web.servlet.mvc.method.annotation.SseEmitter.SseEventBuilder.class));
+
+        java.util.concurrent.atomic.AtomicInteger releaseCalls = new java.util.concurrent.atomic.AtomicInteger(0);
+        Runnable releaseAll = () -> {
+            releaseCalls.incrementAndGet();
+            mockOrch.releasePreparedResume(prepared);
+        };
+
+        Class<?> sessionClass = Class.forName(AgentRunController.class.getName() + "$ResumeSseSession");
+        var ctor = sessionClass.getDeclaredConstructor(
+                TutorAgentOrchestrator.class, PreparedResume.class, String.class, String.class,
+                String.class, Duration.class, org.springframework.web.servlet.mvc.method.annotation.SseEmitter.class,
+                java.util.concurrent.ScheduledExecutorService.class, Runnable.class);
+        ctor.setAccessible(true);
+        Object session = ctor.newInstance(
+                mockOrch, prepared, "101", null, "trace-1", Duration.ofSeconds(30),
+                brokenEmitter, null, releaseAll);
+        var startMethod = sessionClass.getDeclaredMethod("start");
+        startMethod.setAccessible(true);
+        startMethod.invoke(session);
+
+        verify(mockOrch, never()).startResumeStream(any(), any(), any(), any(), any(), any(), any(), any(), any());
+        assertThat(releaseCalls.get()).isEqualTo(1);
     }
 }

@@ -444,7 +444,9 @@ public class SessionWorkspaceFileService {
         int removed = 0;
         try (Stream<Path> users = Files.list(baseRoot)) {
             for (Path userDir : users.toList()) {
-                if (!Files.isDirectory(userDir, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(userDir)) {
+                if (!Files.isDirectory(userDir, LinkOption.NOFOLLOW_LINKS)
+                        || Files.isSymbolicLink(userDir)
+                        || ".ctx_offload".equals(userDir.getFileName().toString())) {
                     continue;
                 }
                 try (Stream<Path> sessions = Files.list(userDir)) {
@@ -949,7 +951,7 @@ public class SessionWorkspaceFileService {
             return 0L;
         }
         long total = 0L;
-        try (Stream<Path> walk = Files.walk(baseRoot, 3)) {
+        try (Stream<Path> walk = Files.walk(baseRoot, 4)) {
             for (Path p : walk.toList()) {
                 if (!Files.isSymbolicLink(p) && Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)) {
                     total += Files.size(p);
@@ -966,7 +968,9 @@ public class SessionWorkspaceFileService {
         List<SessionDiskEntry> entries = new ArrayList<>();
         try (Stream<Path> users = Files.list(baseRoot)) {
             for (Path userDir : users.toList()) {
-                if (!Files.isDirectory(userDir, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(userDir)) {
+                if (!Files.isDirectory(userDir, LinkOption.NOFOLLOW_LINKS)
+                        || Files.isSymbolicLink(userDir)
+                        || ".ctx_offload".equals(userDir.getFileName().toString())) {
                     continue;
                 }
                 try (Stream<Path> sessions = Files.list(userDir)) {

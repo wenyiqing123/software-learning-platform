@@ -12,6 +12,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 
 /** Owns every resource for one SSE response, including cancellation during prepare/subscribe races. */
 final class AnswerStreamSession {
@@ -25,6 +27,8 @@ final class AnswerStreamSession {
     private final FutureTask<Void> work;
     private final String traceId;
     private final Runnable onRelease;
+    private final AtomicBoolean released = new AtomicBoolean(false);
+    private final ReentrantLock lock = new ReentrantLock();
     private final String userId;
     private final String authorizationHeader;
     private final long startedAt = System.nanoTime();
@@ -71,17 +75,22 @@ final class AnswerStreamSession {
         this.work = new FutureTask<>(() -> { runWithTraceMdc(this::run); return null; });
     }
 
-    synchronized void start() {
-        emitter.onCompletion(this::cancel);
-        emitter.onError(error -> cancel());
-        emitter.onTimeout(() -> runWithTraceMdc(this::timeout));
+    void start() {
+        lock.lock();
         try {
-            deadline = deadlines.schedule(() -> runWithTraceMdc(this::timeout), timeout.toMillis(), TimeUnit.MILLISECONDS);
-            workers.execute(work);
-        } catch (RejectedExecutionException rejected) {
-            terminal = true;
-            cleanup(true);
-            throw new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "AI_BUSY", "AI 服务繁忙，请稍后重试。", true);
+            emitter.onCompletion(this::cancel);
+            emitter.onError(error -> cancel());
+            emitter.onTimeout(() -> runWithTraceMdc(this::timeout));
+            try {
+                deadline = deadlines.schedule(() -> runWithTraceMdc(this::timeout), timeout.toMillis(), TimeUnit.MILLISECONDS);
+                workers.execute(work);
+            } catch (RejectedExecutionException rejected) {
+                terminal = true;
+                cleanup(true);
+                throw new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "AI_BUSY", "AI 服务繁忙，请稍后重试。", true);
+            }
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -116,33 +125,48 @@ final class AnswerStreamSession {
         if (!send("status", Map.of("stage", skipLookupStage ? "generating" : "retrieving"))) return;
         try {
             AnswerService.PreparedAnswer result = service.prepare(request);
-            synchronized (this) {
-                if (terminal) return;
-                prepared = result;
-                var evidence = prepared.knowledge();
-                boolean matched = evidence != null && evidence.hasEvidence() && !evidence.triples().isEmpty();
-                if (!send("knowledge", Map.of("entities", evidence == null ? List.of() : evidence.entities(),
-                        "triples", evidence == null ? List.of() : evidence.triples(),
-                        "hasEvidence", evidence != null && evidence.hasEvidence(),
-                        "knowledgeMatched", matched,
-                        "provenance", prepared.provenance()))) return;
-                generationStartedAt = System.nanoTime();
+            boolean abortPrepare = false;
+            lock.lock();
+            try {
+                if (terminal) {
+                    abortPrepare = true;
+                } else {
+                    prepared = result;
+                    var evidence = prepared.knowledge();
+                    boolean matched = evidence != null && evidence.hasEvidence() && !evidence.triples().isEmpty();
+                    if (!send("knowledge", Map.of("entities", evidence == null ? List.of() : evidence.entities(),
+                            "triples", evidence == null ? List.of() : evidence.triples(),
+                            "hasEvidence", evidence != null && evidence.hasEvidence(),
+                            "knowledgeMatched", matched,
+                            "provenance", prepared.provenance()))) {
+                        abortPrepare = true;
+                    } else {
+                        generationStartedAt = System.nanoTime();
+                    }
+                }
+            } finally {
+                lock.unlock();
             }
+            if (abortPrepare) return;
             if (service.isInteractiveZeroEvidence(result)) {
                 AnswerResponse zeroResponse = service.zeroEvidenceResponse(result);
-                synchronized (this) {
+                lock.lock();
+                try {
                     if (terminal) return;
                     if (!send("delta", Map.of("content", zeroResponse.answer()))) return;
                     if (!send("done", zeroResponse)) return;
                     terminal = true;
                     cleanup(false);
                     emitter.complete();
+                } finally {
+                    lock.unlock();
                 }
                 return;
             }
             if (service.usesDedicatedRankedModel(result)) {
                 AnswerResponse validated = service.executePrepared(result);
-                synchronized (this) {
+                lock.lock();
+                try {
                     if (terminal) return;
                     if ("KNOWLEDGE_INSUFFICIENT".equals(validated.errorCode())
                             || "KNOWLEDGE_CONFLICT".equals(validated.errorCode())) {
@@ -173,6 +197,8 @@ final class AnswerStreamSession {
                     terminal = true;
                     cleanup(false);
                     emitter.complete();
+                } finally {
+                    lock.unlock();
                 }
                 return;
             }
@@ -181,39 +207,49 @@ final class AnswerStreamSession {
         } catch (RuntimeException exception) { fail(exception); }
     }
 
-    private synchronized void next(ChatResponse response) {
-        if (terminal) return;
-        AnswerResponse.TokenUsage chunkUsage = AnswerResponse.TokenUsage.from(response);
-        if (chunkUsage != null) usage = chunkUsage;
-        if (response == null || response.getResult() == null || response.getResult().getOutput() == null) return;
-        String text = response.getResult().getOutput().getText();
-        if (text != null && !text.isEmpty()) {
-            if (usingAgentScope && !generatingNotified) {
-                generatingNotified = true;
-                if (!send("status", Map.of("stage", "generating"))) return;
+    private void next(ChatResponse response) {
+        lock.lock();
+        try {
+            if (terminal) return;
+            AnswerResponse.TokenUsage chunkUsage = AnswerResponse.TokenUsage.from(response);
+            if (chunkUsage != null) usage = chunkUsage;
+            if (response == null || response.getResult() == null || response.getResult().getOutput() == null) return;
+            String text = response.getResult().getOutput().getText();
+            if (text != null && !text.isEmpty()) {
+                if (usingAgentScope && !generatingNotified) {
+                    generatingNotified = true;
+                    if (!send("status", Map.of("stage", "generating"))) return;
+                }
+                anyDeltaEmitted = true;
+                answer.append(text);
+                send("delta", Map.of("content", text));
             }
-            anyDeltaEmitted = true;
-            answer.append(text);
-            send("delta", Map.of("content", text));
+        } finally {
+            lock.unlock();
         }
     }
 
-    private synchronized void complete() {
-        if (terminal) return;
-        if (answer.toString().isBlank()) {
-            fail(AiFailure.modelEmpty());
-            return;
+    private void complete() {
+        lock.lock();
+        try {
+            if (terminal) return;
+            if (answer.toString().isBlank()) {
+                fail(AiFailure.modelEmpty());
+                return;
+            }
+            long totalMs = AnswerService.elapsedMs(startedAt);
+            long genMs = AnswerService.elapsedMs(generationStartedAt);
+            AnswerResponse result = usingAgentScope
+                    ? service.completedToollessFallback(prepared, userId, answer.toString(), totalMs, genMs,
+                            usage, fallbackReason, this::sendAgentTraceEvent)
+                    : service.completed(prepared, answer.toString(), totalMs, genMs, usage);
+            if (!send("done", result)) return;
+            terminal = true;
+            cleanup(false);
+            emitter.complete();
+        } finally {
+            lock.unlock();
         }
-        long totalMs = AnswerService.elapsedMs(startedAt);
-        long genMs = AnswerService.elapsedMs(generationStartedAt);
-        AnswerResponse result = usingAgentScope
-                ? service.completedToollessFallback(prepared, userId, answer.toString(), totalMs, genMs,
-                        usage, fallbackReason, this::sendAgentTraceEvent)
-                : service.completed(prepared, answer.toString(), totalMs, genMs, usage);
-        if (!send("done", result)) return;
-        terminal = true;
-        cleanup(false);
-        emitter.complete();
     }
 
     private void runAgentScopeStream() {
@@ -253,13 +289,16 @@ final class AnswerStreamSession {
 
     private void handleAgentScopeError(Throwable exception) {
         String reason = null;
-        synchronized (this) {
+        lock.lock();
+        try {
             if (terminal) return;
             if (!anyDeltaEmitted && service.isToollessFallbackEnabled()
                     && AiFailure.isToolCallingUnsupported(exception)) {
                 service.markEndpointToolUnsupported();
                 reason = "检测到当前模型端点不支持工具调用，已自动切换为知识与附件直答模式。";
             }
+        } finally {
+            lock.unlock();
         }
         if (reason == null) {
             fail(exception);
@@ -281,36 +320,51 @@ final class AnswerStreamSession {
     }
 
     private void runToollessFallbackStream(String reason) {
-        synchronized (this) {
+        lock.lock();
+        try {
             if (terminal) return;
             fallbackReason = reason;
+        } finally {
+            lock.unlock();
         }
         emitToollessFallbackStep(reason);
         try {
             AnswerService.PreparedAnswer result = service.prepareToollessFallback(
                     request, probedKnowledge, probedRetrievalMs);
-            synchronized (this) {
-                if (terminal) return;
-                prepared = result;
-                if (!knowledgeEventSent) {
-                    var evidence = prepared.knowledge();
-                    boolean matched = evidence != null && evidence.hasEvidence() && !evidence.triples().isEmpty();
-                    if (!send("knowledge", Map.of(
-                            "entities", evidence == null ? List.of() : evidence.entities(),
-                            "triples", evidence == null ? List.of() : evidence.triples(),
-                            "hasEvidence", evidence != null && evidence.hasEvidence(),
-                            "knowledgeMatched", matched,
-                            "provenance", prepared.provenance()))) {
-                        return;
+            boolean abort = false;
+            lock.lock();
+            try {
+                if (terminal) {
+                    abort = true;
+                } else {
+                    prepared = result;
+                    if (!knowledgeEventSent) {
+                        var evidence = prepared.knowledge();
+                        boolean matched = evidence != null && evidence.hasEvidence() && !evidence.triples().isEmpty();
+                        if (!send("knowledge", Map.of(
+                                "entities", evidence == null ? List.of() : evidence.entities(),
+                                "triples", evidence == null ? List.of() : evidence.triples(),
+                                "hasEvidence", evidence != null && evidence.hasEvidence(),
+                                "knowledgeMatched", matched,
+                                "provenance", prepared.provenance()))) {
+                            abort = true;
+                        } else {
+                            knowledgeEventSent = true;
+                        }
                     }
-                    knowledgeEventSent = true;
+                    if (!abort) {
+                        generationStartedAt = System.nanoTime();
+                    }
                 }
-                generationStartedAt = System.nanoTime();
+            } finally {
+                lock.unlock();
             }
+            if (abort) return;
             if (service.isInteractiveZeroEvidence(result)) {
                 AnswerResponse zeroResponse = service.sanitizeFallbackResponse(
                         service.zeroEvidenceResponse(result), result, reason);
-                synchronized (this) {
+                lock.lock();
+                try {
                     if (terminal) return;
                     if (!generatingNotified) {
                         generatingNotified = true;
@@ -321,12 +375,15 @@ final class AnswerStreamSession {
                     terminal = true;
                     cleanup(false);
                     emitter.complete();
+                } finally {
+                    lock.unlock();
                 }
                 return;
             }
             if (service.usesDedicatedRankedModel(result)) {
                 AnswerResponse validated = service.executePrepared(result);
-                synchronized (this) {
+                lock.lock();
+                try {
                     if (terminal) return;
                     if ("KNOWLEDGE_INSUFFICIENT".equals(validated.errorCode())
                             || "KNOWLEDGE_CONFLICT".equals(validated.errorCode())) {
@@ -367,6 +424,8 @@ final class AnswerStreamSession {
                     terminal = true;
                     cleanup(false);
                     emitter.complete();
+                } finally {
+                    lock.unlock();
                 }
                 return;
             }
@@ -388,80 +447,110 @@ final class AnswerStreamSession {
         sendAgentTraceEvent("agent_step", payload);
     }
 
-    private synchronized void sendAgentTraceEvent(String eventName, Map<String, Object> payload) {
-        if (terminal || eventName == null || payload == null) return;
-        send(eventName, payload);
+    private void sendAgentTraceEvent(String eventName, Map<String, Object> payload) {
+        lock.lock();
+        try {
+            if (terminal || eventName == null || payload == null) return;
+            send(eventName, payload);
+        } finally {
+            lock.unlock();
+        }
     }
 
-    private synchronized void nextAgentDelta(String chunk) {
-        if (terminal || chunk == null || chunk.isEmpty()) return;
-        if (!generatingNotified) {
-            generatingNotified = true;
-            if (!send("status", Map.of("stage", "generating"))) return;
+    private void nextAgentDelta(String chunk) {
+        lock.lock();
+        try {
+            if (terminal || chunk == null || chunk.isEmpty()) return;
+            if (!generatingNotified) {
+                generatingNotified = true;
+                if (!send("status", Map.of("stage", "generating"))) return;
+            }
+            anyDeltaEmitted = true;
+            answer.append(chunk);
+            send("delta", Map.of("content", chunk));
+        } finally {
+            lock.unlock();
         }
-        anyDeltaEmitted = true;
-        answer.append(chunk);
-        send("delta", Map.of("content", chunk));
     }
 
-    private synchronized void completeAgentResponse(AnswerResponse result) {
-        if (terminal) return;
-        if (result == null || result.answer() == null || result.answer().isBlank()) {
-            fail(AiFailure.modelEmpty());
-            return;
+    private void completeAgentResponse(AnswerResponse result) {
+        lock.lock();
+        try {
+            if (terminal) return;
+            if (result == null || result.answer() == null || result.answer().isBlank()) {
+                fail(AiFailure.modelEmpty());
+                return;
+            }
+            if (!send("done", result)) return;
+            terminal = true;
+            cleanup(false);
+            emitter.complete();
+        } finally {
+            lock.unlock();
         }
-        if (!send("done", result)) return;
-        terminal = true;
-        cleanup(false);
-        emitter.complete();
     }
 
-    private synchronized void fail(Throwable exception) {
-        if (terminal) return;
-        AiFailure failure;
-        if (exception instanceof AiFailure known) {
-            failure = known;
-        } else if (AiFailure.hasCauseType(exception,
-                edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException.class)
-                || (!usingAgentScope && prepared == null && request.mode() != QaMode.DIRECT)) {
-            failure = AiFailure.knowledge(exception);
-        } else {
-            failure = AiFailure.model(exception);
+    private void fail(Throwable exception) {
+        lock.lock();
+        try {
+            if (terminal) return;
+            AiFailure failure;
+            if (exception instanceof AiFailure known) {
+                failure = known;
+            } else if (AiFailure.hasCauseType(exception,
+                    edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException.class)
+                    || (!usingAgentScope && prepared == null && request.mode() != QaMode.DIRECT)) {
+                failure = AiFailure.knowledge(exception);
+            } else {
+                failure = AiFailure.model(exception);
+            }
+            java.util.Map<String, Object> errorPayload = new java.util.LinkedHashMap<>();
+            errorPayload.put("code", failure.code());
+            errorPayload.put("message", failure.getMessage());
+            errorPayload.put("configured", failure.configured());
+            if (traceId != null && !traceId.isBlank()) {
+                errorPayload.put("traceId", traceId);
+            }
+            if (!send("error", errorPayload)) return;
+            terminal = true;
+            cleanup(true);
+            emitter.complete();
+        } finally {
+            lock.unlock();
         }
-        java.util.Map<String, Object> errorPayload = new java.util.LinkedHashMap<>();
-        errorPayload.put("code", failure.code());
-        errorPayload.put("message", failure.getMessage());
-        errorPayload.put("configured", failure.configured());
-        if (traceId != null && !traceId.isBlank()) {
-            errorPayload.put("traceId", traceId);
-        }
-        if (!send("error", errorPayload)) return;
-        terminal = true;
-        cleanup(true);
-        emitter.complete();
     }
 
     private void timeout() {
         fail(new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "STREAM_TIMEOUT", "AI 流式请求超时，请稍后重试。", true));
     }
 
-    private synchronized boolean send(String name, Object payload) {
-        if (terminal) return false;
+    private boolean send(String name, Object payload) {
+        lock.lock();
         try {
-            emitter.send(SseEmitter.event().name(name).data(payload, MediaType.APPLICATION_JSON));
-            return true;
-        } catch (IOException | IllegalStateException disconnected) {
-            terminal = true;
-            cleanup(true);
-            // Spring dispatches send IOExceptions to its error lifecycle; no second completion or event is sent.
-            return false;
+            if (terminal) return false;
+            try {
+                emitter.send(SseEmitter.event().name(name).data(payload, MediaType.APPLICATION_JSON));
+                return true;
+            } catch (IOException | IllegalStateException disconnected) {
+                terminal = true;
+                cleanup(true);
+                // Spring dispatches send IOExceptions to its error lifecycle; no second completion or event is sent.
+                return false;
+            }
+        } finally {
+            lock.unlock();
         }
     }
 
-    private synchronized void cancel() {
-        if (terminal) return;
-        terminal = true;
-        cleanup(true);
+    private void cancel() {
+        lock.lock();
+        try {
+            if (terminal) return;
+            terminal = true;
+            cleanup(true);
+        } finally {
+            lock.unlock();
+        }
     }
 
     private void cleanup(boolean cancelWork) {
@@ -473,6 +562,8 @@ final class AnswerStreamSession {
             Future<?> extra = fallbackWork;
             if (extra != null) extra.cancel(interrupt);
         }
-        onRelease.run();
+        if (released.compareAndSet(false, true)) {
+            onRelease.run();
+        }
     }
 }

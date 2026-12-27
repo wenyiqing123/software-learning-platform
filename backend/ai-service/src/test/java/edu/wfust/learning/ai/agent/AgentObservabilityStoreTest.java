@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -353,5 +354,48 @@ class AgentObservabilityStoreTest {
         assertThat(scaf.budgetBailoutLoops()).isEqualTo(1L);
         assertThat(scaf.selfBridgedRate()).isEqualTo(0.5);
         assertThat(scaf.avgTurnsToConvergence()).isEqualTo(2.5);
+    }
+
+    @Test
+    void doesNotOverwriteRedisHistoryWhenInitialLoadFails() throws Exception {
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getSession().setStore("redis");
+        String historical = """
+                {
+                  "totalRuns": 15,
+                  "successRuns": 14,
+                  "failedRuns": 1,
+                  "degradedRuns": 0,
+                  "durationSumMs": 3000,
+                  "totalEstimatedTokens": 4500,
+                  "socraticRuns": 3
+                }
+                """;
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get("slp:as:obs:overview"))
+                .thenThrow(new RuntimeException("transient redis down"))
+                .thenReturn(historical);
+
+        AgentObservabilityStore store = new AgentObservabilityStore(
+                props, redis, new SanitizedStudioBridge(props), Clock.systemUTC());
+
+        // 首次加载失败时，写操作不得用空内存快照覆盖 Redis 历史
+        store.recordScaffoldDecision(
+                edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.PLANNING,
+                false,
+                false);
+        verify(valueOps, never()).set(eq("slp:as:obs:overview"), anyString(), any(Duration.class));
+
+        // 冷却期结束后再次读恢复应加载到 15 条历史记录（将 retry 时间拨回过去模拟 10s 后）
+        var field = AgentObservabilityStore.class.getDeclaredField("nextLoadRetryEpochMs");
+        field.setAccessible(true);
+        field.setLong(store, 0L);
+
+        OverviewResponse recovered = store.getOverview(10);
+        assertThat(recovered.summary().totalRuns()).isEqualTo(15L);
+        assertThat(recovered.summary().successRuns()).isEqualTo(14L);
     }
 }

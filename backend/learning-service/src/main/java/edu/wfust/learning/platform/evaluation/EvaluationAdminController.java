@@ -16,6 +16,4 @@ public class EvaluationAdminController {
     public String export(@RequestParam(required=false) String conditionKey){
         return service.exportAnonymized(conditionKey);
     }
-    private String csv(String value){return "\""+(value==null?"":value.replace("\"","\"\""))+"\"";}
-    private String value(Double value){return value==null?"":value.toString();}
 }

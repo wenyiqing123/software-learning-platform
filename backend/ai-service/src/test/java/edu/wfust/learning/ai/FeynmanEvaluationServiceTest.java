@@ -126,7 +126,9 @@ class FeynmanEvaluationServiceTest {
         assertThat(result.coveredPoints()).isNotEmpty();
         assertThat(result.missingTriples()).extracting(FeynmanEvaluateResponse.TripleEvidence::object)
                 .containsExactly("数据存储");
-        assertThat(result.misconceptions()).singleElement().asString().contains("没有说明数据存储");
+        assertThat(result.misconceptions()).singleElement().asString()
+                .contains("结构化诊断结果未完整生成")
+                .doesNotContain("没有说明数据存储");
         assertThat(result.followUpQuestion()).isNotBlank();
         assertThat(result.evidenceTriples()).hasSize(2);
     }

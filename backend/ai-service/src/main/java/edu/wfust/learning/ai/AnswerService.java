@@ -286,7 +286,9 @@ public class AnswerService {
             java.util.function.BiConsumer<String, Map<String, Object>> traceEmitter
     ) {
         int tripleCount = base.triples() == null ? 0 : base.triples().size();
-        String scrubbed = edu.wfust.learning.ai.agent.EvidenceAndAntiCheatMiddleware.scrubModelOutput(base.answer());
+        String scrubbed = edu.wfust.learning.ai.agent.EvidenceAndAntiCheatMiddleware.scrubToolAnswers(
+                edu.wfust.learning.ai.agent.EvidenceAndAntiCheatMiddleware.scrubAssistantOutput(
+                        edu.wfust.learning.ai.agent.EvidenceAndAntiCheatMiddleware.scrubModelOutput(base.answer())));
         String cited = edu.wfust.learning.ai.agent.TutorAgentOrchestrator
                 .sanitizeOutOfRangeCitations(scrubbed, tripleCount);
         String cleanAnswer = WorkspaceArtifactIntent.collapseRepetitiveLines(cited);

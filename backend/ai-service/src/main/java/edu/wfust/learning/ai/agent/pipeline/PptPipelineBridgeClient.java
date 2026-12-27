@@ -14,6 +14,8 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -28,6 +30,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.http.HttpClient;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -100,24 +103,42 @@ public class PptPipelineBridgeClient {
                 .build();
     }
 
+    public ParsedPptxResponse parsePptxSlides(String filename, Path filePath, String traceId) {
+        if (filePath == null || !java.nio.file.Files.isRegularFile(filePath)) {
+            throw new AiFailure(HttpStatus.BAD_REQUEST, "INVALID_PPTX_FILE", "上传的 PPTX 课件临时文件不存在或为空。", true);
+        }
+        String safeName = (filename == null || filename.isBlank()) ? "courseware.pptx" : filename.trim();
+        FileSystemResource resource = new FileSystemResource(filePath) {
+            @Override
+            public String getFilename() {
+                return safeName;
+            }
+        };
+        return sendPptxSlidesResource(resource, traceId);
+    }
+
     public ParsedPptxResponse parsePptxSlides(String filename, byte[] bytes, String traceId) {
         if (bytes == null || bytes.length == 0) {
             throw new AiFailure(HttpStatus.BAD_REQUEST, "INVALID_PPTX_FILE", "上传的 PPTX 课件不能为空。", true);
         }
-        if (bridgeInternalToken.isBlank()) {
-            throw new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "BRIDGE_INTERNAL_TOKEN_MISSING",
-                    "未配置 PYTHON_BRIDGE_INTERNAL_TOKEN，无法调用内部课件解析接口。", false);
-        }
-        String effectiveTrace = resolveTraceId(traceId);
         String safeName = (filename == null || filename.isBlank()) ? "courseware.pptx" : filename.trim();
-
-        MultiValueMap<String, Object> multipart = new LinkedMultiValueMap<>();
         ByteArrayResource resource = new ByteArrayResource(bytes) {
             @Override
             public String getFilename() {
                 return safeName;
             }
         };
+        return sendPptxSlidesResource(resource, traceId);
+    }
+
+    private ParsedPptxResponse sendPptxSlidesResource(Resource resource, String traceId) {
+        if (bridgeInternalToken.isBlank()) {
+            throw new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "BRIDGE_INTERNAL_TOKEN_MISSING",
+                    "未配置 PYTHON_BRIDGE_INTERNAL_TOKEN，无法调用内部课件解析接口。", false);
+        }
+        String effectiveTrace = resolveTraceId(traceId);
+
+        MultiValueMap<String, Object> multipart = new LinkedMultiValueMap<>();
         HttpHeaders partHeaders = new HttpHeaders();
         partHeaders.setContentType(MediaType.parseMediaType(
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation"));

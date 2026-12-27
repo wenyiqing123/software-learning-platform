@@ -36,6 +36,7 @@ public class TraceAndSecurityGlobalFilter implements GlobalFilter, Ordered {
                 .headers(headers -> {
                     headers.set(TraceHeaders.REQUEST_ID, traceId);
                     headers.remove(AuthRevocationKeys.INTERNAL_SERVICE_TOKEN_HEADER);
+                    headers.remove("X-Internal-Token");
                 })
                 .build();
         ServerWebExchange mutatedExchange = exchange.mutate().request(mutatedRequest).build();
