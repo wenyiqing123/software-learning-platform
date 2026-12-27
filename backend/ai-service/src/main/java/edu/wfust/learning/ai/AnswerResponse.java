@@ -35,7 +35,8 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
                              @JsonInclude(JsonInclude.Include.NON_NULL) Integer checkpointCount,
                              @JsonInclude(JsonInclude.Include.NON_NULL) Boolean resumable,
                              @JsonInclude(JsonInclude.Include.NON_NULL) MetacognitiveScaffoldModels.MetacognitiveScaffoldView metacognitiveScaffold,
-                             @JsonInclude(JsonInclude.Include.NON_NULL) FaithfulnessAuditView faithfulnessAudit) {
+                             @JsonInclude(JsonInclude.Include.NON_NULL) FaithfulnessAuditView faithfulnessAudit,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) FaithfulnessPatchView faithfulnessPatch) {
     public AnswerResponse {
         entities = entities == null ? List.of() : List.copyOf(entities);
         triples = triples == null ? List.of() : List.copyOf(triples);
@@ -44,6 +45,27 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
         }
         agentTrace = agentTrace == null ? null : List.copyOf(agentTrace);
         hitlProposals = hitlProposals == null ? null : List.copyOf(hitlProposals);
+    }
+
+    public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
+                          List<PythonTriple> triples, boolean hasEvidence, long latencyMs,
+                          String prompt, String error, Provenance provenance, Timings timings,
+                          TokenUsage usage, String errorCode, GroundedRankedAnswer.Trace grounding,
+                          String experimentType, String modelVariant, String resultKey,
+                          Boolean knowledgeMatched, String engine, Boolean socraticMode,
+                          List<AgentExecutionModels.AgentTraceStep> agentTrace,
+                          List<HitlProposalModels.HitlProposalView> hitlProposals,
+                          TutorIntentModels.IntentRouteView intentRoute,
+                          TutorPlanModels.ExecutionPlanView executionPlan,
+                          String runId, String finalLoopState, String stopReason,
+                          Integer checkpointCount, Boolean resumable,
+                          MetacognitiveScaffoldModels.MetacognitiveScaffoldView metacognitiveScaffold,
+                          FaithfulnessAuditView faithfulnessAudit) {
+        this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
+                timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
+                knowledgeMatched, engine, socraticMode, agentTrace, hitlProposals, intentRoute, executionPlan,
+                runId, finalLoopState, stopReason, checkpointCount, resumable, metacognitiveScaffold,
+                faithfulnessAudit, null);
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -247,6 +269,40 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
             if (FaithfulnessModels.STATUS_UNSUPPORTED.equals(status)) return 1;
             if (FaithfulnessModels.STATUS_PARTIAL.equals(status)) return 2;
             return 3;
+        }
+    }
+
+    public record FaithfulnessPatchView(
+            String status,
+            String triggerReason,
+            String summary,
+            String suggestedRevision,
+            List<String> correctedClaims,
+            List<Integer> citedIndices,
+            long generatedMs,
+            boolean modelAssisted
+    ) {
+        public FaithfulnessPatchView {
+            status = status == null || status.isBlank() ? "READY" : status;
+            triggerReason = triggerReason == null ? "" : triggerReason;
+            summary = summary == null ? "" : summary;
+            suggestedRevision = suggestedRevision == null ? "" : suggestedRevision;
+            correctedClaims = correctedClaims == null ? List.of() : List.copyOf(correctedClaims);
+            citedIndices = citedIndices == null ? List.of() : List.copyOf(citedIndices);
+        }
+
+        public Map<String, Object> toSseMap(String traceId) {
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("traceId", traceId == null ? "" : traceId);
+            map.put("status", status);
+            map.put("triggerReason", triggerReason);
+            map.put("summary", summary);
+            map.put("suggestedRevision", suggestedRevision);
+            map.put("correctedClaims", correctedClaims);
+            map.put("citedIndices", citedIndices);
+            map.put("generatedMs", generatedMs);
+            map.put("modelAssisted", modelAssisted);
+            return map;
         }
     }
 

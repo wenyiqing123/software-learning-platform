@@ -25,6 +25,8 @@ public class GraphEvidenceTools {
     private final KnowledgeRetrievalEnhancer retrievalEnhancer;
     private final LearningContextClient learningClient;
     private volatile ToolRetryExecutor retryExecutor;
+    private volatile AgentScopeProperties properties;
+    private volatile AgentObservabilityStore observabilityStore;
 
     @Autowired
     public GraphEvidenceTools(KnowledgeRetrievalEnhancer retrievalEnhancer, LearningContextClient learningClient) {
@@ -44,6 +46,16 @@ public class GraphEvidenceTools {
     @Autowired(required = false)
     public void setRetryExecutor(ToolRetryExecutor retryExecutor) {
         this.retryExecutor = retryExecutor;
+    }
+
+    @Autowired(required = false)
+    public void setProperties(AgentScopeProperties properties) {
+        this.properties = properties;
+    }
+
+    @Autowired(required = false)
+    public void setObservabilityStore(AgentObservabilityStore observabilityStore) {
+        this.observabilityStore = observabilityStore;
     }
 
     private String runGuarded(String toolName, StudentRequestContext ctx, java.util.function.Supplier<String> action) {
@@ -82,9 +94,9 @@ public class GraphEvidenceTools {
             MDC.put(TraceHeaders.MDC_KEY, ctx.traceId());
         }
         try {
-            PythonKnowledgeResponse response = retrievalEnhancer.retrieve(
+            PythonKnowledgeResponse rawResponse = retrievalEnhancer.retrieve(
                     safeQuery, entities, List.of(), List.of(), false);
-            if (response == null) {
+            if (rawResponse == null) {
                 KnowledgeServiceUnavailableException missing =
                         new KnowledgeServiceUnavailableException("知识检索服务响应为空", null);
                 if (ctx != null) {
@@ -92,7 +104,20 @@ public class GraphEvidenceTools {
                 }
                 return "知识图谱服务暂不可用（空响应），禁止编造三元组。";
             }
+            AgentScopeProperties.Faithfulness fCfg = properties == null ? null : properties.getFaithfulness();
+            CragRetrievalGateSupport.GatedOutcome gated = CragRetrievalGateSupport.apply(
+                    safeQuery,
+                    entities,
+                    rawResponse,
+                    fCfg,
+                    rewritten -> retrievalEnhancer.retrieve(rewritten, entities, List.of(), List.of(), false)
+            );
+            PythonKnowledgeResponse response = gated.response();
             if (ctx != null) {
+                ctx.emitTrace("crag_action", gated.toSseMap(ctx.traceId()));
+                if (observabilityStore != null) {
+                    observabilityStore.recordCragAction(gated.action());
+                }
                 int before = ctx.allowedTriples().size();
                 ctx.recordKnowledge(response);
                 if (ctx.allowedTriples().size() > before) {

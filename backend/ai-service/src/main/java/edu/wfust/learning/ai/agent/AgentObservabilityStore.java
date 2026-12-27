@@ -187,6 +187,12 @@ public class AgentObservabilityStore {
     private long faithfulnessNegationConflictCount;
     private long faithfulnessQualifierOmittedCount;
     private long faithfulnessUnsupportedNumberCount;
+    private long cragCorrectCount;
+    private long cragAmbiguousCount;
+    private long cragIncorrectRewrittenCount;
+    private long cragIncorrectFallbackCount;
+    private long patchTriggeredCount;
+    private long patchEmittedCount;
     private volatile AgentBulkheadDispatcher bulkheadDispatcher;
 
     private final Map<String, Long> subAgentInvocations = new LinkedHashMap<>();
@@ -294,6 +300,29 @@ public class AgentObservabilityStore {
             String runId,
             String stopReason
     ) {
+        recordTutorRun(traceId, userId, sessionId, activityType, engine, socraticMode,
+                durationMs, estimatedTokens, outcomeStatus, steps, proposalsCreated,
+                intentRoute, executionPlan, runId, stopReason, null);
+    }
+
+    public void recordTutorRun(
+            String traceId,
+            String userId,
+            String sessionId,
+            String activityType,
+            String engine,
+            boolean socraticMode,
+            long durationMs,
+            long estimatedTokens,
+            String outcomeStatus,
+            List<AgentTraceStep> steps,
+            List<HitlProposalModels.HitlProposalView> proposalsCreated,
+            IntentRouteView intentRoute,
+            ExecutionPlanView executionPlan,
+            String runId,
+            String stopReason,
+            String scaffoldTransition
+    ) {
         try {
             ensureSnapshotLoaded();
             long cleanDuration = Math.max(0L, durationMs);
@@ -394,6 +423,8 @@ public class AgentObservabilityStore {
                 String firstOutcome = createdSize > 0 ? proposalsCreated.getFirst().status() : null;
                 String cleanRunId = runId == null || runId.isBlank() ? null : SanitizedStudioBridge.scrubLine(runId, 64);
                 String cleanStop = stopReason == null || stopReason.isBlank() ? null : SanitizedStudioBridge.scrubLine(stopReason, 48);
+                String cleanTransition = scaffoldTransition == null || scaffoldTransition.isBlank()
+                        ? null : SanitizedStudioBridge.scrubLine(scaffoldTransition, 48);
                 traceItem = new RecentTraceItem(
                         cleanTraceId,
                         anonTag,
@@ -413,7 +444,8 @@ public class AgentObservabilityStore {
                         prunedCount,
                         planStatus,
                         cleanRunId,
-                        cleanStop
+                        cleanStop,
+                        cleanTransition
                 );
                 addRecentTraceLocked(traceItem);
                 snapshotToPersist = toPersistedSnapshotLocked();
@@ -642,6 +674,54 @@ public class AgentObservabilityStore {
             persistSnapshotQuietly(snapshotToPersist);
         } catch (Throwable ex) {
             log.debug("Ignored observability recordFaithfulnessAudit error: {}", ex.getMessage());
+        }
+    }
+
+    /**
+     * 记录 CRAG 检索充分度门控分档计数（仅脱敏计数，异常全隔离）。
+     */
+    public void recordCragAction(String action) {
+        if (action == null || action.isBlank()) {
+            return;
+        }
+        try {
+            ensureSnapshotLoaded();
+            PersistedSnapshot snapshotToPersist;
+            synchronized (lock) {
+                switch (action.trim().toUpperCase()) {
+                    case CragRetrievalGateSupport.ACTION_CORRECT -> cragCorrectCount++;
+                    case CragRetrievalGateSupport.ACTION_AMBIGUOUS -> cragAmbiguousCount++;
+                    case CragRetrievalGateSupport.ACTION_INCORRECT_REWRITTEN -> cragIncorrectRewrittenCount++;
+                    case CragRetrievalGateSupport.ACTION_INCORRECT_FALLBACK -> cragIncorrectFallbackCount++;
+                    default -> {
+                        return;
+                    }
+                }
+                snapshotToPersist = toPersistedSnapshotLocked();
+            }
+            persistSnapshotQuietly(snapshotToPersist);
+        } catch (Throwable ex) {
+            log.debug("Ignored observability recordCragAction error: {}", ex.getMessage());
+        }
+    }
+
+    /**
+     * 记录流式 faithfulness_patch 自愈建议触发与发出计数（异常全隔离）。
+     */
+    public void recordFaithfulnessPatch(boolean emitted) {
+        try {
+            ensureSnapshotLoaded();
+            PersistedSnapshot snapshotToPersist;
+            synchronized (lock) {
+                patchTriggeredCount++;
+                if (emitted) {
+                    patchEmittedCount++;
+                }
+                snapshotToPersist = toPersistedSnapshotLocked();
+            }
+            persistSnapshotQuietly(snapshotToPersist);
+        } catch (Throwable ex) {
+            log.debug("Ignored observability recordFaithfulnessPatch error: {}", ex.getMessage());
         }
     }
 
@@ -980,21 +1060,31 @@ public class AgentObservabilityStore {
                     avgTurnsToConvergence
             );
 
-            FaithfulnessMetrics faithfulness = faithfulnessAuditedRuns == 0
+            boolean hasFaithfulnessOrCrag = faithfulnessAuditedRuns > 0
+                    || cragCorrectCount > 0 || cragAmbiguousCount > 0
+                    || cragIncorrectRewrittenCount > 0 || cragIncorrectFallbackCount > 0
+                    || patchTriggeredCount > 0 || patchEmittedCount > 0;
+            FaithfulnessMetrics faithfulness = !hasFaithfulnessOrCrag
                     ? FaithfulnessMetrics.empty()
                     : new FaithfulnessMetrics(
                             faithfulnessAuditedRuns,
                             faithfulnessVerifiedRuns,
                             faithfulnessCautionRuns,
                             faithfulnessContradictionAlertRuns,
-                            roundFourDecimals(faithfulnessEntailmentSum / faithfulnessAuditedRuns),
-                            roundFourDecimals(faithfulnessContradictionSum / faithfulnessAuditedRuns),
-                            roundFourDecimals(faithfulnessNetFidelitySum / faithfulnessAuditedRuns),
-                            roundFourDecimals(faithfulnessCoverageSum / faithfulnessAuditedRuns),
+                            faithfulnessAuditedRuns == 0 ? 0.0 : roundFourDecimals(faithfulnessEntailmentSum / faithfulnessAuditedRuns),
+                            faithfulnessAuditedRuns == 0 ? 0.0 : roundFourDecimals(faithfulnessContradictionSum / faithfulnessAuditedRuns),
+                            faithfulnessAuditedRuns == 0 ? 0.0 : roundFourDecimals(faithfulnessNetFidelitySum / faithfulnessAuditedRuns),
+                            faithfulnessAuditedRuns == 0 ? 0.0 : roundFourDecimals(faithfulnessCoverageSum / faithfulnessAuditedRuns),
                             faithfulnessDirectionInversionCount,
                             faithfulnessNegationConflictCount,
                             faithfulnessQualifierOmittedCount,
-                            faithfulnessUnsupportedNumberCount
+                            faithfulnessUnsupportedNumberCount,
+                            cragCorrectCount,
+                            cragAmbiguousCount,
+                            cragIncorrectRewrittenCount,
+                            cragIncorrectFallbackCount,
+                            patchTriggeredCount,
+                            patchEmittedCount
                     );
 
             return new OverviewResponse(
@@ -1181,6 +1271,12 @@ public class AgentObservabilityStore {
                 this.faithfulnessNegationConflictCount = Math.max(0L, loaded.faithfulnessNegationConflictCount());
                 this.faithfulnessQualifierOmittedCount = Math.max(0L, loaded.faithfulnessQualifierOmittedCount());
                 this.faithfulnessUnsupportedNumberCount = Math.max(0L, loaded.faithfulnessUnsupportedNumberCount());
+                this.cragCorrectCount = Math.max(0L, loaded.cragCorrectCount());
+                this.cragAmbiguousCount = Math.max(0L, loaded.cragAmbiguousCount());
+                this.cragIncorrectRewrittenCount = Math.max(0L, loaded.cragIncorrectRewrittenCount());
+                this.cragIncorrectFallbackCount = Math.max(0L, loaded.cragIncorrectFallbackCount());
+                this.patchTriggeredCount = Math.max(0L, loaded.patchTriggeredCount());
+                this.patchEmittedCount = Math.max(0L, loaded.patchEmittedCount());
                 if (loaded.stopReasonDistribution() != null) {
                     this.stopReasonDistribution.putAll(loaded.stopReasonDistribution());
                 }
@@ -1321,7 +1417,13 @@ public class AgentObservabilityStore {
                 scaffoldBudgetBailoutLoops,
                 scaffoldUserDirectSkipLoops,
                 scaffoldConvergedLoopTurnsSum,
-                scaffoldConvergedLoopCount
+                scaffoldConvergedLoopCount,
+                cragCorrectCount,
+                cragAmbiguousCount,
+                cragIncorrectRewrittenCount,
+                cragIncorrectFallbackCount,
+                patchTriggeredCount,
+                patchEmittedCount
         );
     }
 
@@ -1516,8 +1618,107 @@ public class AgentObservabilityStore {
             long scaffoldBudgetBailoutLoops,
             long scaffoldUserDirectSkipLoops,
             long scaffoldConvergedLoopTurnsSum,
-            long scaffoldConvergedLoopCount
+            long scaffoldConvergedLoopCount,
+            long cragCorrectCount,
+            long cragAmbiguousCount,
+            long cragIncorrectRewrittenCount,
+            long cragIncorrectFallbackCount,
+            long patchTriggeredCount,
+            long patchEmittedCount
     ) {
+        public PersistedSnapshot(
+                long totalRuns,
+                long successRuns,
+                long failedRuns,
+                long degradedRuns,
+                long durationSumMs,
+                long totalEstimatedTokens,
+                long socraticRuns,
+                long feynmanRuns,
+                long feynmanConvergedCount,
+                long parallelFanoutRuns,
+                long fanoutWallClockSumMs,
+                long workspaceFileOperations,
+                List<Long> durationSamples,
+                long totalProposals,
+                long pendingCount,
+                long approvedCount,
+                long rejectedCount,
+                long expiredCount,
+                long failedCount,
+                Map<String, Long> subAgentInvocations,
+                List<PersistedTool> tools,
+                List<RecentTraceItem> recentTraces,
+                long routedRuns,
+                long prunedToolCallsTotal,
+                long planRuns,
+                Map<String, Long> intentDistribution,
+                long preValidationRejects,
+                long transientErrors,
+                long validationErrors,
+                long fatalErrors,
+                long toolRetryAttempts,
+                long toolRetrySuccesses,
+                long loopDetections,
+                long circuitBreaks,
+                long offloadCount,
+                long offloadReadCount,
+                long totalOffloadedChars,
+                long checkpointSaves,
+                long steerAppendCount,
+                long steerRedirectCount,
+                long steerAbortCount,
+                long resumeAttempts,
+                long resumeSuccesses,
+                Map<String, Long> stopReasonDistribution,
+                long scaffoldPlanningTurns,
+                long scaffoldMonitoringTurns,
+                long scaffoldAdjustingTurns,
+                long scaffoldFadedTurns,
+                long automationBiasInterceptions,
+                long completedPmaLoops,
+                Map<String, Long> scaffoldStageTransitions,
+                long scaffoldLoadReducedTurns,
+                long scaffoldMisconceptionTargetedTurns,
+                long scaffoldExpertiseFastFadeTurns,
+                long faithfulnessAuditedRuns,
+                long faithfulnessVerifiedRuns,
+                long faithfulnessCautionRuns,
+                long faithfulnessContradictionAlertRuns,
+                double faithfulnessEntailmentSum,
+                double faithfulnessContradictionSum,
+                double faithfulnessNetFidelitySum,
+                double faithfulnessCoverageSum,
+                long faithfulnessDirectionInversionCount,
+                long faithfulnessNegationConflictCount,
+                long faithfulnessQualifierOmittedCount,
+                long faithfulnessUnsupportedNumberCount,
+                Map<String, Long> scaffoldPedagogicalMoves,
+                long scaffoldSelfBridgedLoops,
+                long scaffoldBudgetBailoutLoops,
+                long scaffoldUserDirectSkipLoops,
+                long scaffoldConvergedLoopTurnsSum,
+                long scaffoldConvergedLoopCount
+        ) {
+            this(totalRuns, successRuns, failedRuns, degradedRuns, durationSumMs, totalEstimatedTokens,
+                    socraticRuns, feynmanRuns, feynmanConvergedCount, parallelFanoutRuns, fanoutWallClockSumMs,
+                    workspaceFileOperations, durationSamples, totalProposals, pendingCount, approvedCount,
+                    rejectedCount, expiredCount, failedCount, subAgentInvocations, tools, recentTraces,
+                    routedRuns, prunedToolCallsTotal, planRuns, intentDistribution,
+                    preValidationRejects, transientErrors, validationErrors, fatalErrors, toolRetryAttempts,
+                    toolRetrySuccesses, loopDetections, circuitBreaks, offloadCount, offloadReadCount,
+                    totalOffloadedChars, checkpointSaves, steerAppendCount, steerRedirectCount, steerAbortCount,
+                    resumeAttempts, resumeSuccesses, stopReasonDistribution,
+                    scaffoldPlanningTurns, scaffoldMonitoringTurns, scaffoldAdjustingTurns, scaffoldFadedTurns,
+                    automationBiasInterceptions, completedPmaLoops,
+                    scaffoldStageTransitions, scaffoldLoadReducedTurns, scaffoldMisconceptionTargetedTurns, scaffoldExpertiseFastFadeTurns,
+                    faithfulnessAuditedRuns, faithfulnessVerifiedRuns, faithfulnessCautionRuns, faithfulnessContradictionAlertRuns,
+                    faithfulnessEntailmentSum, faithfulnessContradictionSum, faithfulnessNetFidelitySum, faithfulnessCoverageSum,
+                    faithfulnessDirectionInversionCount, faithfulnessNegationConflictCount, faithfulnessQualifierOmittedCount,
+                    faithfulnessUnsupportedNumberCount, scaffoldPedagogicalMoves, scaffoldSelfBridgedLoops,
+                    scaffoldBudgetBailoutLoops, scaffoldUserDirectSkipLoops, scaffoldConvergedLoopTurnsSum,
+                    scaffoldConvergedLoopCount, 0L, 0L, 0L, 0L, 0L, 0L);
+        }
         public PersistedSnapshot(
                 long totalRuns,
                 long successRuns,
@@ -1892,7 +2093,13 @@ public class AgentObservabilityStore {
                 @JsonProperty("scaffoldBudgetBailoutLoops") Long scaffoldBudgetBailoutLoops,
                 @JsonProperty("scaffoldUserDirectSkipLoops") Long scaffoldUserDirectSkipLoops,
                 @JsonProperty("scaffoldConvergedLoopTurnsSum") Long scaffoldConvergedLoopTurnsSum,
-                @JsonProperty("scaffoldConvergedLoopCount") Long scaffoldConvergedLoopCount
+                @JsonProperty("scaffoldConvergedLoopCount") Long scaffoldConvergedLoopCount,
+                @JsonProperty("cragCorrectCount") Long cragCorrectCount,
+                @JsonProperty("cragAmbiguousCount") Long cragAmbiguousCount,
+                @JsonProperty("cragIncorrectRewrittenCount") Long cragIncorrectRewrittenCount,
+                @JsonProperty("cragIncorrectFallbackCount") Long cragIncorrectFallbackCount,
+                @JsonProperty("patchTriggeredCount") Long patchTriggeredCount,
+                @JsonProperty("patchEmittedCount") Long patchEmittedCount
         ) {
             return new PersistedSnapshot(
                     zeroIfNull(totalRuns),
@@ -1966,7 +2173,13 @@ public class AgentObservabilityStore {
                     zeroIfNull(scaffoldBudgetBailoutLoops),
                     zeroIfNull(scaffoldUserDirectSkipLoops),
                     zeroIfNull(scaffoldConvergedLoopTurnsSum),
-                    zeroIfNull(scaffoldConvergedLoopCount)
+                    zeroIfNull(scaffoldConvergedLoopCount),
+                    zeroIfNull(cragCorrectCount),
+                    zeroIfNull(cragAmbiguousCount),
+                    zeroIfNull(cragIncorrectRewrittenCount),
+                    zeroIfNull(cragIncorrectFallbackCount),
+                    zeroIfNull(patchTriggeredCount),
+                    zeroIfNull(patchEmittedCount)
             );
         }
 

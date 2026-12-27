@@ -150,10 +150,37 @@ public final class AgentObservabilityModels {
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer prunedToolCount,
             @JsonInclude(JsonInclude.Include.NON_NULL) String planStatus,
             @JsonInclude(JsonInclude.Include.NON_NULL) String runId,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String stopReason
+            @JsonInclude(JsonInclude.Include.NON_NULL) String stopReason,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String scaffoldTransition
     ) {
         public RecentTraceItem {
             delegatedAgents = delegatedAgents == null ? List.of() : List.copyOf(delegatedAgents);
+        }
+
+        public RecentTraceItem(
+                String traceId,
+                String anonSessionTag,
+                String activityType,
+                String engine,
+                boolean socraticMode,
+                List<String> delegatedAgents,
+                int toolCount,
+                long durationMs,
+                long estimatedTokens,
+                String status,
+                String hitlActionType,
+                String hitlOutcome,
+                String timestamp,
+                String routedIntent,
+                String routeSource,
+                Integer prunedToolCount,
+                String planStatus,
+                String runId,
+                String stopReason
+        ) {
+            this(traceId, anonSessionTag, activityType, engine, socraticMode, delegatedAgents,
+                    toolCount, durationMs, estimatedTokens, status, hitlActionType, hitlOutcome, timestamp,
+                    routedIntent, routeSource, prunedToolCount, planStatus, runId, stopReason, null);
         }
 
         public RecentTraceItem(
@@ -355,10 +382,36 @@ public final class AgentObservabilityModels {
             long directionInversionCount,
             long negationConflictCount,
             long qualifierOmittedCount,
-            long unsupportedNumberCount
+            long unsupportedNumberCount,
+            long cragCorrectCount,
+            long cragAmbiguousCount,
+            long cragIncorrectRewrittenCount,
+            long cragIncorrectFallbackCount,
+            long patchTriggeredCount,
+            long patchEmittedCount
     ) {
+        public FaithfulnessMetrics(
+                long auditedRuns,
+                long verifiedRuns,
+                long cautionRuns,
+                long contradictionAlertRuns,
+                double avgSymbolicEntailment,
+                double avgContradictionRate,
+                double avgNetFidelity,
+                double avgTripleCoverage,
+                long directionInversionCount,
+                long negationConflictCount,
+                long qualifierOmittedCount,
+                long unsupportedNumberCount
+        ) {
+            this(auditedRuns, verifiedRuns, cautionRuns, contradictionAlertRuns,
+                    avgSymbolicEntailment, avgContradictionRate, avgNetFidelity, avgTripleCoverage,
+                    directionInversionCount, negationConflictCount, qualifierOmittedCount, unsupportedNumberCount,
+                    0L, 0L, 0L, 0L, 0L, 0L);
+        }
+
         public static FaithfulnessMetrics empty() {
-            return new FaithfulnessMetrics(0L, 0L, 0L, 0L, 0.0, 0.0, 0.0, 0.0, 0L, 0L, 0L, 0L);
+            return new FaithfulnessMetrics(0L, 0L, 0L, 0L, 0.0, 0.0, 0.0, 0.0, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
         }
     }
 

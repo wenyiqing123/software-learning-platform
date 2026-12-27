@@ -128,6 +128,12 @@ agentscope:
   faithfulness:
     enabled: ${AGENTSCOPE_FAITHFULNESS_ENABLED:true}
     auto-repair-sync-enabled: ${AGENTSCOPE_FAITHFULNESS_AUTO_REPAIR_SYNC:false}
+    crag-enabled: ${AGENTSCOPE_CRAG_ENABLED:true}
+    crag-correct-threshold: ${AGENTSCOPE_CRAG_CORRECT_THRESHOLD:0.62}
+    crag-ambiguous-threshold: ${AGENTSCOPE_CRAG_AMBIGUOUS_THRESHOLD:0.35}
+    stream-patch-enabled: ${AGENTSCOPE_FAITHFULNESS_STREAM_PATCH_ENABLED:true}
+    stream-patch-min-remaining-ms: ${AGENTSCOPE_FAITHFULNESS_STREAM_PATCH_MIN_REMAINING_MS:4000}
+    stream-patch-timeout-ms: ${AGENTSCOPE_FAITHFULNESS_STREAM_PATCH_TIMEOUT_MS:6000}
   scaffolding:
     signal-enabled: ${AGENTSCOPE_SCAFFOLDING_SIGNAL_ENABLED:true}
     signal-timeout: ${AGENTSCOPE_SCAFFOLDING_SIGNAL_TIMEOUT:400ms}

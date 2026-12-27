@@ -986,10 +986,16 @@ public class AgentScopeProperties {
         }
     }
 
-    /** 声明级知识图谱忠实度核验（KG-FVA）配置。 */
+    /** 声明级知识图谱忠实度核验（KG-FVA）与 CRAG 检索门控配置。 */
     public static class Faithfulness {
         private boolean enabled = true;
         private boolean autoRepairSyncEnabled = false;
+        private boolean cragEnabled = true;
+        private double cragCorrectThreshold = 0.62;
+        private double cragAmbiguousThreshold = 0.35;
+        private boolean streamPatchEnabled = true;
+        private long streamPatchMinRemainingMs = 4000L;
+        private long streamPatchTimeoutMs = 6000L;
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -997,6 +1003,38 @@ public class AgentScopeProperties {
         public boolean isAutoRepairSyncEnabled() { return autoRepairSyncEnabled; }
         public void setAutoRepairSyncEnabled(boolean autoRepairSyncEnabled) {
             this.autoRepairSyncEnabled = autoRepairSyncEnabled;
+        }
+
+        public boolean isCragEnabled() { return cragEnabled; }
+        public void setCragEnabled(boolean cragEnabled) { this.cragEnabled = cragEnabled; }
+
+        public double getCragCorrectThreshold() { return cragCorrectThreshold; }
+        public void setCragCorrectThreshold(double cragCorrectThreshold) {
+            if (Double.isFinite(cragCorrectThreshold)) {
+                this.cragCorrectThreshold = Math.max(0.2, Math.min(0.95, cragCorrectThreshold));
+            }
+        }
+
+        public double getCragAmbiguousThreshold() { return cragAmbiguousThreshold; }
+        public void setCragAmbiguousThreshold(double cragAmbiguousThreshold) {
+            if (Double.isFinite(cragAmbiguousThreshold)) {
+                this.cragAmbiguousThreshold = Math.max(0.05, Math.min(0.9, cragAmbiguousThreshold));
+            }
+        }
+
+        public boolean isStreamPatchEnabled() { return streamPatchEnabled; }
+        public void setStreamPatchEnabled(boolean streamPatchEnabled) {
+            this.streamPatchEnabled = streamPatchEnabled;
+        }
+
+        public long getStreamPatchMinRemainingMs() { return streamPatchMinRemainingMs; }
+        public void setStreamPatchMinRemainingMs(long streamPatchMinRemainingMs) {
+            this.streamPatchMinRemainingMs = Math.max(500L, Math.min(60000L, streamPatchMinRemainingMs));
+        }
+
+        public long getStreamPatchTimeoutMs() { return streamPatchTimeoutMs; }
+        public void setStreamPatchTimeoutMs(long streamPatchTimeoutMs) {
+            this.streamPatchTimeoutMs = Math.max(1000L, Math.min(30000L, streamPatchTimeoutMs));
         }
     }
 

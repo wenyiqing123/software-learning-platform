@@ -544,7 +544,10 @@ public class TutorAgentOrchestrator {
             PythonKnowledgeResponse initialKnowledge = probeInitialKnowledge(request);
             retrievalMs = elapsedMs(retrievalStart);
             if (initialKnowledge != null) {
-                reqCtx.recordKnowledge(initialKnowledge);
+                PythonKnowledgeResponse gatedInitial = applyCragGate(request, reqCtx, initialKnowledge);
+                if (gatedInitial != null) {
+                    reqCtx.recordKnowledge(gatedInitial);
+                }
             }
 
             genStart = System.nanoTime();
@@ -804,7 +807,10 @@ public class TutorAgentOrchestrator {
                 ? AttachmentPromptSupport.prepareForAgent(request)
                 : null;
         if (initialKnowledge != null) {
-            reqCtx.recordKnowledge(initialKnowledge);
+            PythonKnowledgeResponse gatedInitial = applyCragGate(request, reqCtx, initialKnowledge);
+            if (gatedInitial != null) {
+                reqCtx.recordKnowledge(gatedInitial);
+            }
         }
 
         long generationStart = System.nanoTime();
@@ -1119,7 +1125,7 @@ public class TutorAgentOrchestrator {
                             long generationMs = elapsedMs(generationStart);
                             AnswerResponse.TokenUsage tokenUsage = usageAcc.toTokenUsage();
                             AnswerResponse response = buildAnswerResponseWithVerified(
-                                    request, reqCtx, verifiedAnswer, totalMs, retrievalMs, generationMs, tokenUsage);
+                                    request, reqCtx, verifiedAnswer, totalMs, retrievalMs, generationMs, tokenUsage, null, true);
                             recordObservability(reqCtx, "TUTOR_STREAM", totalMs, tokenUsage, "SUCCESS");
                             completeConsumer.accept(response);
                         }
@@ -2042,6 +2048,36 @@ public class TutorAgentOrchestrator {
         return verifiedAnswer;
     }
 
+    private PythonKnowledgeResponse applyCragGate(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            PythonKnowledgeResponse initial
+    ) {
+        if (initial == null || request == null || properties == null || !properties.getFaithfulness().isCragEnabled()) {
+            return initial;
+        }
+        CragRetrievalGateSupport.GatedOutcome outcome = CragRetrievalGateSupport.apply(
+                request.effectiveQuestion(),
+                request.entities(),
+                initial,
+                properties.getFaithfulness(),
+                rewritten -> retrievalEnhancer.retrieve(
+                        rewritten,
+                        request.entities(),
+                        request.historyMessages(),
+                        request.historyEntities(),
+                        false
+                )
+        );
+        if (reqCtx != null) {
+            reqCtx.emitTrace("crag_action", outcome.toSseMap(reqCtx.traceId()));
+        }
+        if (observabilityStore != null) {
+            observabilityStore.recordCragAction(outcome.action());
+        }
+        return outcome.response();
+    }
+
     private AnswerResponse buildAnswerResponseWithVerified(
             AnswerRequest request,
             StudentRequestContext reqCtx,
@@ -2051,7 +2087,7 @@ public class TutorAgentOrchestrator {
             long generationMs,
             AnswerResponse.TokenUsage usage
     ) {
-        return buildAnswerResponseWithVerified(request, reqCtx, verifiedAnswer, totalMs, retrievalMs, generationMs, usage, null);
+        return buildAnswerResponseWithVerified(request, reqCtx, verifiedAnswer, totalMs, retrievalMs, generationMs, usage, null, false);
     }
 
     private AnswerResponse buildAnswerResponseWithVerified(
@@ -2063,6 +2099,20 @@ public class TutorAgentOrchestrator {
             long generationMs,
             AnswerResponse.TokenUsage usage,
             FaithfulnessModels.FaithfulnessAuditReport precomputedAudit
+    ) {
+        return buildAnswerResponseWithVerified(request, reqCtx, verifiedAnswer, totalMs, retrievalMs, generationMs, usage, precomputedAudit, false);
+    }
+
+    private AnswerResponse buildAnswerResponseWithVerified(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            String verifiedAnswer,
+            long totalMs,
+            long retrievalMs,
+            long generationMs,
+            AnswerResponse.TokenUsage usage,
+            FaithfulnessModels.FaithfulnessAuditReport precomputedAudit,
+            boolean streamMode
     ) {
         List<PythonTriple> allowedTriples = reqCtx.allowedTriples();
         boolean matched = reqCtx.hasEvidence() && !allowedTriples.isEmpty();
@@ -2083,6 +2133,7 @@ public class TutorAgentOrchestrator {
         saveRunMetadata(reqCtx, finalState, finalReason, !finalState.isResumableState());
 
         AnswerResponse.FaithfulnessAuditView auditView = null;
+        AnswerResponse.FaithfulnessPatchView patchView = null;
         if (!finalState.isResumableState() && matched && properties.getFaithfulness().isEnabled()) {
             FaithfulnessModels.FaithfulnessAuditReport auditReport = precomputedAudit != null
                     ? precomputedAudit
@@ -2094,6 +2145,17 @@ public class TutorAgentOrchestrator {
                 }
                 if (observabilityStore != null) {
                     observabilityStore.recordFaithfulnessAudit(auditReport);
+                }
+                if (streamMode && shouldEmitStreamFaithfulnessPatch(reqCtx, auditReport)) {
+                    patchView = generateStreamFaithfulnessPatch(request, reqCtx, verifiedAnswer, auditReport);
+                    if (patchView != null) {
+                        reqCtx.emitTrace("faithfulness_patch", patchView.toSseMap(reqCtx.traceId()));
+                        if (observabilityStore != null) {
+                            observabilityStore.recordFaithfulnessPatch(true);
+                        }
+                    } else if (observabilityStore != null) {
+                        observabilityStore.recordFaithfulnessPatch(false);
+                    }
                 }
             }
         }
@@ -2129,7 +2191,8 @@ public class TutorAgentOrchestrator {
                 reqCtx.checkpointCount(),
                 finalState.isResumableState(),
                 reqCtx.scaffoldView(),
-                auditView
+                auditView,
+                patchView
         );
     }
 
@@ -2233,6 +2296,148 @@ public class TutorAgentOrchestrator {
         } catch (RuntimeException ignored) {
             return null;
         }
+    }
+
+    private boolean shouldEmitStreamFaithfulnessPatch(
+            StudentRequestContext reqCtx,
+            FaithfulnessModels.FaithfulnessAuditReport report
+    ) {
+        if (properties == null || !properties.getFaithfulness().isStreamPatchEnabled()
+                || report == null || reqCtx == null) {
+            return false;
+        }
+        boolean lowSupportOrContradiction = report.contradictedClaims() > 0
+                || FaithfulnessModels.RISK_CONTRADICTION_ALERT.equals(report.riskLevel())
+                || (report.unsupportedClaims() > 0 && report.netFidelity() < 0.75);
+        if (!lowSupportOrContradiction) {
+            return false;
+        }
+        if (reqCtx.remainingTimeout().toMillis() <= properties.getFaithfulness().getStreamPatchMinRemainingMs()) {
+            return false;
+        }
+        edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteView routeView = reqCtx.intentRouteView();
+        if (routeView != null) {
+            String intentCode = routeView.intent();
+            if ("DOC_AUTHORING".equals(intentCode)
+                    || "LOCAL_FILE_INSPECT".equals(intentCode)
+                    || "STUDY_ACTION_HITL".equals(intentCode)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private AnswerResponse.FaithfulnessPatchView generateStreamFaithfulnessPatch(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            String verifiedAnswer,
+            FaithfulnessModels.FaithfulnessAuditReport report
+    ) {
+        long startNanos = System.nanoTime();
+        String triggerReason = report.contradictedClaims() > 0
+                ? "CONTRADICTED_CLAIM"
+                : "LOW_SUPPORT_CLAIM";
+        List<Integer> citedIndices = report.claimVerdicts().stream()
+                .filter(v -> v != null && (FaithfulnessModels.STATUS_CONTRADICTED.equals(v.status())
+                        || FaithfulnessModels.STATUS_UNSUPPORTED.equals(v.status())))
+                .map(FaithfulnessModels.ClaimVerdict::matchedTripleIndex)
+                .filter(idx -> idx != null && idx > 0)
+                .distinct()
+                .limit(6)
+                .toList();
+        try {
+            if (modelSettings != null && modelSettings.configured() && modelFactory != null) {
+                long remainingMs = reqCtx.remainingTimeout().toMillis();
+                long timeoutMs = Math.max(1000L, Math.min(remainingMs - 500L,
+                        properties.getFaithfulness().getStreamPatchTimeoutMs()));
+                String sysPrompt = "你是课程知识图谱证据核校助手。请严格根据给定三元组证据，针对原回答中的冲突或证据不足陈述输出 JSON 修订建议（不要输出 Markdown 代码围栏，不要编造未提供事实）："
+                        + "{\"summary\":\"一句话核校摘要\",\"suggestedRevision\":\"修订后的精简正确表述（保留[序号]）\",\"correctedClaims\":[\"逐条修正说明\"]}。";
+                StringBuilder userPrompt = new StringBuilder();
+                userPrompt.append("【问题】").append(sanitizePatchText(request == null ? "" : request.effectiveQuestion(), 240)).append('\n');
+                userPrompt.append("【问题声明摘要】\n");
+                for (String w : report.warningSummaries()) {
+                    userPrompt.append("- ").append(sanitizePatchText(w, 160)).append('\n');
+                }
+                userPrompt.append("【可用图谱三元组证据】\n");
+                List<PythonTriple> triples = reqCtx.allowedTriples();
+                for (int i = 0; i < Math.min(8, triples.size()); i++) {
+                    PythonTriple t = triples.get(i);
+                    userPrompt.append('[').append(i + 1).append("] ")
+                            .append(sanitizePatchText(t.subject(), 60)).append(" — ")
+                            .append(sanitizePatchText(t.predicate(), 40)).append(" — ")
+                            .append(sanitizePatchText(t.object(), 60)).append('\n');
+                }
+                userPrompt.append("【原回答节选】").append(sanitizePatchText(verifiedAnswer, 500));
+                String raw = AgentJsonHelper.invokeSingleTurnText(
+                        modelFactory,
+                        modelSettings,
+                        512,
+                        1,
+                        "FaithfulnessPatchAdvisor",
+                        sysPrompt,
+                        userPrompt.toString(),
+                        reqCtx.userId(),
+                        reqCtx.rawSessionId(),
+                        Duration.ofMillis(timeoutMs)
+                );
+                tools.jackson.databind.JsonNode node = AgentJsonHelper.parseModelJson(
+                        tools.jackson.databind.json.JsonMapper.builder().build(), raw);
+                if (node != null && node.isObject()) {
+                    String summary = sanitizePatchText(node.path("summary").asText(""), 160);
+                    String suggested = sanitizePatchText(node.path("suggestedRevision").asText(""), 420);
+                    List<String> corrected = new java.util.ArrayList<>();
+                    if (node.path("correctedClaims").isArray()) {
+                        for (tools.jackson.databind.JsonNode item : node.path("correctedClaims")) {
+                            String line = sanitizePatchText(item.asText(""), 180);
+                            if (!line.isBlank() && corrected.size() < 4) {
+                                corrected.add(line);
+                            }
+                        }
+                    }
+                    if (!summary.isBlank() || !suggested.isBlank()) {
+                        return new AnswerResponse.FaithfulnessPatchView(
+                                "READY",
+                                triggerReason,
+                                summary.isBlank() ? "已生成图谱证据核校建议" : summary,
+                                suggested,
+                                corrected,
+                                citedIndices,
+                                elapsedMs(startNanos),
+                                true
+                        );
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // 模型核校建议失败或超时时安全回退为确定性规则建议，绝不阻塞主 SSE 终态
+        }
+        List<String> ruleWarnings = report.warningSummaries().stream()
+                .map(w -> sanitizePatchText(w, 160))
+                .filter(w -> !w.isBlank())
+                .limit(4)
+                .toList();
+        return new AnswerResponse.FaithfulnessPatchView(
+                "RULE_FALLBACK",
+                triggerReason,
+                report.contradictedClaims() > 0
+                        ? "检测到与图谱三元组冲突的陈述，建议对照对应引文核查方向与否定条件。"
+                        : "部分陈述缺少充分图谱支撑，建议点击「按图谱证据修订」重新作答。",
+                "",
+                ruleWarnings,
+                citedIndices,
+                elapsedMs(startNanos),
+                false
+        );
+    }
+
+    private static String sanitizePatchText(String raw, int maxLen) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String scrubbed = EvidenceAndAntiCheatMiddleware.scrubToolAnswers(
+                EvidenceAndAntiCheatMiddleware.scrubAssistantOutput(raw));
+        String cleaned = scrubbed == null ? "" : scrubbed.strip().replaceAll("\\s+", " ");
+        return cleaned.length() <= maxLen ? cleaned : cleaned.substring(0, maxLen).strip();
     }
 
     private static boolean isRepairImproved(
@@ -2529,7 +2734,7 @@ public class TutorAgentOrchestrator {
                             reqCtx.settleRemainingPlanSteps(true, null);
                             long totalMs = elapsedMs(startedAt);
                             AnswerResponse response = buildAnswerResponseWithVerified(
-                                    syntheticRequest, reqCtx, verifiedAnswer, totalMs, 0L, totalMs, usageAcc.toTokenUsage());
+                                    syntheticRequest, reqCtx, verifiedAnswer, totalMs, 0L, totalMs, usageAcc.toTokenUsage(), null, true);
                             if (observabilityStore != null) {
                                 observabilityStore.recordResumeSuccess();
                             }
@@ -2781,6 +2986,14 @@ public class TutorAgentOrchestrator {
         String stopReasonName = reqCtx.stateMachine().stopReason() == null
                 ? null
                 : reqCtx.stateMachine().stopReason().name();
+        ScaffoldDecision sd = reqCtx.scaffoldDecision();
+        String scaffoldTransition = null;
+        if (sd != null && sd.stage() != null && sd.stage() != edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.NONE) {
+            String prevStage = sd.previousStage() == null
+                    ? edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.NONE.name()
+                    : sd.previousStage().name();
+            scaffoldTransition = prevStage + "->" + sd.stage().name();
+        }
         observabilityStore.recordTutorRun(
                 reqCtx.traceId(),
                 reqCtx.userId(),
@@ -2796,7 +3009,8 @@ public class TutorAgentOrchestrator {
                 reqCtx.intentRouteView(),
                 reqCtx.snapshotExecutionPlan(),
                 reqCtx.runId(),
-                stopReasonName
+                stopReasonName,
+                scaffoldTransition
         );
     }
 
