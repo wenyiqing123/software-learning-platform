@@ -80,6 +80,32 @@ class AppObservabilityTests(unittest.TestCase):
         self.assertTrue(payload.get("nebulaConfigured"))
         self.assertTrue(payload.get("scoringModelConfigured"))
 
+    def test_lifespan_tracks_and_cancels_warmup_task_on_shutdown(self):
+        import threading
+
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_warmup():
+            started.set()
+            release.wait(timeout=5)
+
+        async def run_lifecycle():
+            try:
+                with patch.object(self.app_module, "warmup_voice_clone", side_effect=slow_warmup), patch.object(
+                    self.app_module.knowledge_service, "close"
+                ) as mock_close:
+                    async with self.app_module.lifespan(self.app_module.app):
+                        task = getattr(self.app_module.app.state, "warmup_task", None)
+                        self.assertIsNotNone(task)
+                        await asyncio.sleep(0.05)
+                    self.assertTrue(task.done())
+                    mock_close.assert_called_once()
+            finally:
+                release.set()
+
+        asyncio.run(run_lifecycle())
+
 
 if __name__ == "__main__":
     unittest.main()

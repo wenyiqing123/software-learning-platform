@@ -51,11 +51,20 @@ knowledge_service = KnowledgeService(settings)
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
-    asyncio.create_task(asyncio.to_thread(warmup_voice_clone))
+async def lifespan(app_instance: FastAPI):
+    warmup_task = asyncio.create_task(asyncio.to_thread(warmup_voice_clone))
+    app_instance.state.warmup_task = warmup_task
     try:
         yield
     finally:
+        if not warmup_task.done():
+            warmup_task.cancel()
+            try:
+                await warmup_task
+            except asyncio.CancelledError:
+                pass
+            except Exception as exc:
+                logger.warning("[traceId=-] 语音预热任务退出异常: %s", exc)
         knowledge_service.close()
 
 
