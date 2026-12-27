@@ -1,5 +1,6 @@
 package edu.wfust.learning.platform.experiment;
 
+import edu.wfust.learning.common.CsvSanitizer;
 import org.springframework.stereotype.Component;
 import java.util.*;
 
@@ -69,5 +70,5 @@ public class ExperimentExport {
     private static String first(Map<?, ?> map, String first, String second) { return map.get(first) == null ? text(map.get(second)) : text(map.get(first)); }
     private static boolean nonBlank(Object value) { return value != null && !String.valueOf(value).isBlank(); }
     private static String text(Object value) { return value == null ? "" : String.valueOf(value); }
-    private static String quote(Object value) { String text = value == null ? "" : String.valueOf(value).replace("\"", "\"\""); return text.contains(",") || text.contains("\n") || text.contains("\r") ? "\"" + text + "\"" : text; }
+    private static String quote(Object value) { return CsvSanitizer.escapeCell(value); }
 }

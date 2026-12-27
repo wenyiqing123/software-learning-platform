@@ -242,4 +242,15 @@ class ExperimentTaskServiceTest {
                 .satisfies(ex -> assertThat(((org.springframework.web.server.ResponseStatusException) ex).getStatusCode().value()).isEqualTo(400));
         verify(tasks, never()).insert(any(ExperimentTaskEntity.class));
     }
+
+    @Test
+    void exportsUtf8BomCsvAndNeutralizesFormulaInjection() {
+        when(assignments.exportRows(9L)).thenReturn(List.of(
+                new ExperimentAssignmentMapper.ExportRow(1L, 9L, 3L, 101L, "COMPLETED", null, null, null, "=SUM(A1:A2)", "OPEN", "@evil", "METHODS", 2L)
+        ));
+        String csv = service.exportCsv(9L);
+        assertThat(csv).startsWith("\uFEFF");
+        assertThat(csv).contains("'=SUM(A1:A2)");
+        assertThat(csv).contains("'@evil");
+    }
 }

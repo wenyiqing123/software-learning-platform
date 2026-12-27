@@ -175,4 +175,25 @@ describe('experiment csv export', () => {
       estimatedInteractionTurns: 2,
     })
   })
+
+  it('neutralizes formula injection characters in CSV text cells while preserving numbers', () => {
+    const csv = experimentCsv([{
+      id: 'run-sec',
+      createdAt: '2026-12-27T00:00:00Z',
+      question: '=SUM(A1:A2)',
+      ratings: {},
+      evaluation: {
+        experimentType: 'METHODS',
+        metricsByMode: {
+          RANKED: { netFidelity: -0.25 },
+        },
+      },
+      results: [
+        { mode: 'RANKED', resultKey: 'RANKED', answer: '  +cmd|calc', latencyMs: 120 },
+      ],
+    }])
+    expect(csv).toContain("'=SUM(A1:A2)")
+    expect(csv).toContain("'  +cmd|calc")
+    expect(csv).toContain(',-0.25,')
+  })
 })

@@ -70,8 +70,12 @@ export interface ExperimentExportPayload {
 }
 
 function csv(value: unknown): string {
-  const text = value == null ? '' : String(value)
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
+  if (value == null) return ''
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : ''
+  const raw = String(value)
+  const needsPrefix = /^[=+\-@\t\r]/.test(raw) || /^[=+\-@\t\r]/.test(raw.trimStart())
+  const safe = needsPrefix ? `'${raw}` : raw
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
 }
 
 function rowFor(run: ExperimentExportRun, result: ExperimentExportResult) {

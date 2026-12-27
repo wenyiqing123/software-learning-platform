@@ -22,4 +22,16 @@ class ExperimentExportTest {
         assertThat(ExperimentExport.csv(rows)).doesNotContain("referenceAnswer", "expectedEntities");
         assertThat(ExperimentExport.csv(rows)).contains("symbolicEntailment,contradictionRate,netFidelity,tripleCoverage,qualifierPreservation,faithfulnessRiskLevel");
     }
+
+    @Test
+    void neutralizesCsvFormulaInjectionInTextCells() {
+        var result = new java.util.LinkedHashMap<String, Object>();
+        result.put("mode", "RANKED");
+        result.put("answer", "=HYPERLINK(\"http://evil\",\"click\")");
+        result.put("latencyMs", 123L);
+        var run = new AiExperimentController.ExperimentView("2", "+cmd|' /C calc'!A0", "2026-12-27T00:00:00", List.of(result), Map.of(), Map.of("experimentType", "METHODS", "metricsByMode", Map.of()), null, null);
+        String csv = ExperimentExport.csv(new ExperimentExport().rows(List.of(run)));
+        assertThat(csv).contains("'+cmd|' /C calc'!A0");
+        assertThat(csv).contains("\"'=HYPERLINK(\"\"http://evil\"\",\"\"click\"\")\"");
+    }
 }

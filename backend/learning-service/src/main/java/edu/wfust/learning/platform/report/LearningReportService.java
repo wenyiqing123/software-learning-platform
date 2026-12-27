@@ -1,5 +1,6 @@
 package edu.wfust.learning.platform.report;
 
+import edu.wfust.learning.common.CsvSanitizer;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels;
 import edu.wfust.learning.platform.entity.CourseEntity;
 import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
@@ -395,7 +396,7 @@ public class LearningReportService {
         return csv.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private String row(Object... values) { List<String> cells=new ArrayList<>(); for(Object value:values){String text=value==null?"":String.valueOf(value).replace("\"","\"\"");cells.add("\""+text+"\"");} return String.join(",",cells); }
+    private String row(Object... values) { List<String> cells=new ArrayList<>(); for(Object value:values){cells.add(CsvSanitizer.quoteAlways(value));} return String.join(",",cells); }
     private PracticeView practiceView(LearningReportMapper.PracticeSummary row){long attempts=row==null?0:value(row.attempts()),correct=row==null?0:value(row.correct());return new PracticeView(attempts,correct,attempts==0?0:Math.round(correct*10000.0/attempts)/100.0);}
     private ReviewView reviewView(LearningReportMapper.ReviewSummary row){long reviews=row==null?0:value(row.reviews()),correct=row==null?0:value(row.correct());return new ReviewView(reviews,correct,reviews==0?0:Math.round(correct*10000.0/reviews)/100.0);}
     private PlanView planView(LearningReportMapper.PlanSummary row){return row==null?new PlanView(0,0,0,0):new PlanView(value(row.totalTasks()),value(row.completedTasks()),value(row.plannedMinutes()),value(row.completedMinutes()));}
