@@ -113,6 +113,7 @@ agentscope:
     chunk-overlap-slides: ${AGENTSCOPE_PPT_CHUNK_OVERLAP:1}
     stage-timeout: ${AGENTSCOPE_PPT_STAGE_TIMEOUT:90s}
     commit-read-timeout: ${AGENTSCOPE_PPT_COMMIT_READ_TIMEOUT:45s}
+    cross-graph-audit-enabled: ${AGENTSCOPE_PPT_CROSS_GRAPH_AUDIT_ENABLED:true}
   intent-router:
     enabled: ${AGENTSCOPE_INTENT_ROUTER_ENABLED:true}
     llm-fallback-enabled: ${AGENTSCOPE_INTENT_ROUTER_LLM_FALLBACK_ENABLED:true}

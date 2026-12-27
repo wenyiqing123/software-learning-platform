@@ -7,11 +7,15 @@ import edu.wfust.learning.ai.agent.AgentScopeProperties;
 import edu.wfust.learning.ai.agent.EvidenceAndAntiCheatMiddleware;
 import edu.wfust.learning.ai.agent.InputGuardAndBudgetMiddleware;
 import edu.wfust.learning.ai.agent.pipeline.PptPipelineModels.ExtractedTripleDraft;
+import edu.wfust.learning.ai.agent.pipeline.PptPipelineModels.GraphSnapshotPayload;
 import edu.wfust.learning.ai.agent.pipeline.PptPipelineModels.ParsedPptxResponse;
 import edu.wfust.learning.ai.agent.pipeline.PptPipelineModels.SlidePayload;
 import edu.wfust.learning.ai.client.PythonEntity;
 import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
 import edu.wfust.learning.ai.client.PythonTriple;
+import edu.wfust.learning.common.faithfulness.CrossGraphTopologyAuditor;
+import edu.wfust.learning.common.faithfulness.CrossGraphTopologyAuditor.CrossGraphFinding;
+import edu.wfust.learning.common.faithfulness.CrossGraphTopologyAuditor.ExistingTriple;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
@@ -94,7 +98,9 @@ public class Iter2TripleExtractionService {
     private record Space3SchemaContext(
             Set<String> existingTripleKeys,
             List<String> canonicalEntities,
-            List<String> canonicalPredicates
+            List<String> canonicalPredicates,
+            List<ExistingTriple> existingTriples,
+            Set<String> allExistingEntities
     ) { }
 
     private final AgentScopeProperties properties;
@@ -220,11 +226,24 @@ public class Iter2TripleExtractionService {
         // 统一执行 rules_only 结构规则检测（反自环、长从句主语、非对称逆边、极性互斥）
         List<OnlineBekoAndRulesSupport.GuardCandidate> guardInputs =
                 new ArrayList<>(mergedByKey.size() + recoveryByKey.size());
-        mergedByKey.forEach((k, c) -> guardInputs.add(
-                new OnlineBekoAndRulesSupport.GuardCandidate(k, c.subject(), c.predicate(), c.object())));
-        recoveryByKey.forEach((k, c) -> guardInputs.add(
-                new OnlineBekoAndRulesSupport.GuardCandidate(k, c.subject(), c.predicate(), c.object())));
+        List<CrossGraphTopologyAuditor.CandidateTriple> crossInputs =
+                new ArrayList<>(mergedByKey.size() + recoveryByKey.size());
+        mergedByKey.forEach((k, c) -> {
+            guardInputs.add(new OnlineBekoAndRulesSupport.GuardCandidate(k, c.subject(), c.predicate(), c.object()));
+            crossInputs.add(new CrossGraphTopologyAuditor.CandidateTriple(k, c.subject(), c.predicate(), c.object()));
+        });
+        recoveryByKey.forEach((k, c) -> {
+            guardInputs.add(new OnlineBekoAndRulesSupport.GuardCandidate(k, c.subject(), c.predicate(), c.object()));
+            crossInputs.add(new CrossGraphTopologyAuditor.CandidateTriple(k, c.subject(), c.predicate(), c.object()));
+        });
         Map<String, List<String>> flagsByKey = OnlineBekoAndRulesSupport.detectRuleFlags(guardInputs);
+        Map<String, CrossGraphFinding> crossFindingsByKey = properties.getPptPipeline().isCrossGraphAuditEnabled()
+                ? CrossGraphTopologyAuditor.audit(
+                        crossInputs,
+                        schemaContext.existingTriples(),
+                        schemaContext.allExistingEntities()
+                )
+                : Map.of();
 
         List<ExtractedTripleDraft> drafts = new ArrayList<>(mergedByKey.size() + recoveryByKey.size());
         int existingGraphCount = 0;
@@ -241,8 +260,10 @@ public class Iter2TripleExtractionService {
             } else {
                 newTripleCount++;
             }
-            List<String> flags = flagsByKey.getOrDefault(entry.getKey(), List.of());
-            if (!flags.isEmpty()) {
+            List<String> localFlags = flagsByKey.getOrDefault(entry.getKey(), List.of());
+            CrossGraphFinding crossFinding = crossFindingsByKey.getOrDefault(entry.getKey(), CrossGraphFinding.clean());
+            List<String> mergedFlags = mergeGuardFlags(localFlags, crossFinding.flags());
+            if (!mergedFlags.isEmpty()) {
                 guardFlaggedCount++;
             }
             OnlineBekoAndRulesSupport.EvidenceRelocation relocated = OnlineBekoAndRulesSupport.relocateEvidence(
@@ -250,17 +271,19 @@ public class Iter2TripleExtractionService {
             if (OnlineBekoAndRulesSupport.EVIDENCE_VERBATIM_MATCHED.equals(relocated.evidenceStatus())) {
                 verbatimMatchedCount++;
             }
-            boolean defaultSelected = !inGraph && flags.isEmpty();
+            boolean defaultSelected = !inGraph && localFlags.isEmpty() && !crossFinding.hasBlockingConflict();
             drafts.add(buildDraft(
                     "tr-" + seq++, c, inGraph ? "EXISTS_IN_GRAPH" : "NEW", defaultSelected,
-                    parsed.filename(), effectiveSubject, relocated, flags, STAGE_ITER2_PRIMARY));
+                    parsed.filename(), effectiveSubject, relocated, mergedFlags, STAGE_ITER2_PRIMARY, crossFinding));
         }
 
         for (Map.Entry<String, CandidateTriple> entry : recoveryByKey.entrySet()) {
             CandidateTriple c = entry.getValue();
             boolean inGraph = schemaContext.existingTripleKeys().contains(entry.getKey());
-            List<String> flags = flagsByKey.getOrDefault(entry.getKey(), List.of());
-            if (!flags.isEmpty()) {
+            List<String> localFlags = flagsByKey.getOrDefault(entry.getKey(), List.of());
+            CrossGraphFinding crossFinding = crossFindingsByKey.getOrDefault(entry.getKey(), CrossGraphFinding.clean());
+            List<String> mergedFlags = mergeGuardFlags(localFlags, crossFinding.flags());
+            if (!mergedFlags.isEmpty()) {
                 guardFlaggedCount++;
             }
             OnlineBekoAndRulesSupport.EvidenceRelocation relocated = OnlineBekoAndRulesSupport.relocateEvidence(
@@ -270,7 +293,7 @@ public class Iter2TripleExtractionService {
             }
             drafts.add(buildDraft(
                     "rec-" + seq++, c, inGraph ? "EXISTS_IN_GRAPH" : "NEW", false,
-                    parsed.filename(), effectiveSubject, relocated, flags, STAGE_PASS1_RECOVERY));
+                    parsed.filename(), effectiveSubject, relocated, mergedFlags, STAGE_PASS1_RECOVERY, crossFinding));
         }
 
         return new ExtractionResult(
@@ -349,6 +372,20 @@ public class Iter2TripleExtractionService {
         return recoveryByKey;
     }
 
+    private static List<String> mergeGuardFlags(List<String> localFlags, List<String> crossFlags) {
+        if ((localFlags == null || localFlags.isEmpty()) && (crossFlags == null || crossFlags.isEmpty())) {
+            return List.of();
+        }
+        Set<String> merged = new LinkedHashSet<>();
+        if (localFlags != null) {
+            merged.addAll(localFlags);
+        }
+        if (crossFlags != null) {
+            merged.addAll(crossFlags);
+        }
+        return List.copyOf(merged);
+    }
+
     private static ExtractedTripleDraft buildDraft(
             String id,
             CandidateTriple c,
@@ -358,8 +395,10 @@ public class Iter2TripleExtractionService {
             String effectiveSubject,
             OnlineBekoAndRulesSupport.EvidenceRelocation relocated,
             List<String> flags,
-            String stage
+            String stage,
+            CrossGraphFinding crossFinding
     ) {
+        CrossGraphFinding finding = crossFinding == null ? CrossGraphFinding.clean() : crossFinding;
         return new ExtractedTripleDraft(
                 id,
                 c.subject(),
@@ -375,17 +414,22 @@ public class Iter2TripleExtractionService {
                 effectiveSubject,
                 relocated.evidenceStatus(),
                 flags,
-                stage
+                stage,
+                finding.conflictDetail(),
+                finding.canonicalSubjectSuggestion(),
+                finding.canonicalObjectSuggestion()
         );
     }
 
     private Space3SchemaContext fetchSpace3Schema(String subjectName, Set<String> entityHints, String traceId) {
         if (bridgeClient == null) {
-            return new Space3SchemaContext(Set.of(), List.of(), List.of());
+            return new Space3SchemaContext(Set.of(), List.of(), List.of(), List.of(), Set.of());
         }
         Set<String> tripleKeys = new LinkedHashSet<>();
-        Set<String> entities = new LinkedHashSet<>();
+        Set<String> promptEntities = new LinkedHashSet<>();
+        Set<String> allEntities = new LinkedHashSet<>();
         Set<String> predicates = new LinkedHashSet<>();
+        List<ExistingTriple> existingTriples = new ArrayList<>();
 
         List<String> queries = new ArrayList<>();
         String firstHint = entityHints.stream().limit(10).collect(Collectors.joining(" "));
@@ -404,7 +448,9 @@ public class Iter2TripleExtractionService {
             }
             for (PythonEntity ent : res.entities()) {
                 if (ent != null && ent.canonicalName() != null && !ent.canonicalName().isBlank()) {
-                    entities.add(ent.canonicalName().trim());
+                    String trimmed = ent.canonicalName().trim();
+                    promptEntities.add(trimmed);
+                    allEntities.add(trimmed);
                 }
             }
             for (PythonTriple t : res.triples()) {
@@ -415,18 +461,61 @@ public class Iter2TripleExtractionService {
                 String p = t.predicate().trim();
                 String o = t.object().trim();
                 if (!s.isBlank() && !p.isBlank() && !o.isBlank()) {
-                    tripleKeys.add(tripleKey(s, p, o));
-                    entities.add(s);
-                    entities.add(o);
+                    if (tripleKeys.add(tripleKey(s, p, o))) {
+                        existingTriples.add(new ExistingTriple(s, p, o));
+                    }
+                    promptEntities.add(s);
+                    promptEntities.add(o);
+                    allEntities.add(s);
+                    allEntities.add(o);
                     predicates.add(p);
+                }
+            }
+        }
+
+        if (properties.getPptPipeline().isCrossGraphAuditEnabled()) {
+            GraphSnapshotPayload snapshot = bridgeClient.fetchSpace3GraphSnapshot(traceId);
+            if (snapshot != null && !snapshot.isEmpty()) {
+                for (String ent : snapshot.entities()) {
+                    if (ent != null && !ent.isBlank()) {
+                        String trimmed = ent.trim();
+                        allEntities.add(trimmed);
+                        if (promptEntities.size() < 30) {
+                            promptEntities.add(trimmed);
+                        }
+                    }
+                }
+                for (List<String> row : snapshot.triples()) {
+                    if (row == null || row.size() < 3) {
+                        continue;
+                    }
+                    String s = row.get(0) == null ? "" : row.get(0).trim();
+                    String p = row.get(1) == null ? "" : row.get(1).trim();
+                    String o = row.get(2) == null ? "" : row.get(2).trim();
+                    if (!s.isBlank() && !p.isBlank() && !o.isBlank()) {
+                        if (tripleKeys.add(tripleKey(s, p, o))) {
+                            existingTriples.add(new ExistingTriple(s, p, o));
+                        }
+                        allEntities.add(s);
+                        allEntities.add(o);
+                        if (promptEntities.size() < 30) {
+                            promptEntities.add(s);
+                            promptEntities.add(o);
+                        }
+                        if (predicates.size() < 20) {
+                            predicates.add(p);
+                        }
+                    }
                 }
             }
         }
 
         return new Space3SchemaContext(
                 Set.copyOf(tripleKeys),
-                entities.stream().limit(30).toList(),
-                predicates.stream().limit(20).toList()
+                promptEntities.stream().limit(30).toList(),
+                predicates.stream().limit(20).toList(),
+                List.copyOf(existingTriples),
+                Set.copyOf(allEntities)
         );
     }
 

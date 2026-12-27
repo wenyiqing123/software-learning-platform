@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.BulkheadDomainStat;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.CalibrationMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.CheckpointSteerMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.ContextOffloadMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.FaithfulnessMetrics;
@@ -31,6 +32,7 @@ import edu.wfust.learning.ai.agent.runtime.ToolErrorCategory;
 import edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels.ScaffoldDecision;
 import edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage;
 import edu.wfust.learning.common.faithfulness.FaithfulnessModels;
+import edu.wfust.learning.common.pedagogy.MetacognitiveCalibrationEvaluator.CalibrationQuadrant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -193,6 +195,12 @@ public class AgentObservabilityStore {
     private long cragIncorrectFallbackCount;
     private long patchTriggeredCount;
     private long patchEmittedCount;
+    private long calibrationTotalChecks;
+    private long calibrationCorrectCount;
+    private long calibrationIllusionCount;
+    private long calibrationUnderconfidentCount;
+    private double calibrationAbsErrorSum;
+    private double calibrationBrierSum;
     private volatile AgentBulkheadDispatcher bulkheadDispatcher;
 
     private final Map<String, Long> subAgentInvocations = new LinkedHashMap<>();
@@ -224,7 +232,7 @@ public class AgentObservabilityStore {
         this(new AgentScopeProperties(), (StringRedisTemplate) null, null, Clock.systemUTC());
     }
 
-    AgentObservabilityStore(
+    public AgentObservabilityStore(
             AgentScopeProperties properties,
             StringRedisTemplate redisTemplate,
             SanitizedStudioBridge studioBridge,
@@ -922,6 +930,42 @@ public class AgentObservabilityStore {
         }
     }
 
+    /**
+     * 记录一次 JOL 学习判断与 10 秒脱辅微测元认知校准结果（去标识化聚合，异常全隔离）。
+     */
+    public void recordJolCalibration(
+            CalibrationQuadrant quadrant,
+            boolean correct,
+            double absoluteError,
+            double brierScore
+    ) {
+        try {
+            ensureSnapshotLoaded();
+            PersistedSnapshot snapshotToPersist;
+            synchronized (lock) {
+                calibrationTotalChecks++;
+                if (correct) {
+                    calibrationCorrectCount++;
+                }
+                if (quadrant == CalibrationQuadrant.ILLUSION_OF_COMPETENCE) {
+                    calibrationIllusionCount++;
+                } else if (quadrant == CalibrationQuadrant.UNDERCONFIDENT_MASTERY) {
+                    calibrationUnderconfidentCount++;
+                }
+                if (Double.isFinite(absoluteError) && absoluteError >= 0.0) {
+                    calibrationAbsErrorSum += absoluteError;
+                }
+                if (Double.isFinite(brierScore) && brierScore >= 0.0) {
+                    calibrationBrierSum += brierScore;
+                }
+                snapshotToPersist = toPersistedSnapshotLocked();
+            }
+            persistSnapshotQuietly(snapshotToPersist);
+        } catch (Throwable ex) {
+            log.debug("Ignored observability recordJolCalibration error: {}", ex.getMessage());
+        }
+    }
+
     public OverviewResponse getOverview(int limit) {
         ensureSnapshotLoaded();
         int effectiveLimit = Math.max(1, Math.min(100, limit));
@@ -1087,6 +1131,18 @@ public class AgentObservabilityStore {
                             patchEmittedCount
                     );
 
+            CalibrationMetrics calibration = calibrationTotalChecks == 0
+                    ? CalibrationMetrics.empty()
+                    : new CalibrationMetrics(
+                            calibrationTotalChecks,
+                            calibrationCorrectCount,
+                            calibrationIllusionCount,
+                            calibrationUnderconfidentCount,
+                            roundFourDecimals(calibrationAbsErrorSum / calibrationTotalChecks),
+                            roundFourDecimals(calibrationBrierSum / calibrationTotalChecks),
+                            roundFourDecimals(Math.min(1.0, (double) calibrationIllusionCount / calibrationTotalChecks))
+                    );
+
             return new OverviewResponse(
                     runtime,
                     summary,
@@ -1099,7 +1155,8 @@ public class AgentObservabilityStore {
                     intents,
                     runtimeResilience,
                     scaffolding,
-                    faithfulness
+                    faithfulness,
+                    calibration
             );
         }
     }
@@ -1201,7 +1258,8 @@ public class AgentObservabilityStore {
                 return;
             }
             synchronized (lock) {
-                if (this.totalRuns > 0 || this.totalProposals > 0 || this.faithfulnessAuditedRuns > 0) {
+                if (this.totalRuns > 0 || this.totalProposals > 0
+                        || this.faithfulnessAuditedRuns > 0 || this.calibrationTotalChecks > 0) {
                     return;
                 }
                 this.totalRuns = Math.max(0L, loaded.totalRuns());
@@ -1277,6 +1335,12 @@ public class AgentObservabilityStore {
                 this.cragIncorrectFallbackCount = Math.max(0L, loaded.cragIncorrectFallbackCount());
                 this.patchTriggeredCount = Math.max(0L, loaded.patchTriggeredCount());
                 this.patchEmittedCount = Math.max(0L, loaded.patchEmittedCount());
+                this.calibrationTotalChecks = Math.max(0L, loaded.calibrationTotalChecks());
+                this.calibrationCorrectCount = Math.max(0L, loaded.calibrationCorrectCount());
+                this.calibrationIllusionCount = Math.max(0L, loaded.calibrationIllusionCount());
+                this.calibrationUnderconfidentCount = Math.max(0L, loaded.calibrationUnderconfidentCount());
+                this.calibrationAbsErrorSum = Math.max(0.0, finiteOrZero(loaded.calibrationAbsErrorSum()));
+                this.calibrationBrierSum = Math.max(0.0, finiteOrZero(loaded.calibrationBrierSum()));
                 if (loaded.stopReasonDistribution() != null) {
                     this.stopReasonDistribution.putAll(loaded.stopReasonDistribution());
                 }
@@ -1423,7 +1487,13 @@ public class AgentObservabilityStore {
                 cragIncorrectRewrittenCount,
                 cragIncorrectFallbackCount,
                 patchTriggeredCount,
-                patchEmittedCount
+                patchEmittedCount,
+                calibrationTotalChecks,
+                calibrationCorrectCount,
+                calibrationIllusionCount,
+                calibrationUnderconfidentCount,
+                calibrationAbsErrorSum,
+                calibrationBrierSum
         );
     }
 
@@ -1624,8 +1694,115 @@ public class AgentObservabilityStore {
             long cragIncorrectRewrittenCount,
             long cragIncorrectFallbackCount,
             long patchTriggeredCount,
-            long patchEmittedCount
+            long patchEmittedCount,
+            long calibrationTotalChecks,
+            long calibrationCorrectCount,
+            long calibrationIllusionCount,
+            long calibrationUnderconfidentCount,
+            double calibrationAbsErrorSum,
+            double calibrationBrierSum
     ) {
+        public PersistedSnapshot(
+                long totalRuns,
+                long successRuns,
+                long failedRuns,
+                long degradedRuns,
+                long durationSumMs,
+                long totalEstimatedTokens,
+                long socraticRuns,
+                long feynmanRuns,
+                long feynmanConvergedCount,
+                long parallelFanoutRuns,
+                long fanoutWallClockSumMs,
+                long workspaceFileOperations,
+                List<Long> durationSamples,
+                long totalProposals,
+                long pendingCount,
+                long approvedCount,
+                long rejectedCount,
+                long expiredCount,
+                long failedCount,
+                Map<String, Long> subAgentInvocations,
+                List<PersistedTool> tools,
+                List<RecentTraceItem> recentTraces,
+                long routedRuns,
+                long prunedToolCallsTotal,
+                long planRuns,
+                Map<String, Long> intentDistribution,
+                long preValidationRejects,
+                long transientErrors,
+                long validationErrors,
+                long fatalErrors,
+                long toolRetryAttempts,
+                long toolRetrySuccesses,
+                long loopDetections,
+                long circuitBreaks,
+                long offloadCount,
+                long offloadReadCount,
+                long totalOffloadedChars,
+                long checkpointSaves,
+                long steerAppendCount,
+                long steerRedirectCount,
+                long steerAbortCount,
+                long resumeAttempts,
+                long resumeSuccesses,
+                Map<String, Long> stopReasonDistribution,
+                long scaffoldPlanningTurns,
+                long scaffoldMonitoringTurns,
+                long scaffoldAdjustingTurns,
+                long scaffoldFadedTurns,
+                long automationBiasInterceptions,
+                long completedPmaLoops,
+                Map<String, Long> scaffoldStageTransitions,
+                long scaffoldLoadReducedTurns,
+                long scaffoldMisconceptionTargetedTurns,
+                long scaffoldExpertiseFastFadeTurns,
+                long faithfulnessAuditedRuns,
+                long faithfulnessVerifiedRuns,
+                long faithfulnessCautionRuns,
+                long faithfulnessContradictionAlertRuns,
+                double faithfulnessEntailmentSum,
+                double faithfulnessContradictionSum,
+                double faithfulnessNetFidelitySum,
+                double faithfulnessCoverageSum,
+                long faithfulnessDirectionInversionCount,
+                long faithfulnessNegationConflictCount,
+                long faithfulnessQualifierOmittedCount,
+                long faithfulnessUnsupportedNumberCount,
+                Map<String, Long> scaffoldPedagogicalMoves,
+                long scaffoldSelfBridgedLoops,
+                long scaffoldBudgetBailoutLoops,
+                long scaffoldUserDirectSkipLoops,
+                long scaffoldConvergedLoopTurnsSum,
+                long scaffoldConvergedLoopCount,
+                long cragCorrectCount,
+                long cragAmbiguousCount,
+                long cragIncorrectRewrittenCount,
+                long cragIncorrectFallbackCount,
+                long patchTriggeredCount,
+                long patchEmittedCount
+        ) {
+            this(totalRuns, successRuns, failedRuns, degradedRuns, durationSumMs, totalEstimatedTokens,
+                    socraticRuns, feynmanRuns, feynmanConvergedCount, parallelFanoutRuns, fanoutWallClockSumMs,
+                    workspaceFileOperations, durationSamples, totalProposals, pendingCount, approvedCount,
+                    rejectedCount, expiredCount, failedCount, subAgentInvocations, tools, recentTraces,
+                    routedRuns, prunedToolCallsTotal, planRuns, intentDistribution,
+                    preValidationRejects, transientErrors, validationErrors, fatalErrors, toolRetryAttempts,
+                    toolRetrySuccesses, loopDetections, circuitBreaks, offloadCount, offloadReadCount,
+                    totalOffloadedChars, checkpointSaves, steerAppendCount, steerRedirectCount, steerAbortCount,
+                    resumeAttempts, resumeSuccesses, stopReasonDistribution,
+                    scaffoldPlanningTurns, scaffoldMonitoringTurns, scaffoldAdjustingTurns, scaffoldFadedTurns,
+                    automationBiasInterceptions, completedPmaLoops,
+                    scaffoldStageTransitions, scaffoldLoadReducedTurns, scaffoldMisconceptionTargetedTurns, scaffoldExpertiseFastFadeTurns,
+                    faithfulnessAuditedRuns, faithfulnessVerifiedRuns, faithfulnessCautionRuns, faithfulnessContradictionAlertRuns,
+                    faithfulnessEntailmentSum, faithfulnessContradictionSum, faithfulnessNetFidelitySum, faithfulnessCoverageSum,
+                    faithfulnessDirectionInversionCount, faithfulnessNegationConflictCount, faithfulnessQualifierOmittedCount,
+                    faithfulnessUnsupportedNumberCount, scaffoldPedagogicalMoves, scaffoldSelfBridgedLoops,
+                    scaffoldBudgetBailoutLoops, scaffoldUserDirectSkipLoops, scaffoldConvergedLoopTurnsSum,
+                    scaffoldConvergedLoopCount, cragCorrectCount, cragAmbiguousCount,
+                    cragIncorrectRewrittenCount, cragIncorrectFallbackCount, patchTriggeredCount, patchEmittedCount,
+                    0L, 0L, 0L, 0L, 0.0, 0.0);
+        }
         public PersistedSnapshot(
                 long totalRuns,
                 long successRuns,
@@ -2099,7 +2276,13 @@ public class AgentObservabilityStore {
                 @JsonProperty("cragIncorrectRewrittenCount") Long cragIncorrectRewrittenCount,
                 @JsonProperty("cragIncorrectFallbackCount") Long cragIncorrectFallbackCount,
                 @JsonProperty("patchTriggeredCount") Long patchTriggeredCount,
-                @JsonProperty("patchEmittedCount") Long patchEmittedCount
+                @JsonProperty("patchEmittedCount") Long patchEmittedCount,
+                @JsonProperty("calibrationTotalChecks") Long calibrationTotalChecks,
+                @JsonProperty("calibrationCorrectCount") Long calibrationCorrectCount,
+                @JsonProperty("calibrationIllusionCount") Long calibrationIllusionCount,
+                @JsonProperty("calibrationUnderconfidentCount") Long calibrationUnderconfidentCount,
+                @JsonProperty("calibrationAbsErrorSum") Double calibrationAbsErrorSum,
+                @JsonProperty("calibrationBrierSum") Double calibrationBrierSum
         ) {
             return new PersistedSnapshot(
                     zeroIfNull(totalRuns),
@@ -2179,7 +2362,13 @@ public class AgentObservabilityStore {
                     zeroIfNull(cragIncorrectRewrittenCount),
                     zeroIfNull(cragIncorrectFallbackCount),
                     zeroIfNull(patchTriggeredCount),
-                    zeroIfNull(patchEmittedCount)
+                    zeroIfNull(patchEmittedCount),
+                    zeroIfNull(calibrationTotalChecks),
+                    zeroIfNull(calibrationCorrectCount),
+                    zeroIfNull(calibrationIllusionCount),
+                    zeroIfNull(calibrationUnderconfidentCount),
+                    zeroDoubleIfNull(calibrationAbsErrorSum),
+                    zeroDoubleIfNull(calibrationBrierSum)
             );
         }
 

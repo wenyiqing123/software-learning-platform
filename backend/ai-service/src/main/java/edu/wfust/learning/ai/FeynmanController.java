@@ -40,6 +40,22 @@ public class FeynmanController {
         return service.evaluate(request, resolveUserId(authentication));
     }
 
+    @PostMapping("/tutee/challenge")
+    public FeynmanTuteeModels.TuteeChallengeResponse createTuteeChallenge(
+            @Valid @RequestBody FeynmanTuteeModels.TuteeChallengeRequest request,
+            Authentication authentication
+    ) {
+        return service.createTuteeChallenge(request, resolveUserId(authentication));
+    }
+
+    @PostMapping("/tutee/verify")
+    public FeynmanTuteeModels.TuteeVerifyResponse verifyTuteeCritique(
+            @Valid @RequestBody FeynmanTuteeModels.TuteeVerifyRequest request,
+            Authentication authentication
+    ) {
+        return service.verifyTuteeCritique(request, resolveUserId(authentication));
+    }
+
     @DeleteMapping("/sessions/{sessionId}")
     public Map<String, Object> resetSession(
             @PathVariable

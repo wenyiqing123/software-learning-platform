@@ -106,7 +106,10 @@ class GatewayRouteConfigurationTest {
         assertThat(matchingRoute(routeDefinitions, "/api/ai/ask/stream").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/micro-lesson").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/tutor/hint").getId()).isEqualTo("ai-service");
+        assertThat(matchingRoute(routeDefinitions, "/api/ai/tutor/jol-calibration").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/feynman/evaluate").getId()).isEqualTo("ai-service");
+        assertThat(matchingRoute(routeDefinitions, "/api/ai/feynman/tutee/challenge").getId()).isEqualTo("ai-service");
+        assertThat(matchingRoute(routeDefinitions, "/api/ai/feynman/tutee/verify").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/dependencies").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/matrix-health").getId()).isEqualTo("ai-service");
         assertThat(matchingRoute(routeDefinitions, "/api/ai/admin/agent-observability/overview").getId()).isEqualTo("ai-service");
@@ -117,6 +120,7 @@ class GatewayRouteConfigurationTest {
 
         assertThat(hasMatchingRoute(routeDefinitions, "/internal/files/parse-pptx-slides")).isFalse();
         assertThat(hasMatchingRoute(routeDefinitions, "/internal/knowledge/triples/upsert")).isFalse();
+        assertThat(hasMatchingRoute(routeDefinitions, "/internal/knowledge/graph-snapshot")).isFalse();
     }
 
     @Test

@@ -641,6 +641,7 @@ public class AgentScopeProperties {
         private int chunkOverlapSlides = 1;
         private Duration stageTimeout = Duration.ofSeconds(90);
         private Duration commitReadTimeout = Duration.ofSeconds(45);
+        private boolean crossGraphAuditEnabled = true;
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -691,6 +692,10 @@ public class AgentScopeProperties {
             } else {
                 this.commitReadTimeout = commitReadTimeout;
             }
+        }
+        public boolean isCrossGraphAuditEnabled() { return crossGraphAuditEnabled; }
+        public void setCrossGraphAuditEnabled(boolean crossGraphAuditEnabled) {
+            this.crossGraphAuditEnabled = crossGraphAuditEnabled;
         }
     }
 

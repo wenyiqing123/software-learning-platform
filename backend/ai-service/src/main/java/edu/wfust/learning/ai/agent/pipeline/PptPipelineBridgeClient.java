@@ -2,6 +2,7 @@ package edu.wfust.learning.ai.agent.pipeline;
 
 import edu.wfust.learning.ai.AiFailure;
 import edu.wfust.learning.ai.agent.AgentScopeProperties;
+import edu.wfust.learning.ai.agent.pipeline.PptPipelineModels.GraphSnapshotPayload;
 import edu.wfust.learning.ai.agent.pipeline.PptPipelineModels.ParsedPptxResponse;
 import edu.wfust.learning.ai.agent.pipeline.PptPipelineModels.PipelineCommitOutcome;
 import edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException;
@@ -177,6 +178,31 @@ public class PptPipelineBridgeClient {
             log.warn("Bridge parse-pptx-slides call failed [traceId={}]: {}", effectiveTrace, ex.getMessage());
             throw new AiFailure(HttpStatus.SERVICE_UNAVAILABLE, "BRIDGE_UNAVAILABLE",
                     "Python Bridge 课件解析服务暂不可用，请稍后重试。", true, ex);
+        }
+    }
+
+    /**
+     * 只读导出 Space 3 拓扑快照用于跨批次先修环路检测、逆边/极性冲突与规范实体消歧；
+     * 未配置内部令牌或 Bridge 离线时静默降级为空快照，自动回退局部检索对齐。
+     */
+    public GraphSnapshotPayload fetchSpace3GraphSnapshot(String traceId) {
+        if (bridgeClient == null || bridgeInternalToken.isBlank()) {
+            return GraphSnapshotPayload.empty(3);
+        }
+        String effectiveTrace = resolveTraceId(traceId);
+        try {
+            RestClient.RequestHeadersSpec<?> spec = bridgeClient.get()
+                    .uri("/internal/knowledge/graph-snapshot?spaceId=3")
+                    .header(INTERNAL_TOKEN_HEADER, bridgeInternalToken);
+            if (effectiveTrace != null) {
+                spec = spec.header(TraceHeaders.REQUEST_ID, effectiveTrace);
+            }
+            GraphSnapshotPayload payload = spec.retrieve().body(GraphSnapshotPayload.class);
+            return payload == null ? GraphSnapshotPayload.empty(3) : payload;
+        } catch (RuntimeException ex) {
+            log.info("Space 3 graph snapshot unavailable, falling back to local alignment [traceId={}]: {}",
+                    effectiveTrace, ex.getMessage());
+            return GraphSnapshotPayload.empty(3);
         }
     }
 

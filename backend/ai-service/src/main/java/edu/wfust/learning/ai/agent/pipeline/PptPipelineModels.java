@@ -1,6 +1,7 @@
 package edu.wfust.learning.ai.agent.pipeline;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.util.List;
 
@@ -57,6 +58,31 @@ public final class PptPipelineModels {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record GraphSnapshotPayload(
+            int spaceId,
+            int entityCount,
+            int tripleCount,
+            List<String> entities,
+            List<List<String>> triples
+    ) {
+        public GraphSnapshotPayload {
+            entities = entities == null ? List.of() : List.copyOf(entities);
+            triples = triples == null ? List.of() : triples.stream()
+                    .filter(item -> item != null && item.size() >= 3)
+                    .map(List::copyOf)
+                    .toList();
+        }
+
+        public static GraphSnapshotPayload empty(int spaceId) {
+            return new GraphSnapshotPayload(spaceId, 0, 0, List.of(), List.of());
+        }
+
+        public boolean isEmpty() {
+            return entities.isEmpty() && triples.isEmpty();
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record ExtractedTripleDraft(
             String id,
             String subject,
@@ -72,7 +98,10 @@ public final class PptPipelineModels {
             String subjectName,
             String evidenceStatus,
             List<String> guardFlags,
-            String candidateStage
+            String candidateStage,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String conflictDetail,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String canonicalSubjectSuggestion,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String canonicalObjectSuggestion
     ) {
         public ExtractedTripleDraft {
             slideNumbers = slideNumbers == null ? List.of() : List.copyOf(slideNumbers);
@@ -91,11 +120,33 @@ public final class PptPipelineModels {
                 String section,
                 List<Integer> slideNumbers,
                 String evidenceQuote,
+                String subjectName,
+                String evidenceStatus,
+                List<String> guardFlags,
+                String candidateStage
+        ) {
+            this(id, subject, predicate, object, confidence, graphStatus, selected,
+                    sourceDocument, section, slideNumbers, evidenceQuote, subjectName,
+                    evidenceStatus, guardFlags, candidateStage, null, null, null);
+        }
+
+        public ExtractedTripleDraft(
+                String id,
+                String subject,
+                String predicate,
+                String object,
+                double confidence,
+                String graphStatus,
+                boolean selected,
+                String sourceDocument,
+                String section,
+                List<Integer> slideNumbers,
+                String evidenceQuote,
                 String subjectName
         ) {
             this(id, subject, predicate, object, confidence, graphStatus, selected,
                     sourceDocument, section, slideNumbers, evidenceQuote, subjectName,
-                    null, List.of(), null);
+                    null, List.of(), null, null, null, null);
         }
     }
 

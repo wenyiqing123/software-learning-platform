@@ -51,12 +51,17 @@ class AiSecurityConfigTest {
     @Test void matrixHealthIsIntentionallyPublicForLocalStartupChecks() throws Exception {
         mvc.perform(get("/api/ai/matrix-health")).andExpect(status().isOk());
     }
-    @Test void feynmanEvaluateRequiresStudentRole() throws Exception {
-        mvc.perform(post("/api/ai/feynman/evaluate")).andExpect(status().isUnauthorized());
-        mvc.perform(post("/api/ai/feynman/evaluate").header("Authorization", "Bearer admin-jwt"))
-                .andExpect(status().isForbidden());
-        mvc.perform(post("/api/ai/feynman/evaluate").header("Authorization", "Bearer student-jwt"))
-                .andExpect(status().isOk());
+    @Test void feynmanEvaluateAndTuteeEndpointsRequireStudentRole() throws Exception {
+        for (String endpoint : java.util.List.of(
+                "/api/ai/feynman/evaluate",
+                "/api/ai/feynman/tutee/challenge",
+                "/api/ai/feynman/tutee/verify")) {
+            mvc.perform(post(endpoint)).andExpect(status().isUnauthorized());
+            mvc.perform(post(endpoint).header("Authorization", "Bearer admin-jwt"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post(endpoint).header("Authorization", "Bearer student-jwt"))
+                    .andExpect(status().isOk());
+        }
     }
     @Test void microLessonRequiresAdminEvenWithInternalToken() throws Exception {
         mvc.perform(post("/api/ai/micro-lesson")).andExpect(status().isUnauthorized());
@@ -92,7 +97,11 @@ class AiSecurityConfigTest {
         mvc.perform(post("/api/ai/wrong-question/analyze").header("Authorization", "Bearer student-jwt"))
                 .andExpect(status().isOk());
 
-        for (String endpoint : java.util.List.of("/api/ai/ask", "/api/ai/ask/stream", "/api/ai/tutor/hint")) {
+        for (String endpoint : java.util.List.of(
+                "/api/ai/ask",
+                "/api/ai/ask/stream",
+                "/api/ai/tutor/hint",
+                "/api/ai/tutor/jol-calibration")) {
             mvc.perform(post(endpoint)).andExpect(status().isUnauthorized());
             mvc.perform(post(endpoint).header("Authorization", "Bearer admin-jwt"))
                     .andExpect(status().isForbidden());
@@ -186,6 +195,8 @@ class AiSecurityConfigTest {
         @GetMapping("/api/ai/guarded") String guarded() { return "guarded"; }
         @GetMapping("/api/ai/matrix-health") String matrixHealth() { return "ok"; }
         @PostMapping("/api/ai/feynman/evaluate") String feynman() { return "ok"; }
+        @PostMapping("/api/ai/feynman/tutee/challenge") String feynmanTuteeChallenge() { return "ok"; }
+        @PostMapping("/api/ai/feynman/tutee/verify") String feynmanTuteeVerify() { return "ok"; }
         @PostMapping("/api/ai/micro-lesson") String microLesson() { return "ok"; }
         @PostMapping("/api/ai/compare") String compare() { return "ok"; }
         @PostMapping("/api/ai/compare/qwen-matrix") String compareMatrix() { return "ok"; }
@@ -193,6 +204,7 @@ class AiSecurityConfigTest {
         @PostMapping("/api/ai/ask") String ask() { return "ok"; }
         @PostMapping("/api/ai/ask/stream") String askStream() { return "ok"; }
         @PostMapping("/api/ai/tutor/hint") String tutorHint() { return "ok"; }
+        @PostMapping("/api/ai/tutor/jol-calibration") String tutorJolCalibration() { return "ok"; }
         @GetMapping("/api/ai/hitl/proposals") String hitlList() { return "[]"; }
         @PostMapping("/api/ai/hitl/proposals/{proposalId}/approve") String hitlApprove(@PathVariable String proposalId) { return "ok"; }
         @GetMapping("/api/ai/admin/agent-observability/overview") String adminObsOverview() { return "{}"; }
