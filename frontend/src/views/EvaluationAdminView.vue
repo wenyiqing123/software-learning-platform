@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type * as echarts from 'echarts'
 import { Download, RefreshCw } from '@lucide/vue'
 import { apiError, learningApi, type AgentObservabilityOverview, type EvaluationComparisonReport, type EvaluationSummary } from '../api/client'
 import { buildResearchEvidencePackJson, buildResearchEvidencePackMarkdown } from '../domain/researchEvidencePack'
 import { triggerTextDownload } from '../domain/studyStreak'
+import { exportChartAsPng, safeDisposeChart, syncChartInstance } from '../domain/chartExport'
+import { buildPaasEfficiencyScatterOption, extractPaasQuadrantPoints } from '../domain/paasEfficiencyChart'
+import { useTheme } from '../composables/useTheme'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
@@ -34,6 +38,10 @@ const compareConditionB = ref('')
 const compareLoading = ref(false)
 const compareError = ref('')
 const compareReport = ref<EvaluationComparisonReport | null>(null)
+const { isDark } = useTheme()
+const paasChartHost = ref<HTMLElement | null>(null)
+let paasChartInstance: echarts.ECharts | null = null
+let paasResizeObserver: ResizeObserver | null = null
 
 const compareOptions = computed(() => {
   const merged = new Set(knownConditions.value)
@@ -228,7 +236,49 @@ async function exportResearchPack(format: 'md' | 'json') {
   }
 }
 
+const paasQuadrantPoints = computed(() => extractPaasQuadrantPoints(rows.value, conditionLabel))
+const paasChartOption = computed(() => buildPaasEfficiencyScatterOption(rows.value, conditionLabel, isDark.value))
+
+function renderPaasScatterChart() {
+  if (!paasChartOption.value || !paasChartHost.value) {
+    paasChartInstance = syncChartInstance(paasChartInstance, null, null)
+    return
+  }
+  paasChartInstance = syncChartInstance(paasChartInstance, paasChartHost.value, paasChartOption.value)
+}
+
+function exportPaasScatterPng() {
+  exportChartAsPng(paasChartInstance, 'slp-paas-efficiency-quadrant', isDark.value)
+}
+
+watch(
+  [paasChartOption, paasChartHost],
+  () => {
+    void nextTick(() => {
+      renderPaasScatterChart()
+      if (paasChartHost.value && typeof ResizeObserver !== 'undefined') {
+        paasResizeObserver?.disconnect()
+        paasResizeObserver = new ResizeObserver(() => {
+          try {
+            paasChartInstance?.resize()
+          } catch {
+            // 忽略隐藏容器 resize
+          }
+        })
+        paasResizeObserver.observe(paasChartHost.value)
+      }
+    })
+  },
+  { flush: 'post' },
+)
+
 onMounted(() => void load())
+onBeforeUnmount(() => {
+  paasResizeObserver?.disconnect()
+  paasResizeObserver = null
+  safeDisposeChart(paasChartInstance)
+  paasChartInstance = null
+})
 </script>
 
 <template>
@@ -346,6 +396,39 @@ onMounted(() => void load())
               </div>
             </dl>
           </article>
+        </div>
+        <div class="eval-paas-scatter-block" data-testid="eval-paas-scatter-panel">
+          <div class="eval-paas-scatter-head">
+            <div>
+              <h3>Paas 相对教学效率二维象限图</h3>
+              <p>横轴为标准化心理努力 Z_M，纵轴为标准化绩效 Z_P；对角虚线表示 E = 0 等效率基准，左上方为高效率区。</p>
+            </div>
+            <button
+              v-if="paasChartOption"
+              type="button"
+              class="button button-outline button-small"
+              data-testid="eval-paas-scatter-export"
+              @click="exportPaasScatterPng"
+            >
+              <Download :size="14" aria-hidden="true" />
+              <span>导出 PNG</span>
+            </button>
+          </div>
+          <div
+            v-if="paasChartOption"
+            ref="paasChartHost"
+            class="eval-paas-scatter-canvas"
+            role="img"
+            :aria-label="`Paas 相对教学效率二维象限散点图，含 ${paasQuadrantPoints.length} 个实验条件均值点`"
+            data-testid="eval-paas-scatter-canvas"
+          ></div>
+          <div
+            v-else
+            class="eval-paas-scatter-empty"
+            data-testid="eval-paas-scatter-empty"
+          >
+            有效标准化坐标点不足 2 组（如样本不足或标准差 SD 为 0），暂不绘制象限散点图。
+          </div>
         </div>
       </div>
 
@@ -743,5 +826,52 @@ onMounted(() => void load())
 
 .eval-muted-text {
   color: var(--text-subtle);
+}
+
+.eval-paas-scatter-block {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.eval-paas-scatter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.eval-paas-scatter-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.eval-paas-scatter-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.eval-paas-scatter-canvas {
+  width: 100%;
+  height: 320px;
+  min-width: 0;
+}
+
+.eval-paas-scatter-empty {
+  display: grid;
+  place-items: center;
+  min-height: 112px;
+  padding: 16px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-default);
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
 }
 </style>

@@ -4,6 +4,7 @@ import type {
   AgentLoopTransitionEvent,
   AgentStopReason,
   FaithfulnessAuditView,
+  FaithfulnessPatchView,
   HitlProposalItem,
   MetacognitiveScaffoldView,
   TripleProvenance,
@@ -48,6 +49,7 @@ export interface TutorAnswerResult {
   checkpoints?: AgentCheckpointSummary[]
   metacognitiveScaffold?: MetacognitiveScaffoldView | null
   faithfulnessAudit?: FaithfulnessAuditView | null
+  faithfulnessPatch?: FaithfulnessPatchView | null
 }
 
 export interface TutorLocalFileSummary {

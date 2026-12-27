@@ -996,6 +996,16 @@ function apiResponse(url, role, scenario, method, body = null) {
           },
         ],
       }
+      const faithfulnessPatch = {
+        status: 'READY',
+        triggerReason: 'LOW_SUPPORT_CLAIM',
+        summary: '建议补齐等价类划分的边界条件限定',
+        suggestedRevision: '黑盒测试依据外部功能规约[1]，常用等价类划分并配合边界值分析[3]。',
+        correctedClaims: ['已补充等价类划分适用边界条件'],
+        citedIndices: [3],
+        generatedMs: 380,
+        modelAssisted: true,
+      }
       const donePayload = {
         mode: 'RANKED',
         engine: 'agentscope-v3',
@@ -1006,6 +1016,7 @@ function apiResponse(url, role, scenario, method, body = null) {
         knowledgeMatched: true,
         metacognitiveScaffold: scaffold,
         faithfulnessAudit,
+        faithfulnessPatch,
       }
       return {
         status: 200,
@@ -1016,6 +1027,7 @@ function apiResponse(url, role, scenario, method, body = null) {
           `event: knowledge\ndata: ${JSON.stringify({ entities: [{ canonicalName: '黑盒测试' }], triples: testingTriples, hasEvidence: true, knowledgeMatched: true })}\n\n`,
           `event: delta\ndata: ${JSON.stringify({ content: donePayload.answer })}\n\n`,
           `event: faithfulness_audited\ndata: ${JSON.stringify(faithfulnessAudit)}\n\n`,
+          `event: faithfulness_patch\ndata: ${JSON.stringify(faithfulnessPatch)}\n\n`,
           `event: done\ndata: ${JSON.stringify(donePayload)}\n\n`,
         ].join(''),
       }
@@ -1706,6 +1718,12 @@ function apiResponse(url, role, scenario, method, body = null) {
         negationConflictCount: 0,
         qualifierOmittedCount: 2,
         unsupportedNumberCount: 1,
+        cragCorrectCount: 12,
+        cragAmbiguousCount: 4,
+        cragIncorrectRewrittenCount: 2,
+        cragIncorrectFallbackCount: 0,
+        patchTriggeredCount: 3,
+        patchEmittedCount: 3,
       },
       complianceNotice: '仅展示去标识化运行摘要、工具耗时与审批计数；不含后台约束模板文本、学生对话原文、附件载荷与题库答案。',
       generatedAt: '2026-12-15T06:05:00Z',
@@ -2440,6 +2458,7 @@ const visualScenarios = {
       await fCard.waitFor({ state: 'visible' })
       await fCard.locator('summary').click()
       await page.getByTestId('tutor-faithfulness-claims').waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-faithfulness-patch-card').waitFor({ state: 'visible' })
       const pmsCard = page.getByTestId('pms-micro-reflection-card')
       await pmsCard.waitFor({ state: 'visible' })
       await pmsCard.locator('summary').click()
@@ -2654,12 +2673,24 @@ const visualScenarios = {
       if (await page.locator('.page-content h1').count() !== 1) throw new Error('Embedded admin tab duplicates the page title level')
       await page.getByTestId('eval-iestat-section').waitFor({ state: 'visible' })
       await page.getByTestId('eval-efficiency-grid').waitFor({ state: 'visible' })
+      await page.getByTestId('eval-paas-scatter-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('eval-paas-scatter-canvas').waitFor({ state: 'visible' })
+      await page.getByTestId('eval-paas-scatter-export').waitFor({ state: 'visible' })
       await page.getByTestId('eval-compare-panel').waitFor({ state: 'visible' })
       await page.getByTestId('eval-insufficient-badge').waitFor({ state: 'visible' })
       await page.getByTestId('eval-compare-compliance').waitFor({ state: 'visible' })
       const evalOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       if (evalOverflow > 1) throw new Error(`Expected zero horizontal overflow on evaluation-table, got ${evalOverflow}`)
       await page.screenshot({ path: path.join(auditDir, `admin-evaluation-iestat-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
+      if (page.viewportSize().width === 1280) {
+        await page.getByTestId('theme-toggle-btn').click()
+        await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+        await page.waitForTimeout(750)
+        await page.screenshot({ path: path.join(auditDir, 'admin-paas-scatter-dark-1280x800.png'), fullPage: true, animations: 'disabled' })
+        await page.getByTestId('theme-toggle-btn').click()
+        await page.waitForFunction(() => document.documentElement.dataset.theme === 'light')
+        await page.waitForTimeout(200)
+      }
     } },
     { route: '/admin/micro-lessons', name: 'micro-author-forbidden', async check(page) {
       await page.getByRole('alert').getByText('当前账号没有课程阅读权限。').waitFor()
@@ -2791,11 +2822,21 @@ const visualScenarios = {
       await page.getByTestId('agent-obs-faithfulness-panel').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-stall-recovery').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-transition-heatmap').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-crag-stats').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-patch-stats').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-eapd-section').waitFor({ state: 'visible' })
       const heatStyles = await page.locator('.obs-heatmap-table td.is-nonzero').evaluateAll(els => els.map(el => el.getAttribute('style') || ''))
       if (heatStyles.some(s => /72%|6\d%|5\d%/.test(s))) {
         throw new Error(`Heatmap cell style exceeded 48% intensity cap: ${heatStyles.join(', ')}`)
       }
+      await page.getByTestId('agent-obs-heat-btn-PLANNING->MONITORING').click()
+      await page.getByTestId('agent-obs-trace-filter-bar').waitFor({ state: 'visible' })
+      if (page.viewportSize().width === 1280) {
+        await page.screenshot({ path: path.join(auditDir, 'admin-obs-crossfilter-1280x800.png'), animations: 'disabled' })
+      }
+      await page.getByTestId('agent-obs-clear-filter').click()
+      await page.getByTestId('agent-obs-trace-filter-bar').waitFor({ state: 'detached' })
+      await page.getByTestId('agent-obs-tab-pedagogy').click()
       if (page.viewportSize().width === 1280) {
         await page.screenshot({ path: path.join(auditDir, 'admin-obs-heatmap-light-1280x800.png'), animations: 'disabled' })
         await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })

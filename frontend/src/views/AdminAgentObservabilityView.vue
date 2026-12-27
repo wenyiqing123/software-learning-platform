@@ -28,8 +28,36 @@ const error = ref('')
 const copiedTraceId = ref('')
 const exportNotice = ref('')
 const copyErrorNotice = ref('')
+type TraceCrossFilter = {
+  type: 'intent' | 'stopCategory' | 'stopReason' | 'stageTransition'
+  value: string
+  label: string
+}
+const activeTraceFilter = ref<TraceCrossFilter | null>(null)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 let loadSeq = 0
+
+function toggleTraceFilter(next: TraceCrossFilter) {
+  const cur = activeTraceFilter.value
+  if (cur && cur.type === next.type && cur.value === next.value) {
+    activeTraceFilter.value = null
+  } else {
+    activeTraceFilter.value = next
+    if (obsSectionTab.value === 'pedagogy' && next.type === 'stageTransition') {
+      obsSectionTab.value = 'all'
+    }
+  }
+  tracePage.value = 1
+}
+
+function clearTraceFilter() {
+  activeTraceFilter.value = null
+  tracePage.value = 1
+}
+
+function isFilterActive(type: TraceCrossFilter['type'], value: string): boolean {
+  return Boolean(activeTraceFilter.value && activeTraceFilter.value.type === type && activeTraceFilter.value.value === value)
+}
 
 const ACTIVITY_LABELS: Record<string, string> = {
   TUTOR_STREAM: '流式助教',
@@ -281,6 +309,19 @@ const faithfulnessPanel = computed(() => {
     negationConflictCount: raw.negationConflictCount ?? 0,
     qualifierOmittedCount: raw.qualifierOmittedCount ?? 0,
     unsupportedNumberCount: raw.unsupportedNumberCount ?? 0,
+    cragCorrectCount: raw.cragCorrectCount ?? 0,
+    cragAmbiguousCount: raw.cragAmbiguousCount ?? 0,
+    cragIncorrectRewrittenCount: raw.cragIncorrectRewrittenCount ?? 0,
+    cragIncorrectFallbackCount: raw.cragIncorrectFallbackCount ?? 0,
+    patchTriggeredCount: raw.patchTriggeredCount ?? 0,
+    patchEmittedCount: raw.patchEmittedCount ?? 0,
+    hasCragOrPatchData:
+      raw.cragCorrectCount !== undefined
+      || raw.cragAmbiguousCount !== undefined
+      || raw.cragIncorrectRewrittenCount !== undefined
+      || raw.cragIncorrectFallbackCount !== undefined
+      || raw.patchTriggeredCount !== undefined
+      || raw.patchEmittedCount !== undefined,
   }
 })
 
@@ -427,13 +468,31 @@ const hitlSegments = computed(() => {
   }))
 })
 
+const filteredRecentTraces = computed(() => {
+  const list = overview.value?.recentTraces ?? []
+  const f = activeTraceFilter.value
+  if (!f) return list
+  return list.filter((item) => {
+    if (f.type === 'intent') return item.routedIntent === f.value
+    if (f.type === 'stopReason') return item.stopReason === f.value
+    if (f.type === 'stopCategory') {
+      const badge = item.stopReason ? resolveStopCategoryBadge(item.stopReason) : null
+      return badge?.category === f.value
+    }
+    if (f.type === 'stageTransition') {
+      return item.scaffoldTransition === f.value
+    }
+    return true
+  })
+})
+
 const totalTracePages = computed(() => {
-  const total = overview.value?.recentTraces?.length ?? 0
+  const total = filteredRecentTraces.value.length
   return Math.max(1, Math.ceil(total / TRACE_PAGE_SIZE))
 })
 
 const pagedRecentTraces = computed(() => {
-  const list = overview.value?.recentTraces ?? []
+  const list = filteredRecentTraces.value
   const safePage = Math.min(Math.max(1, tracePage.value), totalTracePages.value)
   const start = (safePage - 1) * TRACE_PAGE_SIZE
   return list.slice(start, start + TRACE_PAGE_SIZE)
@@ -685,11 +744,16 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="intentMetrics.bars.length" class="obs-intent-bars">
-            <div
+            <button
               v-for="row in intentMetrics.bars"
               :key="row.intent"
-              class="obs-intent-bar-row"
+              type="button"
+              class="obs-intent-bar-row obs-filter-trigger"
+              :class="{ 'is-filtered': isFilterActive('intent', row.intent) }"
+              :aria-pressed="isFilterActive('intent', row.intent)"
+              :title="`按「${row.label}」筛选最近追踪`"
               :data-testid="`agent-obs-intent-${row.intent}`"
+              @click="toggleTraceFilter({ type: 'intent', value: row.intent, label: `意图：${row.label}` })"
             >
               <div class="obs-intent-bar-label">
                 <span>{{ row.label }}</span>
@@ -701,7 +765,7 @@ onBeforeUnmount(() => {
                   :style="{ width: `${row.invocations > 0 ? Math.max(4, row.pct) : 0}%` }"
                 ></span>
               </div>
-            </div>
+            </button>
           </div>
           <p v-else class="obs-empty-inline">暂未产生混合意图路由统计样本。</p>
         </section>
@@ -751,26 +815,34 @@ onBeforeUnmount(() => {
 
           <div class="obs-stop-section" data-testid="agent-obs-stop-reasons">
             <div class="obs-stop-categories">
-              <span
+              <button
                 v-for="cat in resiliencePanel.stopCategories"
                 :key="cat.key"
-                class="obs-stop-cat-pill"
-                :class="`is-${cat.tone}`"
+                type="button"
+                class="obs-stop-cat-pill obs-filter-chip"
+                :class="[`is-${cat.tone}`, { 'is-filtered': isFilterActive('stopCategory', cat.key) }]"
+                :aria-pressed="isFilterActive('stopCategory', cat.key)"
+                :data-testid="`agent-obs-stop-cat-${cat.key}`"
+                @click="toggleTraceFilter({ type: 'stopCategory', value: cat.key, label: `停机分类：${cat.label}` })"
               >
                 <span>{{ cat.label }}</span>
                 <strong>{{ cat.count }}</strong>
-              </span>
+              </button>
             </div>
             <div v-if="resiliencePanel.stopReasonItems.length" class="obs-stop-reason-list">
-              <span
+              <button
                 v-for="sr in resiliencePanel.stopReasonItems"
                 :key="sr.key"
-                class="obs-subagent-chip"
+                type="button"
+                class="obs-subagent-chip obs-filter-chip"
+                :class="{ 'is-filtered': isFilterActive('stopReason', sr.key) }"
+                :aria-pressed="isFilterActive('stopReason', sr.key)"
                 :data-testid="`agent-obs-stop-${sr.key}`"
+                @click="toggleTraceFilter({ type: 'stopReason', value: sr.key, label: `停机原因：${sr.label}` })"
               >
                 <strong>{{ sr.label }}</strong>
                 <span>{{ sr.count }} 次</span>
-              </span>
+              </button>
             </div>
           </div>
 
@@ -862,6 +934,16 @@ onBeforeUnmount(() => {
               <strong>数值越界</strong>
               <span>{{ faithfulnessPanel.unsupportedNumberCount }} 次</span>
             </span>
+            <template v-if="faithfulnessPanel.hasCragOrPatchData">
+              <span class="obs-subagent-chip" data-testid="agent-obs-crag-stats">
+                <strong>CRAG 门控</strong>
+                <span>直通 {{ faithfulnessPanel.cragCorrectCount }} · 裁剪 {{ faithfulnessPanel.cragAmbiguousCount }} · 改写 {{ faithfulnessPanel.cragIncorrectRewrittenCount }} · 降级 {{ faithfulnessPanel.cragIncorrectFallbackCount }}</span>
+              </span>
+              <span class="obs-subagent-chip" data-testid="agent-obs-patch-stats">
+                <strong>流式核校建议</strong>
+                <span>发出 {{ faithfulnessPanel.patchEmittedCount }} / 触发 {{ faithfulnessPanel.patchTriggeredCount }}</span>
+              </span>
+            </template>
           </div>
         </section>
 
@@ -949,10 +1031,19 @@ onBeforeUnmount(() => {
                       v-for="cell in row.cells"
                       :key="cell.key"
                       :style="heatmapCellStyle(cell.count, scaffoldingPanel.maxCellCount)"
-                      :class="{ 'is-nonzero': cell.count > 0 }"
+                      :class="{ 'is-nonzero': cell.count > 0, 'is-filtered': isFilterActive('stageTransition', cell.key) }"
                       :title="`${cell.key}：${cell.count} 次`"
                     >
-                      {{ cell.count }}
+                      <button
+                        type="button"
+                        class="obs-heatmap-cell-btn"
+                        :aria-pressed="isFilterActive('stageTransition', cell.key)"
+                        :aria-label="`筛选跃迁 ${cell.key}（${cell.count} 次）`"
+                        :data-testid="`agent-obs-heat-btn-${cell.key}`"
+                        @click="toggleTraceFilter({ type: 'stageTransition', value: cell.key, label: `元认知跃迁：${cell.key}` })"
+                      >
+                        {{ cell.count }}
+                      </button>
                     </td>
                   </tr>
                 </tbody>
@@ -1103,11 +1194,28 @@ onBeforeUnmount(() => {
           <header class="obs-panel-head">
             <h2>最近脱敏执行追踪时间线</h2>
             <span v-if="overview.recentTraces.length" class="obs-hitl-total">
-              共 {{ overview.recentTraces.length }} 条
+              {{ activeTraceFilter ? `命中 ${filteredRecentTraces.length} / ${overview.recentTraces.length} 条` : `共 ${overview.recentTraces.length} 条` }}
             </span>
           </header>
 
-          <ul v-if="overview.recentTraces.length" class="obs-trace-list">
+          <div
+            v-if="activeTraceFilter"
+            class="obs-trace-filter-bar"
+            role="status"
+            data-testid="agent-obs-trace-filter-bar"
+          >
+            <span>当前筛选：<strong>{{ activeTraceFilter.label }}</strong>（命中 {{ filteredRecentTraces.length }} / {{ overview.recentTraces.length }} 条）</span>
+            <button
+              type="button"
+              class="button button-outline button-small"
+              data-testid="agent-obs-clear-filter"
+              @click="clearTraceFilter"
+            >
+              清除筛选
+            </button>
+          </div>
+
+          <ul v-if="filteredRecentTraces.length" class="obs-trace-list">
             <li
               v-for="(item, idx) in pagedRecentTraces"
               :key="`${item.traceId}-${idx}`"
@@ -1163,6 +1271,9 @@ onBeforeUnmount(() => {
               </div>
             </li>
           </ul>
+          <p v-else-if="activeTraceFilter" class="obs-empty-inline" data-testid="agent-obs-filtered-empty">
+            当前筛选条件下暂无脱敏轨迹记录，可点击「清除筛选」查看全部。
+          </p>
           <nav
             v-if="totalTracePages > 1"
             class="obs-traces-pagination no-print"
@@ -1179,7 +1290,7 @@ onBeforeUnmount(() => {
               <ChevronLeft :size="14" />上一页
             </button>
             <span class="obs-traces-page-status">
-              第 {{ tracePage }} / {{ totalTracePages }} 页 · 共 {{ overview.recentTraces.length }} 条追踪
+              第 {{ tracePage }} / {{ totalTracePages }} 页 · 共 {{ filteredRecentTraces.length }} 条追踪
             </span>
             <button
               type="button"
@@ -1960,5 +2071,63 @@ onBeforeUnmount(() => {
   .obs-hitl-legend {
     grid-template-columns: 1fr;
   }
+}
+
+.obs-filter-trigger {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--motion), background-color var(--motion);
+}
+
+.obs-filter-trigger:hover,
+.obs-filter-trigger.is-filtered {
+  border-color: var(--border-focus);
+  background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
+}
+
+.obs-filter-chip {
+  cursor: pointer;
+  transition: border-color var(--motion), box-shadow var(--motion);
+}
+
+.obs-filter-chip:hover,
+.obs-filter-chip.is-filtered {
+  border-color: var(--border-focus);
+  box-shadow: var(--focus-ring-soft);
+}
+
+.obs-heatmap-table td.is-filtered {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+.obs-heatmap-cell-btn {
+  width: 100%;
+  height: 100%;
+  min-height: 28px;
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.obs-trace-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13px;
 }
 </style>

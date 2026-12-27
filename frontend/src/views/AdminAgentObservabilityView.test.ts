@@ -631,4 +631,96 @@ describe('AdminAgentObservabilityView', () => {
     expect(wrapper.get('[data-testid="agent-obs-copy-error"]').text()).toContain('复制 Trace ID 失败')
     wrapper.unmount()
   })
+
+  it('cross-filters recent traces by intent, stop reason, and heatmap transition cell with clear reset', async () => {
+    learning.fetchAgentObservabilityOverview.mockResolvedValueOnce(sampleOverview({
+      intents: [
+        { intent: 'CONCEPT_QA', displayLabel: '概念辨析与图谱溯源', invocations: 2 },
+        { intent: 'DIAGNOSIS_AND_PLAN', displayLabel: '学情诊断与学习规划', invocations: 1 },
+      ],
+      faithfulness: {
+        auditedRuns: 4,
+        verifiedRuns: 2,
+        cautionRuns: 1,
+        contradictionAlertRuns: 1,
+        avgSymbolicEntailment: 0.75,
+        avgContradictionRate: 0.125,
+        avgNetFidelity: 0.625,
+        avgTripleCoverage: 0.8,
+        directionInversionCount: 1,
+        negationConflictCount: 0,
+        qualifierOmittedCount: 1,
+        unsupportedNumberCount: 0,
+        cragCorrectCount: 5,
+        cragAmbiguousCount: 2,
+        cragIncorrectRewrittenCount: 1,
+        cragIncorrectFallbackCount: 1,
+        patchTriggeredCount: 2,
+        patchEmittedCount: 2,
+      },
+      scaffolding: {
+        planningTurns: 2,
+        monitoringTurns: 3,
+        adjustingTurns: 1,
+        fadedTurns: 1,
+        automationBiasInterceptions: 0,
+        completedPmaLoops: 1,
+        stageTransitions: { 'PLANNING->MONITORING': 2, 'MONITORING->FADED': 1 },
+      },
+      recentTraces: [
+        {
+          traceId: 'trace-a',
+          anonSessionTag: 'STU-A',
+          activityType: 'TUTOR_STREAM',
+          engine: 'agentscope-v3',
+          socraticMode: false,
+          delegatedAgents: [],
+          toolCount: 1,
+          durationMs: 300,
+          estimatedTokens: 200,
+          status: 'SUCCESS',
+          routedIntent: 'CONCEPT_QA',
+          stopReason: 'NORMAL_DONE',
+          scaffoldTransition: 'PLANNING->MONITORING',
+          timestamp: '2026-12-27T08:00:00Z',
+        },
+        {
+          traceId: 'trace-b',
+          anonSessionTag: 'STU-B',
+          activityType: 'TUTOR_STREAM',
+          engine: 'agentscope-v3',
+          socraticMode: false,
+          delegatedAgents: [],
+          toolCount: 2,
+          durationMs: 420,
+          estimatedTokens: 320,
+          status: 'SUCCESS',
+          routedIntent: 'DIAGNOSIS_AND_PLAN',
+          stopReason: 'BUDGET_EXHAUSTED',
+          scaffoldTransition: 'MONITORING->FADED',
+          timestamp: '2026-12-27T08:01:00Z',
+        },
+      ],
+    }))
+
+    const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="agent-obs-trace-row"]')).toHaveLength(2)
+
+    await wrapper.get('[data-testid="agent-obs-intent-DIAGNOSIS_AND_PLAN"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="agent-obs-trace-row"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="agent-obs-trace-filter-bar"]').text()).toContain('命中 1 / 2 条')
+
+    await wrapper.get('[data-testid="agent-obs-clear-filter"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="agent-obs-trace-row"]')).toHaveLength(2)
+
+    await wrapper.get('[data-testid="agent-obs-tab-pedagogy"]').trigger('click')
+    expect(wrapper.get('[data-testid="agent-obs-crag-stats"]').text()).toContain('直通 5')
+    expect(wrapper.get('[data-testid="agent-obs-patch-stats"]').text()).toContain('发出 2 / 触发 2')
+
+    await wrapper.get('[data-testid="agent-obs-heat-btn-PLANNING->MONITORING"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="agent-obs-trace-row"]')).toHaveLength(1)
+    expect(wrapper.text()).toContain('STU-A')
+    wrapper.unmount()
+  })
 })

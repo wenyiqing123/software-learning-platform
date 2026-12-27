@@ -350,6 +350,16 @@ export interface FaithfulnessAuditView {
   warningSummaries: string[]
   claimVerdicts: ClaimVerdictView[]
 }
+export interface FaithfulnessPatchView {
+  status: 'READY' | 'RULE_FALLBACK' | string
+  triggerReason: string
+  summary: string
+  suggestedRevision: string
+  correctedClaims: string[]
+  citedIndices: number[]
+  generatedMs: number
+  modelAssisted: boolean
+}
 export interface TutorHintEvidence { subject: string; predicate: string; object: string; score: number }
 export type TutorIntentCode =
   | 'CONCEPT_QA'
@@ -1244,6 +1254,7 @@ export interface AgentRecentTraceItem {
   planStatus?: string | null
   runId?: string | null
   stopReason?: AgentStopReason | string | null
+  scaffoldTransition?: string | null
 }
 
 export interface AgentBulkheadDomainStat {
@@ -1354,6 +1365,12 @@ export interface AgentFaithfulnessMetrics {
   negationConflictCount: number
   qualifierOmittedCount: number
   unsupportedNumberCount: number
+  cragCorrectCount?: number
+  cragAmbiguousCount?: number
+  cragIncorrectRewrittenCount?: number
+  cragIncorrectFallbackCount?: number
+  patchTriggeredCount?: number
+  patchEmittedCount?: number
 }
 
 export interface AgentObservabilityOverview {

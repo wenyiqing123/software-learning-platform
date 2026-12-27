@@ -11,6 +11,7 @@ import type {
   AgentSteerAction,
   Course,
   FaithfulnessAuditView,
+  FaithfulnessPatchView,
   HitlProposalItem,
   KnowledgePoint,
   LocalFileContextPayload,
@@ -135,6 +136,7 @@ const streamingIntentRoute = ref<TutorIntentRoute | null>(null)
 const streamingExecutionPlan = ref<TutorExecutionPlan | null>(null)
 const streamingScaffold = ref<MetacognitiveScaffoldView | null>(null)
 const streamingFaithfulnessAudit = ref<FaithfulnessAuditView | null>(null)
+const streamingFaithfulnessPatch = ref<FaithfulnessPatchView | null>(null)
 const unlockedL3HintKeys = ref<string[]>([])
 const streamingHitlProposals = ref<HitlProposalItem[]>([])
 const activeRunId = ref('')
@@ -1180,6 +1182,7 @@ function clearStreamingRuntimeFields() {
   streamingCheckpoints.value = []
   streamingScaffold.value = null
   streamingFaithfulnessAudit.value = null
+  streamingFaithfulnessPatch.value = null
   steerBusy.value = false
   steerFeedback.value = ''
   steerError.value = ''
@@ -1785,6 +1788,10 @@ function handleRuntimeStreamEvent(name: string, payload: any, activeSessionId: n
     // 流式输出阶段仅缓存核验结果，待 done 一次性挂载到消息卡片以避免界面闪烁
     streamingFaithfulnessAudit.value = payload as FaithfulnessAuditView
   }
+  if (name === 'faithfulness_patch' && payload && typeof payload === 'object') {
+    // 仅缓存自动核校建议卡片，严禁回写或闪烁已输出正文
+    streamingFaithfulnessPatch.value = payload as FaithfulnessPatchView
+  }
   if (name === 'loop_state' && payload && typeof payload === 'object') {
     const ev = payload as AgentLoopTransitionEvent
     if (ev.runId) {
@@ -1930,6 +1937,7 @@ async function finalizeStreamAnswer(
   )
   const mergedScaffold = (data.metacognitiveScaffold as MetacognitiveScaffoldView | undefined) || streamingScaffold.value
   const mergedFaithfulness = (data.faithfulnessAudit as FaithfulnessAuditView | undefined) || streamingFaithfulnessAudit.value || undefined
+  const mergedFaithfulnessPatch = (data.faithfulnessPatch as FaithfulnessPatchView | undefined) || streamingFaithfulnessPatch.value || undefined
   const doneProposals = Array.isArray(data.hitlProposals) ? (data.hitlProposals as HitlProposalItem[]) : []
   const mergedHitlProposals = doneProposals.length
     ? doneProposals.map((item: HitlProposalItem) => hitlProposalOverrides.value[item.proposalId] || item)
@@ -1953,6 +1961,7 @@ async function finalizeStreamAnswer(
     ...(mergedPlan ? { executionPlan: mergedPlan } : {}),
     ...(mergedScaffold && mergedScaffold.stage !== 'NONE' ? { metacognitiveScaffold: mergedScaffold } : {}),
     ...(mergedFaithfulness ? { faithfulnessAudit: mergedFaithfulness } : {}),
+    ...(mergedFaithfulnessPatch ? { faithfulnessPatch: mergedFaithfulnessPatch } : {}),
     ...(mergedHitlProposals.length ? { hitlProposals: mergedHitlProposals } : {}),
     ...(finalSocratic ? { socraticMode: true } : {}),
     ...(resolvedRunId ? { runId: resolvedRunId } : {}),

@@ -498,6 +498,47 @@ describe('TutorAnswerCard', () => {
       },
     })
     expect(zeroWrapper.find('[data-testid="tutor-faithfulness-card"]').exists()).toBe(false)
+
+    // 存在 faithfulnessPatch 时在忠实度面板内展示自动核校建议卡片并支持点击证据定位
+    const patchWrapper = mount(TutorAnswerCard, {
+      props: {
+        canRegenerate: true,
+        item: {
+          answer: '黑盒测试需要检查内部代码。',
+          triples: [{ subject: '黑盒测试', predicate: '依据', object: '软件需求规格说明书' }],
+          faithfulnessAudit: {
+            riskLevel: 'CONTRADICTION_ALERT',
+            symbolicEntailment: 0.2,
+            contradictionRate: 0.5,
+            netFidelity: -0.3,
+            tripleCoverage: 0.5,
+            totalClaims: 1,
+            supportedClaims: 0,
+            partialClaims: 0,
+            unsupportedClaims: 0,
+            contradictedClaims: 1,
+            warningSummaries: ['黑盒测试与内部代码陈述冲突'],
+            claimVerdicts: [],
+          },
+          faithfulnessPatch: {
+            status: 'READY',
+            triggerReason: 'CONTRADICTED_CLAIM',
+            summary: '黑盒测试关注外部规格而非内部源码',
+            suggestedRevision: '黑盒测试依据软件需求规格说明书设计用例[1]。',
+            correctedClaims: ['已修正测试依据描述'],
+            citedIndices: [1],
+            generatedMs: 420,
+            modelAssisted: true,
+          },
+        },
+      },
+    })
+    const patchCard = patchWrapper.get('[data-testid="tutor-faithfulness-patch-card"]')
+    expect(patchCard.text()).toContain('图谱证据自动核校建议')
+    expect(patchCard.text()).toContain('模型核校建议')
+    expect(patchCard.get('[data-testid="tutor-faithfulness-patch-revision"]').text()).toContain('[1]')
+    await patchCard.get('.tutor-claim-cite-btn').trigger('click')
+    expect(patchWrapper.emitted('inspect-citation')).toHaveLength(1)
   })
 
   it('renders EAPD mixed-initiative bar during probing, emits prefill-reply and bailout-explain, respects interactionBusy, and shows self-bridged / probe-link states', async () => {

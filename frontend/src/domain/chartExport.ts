@@ -1,9 +1,11 @@
 import * as echarts from 'echarts/core'
-import { BarChart, HeatmapChart, LineChart, RadarChart } from 'echarts/charts'
+import { BarChart, HeatmapChart, LineChart, RadarChart, ScatterChart } from 'echarts/charts'
 import {
   AriaComponent,
   GridComponent,
   LegendComponent,
+  MarkAreaComponent,
+  MarkLineComponent,
   RadarComponent,
   ToolboxComponent,
   TooltipComponent,
@@ -18,9 +20,12 @@ echarts.use([
   LineChart,
   HeatmapChart,
   RadarChart,
+  ScatterChart,
   GridComponent,
   TooltipComponent,
   LegendComponent,
+  MarkLineComponent,
+  MarkAreaComponent,
   VisualMapComponent,
   ToolboxComponent,
   AriaComponent,

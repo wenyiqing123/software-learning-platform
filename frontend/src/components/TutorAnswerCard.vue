@@ -190,6 +190,16 @@ const activeFaithfulness = computed<FaithfulnessAuditView | null>(() => {
   }
   return audit
 })
+const activeFaithfulnessPatch = computed(() => {
+  const patch = props.item.faithfulnessPatch
+  if (props.item.error || !patch || !props.item.triples?.length) {
+    return null
+  }
+  if (!patch.summary && !patch.suggestedRevision && !patch.correctedClaims?.length) {
+    return null
+  }
+  return patch
+})
 const faithfulnessToneClass = computed(() => {
   const risk = (activeFaithfulness.value?.riskLevel || '').toUpperCase()
   if (risk === 'VERIFIED') return 'is-verified'
@@ -658,6 +668,44 @@ onBeforeUnmount(() => {
             <p v-if="verdict.reason" class="tutor-claim-reason">{{ verdict.reason }}</p>
           </li>
         </ul>
+        <div
+          v-if="activeFaithfulnessPatch"
+          class="tutor-faithfulness-patch-card"
+          data-testid="tutor-faithfulness-patch-card"
+        >
+          <div class="tutor-faithfulness-patch-head">
+            <strong>图谱证据自动核校建议</strong>
+            <span class="tutor-faithfulness-patch-badge" :class="activeFaithfulnessPatch.modelAssisted ? 'is-model' : 'is-rule'">
+              {{ activeFaithfulnessPatch.modelAssisted ? '模型核校建议' : '规则核校提示' }}
+            </span>
+          </div>
+          <p v-if="activeFaithfulnessPatch.summary" class="tutor-faithfulness-patch-summary">
+            {{ activeFaithfulnessPatch.summary }}
+          </p>
+          <p
+            v-if="activeFaithfulnessPatch.suggestedRevision"
+            class="tutor-faithfulness-patch-revision"
+            data-testid="tutor-faithfulness-patch-revision"
+          >
+            {{ activeFaithfulnessPatch.suggestedRevision }}
+          </p>
+          <ul v-if="activeFaithfulnessPatch.correctedClaims?.length" class="tutor-faithfulness-patch-list">
+            <li v-for="(line, pIdx) in activeFaithfulnessPatch.correctedClaims" :key="`fp-${pIdx}`">
+              {{ line }}
+            </li>
+          </ul>
+          <div v-if="activeFaithfulnessPatch.citedIndices?.length" class="tutor-faithfulness-patch-cites">
+            <button
+              v-for="citeIdx in activeFaithfulnessPatch.citedIndices"
+              :key="`fp-cite-${citeIdx}`"
+              type="button"
+              class="tutor-claim-cite-btn"
+              @click="focusEvidenceCitation(citeIdx)"
+            >
+              定位证据 [{{ citeIdx }}]
+            </button>
+          </div>
+        </div>
         <div v-if="canReviseByEvidence" class="tutor-faithfulness-actions">
           <button
             type="button"
@@ -1946,6 +1994,72 @@ onBeforeUnmount(() => {
 
 .tutor-faithfulness-revise-btn:hover {
   background: var(--accent-soft);
+}
+
+.tutor-faithfulness-patch-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-tint);
+  border: 1px solid var(--border-soft);
+}
+
+.tutor-faithfulness-patch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.tutor-faithfulness-patch-badge {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tutor-faithfulness-patch-badge.is-model {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.tutor-faithfulness-patch-badge.is-rule {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+}
+
+.tutor-faithfulness-patch-summary,
+.tutor-faithfulness-patch-revision {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.tutor-faithfulness-patch-revision {
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-soft);
+  border-left: 2px solid var(--accent);
+}
+
+.tutor-faithfulness-patch-list {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.tutor-faithfulness-patch-cites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .tutor-self-bridged-pill {

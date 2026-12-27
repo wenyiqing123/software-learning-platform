@@ -252,4 +252,25 @@ describe('EvaluationAdminView', () => {
     expect(wrapper.get('[data-testid="eval-pack-warning"]').text()).toContain('智能体运行观测数据暂不可用')
     wrapper.unmount()
   })
+
+  it('renders Paas quadrant scatter container when >=2 valid z-score points exist and honest empty state when SD=0/missing', async () => {
+    learning.evaluationSummary.mockResolvedValueOnce([
+      { conditionKey: 'AMS_ADAPTIVE', sampleCount: 6, feedbackCount: 6, meanZPerformance: 0.52, meanZEffort: -0.41, meanInstructionalEfficiency: 0.658 },
+      { conditionKey: 'METHODS', sampleCount: 6, feedbackCount: 6, meanZPerformance: -0.35, meanZEffort: 0.44, meanInstructionalEfficiency: -0.559 },
+    ])
+    const validWrapper = mount(EvaluationAdminView)
+    await flushPromises()
+    expect(validWrapper.find('[data-testid="eval-paas-scatter-canvas"]').exists()).toBe(true)
+    expect(validWrapper.find('[data-testid="eval-paas-scatter-export"]').exists()).toBe(true)
+    validWrapper.unmount()
+
+    learning.evaluationSummary.mockResolvedValueOnce([
+      { conditionKey: 'METHODS', sampleCount: 2, feedbackCount: 2, meanZPerformance: null, meanZEffort: null },
+    ])
+    const emptyWrapper = mount(EvaluationAdminView)
+    await flushPromises()
+    expect(emptyWrapper.get('[data-testid="eval-paas-scatter-empty"]').text()).toContain('有效标准化坐标点不足 2 组')
+    expect(emptyWrapper.find('[data-testid="eval-paas-scatter-canvas"]').exists()).toBe(false)
+    emptyWrapper.unmount()
+  })
 })
