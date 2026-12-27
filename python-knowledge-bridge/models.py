@@ -136,3 +136,11 @@ class TriplesUpsertResponse(CamelModel):
     skipped_duplicates: int
     failed_items: List[FailedTripleItem] = Field(default_factory=list)
     affected_entities: List[str] = Field(default_factory=list)
+
+
+class GraphSnapshotResponse(CamelModel):
+    space_id: int
+    entity_count: int
+    triple_count: int
+    entities: List[str] = Field(default_factory=list)
+    triples: List[List[str]] = Field(default_factory=list)

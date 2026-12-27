@@ -30,6 +30,8 @@ class Settings:
     runtime_space3_sidecar_path: Optional[Path] = None
     writable_space_ids: FrozenSet[int] = WRITABLE_GRAPH_SPACES
     internal_token: str = ""
+    hybrid_ppr_enabled: bool = True
+    scoring_cache_size: int = 2048
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -51,6 +53,12 @@ class Settings:
             else (bridge_root / "nebula" / "space3_runtime_provenance.json").resolve()
         )
         internal_token = (os.getenv("PYTHON_BRIDGE_INTERNAL_TOKEN") or "").strip()
+        ppr_env = (os.getenv("BRIDGE_HYBRID_PPR_ENABLED") or "true").strip().lower()
+        hybrid_ppr_enabled = ppr_env not in {"0", "false", "no", "off"}
+        try:
+            scoring_cache_size = max(0, int(os.getenv("BRIDGE_SCORING_CACHE_SIZE", "2048")))
+        except ValueError:
+            scoring_cache_size = 2048
 
         return cls(
             bridge_root=bridge_root,
@@ -73,4 +81,6 @@ class Settings:
             runtime_space3_sidecar_path=runtime_space3_path,
             writable_space_ids=WRITABLE_GRAPH_SPACES,
             internal_token=internal_token,
+            hybrid_ppr_enabled=hybrid_ppr_enabled,
+            scoring_cache_size=scoring_cache_size,
         )

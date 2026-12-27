@@ -9,12 +9,13 @@ import re
 import uuid
 from typing import List, Optional
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 
 from config import Settings
 from file_parser import MAX_FILES_PER_REQUEST, MAX_FILE_BYTES, parse_file_bytes, parse_pptx_slides
 from models import (
+    GraphSnapshotResponse,
     ParseFilesResponse,
     ParsePptxSlidesResponse,
     RetrieveRequest,
@@ -249,6 +250,23 @@ def upsert_knowledge_triples_internal(request: TriplesUpsertRequest) -> TriplesU
     except Exception as exc:
         logger.exception("[traceId=%s] 知识图谱受控写入失败", REQUEST_ID_CTX.get(), exc_info=exc)
         raise HTTPException(status_code=503, detail="知识图谱写入服务暂不可用") from exc
+
+
+@app.get(
+    "/internal/knowledge/graph-snapshot",
+    response_model=GraphSnapshotResponse,
+    dependencies=[Depends(_require_internal_token)],
+)
+def get_knowledge_graph_snapshot_internal(
+    space_id: int = Query(default=3, alias="spaceId", ge=1),
+) -> GraphSnapshotResponse:
+    try:
+        return knowledge_service.get_graph_snapshot(space_id=space_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("[traceId=%s] 读取知识图谱拓扑快照失败", REQUEST_ID_CTX.get(), exc_info=exc)
+        raise HTTPException(status_code=503, detail="知识图谱快照服务暂不可用") from exc
 
 
 if __name__ == "__main__":

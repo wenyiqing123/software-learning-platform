@@ -13,6 +13,7 @@ from entity_resolver import EntityResolver
 from models import (
     EntityHit,
     FailedTripleItem,
+    GraphSnapshotResponse,
     RetrieveRequest,
     RetrieveResponse,
     TripleHit,
@@ -21,6 +22,7 @@ from models import (
     TriplesUpsertResponse,
 )
 from nebula_retriever import NebulaRetriever
+from ppr_hybrid_ranker import PprHybridIndex
 from prompt_builder import build_original_prompt
 from provenance_index import ProvenanceIndex, make_triple_key
 from scoring import SemanticScorer
@@ -59,6 +61,7 @@ class KnowledgeService:
                 runtime_sidecars=runtime_sidecars,
             )
         self._triple_cache: Dict[int, Tuple[float, List[List[str]]]] = {}
+        self._ppr_index_cache: Dict[int, Tuple[float, PprHybridIndex]] = {}
         self._cache_lock = threading.RLock()
         self._space_locks: Dict[int, threading.Lock] = {}
 
@@ -99,21 +102,51 @@ class KnowledgeService:
                     seen.add(key)
                     triples.append(triple)
 
-        if request.top_k:
-            self._hybrid_supplement(
-                question=request.question,
-                space_id=space_id,
-                relation=request.relation,
-                resolved_entities=entities,
-                seen=seen,
-                triples=triples,
-            )
+        use_hybrid_ppr = bool(
+            request.top_k
+            and space_id >= 2
+            and getattr(self.settings, "hybrid_ppr_enabled", True)
+        )
+        ppr_index = self._ppr_index(space_id) if use_hybrid_ppr else None
+        seed_names = [e.canonical_name for e in entities if e.canonical_name]
 
-        scores = self.scorer.score(request.question, triples)
+        if request.top_k:
+            if ppr_index is not None:
+                ppr_added = ppr_index.supplement_candidates(
+                    question=request.question,
+                    seed_entities=seed_names,
+                    relation=request.relation,
+                    max_add=24,
+                    existing_seen=seen,
+                )
+                for row in ppr_added:
+                    key = (row[0], row[1], row[2])
+                    if key not in seen:
+                        seen.add(key)
+                        triples.append(row)
+            else:
+                self._hybrid_supplement(
+                    question=request.question,
+                    space_id=space_id,
+                    relation=request.relation,
+                    resolved_entities=entities,
+                    seen=seen,
+                    triples=triples,
+                )
+
+        scores = self._invoke_scorer(request.question, triples, space_id=space_id)
 
         # Select the highest scoring candidates first. Prompt formatting itself
         # remains the original make_qa4ft.py template and ordering behavior.
-        if request.top_k and len(triples) > request.top_k:
+        if use_hybrid_ppr and ppr_index is not None and triples:
+            triples, scores = ppr_index.fuse_and_rank(
+                question=request.question,
+                seed_entities=seed_names,
+                candidate_triples=triples,
+                dense_scores=scores,
+                top_k=request.top_k,
+            )
+        elif request.top_k and len(triples) > request.top_k:
             ranked = sorted(zip(triples, scores), key=lambda item: item[1], reverse=True)
             ranked = ranked[: request.top_k]
             triples = [item[0] for item in ranked]
@@ -185,7 +218,53 @@ class KnowledgeService:
             ]
             with self._cache_lock:
                 self._triple_cache[space_id] = (now, cleaned)
+                self._ppr_index_cache.pop(space_id, None)
             return cleaned
+
+    def _invoke_scorer(self, question: str, triples: Sequence[Sequence[str]], space_id: int) -> List[float]:
+        try:
+            return self.scorer.score(question, triples, space_id=space_id)
+        except TypeError:
+            return self.scorer.score(question, triples)
+
+    def _ppr_index(self, space_id: int) -> Optional[PprHybridIndex]:
+        catalog = self._triple_catalog(space_id)
+        if not catalog:
+            return None
+        with self._cache_lock:
+            triple_entry = self._triple_cache.get(space_id)
+            stamp = triple_entry[0] if triple_entry else time.time()
+            cached = self._ppr_index_cache.get(space_id)
+            if cached and cached[0] == stamp:
+                return cached[1]
+        index = PprHybridIndex(catalog)
+        with self._cache_lock:
+            self._ppr_index_cache[space_id] = (stamp, index)
+        return index
+
+    def get_graph_snapshot(self, space_id: int = 3, max_triples: int = 10000) -> GraphSnapshotResponse:
+        sid = int(space_id)
+        writable = getattr(self.settings, "writable_space_ids", frozenset({3}))
+        if sid not in writable:
+            raise PermissionError(f"仅允许导出受控扩展图空间 {sorted(writable)} 的拓扑快照，拒绝 space_id={sid}")
+        catalog = self._triple_catalog(sid)
+        capped = [list(row[:3]) for row in catalog[: max(1, max_triples)] if len(row) >= 3]
+        entity_set = []
+        seen_entities = set()
+        for s, _, o in capped:
+            if s and s not in seen_entities:
+                seen_entities.add(s)
+                entity_set.append(s)
+            if o and o not in seen_entities:
+                seen_entities.add(o)
+                entity_set.append(o)
+        return GraphSnapshotResponse(
+            space_id=sid,
+            entity_count=len(entity_set),
+            triple_count=len(capped),
+            entities=entity_set,
+            triples=capped,
+        )
 
     @staticmethod
     def _uncovered_query_terms(question: str, resolved_entities: Sequence[EntityHit]) -> List[str]:
@@ -325,6 +404,9 @@ class KnowledgeService:
             self.resolver._catalog_cache.pop(space_id, None)
         with self._cache_lock:
             self._triple_cache.pop(space_id, None)
+            self._ppr_index_cache.pop(space_id, None)
+        if hasattr(self.scorer, "invalidate_space"):
+            self.scorer.invalidate_space(space_id)
         if provenance_entries:
             self.provenance_index.register_entries(space_id, provenance_entries)
 
