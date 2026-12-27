@@ -37,6 +37,39 @@ vi.mock('./composables/useSystemStatus', () => ({
 }))
 vi.mock('./api/client', () => ({ learningApi: { logout: vi.fn() } }))
 
+const BASE_NAV_ROUTES = [
+  '/dashboard',
+  '/courses',
+  '/notes',
+  '/knowledge',
+  '/mastery-map',
+  '/tutor',
+  '/micro-lessons',
+  '/practice',
+  '/adaptive-practice',
+  '/wrong-book',
+  '/review',
+  '/flashcards',
+  '/study-plan',
+  '/recommendations',
+  '/experiment-tasks',
+  '/evaluation',
+  '/learning-report',
+  '/guide',
+  '/teaching-dashboard',
+  '/admin/users',
+  '/admin/content',
+  '/admin/experiments',
+].map((path) => ({ path, component: { template: '<div />' } }))
+
+function createNavRouter(overrides: Array<{ path: string; component: { template: string } }> = []) {
+  const overridePaths = new Set(overrides.map((r) => r.path))
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [...overrides, ...BASE_NAV_ROUTES.filter((r) => !overridePaths.has(r.path))],
+  })
+}
+
 describe('App role navigation', () => {
   beforeEach(() => {
     metricsState.overview.value = null
@@ -45,13 +78,7 @@ describe('App role navigation', () => {
   })
   it('renders two-level administrator navigation with active submenus, breadcrumb sync and collapsed flyout', async () => {
     session.user.value = { id: 1, username: 'admin', displayName: '管理员', role: 'ADMIN' }
-    const routes = [
-      { path: '/teaching-dashboard', component: { template: '<div />' } },
-      { path: '/admin/users', component: { template: '<div />' } },
-      { path: '/admin/content', component: { template: '<div />' } },
-      { path: '/admin/experiments', component: { template: '<div />' } },
-    ]
-    const router = createRouter({ history: createMemoryHistory(), routes })
+    const router = createNavRouter()
     await router.push('/teaching-dashboard')
     await router.isReady()
     const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
@@ -124,12 +151,7 @@ describe('App role navigation', () => {
 
   it('highlights only the matching query submenu item for shared admin center paths', async () => {
     session.user.value = { id: 1, username: 'admin', displayName: '管理员', role: 'ADMIN' }
-    const routes = [
-      { path: '/teaching-dashboard', component: { template: '<div />' } },
-      { path: '/admin/content', component: { template: '<div />' } },
-      { path: '/admin/experiments', component: { template: '<div />' } },
-    ]
-    const router = createRouter({ history: createMemoryHistory(), routes })
+    const router = createNavRouter()
     await router.push('/admin/content?tab=ppt-pipeline')
     await router.isReady()
     const wrapper = mount(App, { global: { plugins: [router] } })
@@ -174,12 +196,7 @@ describe('App role navigation', () => {
     localStorage.setItem('slp-access-token', 'admin-token-nav-badge')
     session.user.value = { id: 1, username: 'admin', displayName: '管理员', role: 'ADMIN' }
 
-    const routes = [
-      { path: '/teaching-dashboard', component: { template: '<div />' } },
-      { path: '/admin/content', component: { template: '<div />' } },
-      { path: '/dashboard', component: { template: '<div />' } },
-    ]
-    const router = createRouter({ history: createMemoryHistory(), routes })
+    const router = createNavRouter()
     await router.push('/admin/content?tab=ppt-pipeline')
     await router.isReady()
     const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
@@ -230,15 +247,7 @@ describe('App role navigation', () => {
 
   it('renders exactly five primary navigation items for student and does not render admin items', async () => {
     session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
-    const routes = [
-      { path: '/dashboard', component: { template: '<div />' } },
-      { path: '/courses', component: { template: '<div />' } },
-      { path: '/knowledge', component: { template: '<div />' } },
-      { path: '/practice', component: { template: '<div />' } },
-      { path: '/study-plan', component: { template: '<div />' } },
-      { path: '/experiment-tasks', component: { template: '<div />' } },
-    ]
-    const router = createRouter({ history: createMemoryHistory(), routes })
+    const router = createNavRouter()
     await router.push('/dashboard')
     await router.isReady()
     const wrapper = mount(App, { global: { plugins: [router] } })
@@ -261,16 +270,7 @@ describe('App role navigation', () => {
 
   it('auto-collapses main sidebar on /tutor, hides help box, supports manual toggle and hover flyout submenus', async () => {
     session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
-    const routes = [
-      { path: '/dashboard', component: { template: '<div />' } },
-      { path: '/courses', component: { template: '<div />' } },
-      { path: '/knowledge', component: { template: '<div />' } },
-      { path: '/tutor', component: { template: '<div />' } },
-      { path: '/practice', component: { template: '<div />' } },
-      { path: '/study-plan', component: { template: '<div />' } },
-      { path: '/experiment-tasks', component: { template: '<div />' } },
-    ]
-    const router = createRouter({ history: createMemoryHistory(), routes })
+    const router = createNavRouter()
     await router.push('/tutor')
     await router.isReady()
     const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
@@ -307,15 +307,7 @@ describe('App role navigation', () => {
 
   it('syncs clickable breadcrumbs with active menu hierarchy and switches pages directly', async () => {
     session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
-    const routes = [
-      { path: '/dashboard', component: { template: '<div />' } },
-      { path: '/courses', component: { template: '<div />' } },
-      { path: '/knowledge', component: { template: '<div />' } },
-      { path: '/mastery-map', component: { template: '<div />' } },
-      { path: '/tutor', component: { template: '<div />' } },
-      { path: '/micro-lessons', component: { template: '<div />' } },
-    ]
-    const router = createRouter({ history: createMemoryHistory(), routes })
+    const router = createNavRouter()
     await router.push('/tutor?courseId=3')
     await router.isReady()
     const wrapper = mount(App, { global: { plugins: [router] } })
@@ -356,12 +348,7 @@ describe('App role navigation', () => {
     vi.useFakeTimers()
     try {
       session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
-      const routes = [
-        { path: '/dashboard', component: { template: '<div />' } },
-        { path: '/courses', component: { template: '<div />' } },
-        { path: '/notes', component: { template: '<div />' } },
-      ]
-      const router = createRouter({ history: createMemoryHistory(), routes })
+      const router = createNavRouter()
       await router.push('/courses')
       await router.isReady()
       const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
@@ -399,23 +386,6 @@ describe('App role navigation', () => {
 
   it('highlights the corresponding top-level group for each subroute', async () => {
     session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
-    const routes = [
-      { path: '/dashboard', component: { template: '<div />' } },
-      { path: '/courses', component: { template: '<div />' } },
-      { path: '/knowledge', component: { template: '<div />' } },
-      { path: '/mastery-map', component: { template: '<div />' } },
-      { path: '/tutor', component: { template: '<div />' } },
-      { path: '/micro-lessons', component: { template: '<div />' } },
-      { path: '/practice', component: { template: '<div />' } },
-      { path: '/adaptive-practice', component: { template: '<div />' } },
-      { path: '/wrong-book', component: { template: '<div />' } },
-      { path: '/review', component: { template: '<div />' } },
-      { path: '/study-plan', component: { template: '<div />' } },
-      { path: '/recommendations', component: { template: '<div />' } },
-      { path: '/experiment-tasks', component: { template: '<div />' } },
-      { path: '/evaluation', component: { template: '<div />' } },
-      { path: '/learning-report', component: { template: '<div />' } },
-    ]
     const testCases = [
       { route: '/courses', expectedActiveIndex: 0, expectedLabel: '概览与课程' },
       { route: '/tutor', expectedActiveIndex: 1, expectedLabel: '图谱与助教' },
@@ -423,9 +393,8 @@ describe('App role navigation', () => {
       { route: '/recommendations', expectedActiveIndex: 3, expectedLabel: '计划与推荐' },
       { route: '/evaluation', expectedActiveIndex: 4, expectedLabel: '实验与评估' },
     ]
-
     for (const { route, expectedActiveIndex, expectedLabel } of testCases) {
-      const router = createRouter({ history: createMemoryHistory(), routes })
+      const router = createNavRouter()
       await router.push(route)
       await router.isReady()
       const wrapper = mount(App, { global: { plugins: [router] } })
@@ -450,8 +419,7 @@ describe('App role navigation', () => {
 
   it('closes topbar status and user menus when clicking outside or switching between them', async () => {
     session.user.value = { id: 1, username: 'admin', displayName: '课程管理员', role: 'ADMIN' }
-    const routes = [{ path: '/teaching-dashboard', component: { template: '<div data-testid="outside-area" />' } }]
-    const router = createRouter({ history: createMemoryHistory(), routes })
+    const router = createNavRouter([{ path: '/teaching-dashboard', component: { template: '<div data-testid="outside-area" />' } }])
     await router.push('/teaching-dashboard')
     await router.isReady()
     const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
@@ -484,11 +452,7 @@ describe('App role navigation', () => {
 
   it('toggles theme via topbar button and toggles command palette via Ctrl+K', async () => {
     session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
-    const routes = [
-      { path: '/dashboard', component: { template: '<div />' } },
-      { path: '/courses', component: { template: '<div />' } },
-    ]
-    const router = createRouter({ history: createMemoryHistory(), routes })
+    const router = createNavRouter()
     await router.push('/dashboard')
     await router.isReady()
     const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
@@ -536,11 +500,7 @@ describe('App role navigation', () => {
 
   it('places student user guide trigger immediately before Ctrl+K trigger in topbar for students and routes to /guide', async () => {
     session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
-    const routes = [
-      { path: '/dashboard', component: { template: '<div />' } },
-      { path: '/guide', component: { template: '<div data-testid="guide-route-view" />' } },
-    ]
-    const router = createRouter({ history: createMemoryHistory(), routes })
+    const router = createNavRouter([{ path: '/guide', component: { template: '<div data-testid="guide-route-view" />' } }])
     await router.push('/dashboard')
     await router.isReady()
     const wrapper = mount(App, { global: { plugins: [router] } })
@@ -562,11 +522,7 @@ describe('App role navigation', () => {
 
   it('provides skip-to-main accessibility link and syncs document title across routes', async () => {
     session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
-    const routes = [
-      { path: '/dashboard', component: { template: '<div />' } },
-      { path: '/courses', component: { template: '<div />' } },
-    ]
-    const router = createRouter({ history: createMemoryHistory(), routes })
+    const router = createNavRouter()
     await router.push('/dashboard')
     await router.isReady()
     const wrapper = mount(App, { global: { plugins: [router] } })
@@ -586,13 +542,7 @@ describe('App role navigation', () => {
 
   it('mounts dedicated squash-stretch tracks on primary nav, submenu, flyout and breadcrumb dropdown', async () => {
     session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
-    const routes = [
-      { path: '/dashboard', component: { template: '<div />' } },
-      { path: '/courses', component: { template: '<div />' } },
-      { path: '/notes', component: { template: '<div />' } },
-      { path: '/tutor', component: { template: '<div />' } },
-    ]
-    const router = createRouter({ history: createMemoryHistory(), routes })
+    const router = createNavRouter()
     await router.push('/courses')
     await router.isReady()
     const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
@@ -640,14 +590,7 @@ describe('App role navigation', () => {
     metricsState.dueReviewCount.value = 3
     metricsState.dueFlashcardCount.value = 0
 
-    const routes = [
-      { path: '/practice', component: { template: '<div />' } },
-      { path: '/adaptive-practice', component: { template: '<div />' } },
-      { path: '/wrong-book', component: { template: '<div />' } },
-      { path: '/review', component: { template: '<div />' } },
-      { path: '/flashcards', component: { template: '<div />' } },
-    ]
-    const router = createRouter({ history: createMemoryHistory(), routes })
+    const router = createNavRouter()
     await router.push('/wrong-book')
     await router.isReady()
     const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })

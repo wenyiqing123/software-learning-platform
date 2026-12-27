@@ -9,7 +9,7 @@ vi.mock('../api/client', () => ({
   apiError: vi.fn((err: any, fallback: string) => err?.response?.data?.message || fallback)
 }))
 
-async function renderWithRouter(path = '/admin/experiment-tasks') {
+async function renderWithRouter(path = '/admin/experiment-tasks', props?: { embedded?: boolean }) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -20,6 +20,7 @@ async function renderWithRouter(path = '/admin/experiment-tasks') {
   await router.push(path)
   await router.isReady()
   const wrapper = mount(ExperimentTaskAdminView, {
+    ...(props ? { props } : {}),
     global: { plugins: [router] },
   })
   await flushPromises()
@@ -87,20 +88,17 @@ afterEach(() => vi.restoreAllMocks())
 
 describe('ExperimentTaskAdminView', () => {
   it('renders H1 by default and H2 when embedded', async () => {
-    const standalone = mount(ExperimentTaskAdminView)
-    await flushPromises()
+    const { wrapper: standalone } = await renderWithRouter()
     expect(standalone.find('h1').text()).toBe('实验任务管理')
     standalone.unmount()
 
-    const embedded = mount(ExperimentTaskAdminView, { props: { embedded: true } })
-    await flushPromises()
+    const { wrapper: embedded } = await renderWithRouter('/admin/experiment-tasks', { embedded: true })
     expect(embedded.find('h2').text()).toBe('实验任务管理')
     embedded.unmount()
   })
 
   it('creates a task and opens it for participants', async () => {
-    const wrapper = mount(ExperimentTaskAdminView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
     await wrapper.get('[data-testid="task-title"]').setValue('需求分析任务')
     await wrapper.get('[data-testid="task-question"]').setValue('数据流图中加工如何命名？')
     await wrapper.get('button[aria-label="创建实验任务"]').trigger('click')
@@ -115,8 +113,7 @@ describe('ExperimentTaskAdminView', () => {
   })
 
   it('fetches and displays groups with order values for task', async () => {
-    const wrapper = mount(ExperimentTaskAdminView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
     expect(http.get).toHaveBeenCalledWith('/admin/experiment-tasks/9/groups')
     expect(wrapper.text()).toContain('三元组对照组')
     expect(wrapper.text()).toContain('A→B')
@@ -124,8 +121,7 @@ describe('ExperimentTaskAdminView', () => {
   })
 
   it('creates group with required order values', async () => {
-    const wrapper = mount(ExperimentTaskAdminView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
 
     await wrapper.get('[data-testid="group-name"]').setValue('消融对照组')
     await wrapper.get('[data-testid="group-condition"]').setValue('ABLATION')
@@ -150,8 +146,7 @@ describe('ExperimentTaskAdminView', () => {
   })
 
   it('assigns students with parsed unique IDs and confirmation', async () => {
-    const wrapper = mount(ExperimentTaskAdminView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
 
     // 选组并输入逗号和换行混排的 student IDs
     await wrapper.get('[data-testid="assign-group-select"]').setValue('31')
@@ -176,8 +171,7 @@ describe('ExperimentTaskAdminView', () => {
 
   it('cancels assign confirmation without sending requests', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(false)
-    const wrapper = mount(ExperimentTaskAdminView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
 
     await wrapper.get('[data-testid="assign-group-select"]').setValue('31')
     await wrapper.get('[data-testid="assign-student-ids"]').setValue('101, 102')
@@ -190,8 +184,7 @@ describe('ExperimentTaskAdminView', () => {
   })
 
   it('rejects duplicate or invalid IDs and retains input on 400 error', async () => {
-    const wrapper = mount(ExperimentTaskAdminView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
 
     await wrapper.get('[data-testid="assign-group-select"]').setValue('31')
     const textarea = wrapper.get('[data-testid="assign-student-ids"]')
@@ -316,8 +309,7 @@ describe('ExperimentTaskAdminView', () => {
       return baseGet(url, config as never)
     })
 
-    const wrapper = mount(ExperimentTaskAdminView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
     await wrapper.get('[data-testid="assign-student-ids"]').setValue('101')
     await wrapper.get('[data-testid="pick-students-9"]').trigger('click')
     await flushPromises()
@@ -358,8 +350,7 @@ describe('ExperimentTaskAdminView', () => {
       return baseGet(url, config as never)
     })
 
-    const wrapper = mount(ExperimentTaskAdminView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
 
     await wrapper.get('[data-testid="task-title"]').setValue('矩阵评测')
     await wrapper.get('[data-testid="task-experiment-type"]').setValue('QWEN_MATRIX')
@@ -382,8 +373,7 @@ describe('ExperimentTaskAdminView', () => {
   })
 
   it('clears and disables includeAblations when KG_LITERATURE is selected and submits includeAblations=false', async () => {
-    const wrapper = mount(ExperimentTaskAdminView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
 
     const ablationBox = wrapper.get('[data-testid="task-include-ablations"]')
     await ablationBox.setValue(true)
@@ -429,8 +419,7 @@ describe('ExperimentTaskAdminView', () => {
       return Promise.resolve({ data: [] })
     })
 
-    const wrapper = mount(ExperimentTaskAdminView)
-    await flushPromises()
+    const { wrapper } = await renderWithRouter()
 
     const ablationBox = wrapper.get('[data-testid="task-include-ablations"]')
     await wrapper.get('[data-testid="task-experiment-type"]').setValue('PEDAGOGICAL_STRATEGY')
