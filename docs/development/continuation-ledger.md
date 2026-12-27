@@ -813,3 +813,18 @@
   - Playwright 双视口 UI 冒烟：**`242/242`** passed（`0` 横向溢出，抽检 `1280×800` 单行顶栏/工作区抽屉/观测台双主题截图后彻底删除 `.ui-visual-review`）；
   - Compose/迁移/合规：双环境 `config --quiet` 均 **`exit 0`**；Flyway 严格 **`24`** 脚本；8 份核心文档违规禁词 **`0` 命中**。
 - **边界声明**：本分支严格未包含任何 `P2` 新功能，未修改 `master`，未执行 `git push`；待人工验收后合入。
+
+### Swarm P2 零迁移创新收官：`CRAG` + `faithfulness_patch` + `Paas 散点` + `观测交叉筛选`（`feat/swarm-p2-crag-and-paas-visual`，V24，2026-12-27）
+
+- **分支与严格边界**：基于干净 `master`（`b9899d7`）切出 `feat/swarm-p2-crag-and-paas-visual`（暂不合入 `master`、暂不推送远程），严格仅落地 2 项零迁移 `P2` 亮点，**0 新增 Flyway 迁移（维持 24 脚本 / V24）**、**`/api/ai/compare*` 物理隔离**、**单键 Redis ACL**。
+- **3 笔语义化本地提交链**：
+  1. `4e34166`（`feat(ai,common)`）：新增纯 JDK 21 `CragEvidenceGate`、`CragRetrievalGateSupport`、`FaithfulnessPatchView` 有界流式核校建议（复用 `AgentJsonHelper.invokeSingleTurnText` / `DeepSeekFormatter` / `nativeStructuredOutputWithTools(false)` 并经防泄密清洗）、`AgentObservabilityStore` 6 项 CRAG/patch 计数与旧快照兼容及 `application.yml` 6 项变量。
+  2. Commit 2（`feat(frontend)`）：新增 `paasEfficiencyChart.ts`（`ScatterChart`/`MarkLineComponent`/`MarkAreaComponent`）、`TutorAnswerCard.vue` `faithfulness_patch` 折叠核校建议卡、`TutorView.vue` SSE 缓存、`EvaluationAdminView.vue` Paas 二维象限图（双主题 PNG 导出 + `SD==0` 空态）、`AdminAgentObservabilityView.vue` 热力/意图/停止条件交叉筛选与 CRAG/patch 芯片、Vitest 与 Playwright 冒烟扩展（修复 `12.5px -> 12px`、还原 `td[title]`、将冒烟深色散点切换改为真实点击 `theme-toggle-btn`）。
+  3. Commit 3（`chore(deploy,docs)`）：对齐 6 项 `AGENTSCOPE_CRAG_*` / `AGENTSCOPE_FAITHFULNESS_STREAM_PATCH_*` 双环境部署变量并刷新全仓 8 份核心文档。
+- **终版全量硬门禁实测结果**：
+  - 后端四模块（Temurin JDK `21.0.13+9`）：**`681/681 passed`**（`23 + 340 + 305 + 13`）；
+  - Python Bridge（`.venv` `unittest discover`）：**`42/42 passed`**（`3.847s`，`OK`）；
+  - 前端 Vitest（`--maxWorkers=2`）：**`140` 文件 / `672` passed**（`172.99s`）；
+  - 静态样式、包体积与构建：`scan-vue-classes.mjs --check` **`102` 文件 / `5,433` 用法 / `429` 全局类 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.94s`，`charts` chunk **`667.60 kB`** / gzip `222.80 kB`，较瘦身前 `1,117.02 kB` 净降 **`-40.2%`**）；
+  - Playwright 双视口 UI 冒烟：**`242/242` passed**（0 横向溢出，复核深色散点图与交叉筛选截图后清理 `.ui-visual-review`）；
+  - 部署与卫生：双环境 `docker compose config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；核心文档禁词 **`0` 命中**。

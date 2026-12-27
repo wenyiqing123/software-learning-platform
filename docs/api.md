@@ -338,3 +338,10 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
   { "status": "UP", "nebulaConfigured": true, "scoringModelConfigured": true }
   ```
   所有健康探测方仅依赖 HTTP `200` 与 `status == "UP"`；NebulaGraph 不可达时 `/api/knowledge/retrieve` 保持返回 HTTP `503`。
+
+## 2026-12-27 CRAG 门控与流式 `faithfulness_patch` 增量契约（`feat/swarm-p2-crag-and-paas-visual`，0 新增后端接口 / V24）
+
+- **CRAG 检索证据门控（纯 JDK 21，物理隔离 `/api/ai/compare*`）**：`learning-common` `CragEvidenceGate` 计算 `S_ev = 0.40*top1 + 0.35*entityCoverage + 0.25*meanTop3`（默认阈值 `CORRECT >= 0.62` / `AMBIGUOUS >= 0.35` / `INCORRECT < 0.35`）；`ai-service` `CragRetrievalGateSupport` 在 `TutorAgentOrchestrator.executeSync` / `startStream` 与 `GraphEvidenceTools` 检索后执行裁剪重排或最多 1 次查询改写重检，保留 `KnowledgeServiceUnavailableException`（HTTP `503`）与 V19 在线 0 三元组转交教师语义不变。
+- **流式 SSE 增量事件 `faithfulness_patch` 与响应字段**：当 `KG-FVA` 在流式生成结束后检出 `CONTRADICTED` 或低支撑声明且剩余预算充足时，`ai-service` 通过 `AgentJsonHelper.invokeSingleTurnText`（`DeepSeekFormatter` + `.nativeStructuredOutputWithTools(false)`）触发最多 1 次有界核校建议，经 `EvidenceAndAntiCheatMiddleware` 清洗后推送 SSE `faithfulness_patch` 并在 `AnswerResponse`（`@JsonInclude(NON_NULL)`）向后兼容返回可选 `faithfulnessPatch`（`FaithfulnessPatchView`；失败或超时诚实回退 `RULE_FALLBACK`）。
+- **观测台向后兼容扩展（`GET /api/ai/admin/agent-observability/overview`）**：`AgentFaithfulnessMetrics` 向后兼容新增 6 项 CRAG/patch 计数（`cragDirectCount`/`cragPrunedCount`/`cragRewrittenCount`/`cragFallbackEmptyCount`/`streamPatchTriggeredCount`/`streamPatchEmittedCount`），`RecentTraceItem` 新增可选 `scaffoldTransition`（供客户端热力矩阵交叉筛选），旧版 Redis `slp:as:obs:overview` 快照反序列化默认 `0L`。
+- **新增 6 项环境变量（对齐 `application.yml` 与双环境 `compose.*.yml`）**：`AGENTSCOPE_CRAG_ENABLED`（`true`）、`AGENTSCOPE_CRAG_CORRECT_THRESHOLD`（`0.62`）、`AGENTSCOPE_CRAG_AMBIGUOUS_THRESHOLD`（`0.35`）、`AGENTSCOPE_FAITHFULNESS_STREAM_PATCH_ENABLED`（`true`）、`AGENTSCOPE_FAITHFULNESS_STREAM_PATCH_MIN_REMAINING_MS`（`4000`）、`AGENTSCOPE_FAITHFULNESS_STREAM_PATCH_TIMEOUT_MS`（`6000`）。

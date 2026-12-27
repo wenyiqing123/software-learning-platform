@@ -679,3 +679,14 @@ git diff --check:  pass
   - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`102` Vue 文件 / `5,401` 用法 / `429` 全局类 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`3.10s`），`echarts/core` 优化后 **`charts` chunk 从 `1,117.02 kB` 降至 `638.49 kB`（gzip `214.04 kB`，`-42.8%`）**；
   - **Playwright 双视口 UI 冒烟**：`node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`）**`242/242` passed**（0 横向溢出；新增 `1280×800` `/tutor` 单行顶栏 `<= 52px`、工作区抽屉 `Tab` 焦点陷阱、热力矩阵 `<= 48%` 透明度校验；目视抽检截图后已删除 `.ui-visual-review`）；
   - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；核心文档违规算法禁词 **`0` 命中**。
+
+## 追加验收：2026-12-27 Swarm P2（CRAG 门控 + 流式 `faithfulness_patch` + Paas 象限散点 + 观测交叉筛选，`feat/swarm-p2-crag-and-paas-visual`，V24）
+
+- **范围**：严格仅落地 2 项零迁移 `P2` 亮点（CRAG 确定性证据门控与流式 `faithfulness_patch` 闭环；Paas 二维象限散点图与观测台多维交叉筛选），**未发散其余 `P2` 项、0 新增 Flyway 迁移（维持 24 脚本 / V24）**。
+- **精确自动化门禁数字**：
+  - **后端 Maven 四模块（Temurin JDK `21.0.13+9`）**：**`681/681 passed`**（`learning-common` **23**、`learning-service` **340**、`ai-service` **305**、`learning-gateway` **13**；0 失败 / 0 错误 / 0 跳过；含 `CragEvidenceGateTest` 4 项与 `CragAndFaithfulnessPatchTest`）；
+  - **Python Knowledge Bridge 单元测试**：**`42/42 passed`**（`3.847s`，`OK`）；
+  - **前端全量 Vitest**：**`140` 文件 / `672` passed**（`172.99s`，0 失败，含 `paasEfficiencyChart.test.ts`、`TutorAnswerCard.test.ts`、`EvaluationAdminView.test.ts`、`AdminAgentObservabilityView.test.ts`、`design-system-contract` 与 `compliance-guard` 全绿）；
+  - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`102` Vue 文件 / `5,433` 用法 / `429` 全局类 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.94s`），`charts` chunk **`667.60 kB`（gzip `222.80 kB`）**，较瘦身前 `1,117.02 kB` 仍净降 **`-449.42 kB`（`-40.2%`）**；
+  - **Playwright 双视口 UI 冒烟**：`node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`）**`242/242` passed**（0 横向溢出；含 `tutor-faithfulness-patch-card`、`eval-paas-scatter-panel` 双主题真实 `theme-toggle-btn` 切换与 `admin-obs-crossfilter` 热力矩阵点击过滤及复位）；
+  - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**（对齐 6 项 `AGENTSCOPE_CRAG_*` / `AGENTSCOPE_FAITHFULNESS_STREAM_PATCH_*` 变量）；Flyway 严格 **`24`** 脚本；8 份核心文档违规算法禁词 **`0` 命中**。
