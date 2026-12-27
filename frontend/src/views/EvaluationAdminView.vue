@@ -25,8 +25,10 @@ const knownConditions = ref<string[]>([
 const loading = ref(true)
 const exporting = ref(false)
 const exportingPack = ref(false)
+const packWarning = ref('')
 const exportProgress = useObservableProgress({ mode: 'determinate', delayMs: 150, completeHoldMs: 420 })
 const error = ref('')
+let loadSeq = 0
 const compareConditionA = ref('')
 const compareConditionB = ref('')
 const compareLoading = ref(false)
@@ -128,10 +130,14 @@ function conditionLabel(key: string) {
 }
 
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
+  packWarning.value = ''
   try {
-    rows.value = await learningApi.evaluationSummary(condition.value || undefined)
+    const nextRows = await learningApi.evaluationSummary(condition.value || undefined)
+    if (seq !== loadSeq) return
+    rows.value = nextRows
     const merged = new Set(knownConditions.value)
     for (const row of rows.value) {
       if (row.conditionKey) merged.add(row.conditionKey)
@@ -145,9 +151,11 @@ async function load() {
       const second = distinctKeys.find(k => k !== compareConditionA.value)
       if (second) compareConditionB.value = second
     }
-    if (
-      distinctKeys.length >= 2
-      && compareConditionA.value
+    if (distinctKeys.length < 2) {
+      compareReport.value = null
+      compareError.value = ''
+    } else if (
+      compareConditionA.value
       && compareConditionB.value
       && compareConditionA.value !== compareConditionB.value
       && typeof learningApi.compareEvaluations === 'function'
@@ -155,9 +163,12 @@ async function load() {
       await runCompare()
     }
   } catch (cause) {
+    if (seq !== loadSeq) return
     error.value = apiError(cause, '评估汇总暂时无法读取')
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -189,6 +200,7 @@ async function download() {
 async function exportResearchPack(format: 'md' | 'json') {
   if (exportingPack.value) return
   exportingPack.value = true
+  packWarning.value = ''
   try {
     let observability: AgentObservabilityOverview | null = null
     if (typeof learningApi.fetchAgentObservabilityOverview === 'function') {
@@ -196,6 +208,7 @@ async function exportResearchPack(format: 'md' | 'json') {
         observability = await learningApi.fetchAgentObservabilityOverview(50)
       } catch {
         observability = null
+        packWarning.value = '提示：智能体运行观测数据暂不可用，本次实证包仅包含评估汇总与统计检验结果。'
       }
     }
     const payload = {
@@ -238,6 +251,7 @@ onMounted(() => void load())
       size="compact"
     />
     <div v-if="error" class="inline-notice error-notice" role="alert">{{ error }}</div>
+    <div v-if="packWarning" class="inline-notice" role="status" data-testid="eval-pack-warning">{{ packWarning }}</div>
     <section class="workspace-toolbar evaluation-admin-filter" aria-label="评估筛选">
       <label>条件筛选
         <select v-model="condition" @change="load">
@@ -277,7 +291,7 @@ onMounted(() => void load())
         </thead>
         <tbody>
           <tr v-for="row in rows" :key="row.conditionKey">
-            <th scope="row">{{ row.conditionKey }}</th>
+            <th scope="row">{{ conditionLabel(row.conditionKey) }}<small>{{ row.conditionKey }}</small></th>
             <td>{{ row.sampleCount }}</td>
             <td>{{ row.meanPreScore ?? '—' }} / {{ row.medianPreScore ?? '—' }}<small>SD {{ row.stddevPreScore ?? '—' }} · IQR {{ row.iqrPreScore ?? '—' }}</small></td>
             <td>{{ row.meanPostScore ?? '—' }} / {{ row.medianPostScore ?? '—' }}<small>SD {{ row.stddevPostScore ?? '—' }} · IQR {{ row.iqrPostScore ?? '—' }}</small></td>

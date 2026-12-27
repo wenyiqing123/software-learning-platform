@@ -1987,6 +1987,11 @@ const visualScenarios = {
       if (await page.locator('.student-sections-strip').count()) throw new Error('Legacy horizontal student-sections-strip should not render')
       if (await page.locator('.tutor-topbar').count()) throw new Error('Legacy bordered tutor-topbar should be replaced by borderless tutor-canvas-header')
       if (!await page.locator('.tutor-canvas-header').count()) throw new Error('Borderless tutor-canvas-header should be present')
+      if (page.viewportSize().width === 1280) {
+        const headerHeight = await page.locator('.tutor-canvas-header').evaluate(el => Math.round(el.getBoundingClientRect().height))
+        if (headerHeight > 52) throw new Error(`1280x800 tutor-canvas-header wrapped to height=${headerHeight}px`)
+        await page.screenshot({ path: path.join(auditDir, 'tutor-header-1280x800.png'), animations: 'disabled' })
+      }
       const toggleGap = await page.evaluate(() => {
         const sidebar = document.querySelector('.sidebar')?.getBoundingClientRect()
         const toggle = document.querySelector('[data-testid="sidebar-collapse-toggle"]')?.getBoundingClientRect()
@@ -2133,6 +2138,12 @@ const visualScenarios = {
       await drawer.getByTestId('tutor-workspace-save-note-toggle').click()
       await drawer.getByTestId('tutor-workspace-save-note-submit').click()
       await drawer.getByTestId('tutor-workspace-note-success').waitFor({ state: 'visible' })
+      await page.keyboard.press('Tab')
+      const focusInsideDrawer = await page.evaluate(() => Boolean(document.querySelector('[data-testid="tutor-workspace-drawer"]')?.contains(document.activeElement)))
+      if (!focusInsideDrawer) throw new Error('Tab escaped TutorWorkspaceDrawer focus trap')
+      if (page.viewportSize().width === 1280) {
+        await page.screenshot({ path: path.join(auditDir, 'tutor-workspace-drawer-1280x800.png'), animations: 'disabled' })
+      }
     } },
     { route: '/tutor?courseId=3&sectionId=32&entity=数据流图', name: 'tutor-intent-plan-localfs', async check(page) {
       await page.getByTestId('tutor-workspace-toggle').click()
@@ -2781,6 +2792,17 @@ const visualScenarios = {
       await page.getByTestId('agent-obs-stall-recovery').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-transition-heatmap').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-eapd-section').waitFor({ state: 'visible' })
+      const heatStyles = await page.locator('.obs-heatmap-table td.is-nonzero').evaluateAll(els => els.map(el => el.getAttribute('style') || ''))
+      if (heatStyles.some(s => /72%|6\d%|5\d%/.test(s))) {
+        throw new Error(`Heatmap cell style exceeded 48% intensity cap: ${heatStyles.join(', ')}`)
+      }
+      if (page.viewportSize().width === 1280) {
+        await page.screenshot({ path: path.join(auditDir, 'admin-obs-heatmap-light-1280x800.png'), animations: 'disabled' })
+        await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+        await page.waitForTimeout(120)
+        await page.screenshot({ path: path.join(auditDir, 'admin-obs-heatmap-dark-1280x800.png'), animations: 'disabled' })
+        await page.evaluate(() => { document.documentElement.dataset.theme = 'light' })
+      }
 
       await page.getByTestId('agent-obs-tab-routing').click()
       const obsOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)

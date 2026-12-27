@@ -664,4 +664,26 @@ describe('serial batch runner (M3-T13)', () => {
     expect(wrapper.text()).toContain('预估交互轮次')
     wrapper.unmount()
   })
+
+  it('locks experimentType during run and does not mark complete when a rerun fails', async () => {
+    const wrapper = await renderExperiments()
+    await wrapper.get('button.button-dark').trigger('click')
+    await flushPromises()
+
+    let rejectSecond!: (err: Error) => void
+    experimentApi.runExperiment.mockImplementationOnce(
+      () => new Promise((_, reject) => { rejectSecond = reject }),
+    )
+    const runPromise = wrapper.get('button.button-dark').trigger('click')
+    await wrapper.vm.$nextTick()
+    expect((wrapper.get('#experiment-type').element as HTMLSelectElement).disabled).toBe(true)
+
+    rejectSecond(new Error('模拟服务故障'))
+    await runPromise
+    await flushPromises()
+    expect((wrapper.get('#experiment-type').element as HTMLSelectElement).disabled).toBe(false)
+    expect(wrapper.find('[role="alert"]').text()).toContain('模拟服务故障')
+    expect(wrapper.text()).not.toContain('实验已完成并保存')
+    wrapper.unmount()
+  })
 })

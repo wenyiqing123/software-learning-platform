@@ -67,6 +67,7 @@ describe('WrongBookView', () => {
   })
 
   it('exports markdown handout and prints wrong-book list', async () => {
+    vi.useFakeTimers()
     const createObjectURL = vi.fn(() => 'blob:mock-wrong')
     const revokeObjectURL = vi.fn()
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: createObjectURL })
@@ -78,11 +79,14 @@ describe('WrongBookView', () => {
     await wrapper.get('[data-testid="wrong-export-md"]').trigger('click')
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     expect(clickSpy).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1000)
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-wrong')
 
     await wrapper.get('[data-testid="wrong-print"]').trigger('click')
     expect(printSpy).toHaveBeenCalledTimes(1)
 
+    vi.useRealTimers()
     vi.restoreAllMocks()
     wrapper.unmount()
   })

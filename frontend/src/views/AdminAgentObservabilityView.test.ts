@@ -549,6 +549,7 @@ describe('AdminAgentObservabilityView', () => {
   })
 
   it('exports a de-identified JSON snapshot with safe object URL cleanup', async () => {
+    vi.useFakeTimers()
     const createObjectURL = vi.fn(() => 'blob:obs-snapshot')
     const revokeObjectURL = vi.fn()
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: createObjectURL })
@@ -561,10 +562,73 @@ describe('AdminAgentObservabilityView', () => {
     await wrapper.get('[data-testid="agent-obs-export-json"]').trigger('click')
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     expect(clickSpy).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1000)
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:obs-snapshot')
     expect(wrapper.get('[data-testid="agent-obs-export-notice"]').text()).toContain('已导出脱敏智能体运行观测 JSON 快照')
 
     clickSpy.mockRestore()
+    vi.useRealTimers()
+    wrapper.unmount()
+  })
+
+  it('caps heatmap intensity at 48%, ignores RUNNING in SYSTEM_ERROR, and reports clipboard failures honestly', async () => {
+    learning.fetchAgentObservabilityOverview.mockResolvedValueOnce(sampleOverview({
+      scaffolding: {
+        planningTurns: 4,
+        monitoringTurns: 3,
+        adjustingTurns: 2,
+        fadedTurns: 1,
+        automationBiasInterceptions: 1,
+        completedPmaLoops: 1,
+        stageTransitions: { 'PLANNING->MONITORING': 10, 'MONITORING->FADED': 2 },
+      },
+      runtimeResilience: {
+        bulkheads: [],
+        stopReasons: { RUNNING: 2, COMPLETED: 5 },
+        toolGovernance: {
+          preValidationRejects: 0,
+          transientErrors: 0,
+          validationErrors: 0,
+          fatalErrors: 0,
+          retryAttempts: 0,
+          retrySuccesses: 0,
+          loopDetections: 0,
+          circuitBreaks: 0,
+        },
+        contextOffload: { offloadCount: 0, offloadReadCount: 0, totalOffloadedChars: 0 },
+        checkpointAndSteer: {
+          checkpointSaves: 0,
+          steerAppendCount: 0,
+          steerRedirectCount: 0,
+          steerAbortCount: 0,
+          resumeAttempts: 0,
+          resumeSuccesses: 0,
+        },
+      },
+      hitl: { totalProposals: 10, approvedCount: 7, rejectedCount: 3, pendingCount: 0, expiredCount: 0, failedCount: 0, approvalRate: 70 },
+    }))
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValueOnce(new Error('denied')) },
+    })
+
+    const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+
+    expect(wrapper.get('.obs-hitl-bar').attributes('aria-label')).toContain('已批准执行 7 项（70%）')
+
+    await wrapper.get('[data-testid="agent-obs-tab-all"]').trigger('click')
+    const stopCatText = wrapper.get('[data-testid="agent-obs-stop-reasons"]').text()
+    expect(stopCatText).not.toContain('系统异常降级 2')
+
+    const heatCell = wrapper.get('td[title^="PLANNING->MONITORING"]')
+    expect(heatCell.attributes('style')).toContain('48%')
+    expect(heatCell.attributes('style')).not.toContain('72%')
+
+    await wrapper.get('[data-testid="agent-obs-copy-trace"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="agent-obs-copy-error"]').text()).toContain('复制 Trace ID 失败')
     wrapper.unmount()
   })
 })

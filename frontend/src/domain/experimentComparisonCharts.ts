@@ -302,7 +302,12 @@ export function buildExperimentBarOption(rows: ReadonlyArray<BaselineDeltaRow>, 
       textStyle: { color: palette.muted, fontSize: 11.5 },
       data: legendData,
     },
-    grid: { top: 38, right: 16, bottom: 28, left: 40 },
+    grid: {
+      top: legendData.length >= 7 ? 64 : legendData.length >= 5 ? 50 : 38,
+      right: 16,
+      bottom: 28,
+      left: 40,
+    },
     xAxis: {
       type: 'category',
       data: rows.map((r) => r.label),

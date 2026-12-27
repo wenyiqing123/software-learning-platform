@@ -55,7 +55,7 @@ import {
   type TutorQuickPrompt,
 } from '../domain/tutorChat'
 import { contextFromQuery, graphHref, type LearningContext } from '../domain/learningContext'
-import { triggerMarkdownDownload } from '../domain/studyExport'
+import { downloadBlobDelayed, triggerMarkdownDownload } from '../domain/studyExport'
 import { buildTutorConversationMarkdown } from '../domain/tutorExport'
 import LearningContextActions from '../components/LearningContextActions.vue'
 import TutorConversationList from '../components/TutorConversationList.vue'
@@ -186,12 +186,27 @@ function revokeAttachmentPreview(item: TutorUploadedAttachment) {
   }
 }
 
-function clearPendingAttachments() {
-  for (const item of pendingAttachments.value) {
-    revokeAttachmentPreview(item)
+function clearPendingAttachments(revoke = true) {
+  if (revoke) {
+    for (const item of pendingAttachments.value) {
+      revokeAttachmentPreview(item)
+    }
   }
   pendingAttachments.value = []
   uploadError.value = ''
+}
+
+function clearFailedAttachments() {
+  for (const item of failedAttachments.value) {
+    revokeAttachmentPreview(item)
+  }
+  failedAttachments.value = []
+}
+
+function revokeAttachmentList(items: TutorUploadedAttachment[]) {
+  for (const item of items) {
+    revokeAttachmentPreview(item)
+  }
 }
 
 function inferAttachmentCategory(file: File): TutorAttachmentCategory {
@@ -362,9 +377,14 @@ watch(
   },
 )
 
+let sessionEpoch = 0
+let unresolvedLoadSeq = 0
+
 watch(currentUserId, (nextUserId, prevUserId) => {
-  if (nextUserId && nextUserId !== prevUserId) {
-    void localDirectory.bindSessionScope(nextUserId, sessionId.value)
+  if (nextUserId !== prevUserId) {
+    resetAllTutorState()
+    sessionStepHints.value = loadStepHintSessions(nextUserId)
+    void localDirectory.bindSessionScope(nextUserId || null, null)
   }
 })
 
@@ -433,18 +453,7 @@ async function handleWorkspaceDownload(filename: string) {
   workspaceDownloading.value = true
   try {
     const blob = await learningApi.downloadWorkspaceFile(String(sessionId.value), filename)
-    const url = URL.createObjectURL(blob)
-    try {
-      const anchor = document.createElement('a')
-      anchor.href = url
-      anchor.download = filename
-      anchor.style.display = 'none'
-      document.body.appendChild(anchor)
-      anchor.click()
-      anchor.remove()
-    } finally {
-      URL.revokeObjectURL(url)
-    }
+    downloadBlobDelayed(blob, filename)
     showCopyFeedback('ok', `已导出「${filename}」`)
   } catch (e) {
     showCopyFeedback('err', apiError(e, '文件下载失败'))
@@ -481,17 +490,22 @@ async function handleWorkspaceDelete(filename: string) {
 
 async function handleWorkspaceSaveNote(payload: { filename: string; request: SaveWorkspaceNotePayload }) {
   if (!sessionId.value || !learningApi.saveWorkspaceFileToNote || workspaceSavingNote.value) return
+  const epoch = sessionEpoch
   workspaceSavingNote.value = true
   workspaceSaveNoteResult.value = null
   workspaceSaveNoteError.value = ''
   try {
     const res = await learningApi.saveWorkspaceFileToNote(String(sessionId.value), payload.filename, payload.request)
+    if (epoch !== sessionEpoch) return
     workspaceSaveNoteResult.value = res
     showCopyFeedback('ok', '已转存到个人学习笔记')
   } catch (e) {
+    if (epoch !== sessionEpoch) return
     workspaceSaveNoteError.value = apiError(e, '转存学习笔记失败，请检查课程与知识点选择')
   } finally {
-    workspaceSavingNote.value = false
+    if (epoch === sessionEpoch) {
+      workspaceSavingNote.value = false
+    }
   }
 }
 
@@ -541,10 +555,14 @@ function askAboutInspectedEntity(entity: string) {
 
 const STEP_HINT_STORAGE_KEY = 'slp-tutor-step-hint-sessions'
 
-function loadStepHintSessions(): Record<number, boolean> {
+function stepHintStorageKey(uid: string | null = currentUserId.value): string {
+  return `${STEP_HINT_STORAGE_KEY}:${uid && uid.trim() ? uid.trim() : 'anon'}`
+}
+
+function loadStepHintSessions(uid: string | null = currentUserId.value): Record<number, boolean> {
   if (typeof window === 'undefined') return {}
   try {
-    const raw = window.localStorage.getItem(STEP_HINT_STORAGE_KEY)
+    const raw = window.localStorage.getItem(stepHintStorageKey(uid))
     if (!raw) return {}
     const parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return {}
@@ -561,10 +579,10 @@ function loadStepHintSessions(): Record<number, boolean> {
   }
 }
 
-function persistStepHintSessions(map: Record<number, boolean>) {
+function persistStepHintSessions(map: Record<number, boolean>, uid: string | null = currentUserId.value) {
   if (typeof window === 'undefined') return
   try {
-    window.localStorage.setItem(STEP_HINT_STORAGE_KEY, JSON.stringify(map))
+    window.localStorage.setItem(stepHintStorageKey(uid), JSON.stringify(map))
   } catch {
     // 忽略存储配额限制或隐私模式写入失败
   }
@@ -852,6 +870,8 @@ watch(
   () => [route.query.entity, route.query.knowledgePointId, route.query.courseId, route.query.sectionId],
   () => {
     contextDismissed.value = false
+    resolvedPointName.value = ''
+    void resolvePointContext()
     if (hasRouteLearningContext()) {
       sidebarCollapsed.value = true
     }
@@ -947,18 +967,24 @@ function mergeUnresolvedQuestion(item: StudentUnresolvedQuestion) {
 
 async function loadMyUnresolvedQuestions() {
   if (typeof learningApi?.listMyUnresolvedQuestions !== 'function') return
+  const seq = ++unresolvedLoadSeq
+  const epoch = sessionEpoch
   unresolvedLoading.value = true
   unresolvedError.value = ''
   try {
     const items = await learningApi.listMyUnresolvedQuestions()
+    if (seq !== unresolvedLoadSeq || epoch !== sessionEpoch) return
     const list = Array.isArray(items) ? items : []
     myUnresolvedQuestions.value = list
     const unreadTotal = list.filter(q => q.status === 'RESOLVED' && !q.studentRead).length
     teacherNotifications.setUnreadCount(unreadTotal)
   } catch (cause) {
+    if (seq !== unresolvedLoadSeq || epoch !== sessionEpoch) return
     unresolvedError.value = apiError(cause, '教师答疑记录加载失败')
   } finally {
-    unresolvedLoading.value = false
+    if (seq === unresolvedLoadSeq && epoch === sessionEpoch) {
+      unresolvedLoading.value = false
+    }
   }
 }
 
@@ -1175,15 +1201,38 @@ function clearHitlState() {
   hitlErrorById.value = {}
 }
 
-function handleSessionChanged() {
+function resetAllTutorState() {
+  sessionEpoch++
+  sessionLoadSeq++
+  unresolvedLoadSeq++
   stopGenerating()
   clearHitlState()
   clearWorkspaceState()
   clearRuntimeRunState()
+  clearPendingAttachments(true)
+  clearFailedAttachments()
   localDirectory.resetAll()
   question.value = ''
   intentHint.value = ''
+  failedQuestion.value = ''
+  failedAsHint.value = false
   failedLocalFiles.value = []
+  error.value = ''
+  historyError.value = ''
+  resolvedPointName.value = ''
+  draftStepHint.value = false
+  socraticMode.value = false
+  confirmDeleteSessionId.value = null
+  inspectedCitation.value = null
+  myUnresolvedQuestions.value = []
+  localEscalations.value = {}
+  localTriageResults.value = {}
+  escalationPayloads.value = {}
+  escalationBusyKeys.value = {}
+  escalationErrorKeys.value = {}
+  selectedUnresolvedId.value = null
+  unresolvedError.value = ''
+  unresolvedLoading.value = false
   streamingAgentTrace.value = []
   streamingIntentRoute.value = null
   streamingExecutionPlan.value = null
@@ -1191,7 +1240,12 @@ function handleSessionChanged() {
   messages.value = []
   sessions.value = []
   sessionId.value = null
-  sessionLoadSeq++
+  teacherNotifications.setUnreadCount(0)
+}
+
+function handleSessionChanged() {
+  resetAllTutorState()
+  sessionStepHints.value = loadStepHintSessions(currentUserId.value)
 }
 
 function upsertStreamingHitlProposal(proposal: HitlProposalItem) {
@@ -1231,6 +1285,7 @@ function syncHitlProposalToMessages(updated: HitlProposalItem) {
 async function handleApproveHitl(payload: { proposalId: string; overrides?: Record<string, unknown> }) {
   const proposalId = payload?.proposalId
   if (!proposalId || hitlBusyIds.value[proposalId]) return
+  const epoch = sessionEpoch
   hitlBusyIds.value = { ...hitlBusyIds.value, [proposalId]: true }
   if (hitlErrorById.value[proposalId]) {
     const { [proposalId]: _cleared, ...restErr } = hitlErrorById.value
@@ -1241,6 +1296,7 @@ async function handleApproveHitl(payload: { proposalId: string; overrides?: Reco
       proposalId,
       payload.overrides ? { overrides: payload.overrides } : undefined,
     )
+    if (epoch !== sessionEpoch) return
     if (decision?.proposal) {
       hitlProposalOverrides.value = {
         ...hitlProposalOverrides.value,
@@ -1249,6 +1305,7 @@ async function handleApproveHitl(payload: { proposalId: string; overrides?: Reco
       syncHitlProposalToMessages(decision.proposal)
     }
   } catch (e) {
+    if (epoch !== sessionEpoch) return
     const msg = apiError(e, '确认执行失败，请稍后重试')
     hitlErrorById.value = { ...hitlErrorById.value, [proposalId]: msg }
     const status = (e as { response?: { status?: number } })?.response?.status
@@ -1266,14 +1323,17 @@ async function handleApproveHitl(payload: { proposalId: string; overrides?: Reco
       }
     }
   } finally {
-    const { [proposalId]: _done, ...restBusy } = hitlBusyIds.value
-    hitlBusyIds.value = restBusy
+    if (epoch === sessionEpoch) {
+      const { [proposalId]: _done, ...restBusy } = hitlBusyIds.value
+      hitlBusyIds.value = restBusy
+    }
   }
 }
 
 async function handleRejectHitl(payload: { proposalId: string; reason?: string }) {
   const proposalId = payload?.proposalId
   if (!proposalId || hitlBusyIds.value[proposalId]) return
+  const epoch = sessionEpoch
   hitlBusyIds.value = { ...hitlBusyIds.value, [proposalId]: true }
   if (hitlErrorById.value[proposalId]) {
     const { [proposalId]: _cleared, ...restErr } = hitlErrorById.value
@@ -1284,6 +1344,7 @@ async function handleRejectHitl(payload: { proposalId: string; reason?: string }
       proposalId,
       payload.reason ? { reason: payload.reason } : undefined,
     )
+    if (epoch !== sessionEpoch) return
     if (decision?.proposal) {
       hitlProposalOverrides.value = {
         ...hitlProposalOverrides.value,
@@ -1292,11 +1353,14 @@ async function handleRejectHitl(payload: { proposalId: string; reason?: string }
       syncHitlProposalToMessages(decision.proposal)
     }
   } catch (e) {
+    if (epoch !== sessionEpoch) return
     const msg = apiError(e, '拒绝建议失败，请稍后重试')
     hitlErrorById.value = { ...hitlErrorById.value, [proposalId]: msg }
   } finally {
-    const { [proposalId]: _done, ...restBusy } = hitlBusyIds.value
-    hitlBusyIds.value = restBusy
+    if (epoch === sessionEpoch) {
+      const { [proposalId]: _done, ...restBusy } = hitlBusyIds.value
+      hitlBusyIds.value = restBusy
+    }
   }
 }
 
@@ -1311,6 +1375,7 @@ onBeforeUnmount(() => {
   stopGenerating()
   speech.dispose()
   clearPendingAttachments()
+  clearFailedAttachments()
   if (greetingTimer) clearTimeout(greetingTimer)
   if (happyTimer) clearTimeout(happyTimer)
 })
@@ -1319,10 +1384,11 @@ let sessionLoadSeq = 0
 
 async function selectSession() {
   const seq = ++sessionLoadSeq
+  sessionEpoch++
   error.value = ''
   historyError.value = ''
   failedQuestion.value = ''
-  failedAttachments.value = []
+  clearFailedAttachments()
   failedLocalFiles.value = []
   clearPendingAttachments()
   localDirectory.clearAttachedLocalFiles()
@@ -1384,6 +1450,7 @@ function selectSessionById(id: number) {
 
 function newSession() {
   sessionLoadSeq++
+  sessionEpoch++
   abortController?.abort()
   pendingHappyAfterSpeech.value = false
   speech.stop()
@@ -1393,7 +1460,7 @@ function newSession() {
   unlockedL3HintKeys.value = []
   messages.value = []
   failedQuestion.value = ''
-  failedAttachments.value = []
+  clearFailedAttachments()
   failedLocalFiles.value = []
   clearPendingAttachments()
   localDirectory.clearAttachedLocalFiles()
@@ -1591,14 +1658,18 @@ async function requestHint(promptOverride?: string, level = 1, sourceIndex?: num
   speech.stop()
   hintLoading.value = true
   error.value = ''
+  const epoch = sessionEpoch
   try {
     const { historyMessages, historyEntities } = buildHistoryContext()
     const data = await fetchTutorHint(prompt, level, historyMessages, historyEntities)
+    if (epoch !== sessionEpoch) return
     const activeSessionId = await ensureActiveSession(prompt)
+    if (epoch !== sessionEpoch) return
     if (!promptOverride && question.value.trim() === prompt) {
       await appendUserPrompt(activeSessionId, prompt, true)
     }
     const hintMessageKey = await saveAndPushHintMessage(activeSessionId, data)
+    if (epoch !== sessionEpoch) return
     if (speech.autoSpeak.value) {
       const hintSpeechText =
         data.level === 2 && data.evidence?.length
@@ -1612,9 +1683,12 @@ async function requestHint(promptOverride?: string, level = 1, sourceIndex?: num
       triggerHappyBriefly()
     }
   } catch (cause) {
+    if (epoch !== sessionEpoch) return
     error.value = apiError(cause, '提示暂时不可用，请检查图谱与模型服务')
   } finally {
-    hintLoading.value = false
+    if (epoch === sessionEpoch) {
+      hintLoading.value = false
+    }
   }
 }
 
@@ -1625,14 +1699,18 @@ async function submitStepHint(prompt: string, retrying: boolean, fromExplicitPro
   failedAsHint.value = false
   messageListRef.value?.scrollToBottom(false)
 
+  const epoch = sessionEpoch
   try {
     const activeSessionId = await ensureActiveSession(prompt)
+    if (epoch !== sessionEpoch) return
     if (!retrying) {
       await appendUserPrompt(activeSessionId, prompt, !fromExplicitPrompt)
     }
     const { historyMessages, historyEntities } = buildHistoryContext()
     const data = await fetchTutorHint(prompt, 1, historyMessages, historyEntities)
+    if (epoch !== sessionEpoch) return
     const hintMessageKey = await saveAndPushHintMessage(activeSessionId, data)
+    if (epoch !== sessionEpoch) return
     if (speech.autoSpeak.value && data.content?.trim()) {
       pendingHappyAfterSpeech.value = true
       speech.speakMessage(hintMessageKey, data.content)
@@ -1640,11 +1718,14 @@ async function submitStepHint(prompt: string, retrying: boolean, fromExplicitPro
       triggerHappyBriefly()
     }
   } catch (cause) {
+    if (epoch !== sessionEpoch) return
     error.value = apiError(cause, '提示暂时不可用，请检查图谱与模型服务')
     failedQuestion.value = prompt
     failedAsHint.value = true
   } finally {
-    hintLoading.value = false
+    if (epoch === sessionEpoch) {
+      hintLoading.value = false
+    }
   }
 }
 
@@ -2075,7 +2156,7 @@ async function submit(
   const prompt = (options.prompt ?? question.value).trim()
   const retrying = Boolean(options.retry)
   const attachmentsToSend = retrying
-    ? failedAttachments.value
+    ? [...failedAttachments.value]
     : (!options.prompt ? pendingAttachments.value.filter(item => item.status !== 'parsing' && item.status !== 'error') : [])
   const localFilesToSend = retrying
     ? failedLocalFiles.value
@@ -2155,12 +2236,16 @@ async function submit(
       : `请审阅并分析我引用的本机文件：${localFilesToSend.map(item => item.filename).join('、').slice(0, 180)}`
   )
 
+  const epoch = sessionEpoch
+  let streamSucceeded = false
   try {
     const activeSessionId = await ensureActiveSession(displayPrompt)
+    if (epoch !== sessionEpoch) return
     if (!retrying) {
       await appendUserPrompt(activeSessionId, displayPrompt, !options.prompt, attachmentSummaries, localFileSummaries)
       if (attachmentsToSend.length) {
-        clearPendingAttachments()
+        // 延迟 revoke 预览 URL，确保发送失败进入 failedAttachments 时仍可预览
+        clearPendingAttachments(false)
       }
       if (localFilesToSend.length) {
         localDirectory.clearAttachedLocalFiles()
@@ -2175,7 +2260,10 @@ async function submit(
     const data = await learningApi.streamAsk(
       prompt,
       LOCKED_TUTOR_MODE,
-      (name, payload) => handleRuntimeStreamEvent(name, payload, activeSessionId),
+      (name, payload) => {
+        if (epoch !== sessionEpoch) return
+        handleRuntimeStreamEvent(name, payload, activeSessionId)
+      },
       abortController.signal,
       {
         historyMessages,
@@ -2189,8 +2277,18 @@ async function submit(
         ...(askLocalFiles.length ? { localFiles: askLocalFiles } : {}),
       }
     )
+    if (epoch !== sessionEpoch) {
+      revokeAttachmentList(attachmentsToSend)
+      return
+    }
     await finalizeStreamAnswer(data, activeSessionId, prompt, Boolean(attachmentsToSend.length))
+    streamSucceeded = true
+    revokeAttachmentList(attachmentsToSend)
   } catch (e) {
+    if (epoch !== sessionEpoch) {
+      revokeAttachmentList(attachmentsToSend)
+      return
+    }
     pendingHappyAfterSpeech.value = false
     speech.stop()
     if (e instanceof DOMException && e.name === 'AbortError') {
@@ -2210,16 +2308,21 @@ async function submit(
     failedAttachments.value = attachmentsToSend
     failedLocalFiles.value = localFilesToSend
   } finally {
-    loading.value = false
-    streamingStage.value = 'idle'
-    streamingAnswer.value = ''
-    streamingEvidence.value = null
-    streamingAgentTrace.value = []
-    streamingIntentRoute.value = null
-    streamingExecutionPlan.value = null
-    streamingHitlProposals.value = []
-    clearStreamingRuntimeFields()
-    abortController = null
+    if (!streamSucceeded && epoch !== sessionEpoch) {
+      revokeAttachmentList(attachmentsToSend)
+    }
+    if (epoch === sessionEpoch) {
+      loading.value = false
+      streamingStage.value = 'idle'
+      streamingAnswer.value = ''
+      streamingEvidence.value = null
+      streamingAgentTrace.value = []
+      streamingIntentRoute.value = null
+      streamingExecutionPlan.value = null
+      streamingHitlProposals.value = []
+      clearStreamingRuntimeFields()
+      abortController = null
+    }
   }
 }
 
@@ -2276,6 +2379,13 @@ function openGraph(entity?: string) {
 function toggleSidebarDesktop() {
   sidebarCollapsed.value = !sidebarCollapsed.value
 }
+
+function handleExpandSidebarClick() {
+  sidebarCollapsed.value = false
+  if (typeof window !== 'undefined' && window.innerWidth <= 900) {
+    mobileDrawerOpen.value = !mobileDrawerOpen.value
+  }
+}
 </script>
 
 <template>
@@ -2322,7 +2432,7 @@ function toggleSidebarDesktop() {
               title="展开会话侧栏"
               aria-label="展开会话侧栏"
               data-testid="tutor-expand-sidebar"
-              @click="sidebarCollapsed = false; mobileDrawerOpen = !mobileDrawerOpen"
+              @click="handleExpandSidebarClick"
             >
               <PanelLeftOpen :size="16" />
             </button>
@@ -2734,6 +2844,7 @@ function toggleSidebarDesktop() {
           @download="handleWorkspaceDownload"
           @delete-file="handleWorkspaceDelete"
           @save-note="handleWorkspaceSaveNote"
+          @clear-save-note-status="workspaceSaveNoteResult = null; workspaceSaveNoteError = ''"
           @open-note-target="openWorkspaceNoteTarget"
           @mount-local-dir="localDirectory.mountLocalDirectory()"
           @restore-local-dir-permission="localDirectory.restoreLocalDirectoryPermission()"
@@ -3104,6 +3215,46 @@ function toggleSidebarDesktop() {
   display: none;
 }
 
+@media (max-width: 1360px) and (min-width: 901px) {
+  .tutor-canvas-header {
+    flex-wrap: nowrap;
+    gap: 6px 8px;
+    padding: 8px 16px 4px;
+  }
+
+  .tutor-canvas-left {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .tutor-heading-subtitle {
+    display: none;
+  }
+
+  .tutor-heading-title {
+    max-width: 12ch;
+    font-size: 14px;
+  }
+
+  .tutor-topbar-right {
+    flex-wrap: nowrap;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .tutor-topbar-voice-btn,
+  .tutor-topbar-avatar-btn,
+  .tutor-topbar-settings-btn,
+  .tutor-topbar-workspace-btn {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+
+  .tutor-topbar-context-wrap {
+    display: none;
+  }
+}
+
 @media (max-width: 1120px) {
   .tutor-canvas-header {
     flex-wrap: wrap;
@@ -3367,6 +3518,46 @@ function toggleSidebarDesktop() {
   font-family: var(--font-mono);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1360px) and (min-width: 901px) {
+  .tutor-canvas-header {
+    flex-wrap: nowrap;
+    gap: 6px 8px;
+    padding: 8px 16px 4px;
+  }
+
+  .tutor-canvas-left {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .tutor-heading-subtitle {
+    display: none;
+  }
+
+  .tutor-heading-title {
+    max-width: 12ch;
+    font-size: 14px;
+  }
+
+  .tutor-topbar-right {
+    flex-wrap: nowrap;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .tutor-topbar-voice-btn,
+  .tutor-topbar-avatar-btn,
+  .tutor-topbar-settings-btn,
+  .tutor-topbar-workspace-btn {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+
+  .tutor-topbar-context-wrap {
+    display: none;
+  }
 }
 
 @media (max-width: 1120px) {

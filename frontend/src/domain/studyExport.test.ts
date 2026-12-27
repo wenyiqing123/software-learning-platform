@@ -56,6 +56,7 @@ describe('studyExport', () => {
     expect(md).toContain('# 知序错题复习讲义')
     expect(md).toContain('关联知识点：黑盒测试 ｜ 历史错误：3 次 ｜ 状态：待复习')
 
+    vi.useFakeTimers()
     const createObjectURL = vi.fn(() => 'blob:mock-md')
     const revokeObjectURL = vi.fn()
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: createObjectURL })
@@ -65,6 +66,9 @@ describe('studyExport', () => {
     triggerMarkdownDownload('notes-handout.md', md)
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     expect(clickSpy).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1000)
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-md')
+    vi.useRealTimers()
   })
 })

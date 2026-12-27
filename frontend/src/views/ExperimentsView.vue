@@ -316,25 +316,35 @@ onMounted(async () => {
   }
 })
 
+let fixedSuiteSeq = 0
+let unmounted = false
+
 onBeforeUnmount(() => {
+  unmounted = true
+  batchCanceled.value = true
   if (executionTimer) clearInterval(executionTimer)
   if (batchTimer) clearInterval(batchTimer)
 })
 
 async function loadFixedSuite() {
   if (isStudentMode.value) return
+  const seq = ++fixedSuiteSeq
   fixedSuiteLoading.value = true
   fixedSuiteError.value = ''
   try {
     const suite = (experimentType.value === 'KG_LITERATURE' || experimentType.value === 'PEDAGOGICAL_STRATEGY')
       ? await learningApi.getFixedExperimentSuite(experimentType.value)
       : await learningApi.getFixedExperimentSuite()
+    if (seq !== fixedSuiteSeq || unmounted) return
     fixedSuite.value = suite
     selectedCaseIds.value = suite?.cases ? suite.cases.map(c => c.caseId) : []
   } catch (e) {
+    if (seq !== fixedSuiteSeq || unmounted) return
     fixedSuiteError.value = apiError(e, '加载固定实验案例目录失败')
   } finally {
-    fixedSuiteLoading.value = false
+    if (seq === fixedSuiteSeq && !unmounted) {
+      fixedSuiteLoading.value = false
+    }
   }
 }
 
@@ -370,6 +380,8 @@ function fillSingleRun(item: FixedExperimentCase) {
 }
 
 async function runBatchItems(itemsToRun: BatchRunItem[]) {
+  const lockedType = experimentType.value
+  const lockedIncludeAblations = lockedType === 'METHODS' && includeAblations.value
   batchRunning.value = true
   batchCanceled.value = false
   batchStartTime.value = Date.now()
@@ -384,7 +396,7 @@ async function runBatchItems(itemsToRun: BatchRunItem[]) {
   syncBatchProgress()
   try {
     for (let i = 0; i < itemsToRun.length; i++) {
-      if (batchCanceled.value) break
+      if (batchCanceled.value || unmounted) break
       const item = itemsToRun[i]
       if (item.status === 'SUCCESS') continue
 
@@ -396,16 +408,18 @@ async function runBatchItems(itemsToRun: BatchRunItem[]) {
       try {
         const saved = await learningApi.runExperiment({
           question: item.question,
-          experimentType: experimentType.value,
-          includeAblations: experimentType.value === 'METHODS' && includeAblations.value,
+          experimentType: lockedType,
+          includeAblations: lockedIncludeAblations,
           referenceAnswer: '',
           expectedEntities: []
         }) as Run
+        if (unmounted) break
         item.status = 'SUCCESS'
         item.runId = saved.id
         latest.value = saved
         history.value = [saved, ...history.value.filter(h => h.id !== saved.id)].slice(0, 100)
       } catch (err) {
+        if (unmounted) break
         item.status = 'FAILED'
         item.error = apiError(err, '运行异常')
       } finally {
@@ -498,6 +512,7 @@ async function runComparison() {
   executionTimer = setInterval(() => {
     if (executionStartedAt.value) executionElapsed.value = Math.floor((Date.now() - executionStartedAt.value) / 1000)
   }, 1000)
+  let succeeded = false
   try {
     let saved: Run
     if (isStudentMode.value) {
@@ -517,6 +532,7 @@ async function runComparison() {
       history.value = [saved, ...history.value].slice(0, 100)
     }
     latest.value = saved
+    succeeded = true
     setTab('run')
   } catch (e) {
     error.value = apiError(e, '实验未完成，请检查 AI 服务和模型配置')
@@ -527,7 +543,7 @@ async function runComparison() {
       clearInterval(executionTimer)
       executionTimer = null
     }
-    if (latest.value) executionPhase.value = 'complete'
+    if (succeeded) executionPhase.value = 'complete'
   }
 }
 
@@ -785,7 +801,7 @@ defineExpose({
       <section class="content-section experiment-run-form" aria-label="配置对照实验">
         <template v-if="!isStudentMode">
           <label for="experiment-type">实验方案</label>
-          <select id="experiment-type" v-model="experimentType">
+          <select id="experiment-type" v-model="experimentType" :disabled="batchRunning || running">
             <option value="METHODS">方法对照：固定默认模型</option>
             <option value="QWEN_MATRIX">模型对照：Qwen 基座 × LoRA × 三种方法</option>
             <option value="KG_LITERATURE">文献四臂消融：直答 / 平铺 / 分组 / 双源</option>

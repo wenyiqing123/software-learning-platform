@@ -132,10 +132,14 @@ describe('MermaidDiagram', () => {
     await flushPromises()
     expect(document.body.querySelector('[data-testid="mermaid-zoom-modal"]')).toBeNull()
 
+    vi.useFakeTimers()
     await wrapper.get('[data-testid="mermaid-download-btn"]').trigger('click')
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     expect(clickSpy).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1000)
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-svg')
+    vi.useRealTimers()
 
     wrapper.unmount()
   })

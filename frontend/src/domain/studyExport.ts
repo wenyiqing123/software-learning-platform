@@ -87,17 +87,22 @@ export function buildWrongBookMarkdown(
   return lines.join('\n')
 }
 
-export function triggerMarkdownDownload(filename: string, markdown: string) {
+export function downloadBlobDelayed(blob: Blob, filename: string, revokeDelayMs = 1000) {
   if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
     return
   }
-  const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
   link.download = filename
+  link.style.display = 'none'
   document.body.appendChild(link)
   link.click()
   link.remove()
-  URL.revokeObjectURL(url)
+  setTimeout(() => URL.revokeObjectURL(url), revokeDelayMs)
+}
+
+export function triggerMarkdownDownload(filename: string, markdown: string) {
+  const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+  downloadBlobDelayed(blob, filename)
 }

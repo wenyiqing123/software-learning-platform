@@ -45,7 +45,8 @@ describe('EvaluationAdminView', () => {
 
     const thCols = wrapper.findAll('th[scope="col"]')
     expect(thCols.length).toBeGreaterThanOrEqual(8)
-    expect(wrapper.find('th[scope="row"]').text()).toBe('METHODS')
+    expect(wrapper.find('th[scope="row"]').text()).toContain('问答方法对照')
+    expect(wrapper.find('th[scope="row"]').text()).toContain('METHODS')
 
     // 严禁输出用户身份或原始回答
     expect(wrapper.text()).not.toContain('userId')
@@ -238,6 +239,17 @@ describe('EvaluationAdminView', () => {
     expect(learning.fetchAgentObservabilityOverview).toHaveBeenCalledTimes(2)
     expect(URL.createObjectURL).toHaveBeenCalledTimes(2)
     expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('warns when observability fetch fails during evidence pack export', async () => {
+    learning.fetchAgentObservabilityOverview.mockRejectedValueOnce(new Error('obs offline'))
+    const wrapper = mount(EvaluationAdminView)
+    await flushPromises()
+
+    await wrapper.get('[data-testid="eval-export-pack-md"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="eval-pack-warning"]').text()).toContain('智能体运行观测数据暂不可用')
     wrapper.unmount()
   })
 })

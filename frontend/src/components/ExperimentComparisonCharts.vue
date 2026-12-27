@@ -48,6 +48,21 @@ const hasMetricValues = computed(() =>
   ),
 )
 
+const chartAriaLabel = computed(() => {
+  const rows = deltaSummary.value.rows
+  const metrics = ['ROUGE-L', 'BLEU', '实体召回率']
+  if (rows.some((r) => r.km !== undefined || r.eKm !== undefined || r.rKm !== undefined || r.entityOrderScore !== undefined)) {
+    metrics.push('eKM', '实体保序率')
+  }
+  if (rows.some((r) => r.symbolicEntailment !== undefined || r.tripleCoverage !== undefined)) {
+    metrics.push('符号忠实度', '三元组覆盖率')
+  }
+  if (rows.some((r) => r.strategyFitScore !== undefined || r.linkGuidancePrecision !== undefined)) {
+    metrics.push('策略适配度', '联系聚焦度')
+  }
+  return `各实验条件 ${metrics.join('、')} 分组柱状图`
+})
+
 function exportComparisonChart() {
   exportChartAsPng(chartInstance, 'slp-experiment-comparison', isDark.value)
 }
@@ -157,7 +172,7 @@ onBeforeUnmount(() => {
       </article>
     </div>
 
-    <div ref="chartHost" class="exp-compare-chart" role="img" aria-label="各实验条件 ROUGE-L、BLEU 与实体召回率分组柱状图"></div>
+    <div ref="chartHost" class="exp-compare-chart" role="img" :aria-label="chartAriaLabel"></div>
   </section>
 </template>
 

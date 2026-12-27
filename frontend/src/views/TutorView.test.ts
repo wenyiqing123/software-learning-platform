@@ -1740,4 +1740,29 @@ describe('TutorView', () => {
     expect((wrapper.get('#question-input').element as HTMLTextAreaElement).value).toBe('')
     wrapper.unmount()
   })
+
+  it('namespaces step-hint sessions per user and clears socratic mode on session:changed', async () => {
+    window.localStorage.setItem('slp-user-id', '101')
+    window.localStorage.removeItem('slp-tutor-step-hint-sessions:101')
+    learning.sessions.mockResolvedValueOnce([{ id: 1, title: '隔离会话' }])
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('.tutor-session-select').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="tutor-hint-toggle"]').trigger('click')
+    expect(window.localStorage.getItem('slp-tutor-step-hint-sessions:101')).toContain('"1":true')
+    expect(window.localStorage.getItem('slp-tutor-step-hint-sessions')).toBeNull()
+
+    await wrapper.get('[data-testid="tutor-socratic-switch"]').trigger('click')
+    expect(wrapper.get('[data-testid="tutor-socratic-switch"]').attributes('aria-checked')).toBe('true')
+
+    window.localStorage.setItem('slp-user-id', '202')
+    window.dispatchEvent(new Event('session:changed'))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="tutor-socratic-switch"]').attributes('aria-checked')).toBe('false')
+    window.localStorage.removeItem('slp-user-id')
+    window.localStorage.removeItem('slp-tutor-step-hint-sessions:101')
+    wrapper.unmount()
+  })
 })

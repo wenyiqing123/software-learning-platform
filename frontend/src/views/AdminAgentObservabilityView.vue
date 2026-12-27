@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Activity, Check, ChevronLeft, ChevronRight, Copy, Cpu, Database, Download, RefreshCw, ShieldCheck } from '@lucide/vue'
 import { apiError, learningApi, type AgentObservabilityOverview } from '../api/client'
 import { formatBulkheadDomainLabel, formatStopReasonLabel, resolveStopCategoryBadge } from '../domain/agentRuntime'
+import { downloadBlobDelayed } from '../domain/studyExport'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import { vSquashTrack } from '../directives/vSquashTrack'
@@ -26,7 +27,9 @@ const loading = ref(true)
 const error = ref('')
 const copiedTraceId = ref('')
 const exportNotice = ref('')
+const copyErrorNotice = ref('')
 let copyTimer: ReturnType<typeof setTimeout> | null = null
+let loadSeq = 0
 
 const ACTIVITY_LABELS: Record<string, string> = {
   TUTOR_STREAM: '流式助教',
@@ -128,9 +131,12 @@ function formatTime(iso?: string | null) {
 const toolTotals = computed(() => {
   const list = overview.value?.tools ?? []
   const totalCalls = list.reduce((sum, item) => sum + item.calls, 0)
-  const okCalls = list.reduce((sum, item) => sum + item.successCalls + item.askingCalls, 0)
-  const rate = totalCalls === 0 ? 0 : Math.round((okCalls * 1000) / totalCalls) / 10
-  return { totalCalls, rate }
+  const pureOkCalls = list.reduce((sum, item) => sum + item.successCalls, 0)
+  const completedCalls = list.reduce((sum, item) => sum + item.successCalls + item.askingCalls, 0)
+  const askingCalls = list.reduce((sum, item) => sum + item.askingCalls, 0)
+  const rate = totalCalls === 0 ? 0 : Math.round((pureOkCalls * 1000) / totalCalls) / 10
+  const completionRate = totalCalls === 0 ? 0 : Math.round((completedCalls * 1000) / totalCalls) / 10
+  return { totalCalls, rate, completionRate, askingCalls }
 })
 
 const hasAnySample = computed(() => {
@@ -252,7 +258,7 @@ function heatmapCellStyle(count: number, maxCount: number) {
   if (!count || maxCount <= 0) {
     return { backgroundColor: 'var(--surface-soft)' }
   }
-  const intensity = Math.max(18, Math.min(72, Math.round((count / maxCount) * 72)))
+  const intensity = Math.max(18, Math.min(48, Math.round((count / maxCount) * 48)))
   return {
     backgroundColor: `color-mix(in srgb, var(--accent) ${intensity}%, var(--surface-soft))`,
   }
@@ -331,7 +337,10 @@ const resiliencePanel = computed(() => {
     const safeCount = Number(count) || 0
     if (safeCount <= 0) continue
     const badge = resolveStopCategoryBadge(key)
-    const cat = badge?.category && badge.category !== 'RUNNING' ? badge.category : 'SYSTEM_ERROR'
+    if (badge?.category === 'RUNNING') {
+      continue
+    }
+    const cat = badge?.category || 'SYSTEM_ERROR'
     categoryTotals[cat] = (categoryTotals[cat] || 0) + safeCount
     stopReasonItems.push({
       key,
@@ -439,36 +448,54 @@ watch(totalTracePages, (maxPage) => {
   if (tracePage.value > maxPage) tracePage.value = maxPage
 })
 
+const hitlBarAriaLabel = computed(() => {
+  const active = hitlSegments.value.filter(item => item.count > 0)
+  if (!active.length) return 'HITL 审批状态比例条：暂无提案'
+  return `HITL 审批状态比例条：${active.map(item => `${item.label} ${item.count} 项（${item.pct}%）`).join('，')}`
+})
+
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
+  exportNotice.value = ''
+  copyErrorNotice.value = ''
   try {
-    overview.value = await learningApi.fetchAgentObservabilityOverview(limit.value)
+    const res = await learningApi.fetchAgentObservabilityOverview(limit.value)
+    if (seq !== loadSeq) return
+    overview.value = res
     tracePage.value = 1
   } catch (cause) {
+    if (seq !== loadSeq) return
     error.value = apiError(cause, '智能体运行观测数据暂不可用')
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+    }
   }
 }
 
 async function copyTraceId(traceId: string) {
   if (!traceId) return
+  copyErrorNotice.value = ''
   try {
-    await navigator.clipboard?.writeText(traceId)
+    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+      throw new Error('Clipboard API unavailable')
+    }
+    await navigator.clipboard.writeText(traceId)
+    copiedTraceId.value = traceId
+    if (copyTimer) clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => {
+      copiedTraceId.value = ''
+    }, 1800)
   } catch {
-    // 无剪贴板权限时仍展示已选提示
-  }
-  copiedTraceId.value = traceId
-  if (copyTimer) clearTimeout(copyTimer)
-  copyTimer = setTimeout(() => {
     copiedTraceId.value = ''
-  }, 1800)
+    copyErrorNotice.value = '复制 Trace ID 失败，请检查浏览器剪贴板权限或手动选择复制'
+  }
 }
 
 function exportObservabilitySnapshot() {
   if (!overview.value) return
-  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return
   const snapshot = {
     schemaVersion: 'slp-agent-observability-v1',
     exportedAt: new Date().toISOString(),
@@ -476,14 +503,7 @@ function exportObservabilitySnapshot() {
     overview: overview.value,
   }
   const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `agent-observability-${new Date().toISOString().slice(0, 10)}.json`
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
+  downloadBlobDelayed(blob, `agent-observability-${new Date().toISOString().slice(0, 10)}.json`)
   exportNotice.value = '已导出脱敏智能体运行观测 JSON 快照'
 }
 
@@ -536,6 +556,7 @@ onBeforeUnmount(() => {
     </SectionHeading>
 
     <div v-if="error" class="inline-notice error-notice" role="alert">{{ error }}</div>
+    <div v-if="copyErrorNotice" class="inline-notice" role="alert" data-testid="agent-obs-copy-error">{{ copyErrorNotice }}</div>
     <div v-if="exportNotice" class="inline-notice success" role="status" data-testid="agent-obs-export-notice">{{ exportNotice }}</div>
 
     <FeedbackState
@@ -583,9 +604,11 @@ onBeforeUnmount(() => {
           </small>
         </article>
         <article class="obs-kpi-card">
-          <span class="obs-kpi-label">工具调用成功率</span>
+          <span class="obs-kpi-label">工具纯成功率</span>
           <strong class="obs-kpi-value">{{ toolTotals.rate }}%</strong>
-          <small class="obs-kpi-sub">共 {{ toolTotals.totalCalls }} 次工具调用 · {{ overview.summary.totalEstimatedTokens }} tok</small>
+          <small class="obs-kpi-sub">
+            共 {{ toolTotals.totalCalls }} 次调用 · 含待确认完成率 {{ toolTotals.completionRate }}%<template v-if="toolTotals.askingCalls > 0">（待确认 {{ toolTotals.askingCalls }}）</template> · {{ overview.summary.totalEstimatedTokens }} tok
+          </small>
         </article>
         <article class="obs-kpi-card">
           <span class="obs-kpi-label">P95 响应耗时</span>
@@ -1050,7 +1073,7 @@ onBeforeUnmount(() => {
             <span class="obs-hitl-total">总提案 {{ overview.hitl.totalProposals }}</span>
           </header>
 
-          <div v-if="overview.hitl.totalProposals > 0" class="obs-hitl-bar" role="img" aria-label="HITL 审批状态比例条">
+          <div v-if="overview.hitl.totalProposals > 0" class="obs-hitl-bar" role="img" :aria-label="hitlBarAriaLabel">
             <span
               v-for="seg in hitlSegments.filter(item => item.count > 0)"
               :key="seg.key"

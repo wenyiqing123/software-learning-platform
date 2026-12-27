@@ -106,6 +106,7 @@ const emit = defineEmits<{
   download: [filename: string]
   'delete-file': [filename: string]
   'save-note': [payload: { filename: string; request: SaveWorkspaceNotePayload }]
+  'clear-save-note-status': []
   'open-note-target': [targetPath: string]
   'width-change': [widthPx: number]
   'mount-local-dir': []
@@ -176,9 +177,13 @@ const activeDiffLines = computed(() => {
 
 const csvGrid = computed(() => {
   const file = activeFile.value
-  if (!file || file.extension !== '.csv') return { headers: [] as string[], rows: [] as string[][] }
+  if (!file || file.extension !== '.csv') {
+    return { headers: [] as string[], rows: [] as string[][], totalDataRows: 0, truncated: false }
+  }
   const lines = file.content.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-  if (!lines.length) return { headers: [] as string[], rows: [] as string[][] }
+  if (!lines.length) {
+    return { headers: [] as string[], rows: [] as string[][], totalDataRows: 0, truncated: false }
+  }
   const parseRow = (line: string) => {
     const out: string[] = []
     let cur = ''
@@ -203,9 +208,12 @@ const csvGrid = computed(() => {
     return out
   }
   const parsed = lines.slice(0, 60).map(parseRow)
+  const totalDataRows = Math.max(0, lines.length - 1)
   return {
     headers: parsed[0] || [],
     rows: parsed.slice(1),
+    totalDataRows,
+    truncated: lines.length > 60,
   }
 })
 
@@ -586,6 +594,25 @@ function handleSplitKeydown(event: KeyboardEvent) {
   }
 }
 
+let previousActiveElement: HTMLElement | null = null
+
+function getDrawerFocusableElements(): HTMLElement[] {
+  const root = drawerRef.value
+  if (!root) return []
+  const selector = [
+    'button:not([disabled])',
+    '[href]',
+    'input:not([disabled])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(', ')
+  return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter((el) => {
+    if (el.getAttribute('aria-hidden') === 'true') return false
+    return el.tabIndex >= 0
+  })
+}
+
 watch(
   () => props.open,
   async (isOpen) => {
@@ -593,7 +620,14 @@ watch(
       confirmDeleteFilename.value = ''
       stopActiveDrag()
       emit('width-change', 0)
+      if (previousActiveElement && typeof previousActiveElement.focus === 'function' && previousActiveElement.isConnected) {
+        previousActiveElement.focus()
+      }
+      previousActiveElement = null
       return
+    }
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      previousActiveElement = document.activeElement
     }
     if (!hasManualDrawerWidth.value) {
       drawerWidth.value = computeDefaultDrawerWidth(resolveHostWidth())
@@ -603,6 +637,15 @@ watch(
       drawerWidth.value = computeDefaultDrawerWidth(resolveHostWidth())
     }
     syncBoundsOnResize()
+    const focusables = getDrawerFocusableElements()
+    const closeBtn = drawerRef.value?.querySelector<HTMLElement>('[data-testid="tutor-workspace-close"]')
+    if (closeBtn && typeof closeBtn.focus === 'function') {
+      closeBtn.focus()
+    } else if (focusables.length) {
+      focusables[0].focus()
+    } else if (drawerRef.value && typeof drawerRef.value.focus === 'function') {
+      drawerRef.value.focus()
+    }
   },
   { immediate: true },
 )
@@ -638,9 +681,12 @@ watch(
   { immediate: true },
 )
 
-watch(selectedFilename, (next) => {
+watch(selectedFilename, (next, prev) => {
   if (confirmDeleteFilename.value && confirmDeleteFilename.value !== next) {
     confirmDeleteFilename.value = ''
+  }
+  if (prev && next !== prev) {
+    emit('clear-save-note-status')
   }
 })
 
@@ -722,7 +768,29 @@ function submitSaveToNote() {
 }
 
 function handleGlobalKeydown(event: KeyboardEvent) {
-  if (!props.open || event.key !== 'Escape' || event.defaultPrevented) return
+  if (!props.open || event.defaultPrevented) return
+  if (event.key === 'Tab') {
+    const focusables = getDrawerFocusableElements()
+    if (!focusables.length) {
+      event.preventDefault()
+      drawerRef.value?.focus()
+      return
+    }
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    const active = document.activeElement as HTMLElement | null
+    if (event.shiftKey) {
+      if (!active || active === first || !drawerRef.value?.contains(active)) {
+        event.preventDefault()
+        last.focus()
+      }
+    } else if (!active || active === last || !drawerRef.value?.contains(active)) {
+      event.preventDefault()
+      first.focus()
+    }
+    return
+  }
+  if (event.key !== 'Escape') return
   if (confirmDeleteFilename.value) {
     event.preventDefault()
     confirmDeleteFilename.value = ''
@@ -738,6 +806,25 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   }
   event.preventDefault()
   emit('close')
+}
+
+function handleFileListKeydown(event: KeyboardEvent, index: number) {
+  if (!files.value.length) return
+  let nextIdx = -1
+  if (event.key === 'ArrowDown') nextIdx = (index + 1) % files.value.length
+  else if (event.key === 'ArrowUp') nextIdx = (index - 1 + files.value.length) % files.value.length
+  else if (event.key === 'Home') nextIdx = 0
+  else if (event.key === 'End') nextIdx = files.value.length - 1
+  if (nextIdx < 0) return
+  event.preventDefault()
+  const target = files.value[nextIdx]
+  if (!target) return
+  selectedFilename.value = target.filename
+  saveFormOpen.value = false
+  void nextTick(() => {
+    const el = drawerRef.value?.querySelector<HTMLElement>(`[data-testid="tutor-workspace-file-${CSS.escape(target.filename)}"]`)
+    el?.focus()
+  })
 }
 
 onMounted(() => {
@@ -760,6 +847,7 @@ onBeforeUnmount(() => {
   <aside
     v-if="open"
     ref="drawerRef"
+    tabindex="-1"
     class="tutor-workspace-drawer"
     :class="{
       'is-resizing': resizingMode !== 'none',
@@ -1170,26 +1258,25 @@ onBeforeUnmount(() => {
             </div>
             <div
               class="ws-file-list"
-              role="tablist"
-              aria-orientation="vertical"
+              role="list"
               aria-label="会话工作区文件列表"
             >
               <div
-                v-for="file in files"
+                v-for="(file, fileIdx) in files"
                 :key="file.filename"
-                role="presentation"
+                role="listitem"
                 class="ws-file-row-wrap"
                 :class="{ active: file.filename === activeFile.filename }"
               >
                 <button
                   type="button"
-                  role="tab"
                   class="ws-file-row"
                   :class="{ active: file.filename === activeFile.filename }"
-                  :aria-selected="file.filename === activeFile.filename"
+                  :aria-current="file.filename === activeFile.filename ? 'true' : undefined"
                   :title="file.filename"
                   :data-testid="`tutor-workspace-file-${file.filename}`"
                   @click="selectedFilename = file.filename; saveFormOpen = false"
+                  @keydown="handleFileListKeydown($event, fileIdx)"
                 >
                   <span class="ws-file-icon" :class="{ 'is-code': file.extension === '.mmd', 'is-csv': file.extension === '.csv' }">
                     <FileCode2 v-if="file.extension === '.mmd'" :size="14" aria-hidden="true" />
@@ -1456,6 +1543,9 @@ onBeforeUnmount(() => {
                       </tr>
                     </tbody>
                   </table>
+                  <p v-if="csvGrid.truncated" class="ws-csv-truncated-note" data-testid="tutor-workspace-csv-truncated">
+                    仅预览前 60 / 共 {{ csvGrid.totalDataRows + 1 }} 行，完整内容请下载文件查看。
+                  </p>
                 </div>
                 <pre v-else class="ws-text-preview"><code>{{ activeFile.content }}</code></pre>
               </div>
@@ -2963,5 +3053,13 @@ onBeforeUnmount(() => {
   :global(.ws-drawer-slide-leave-active) {
     transition: none;
   }
+}
+
+.ws-csv-truncated-note {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
 }
 </style>

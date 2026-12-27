@@ -151,7 +151,7 @@ describe('TutorWorkspaceDrawer', () => {
     const edgeResizer = wrapper.get('[data-testid="tutor-workspace-edge-resizer"]')
 
     expect(wrapper.find('[data-testid="tutor-workspace-split"]').exists()).toBe(true)
-    expect(wrapper.get('.ws-file-list').attributes('aria-orientation')).toBe('vertical')
+    expect(wrapper.get('.ws-file-list').attributes('role')).toBe('list')
     expect(drawerEl.style.getPropertyValue('--ws-list-width')).toBe('228px')
 
     // 向右拖拽中间分界线 60px，应加宽列表至 288px
@@ -547,5 +547,35 @@ describe('TutorWorkspaceDrawer', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await wrapper.vm.$nextTick()
     expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('shows CSV truncation notice over 60 lines and emits clear-save-note-status when switching files', async () => {
+    const lines = ['col1,col2', ...Array.from({ length: 65 }, (_, i) => `k${i},v${i}`)].join('\n')
+    const wrapper = mount(TutorWorkspaceDrawer, {
+      props: {
+        open: true,
+        workspace: {
+          ...sampleWorkspace,
+          files: [
+            {
+              ...sampleWorkspace.files[0],
+              filename: 'big.csv',
+              extension: '.csv',
+              content: lines,
+            },
+            sampleWorkspace.files[1],
+          ],
+        },
+        courses,
+        knowledgePoints: points,
+        defaultCourseId: 3,
+      },
+      attachTo: document.body,
+    })
+
+    expect(wrapper.get('[data-testid="tutor-workspace-csv-truncated"]').text()).toContain('仅预览前 60 / 共 66 行')
+    await wrapper.get(`[data-testid="tutor-workspace-file-${sampleWorkspace.files[1].filename}"]`).trigger('click')
+    expect(wrapper.emitted('clear-save-note-status')).toHaveLength(1)
+    wrapper.unmount()
   })
 })

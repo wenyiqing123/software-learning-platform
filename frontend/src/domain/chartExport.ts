@@ -1,6 +1,32 @@
-import * as echarts from 'echarts'
+import * as echarts from 'echarts/core'
+import { BarChart, HeatmapChart, LineChart, RadarChart } from 'echarts/charts'
+import {
+  AriaComponent,
+  GridComponent,
+  LegendComponent,
+  RadarComponent,
+  ToolboxComponent,
+  TooltipComponent,
+  VisualMapComponent,
+} from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
 import { prefersReducedMotion } from '../composables/useScrollReveal'
 import { fontFamily, getVizPalette } from './vizPalette'
+
+echarts.use([
+  BarChart,
+  LineChart,
+  HeatmapChart,
+  RadarChart,
+  GridComponent,
+  TooltipComponent,
+  LegendComponent,
+  VisualMapComponent,
+  ToolboxComponent,
+  AriaComponent,
+  RadarComponent,
+  CanvasRenderer,
+])
 
 export interface ChartAnimationOptions {
   duration?: number

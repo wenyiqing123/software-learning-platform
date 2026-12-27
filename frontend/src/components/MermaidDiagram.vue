@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, CircleAlert, Code2, Copy, Download, GitBranch, Maximize2, RotateCcw, X, ZoomIn, ZoomOut } from '@lucide/vue'
 import { useTheme } from '../composables/useTheme'
 import { mermaidThemeVariables } from '../domain/vizPalette'
+import { downloadBlobDelayed } from '../domain/studyExport'
 import BlurReveal from './BlurReveal.vue'
 import ShimmerSkeleton from './ShimmerSkeleton.vue'
 import SpringModal from './SpringModal.vue'
@@ -183,14 +184,7 @@ function resetZoom() {
 function downloadSvg() {
   if (!svgMarkup.value || syntaxError.value) return
   const blob = new Blob([svgMarkup.value], { type: 'image/svg+xml;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'mermaid-diagram.svg'
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
+  downloadBlobDelayed(blob, 'mermaid-diagram.svg')
 }
 
 watch(() => props.code, () => {
