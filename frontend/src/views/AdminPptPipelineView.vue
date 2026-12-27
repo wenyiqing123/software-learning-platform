@@ -137,7 +137,24 @@ function ruleFlagLabel(flag: string): string {
     case 'POSSIBLE_CLAUSAL_SUBJECT': return '长从句主语'
     case 'ASYMMETRIC_RELATION_CONFLICT': return '前置于逆边冲突'
     case 'OPPOSITE_RELATION_CONFLICT': return '极性互斥冲突'
+    case 'CROSS_GRAPH_PREREQ_CYCLE': return '跨图谱先修环路'
+    case 'CROSS_GRAPH_ASYMMETRIC_CONFLICT': return '跨图谱逆边冲突'
+    case 'CROSS_GRAPH_OPPOSITE_CONFLICT': return '跨图谱极性冲突'
+    case 'ENTITY_CANONICAL_SUGGESTION': return '存量实体归并建议'
     default: return flag
+  }
+}
+
+function applyCanonicalEntitySuggestion(triple: PptExtractedTripleDraft, side: 'subject' | 'object') {
+  if (side === 'subject' && triple.canonicalSubjectSuggestion) {
+    triple.subject = triple.canonicalSubjectSuggestion
+    triple.canonicalSubjectSuggestion = null
+  } else if (side === 'object' && triple.canonicalObjectSuggestion) {
+    triple.object = triple.canonicalObjectSuggestion
+    triple.canonicalObjectSuggestion = null
+  }
+  if (!triple.canonicalSubjectSuggestion && !triple.canonicalObjectSuggestion && Array.isArray(triple.guardFlags)) {
+    triple.guardFlags = triple.guardFlags.filter(f => f !== 'ENTITY_CANONICAL_SUGGESTION')
   }
 }
 
@@ -507,10 +524,10 @@ function toggleSelectAllTriples(mode: 'new' | 'all' | 'none') {
     if (mode === 'all') item.selected = true
     else if (mode === 'none') item.selected = false
     else {
-      const hasGuard = Array.isArray(item.guardFlags) && item.guardFlags.length > 0
+      const blockingFlags = (item.guardFlags ?? []).filter(f => f !== 'ENTITY_CANONICAL_SUGGESTION')
       item.selected = item.graphStatus !== 'EXISTS_IN_GRAPH'
         && item.candidateStage !== 'PASS1_RECOVERY'
-        && !hasGuard
+        && blockingFlags.length === 0
     }
   }
 }
@@ -1268,11 +1285,37 @@ onBeforeUnmount(() => {
                     <span
                       v-for="flag in (triple.guardFlags ?? [])"
                       :key="flag"
-                      class="ppt-badge is-warn"
+                      class="ppt-badge"
+                      :class="flag === 'ENTITY_CANONICAL_SUGGESTION' ? 'is-info' : 'is-warn'"
                       data-testid="ppt-triple-guard-badge"
                     >
                       {{ ruleFlagLabel(flag) }}
                     </span>
+                    <p
+                      v-if="triple.conflictDetail"
+                      class="ppt-conflict-detail"
+                      data-testid="ppt-triple-conflict-detail"
+                    >
+                      {{ triple.conflictDetail }}
+                    </p>
+                    <button
+                      v-if="triple.canonicalSubjectSuggestion"
+                      type="button"
+                      class="ppt-canonical-chip"
+                      data-testid="ppt-canonical-apply-btn"
+                      @click="applyCanonicalEntitySuggestion(triple, 'subject')"
+                    >
+                      归并主语 → {{ triple.canonicalSubjectSuggestion }}
+                    </button>
+                    <button
+                      v-if="triple.canonicalObjectSuggestion"
+                      type="button"
+                      class="ppt-canonical-chip"
+                      data-testid="ppt-canonical-apply-btn"
+                      @click="applyCanonicalEntitySuggestion(triple, 'object')"
+                    >
+                      归并宾语 → {{ triple.canonicalObjectSuggestion }}
+                    </button>
                   </div>
                 </td>
                 <td>
@@ -1727,6 +1770,36 @@ onBeforeUnmount(() => {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.ppt-conflict-detail {
+  margin: 0;
+  max-width: 260px;
+  padding: 4px 8px;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, var(--surface));
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ppt-canonical-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 8px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.ppt-canonical-chip:hover {
+  border-color: var(--accent);
 }
 
 .ppt-table {

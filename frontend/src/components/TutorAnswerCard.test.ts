@@ -624,4 +624,53 @@ describe('TutorAnswerCard', () => {
     await probeBtn.trigger('click')
     expect(convergedWrapper.emitted('probe-missing-link')).toHaveLength(1)
   })
+
+  it('toggles .is-jol-masked blur on answer prose during JOL micro-check and hides card during active probe', async () => {
+    const wrapper = mount(TutorAnswerCard, {
+      props: {
+        item: {
+          mode: 'RANKED',
+          answer: '等价类划分用于设计测试用例，边界值分析作为等价类划分的重要补充。',
+          entities: [{ canonicalName: '等价类划分' }],
+          triples: [
+            { subject: '等价类划分', predicate: '设计', object: '测试用例', score: 0.94 },
+            { subject: '边界值分析', predicate: '补充', object: '等价类划分', score: 0.91 },
+          ],
+        },
+      },
+    })
+
+    expect(wrapper.find('[data-testid="tutor-jol-calibration-card"]').exists()).toBe(true)
+    const prose = wrapper.get('.tutor-answer-prose')
+    expect(prose.classes()).not.toContain('is-jol-masked')
+
+    await wrapper.get('[data-testid="tutor-jol-level-75"]').trigger('click')
+    expect(prose.classes()).toContain('is-jol-masked')
+
+    await wrapper.get('[data-testid="tutor-jol-cancel-btn"]').trigger('click')
+    expect(prose.classes()).not.toContain('is-jol-masked')
+
+    // 当处于 EAPD 单关系追问阻断阶段（canBailoutToExplain=true）时不叠出 JOL 校准卡
+    await wrapper.setProps({
+      item: {
+        mode: 'RANKED',
+        answer: '先想想等价类划分与测试用例之间是什么关系？',
+        triples: [
+          { subject: '等价类划分', predicate: '设计', object: '测试用例', score: 0.94 },
+          { subject: '边界值分析', predicate: '补充', object: '等价类划分', score: 0.91 },
+        ],
+        metacognitiveScaffold: {
+          stage: 'MONITORING',
+          stageLabel: '监控阶段',
+          automationBiasGuarded: true,
+          stallCount: 0,
+          completedCycles: 0,
+          summary: '追问中',
+          canBailoutToExplain: true,
+        },
+      },
+    })
+    expect(wrapper.find('[data-testid="tutor-jol-calibration-card"]').exists()).toBe(false)
+    expect(wrapper.get('.tutor-answer-prose').classes()).not.toContain('is-jol-masked')
+  })
 })

@@ -8,6 +8,8 @@ const learning = vi.hoisted(() => ({
   evaluateFeynmanExplanation: vi.fn(),
   recordFeynmanDiagnosis: vi.fn(),
   resetFeynmanSession: vi.fn(),
+  startFeynmanTuteeChallenge: vi.fn(),
+  verifyFeynmanTuteeCritique: vi.fn(),
 }))
 
 vi.mock('../api/client', () => ({
@@ -324,6 +326,84 @@ describe('FeynmanTeachBackPanel', () => {
     expect(wrapper.find('[data-testid="feynman-result"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="feynman-rounds-history"]').exists()).toBe(false)
 
+    wrapper.unmount()
+  })
+
+  it('supports Teachable Peer tutee critique mode, reveals ground-truth triple after verification and syncs V20 diagnosis', async () => {
+    learning.startFeynmanTuteeChallenge.mockResolvedValueOnce({
+      available: true,
+      sessionId: 'tutee-sess-7',
+      round: 1,
+      knowledgePoint: '需求分析',
+      tuteeNote: '我刚复习完「需求分析」，在笔记本上记了一句：「软件需求规格说明书」输出「需求分析」。',
+      tuteeQuestion: '学长，我总觉得这句先后关系记反了，你能帮我看看对不对吗？',
+      hintPrompt: '提示：仔细核对「需求分析」与产出文档在「输出」关系上的先后方向。',
+    })
+    learning.verifyFeynmanTuteeCritique.mockResolvedValueOnce({
+      sessionId: 'tutee-sess-7',
+      round: 1,
+      knowledgePoint: '需求分析',
+      errorDetected: true,
+      conceptRepaired: true,
+      coveredCount: 2,
+      missingCount: 0,
+      misconceptionCount: 0,
+      comprehensionScore: 100,
+      flawTypeLabel: '先后或依赖方向颠倒',
+      groundTruthTriple: {
+        subject: '需求分析',
+        predicate: '输出',
+        object: '软件需求规格说明书',
+        score: 1,
+      },
+      tuteeReply: '恍然大悟！原来是需求分析阶段输出软件需求规格说明书，谢谢你帮我理顺！',
+      diagnosticFeedback: '精准识破方向颠倒并完整修复图谱事实。',
+      canTryAnotherFlaw: true,
+    })
+    learning.recordFeynmanDiagnosis.mockResolvedValueOnce({
+      id: 9,
+      knowledgePointId: 11,
+      knowledgePointName: '需求分析',
+      comprehensionScore: 100,
+      createdAt: '2026-12-27T10:00:00',
+    })
+
+    const { wrapper } = await mountPanel({ initialKnowledgePoint: '需求分析', courseId: 3 })
+    expect(wrapper.get('[data-testid="feynman-mode-examiner"]').classes()).toContain('active')
+
+    await wrapper.get('[data-testid="feynman-mode-tutee"]').trigger('click')
+    expect(wrapper.get('[data-testid="feynman-mode-tutee"]').classes()).toContain('active')
+
+    await wrapper.get('[data-testid="feynman-tutee-start-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.startFeynmanTuteeChallenge).toHaveBeenCalledWith({
+      knowledgePoint: '需求分析',
+      nextRound: false,
+    })
+    expect(wrapper.get('[data-testid="feynman-tutee-note"]').text()).toContain('「软件需求规格说明书」输出「需求分析」')
+
+    await wrapper.get('[data-testid="feynman-tutee-critique-input"]').setValue(
+      '你把因果方向记反了，并不是说明书输出需求分析，而是需求分析阶段输出软件需求规格说明书。',
+    )
+    await wrapper.get('[data-testid="feynman-tutee-verify-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.verifyFeynmanTuteeCritique).toHaveBeenCalledWith({
+      sessionId: 'tutee-sess-7',
+      knowledgePoint: '需求分析',
+      studentCritique: '你把因果方向记反了，并不是说明书输出需求分析，而是需求分析阶段输出软件需求规格说明书。',
+    })
+    expect(wrapper.get('[data-testid="feynman-tutee-verify-result"]').text()).toContain('先后或依赖方向颠倒')
+    expect(wrapper.get('[data-testid="feynman-tutee-verify-result"]').text()).toContain('需求分析 — 输出 → 软件需求规格说明书')
+    expect(learning.recordFeynmanDiagnosis).toHaveBeenCalledWith({
+      knowledgePointId: 11,
+      knowledgePointName: '需求分析',
+      courseId: 3,
+      coveredCount: 2,
+      missingCount: 0,
+      misconceptionCount: 0,
+    })
     wrapper.unmount()
   })
 })

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Check, CheckCircle2, ChevronDown, Clock3, Copy, Database, Info, Lightbulb, Network, Play, RotateCcw, Send, ShieldAlert, ShieldCheck, Sparkles, Square, Volume2, VolumeX } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import TutorAgentTracePanel from './TutorAgentTracePanel.vue'
 import TutorExecutionPlanCard from './TutorExecutionPlanCard.vue'
 import TutorHitlProposalCard from './TutorHitlProposalCard.vue'
+import TutorJolCalibrationCard from './TutorJolCalibrationCard.vue'
 import { learningApi } from '../api/client'
 import type {
   AgentCheckpointSummary,
@@ -103,6 +104,7 @@ const pmsInput = ref('')
 const pmsBusy = ref(false)
 const pmsError = ref('')
 const pmsResult = ref<FeynmanEvaluateResponse | null>(null)
+const jolMasked = ref(false)
 const tripleElements = new Map<number, HTMLElement>()
 
 let copyResetTimer: ReturnType<typeof setTimeout> | null = null
@@ -267,6 +269,22 @@ const showPmsReflection = computed(() => Boolean(
   && (props.item.metacognitiveScaffold?.stage === 'FADED'
     || ((props.item.triples?.length || 0) >= 3 && Boolean(primaryEntity.value))),
 ))
+const showJolCalibration = computed(() => Boolean(
+  !props.item.error
+  && !props.isSyncing
+  && cleanedAnswer.value
+  && !activeScaffold.value?.canBailoutToExplain
+  && (props.item.triples?.length || 0) >= 2,
+))
+
+watch(
+  () => [props.item, showJolCalibration.value],
+  ([, canShow]) => {
+    if (!canShow && jolMasked.value) {
+      jolMasked.value = false
+    }
+  },
+)
 
 async function submitPmsReflection() {
   const text = pmsInput.value.trim()
@@ -542,7 +560,7 @@ onBeforeUnmount(() => {
 
     <!-- 失败或正常 Markdown 回答排版（带确定性内联引用标注与音文同步渲染） -->
     <p v-if="item.error" class="tutor-answer-error" role="alert">{{ item.error }}</p>
-    <div v-else class="tutor-answer-prose">
+    <div v-else class="tutor-answer-prose" :class="{ 'is-jol-masked': jolMasked }">
       <MarkdownContent
         v-if="displayedAnswer"
         :content="displayedAnswer"
@@ -899,6 +917,17 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!-- JOL 学习判断与 10 秒脱辅微测校准条（仅实质解释完成且 >= 2 条可辨析三元组时渲染） -->
+    <TutorJolCalibrationCard
+      v-if="showJolCalibration"
+      :knowledge-point="primaryEntity || '课程核心概念'"
+      :session-id="item.runId || ''"
+      :triples="item.triples || []"
+      :seed="`${primaryEntity || ''}|${cleanedAnswer.length}`"
+      :disabled="interactionBusy"
+      @mask-change="jolMasked = $event"
+    />
+
     <!-- 课后 PMS 一句话微费曼图式巩固折叠卡 -->
     <details
       v-if="showPmsReflection"
@@ -1023,6 +1052,20 @@ onBeforeUnmount(() => {
 .answer-result-failed {
   padding-left: 12px;
   border-left: 3px solid var(--danger);
+}
+
+.tutor-answer-prose.is-jol-masked {
+  opacity: 0.14;
+  user-select: none;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tutor-answer-prose.is-jol-masked {
+    opacity: 0.32;
+    filter: blur(6px);
+    transition: filter 180ms ease, opacity 180ms ease;
+  }
 }
 
 .tutor-socratic-pill {

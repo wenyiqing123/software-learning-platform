@@ -253,3 +253,101 @@ export function buildDeterministicKgTripleQuiz(
     questions,
   }
 }
+
+/**
+ * 面向回答后 JOL（学习判断）10 秒脱辅微校准的单题确定性构造器：
+ * 仅使用本轮回答已检索的真实三元组（>= 2 条且存在无碰撞互斥干扰项时生成 2~4 选 1 辨析题），
+ * 绝不编造虚假概念，无法区分时诚实返回 null。
+ */
+export function buildSingleTurnCalibrationCheck(
+  rawTriples: ReadonlyArray<Partial<GraphTripleFact>> | null | undefined,
+  seed = 'jol',
+): KgTripleQuizItem | null {
+  if (!Array.isArray(rawTriples) || rawTriples.length < 2) {
+    return null
+  }
+  const seen = new Set<string>()
+  const triples: GraphTripleFact[] = []
+  for (const item of rawTriples) {
+    const fact = normalizeFact(item)
+    if (!fact) continue
+    const sig = factSignature(fact)
+    if (seen.has(sig)) continue
+    seen.add(sig)
+    triples.push(fact)
+  }
+  if (triples.length < 2) {
+    return null
+  }
+
+  const exactSigSet = new Set(triples.map(factSignature))
+  const allObjects = Array.from(new Set(triples.map((t) => t.object)))
+  const allPredicates = Array.from(new Set(triples.map((t) => t.predicate)))
+
+  const sortedTriples = [...triples].sort((a, b) => {
+    const scoreDiff = (b.score ?? 0) - (a.score ?? 0)
+    if (Math.abs(scoreDiff) > 1e-6) return scoreDiff
+    return deterministicHash(`${seed}|${factSignature(a)}`) - deterministicHash(`${seed}|${factSignature(b)}`)
+  })
+
+  // 优先构造宾语辨析题（>= 1 个无碰撞干扰项即可构成 2~4 选 1），次选谓词辨析题
+  for (const triple of sortedTriples) {
+    const sig = `${seed}|${factSignature(triple)}`
+    const objDistractors = allObjects
+      .filter(
+        (candidate) =>
+          candidate !== triple.object &&
+          candidate !== triple.subject &&
+          !exactSigSet.has(factSignature({ subject: triple.subject, predicate: triple.predicate, object: candidate })),
+      )
+      .sort((a, b) => deterministicHash(`${sig}|obj|${a}`) - deterministicHash(`${sig}|obj|${b}`))
+      .slice(0, 3)
+
+    if (objDistractors.length >= 1) {
+      return {
+        id: 'jol-q-1',
+        kind: 'object',
+        subject: triple.subject,
+        predicate: triple.predicate,
+        object: triple.object,
+        promptParts: {
+          left: triple.subject,
+          middle: triple.predicate,
+          right: '【 ? 选择对应概念 】',
+        },
+        options: orderOptionsDeterministically(sig, triple.object, objDistractors),
+        correctValue: triple.object,
+        sourceTriple: triple,
+      }
+    }
+
+    const predDistractors = allPredicates
+      .filter(
+        (candidate) =>
+          candidate !== triple.predicate &&
+          !exactSigSet.has(factSignature({ subject: triple.subject, predicate: candidate, object: triple.object })),
+      )
+      .sort((a, b) => deterministicHash(`${sig}|pred|${a}`) - deterministicHash(`${sig}|pred|${b}`))
+      .slice(0, 3)
+
+    if (predDistractors.length >= 1) {
+      return {
+        id: 'jol-q-1',
+        kind: 'predicate',
+        subject: triple.subject,
+        predicate: triple.predicate,
+        object: triple.object,
+        promptParts: {
+          left: triple.subject,
+          middle: '【 ? 选择真实关系 】',
+          right: triple.object,
+        },
+        options: orderOptionsDeterministically(sig, triple.predicate, predDistractors),
+        correctValue: triple.predicate,
+        sourceTriple: triple,
+      }
+    }
+  }
+
+  return null
+}

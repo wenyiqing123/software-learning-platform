@@ -444,4 +444,57 @@ describe('AdminPptPipelineView', () => {
     expect((wrapper.get('[data-testid="ppt-triple-check-2"]').element as HTMLInputElement).checked).toBe(false)
     wrapper.unmount()
   })
+
+  it('renders cross-graph prereq cycle detail and supports one-click canonical entity merge', async () => {
+    const job = buildReviewJob()
+    job.draft!.triples = [
+      {
+        id: 'tr-cycle',
+        subject: '边界值分析',
+        predicate: '前置于',
+        object: '黑盒测试',
+        confidence: 0.9,
+        graphStatus: 'NEW',
+        selected: false,
+        slideNumbers: [1],
+        evidenceQuote: '边界值分析与黑盒测试',
+        evidenceStatus: 'VERBATIM_MATCHED',
+        guardFlags: ['CROSS_GRAPH_PREREQ_CYCLE'],
+        candidateStage: 'ITER2_PRIMARY',
+        conflictDetail: '跨图谱先修成环：边界值分析 → 黑盒测试 → 等价类划分 → 边界值分析',
+      },
+      {
+        id: 'tr-canon',
+        subject: 'SpringBoot框架',
+        predicate: '包含',
+        object: '自动装配',
+        confidence: 0.94,
+        graphStatus: 'NEW',
+        selected: true,
+        slideNumbers: [2],
+        evidenceQuote: 'SpringBoot框架包含自动装配',
+        evidenceStatus: 'VERBATIM_MATCHED',
+        guardFlags: ['ENTITY_CANONICAL_SUGGESTION'],
+        candidateStage: 'ITER2_PRIMARY',
+        canonicalSubjectSuggestion: 'SpringBoot',
+      },
+    ]
+
+    mocks.listPptPipelineJobs.mockResolvedValue([job])
+    mocks.getPptPipelineJob.mockResolvedValue(job)
+
+    const { wrapper } = await mountView()
+    expect(wrapper.text()).toContain('跨图谱先修环路')
+    expect(wrapper.get('[data-testid="ppt-triple-conflict-detail"]').text()).toContain(
+      '跨图谱先修成环：边界值分析 → 黑盒测试 → 等价类划分 → 边界值分析',
+    )
+
+    const applyBtn = wrapper.get('[data-testid="ppt-canonical-apply-btn"]')
+    expect(applyBtn.text()).toContain('SpringBoot')
+    await applyBtn.trigger('click')
+
+    expect((wrapper.get('[data-testid="ppt-triple-subject-1"]').element as HTMLInputElement).value).toBe('SpringBoot')
+    expect(wrapper.find('[data-testid="ppt-canonical-apply-btn"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })

@@ -1373,6 +1373,85 @@ export interface AgentFaithfulnessMetrics {
   patchEmittedCount?: number
 }
 
+export interface AgentCalibrationMetrics {
+  totalChecks: number
+  correctCount: number
+  illusionOfCompetenceCount: number
+  underconfidentCount: number
+  meanAbsoluteCalibrationError: number
+  meanBrierScore: number
+  overconfidenceRate: number
+}
+
+export interface JolTestedTriple {
+  subject: string
+  predicate: string
+  object: string
+}
+
+export interface JolCalibrationRequest {
+  sessionId?: string
+  knowledgePoint: string
+  confidencePercent: number
+  correct: boolean
+  testedTriple?: JolTestedTriple
+}
+
+export interface JolCalibrationResponse {
+  quadrant: 'CALIBRATED_MASTERY' | 'UNDERCONFIDENT_MASTERY' | 'ILLUSION_OF_COMPETENCE' | 'CALIBRATED_GAP' | string
+  quadrantLabel: string
+  confidence: number
+  signedBias: number
+  absoluteError: number
+  brierScore: number
+  feedbackMessage: string
+  gapQueuedForFollowUp: boolean
+}
+
+export interface FeynmanTuteeChallengeRequest {
+  knowledgePoint: string
+  sessionId?: string
+  nextRound?: boolean
+}
+
+export interface FeynmanTuteeChallengeResponse {
+  available: boolean
+  sessionId: string
+  round: number
+  knowledgePoint: string
+  tuteeNote: string
+  tuteeQuestion: string
+  hintPrompt: string
+}
+
+export interface FeynmanTuteeVerifyRequest {
+  sessionId: string
+  knowledgePoint: string
+  studentCritique: string
+}
+
+export interface FeynmanTuteeVerifyResponse {
+  sessionId: string
+  round: number
+  knowledgePoint: string
+  errorDetected: boolean
+  conceptRepaired: boolean
+  coveredCount: number
+  missingCount: number
+  misconceptionCount: number
+  comprehensionScore: number
+  flawTypeLabel: string
+  groundTruthTriple: {
+    subject: string
+    predicate: string
+    object: string
+    score: number
+  }
+  tuteeReply: string
+  diagnosticFeedback: string
+  canTryAnotherFlaw: boolean
+}
+
 export interface AgentObservabilityOverview {
   runtime: AgentObservabilityRuntime
   summary: AgentObservabilitySummary
@@ -1386,6 +1465,7 @@ export interface AgentObservabilityOverview {
   runtimeResilience?: AgentRuntimeResilienceMetrics | null
   scaffolding?: AgentScaffoldingMetrics | null
   faithfulness?: AgentFaithfulnessMetrics | null
+  calibration?: AgentCalibrationMetrics | null
 }
 
 export type PptPipelineJobStatus =
@@ -1425,6 +1505,9 @@ export interface PptExtractedTripleDraft {
   evidenceStatus?: 'VERBATIM_MATCHED' | 'MODEL_SUMMARY' | 'NONE' | 'MANUAL' | string
   guardFlags?: string[]
   candidateStage?: 'ITER2_PRIMARY' | 'PASS1_RECOVERY' | 'MANUAL' | string
+  conflictDetail?: string | null
+  canonicalSubjectSuggestion?: string | null
+  canonicalObjectSuggestion?: string | null
 }
 
 export interface PptContentBlockDraft {

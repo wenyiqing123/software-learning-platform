@@ -723,4 +723,35 @@ describe('AdminAgentObservabilityView', () => {
     expect(wrapper.text()).toContain('STU-A')
     wrapper.unmount()
   })
+
+  it('renders JOL metacognitive calibration stats chip when calibration checks are present and tolerates missing field', async () => {
+    learning.fetchAgentObservabilityOverview.mockResolvedValueOnce(sampleOverview({
+      calibration: {
+        totalChecks: 8,
+        correctCount: 5,
+        illusionOfCompetenceCount: 2,
+        underconfidentCount: 1,
+        meanAbsoluteCalibrationError: 0.2813,
+        meanBrierScore: 0.1406,
+        overconfidenceRate: 0.25,
+      },
+      scaffolding: {
+        planningTurns: 2,
+        monitoringTurns: 3,
+        adjustingTurns: 1,
+        fadedTurns: 1,
+        automationBiasInterceptions: 1,
+        completedPmaLoops: 1,
+      },
+    }))
+
+    const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+    await wrapper.get('[data-testid="agent-obs-tab-pedagogy"]').trigger('click')
+
+    const chip = wrapper.get('[data-testid="agent-obs-calibration-stats"]')
+    expect(chip.text()).toContain('8 次')
+    expect(chip.text()).toContain('25%')
+    wrapper.unmount()
+  })
 })

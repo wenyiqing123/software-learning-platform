@@ -17,10 +17,18 @@ import {
   Sparkles,
   Trash2,
 } from '@lucide/vue'
-import { apiError, learningApi, type FeynmanEvaluateResponse, type KnowledgePoint } from '../api/client'
+import {
+  apiError,
+  learningApi,
+  type FeynmanEvaluateResponse,
+  type FeynmanTuteeChallengeResponse,
+  type FeynmanTuteeVerifyResponse,
+  type KnowledgePoint,
+} from '../api/client'
 import { buildMissingTripleRemediations } from '../domain/feynmanRemediation'
 import MarkdownContent from './MarkdownContent.vue'
 import RealProgressBar from './RealProgressBar.vue'
+import { useDelayedLoading } from '../composables/useDelayedLoading'
 import { vSquashTrack } from '../directives/vSquashTrack'
 import { vFloatingDock } from '../directives/vFloatingDock'
 
@@ -110,6 +118,20 @@ const diagnosisSynced = ref<{ knowledgePointName: string; comprehensionScore: nu
 const rounds = ref<FeynmanRoundSnapshot[]>([])
 const explanationRef = ref<HTMLTextAreaElement | null>(null)
 
+const feynmanMode = ref<'examiner' | 'tutee'>('examiner')
+const tuteeSessionId = ref('')
+const tuteeLoading = ref(false)
+const tuteeVerifying = ref(false)
+const tuteeError = ref('')
+const tuteeChallenge = ref<FeynmanTuteeChallengeResponse | null>(null)
+const tuteeCritique = ref('')
+const tuteeVerifyResult = ref<FeynmanTuteeVerifyResponse | null>(null)
+const tuteeHintVisible = ref(false)
+const { showLoading: showTuteeProgress } = useDelayedLoading(
+  () => tuteeLoading.value || tuteeVerifying.value,
+  { delayMs: 120, minDisplayMs: 180 },
+)
+
 watch([knowledgePoint, studentExplanation, feynmanSessionId, sessionTopic], ([nextTopic, nextExplanation, nextSid, nextSessionTopic]) => {
   const key = resolveFeynmanDraftKey(activeFeynmanScope)
   try {
@@ -160,6 +182,14 @@ watch(trimmedTopic, (next) => {
     result.value = null
     diagnosisSynced.value = null
   }
+  if (tuteeChallenge.value && next !== tuteeChallenge.value.knowledgePoint) {
+    tuteeSessionId.value = ''
+    tuteeChallenge.value = null
+    tuteeCritique.value = ''
+    tuteeVerifyResult.value = null
+    tuteeError.value = ''
+    tuteeHintVisible.value = false
+  }
 })
 
 const topicOptions = computed(() => points.value.slice(0, 8))
@@ -201,6 +231,12 @@ function syncFeynmanSessionBoundary(forceWhenAnonymous = true) {
     result.value = null
     diagnosisSynced.value = null
     rounds.value = []
+    tuteeSessionId.value = ''
+    tuteeChallenge.value = null
+    tuteeCritique.value = ''
+    tuteeVerifyResult.value = null
+    tuteeError.value = ''
+    tuteeHintVisible.value = false
     return
   }
   const restored = readDraftCache(nextScope)
@@ -214,6 +250,12 @@ function syncFeynmanSessionBoundary(forceWhenAnonymous = true) {
   result.value = null
   diagnosisSynced.value = null
   rounds.value = []
+  tuteeSessionId.value = ''
+  tuteeChallenge.value = null
+  tuteeCritique.value = ''
+  tuteeVerifyResult.value = null
+  tuteeError.value = ''
+  tuteeHintVisible.value = false
 }
 
 function onFeynmanSessionEvent() {
@@ -468,6 +510,93 @@ function jumpToGraph(entity: string) {
     },
   })
 }
+
+const canStartTutee = computed(() =>
+  !tuteeLoading.value
+  && !tuteeVerifying.value
+  && trimmedTopic.value.length > 0
+  && trimmedTopic.value.length <= 100,
+)
+
+const trimmedTuteeCritique = computed(() => tuteeCritique.value.trim())
+
+const canVerifyTutee = computed(() =>
+  !tuteeLoading.value
+  && !tuteeVerifying.value
+  && Boolean(tuteeChallenge.value?.available && tuteeSessionId.value)
+  && trimmedTuteeCritique.value.length >= 4
+  && tuteeCritique.value.length <= 2000,
+)
+
+async function requestTuteeChallenge(nextRound = false) {
+  if (!canStartTutee.value || typeof learningApi?.startFeynmanTuteeChallenge !== 'function') return
+  tuteeLoading.value = true
+  tuteeError.value = ''
+  tuteeVerifyResult.value = null
+  tuteeCritique.value = ''
+  tuteeHintVisible.value = false
+  diagnosisSynced.value = null
+  try {
+    const res = await learningApi.startFeynmanTuteeChallenge({
+      knowledgePoint: trimmedTopic.value,
+      ...(nextRound && tuteeSessionId.value ? { sessionId: tuteeSessionId.value } : {}),
+      nextRound,
+    })
+    tuteeChallenge.value = res
+    tuteeSessionId.value = res.sessionId || ''
+  } catch (cause) {
+    tuteeError.value = apiError(cause, '学伴笔记生成或知识图谱检索暂不可用，请稍后重试。')
+  } finally {
+    tuteeLoading.value = false
+  }
+}
+
+async function syncTuteeDiagnosisRecord(res: FeynmanTuteeVerifyResponse, topicKey: string) {
+  if (typeof learningApi?.recordFeynmanDiagnosis !== 'function') return
+  const matchedPoint = points.value.find(
+    p => p.graphEntity === topicKey || p.name === topicKey || p.name.includes(topicKey) || topicKey.includes(p.name),
+  )
+  try {
+    const saved = await learningApi.recordFeynmanDiagnosis({
+      ...(matchedPoint?.id ? { knowledgePointId: matchedPoint.id } : {}),
+      knowledgePointName: topicKey,
+      ...(props.courseId ? { courseId: props.courseId } : {}),
+      coveredCount: res.coveredCount,
+      missingCount: res.missingCount,
+      misconceptionCount: res.misconceptionCount,
+    })
+    if (saved && typeof saved.comprehensionScore === 'number') {
+      diagnosisSynced.value = {
+        knowledgePointName: saved.knowledgePointName || topicKey,
+        comprehensionScore: saved.comprehensionScore,
+      }
+    }
+  } catch {
+    // 静默隔离认知画像同步异常
+  }
+}
+
+async function submitTuteeCritique() {
+  if (!canVerifyTutee.value || !tuteeChallenge.value || typeof learningApi?.verifyFeynmanTuteeCritique !== 'function') {
+    return
+  }
+  tuteeVerifying.value = true
+  tuteeError.value = ''
+  try {
+    const topicKey = tuteeChallenge.value.knowledgePoint || trimmedTopic.value
+    const res = await learningApi.verifyFeynmanTuteeCritique({
+      sessionId: tuteeSessionId.value,
+      knowledgePoint: topicKey,
+      studentCritique: trimmedTuteeCritique.value,
+    })
+    tuteeVerifyResult.value = res
+    void syncTuteeDiagnosisRecord(res, topicKey)
+  } catch (cause) {
+    tuteeError.value = apiError(cause, '学伴挑错核验暂不可用，已保留你的纠偏文本，请稍后重试。')
+  } finally {
+    tuteeVerifying.value = false
+  }
+}
 </script>
 
 <template>
@@ -486,8 +615,33 @@ function jumpToGraph(entity: string) {
           <small>课程阅读参考摘录：</small>
           <p>{{ referenceExcerpt }}</p>
         </div>
+        <div class="feynman-mode-switcher" role="tablist" aria-label="费曼学习互动模式">
+          <button
+            type="button"
+            role="tab"
+            class="feynman-mode-btn"
+            :class="{ active: feynmanMode === 'examiner' }"
+            :aria-selected="feynmanMode === 'examiner'"
+            data-testid="feynman-mode-examiner"
+            @click="feynmanMode = 'examiner'"
+          >
+            自由主讲（考官挑漏）
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="feynman-mode-btn"
+            :class="{ active: feynmanMode === 'tutee' }"
+            :aria-selected="feynmanMode === 'tutee'"
+            data-testid="feynman-mode-tutee"
+            @click="feynmanMode = 'tutee'"
+          >
+            给学伴挑错（迷思纠偏）
+          </button>
+        </div>
       </header>
 
+      <template v-if="feynmanMode === 'examiner'">
       <form class="feynman-form-surface" @submit.prevent="submit">
         <div class="feynman-field-row">
           <label class="feynman-field-label" for="feynman-topic-input">目标知识点</label>
@@ -816,6 +970,163 @@ function jumpToGraph(entity: string) {
           基于当前课程知识图谱三元组对照生成的辅助自检建议，仅供学习参考，不作为正式成绩评定。
         </p>
       </section>
+      </template>
+
+      <section v-else class="feynman-tutee-stack" aria-label="给学伴挑错迷思纠偏区" data-testid="feynman-tutee-panel">
+        <div class="feynman-form-surface">
+          <div class="feynman-field-row">
+            <label class="feynman-field-label" for="feynman-tutee-topic-input">目标知识点</label>
+            <input
+              id="feynman-tutee-topic-input"
+              v-model="knowledgePoint"
+              type="text"
+              class="feynman-topic-input"
+              maxlength="100"
+              list="feynman-topic-suggestions"
+              placeholder="输入或选择知识点，让迷糊学伴先讲一段供你挑错"
+              data-testid="feynman-tutee-topic-input"
+            />
+            <div v-if="topicOptions.length" class="feynman-topic-chips" aria-label="课程知识点快选">
+              <button
+                v-for="point in topicOptions"
+                :key="point.id"
+                type="button"
+                class="feynman-chip-btn"
+                :class="{ active: trimmedTopic === (point.graphEntity || point.name) }"
+                :disabled="tuteeLoading || tuteeVerifying"
+                @click="selectQuickTopic(point)"
+              >
+                <span>{{ point.name }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="feynman-form-footer">
+            <span class="feynman-subhint">学伴将基于真实图谱三元组混入一处典型认知破绽，请找出错误并指出正确关系。</span>
+            <button
+              type="button"
+              class="button button-dark button-small"
+              data-testid="feynman-tutee-start-btn"
+              :disabled="!canStartTutee"
+              @click="requestTuteeChallenge(Boolean(tuteeChallenge?.available))"
+            >
+              <Sparkles :size="14" aria-hidden="true" />
+              <span>{{ tuteeLoading ? '学伴正在整理笔记…' : (tuteeChallenge?.available ? '换一处迷思再挑' : '让学伴先讲一段') }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="tuteeError" class="inline-notice" role="alert" data-testid="feynman-tutee-error">
+          <CircleAlert :size="16" aria-hidden="true" />
+          <span>{{ tuteeError }}</span>
+        </div>
+
+        <RealProgressBar
+          :visible="showTuteeProgress"
+          mode="indeterminate"
+          size="compact"
+          :show-percentage="false"
+          :label="tuteeLoading ? `正在检索「${trimmedTopic}」图谱证据生成学伴笔记…` : '正在核验你的挑错与关系修复…'"
+          detail="对照课程知识图谱权威三元组判定中"
+        />
+
+        <article
+          v-if="tuteeChallenge"
+          class="feynman-tutee-card"
+          data-testid="feynman-tutee-note"
+        >
+          <div class="feynman-tutee-card-head">
+            <strong>同辈学伴的复习笔记 · 第 {{ tuteeChallenge.round }} 轮</strong>
+            <button
+              v-if="tuteeChallenge.available && tuteeChallenge.hintPrompt"
+              type="button"
+              class="text-button"
+              data-testid="feynman-tutee-hint-btn"
+              @click="tuteeHintVisible = !tuteeHintVisible"
+            >
+              {{ tuteeHintVisible ? '收起线索' : '查看非剧透线索' }}
+            </button>
+          </div>
+          <p class="feynman-tutee-quote">{{ tuteeChallenge.tuteeNote }}</p>
+          <p class="feynman-tutee-question">{{ tuteeChallenge.tuteeQuestion }}</p>
+          <p v-if="tuteeHintVisible && tuteeChallenge.hintPrompt" class="feynman-tutee-hint">
+            {{ tuteeChallenge.hintPrompt }}
+          </p>
+
+          <div v-if="tuteeChallenge.available" class="feynman-field-row">
+            <label class="feynman-field-label" for="feynman-tutee-critique-input">
+              指出学伴哪里记错了，并写出正确的概念关系
+            </label>
+            <textarea
+              id="feynman-tutee-critique-input"
+              v-model="tuteeCritique"
+              class="feynman-textarea"
+              rows="4"
+              maxlength="2000"
+              placeholder="例如：这里先后方向颠倒了，并不是 B 输出 A，而是 A 阶段产出 B……"
+              data-testid="feynman-tutee-critique-input"
+            ></textarea>
+            <div class="feynman-form-footer">
+              <span class="feynman-char-count" :class="{ 'is-ready': trimmedTuteeCritique.length >= 4 }">
+                {{ trimmedTuteeCritique.length }} / 2000 字
+              </span>
+              <button
+                type="button"
+                class="button button-dark button-small"
+                data-testid="feynman-tutee-verify-btn"
+                :disabled="!canVerifyTutee"
+                @click="submitTuteeCritique"
+              >
+                <SendHorizontal :size="14" aria-hidden="true" />
+                <span>{{ tuteeVerifying ? '核验中…' : '提交挑错与修复' }}</span>
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <article
+          v-if="tuteeVerifyResult"
+          class="feynman-tutee-result"
+          data-testid="feynman-tutee-verify-result"
+        >
+          <div class="feynman-tutee-badges">
+            <span class="feynman-tutee-pill" :class="tuteeVerifyResult.errorDetected ? 'is-ok' : 'is-warn'">
+              {{ tuteeVerifyResult.errorDetected ? '破绽已识破' : '未识破破绽' }}
+            </span>
+            <span class="feynman-tutee-pill" :class="tuteeVerifyResult.conceptRepaired ? 'is-ok' : 'is-warn'">
+              {{ tuteeVerifyResult.conceptRepaired ? '关系已修复' : '待补齐正确关系' }}
+            </span>
+            <span class="feynman-tutee-pill is-neutral">
+              迷思类型：{{ tuteeVerifyResult.flawTypeLabel }}
+            </span>
+            <span class="feynman-tutee-pill is-neutral">
+              纠偏理解分：{{ Math.round(tuteeVerifyResult.comprehensionScore) }}%
+            </span>
+          </div>
+          <p class="feynman-tutee-reply">{{ tuteeVerifyResult.tuteeReply }}</p>
+          <p class="feynman-tutee-diag">{{ tuteeVerifyResult.diagnosticFeedback }}</p>
+          <div class="feynman-tutee-truth">
+            <span>课程图谱权威证据：</span>
+            <button
+              type="button"
+              class="feynman-triple-jump"
+              @click="jumpToGraph(tuteeVerifyResult.groundTruthTriple.subject)"
+            >
+              <strong>{{ tuteeVerifyResult.groundTruthTriple.subject }} — {{ tuteeVerifyResult.groundTruthTriple.predicate }} → {{ tuteeVerifyResult.groundTruthTriple.object }}</strong>
+              <ArrowRight :size="14" aria-hidden="true" />
+            </button>
+          </div>
+          <div v-if="diagnosisSynced" class="feynman-diagnosis-sync" data-testid="feynman-diagnosis-synced">
+            <span>
+              <CircleCheck :size="14" aria-hidden="true" />
+              本次迷思纠偏理解分（{{ Math.round(diagnosisSynced.comprehensionScore) }}%）已同步至「{{ diagnosisSynced.knowledgePointName }}」个人认知诊断画像
+            </span>
+            <RouterLink class="feynman-sync-link" to="/recommendations">
+              查看导学路径 <ArrowRight :size="13" aria-hidden="true" />
+            </RouterLink>
+          </div>
+        </article>
+      </section>
     </div>
   </section>
 </template>
@@ -861,6 +1172,132 @@ function jumpToGraph(entity: string) {
   font-size: 20px;
   line-height: 1.3;
   color: var(--text);
+}
+
+.feynman-mode-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: 100%;
+  padding: 4px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+}
+
+.feynman-mode-btn {
+  min-height: 30px;
+  padding: 4px 14px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.feynman-mode-btn.active {
+  color: var(--accent-strong);
+  background: var(--surface);
+  border-color: var(--border-default);
+}
+
+.feynman-tutee-stack {
+  display: grid;
+  gap: 16px;
+}
+
+.feynman-tutee-card,
+.feynman-tutee-result {
+  display: grid;
+  gap: 12px;
+  padding: var(--card-padding);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.feynman-tutee-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.feynman-tutee-quote {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--text);
+  background: var(--surface);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.feynman-tutee-question,
+.feynman-tutee-reply,
+.feynman-tutee-diag {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.feynman-tutee-hint {
+  margin: 0;
+  padding: 8px 10px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.feynman-tutee-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.feynman-tutee-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.feynman-tutee-pill.is-ok {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.feynman-tutee-pill.is-warn {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, var(--surface));
+}
+
+.feynman-tutee-pill.is-neutral {
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+}
+
+.feynman-tutee-truth {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .feynman-form-surface {

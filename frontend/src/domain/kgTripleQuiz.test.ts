@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildDeterministicKgTripleQuiz, extractValidGraphTriples } from './kgTripleQuiz'
+import { buildDeterministicKgTripleQuiz, buildSingleTurnCalibrationCheck, extractValidGraphTriples } from './kgTripleQuiz'
 
 describe('kgTripleQuiz deterministic generator', () => {
   it('honestly refuses generation when graph is offline or lacks >= 4 valid triples', () => {
@@ -95,5 +95,29 @@ describe('kgTripleQuiz deterministic generator', () => {
     if (useCaseQ) {
       expect(useCaseQ.options.map((o) => o.value)).not.toContain('数据流图DFD')
     }
+  })
+
+  it('builds a single-turn JOL calibration micro-check from >= 2 distinguishable triples and returns null when indistinguishable', () => {
+    const pairQuiz = buildSingleTurnCalibrationCheck(
+      [
+        { subject: '等价类划分', predicate: '设计', object: '测试用例', score: 0.95 },
+        { subject: '边界值分析', predicate: '补充', object: '等价类划分', score: 0.9 },
+      ],
+      'jol-seed-1',
+    )
+    expect(pairQuiz).not.toBeNull()
+    expect(pairQuiz!.options.length).toBeGreaterThanOrEqual(2)
+    expect(pairQuiz!.options.map((o) => o.value)).toContain(pairQuiz!.correctValue)
+
+    // 少于 2 条或主语不同但谓词与宾语完全雷同（无法构造无碰撞干扰项）时诚实返回 null
+    expect(
+      buildSingleTurnCalibrationCheck([{ subject: '等价类划分', predicate: '设计', object: '测试用例' }]),
+    ).toBeNull()
+    expect(
+      buildSingleTurnCalibrationCheck([
+        { subject: '黑盒测试', predicate: '验证', object: '外部功能' },
+        { subject: '灰盒测试', predicate: '验证', object: '外部功能' },
+      ]),
+    ).toBeNull()
   })
 })

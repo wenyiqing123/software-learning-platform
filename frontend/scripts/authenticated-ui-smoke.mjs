@@ -232,7 +232,7 @@ const pptSmokeReviewJob = {
     triples: [
       {
         id: 'tr-1',
-        subject: '分层架构',
+        subject: '分层架构风格',
         predicate: '遵循',
         object: '依赖倒置原则',
         confidence: 0.93,
@@ -243,6 +243,8 @@ const pptSmokeReviewJob = {
         slideNumbers: [2, 3],
         evidenceQuote: '分层架构各层应遵循依赖倒置原则解耦。',
         subjectName: '软件工程',
+        guardFlags: ['ENTITY_CANONICAL_SUGGESTION'],
+        canonicalSubjectSuggestion: '分层架构',
       },
       {
         id: 'tr-2',
@@ -257,6 +259,22 @@ const pptSmokeReviewJob = {
         slideNumbers: [1],
         evidenceQuote: '',
         subjectName: '软件工程',
+      },
+      {
+        id: 'tr-3',
+        subject: '依赖倒置原则',
+        predicate: '前置于',
+        object: '分层架构',
+        confidence: 0.86,
+        graphStatus: 'NEW',
+        selected: false,
+        sourceDocument: 'software_arch.pptx',
+        section: '第 1 章 架构设计原则',
+        slideNumbers: [3],
+        evidenceQuote: '依赖倒置原则与分层架构先修依赖校验',
+        subjectName: '软件工程',
+        guardFlags: ['CROSS_GRAPH_PREREQ_CYCLE'],
+        conflictDetail: '跨图谱先修成环：依赖倒置原则 → 分层架构 → 抽象接口 → 依赖倒置原则',
       },
     ],
     slidePreviews: [],
@@ -1301,6 +1319,55 @@ function apiResponse(url, role, scenario, method, body = null) {
     const sid = path.split('/').pop() || 'feyn-smoke'
     return json({ sessionId: sid, reset: true })
   }
+  if (path === '/api/ai/tutor/jol-calibration' && method === 'POST') {
+    const isCorrect = Boolean(body?.correct)
+    return json({
+      quadrant: isCorrect ? 'CALIBRATED_MASTERY' : 'ILLUSION_OF_COMPETENCE',
+      quadrantLabel: isCorrect ? '元认知校准精准 · 已扎实掌握' : '流畅性错觉预警 · 高自信但关系混淆',
+      confidence: (body?.confidencePercent ?? 75) / 100,
+      signedBias: isCorrect ? -0.25 : 0.75,
+      absoluteError: isCorrect ? 0.25 : 0.75,
+      brierScore: isCorrect ? 0.0625 : 0.5625,
+      feedbackMessage: isCorrect
+        ? '脱辅状态下准确辨析核心概念联系，主观把握与真实掌握一致。'
+        : '自评把握较高但脱辅辨析存在偏差，已将该联系排入后续重点巩固。',
+      gapQueuedForFollowUp: !isCorrect,
+    })
+  }
+  if (path === '/api/ai/feynman/tutee/challenge' && method === 'POST') {
+    return json({
+      available: true,
+      sessionId: 'feyn-tutee-smoke-01',
+      round: 1,
+      knowledgePoint: body?.knowledgePoint || '需求分析',
+      tuteeNote: '我刚复习完「需求分析」，在笔记本上整理了一句：「软件需求规格说明书」输出「需求分析」。',
+      tuteeQuestion: '学长/学姐，我总觉得这句先后产出方向记反了，你能帮我看看哪里不对、应该怎么改吗？',
+      hintPrompt: '提示：仔细核对「需求分析」与核心交付文档在「输出」关系上的先后方向。',
+    })
+  }
+  if (path === '/api/ai/feynman/tutee/verify' && method === 'POST') {
+    return json({
+      sessionId: body?.sessionId || 'feyn-tutee-smoke-01',
+      round: 1,
+      knowledgePoint: body?.knowledgePoint || '需求分析',
+      errorDetected: true,
+      conceptRepaired: true,
+      coveredCount: 2,
+      missingCount: 0,
+      misconceptionCount: 0,
+      comprehensionScore: 100,
+      flawTypeLabel: '先后或依赖方向颠倒',
+      groundTruthTriple: {
+        subject: '需求分析',
+        predicate: '输出',
+        object: '软件需求规格说明书',
+        score: 1,
+      },
+      tuteeReply: '恍然大悟！原来是需求分析阶段输出软件需求规格说明书，谢谢你帮我彻底理顺！',
+      diagnosticFeedback: '精准识破先后方向颠倒并完整修复为课程图谱权威三元组。',
+      canTryAnotherFlaw: true,
+    })
+  }
   if (path === '/api/ai/feynman/evaluate') {
     if (scenario === 'feynman-multiturn') {
       if (body?.sessionId === 'feyn-smoke-multi-01') {
@@ -1724,6 +1791,15 @@ function apiResponse(url, role, scenario, method, body = null) {
         cragIncorrectFallbackCount: 0,
         patchTriggeredCount: 3,
         patchEmittedCount: 3,
+      },
+      calibration: {
+        totalChecks: 9,
+        correctCount: 6,
+        illusionOfCompetenceCount: 2,
+        underconfidentCount: 1,
+        meanAbsoluteCalibrationError: 0.245,
+        meanBrierScore: 0.118,
+        overconfidenceRate: 0.2222,
       },
       complianceNotice: '仅展示去标识化运行摘要、工具耗时与审批计数；不含后台约束模板文本、学生对话原文、附件载荷与题库答案。',
       generatedAt: '2026-12-15T06:05:00Z',
@@ -2363,6 +2439,19 @@ const visualScenarios = {
       const details = page.getByTestId('feynman-evidence-details')
       if (await details.evaluate(el => el.open)) throw new Error('Feynman evidence details should be collapsed by default')
     } },
+    { route: '/tutor?activity=feynman&courseId=3&entity=%E9%9C%80%E6%B1%82%E5%88%86%E6%9E%90', name: 'feynman-tutee-critique', async check(page) {
+      await page.getByTestId('feynman-panel').waitFor()
+      await page.getByTestId('feynman-mode-tutee').click()
+      await page.getByTestId('feynman-tutee-start-btn').click()
+      await page.getByTestId('feynman-tutee-note').waitFor({ state: 'visible' })
+      await page.getByTestId('feynman-tutee-hint-btn').click()
+      await page.getByTestId('feynman-tutee-critique-input').fill('这里方向记反了，并不是说明书输出需求分析，而是需求分析阶段输出软件需求规格说明书。')
+      await page.getByTestId('feynman-tutee-verify-btn').click()
+      const verifyResult = page.getByTestId('feynman-tutee-verify-result')
+      await verifyResult.waitFor({ state: 'visible' })
+      await verifyResult.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: path.join(auditDir, `feynman-tutee-critique-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
+    } },
     { route: '/tutor?activity=feynman&courseId=3&entity=%E6%95%B0%E6%8D%AE%E6%B5%81%E5%9B%BEDFD', name: 'feynman-multiturn', async check(page) {
       await page.getByTestId('feynman-panel').waitFor()
       await page.getByTestId('feynman-topic-input').fill('数据流图DFD')
@@ -2459,6 +2548,13 @@ const visualScenarios = {
       await fCard.locator('summary').click()
       await page.getByTestId('tutor-faithfulness-claims').waitFor({ state: 'visible' })
       await page.getByTestId('tutor-faithfulness-patch-card').waitFor({ state: 'visible' })
+      const jolCard = page.getByTestId('tutor-jol-calibration-card')
+      await jolCard.waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-jol-level-75').click()
+      await page.locator('.tutor-answer-prose.is-jol-masked').waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-jol-option-A').click()
+      await page.waitForFunction(() => !document.querySelector('.tutor-answer-prose.is-jol-masked'))
+      await page.getByTestId('tutor-jol-result-badge').waitFor({ state: 'visible' })
       const pmsCard = page.getByTestId('pms-micro-reflection-card')
       await pmsCard.waitFor({ state: 'visible' })
       await pmsCard.locator('summary').click()
@@ -2824,6 +2920,7 @@ const visualScenarios = {
       await page.getByTestId('agent-obs-transition-heatmap').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-crag-stats').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-patch-stats').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-calibration-stats').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-eapd-section').waitFor({ state: 'visible' })
       const heatStyles = await page.locator('.obs-heatmap-table td.is-nonzero').evaluateAll(els => els.map(el => el.getAttribute('style') || ''))
       if (heatStyles.some(s => /72%|6\d%|5\d%/.test(s))) {
@@ -2865,6 +2962,10 @@ const visualScenarios = {
       await page.getByTestId('ppt-upload-submit').click()
       await page.getByTestId('ppt-review-workbench').waitFor({ state: 'visible' })
       await page.getByTestId('ppt-triples-table').waitFor({ state: 'visible' })
+      await page.getByTestId('ppt-triple-conflict-detail').waitFor({ state: 'visible' })
+      await page.getByTestId('ppt-canonical-apply-btn').click()
+      const mergedSubject = await page.getByTestId('ppt-triple-subject-0').inputValue()
+      if (mergedSubject !== '分层架构') throw new Error(`Expected canonical merge to update subject to 分层架构, got ${mergedSubject}`)
       await page.screenshot({ path: path.join(auditDir, `admin-ppt-pipeline-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
       await page.getByTestId('ppt-draft-course-title').fill('软件体系结构（演练版）')
       await page.getByTestId('ppt-commit-submit').click()

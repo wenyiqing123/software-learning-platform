@@ -192,7 +192,8 @@ const hasAnySample = computed(() => {
       || Object.values(scaf.pedagogicalMoves || {}).some(v => Number(v) > 0)),
   )
   const hasFaithfulnessSamples = Boolean((data.faithfulness?.auditedRuns ?? 0) > 0)
-  return data.summary.totalRuns > 0 || data.hitl.totalProposals > 0 || data.recentTraces.length > 0 || hasResilienceSamples || hasScaffoldingSamples || hasFaithfulnessSamples
+  const hasCalibrationSamples = Boolean((data.calibration?.totalChecks ?? 0) > 0)
+  return data.summary.totalRuns > 0 || data.hitl.totalProposals > 0 || data.recentTraces.length > 0 || hasResilienceSamples || hasScaffoldingSamples || hasFaithfulnessSamples || hasCalibrationSamples
 })
 
 const SCAFFOLD_MATRIX_STAGES = [
@@ -291,6 +292,27 @@ function heatmapCellStyle(count: number, maxCount: number) {
     backgroundColor: `color-mix(in srgb, var(--accent) ${intensity}%, var(--surface-soft))`,
   }
 }
+
+const calibrationPanel = computed(() => {
+  const raw = overview.value?.calibration
+  if (!raw || (raw.totalChecks ?? 0) <= 0) return null
+  const overconfPct = Math.round(((raw.overconfidenceRate ?? 0) * 1000)) / 10
+  const aceText = Number.isFinite(raw.meanAbsoluteCalibrationError)
+    ? raw.meanAbsoluteCalibrationError.toFixed(2)
+    : '0.00'
+  const brierText = Number.isFinite(raw.meanBrierScore)
+    ? raw.meanBrierScore.toFixed(2)
+    : '0.00'
+  return {
+    totalChecks: raw.totalChecks,
+    correctCount: raw.correctCount ?? 0,
+    illusionCount: raw.illusionOfCompetenceCount ?? 0,
+    underconfidentCount: raw.underconfidentCount ?? 0,
+    overconfPct,
+    aceText,
+    brierText,
+  }
+})
 
 const faithfulnessPanel = computed(() => {
   const raw = overview.value?.faithfulness
@@ -984,6 +1006,14 @@ onBeforeUnmount(() => {
               <strong>完成 P-M-A 闭环</strong>
               <span>{{ scaffoldingPanel.completedPmaLoops }} 次</span>
             </span>
+            <span
+              v-if="calibrationPanel"
+              class="obs-subagent-chip"
+              data-testid="agent-obs-calibration-stats"
+            >
+              <strong>JOL 元认知校准</strong>
+              <span>{{ calibrationPanel.totalChecks }} 次 · 假懂预警 {{ calibrationPanel.overconfPct }}% · ACE {{ calibrationPanel.aceText }} · Brier {{ calibrationPanel.brierText }}</span>
+            </span>
             <template v-if="scaffoldingPanel.hasLearnerAdaptationData">
               <span class="obs-subagent-chip" data-testid="agent-obs-stall-recovery">
                 <strong>卡壳恢复率</strong>
@@ -1096,8 +1126,21 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
+        <section
+          v-if="showPedagogySection && !scaffoldingPanel && calibrationPanel"
+          class="obs-panel"
+          aria-label="学习判断元认知校准统计"
+        >
+          <div class="obs-subagent-row">
+            <span class="obs-subagent-chip" data-testid="agent-obs-calibration-stats">
+              <strong>JOL 元认知校准</strong>
+              <span>{{ calibrationPanel.totalChecks }} 次 · 假懂预警 {{ calibrationPanel.overconfPct }}% · ACE {{ calibrationPanel.aceText }} · Brier {{ calibrationPanel.brierText }}</span>
+            </span>
+          </div>
+        </section>
+
         <p
-          v-if="obsSectionTab === 'pedagogy' && !faithfulnessPanel && !scaffoldingPanel"
+          v-if="obsSectionTab === 'pedagogy' && !faithfulnessPanel && !scaffoldingPanel && !calibrationPanel"
           class="obs-panel obs-empty-inline"
         >
           当前快照暂未记录符号忠实度核验与元认知支架样本。

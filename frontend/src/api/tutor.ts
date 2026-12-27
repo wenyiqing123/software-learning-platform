@@ -5,8 +5,14 @@ import type {
   FeynmanEvaluateRequest,
   FeynmanEvaluateResponse,
   FeynmanSessionResetResponse,
+  FeynmanTuteeChallengeRequest,
+  FeynmanTuteeChallengeResponse,
+  FeynmanTuteeVerifyRequest,
+  FeynmanTuteeVerifyResponse,
   HitlDecisionResponse,
   HitlProposalItem,
+  JolCalibrationRequest,
+  JolCalibrationResponse,
   LocalFileContextPayload,
   PedagogicalOverrideMode,
   RejectHitlPayload,
@@ -36,6 +42,12 @@ export const evaluateFeynmanExplanation = (payload: FeynmanEvaluateRequest) =>
   api.post<FeynmanEvaluateResponse>('/ai/feynman/evaluate', payload, { timeout: AI_REQUEST_TIMEOUT_MS }).then((r) => r.data)
 export const resetFeynmanSession = (sessionId: string) =>
   api.delete<FeynmanSessionResetResponse>(`/ai/feynman/sessions/${encodeURIComponent(sessionId)}`).then((r) => r.data)
+export const startFeynmanTuteeChallenge = (payload: FeynmanTuteeChallengeRequest) =>
+  api.post<FeynmanTuteeChallengeResponse>('/ai/feynman/tutee/challenge', payload, { timeout: AI_REQUEST_TIMEOUT_MS }).then((r) => r.data)
+export const verifyFeynmanTuteeCritique = (payload: FeynmanTuteeVerifyRequest) =>
+  api.post<FeynmanTuteeVerifyResponse>('/ai/feynman/tutee/verify', payload, { timeout: AI_REQUEST_TIMEOUT_MS }).then((r) => r.data)
+export const submitJolCalibration = (payload: JolCalibrationRequest) =>
+  api.post<JolCalibrationResponse>('/ai/tutor/jol-calibration', payload).then((r) => r.data)
 export const tutorHint = (
   question: string,
   level: number,
