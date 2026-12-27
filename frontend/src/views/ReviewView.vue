@@ -192,7 +192,7 @@ function next() {
 
 function onReviewKey(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null
-  if (event.altKey || event.ctrlKey || event.metaKey || target?.closest('input, textarea, select, [contenteditable="true"]')) return
+  if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || target?.closest('input, textarea, select, [contenteditable="true"]')) return
   if (event.key === 'Enter' && result.value && !loading.value && !showingPaused.value) {
     event.preventDefault()
     next()

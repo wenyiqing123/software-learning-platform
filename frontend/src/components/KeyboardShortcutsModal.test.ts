@@ -66,6 +66,7 @@ describe('KbdBadge and KeyboardShortcutsModal', () => {
     expect(dialog).not.toBeNull()
     expect(dialog!.textContent).toContain('概念闪卡主动回忆')
     expect(dialog!.textContent).toContain('三元组骨架提示')
+    expect(dialog!.textContent).toContain('到期复习')
     expect(dialog!.textContent).toContain('限时模拟考场')
     expect(dialog!.textContent).toContain('番茄专注计时')
     expect(dialog!.textContent).toContain('AI 学习助教')

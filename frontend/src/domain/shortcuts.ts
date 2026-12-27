@@ -66,6 +66,14 @@ export function getShortcutGroups(role?: string): ShortcutGroup[] {
         ],
       },
       {
+        id: 'review',
+        title: '到期复习',
+        items: [
+          { keys: ['1', '9'], separator: '~', label: '在到期复习中快速选择或切换当前题目选项' },
+          { keys: ['Enter'], label: '提交判题后按回车进入下一道待复习错题' },
+        ],
+      },
+      {
         id: 'flashcards',
         title: '概念闪卡主动回忆',
         items: [
