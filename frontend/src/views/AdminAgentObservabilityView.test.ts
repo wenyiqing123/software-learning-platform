@@ -329,6 +329,15 @@ describe('AdminAgentObservabilityView', () => {
           offloadReadCount: 2,
           totalOffloadedChars: 24800,
         },
+        contextCompaction: {
+          triggeredCount: 5,
+          droppedMessagesTotal: 28,
+          charsBeforeTotal: 14200,
+          charsAfterTotal: 6800,
+          asyncRuns: 4,
+          asyncSuccesses: 3,
+          asyncFallbacks: 1,
+        },
         checkpointAndSteer: {
           checkpointSaves: 19,
           steerAppendCount: 3,
@@ -374,6 +383,8 @@ describe('AdminAgentObservabilityView', () => {
     expect(wrapper.get('[data-testid="agent-obs-governance-chips"]').text()).toContain('6 / 2 (24800 字)')
     expect(wrapper.get('[data-testid="agent-obs-governance-chips"]').text()).toContain('3/1/2')
     expect(wrapper.get('[data-testid="agent-obs-governance-chips"]').text()).toContain('2/2')
+    expect(wrapper.get('[data-testid="agent-obs-compaction-chip"]').text()).toContain('5 次 / 折 28 条（净省 7400 字）')
+    expect(wrapper.get('[data-testid="agent-obs-compaction-async-chip"]').text()).toContain('3/1（总 4）')
     expect(wrapper.get('[data-testid="agent-obs-trace-stop-reason"]').text()).toContain('学生中途暂停 · 可续跑')
     expect(wrapper.get('[data-testid="agent-obs-trace-row"]').text()).toContain('run_obs_91')
     expect(wrapper.find('[data-testid="agent-obs-scaffolding-panel"]').exists()).toBe(false)

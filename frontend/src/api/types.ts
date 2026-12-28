@@ -1294,6 +1294,16 @@ export interface AgentContextOffloadMetrics {
   totalOffloadedChars: number
 }
 
+export interface AgentContextCompactionMetrics {
+  triggeredCount: number
+  droppedMessagesTotal: number
+  charsBeforeTotal: number
+  charsAfterTotal: number
+  asyncRuns: number
+  asyncSuccesses: number
+  asyncFallbacks: number
+}
+
 export interface AgentCheckpointSteerMetrics {
   checkpointSaves: number
   steerAppendCount: number
@@ -1309,6 +1319,7 @@ export interface AgentRuntimeResilienceMetrics {
   toolGovernance: AgentToolGovernanceMetrics
   contextOffload: AgentContextOffloadMetrics
   checkpointAndSteer: AgentCheckpointSteerMetrics
+  contextCompaction?: AgentContextCompactionMetrics | null
 }
 
 export type PedagogicalMoveCode =

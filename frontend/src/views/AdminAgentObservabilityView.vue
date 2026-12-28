@@ -183,6 +183,7 @@ const hasAnySample = computed(() => {
       || Object.keys(resilience.stopReasons || {}).length > 0
       || (resilience.checkpointAndSteer?.checkpointSaves ?? 0) > 0
       || (resilience.contextOffload?.offloadCount ?? 0) > 0
+      || (resilience.contextCompaction?.triggeredCount ?? 0) > 0
     ),
   )
   const scaf = data.scaffolding
@@ -371,6 +372,15 @@ const resiliencePanel = computed(() => {
         circuitBreaks: 0,
       },
       contextOffload: { offloadCount: 0, offloadReadCount: 0, totalOffloadedChars: 0 },
+      contextCompaction: {
+        triggeredCount: 0,
+        droppedMessagesTotal: 0,
+        charsBeforeTotal: 0,
+        charsAfterTotal: 0,
+        asyncRuns: 0,
+        asyncSuccesses: 0,
+        asyncFallbacks: 0,
+      },
       checkpointAndSteer: {
         checkpointSaves: 0,
         steerAppendCount: 0,
@@ -439,6 +449,15 @@ const resiliencePanel = computed(() => {
       circuitBreaks: 0,
     },
     contextOffload: raw.contextOffload ?? { offloadCount: 0, offloadReadCount: 0, totalOffloadedChars: 0 },
+    contextCompaction: raw.contextCompaction ?? {
+      triggeredCount: 0,
+      droppedMessagesTotal: 0,
+      charsBeforeTotal: 0,
+      charsAfterTotal: 0,
+      asyncRuns: 0,
+      asyncSuccesses: 0,
+      asyncFallbacks: 0,
+    },
     checkpointAndSteer: raw.checkpointAndSteer ?? {
       checkpointSaves: 0,
       steerAppendCount: 0,
@@ -944,6 +963,14 @@ onBeforeUnmount(() => {
             <span class="obs-subagent-chip">
               <strong>冷外存卸载 / 回读</strong>
               <span>{{ resiliencePanel.contextOffload.offloadCount }} / {{ resiliencePanel.contextOffload.offloadReadCount }} ({{ resiliencePanel.contextOffload.totalOffloadedChars }} 字)</span>
+            </span>
+            <span class="obs-subagent-chip" data-testid="agent-obs-compaction-chip">
+              <strong>上下文压缩 / 净省</strong>
+              <span>{{ resiliencePanel.contextCompaction.triggeredCount }} 次 / 折 {{ resiliencePanel.contextCompaction.droppedMessagesTotal }} 条（净省 {{ Math.max(0, resiliencePanel.contextCompaction.charsBeforeTotal - resiliencePanel.contextCompaction.charsAfterTotal) }} 字）</span>
+            </span>
+            <span class="obs-subagent-chip" data-testid="agent-obs-compaction-async-chip">
+              <strong>异步语义摘要(成/降)</strong>
+              <span>{{ resiliencePanel.contextCompaction.asyncSuccesses }}/{{ resiliencePanel.contextCompaction.asyncFallbacks }}（总 {{ resiliencePanel.contextCompaction.asyncRuns }}）</span>
             </span>
             <span class="obs-subagent-chip">
               <strong>步级快照落盘</strong>
