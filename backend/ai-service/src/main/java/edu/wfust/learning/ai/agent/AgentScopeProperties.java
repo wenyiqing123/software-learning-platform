@@ -230,13 +230,17 @@ public class AgentScopeProperties {
         }
     }
 
-    /** 多轮上下文自动压缩配置。 */
+    /** 多轮上下文自动压缩配置（高低水位迟滞 + 结构化锚点 + 可选异步增量 LLM 语义摘要）。 */
     public static class Compaction {
         private boolean enabled = true;
         private int maxMessages = 12;
         private int maxChars = 12000;
         private int keepRecentMessages = 6;
         private int maxSummaryChars = 1800;
+        private double lowWatermarkRatio = 0.55;
+        private boolean asyncLlmSummaryEnabled = false;
+        private int llmSummaryMaxTokens = 320;
+        private long llmSummaryTimeoutMs = 8000L;
 
         public boolean isEnabled() {
             return enabled;
@@ -276,6 +280,42 @@ public class AgentScopeProperties {
 
         public void setMaxSummaryChars(int maxSummaryChars) {
             this.maxSummaryChars = Math.max(400, maxSummaryChars);
+        }
+
+        public double getLowWatermarkRatio() {
+            return lowWatermarkRatio;
+        }
+
+        public void setLowWatermarkRatio(double lowWatermarkRatio) {
+            if (!Double.isFinite(lowWatermarkRatio)) {
+                this.lowWatermarkRatio = 0.55;
+                return;
+            }
+            this.lowWatermarkRatio = Math.max(0.2, Math.min(0.9, lowWatermarkRatio));
+        }
+
+        public boolean isAsyncLlmSummaryEnabled() {
+            return asyncLlmSummaryEnabled;
+        }
+
+        public void setAsyncLlmSummaryEnabled(boolean asyncLlmSummaryEnabled) {
+            this.asyncLlmSummaryEnabled = asyncLlmSummaryEnabled;
+        }
+
+        public int getLlmSummaryMaxTokens() {
+            return llmSummaryMaxTokens;
+        }
+
+        public void setLlmSummaryMaxTokens(int llmSummaryMaxTokens) {
+            this.llmSummaryMaxTokens = Math.max(128, Math.min(768, llmSummaryMaxTokens));
+        }
+
+        public long getLlmSummaryTimeoutMs() {
+            return llmSummaryTimeoutMs;
+        }
+
+        public void setLlmSummaryTimeoutMs(long llmSummaryTimeoutMs) {
+            this.llmSummaryTimeoutMs = Math.max(1000L, Math.min(30000L, llmSummaryTimeoutMs));
         }
     }
 

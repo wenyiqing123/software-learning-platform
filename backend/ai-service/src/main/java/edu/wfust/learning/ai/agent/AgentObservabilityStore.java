@@ -9,6 +9,7 @@ import edu.wfust.learning.ai.agent.AgentExecutionModels.AgentTraceStep;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.BulkheadDomainStat;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.CalibrationMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.CheckpointSteerMetrics;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.ContextCompactionMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.ContextOffloadMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.FaithfulnessMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.HitlMetrics;
@@ -154,6 +155,13 @@ public class AgentObservabilityStore {
     private long offloadCount;
     private long offloadReadCount;
     private long totalOffloadedChars;
+    private long compactionTriggeredCount;
+    private long compactionDroppedMessagesTotal;
+    private long compactionCharsBeforeTotal;
+    private long compactionCharsAfterTotal;
+    private long compactionAsyncRuns;
+    private long compactionAsyncSuccesses;
+    private long compactionAsyncFallbacks;
     private long checkpointSaves;
     private long steerAppendCount;
     private long steerRedirectCount;
@@ -521,6 +529,33 @@ public class AgentObservabilityStore {
     public void recordOffloadRead() {
         synchronized (lock) {
             offloadReadCount++;
+        }
+    }
+
+    public void recordCompactionTriggered(int droppedMessages, int charsBefore, int charsAfter) {
+        synchronized (lock) {
+            compactionTriggeredCount++;
+            compactionDroppedMessagesTotal += Math.max(0, droppedMessages);
+            compactionCharsBeforeTotal += Math.max(0, charsBefore);
+            compactionCharsAfterTotal += Math.max(0, charsAfter);
+        }
+    }
+
+    public void recordCompactionAsyncRun() {
+        synchronized (lock) {
+            compactionAsyncRuns++;
+        }
+    }
+
+    public void recordCompactionAsyncSuccess() {
+        synchronized (lock) {
+            compactionAsyncSuccesses++;
+        }
+    }
+
+    public void recordCompactionAsyncFallback() {
+        synchronized (lock) {
+            compactionAsyncFallbacks++;
         }
     }
 
@@ -1069,6 +1104,15 @@ public class AgentObservabilityStore {
                             steerAbortCount,
                             resumeAttempts,
                             resumeSuccesses
+                    ),
+                    new ContextCompactionMetrics(
+                            compactionTriggeredCount,
+                            compactionDroppedMessagesTotal,
+                            compactionCharsBeforeTotal,
+                            compactionCharsAfterTotal,
+                            compactionAsyncRuns,
+                            compactionAsyncSuccesses,
+                            compactionAsyncFallbacks
                     )
             );
 
@@ -1341,6 +1385,13 @@ public class AgentObservabilityStore {
                 this.calibrationUnderconfidentCount = Math.max(0L, loaded.calibrationUnderconfidentCount());
                 this.calibrationAbsErrorSum = Math.max(0.0, finiteOrZero(loaded.calibrationAbsErrorSum()));
                 this.calibrationBrierSum = Math.max(0.0, finiteOrZero(loaded.calibrationBrierSum()));
+                this.compactionTriggeredCount = Math.max(0L, loaded.compactionTriggeredCount());
+                this.compactionDroppedMessagesTotal = Math.max(0L, loaded.compactionDroppedMessagesTotal());
+                this.compactionCharsBeforeTotal = Math.max(0L, loaded.compactionCharsBeforeTotal());
+                this.compactionCharsAfterTotal = Math.max(0L, loaded.compactionCharsAfterTotal());
+                this.compactionAsyncRuns = Math.max(0L, loaded.compactionAsyncRuns());
+                this.compactionAsyncSuccesses = Math.max(0L, loaded.compactionAsyncSuccesses());
+                this.compactionAsyncFallbacks = Math.max(0L, loaded.compactionAsyncFallbacks());
                 if (loaded.stopReasonDistribution() != null) {
                     this.stopReasonDistribution.putAll(loaded.stopReasonDistribution());
                 }
@@ -1493,7 +1544,14 @@ public class AgentObservabilityStore {
                 calibrationIllusionCount,
                 calibrationUnderconfidentCount,
                 calibrationAbsErrorSum,
-                calibrationBrierSum
+                calibrationBrierSum,
+                compactionTriggeredCount,
+                compactionDroppedMessagesTotal,
+                compactionCharsBeforeTotal,
+                compactionCharsAfterTotal,
+                compactionAsyncRuns,
+                compactionAsyncSuccesses,
+                compactionAsyncFallbacks
         );
     }
 
@@ -1700,8 +1758,124 @@ public class AgentObservabilityStore {
             long calibrationIllusionCount,
             long calibrationUnderconfidentCount,
             double calibrationAbsErrorSum,
-            double calibrationBrierSum
+            double calibrationBrierSum,
+            long compactionTriggeredCount,
+            long compactionDroppedMessagesTotal,
+            long compactionCharsBeforeTotal,
+            long compactionCharsAfterTotal,
+            long compactionAsyncRuns,
+            long compactionAsyncSuccesses,
+            long compactionAsyncFallbacks
     ) {
+        public PersistedSnapshot(
+                long totalRuns,
+                long successRuns,
+                long failedRuns,
+                long degradedRuns,
+                long durationSumMs,
+                long totalEstimatedTokens,
+                long socraticRuns,
+                long feynmanRuns,
+                long feynmanConvergedCount,
+                long parallelFanoutRuns,
+                long fanoutWallClockSumMs,
+                long workspaceFileOperations,
+                List<Long> durationSamples,
+                long totalProposals,
+                long pendingCount,
+                long approvedCount,
+                long rejectedCount,
+                long expiredCount,
+                long failedCount,
+                Map<String, Long> subAgentInvocations,
+                List<PersistedTool> tools,
+                List<RecentTraceItem> recentTraces,
+                long routedRuns,
+                long prunedToolCallsTotal,
+                long planRuns,
+                Map<String, Long> intentDistribution,
+                long preValidationRejects,
+                long transientErrors,
+                long validationErrors,
+                long fatalErrors,
+                long toolRetryAttempts,
+                long toolRetrySuccesses,
+                long loopDetections,
+                long circuitBreaks,
+                long offloadCount,
+                long offloadReadCount,
+                long totalOffloadedChars,
+                long checkpointSaves,
+                long steerAppendCount,
+                long steerRedirectCount,
+                long steerAbortCount,
+                long resumeAttempts,
+                long resumeSuccesses,
+                Map<String, Long> stopReasonDistribution,
+                long scaffoldPlanningTurns,
+                long scaffoldMonitoringTurns,
+                long scaffoldAdjustingTurns,
+                long scaffoldFadedTurns,
+                long automationBiasInterceptions,
+                long completedPmaLoops,
+                Map<String, Long> scaffoldStageTransitions,
+                long scaffoldLoadReducedTurns,
+                long scaffoldMisconceptionTargetedTurns,
+                long scaffoldExpertiseFastFadeTurns,
+                long faithfulnessAuditedRuns,
+                long faithfulnessVerifiedRuns,
+                long faithfulnessCautionRuns,
+                long faithfulnessContradictionAlertRuns,
+                double faithfulnessEntailmentSum,
+                double faithfulnessContradictionSum,
+                double faithfulnessNetFidelitySum,
+                double faithfulnessCoverageSum,
+                long faithfulnessDirectionInversionCount,
+                long faithfulnessNegationConflictCount,
+                long faithfulnessQualifierOmittedCount,
+                long faithfulnessUnsupportedNumberCount,
+                Map<String, Long> scaffoldPedagogicalMoves,
+                long scaffoldSelfBridgedLoops,
+                long scaffoldBudgetBailoutLoops,
+                long scaffoldUserDirectSkipLoops,
+                long scaffoldConvergedLoopTurnsSum,
+                long scaffoldConvergedLoopCount,
+                long cragCorrectCount,
+                long cragAmbiguousCount,
+                long cragIncorrectRewrittenCount,
+                long cragIncorrectFallbackCount,
+                long patchTriggeredCount,
+                long patchEmittedCount,
+                long calibrationTotalChecks,
+                long calibrationCorrectCount,
+                long calibrationIllusionCount,
+                long calibrationUnderconfidentCount,
+                double calibrationAbsErrorSum,
+                double calibrationBrierSum
+        ) {
+            this(totalRuns, successRuns, failedRuns, degradedRuns, durationSumMs, totalEstimatedTokens,
+                    socraticRuns, feynmanRuns, feynmanConvergedCount, parallelFanoutRuns, fanoutWallClockSumMs,
+                    workspaceFileOperations, durationSamples, totalProposals, pendingCount, approvedCount,
+                    rejectedCount, expiredCount, failedCount, subAgentInvocations, tools, recentTraces,
+                    routedRuns, prunedToolCallsTotal, planRuns, intentDistribution, preValidationRejects,
+                    transientErrors, validationErrors, fatalErrors, toolRetryAttempts, toolRetrySuccesses,
+                    loopDetections, circuitBreaks, offloadCount, offloadReadCount, totalOffloadedChars,
+                    checkpointSaves, steerAppendCount, steerRedirectCount, steerAbortCount, resumeAttempts,
+                    resumeSuccesses, stopReasonDistribution, scaffoldPlanningTurns, scaffoldMonitoringTurns,
+                    scaffoldAdjustingTurns, scaffoldFadedTurns, automationBiasInterceptions, completedPmaLoops,
+                    scaffoldStageTransitions, scaffoldLoadReducedTurns, scaffoldMisconceptionTargetedTurns,
+                    scaffoldExpertiseFastFadeTurns, faithfulnessAuditedRuns, faithfulnessVerifiedRuns,
+                    faithfulnessCautionRuns, faithfulnessContradictionAlertRuns, faithfulnessEntailmentSum,
+                    faithfulnessContradictionSum, faithfulnessNetFidelitySum, faithfulnessCoverageSum,
+                    faithfulnessDirectionInversionCount, faithfulnessNegationConflictCount,
+                    faithfulnessQualifierOmittedCount, faithfulnessUnsupportedNumberCount,
+                    scaffoldPedagogicalMoves, scaffoldSelfBridgedLoops, scaffoldBudgetBailoutLoops,
+                    scaffoldUserDirectSkipLoops, scaffoldConvergedLoopTurnsSum, scaffoldConvergedLoopCount,
+                    cragCorrectCount, cragAmbiguousCount, cragIncorrectRewrittenCount, cragIncorrectFallbackCount,
+                    patchTriggeredCount, patchEmittedCount, calibrationTotalChecks, calibrationCorrectCount,
+                    calibrationIllusionCount, calibrationUnderconfidentCount, calibrationAbsErrorSum,
+                    calibrationBrierSum, 0L, 0L, 0L, 0L, 0L, 0L, 0L);
+        }
         public PersistedSnapshot(
                 long totalRuns,
                 long successRuns,
@@ -2282,7 +2456,14 @@ public class AgentObservabilityStore {
                 @JsonProperty("calibrationIllusionCount") Long calibrationIllusionCount,
                 @JsonProperty("calibrationUnderconfidentCount") Long calibrationUnderconfidentCount,
                 @JsonProperty("calibrationAbsErrorSum") Double calibrationAbsErrorSum,
-                @JsonProperty("calibrationBrierSum") Double calibrationBrierSum
+                @JsonProperty("calibrationBrierSum") Double calibrationBrierSum,
+                @JsonProperty("compactionTriggeredCount") Long compactionTriggeredCount,
+                @JsonProperty("compactionDroppedMessagesTotal") Long compactionDroppedMessagesTotal,
+                @JsonProperty("compactionCharsBeforeTotal") Long compactionCharsBeforeTotal,
+                @JsonProperty("compactionCharsAfterTotal") Long compactionCharsAfterTotal,
+                @JsonProperty("compactionAsyncRuns") Long compactionAsyncRuns,
+                @JsonProperty("compactionAsyncSuccesses") Long compactionAsyncSuccesses,
+                @JsonProperty("compactionAsyncFallbacks") Long compactionAsyncFallbacks
         ) {
             return new PersistedSnapshot(
                     zeroIfNull(totalRuns),
@@ -2368,7 +2549,14 @@ public class AgentObservabilityStore {
                     zeroIfNull(calibrationIllusionCount),
                     zeroIfNull(calibrationUnderconfidentCount),
                     zeroDoubleIfNull(calibrationAbsErrorSum),
-                    zeroDoubleIfNull(calibrationBrierSum)
+                    zeroDoubleIfNull(calibrationBrierSum),
+                    zeroIfNull(compactionTriggeredCount),
+                    zeroIfNull(compactionDroppedMessagesTotal),
+                    zeroIfNull(compactionCharsBeforeTotal),
+                    zeroIfNull(compactionCharsAfterTotal),
+                    zeroIfNull(compactionAsyncRuns),
+                    zeroIfNull(compactionAsyncSuccesses),
+                    zeroIfNull(compactionAsyncFallbacks)
             );
         }
 

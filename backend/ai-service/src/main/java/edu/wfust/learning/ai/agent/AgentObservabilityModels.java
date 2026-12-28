@@ -269,6 +269,21 @@ public final class AgentObservabilityModels {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ContextCompactionMetrics(
+            long triggeredCount,
+            long droppedMessagesTotal,
+            long charsBeforeTotal,
+            long charsAfterTotal,
+            long asyncRuns,
+            long asyncSuccesses,
+            long asyncFallbacks
+    ) {
+        public static ContextCompactionMetrics empty() {
+            return new ContextCompactionMetrics(0L, 0L, 0L, 0L, 0L, 0L, 0L);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record CheckpointSteerMetrics(
             long checkpointSaves,
             long steerAppendCount,
@@ -288,7 +303,8 @@ public final class AgentObservabilityModels {
             Map<String, Long> stopReasons,
             ToolGovernanceMetrics toolGovernance,
             ContextOffloadMetrics contextOffload,
-            CheckpointSteerMetrics checkpointAndSteer
+            CheckpointSteerMetrics checkpointAndSteer,
+            @JsonInclude(JsonInclude.Include.NON_NULL) ContextCompactionMetrics contextCompaction
     ) {
         public RuntimeResilienceMetrics {
             bulkheads = bulkheads == null ? List.of() : List.copyOf(bulkheads);
@@ -296,6 +312,17 @@ public final class AgentObservabilityModels {
             toolGovernance = toolGovernance == null ? ToolGovernanceMetrics.empty() : toolGovernance;
             contextOffload = contextOffload == null ? ContextOffloadMetrics.empty() : contextOffload;
             checkpointAndSteer = checkpointAndSteer == null ? CheckpointSteerMetrics.empty() : checkpointAndSteer;
+            contextCompaction = contextCompaction == null ? ContextCompactionMetrics.empty() : contextCompaction;
+        }
+
+        public RuntimeResilienceMetrics(
+                List<BulkheadDomainStat> bulkheads,
+                Map<String, Long> stopReasons,
+                ToolGovernanceMetrics toolGovernance,
+                ContextOffloadMetrics contextOffload,
+                CheckpointSteerMetrics checkpointAndSteer
+        ) {
+            this(bulkheads, stopReasons, toolGovernance, contextOffload, checkpointAndSteer, ContextCompactionMetrics.empty());
         }
 
         public static RuntimeResilienceMetrics empty() {
@@ -304,7 +331,8 @@ public final class AgentObservabilityModels {
                     Map.of(),
                     ToolGovernanceMetrics.empty(),
                     ContextOffloadMetrics.empty(),
-                    CheckpointSteerMetrics.empty()
+                    CheckpointSteerMetrics.empty(),
+                    ContextCompactionMetrics.empty()
             );
         }
     }

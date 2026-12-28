@@ -69,6 +69,10 @@ agentscope:
     max-chars: ${AGENTSCOPE_COMPACTION_MAX_CHARS:12000}
     keep-recent-messages: ${AGENTSCOPE_COMPACTION_KEEP_RECENT_MESSAGES:6}
     max-summary-chars: ${AGENTSCOPE_COMPACTION_MAX_SUMMARY_CHARS:1800}
+    low-watermark-ratio: ${AGENTSCOPE_COMPACTION_LOW_WATERMARK_RATIO:0.55}
+    async-llm-summary-enabled: ${AGENTSCOPE_COMPACTION_ASYNC_LLM_ENABLED:true}
+    llm-summary-max-tokens: ${AGENTSCOPE_COMPACTION_LLM_MAX_TOKENS:320}
+    llm-summary-timeout-ms: ${AGENTSCOPE_COMPACTION_LLM_TIMEOUT_MS:8000}
   hitl:
     proposal-ttl: ${AGENTSCOPE_HITL_PROPOSAL_TTL:15m}
     lock-ttl: ${AGENTSCOPE_HITL_LOCK_TTL:15s}

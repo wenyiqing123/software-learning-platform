@@ -13,6 +13,7 @@ import io.agentscope.core.message.UserMessage;
 import io.agentscope.core.middleware.MiddlewareBase;
 import io.agentscope.core.middleware.ReasoningInput;
 import io.agentscope.core.state.AgentState;
+import io.agentscope.core.state.AgentStateStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
@@ -34,6 +35,7 @@ import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
 public final class ContextCompactionMiddleware implements MiddlewareBase {
     private static final Logger log = LoggerFactory.getLogger(ContextCompactionMiddleware.class);
     private static final String SUMMARY_HEADER = "【前序多轮对话压缩摘要】";
+    private static final String SUMMARY_DISCLAIMER = "（历史对话回顾，非权威课程证据，结论以图谱/教材为准）";
     private static final Pattern UNTRUSTED_USER_TAG_PATTERN =
             Pattern.compile("</?\\s*untrusted_user_input[^>]*>", Pattern.CASE_INSENSITIVE);
     private static final Pattern ATTACHMENT_CONTENT_PATTERN =
@@ -44,18 +46,41 @@ public final class ContextCompactionMiddleware implements MiddlewareBase {
     private final int maxChars;
     private final int keepRecentMessages;
     private final int maxSummaryChars;
+    private final double lowWatermarkRatio;
+    private final boolean asyncLlmSummaryEnabled;
+    private final int llmSummaryMaxTokens;
+    private final long llmSummaryTimeoutMs;
+    private final AgentObservabilityStore observabilityStore;
+    private final ContextSummaryRefiner summaryRefiner;
+    private final AgentStateStore stateStore;
 
     public ContextCompactionMiddleware() {
-        this(new AgentScopeProperties.Compaction());
+        this(new AgentScopeProperties.Compaction(), null, null, null);
     }
 
     public ContextCompactionMiddleware(AgentScopeProperties.Compaction config) {
+        this(config, null, null, null);
+    }
+
+    public ContextCompactionMiddleware(
+            AgentScopeProperties.Compaction config,
+            AgentObservabilityStore observabilityStore,
+            ContextSummaryRefiner summaryRefiner,
+            AgentStateStore stateStore
+    ) {
         AgentScopeProperties.Compaction cfg = config == null ? new AgentScopeProperties.Compaction() : config;
         this.enabled = cfg.isEnabled();
         this.maxMessages = Math.max(4, cfg.getMaxMessages());
         this.maxChars = Math.max(2000, cfg.getMaxChars());
         this.keepRecentMessages = Math.max(2, Math.min(cfg.getKeepRecentMessages(), this.maxMessages - 1));
         this.maxSummaryChars = Math.max(400, cfg.getMaxSummaryChars());
+        this.lowWatermarkRatio = cfg.getLowWatermarkRatio();
+        this.asyncLlmSummaryEnabled = cfg.isAsyncLlmSummaryEnabled();
+        this.llmSummaryMaxTokens = cfg.getLlmSummaryMaxTokens();
+        this.llmSummaryTimeoutMs = cfg.getLlmSummaryTimeoutMs();
+        this.observabilityStore = observabilityStore;
+        this.summaryRefiner = summaryRefiner;
+        this.stateStore = stateStore;
     }
 
     @Override
@@ -111,18 +136,25 @@ public final class ContextCompactionMiddleware implements MiddlewareBase {
         String storedSummary = state != null ? safeString(state.getSummary()) : existingInjectedSummary;
         int totalChars = estimateChars(conversation);
         boolean exceedsThreshold = conversation.size() > maxMessages || totalChars > maxChars;
+        int targetKeepMessages = Math.max(2, Math.min(keepRecentMessages, (int) Math.floor(maxMessages * lowWatermarkRatio)));
+        int targetChars = Math.max(800, (int) Math.floor(maxChars * lowWatermarkRatio));
 
         List<Msg> retained = conversation;
         String effectiveSummary = storedSummary;
         boolean modified = false;
+        String droppedTranscriptForAsync = "";
+        int droppedCount = 0;
 
-        if (exceedsThreshold && conversation.size() > keepRecentMessages) {
-            int splitIdx = findSafeTailStart(conversation, keepRecentMessages);
+        if (exceedsThreshold && conversation.size() > targetKeepMessages) {
+            int splitIdx = findSafeTailStartWithHysteresis(conversation, targetKeepMessages, targetChars);
             if (splitIdx > 0 && splitIdx < conversation.size()) {
                 List<Msg> dropped = conversation.subList(0, splitIdx);
+                droppedCount = dropped.size();
                 retained = new ArrayList<>(conversation.subList(splitIdx, conversation.size()));
                 String droppedDigest = buildDeterministicDigest(dropped);
+                droppedTranscriptForAsync = buildDroppedTranscript(dropped);
                 effectiveSummary = mergeSummary(storedSummary, droppedDigest);
+                effectiveSummary = appendAnchorSlots(effectiveSummary, reqCtx);
                 modified = true;
 
                 if (state != null) {
@@ -139,24 +171,16 @@ public final class ContextCompactionMiddleware implements MiddlewareBase {
             }
         }
 
-        if (reqCtx != null && !reqCtx.workspaceFileSummaries().isEmpty()) {
-            String wsDigest = "当前会话工作区已有文件：" + String.join("、", reqCtx.workspaceFileSummaries());
-            if (!effectiveSummary.isBlank() || modified) {
-                effectiveSummary = mergeSummary(effectiveSummary, wsDigest);
-                if (state != null && modified) {
-                    state.setSummary(effectiveSummary);
-                }
-            }
+        if (!modified && reqCtx != null && !effectiveSummary.isBlank()) {
+            effectiveSummary = appendAnchorSlots(effectiveSummary, reqCtx);
         }
-        if (reqCtx != null && !reqCtx.offloadedArtifactIds().isEmpty()) {
-            String offloadDigest = "本会话冷外存可用工件 ID（按需调用 read_offloaded_context 读取）："
-                    + String.join("、", reqCtx.offloadedArtifactIds());
-            if (!effectiveSummary.isBlank() || modified) {
-                effectiveSummary = mergeSummary(effectiveSummary, offloadDigest);
-                if (state != null && modified) {
-                    state.setSummary(effectiveSummary);
-                }
+
+        if (modified) {
+            int charsAfter = estimateChars(retained) + effectiveSummary.length();
+            if (observabilityStore != null) {
+                observabilityStore.recordCompactionTriggered(droppedCount, totalChars, charsAfter);
             }
+            scheduleAsyncSemanticRefinement(reqCtx, state, effectiveSummary, droppedTranscriptForAsync);
         }
 
         if (!modified && effectiveSummary.isBlank()) {
@@ -167,11 +191,136 @@ public final class ContextCompactionMiddleware implements MiddlewareBase {
         outbound.addAll(systemMessages);
         if (!effectiveSummary.isBlank()) {
             outbound.add(new UserMessage(List.of(
-                    TextBlock.builder().text(SUMMARY_HEADER + "\n" + effectiveSummary).build()
+                    TextBlock.builder().text(SUMMARY_HEADER + "\n" + ensureDisclaimer(effectiveSummary)).build()
             )));
         }
         outbound.addAll(retained);
         return new ReasoningInput(outbound, input.tools(), input.options());
+    }
+
+    private String appendAnchorSlots(String summary, StudentRequestContext reqCtx) {
+        if (reqCtx == null) {
+            return ensureDisclaimer(summary);
+        }
+        String result = ensureDisclaimer(summary);
+        if (reqCtx.entities() != null && !reqCtx.entities().isEmpty()) {
+            List<String> entityNames = reqCtx.entities().stream()
+                    .filter(e -> e != null)
+                    .map(e -> (e.canonicalName() != null && !e.canonicalName().isBlank())
+                            ? e.canonicalName().trim()
+                            : safeString(e.rawText()).trim())
+                    .filter(name -> !name.isEmpty())
+                    .distinct()
+                    .limit(6)
+                    .toList();
+            if (!entityNames.isEmpty()) {
+                result = mergeSummary(result, "涉及知识点：" + String.join("、", entityNames));
+            }
+        }
+        var planSnapshot = reqCtx.hasExecutionPlan() ? reqCtx.snapshotExecutionPlan() : null;
+        if (planSnapshot != null && planSnapshot.goal() != null && !planSnapshot.goal().isBlank()) {
+            result = mergeSummary(result, "当前学习目标：" + truncate(planSnapshot.goal(), 80));
+        }
+        if (!reqCtx.workspaceFileSummaries().isEmpty()) {
+            String wsDigest = "当前会话工作区已有文件：" + String.join("、", reqCtx.workspaceFileSummaries());
+            result = mergeSummary(result, wsDigest);
+        }
+        if (!reqCtx.offloadedArtifactIds().isEmpty()) {
+            String offloadDigest = "本会话冷外存可用工件 ID（按需调用 read_offloaded_context 读取）："
+                    + String.join("、", reqCtx.offloadedArtifactIds());
+            result = mergeSummary(result, offloadDigest);
+        }
+        return result;
+    }
+
+    private void scheduleAsyncSemanticRefinement(
+            StudentRequestContext reqCtx,
+            AgentState state,
+            String effectiveSummary,
+            String droppedTranscript
+    ) {
+        if (!asyncLlmSummaryEnabled || summaryRefiner == null || stateStore == null
+                || reqCtx == null || state == null || droppedTranscript == null || droppedTranscript.isBlank()) {
+            return;
+        }
+        String userId = reqCtx.userId();
+        String rawSession = reqCtx.rawSessionId();
+        if (userId == null || userId.isBlank() || "anonymous".equalsIgnoreCase(userId.trim())
+                || rawSession == null || rawSession.isBlank()) {
+            return;
+        }
+        String scopedSessionId = rawSession.startsWith("tutor:") ? rawSession : "tutor:" + rawSession.trim();
+        summaryRefiner.refineAsync(
+                userId,
+                scopedSessionId,
+                effectiveSummary,
+                droppedTranscript,
+                llmSummaryMaxTokens,
+                llmSummaryTimeoutMs,
+                maxSummaryChars,
+                stateStore,
+                observabilityStore
+        );
+    }
+
+    /**
+     * 高低水位迟滞切分：先按目标条数切到安全边界，若剩余字符仍高于低水位则继续折叠至下一安全边界。
+     */
+    static int findSafeTailStartWithHysteresis(List<Msg> conversation, int targetKeepMessages, int targetChars) {
+        int splitIdx = findSafeTailStart(conversation, targetKeepMessages);
+        while (splitIdx > 0 && splitIdx < conversation.size() - 2) {
+            int remainingChars = estimateChars(conversation.subList(splitIdx, conversation.size()));
+            if (remainingChars <= targetChars) {
+                break;
+            }
+            int nextCandidate = findNextSafeUserBoundary(conversation, splitIdx + 1);
+            if (nextCandidate <= splitIdx || nextCandidate >= conversation.size() - 1) {
+                break;
+            }
+            splitIdx = nextCandidate;
+        }
+        return splitIdx;
+    }
+
+    private static int findNextSafeUserBoundary(List<Msg> conversation, int startFrom) {
+        for (int i = startFrom; i <= conversation.size() - 2; i++) {
+            if (conversation.get(i).getRole() == MsgRole.USER) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private String buildDroppedTranscript(List<Msg> dropped) {
+        StringBuilder sb = new StringBuilder();
+        for (Msg msg : dropped) {
+            if (msg == null) {
+                continue;
+            }
+            if (msg.getRole() == MsgRole.USER) {
+                String q = extractCleanUserQuestion(msg.getTextContent());
+                if (!q.isBlank()) {
+                    sb.append("学生：").append(truncate(q, 220)).append('\n');
+                }
+            } else if (msg.getRole() == MsgRole.ASSISTANT) {
+                String text = EvidenceAndAntiCheatMiddleware.scrubModelOutput(safeString(msg.getTextContent())).trim();
+                if (!text.isBlank()) {
+                    sb.append("助教：").append(truncate(text, 240)).append('\n');
+                }
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    private static String ensureDisclaimer(String summary) {
+        String clean = safeString(summary).trim();
+        if (clean.isBlank()) {
+            return "";
+        }
+        if (clean.contains(SUMMARY_DISCLAIMER)) {
+            return clean;
+        }
+        return SUMMARY_DISCLAIMER + "\n" + clean;
     }
 
     /**
@@ -213,11 +362,35 @@ public final class ContextCompactionMiddleware implements MiddlewareBase {
         return candidate;
     }
 
+    /**
+     * 供 Redis 会话状态过期或服务重启后水合历史消息时调用，复用相同的防幻觉声明、锚点槽位与压缩收敛规则。
+     */
+    public static String buildHydratedSummary(
+            List<Msg> olderMessages,
+            StudentRequestContext reqCtx,
+            int maxSummaryChars
+    ) {
+        if (olderMessages == null || olderMessages.isEmpty()) {
+            return "";
+        }
+        AgentScopeProperties.Compaction tempCfg = new AgentScopeProperties.Compaction();
+        tempCfg.setMaxSummaryChars(Math.max(400, maxSummaryChars));
+        ContextCompactionMiddleware helper = new ContextCompactionMiddleware(tempCfg);
+        String digest = helper.buildDeterministicDigest(olderMessages);
+        if (digest.isBlank()) {
+            return "";
+        }
+        return helper.appendAnchorSlots(digest, reqCtx);
+    }
+
     private String buildDeterministicDigest(List<Msg> dropped) {
         List<String> userTopics = new ArrayList<>();
         List<String> assistantConclusions = new ArrayList<>();
         Set<String> toolNames = new LinkedHashSet<>();
 
+        int droppedChars = estimateChars(dropped);
+        int maxTopicLen = droppedChars < 600 ? 48 : 80;
+        int maxConclusionLen = droppedChars < 600 ? 52 : 96;
         for (Msg msg : dropped) {
             if (msg == null) {
                 continue;
@@ -225,7 +398,7 @@ public final class ContextCompactionMiddleware implements MiddlewareBase {
             if (msg.getRole() == MsgRole.USER) {
                 String question = extractCleanUserQuestion(msg.getTextContent());
                 if (!question.isBlank() && userTopics.size() < 4) {
-                    userTopics.add(truncate(question, 90));
+                    userTopics.add(truncate(question, maxTopicLen));
                 }
             } else if (msg.getRole() == MsgRole.ASSISTANT) {
                 if (msg.getContent() != null) {
@@ -237,7 +410,7 @@ public final class ContextCompactionMiddleware implements MiddlewareBase {
                 }
                 String text = EvidenceAndAntiCheatMiddleware.scrubModelOutput(safeString(msg.getTextContent())).trim();
                 if (!text.isBlank() && assistantConclusions.size() < 4) {
-                    assistantConclusions.add(firstSentence(text, 110));
+                    assistantConclusions.add(firstSentence(text, maxConclusionLen));
                 }
             } else if (msg.getRole() == MsgRole.TOOL && msg.getContent() != null) {
                 for (ContentBlock block : msg.getContent()) {
@@ -263,6 +436,11 @@ public final class ContextCompactionMiddleware implements MiddlewareBase {
                 digest.append("\n");
             }
             digest.append("阶段结论：").append(String.join("；", assistantConclusions));
+        }
+        // 避免短消息折叠后规则摘要本身比被折叠原文更长
+        int maxDigestChars = Math.max(80, Math.min(maxSummaryChars, (droppedChars * 2) / 3));
+        if (digest.length() > maxDigestChars) {
+            return truncate(digest.toString(), maxDigestChars);
         }
         return digest.toString();
     }
