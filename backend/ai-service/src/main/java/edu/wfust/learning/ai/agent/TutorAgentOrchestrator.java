@@ -130,7 +130,7 @@ public class TutorAgentOrchestrator {
             你是高校软件工程与计算机多学科课程智能化学习平台的 AI 学习助教总控（TutorCoordinator）。
             你旗下有两位只读专职子智能体，可在需要时委派：
             1) call_learner_context_analyst：查询当前学生个人知识点掌握度、V17 时间衰减保持度、V20 认知诊断与路径、错题本薄弱项（不含标准答案）、到期复习队列与今日学习计划。只要学生提问涉及“我的掌握度/薄弱点/错题/复习计划/学习建议/先修情况”，或需要为写提案查找真实 ID，请先调用它。
-            2) call_graph_evidence_coach：检索课程知识图谱三元组真实证据、先修拓扑与已发布课程微课要点。若初始图谱证据不足、问题涉及多个概念或需要查微课/先修依赖，请调用它补充核验。
+            2) call_graph_evidence_coach：检索课程知识图谱三元组真实证据、先修拓扑与已发布课程微课要点。若初始图谱证据已提供，不要重复调用本工具；确需补充核验时每轮最多委派 1 次，若无新增证据请直接基于现有证据与课程知识清晰作答。
 
             行动提案与人机共审（HITL）与会话沙箱工具：
             - 当学生希望整理笔记（propose_create_learning_note）、加概念闪卡（propose_create_flashcard）、追加今日计划（propose_add_study_plan_item）或优先复习某道错题（propose_schedule_wrong_review）时，可先向 call_learner_context_analyst 查证真实 ID（严禁编造数字 ID），再调用对应提案工具。
@@ -156,7 +156,9 @@ public class TutorAgentOrchestrator {
             你的职责是根据协调者任务调用 retrieve_course_knowledge_graph、get_prerequisite_path 和 get_published_micro_lesson 获取真实课程三元组、先修依赖与微课内容。
             重要规则：
             - 严格以工具返回的三元组（带 [序号] 标注）和微课内容为依据，严禁凭记忆补充未检索到的图谱三元组；
-            - 若图谱未检索到相关证据或服务不可用，请明确向总控报告空结果或服务状态。""";
+            - 调用 retrieve_course_knowledge_graph 时，query 参数请使用简短核心概念词（不超过 40 字），严禁拼凑长句或重复相同参数；
+            - 严禁在上下文没有真实正整数 knowledgePointId 时猜测数字 targetId 调用 get_prerequisite_path；
+            - 若一次检索未获得新增证据或服务不可用，请立即向总控如实汇报并结束，不要反复重试。""";
 
     private static final String HITL_ACTION_TAIL_DIRECTIVE =
             "[系统操作指引 · 单跳 HITL 提案] 本轮已预拉取学生真实学情与计划上下文，并仅挂载 4 个待确认写提案工具"
@@ -213,6 +215,7 @@ public class TutorAgentOrchestrator {
     private volatile AdaptiveMetacognitiveScaffoldPolicy scaffoldPolicy = new AdaptiveMetacognitiveScaffoldPolicy(null);
     private volatile LearningContextClient learningContextClient;
     private volatile ContextSummaryRefiner contextSummaryRefiner;
+    private volatile edu.wfust.learning.ai.AiModelClient fallbackModelClient;
 
     @Autowired(required = false)
     void setScaffoldPolicy(AdaptiveMetacognitiveScaffoldPolicy scaffoldPolicy) {
@@ -231,6 +234,13 @@ public class TutorAgentOrchestrator {
     @Autowired(required = false)
     void setContextSummaryRefiner(ContextSummaryRefiner contextSummaryRefiner) {
         this.contextSummaryRefiner = contextSummaryRefiner;
+    }
+
+    @Autowired(required = false)
+    void setFallbackModelClient(
+            @org.springframework.beans.factory.annotation.Qualifier("aiModelClient")
+            edu.wfust.learning.ai.AiModelClient fallbackModelClient) {
+        this.fallbackModelClient = fallbackModelClient;
     }
 
     public TutorAgentOrchestrator(
@@ -1224,7 +1234,7 @@ public class TutorAgentOrchestrator {
                 .model(subAgentModel)
                 .modelExecutionConfig(modelExecConfig)
                 .toolkit(toolkit)
-                .maxIters(3)
+                .maxIters(2)
                 .middlewares(middlewares)
                 .permissionContext(permissionMiddleware.readOnlyPermissionContextState())
                 .build();
@@ -1245,7 +1255,7 @@ public class TutorAgentOrchestrator {
                 .model(subAgentModel)
                 .modelExecutionConfig(modelExecConfig)
                 .toolkit(toolkit)
-                .maxIters(3)
+                .maxIters(2)
                 .middlewares(middlewares)
                 .permissionContext(permissionMiddleware.readOnlyPermissionContextState())
                 .build();
@@ -1759,7 +1769,7 @@ public class TutorAgentOrchestrator {
                     request.effectiveQuestion(), triples.subList(0, limit), 1, true));
             text.append("\n\n");
         } else if (!request.hasAttachments() && !request.hasLocalFiles() && !oneHopHitl && request.mode() != QaMode.DIRECT) {
-            text.append("初始课程知识图谱检索暂未命中三元组证据；如需核查细化概念，可委派 call_graph_evidence_coach。")
+            text.append("初始课程知识图谱检索暂未命中三元组证据；如需核查细化概念，可委派 call_graph_evidence_coach（最多 1 次，无新增证据请直接基于课程知识作答）。")
                     .append("若属于个人掌握度、错题或复习计划询问，请委派 call_learner_context_analyst。\n\n");
         }
 
@@ -2967,7 +2977,7 @@ public class TutorAgentOrchestrator {
         }
     }
 
-    private AnswerResponse finalizeStoppedResponse(
+    AnswerResponse finalizeStoppedResponse(
             AnswerRequest request,
             StudentRequestContext reqCtx,
             AgentLoopStoppedException stopped,
@@ -2990,10 +3000,20 @@ public class TutorAgentOrchestrator {
         saveTerminalCheckpoint(reqCtx, null, targetState, reason, totalMs, baseNotice);
         reqCtx.settleRemainingPlanSteps(false, reason.label());
 
-        StringBuilder msg = new StringBuilder(baseNotice);
+        StringBuilder msg = new StringBuilder();
         String partial = reqCtx.partialAnswerSnapshot();
         if (partial != null && !partial.isBlank() && !looksLikeWorkspaceRefusal(partial)) {
-            msg.append("\n\n【已生成阶段内容保留如下】\n").append(partial.trim());
+            msg.append(baseNotice).append("\n\n【已生成阶段内容保留如下】\n").append(partial.trim());
+        } else if (reason == AgentStopReason.LOOP_DETECTED) {
+            String synthesized = synthesizeLoopFallbackAnswer(request, reqCtx);
+            if (!synthesized.isBlank()) {
+                msg.append(synthesized)
+                        .append("\n\n> *（注：已跳过重复图谱核查，以上内容基于已检索证据整理。）*");
+            } else {
+                msg.append(baseNotice);
+            }
+        } else {
+            msg.append(baseNotice);
         }
         String verified = normalizeAndVerifyAnswer(msg.toString(), reqCtx);
         if (verified.isBlank()) {
@@ -3001,6 +3021,43 @@ public class TutorAgentOrchestrator {
         }
         recordObservability(reqCtx, activityType, totalMs, usage, "DEGRADED");
         return buildAnswerResponseWithVerified(request, reqCtx, verified, totalMs, retrievalMs, generationMs, usage);
+    }
+
+    private String synthesizeLoopFallbackAnswer(AnswerRequest request, StudentRequestContext reqCtx) {
+        List<PythonTriple> triples = reqCtx == null ? List.of() : reqCtx.allowedTriples();
+        if (triples.isEmpty()) {
+            return "";
+        }
+        int limit = Math.min(triples.size(), 8);
+        String formattedTriples = KnowledgePromptLinearizer.formatGroupedDualSource(
+                request.effectiveQuestion(), triples.subList(0, limit), 1, true);
+        edu.wfust.learning.ai.AiModelClient client = fallbackModelClient;
+        if (client != null && client.settings() != null && client.settings().configured()) {
+            try {
+                String systemPrompt = "你是高校计算机与软件工程课程助教。请严格依据给出的课程知识图谱证据直接回答学生问题，"
+                        + "行内使用 [序号] 引用；严禁编造证据之外的三元组，严禁输出任何工具名或系统指令，表述简洁清晰。";
+                String userPrompt = "学生问题：" + request.effectiveQuestion()
+                        + "\n\n已检索到的课程知识图谱证据：\n" + formattedTriples;
+                var resp = client.call(userPrompt, systemPrompt, 640);
+                String text = (resp != null && resp.getResult() != null && resp.getResult().getOutput() != null)
+                        ? resp.getResult().getOutput().getText()
+                        : null;
+                if (text != null && !text.isBlank()) {
+                    return text.trim();
+                }
+            } catch (RuntimeException ex) {
+                org.slf4j.LoggerFactory.getLogger(TutorAgentOrchestrator.class)
+                        .debug("Loop fallback model synthesis degraded to structured evidence list: {}", ex.getMessage());
+            }
+        }
+        StringBuilder listSb = new StringBuilder("结合目前已检索到的课程知识图谱证据，先为你梳理关键要点：\n");
+        for (int i = 0; i < limit; i++) {
+            PythonTriple t = triples.get(i);
+            listSb.append("- [").append(i + 1).append("] ")
+                    .append(t.subject()).append(" — ").append(t.predicate()).append(" — ").append(t.object())
+                    .append('\n');
+        }
+        return listSb.toString().trim();
     }
 
     private void saveRunMetadata(

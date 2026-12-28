@@ -55,7 +55,9 @@ public class ContextSummaryRefiner {
     private final Semaphore concurrencySlots = new Semaphore(MAX_CONCURRENT_REFINEMENTS);
 
     @Autowired
-    public ContextSummaryRefiner(ObjectProvider<AiModelClient> modelProvider) {
+    public ContextSummaryRefiner(
+            @org.springframework.beans.factory.annotation.Qualifier("aiModelClient")
+            ObjectProvider<AiModelClient> modelProvider) {
         this((userPrompt, systemPrompt, maxTokens) -> {
             AiModelClient client = modelProvider == null ? null : modelProvider.getIfAvailable();
             if (client == null || !client.settings().configured()) {

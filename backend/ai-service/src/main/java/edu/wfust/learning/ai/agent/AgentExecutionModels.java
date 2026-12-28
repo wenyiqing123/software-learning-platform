@@ -600,8 +600,28 @@ public final class AgentExecutionModels {
         public void markLoopDetected(String toolName) {
             if (loopDetected.compareAndSet(false, true)) {
                 loopInterruptionMessage.compareAndSet("",
-                        "检测到工具「" + (toolName == null ? "tool" : toolName) + "」重复无进展调用，已触发安全防死循环保护并自动收敛。");
+                        "检测到「" + friendlyToolDisplayName(toolName) + "」重复调用无新进展，已自动切换为基于现有证据整理回答。");
             }
+        }
+
+        public static String friendlyToolDisplayName(String toolName) {
+            if (toolName == null || toolName.isBlank()) {
+                return "辅助核查工具";
+            }
+            return switch (toolName.trim()) {
+                case "call_graph_evidence_coach" -> "图谱核查专员";
+                case "call_learner_context_analyst" -> "学情诊断专员";
+                case "retrieve_course_knowledge_graph" -> "知识图谱检索";
+                case "get_prerequisite_path" -> "先修路径查询";
+                case "get_published_micro_lesson" -> "课程微课查询";
+                case "get_student_mastery_map" -> "个人掌握度查询";
+                case "get_cognitive_learning_pathway" -> "认知路径查询";
+                case "get_wrong_book_summary" -> "错题摘要查询";
+                case "get_due_spaced_reviews" -> "待复习队列查询";
+                case "get_today_study_plan" -> "今日计划查询";
+                case "get_learning_recommendations" -> "学习推荐查询";
+                default -> "辅助核查工具";
+            };
         }
 
         public boolean isLoopDetected() {
