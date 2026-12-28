@@ -42,7 +42,7 @@ function Test-VolumeSeeded([string]$VolumeName) {
         'run', '--rm', '--entrypoint', 'sh',
         '-v', "${VolumeName}:/vol:ro",
         $helperImage,
-        '-c', 'if [ -d /vol/nebula ] && [ "$(ls -A /vol/nebula 2>/dev/null)" ]; then echo SEEDED; else echo EMPTY; fi'
+        '-c', 'if [ -d /vol/nebula ] && ls -A /vol/nebula 2>/dev/null | grep -q .; then echo SEEDED; else echo EMPTY; fi'
     )) -join ''
     return ($probe.Trim() -eq 'SEEDED')
 }
