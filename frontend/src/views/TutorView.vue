@@ -132,7 +132,11 @@ const contextDismissed = ref(false)
 const loading = ref(false)
 const streamingAnswer = ref('')
 const streamingEvidence = ref<{ triples?: unknown[] } | null>(null)
-const streamingStage = ref<'idle' | 'connecting' | 'orchestrating' | 'knowledge' | 'streaming' | 'done'>('idle')
+const streamingStage = ref<'idle' | 'connecting' | 'orchestrating' | 'routing' | 'knowledge' | 'planning' | 'generating' | 'streaming' | 'done'>('idle')
+const streamingHintText = ref('')
+const streamingHintLevel = ref<number | null>(null)
+const streamingHintStage = ref<'idle' | 'retrieving' | 'generating'>('idle')
+const streamingHintEvidenceCount = ref(0)
 const streamingAgentTrace = ref<TutorAgentTraceStep[]>([])
 const streamingIntentRoute = ref<TutorIntentRoute | null>(null)
 const streamingExecutionPlan = ref<TutorExecutionPlan | null>(null)
@@ -869,6 +873,7 @@ async function resolvePointContext() {
 }
 
 let abortController: AbortController | null = null
+let hintAbortController: AbortController | null = null
 
 watch(
   () => [route.query.entity, route.query.knowledgePointId, route.query.courseId, route.query.sectionId],
@@ -1229,8 +1234,16 @@ watch(
   },
 )
 
+function resetStreamingHintState() {
+  streamingHintText.value = ''
+  streamingHintLevel.value = null
+  streamingHintStage.value = 'idle'
+  streamingHintEvidenceCount.value = 0
+}
+
 function stopGenerating() {
   abortController?.abort()
+  hintAbortController?.abort()
   pendingHappyAfterSpeech.value = false
   speech.stop()
 }
@@ -1521,6 +1534,8 @@ function newSession() {
   sessionLoadSeq++
   sessionEpoch++
   abortController?.abort()
+  hintAbortController?.abort()
+  resetStreamingHintState()
   pendingHappyAfterSpeech.value = false
   speech.stop()
   sessionId.value = null
@@ -1704,11 +1719,52 @@ const focusEntities = computed<string[]>(() => {
   return [...new Set(candidates)]
 })
 
-function fetchTutorHint(prompt: string, level: number, historyMessages: string[], historyEntities: string[]) {
-  if (focusEntities.value.length) {
-    return learningApi.tutorHint(prompt, level, historyMessages, historyEntities, focusEntities.value)
+async function runHintStream(
+  prompt: string,
+  level: number,
+  historyMessages: string[],
+  historyEntities: string[],
+  epoch: number,
+): Promise<TutorHintResult> {
+  hintAbortController?.abort()
+  const controller = new AbortController()
+  hintAbortController = controller
+  resetStreamingHintState()
+  streamingHintLevel.value = level
+  streamingHintStage.value = 'retrieving'
+  const entities = focusEntities.value.length ? focusEntities.value : []
+  try {
+    return await learningApi.streamTutorHint(
+      prompt,
+      level,
+      (name, payload) => {
+        if (epoch !== sessionEpoch) return
+        if (name === 'status') {
+          if (payload?.stage === 'generating') {
+            streamingHintStage.value = 'generating'
+          } else if (payload?.stage === 'retrieving') {
+            streamingHintStage.value = 'retrieving'
+          }
+        } else if (name === 'evidence' && payload && typeof payload === 'object') {
+          streamingHintEvidenceCount.value = Array.isArray(payload.evidence) ? payload.evidence.length : 0
+        } else if (name === 'delta' && typeof payload?.content === 'string') {
+          streamingHintStage.value = 'generating'
+          streamingHintText.value += payload.content
+        }
+      },
+      controller.signal,
+      historyMessages,
+      historyEntities,
+      entities,
+    )
+  } finally {
+    if (hintAbortController === controller) {
+      hintAbortController = null
+    }
+    if (epoch === sessionEpoch) {
+      resetStreamingHintState()
+    }
   }
-  return learningApi.tutorHint(prompt, level, historyMessages, historyEntities)
 }
 
 async function requestHint(promptOverride?: string, level = 1, sourceIndex?: number) {
@@ -1730,7 +1786,7 @@ async function requestHint(promptOverride?: string, level = 1, sourceIndex?: num
   const epoch = sessionEpoch
   try {
     const { historyMessages, historyEntities } = buildHistoryContext()
-    const data = await fetchTutorHint(prompt, level, historyMessages, historyEntities)
+    const data = await runHintStream(prompt, level, historyMessages, historyEntities, epoch)
     if (epoch !== sessionEpoch) return
     const activeSessionId = await ensureActiveSession(prompt)
     if (epoch !== sessionEpoch) return
@@ -1753,6 +1809,7 @@ async function requestHint(promptOverride?: string, level = 1, sourceIndex?: num
     }
   } catch (cause) {
     if (epoch !== sessionEpoch) return
+    if (cause instanceof DOMException && cause.name === 'AbortError') return
     error.value = apiError(cause, '提示暂时不可用，请检查图谱与模型服务')
   } finally {
     if (epoch === sessionEpoch) {
@@ -1776,7 +1833,7 @@ async function submitStepHint(prompt: string, retrying: boolean, fromExplicitPro
       await appendUserPrompt(activeSessionId, prompt, !fromExplicitPrompt)
     }
     const { historyMessages, historyEntities } = buildHistoryContext()
-    const data = await fetchTutorHint(prompt, 1, historyMessages, historyEntities)
+    const data = await runHintStream(prompt, 1, historyMessages, historyEntities, epoch)
     if (epoch !== sessionEpoch) return
     const hintMessageKey = await saveAndPushHintMessage(activeSessionId, data)
     if (epoch !== sessionEpoch) return
@@ -1788,6 +1845,7 @@ async function submitStepHint(prompt: string, retrying: boolean, fromExplicitPro
     }
   } catch (cause) {
     if (epoch !== sessionEpoch) return
+    if (cause instanceof DOMException && cause.name === 'AbortError') return
     error.value = apiError(cause, '提示暂时不可用，请检查图谱与模型服务')
     failedQuestion.value = prompt
     failedAsHint.value = true
@@ -1812,8 +1870,17 @@ function upsertStreamingCheckpoint(item: AgentCheckpointSummary) {
 
 function handleRuntimeStreamEvent(name: string, payload: any, activeSessionId: number) {
   if (name === 'status') {
-    if (payload?.stage === 'orchestrating') {
+    const stage = String(payload?.stage || '')
+    if (stage === 'orchestrating') {
       streamingStage.value = 'orchestrating'
+    } else if (stage === 'routing') {
+      streamingStage.value = 'routing'
+    } else if (stage === 'retrieving') {
+      streamingStage.value = 'knowledge'
+    } else if (stage === 'planning') {
+      streamingStage.value = 'planning'
+    } else if (stage === 'generating' && streamingStage.value !== 'streaming' && streamingStage.value !== 'done') {
+      streamingStage.value = 'generating'
     }
     if (payload?.resumingRunId) {
       activeRunId.value = String(payload.resumingRunId)
@@ -1821,9 +1888,15 @@ function handleRuntimeStreamEvent(name: string, payload: any, activeSessionId: n
   }
   if (name === 'intent_routed' && payload && typeof payload === 'object') {
     streamingIntentRoute.value = payload as TutorIntentRoute
+    if (['connecting', 'orchestrating'].includes(streamingStage.value)) {
+      streamingStage.value = 'routing'
+    }
   }
   if (name === 'plan_created' && payload && typeof payload === 'object') {
     streamingExecutionPlan.value = payload as TutorExecutionPlan
+    if (!['generating', 'streaming', 'done'].includes(streamingStage.value)) {
+      streamingStage.value = 'planning'
+    }
   }
   if (name === 'plan_step_updated' && payload && typeof payload === 'object') {
     applyPlanStepUpdate(payload as Record<string, unknown>)
@@ -1942,7 +2015,7 @@ function handleRuntimeStreamEvent(name: string, payload: any, activeSessionId: n
   }
   if (name === 'knowledge') {
     streamingEvidence.value = payload
-    if (streamingStage.value === 'connecting' || streamingStage.value === 'orchestrating') {
+    if (['connecting', 'orchestrating', 'routing'].includes(streamingStage.value)) {
       streamingStage.value = 'knowledge'
     }
   }
@@ -2665,6 +2738,10 @@ function handleExpandSidebarClick() {
             :streaming-answer="streamingAnswer"
             :streaming-evidence="streamingEvidence"
             :streaming-stage="streamingStage"
+            :streaming-hint-text="streamingHintText"
+            :streaming-hint-level="streamingHintLevel"
+            :streaming-hint-stage="streamingHintStage"
+            :streaming-hint-evidence-count="streamingHintEvidenceCount"
             :streaming-agent-trace="streamingAgentTrace"
             :streaming-intent-route="streamingIntentRoute"
             :streaming-execution-plan="streamingExecutionPlan"

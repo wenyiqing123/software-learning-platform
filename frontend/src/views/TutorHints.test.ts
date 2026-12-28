@@ -6,6 +6,7 @@ import TutorView from './TutorView.vue'
 const learning = vi.hoisted(() => ({
   sessions: vi.fn(),
   tutorHint: vi.fn(),
+  streamTutorHint: vi.fn(),
   saveMessage: vi.fn(),
   createSession: vi.fn(),
   sessionMessages: vi.fn(),
@@ -35,14 +36,21 @@ beforeEach(() => {
   localStorage.removeItem('slp-tutor-step-hint-sessions')
   learning.sessions.mockResolvedValue([])
   learning.createSession.mockResolvedValue({ id: 1, title: '提示会话' })
-  learning.tutorHint.mockResolvedValue({
-    question: '加工如何命名',
-    level: 1,
-    content: '思考方向：先定位处理对象和关系。',
-    hasEvidence: true,
-    evidence: [{ subject: '加工', predicate: '命名', object: '动宾短语', score: 0.9 }],
-    nextLevelAvailable: true,
-    source: 'GRAPH_DIRECTION',
+  learning.streamTutorHint.mockImplementation(async (_q, _lvl, onEvent) => {
+    const result = {
+      question: '加工如何命名',
+      level: 1,
+      content: '思考方向：先定位处理对象和关系。',
+      hasEvidence: true,
+      evidence: [{ subject: '加工', predicate: '命名', object: '动宾短语', score: 0.9 }],
+      nextLevelAvailable: true,
+      source: 'GRAPH_DIRECTION',
+    }
+    onEvent?.('status', { stage: 'retrieving', level: 1 })
+    onEvent?.('evidence', { level: 1, hasEvidence: true, evidence: result.evidence })
+    onEvent?.('delta', { content: result.content })
+    onEvent?.('done', result)
+    return result
   })
   learning.saveMessage.mockImplementation(async (_id: number, payload: any) => ({ id: Date.now(), ...payload }))
 })
@@ -55,14 +63,22 @@ describe('tutor layered hints', () => {
     const hintToggle = wrapper.get('[data-testid="tutor-hint-toggle"]')
     await hintToggle.trigger('click')
     expect(hintToggle.attributes('aria-checked')).toBe('true')
-    expect(learning.tutorHint).not.toHaveBeenCalled()
+    expect(learning.streamTutorHint).not.toHaveBeenCalled()
 
     await wrapper.get('#question-input').setValue('加工如何命名')
     await wrapper.get('[data-testid="tutor-send"]').trigger('click')
     await flushPromises()
 
     expect(learning.streamAsk).not.toHaveBeenCalled()
-    expect(learning.tutorHint).toHaveBeenCalledWith('加工如何命名', 1, [], [])
+    expect(learning.streamTutorHint).toHaveBeenCalledWith(
+      '加工如何命名',
+      1,
+      expect.any(Function),
+      expect.any(AbortSignal),
+      [],
+      [],
+      [],
+    )
     expect(wrapper.text()).toContain('分步学习提示 · 第 1 级')
     expect(wrapper.text()).toContain('思考方向')
     // 第 1 级只给思考方向，不提前挂出完整三元组折叠证据避免剧透
@@ -74,40 +90,56 @@ describe('tutor layered hints', () => {
   })
 
   it('prevents duplicate level 2 and level 3 hints from being appended once already expanded', async () => {
-    learning.tutorHint
-      .mockResolvedValueOnce({
-        question: '加工如何命名',
-        level: 1,
-        content: '思考方向：先定位处理对象和关系。',
-        hasEvidence: true,
-        evidence: [{ subject: '加工', predicate: '命名', object: '动宾短语', score: 0.9 }],
-        nextLevelAvailable: true,
-        source: 'GRAPH_DIRECTION',
+    let finishL3!: (value: any) => void
+    let l3OnEvent!: (name: string, payload: any) => void
+    const level1 = {
+      question: '加工如何命名',
+      level: 1,
+      content: '思考方向：先定位处理对象和关系。',
+      hasEvidence: true,
+      evidence: [{ subject: '加工', predicate: '命名', object: '动宾短语', score: 0.9 }],
+      nextLevelAvailable: true,
+      source: 'GRAPH_DIRECTION',
+    }
+    const level2 = {
+      question: '加工如何命名',
+      level: 2,
+      content: '相关课程证据：加工 — 命名 — 动宾短语',
+      hasEvidence: true,
+      evidence: [{ subject: '加工', predicate: '命名', object: '动宾短语', score: 0.9 }],
+      nextLevelAvailable: true,
+      source: 'GRAPH_EVIDENCE',
+    }
+    const level3 = {
+      question: '加工如何命名',
+      level: 3,
+      content: [
+        '### 核心结论',
+        '数据流图中的加工统一采用**动宾短语**命名。',
+        '',
+        '### 要点解析',
+        '- 动词明确表示处理或变换动作。',
+        '- 宾语准确指出被处理的数据对象。',
+      ].join('\n'),
+      hasEvidence: true,
+      evidence: [{ subject: '加工', predicate: '命名', object: '动宾短语', score: 0.9 }],
+      nextLevelAvailable: false,
+      source: 'GRAPH_GROUNDED_MODEL',
+    }
+    learning.streamTutorHint
+      .mockImplementationOnce(async (_q, _lvl, onEvent) => {
+        onEvent?.('done', level1)
+        return level1
       })
-      .mockResolvedValueOnce({
-        question: '加工如何命名',
-        level: 2,
-        content: '相关课程证据：加工 — 命名 — 动宾短语',
-        hasEvidence: true,
-        evidence: [{ subject: '加工', predicate: '命名', object: '动宾短语', score: 0.9 }],
-        nextLevelAvailable: true,
-        source: 'GRAPH_EVIDENCE',
+      .mockImplementationOnce(async (_q, _lvl, onEvent) => {
+        onEvent?.('done', level2)
+        return level2
       })
-      .mockResolvedValueOnce({
-        question: '加工如何命名',
-        level: 3,
-        content: [
-          '### 核心结论',
-          '数据流图中的加工统一采用**动宾短语**命名。',
-          '',
-          '### 要点解析',
-          '- 动词明确表示处理或变换动作。',
-          '- 宾语准确指出被处理的数据对象。',
-        ].join('\n'),
-        hasEvidence: true,
-        evidence: [{ subject: '加工', predicate: '命名', object: '动宾短语', score: 0.9 }],
-        nextLevelAvailable: false,
-        source: 'GRAPH_GROUNDED_MODEL',
+      .mockImplementationOnce((_q, _lvl, onEvent) => {
+        l3OnEvent = onEvent
+        return new Promise((resolve) => {
+          finishL3 = resolve
+        })
       })
 
     const wrapper = await mountTutor()
@@ -137,8 +169,17 @@ describe('tutor layered hints', () => {
     expect(wrapper.find('.evidence-block').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('查看本提示依据的')
 
-    // 点击展开第 3 级后，视觉区分“核心结论”框与“要点解析”折叠框（默认收起，可点击展开）
+    // 点击展开第 3 级后，在 done 到来之前就能看到增量流式文字实时上屏
     await expandBtns[0].trigger('click')
+    await flushPromises()
+    l3OnEvent('status', { stage: 'generating', level: 3 })
+    l3OnEvent('evidence', { level: 3, hasEvidence: true, evidence: level3.evidence })
+    l3OnEvent('delta', { content: '### 核心结论\n数据流图中的加工' })
+    await flushPromises()
+    expect(wrapper.get('[data-testid="tutor-hint-stream-prose"]').text()).toContain('数据流图中的加工')
+
+    l3OnEvent('done', level3)
+    finishL3(level3)
     await flushPromises()
     expect(wrapper.findAll('.tutor-hint-next-row button')).toHaveLength(0)
     expect(wrapper.text()).not.toContain('展开第 2 级提示')
@@ -157,7 +198,7 @@ describe('tutor layered hints', () => {
     expect((analysisDetails.element as HTMLDetailsElement).open).toBe(true)
     expect(wrapper.get('[data-testid="hint-l3-analysis-body"]').text()).toContain('动词明确表示处理或变换动作')
 
-    expect(learning.tutorHint).toHaveBeenCalledTimes(3)
+    expect(learning.streamTutorHint).toHaveBeenCalledTimes(3)
     wrapper.unmount()
   })
 })

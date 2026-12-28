@@ -12,6 +12,7 @@ const learning = vi.hoisted(() => ({
   streamAsk: vi.fn(),
   sessionMessages: vi.fn(),
   tutorHint: vi.fn(),
+  streamTutorHint: vi.fn(),
   evaluateFeynmanExplanation: vi.fn(),
   resetFeynmanSession: vi.fn(),
   deleteSession: vi.fn(),
@@ -268,7 +269,7 @@ describe('TutorView', () => {
         },
       },
     ])
-    learning.tutorHint
+    learning.streamTutorHint
       .mockResolvedValueOnce({
         question: '如何划分用例？',
         level: 1,
@@ -317,7 +318,15 @@ describe('TutorView', () => {
     await wrapper.get('[data-testid="tutor-send"]').trigger('click')
     await flushPromises()
 
-    expect(learning.tutorHint).toHaveBeenCalledWith('如何划分用例？', 1, expect.any(Array), expect.any(Array))
+    expect(learning.streamTutorHint).toHaveBeenCalledWith(
+      '如何划分用例？',
+      1,
+      expect.any(Function),
+      expect.any(AbortSignal),
+      expect.any(Array),
+      expect.any(Array),
+      [],
+    )
     expect(learning.streamAsk).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('思考参与者与系统的交互目标。')
     expect(wrapper.text()).toContain('分步学习提示 · 第 1 级')
@@ -328,8 +337,16 @@ describe('TutorView', () => {
     await wrapper.get('[data-testid="tutor-send"]').trigger('click')
     await flushPromises()
 
-    expect(learning.tutorHint).toHaveBeenCalledTimes(2)
-    expect(learning.tutorHint).toHaveBeenLastCalledWith('用例之间包含什么关系？', 1, expect.any(Array), expect.any(Array))
+    expect(learning.streamTutorHint).toHaveBeenCalledTimes(2)
+    expect(learning.streamTutorHint).toHaveBeenLastCalledWith(
+      '用例之间包含什么关系？',
+      1,
+      expect.any(Function),
+      expect.any(AbortSignal),
+      expect.any(Array),
+      expect.any(Array),
+      [],
+    )
     expect(learning.streamAsk).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('区分包含、扩展与泛化三种关系。')
 
@@ -397,13 +414,13 @@ describe('TutorView', () => {
     listComp.vm.$emit('request-hint', '数据流图怎么画？', 3, 2)
     await flushPromises()
 
-    expect(learning.tutorHint).not.toHaveBeenCalled()
+    expect(learning.streamTutorHint).not.toHaveBeenCalled()
     expect(wrapper.findAll('.tutor-message-row.is-assistant')).toHaveLength(3)
     wrapper.unmount()
   })
 
-  it('forwards route context entities on streamAsk and tutorHint until dismissed', async () => {
-    learning.tutorHint.mockResolvedValue({
+  it('forwards route context entities on streamAsk and streamTutorHint until dismissed', async () => {
+    learning.streamTutorHint.mockResolvedValue({
       question: '加工如何命名？',
       level: 1,
       content: '思考加工命名',
@@ -430,13 +447,29 @@ describe('TutorView', () => {
     await wrapper.get('#question-input').setValue('加工如何命名？')
     await wrapper.get('[data-testid="tutor-send"]').trigger('click')
     await flushPromises()
-    expect(learning.tutorHint).toHaveBeenLastCalledWith('加工如何命名？', 1, expect.any(Array), expect.any(Array), ['加工'])
+    expect(learning.streamTutorHint).toHaveBeenLastCalledWith(
+      '加工如何命名？',
+      1,
+      expect.any(Function),
+      expect.any(AbortSignal),
+      expect.any(Array),
+      expect.any(Array),
+      ['加工'],
+    )
 
     await wrapper.get('.tutor-context-close').trigger('click')
     await wrapper.get('#question-input').setValue('关闭标签后再问')
     await wrapper.get('[data-testid="tutor-send"]').trigger('click')
     await flushPromises()
-    expect(learning.tutorHint).toHaveBeenLastCalledWith('关闭标签后再问', 1, expect.any(Array), expect.any(Array))
+    expect(learning.streamTutorHint).toHaveBeenLastCalledWith(
+      '关闭标签后再问',
+      1,
+      expect.any(Function),
+      expect.any(AbortSignal),
+      expect.any(Array),
+      expect.any(Array),
+      [],
+    )
     wrapper.unmount()
   })
 

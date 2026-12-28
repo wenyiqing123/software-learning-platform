@@ -218,4 +218,92 @@ describe('TutorMessageList', () => {
     expect(standaloneLevel3.findAll('.evidence-block')).toHaveLength(1)
     expect((standaloneLevel3.get('.evidence-block').element as HTMLDetailsElement).open).toBe(false)
   })
+
+  it('displays live SSE delta text immediately without waiting for first TTS audio by default', () => {
+    const wrapper = mount(TutorMessageList, {
+      props: {
+        messages: [],
+        streamingAnswer: '黑盒测试关注软件的外部行为规约。',
+        streamingEvidence: { triples: [{ subject: '黑盒测试', predicate: '关注', object: '外部行为' }] },
+        streamingStage: 'streaming',
+        loading: true,
+        error: '',
+        autoSpeak: true,
+        isSpeaking: true,
+        isSyncingText: true,
+        isWaitingForFirstAudio: true,
+        syncedMessageKey: '__stream__',
+        syncedText: '',
+      },
+    })
+
+    // 即使首段语音尚未就绪、syncedText 仍为空，流式正文也必须立即呈现
+    expect(wrapper.find('.tutor-streaming-prose').text()).toContain('黑盒测试关注软件的外部行为规约。')
+    expect(wrapper.find('.tutor-streaming-pill').text()).toContain('文字实时输出')
+  })
+
+  it('renders streaming L3 hint text progressively unless self-check gate is enabled', () => {
+    const openWrapper = mount(TutorMessageList, {
+      props: {
+        messages: [],
+        streamingAnswer: '',
+        streamingEvidence: null,
+        loading: false,
+        hintLoading: true,
+        streamingHintText: '### 核心结论\n加工统一采用动宾短语',
+        streamingHintLevel: 3,
+        streamingHintStage: 'generating',
+        streamingHintEvidenceCount: 2,
+        requireL3SelfCheckGate: false,
+        error: '',
+      },
+    })
+    expect(openWrapper.find('[data-testid="tutor-hint-stream-prose"]').text()).toContain('加工统一采用动宾短语')
+    expect(openWrapper.find('.tutor-streaming-pill').text()).toContain('第 3 级')
+
+    const gatedWrapper = mount(TutorMessageList, {
+      props: {
+        messages: [],
+        streamingAnswer: '',
+        streamingEvidence: null,
+        loading: false,
+        hintLoading: true,
+        streamingHintText: '### 核心结论\n不应提前剧透的结论',
+        streamingHintLevel: 3,
+        streamingHintStage: 'generating',
+        streamingHintEvidenceCount: 2,
+        requireL3SelfCheckGate: true,
+        error: '',
+      },
+    })
+    expect(gatedWrapper.find('[data-testid="tutor-hint-stream-prose"]').exists()).toBe(false)
+    expect(gatedWrapper.text()).not.toContain('不应提前剧透的结论')
+    expect(gatedWrapper.find('.tutor-streaming-pill').text()).toContain('最小帮助确认')
+  })
+
+  it('surfaces fine-grained routing and planning stages before first token arrives', () => {
+    const routingWrapper = mount(TutorMessageList, {
+      props: {
+        messages: [],
+        streamingAnswer: '',
+        streamingEvidence: null,
+        streamingStage: 'routing',
+        loading: true,
+        error: '',
+      },
+    })
+    expect(routingWrapper.find('.tutor-streaming-pill').text()).toContain('意图路由')
+
+    const planningWrapper = mount(TutorMessageList, {
+      props: {
+        messages: [],
+        streamingAnswer: '',
+        streamingEvidence: null,
+        streamingStage: 'planning',
+        loading: true,
+        error: '',
+      },
+    })
+    expect(planningWrapper.find('.tutor-streaming-pill').text()).toContain('学习规划')
+  })
 })

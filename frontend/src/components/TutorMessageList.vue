@@ -36,7 +36,12 @@ const props = withDefaults(defineProps<{
   messages: TutorChatMessage[]
   streamingAnswer: string
   streamingEvidence: { triples?: unknown[] } | null
-  streamingStage?: 'idle' | 'connecting' | 'orchestrating' | 'knowledge' | 'streaming' | 'done'
+  streamingStage?: 'idle' | 'connecting' | 'orchestrating' | 'routing' | 'knowledge' | 'planning' | 'generating' | 'streaming' | 'done'
+  streamingHintText?: string
+  streamingHintLevel?: number | null
+  streamingHintStage?: 'idle' | 'retrieving' | 'generating'
+  streamingHintEvidenceCount?: number
+  syncTextWithAudio?: boolean
   streamingAgentTrace?: TutorAgentTraceStep[]
   streamingIntentRoute?: TutorIntentRoute | null
   streamingExecutionPlan?: TutorExecutionPlan | null
@@ -80,6 +85,11 @@ const props = withDefaults(defineProps<{
   speechFallbackNotice?: string
 }>(), {
   streamingStage: 'idle',
+  streamingHintText: '',
+  streamingHintLevel: null,
+  streamingHintStage: 'idle',
+  streamingHintEvidenceCount: 0,
+  syncTextWithAudio: false,
   streamingAgentTrace: () => [],
   streamingIntentRoute: null,
   streamingExecutionPlan: null,
@@ -146,11 +156,16 @@ const emit = defineEmits<{
 }>()
 
 const streamingDisplayedAnswer = computed(() => {
-  if (props.isSyncingText && props.syncedMessageKey === '__stream__') {
+  // 默认解耦文字流与首段语音等待：每个 SSE delta 立即显现，语音在后台并行播报
+  if (props.syncTextWithAudio && props.isSyncingText && props.syncedMessageKey === '__stream__') {
     return props.syncedText
   }
   return props.streamingAnswer
 })
+
+const shouldHideStreamingHintText = computed(() =>
+  Boolean(props.requireL3SelfCheckGate && props.streamingHintLevel === 3),
+)
 
 function messageEscalationKey(message: TutorChatMessage, index: number): string {
   return message.id != null ? `id:${message.id}` : `idx:${index}`
@@ -169,6 +184,19 @@ const streamingMilestones = computed<ProgressStepMilestone[]>(() => {
   const traceCount = props.streamingAgentTrace?.length || 0
   const doneTraceCount = props.streamingAgentTrace?.filter(s => s.status !== 'running').length || 0
 
+  const isPreDeltaStage = ['connecting', 'orchestrating', 'routing', 'knowledge', 'planning', 'generating'].includes(effectiveStage)
+  const knowledgeDetail = traceCount > 0
+    ? `已完成 ${doneTraceCount}/${traceCount} 步查证`
+    : effectiveStage === 'routing'
+      ? '正在识别意图路由'
+      : effectiveStage === 'planning'
+        ? '正在制定学习规划'
+        : effectiveStage === 'generating'
+          ? '证据已就绪，正在生成'
+          : props.streamingEvidence
+            ? `命中 ${tripleCount} 条证据`
+            : (effectiveStage === 'connecting' ? '等待查证' : '完成')
+
   return [
     {
       key: 'connect',
@@ -179,22 +207,18 @@ const streamingMilestones = computed<ProgressStepMilestone[]>(() => {
     {
       key: 'knowledge',
       label: '图谱与学情查证',
-      detail: traceCount > 0
-        ? `已完成 ${doneTraceCount}/${traceCount} 步查证`
-        : props.streamingEvidence
-          ? `命中 ${tripleCount} 条证据`
-          : (effectiveStage === 'connecting' ? '等待查证' : '完成'),
+      detail: knowledgeDetail,
       state: effectiveStage === 'connecting'
         ? 'pending'
-        : ((effectiveStage === 'orchestrating' || effectiveStage === 'knowledge') && !props.streamingAnswer ? 'active' : 'done'),
+        : (isPreDeltaStage && !props.streamingAnswer ? 'active' : 'done'),
     },
     {
       key: 'delta',
       label: '流式生成',
-      detail: charCount > 0 ? `已接收 ${charCount} 字` : '准备组织回答',
+      detail: charCount > 0 ? `已接收 ${charCount} 字` : (effectiveStage === 'generating' ? '等待首字输出' : '准备组织回答'),
       state: effectiveStage === 'done'
         ? 'done'
-        : (effectiveStage === 'streaming' ? 'active' : 'pending'),
+        : ((effectiveStage === 'streaming' || (effectiveStage === 'generating' && charCount > 0)) ? 'active' : 'pending'),
     },
     {
       key: 'done',
@@ -257,7 +281,16 @@ function scrollToBottom(smooth = true) {
 }
 
 watch(
-  () => [props.messages.length, props.streamingAnswer, props.syncedText, props.loading, props.hintLoading, props.error],
+  () => [
+    props.messages.length,
+    props.streamingAnswer,
+    props.streamingHintText,
+    props.streamingStage,
+    props.syncedText,
+    props.loading,
+    props.hintLoading,
+    props.error,
+  ],
   async () => {
     if (isUserScrolledUp.value) return
     await nextTick()
@@ -468,7 +501,7 @@ defineExpose({ scrollToBottom })
                   :can-regenerate="index === lastAssistantIndex && rIdx === resultsOf(message).length - 1 && !loading && Boolean(questionForMessage(index))"
                   :hint-disabled="hintLoading || loading || !questionForMessage(index) || expandedLevelsAt(index).has(1)"
                   :is-speaking="speakingMessageKey === `${messageEscalationKey(message, index)}-${rIdx}`"
-                  :is-syncing="isSyncingText && syncedMessageKey === `${messageEscalationKey(message, index)}-${rIdx}`"
+                  :is-syncing="syncTextWithAudio && isSyncingText && syncedMessageKey === `${messageEscalationKey(message, index)}-${rIdx}`"
                   :synced-text="syncedMessageKey === `${messageEscalationKey(message, index)}-${rIdx}` ? syncedText : ''"
                   :auto-speak="autoSpeak"
                   :speech-fallback-notice="speechFallbackNotice"
@@ -565,8 +598,20 @@ defineExpose({ scrollToBottom })
             <div class="tutor-streaming-top-row">
               <div class="tutor-streaming-pill">
                 <span class="streaming-dot" aria-hidden="true"></span>
-                <span v-if="isWaitingForFirstAudio && streamingAnswer">
+                <span v-if="isWaitingForFirstAudio && streamingAnswer && !syncTextWithAudio">
+                  <template v-if="streamingEvidence">已参考 {{ streamingEvidence.triples?.length || 0 }} 条证据 · </template>语音准备中，文字实时输出
+                </span>
+                <span v-else-if="isWaitingForFirstAudio && streamingAnswer">
                   已参考 {{ streamingEvidence?.triples?.length || 0 }} 条证据 · 正在同步语音准备讲解…
+                </span>
+                <span v-else-if="streamingStage === 'routing'">
+                  正在识别提问意图路由…
+                </span>
+                <span v-else-if="streamingStage === 'planning'">
+                  正在制定多步学习规划…
+                </span>
+                <span v-else-if="streamingStage === 'generating' && !streamingDisplayedAnswer">
+                  图谱证据已就绪，正在组织回答…
                 </span>
                 <span v-else-if="streamingEvidence">
                   已参考 {{ streamingEvidence.triples?.length || 0 }} 条课程图谱证据{{ streamingDisplayedAnswer ? '' : '，正在组织回答…' }}
@@ -581,7 +626,7 @@ defineExpose({ scrollToBottom })
                 class="tutor-reading-sound-btn"
                 :class="{ 'is-muted': !autoSpeak }"
                 data-testid="tutor-reading-sound-toggle"
-                :title="autoSpeak ? '关闭声音并立即显示全文' : '开启自动朗读'"
+                :title="autoSpeak ? '关闭声音' : '开启自动朗读'"
                 @click="emit('toggle-sound')"
               >
                 <VolumeX v-if="!autoSpeak" :size="13" aria-hidden="true" />
@@ -646,7 +691,7 @@ defineExpose({ scrollToBottom })
           </div>
         </div>
 
-        <!-- 分步提示生成中占位提示 -->
+        <!-- 分步提示生成中占位与实时流式输出 -->
         <div v-if="hintLoading && !loading" class="tutor-message-row is-assistant is-streaming" aria-live="polite">
           <div class="tutor-assistant-avatar" aria-hidden="true">
             <Sparkles :size="15" />
@@ -654,7 +699,21 @@ defineExpose({ scrollToBottom })
           <div class="tutor-assistant-body">
             <div class="tutor-streaming-pill">
               <span class="streaming-dot" aria-hidden="true"></span>
-              <span>正在结合课程知识图谱生成分步思考提示…</span>
+              <span v-if="shouldHideStreamingHintText">
+                正在生成第 {{ streamingHintLevel }} 级解析（生成后需完成最小帮助确认）…
+              </span>
+              <span v-else-if="streamingHintStage === 'generating' && streamingHintLevel">
+                已参考 {{ streamingHintEvidenceCount }} 条图谱证据 · 正在流式生成第 {{ streamingHintLevel }} 级提示…
+              </span>
+              <span v-else>正在结合课程知识图谱生成分步思考提示…</span>
+            </div>
+            <div
+              v-if="streamingHintText && !shouldHideStreamingHintText"
+              class="tutor-streaming-prose"
+              data-testid="tutor-hint-stream-prose"
+            >
+              <MarkdownContent :content="streamingHintText" />
+              <span class="streaming-cursor" aria-hidden="true"></span>
             </div>
           </div>
         </div>

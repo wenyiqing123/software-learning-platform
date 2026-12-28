@@ -64,6 +64,42 @@ export const tutorHint = (
   historyEntities,
   ...(entities.length ? { entities } : {}),
 }, { timeout: AI_REQUEST_TIMEOUT_MS }).then((r) => r.data)
+
+export async function streamTutorHint(
+  question: string,
+  level: number,
+  onEvent: (name: string, payload: any) => void,
+  signal?: AbortSignal,
+  historyMessages: string[] = [],
+  historyEntities: string[] = [],
+  entities: string[] = [],
+): Promise<TutorHintResult> {
+  const request = () => fetch('/api/ai/tutor/hint/stream', {
+    method: 'POST',
+    signal,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + (localStorage.getItem('slp-access-token') || ''),
+      Accept: 'text/event-stream',
+    },
+    body: JSON.stringify({
+      question,
+      level,
+      historyMessages,
+      historyEntities,
+      ...(entities.length ? { entities } : {}),
+    }),
+  })
+  let response = await request()
+  if (response.status === 401) {
+    await refreshAccessToken()
+    response = await request()
+  }
+  if (!response.ok || !response.body) {
+    throw await buildStreamHttpError(response, '提示暂时不可用，请检查图谱与模型服务')
+  }
+  return consumeSseResponse(response, onEvent, '分步提示生成失败')
+}
 export const sessions = () => api.get<TutorSession[]>('/tutor/sessions').then(r => r.data)
 export const createSession = (title: string) => api.post<TutorSession>('/tutor/sessions', { title }).then(r => r.data)
 export const renameSession = (id: number, title: string) => api.patch<TutorSession>('/tutor/sessions/' + id, { title }).then(r => r.data)

@@ -5,6 +5,7 @@ import edu.wfust.learning.ai.client.PythonKnowledgeResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import reactor.core.publisher.Flux;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -45,22 +46,56 @@ public class TutorHintService {
     }
 
     public TutorHintResponse hint(TutorHintRequest request) {
+        PreparedHint prepared = prepareHint(request);
+        if (prepared.staticContent() != null) {
+            return prepared.toResponse(prepared.staticContent());
+        }
+        return prepared.toResponse(completeAnswer(prepared.userPrompt(), prepared.systemPrompt()));
+    }
+
+    /**
+     * 预处理分步提示请求并复用短时图谱证据缓存；对外仍仅返回不含提示词的 TutorHintResponse。
+     */
+    PreparedHint prepareHint(TutorHintRequest request) {
         PythonKnowledgeResponse response = resolveEvidence(request);
         List<TutorHintResponse.HintEvidence> evidence = evidence(response);
         if (response == null || !response.hasEvidence() || evidence.isEmpty()) {
-            return new TutorHintResponse(request.question(), request.level(),
+            return new PreparedHint(
+                    request.question(),
+                    request.level(),
+                    false,
+                    List.of(),
                     "当前课程知识图谱没有检索到足够证据，暂不展开提示。请先换一个更具体的知识点或查看课程正文。",
-                    false, List.of(), false, "NO_EVIDENCE");
+                    false,
+                    "NO_EVIDENCE",
+                    null,
+                    null);
         }
         return switch (request.level()) {
-            case 1 -> new TutorHintResponse(request.question(), 1,
-                    direction(evidence), true, evidence, true, "GRAPH_DIRECTION");
-            case 2 -> new TutorHintResponse(request.question(), 2,
-                    evidenceText(evidence), true, evidence, true, "GRAPH_EVIDENCE");
-            case 3 -> new TutorHintResponse(request.question(), 3,
-                    completeAnswer(request.question(), evidence), true, evidence, false, "GRAPH_GROUNDED_MODEL");
+            case 1 -> new PreparedHint(request.question(), 1, true, evidence,
+                    direction(evidence), true, "GRAPH_DIRECTION", null, null);
+            case 2 -> new PreparedHint(request.question(), 2, true, evidence,
+                    evidenceText(evidence), true, "GRAPH_EVIDENCE", null, null);
+            case 3 -> new PreparedHint(request.question(), 3, true, evidence,
+                    null, false, "GRAPH_GROUNDED_MODEL",
+                    buildLevelThreeUserPrompt(request.question(), evidence),
+                    LEVEL_THREE_SYSTEM_PROMPT);
             default -> throw new IllegalArgumentException("提示层级必须是 1、2 或 3");
         };
+    }
+
+    /**
+     * 流式生成 L3 图谱 grounding 解析分块，复用 AiModelClient 既有的超时与错误映射。
+     */
+    Flux<String> streamLevelThree(PreparedHint prepared) {
+        if (prepared == null || prepared.userPrompt() == null || prepared.systemPrompt() == null) {
+            return Flux.empty();
+        }
+        return model.streamWithMedia(prepared.userPrompt(), prepared.systemPrompt(), List.of())
+                .mapNotNull(chunk -> chunk == null || chunk.getResult() == null || chunk.getResult().getOutput() == null
+                        ? null
+                        : chunk.getResult().getOutput().getText())
+                .filter(text -> !text.isEmpty());
     }
 
     /**
@@ -165,19 +200,45 @@ public class TutorHintService {
                 .collect(Collectors.joining("\n"));
     }
 
-    private String completeAnswer(String question, List<TutorHintResponse.HintEvidence> evidence) {
-        String triples = evidence.stream().map(item -> "[" + item.subject() + " | " + item.predicate() + " | " + item.object() + "]")
+    private static final String LEVEL_THREE_SYSTEM_PROMPT = """
+            你是高校计算机与软件工程课程助教。只根据给出的课程证据回答问题；证据不足时明确说明，严禁编造证据。
+            请使用清晰美观的 Markdown 格式输出适合学习者复习的完整解析：
+            - 证据充分时，可依次使用 `### 核心结论`（加粗关键术语与命名规范）与 `### 要点解析`（用 `- ` 分条或 `> ` 引用说明依据与示例，仅使用所给证据中的内容）；
+            - 证据不足时，明确说明缺少的知识点，并用列表梳理已有证据中的可复习要点；
+            - 控制篇幅简洁准确，不要堆砌无关套话，不要扩展证据之外的事实。
+            """.strip();
+
+    private static String buildLevelThreeUserPrompt(String question, List<TutorHintResponse.HintEvidence> evidence) {
+        String triples = evidence.stream()
+                .map(item -> "[" + item.subject() + " | " + item.predicate() + " | " + item.object() + "]")
                 .collect(Collectors.joining("\n"));
-        String system = """
-                你是高校计算机与软件工程课程助教。只根据给出的课程证据回答问题；证据不足时明确说明，严禁编造证据。
-                请使用清晰美观的 Markdown 格式输出适合学习者复习的完整解析：
-                - 证据充分时，可依次使用 `### 核心结论`（加粗关键术语与命名规范）与 `### 要点解析`（用 `- ` 分条或 `> ` 引用说明依据与示例，仅使用所给证据中的内容）；
-                - 证据不足时，明确说明缺少的知识点，并用列表梳理已有证据中的可复习要点；
-                - 控制篇幅简洁准确，不要堆砌无关套话，不要扩展证据之外的事实。
-                """.strip();
-        var response = model.call("问题：" + question + "\n课程证据：\n" + triples, system);
+        return "问题：" + question + "\n课程证据：\n" + triples;
+    }
+
+    private String completeAnswer(String userPrompt, String systemPrompt) {
+        var response = model.call(userPrompt, systemPrompt);
         String answer = response.getResult().getOutput().getText();
         return answer == null || answer.isBlank() ? "模型没有生成可用解析，请回到课程正文核对。" : answer;
+    }
+
+    record PreparedHint(
+            String question,
+            int level,
+            boolean hasEvidence,
+            List<TutorHintResponse.HintEvidence> evidence,
+            String staticContent,
+            boolean nextLevelAvailable,
+            String source,
+            String userPrompt,
+            String systemPrompt
+    ) {
+        PreparedHint {
+            evidence = evidence == null ? List.of() : List.copyOf(evidence);
+        }
+
+        TutorHintResponse toResponse(String content) {
+            return new TutorHintResponse(question, level, content, hasEvidence, evidence, nextLevelAvailable, source);
+        }
     }
 
     private record EvidenceCacheKey(

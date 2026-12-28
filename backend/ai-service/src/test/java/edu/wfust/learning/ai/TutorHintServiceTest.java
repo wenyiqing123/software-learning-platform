@@ -119,4 +119,27 @@ class TutorHintServiceTest {
         verifyNoMoreInteractions(knowledge);
         verify(model, times(1)).call(anyString(), anyString());
     }
+
+    @Test void prepareHintReusesEvidenceCacheAndBuildsGroundedPromptForLevelThree() {
+        var prepared = service.prepareHint(new TutorHintRequest("加工如何命名", 3));
+        assertThat(prepared.hasEvidence()).isTrue();
+        assertThat(prepared.level()).isEqualTo(3);
+        assertThat(prepared.source()).isEqualTo("GRAPH_GROUNDED_MODEL");
+        assertThat(prepared.userPrompt()).contains("加工如何命名").contains("数据流图");
+        assertThat(prepared.systemPrompt()).contains("只根据给出的课程证据");
+        verifyNoInteractions(model);
+    }
+
+    @Test void streamLevelThreeUsesModelStreamWithoutCallingBlockingCall() {
+        var c1 = new ChatResponse(List.of(new Generation(new AssistantMessage("加工应采用"))));
+        var c2 = new ChatResponse(List.of(new Generation(new AssistantMessage("动宾短语命名。"))));
+        when(model.streamWithMedia(anyString(), anyString(), eq(List.of())))
+                .thenReturn(reactor.core.publisher.Flux.just(c1, c2));
+
+        var prepared = service.prepareHint(new TutorHintRequest("加工如何命名", 3));
+        var chunks = service.streamLevelThree(prepared).collectList().block(Duration.ofSeconds(5));
+        assertThat(chunks).containsExactly("加工应采用", "动宾短语命名。");
+        verify(model, never()).call(anyString(), anyString());
+        verify(model).streamWithMedia(contains("数据流图"), contains("只根据给出的课程证据"), eq(List.of()));
+    }
 }

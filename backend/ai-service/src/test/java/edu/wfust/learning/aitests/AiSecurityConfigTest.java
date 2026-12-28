@@ -102,6 +102,7 @@ class AiSecurityConfigTest {
                 "/api/ai/ask",
                 "/api/ai/ask/stream",
                 "/api/ai/tutor/hint",
+                "/api/ai/tutor/hint/stream",
                 "/api/ai/tutor/jol-calibration")) {
             mvc.perform(post(endpoint)).andExpect(status().isUnauthorized());
             mvc.perform(post(endpoint).header("Authorization", "Bearer admin-jwt"))
@@ -235,6 +236,7 @@ class AiSecurityConfigTest {
         @PostMapping("/api/ai/ask") String ask() { return "ok"; }
         @PostMapping("/api/ai/ask/stream") String askStream() { return "ok"; }
         @PostMapping("/api/ai/tutor/hint") String tutorHint() { return "ok"; }
+        @PostMapping("/api/ai/tutor/hint/stream") String tutorHintStream() { return "ok"; }
         @PostMapping("/api/ai/tutor/jol-calibration") String tutorJolCalibration() { return "ok"; }
         @GetMapping("/api/ai/hitl/proposals") String hitlList() { return "[]"; }
         @PostMapping("/api/ai/hitl/proposals/{proposalId}/approve") String hitlApprove(@PathVariable String proposalId) { return "ok"; }

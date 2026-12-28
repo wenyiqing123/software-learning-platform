@@ -5,6 +5,7 @@ import {
   resumeAgentRunStream,
   steerAgentRun,
   streamAsk,
+  streamTutorHint,
   tutorHint,
 } from './tutor'
 
@@ -136,6 +137,51 @@ describe('tutor API', () => {
       resumeAgentRunStream('run_abc123', undefined, () => {}),
     ).rejects.toThrow('该运行任务已在恢复中')
 
+    vi.unstubAllGlobals()
+  })
+
+  it('streams layered tutor hints, refreshes 401 once, and forwards explicit entities', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ message: 'expired' }), { status: 401 }))
+      .mockResolvedValueOnce(sseResponse([
+        'event: status\ndata: {"stage":"retrieving","level":3}\n\n',
+        'event: evidence\ndata: {"level":3,"hasEvidence":true,"evidence":[{"subject":"加工","predicate":"命名","object":"动宾短语","score":0.9}]}\n\n',
+        'event: status\ndata: {"stage":"generating","level":3}\n\n',
+        'event: delta\ndata: {"content":"加工应采用"}\n\n',
+        'event: delta\ndata: {"content":"动宾短语命名。"}\n\n',
+        'event: done\ndata: {"question":"如何命名？","level":3,"content":"加工应采用动宾短语命名。","hasEvidence":true,"evidence":[{"subject":"加工","predicate":"命名","object":"动宾短语","score":0.9}],"nextLevelAvailable":false,"source":"GRAPH_GROUNDED_MODEL"}\n\n',
+      ]))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const events: string[] = []
+    const chunks: string[] = []
+    const done = await streamTutorHint(
+      '如何命名？',
+      3,
+      (name, payload) => {
+        events.push(name)
+        if (name === 'delta') chunks.push(payload.content)
+      },
+      undefined,
+      ['历史问题'],
+      ['数据流图'],
+      ['加工'],
+    )
+
+    expect(refreshAccessTokenMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/ai/tutor/hint/stream', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({
+        question: '如何命名？',
+        level: 3,
+        historyMessages: ['历史问题'],
+        historyEntities: ['数据流图'],
+        entities: ['加工'],
+      }),
+    }))
+    expect(events).toEqual(['status', 'evidence', 'status', 'delta', 'delta', 'done'])
+    expect(chunks.join('')).toBe('加工应采用动宾短语命名。')
+    expect(done.source).toBe('GRAPH_GROUNDED_MODEL')
     vi.unstubAllGlobals()
   })
 })
