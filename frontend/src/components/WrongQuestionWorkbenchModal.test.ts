@@ -15,7 +15,13 @@ vi.mock('../api/practice', () => ({
 }))
 
 vi.mock('../api/tutor', () => ({
-  submitUnresolvedQuestion: vi.fn()
+  submitUnresolvedQuestion: vi.fn(),
+  recordMemoryInteraction: vi.fn().mockResolvedValue({
+    graduated: false,
+    activeCount: 1,
+    totalGraduatedCount: 0,
+    snapshot: { activeEntries: [], totalGraduatedCount: 0, updatedAt: '' }
+  })
 }))
 
 const router = createRouter({
@@ -310,6 +316,53 @@ describe('WrongQuestionWorkbenchModal', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('面向对象设计')
     expect(wrapper.text()).not.toContain('过时的旧题知识点')
+    wrapper.unmount()
+  })
+
+  it('renders KG-FVA guard badge and letter-free triple relation micro-check syncing with episodic memory', async () => {
+    vi.mocked(practiceApi.getWrongQuestionRemediationContext).mockResolvedValueOnce({
+      questionId: 101,
+      knowledgePointId: 5,
+      knowledgePointName: '软件测试',
+      wrongCount: 2,
+      remediationStatus: 'ANALYZED',
+      verifiedCount: 0,
+      targetVerifyCount: 2,
+      analysis: {
+        questionId: 101,
+        lastWrongOption: 'B',
+        errorType: '概念混淆',
+        rootCause: '混淆了黑盒测试与白盒测试的依据对象',
+        conceptContrast: '黑盒测试依据需求规格说明书，白盒测试检查内部逻辑路径',
+        relatedTriples: [
+          { subject: '黑盒测试', predicate: '依据', object: '需求规格说明书', interpretation: '验证外部功能' },
+          { subject: '白盒测试', predicate: '检查', object: '内部逻辑路径', interpretation: '验证代码分支' }
+        ],
+        remediationSteps: ['对照图谱三元组核验'],
+        source: 'RULE_FAITHFULNESS_GUARD',
+        cached: false
+      },
+      logs: []
+    })
+
+    const wrapper = mountModal()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="wq-faithfulness-badge"]').text()).toContain('KG-FVA 已拦截矛盾')
+    const microBox = wrapper.get('[data-testid="wq-triple-micro-check"]')
+    const options = microBox.findAll('[data-testid^="wq-micro-option-"]')
+    expect(options.length).toBeGreaterThanOrEqual(2)
+    // Options must NOT display A. / B. / C. / D. letter prefixes to prevent letter-memorization false mastery
+    for (const opt of options) {
+      expect(opt.text()).not.toMatch(/^[A-D][.、]/)
+    }
+
+    await options[0].trigger('click')
+    await flushPromises()
+    expect(tutorApi.recordMemoryInteraction).toHaveBeenCalledWith(expect.objectContaining({
+      knowledgePoint: '软件测试',
+      source: 'WRONG_QUESTION_MICRO_CHECK'
+    }))
     wrapper.unmount()
   })
 })

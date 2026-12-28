@@ -1924,6 +1924,66 @@ function apiResponse(url, role, scenario, method, body = null) {
     }
     return json(pptSmokeReviewJob)
   }
+  if (path === '/api/ai/memory') {
+    if (method === 'DELETE') return json({ activeEntries: [], totalGraduatedCount: 0, updatedAt: '' })
+    return json({
+      activeEntries: [
+        {
+          entryId: 'mem_smoke_01',
+          subject: '需求分析',
+          predicate: '输出',
+          object: '需求规格说明书',
+          tripleKey: '需求分析|输出|需求规格说明书',
+          knowledgePoint: '软件需求',
+          source: 'JOL_ILLUSION',
+          sourceLabel: 'JOL 流畅性错觉',
+          occurrenceCount: 1,
+          verifiedCount: 1,
+          targetVerifyCount: 2,
+          updatedAt: '2026-12-28T04:00:00Z',
+        },
+      ],
+      totalGraduatedCount: 2,
+      updatedAt: '2026-12-28T04:00:00Z',
+    })
+  }
+  if (path.startsWith('/api/ai/memory/') && method === 'DELETE') {
+    return json({ activeEntries: [], totalGraduatedCount: 2, updatedAt: '2026-12-28T04:01:00Z' })
+  }
+  if (path === '/api/ai/memory/interaction' && method === 'POST') {
+    return json({
+      graduated: false,
+      activeCount: 1,
+      totalGraduatedCount: 2,
+      snapshot: { activeEntries: [], totalGraduatedCount: 2, updatedAt: '2026-12-28T04:01:00Z' },
+    })
+  }
+  if (path === '/api/ai/admin/agent-observability/golden-eval/latest') {
+    return json({ available: false, report: null })
+  }
+  if (path === '/api/ai/admin/agent-observability/golden-eval/run' && method === 'POST') {
+    return json({
+      available: true,
+      report: {
+        benchmarkVersion: '2026.4-Golden-54',
+        evaluatedAt: '2026-12-28T04:05:00Z',
+        totalCases: 54,
+        passedCases: 54,
+        passRate: 1,
+        macroF1: 1,
+        durationMs: 24,
+        suites: [
+          { suiteKey: 'INTENT_ROUTING', suiteLabel: '混合意图识别与动态工具裁剪（6 类）', primaryMetricLabel: 'Macro-F1', totalCases: 12, passedCases: 12, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 5 },
+          { suiteKey: 'CRAG_EVIDENCE_GATE', suiteLabel: 'CRAG 检索充分度三档门控与改写', primaryMetricLabel: 'Macro-F1', totalCases: 9, passedCases: 9, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 4 },
+          { suiteKey: 'KG_FVA_COUNTERFACTUAL', suiteLabel: 'KG-FVA 忠实度与反事实微扰检出', primaryMetricLabel: 'Detection-F1', totalCases: 12, passedCases: 12, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 5 },
+          { suiteKey: 'RUNTIME_LOOP_GUARD', suiteLabel: '运行时参数护栏、死循环与状态机守卫', primaryMetricLabel: 'Pass-F1', totalCases: 6, passedCases: 6, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 2 },
+          { suiteKey: 'EAPD_SCAFFOLD_POLICY', suiteLabel: 'EAPD + LAS-SRL 自适应教学对话决策树', primaryMetricLabel: 'Policy-F1', totalCases: 9, passedCases: 9, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 5 },
+          { suiteKey: 'CROSS_GRAPH_TOPOLOGY', suiteLabel: 'Space 3 跨图先修环路、矛盾拦截与 EDC 消歧', primaryMetricLabel: 'Audit-F1', totalCases: 6, passedCases: 6, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 3 },
+        ],
+        failures: [],
+      },
+    })
+  }
   if (path === '/api/ai/dependencies') return json({ configured: true, pythonKnowledgeStatus: 'UP', rankedModelEnabled: false, rankedModelConfigured: false, rankedModelStatus: 'DISABLED' })
   if (path === '/api/system/status') return json({ checkedAt: new Date().toISOString(), dependencies: [{ key: 'mysql', label: 'MySQL', status: 'UP', impact: '' }, { key: 'python', label: 'Python Bridge', status: 'UP', impact: '' }] })
   if (path.startsWith('/api/ai/')) return json({ answer: '演示回答', mode: 'DIRECT', hasEvidence: true, triples: [], entities: [], error: null })
@@ -2086,6 +2146,13 @@ const visualScenarios = {
         if (headerHeight > 52) throw new Error(`1280x800 tutor-canvas-header wrapped to height=${headerHeight}px`)
         await page.screenshot({ path: path.join(auditDir, 'tutor-header-1280x800.png'), animations: 'disabled' })
       }
+      await page.getByTestId('tutor-memory-trigger').click()
+      await page.getByTestId('tutor-memory-panel').waitFor({ state: 'visible' })
+      if (page.viewportSize().width === 1280) {
+        await page.screenshot({ path: path.join(auditDir, 'tutor-episodic-memory-1280x800.png'), animations: 'disabled' })
+      }
+      await page.keyboard.press('Escape')
+      await page.getByTestId('tutor-memory-panel').waitFor({ state: 'detached' })
       const toggleGap = await page.evaluate(() => {
         const sidebar = document.querySelector('.sidebar')?.getBoundingClientRect()
         const toggle = document.querySelector('[data-testid="sidebar-collapse-toggle"]')?.getBoundingClientRect()
@@ -2694,6 +2761,22 @@ const visualScenarios = {
       await page.locator('.task-card').first().waitFor()
       await page.getByText('顺序 A→B').first().waitFor()
     } },
+    { route: '/micro-lessons', name: 'micro-lesson-topology-jol', async check(page) {
+      await page.getByTestId('micro-lesson-topology').waitFor({ state: 'visible' })
+      await page.getByTestId('micro-topology-edge-1').click()
+      await page.getByTestId('micro-lesson-linked-excerpt').waitFor({ state: 'visible' })
+      const jolCard = page.getByTestId('tutor-jol-calibration-card')
+      await jolCard.scrollIntoViewIfNeeded()
+      await jolCard.waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-jol-level-75').click()
+      await page.locator('[data-testid="micro-lesson-maskable"].is-jol-masked').waitFor({ state: 'visible' })
+      await page.getByTestId('tutor-jol-option-A').click()
+      await page.waitForFunction(() => !document.querySelector('[data-testid="micro-lesson-maskable"].is-jol-masked'))
+      await page.getByTestId('tutor-jol-result-badge').waitFor({ state: 'visible' })
+      if (page.viewportSize().width === 1280) {
+        await page.screenshot({ path: path.join(auditDir, 'micro-lesson-topology-jol-1280x800.png'), fullPage: true, animations: 'disabled' })
+      }
+    } },
     { route: '/learning-report?mode=handout', name: 'student-review-handout', async check(page) {
       await page.getByTestId('study-portfolio-handout').waitFor({ state: 'visible' })
       await page.getByText('基础知识薄弱型').waitFor({ state: 'visible' })
@@ -2943,6 +3026,10 @@ const visualScenarios = {
       }
 
       await page.getByTestId('agent-obs-tab-routing').click()
+      await page.getByTestId('agent-obs-golden-eval-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-golden-run-btn').click()
+      await page.getByTestId('agent-obs-golden-copy-latex').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-golden-copy-latex').click()
       const obsOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       if (obsOverflow > 1) throw new Error(`Expected zero horizontal overflow on admin-agent-observability, got ${obsOverflow}`)
       await page.screenshot({ path: path.join(auditDir, `admin-agent-observability-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })

@@ -2367,6 +2367,7 @@ onBeforeUnmount(() => {
 .obs-golden-table {
   width: 100%;
   border-collapse: collapse;
+  border-top: 1px solid var(--border-soft);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }

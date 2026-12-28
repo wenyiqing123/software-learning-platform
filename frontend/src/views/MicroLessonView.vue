@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
 import { ArrowRight, BookOpen, Check } from '@lucide/vue'
@@ -7,8 +7,10 @@ import { api, apiError, type Course, type MicroLessonDraft } from '../api/client
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
+import MicroLessonEvidenceTopology from '../components/MicroLessonEvidenceTopology.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
 import SectionHeading from '../components/SectionHeading.vue'
+import TutorJolCalibrationCard from '../components/TutorJolCalibrationCard.vue'
 import { useObservableProgress } from '../composables/useObservableProgress'
 
 interface StudySection { id: number; title: string; completed?: boolean; knowledgePointId?: number; graphEntity?: string }
@@ -30,12 +32,32 @@ const loading = ref(true)
 const error = ref('')
 const completing = ref(false)
 const completeNotice = ref('')
+const activeTripleIndex = ref<number | null>(0)
+const lessonMasked = ref(false)
 let lessonLoadSeq = 0
 let loadedLessonKey = ''
 let hydrating = true
 const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
 const currentSection = computed(() => sections.value.find(s => s.id === sectionId.value))
 const sectionCompleted = computed(() => Boolean(currentSection.value?.completed))
+const activeTriple = computed(() => {
+  const list = lesson.value?.triples ?? []
+  const idx = activeTripleIndex.value
+  return idx !== null && idx >= 0 && idx < list.length ? list[idx] : null
+})
+const linkedLessonExcerpt = computed(() => {
+  const text = (lesson.value?.generatedText || '').trim()
+  const triple = activeTriple.value
+  if (!text || !triple) return ''
+  const cleanSentences = text
+    .replace(/[#>*`]/g, '')
+    .split(/[。！？\n]+/)
+    .map(s => s.trim())
+    .filter(s => s.length >= 4)
+  const both = cleanSentences.find(s => s.includes(triple.subject) && s.includes(triple.object))
+  if (both) return both
+  return cleanSentences.find(s => s.includes(triple.subject) || s.includes(triple.object)) || ''
+})
 
 async function loadCourses() { try { courses.value = (await api.get<Course[]>('/courses')).data; if (!courseId.value || !courses.value.some(c => c.id === courseId.value)) courseId.value = courses.value[0]?.id } catch (cause) { error.value = apiError(cause, '课程列表暂时无法加载。') } }
 async function loadSections() {
@@ -64,6 +86,8 @@ function isNotFoundError(cause: unknown): boolean {
 }
 async function loadLesson() {
   const seq = ++lessonLoadSeq
+  lessonMasked.value = false
+  activeTripleIndex.value = 0
   if (!courseId.value || !sectionId.value) {
     lesson.value = undefined
     loadedLessonKey = ''
@@ -159,6 +183,8 @@ watch(() => [route?.query?.courseId, route?.query?.sectionId, route?.query?.know
 })
 watch(courseId, async (next, prev) => {
   if (hydrating) return
+  lessonMasked.value = false
+  activeTripleIndex.value = 0
   if (prev !== undefined && next !== prev) sectionId.value = undefined
   completeNotice.value = ''
   error.value = ''
@@ -167,9 +193,14 @@ watch(courseId, async (next, prev) => {
 })
 watch(sectionId, () => {
   if (hydrating) return
+  lessonMasked.value = false
+  activeTripleIndex.value = 0
   completeNotice.value = ''
   error.value = ''
   void loadLesson()
+})
+onBeforeUnmount(() => {
+  lessonMasked.value = false
 })
 onMounted(async () => {
   initProgress.start({ mode: 'stepped', totalSteps: 3, label: '正在加载课程列表…' })
@@ -227,22 +258,56 @@ onMounted(async () => {
           <div><h3>学习目标</h3><ul><li v-for="item in lesson.objectives" :key="item">{{ item }}</li></ul></div>
           <div><h3>先修知识</h3><ul v-if="lesson.prerequisites.length"><li v-for="item in lesson.prerequisites" :key="item.id">{{ item.name }}</li></ul><p v-else>暂无先修知识记录。</p></div>
         </section>
-        <MarkdownContent :content="lesson.generatedText" />
-        <section class="evidence-panel">
-          <div class="lesson-evidence-heading"><h3>关键三元组</h3><span>来源图谱实体：{{ lesson.evidence?.graphEntity }} · {{ lesson.evidence?.tripleCount || 0 }} 条（点击定位图谱）</span></div>
-          <ul>
-            <li v-for="item in lesson.triples" :key="item.subject + item.predicate + item.object">
-              <button type="button" class="text-button triple-link-btn" @click="openTripleInGraph(item.subject)">
-                {{ item.subject }} — {{ item.predicate }} — {{ item.object }}
-              </button>
-            </li>
-          </ul>
-        </section>
+        <div
+          class="lesson-maskable-zone"
+          :class="{ 'is-jol-masked': lessonMasked }"
+          data-testid="micro-lesson-maskable"
+        >
+          <MarkdownContent :content="lesson.generatedText" />
+          <section class="evidence-panel">
+            <div class="lesson-evidence-heading"><h3>关键三元组</h3><span>来源图谱实体：{{ lesson.evidence?.graphEntity }} · {{ lesson.evidence?.tripleCount || 0 }} 条（点击定位图谱）</span></div>
+            <MicroLessonEvidenceTopology
+              v-if="lesson.triples.length"
+              :graph-entity="lesson.evidence?.graphEntity"
+              :triples="lesson.triples"
+              :active-index="activeTripleIndex"
+              @select-triple="activeTripleIndex = $event"
+              @open-graph="openTripleInGraph"
+            />
+            <p
+              v-if="linkedLessonExcerpt && activeTriple"
+              class="lesson-linked-excerpt"
+              data-testid="micro-lesson-linked-excerpt"
+            >
+              <strong>正文证据联动（{{ activeTriple.subject }} → {{ activeTriple.predicate }} → {{ activeTriple.object }}）：</strong>
+              <span>「{{ linkedLessonExcerpt }}。」</span>
+            </p>
+            <ul>
+              <li
+                v-for="(item, idx) in lesson.triples"
+                :key="item.subject + item.predicate + item.object"
+                class="lesson-triple-item"
+                :class="{ 'is-active': activeTripleIndex === idx }"
+              >
+                <button type="button" class="text-button triple-link-btn" @click="activeTripleIndex = idx; openTripleInGraph(item.subject)">
+                  {{ item.subject }} — {{ item.predicate }} — {{ item.object }}
+                </button>
+              </li>
+            </ul>
+          </section>
+        </div>
         <section v-if="lesson.commonErrors.length || lesson.selfTests.length" class="lesson-grid lesson-callout-grid">
           <div v-if="lesson.commonErrors.length"><h3>常见错误</h3><ul><li v-for="item in lesson.commonErrors" :key="item.stem">{{ item.stem }}<small>{{ item.explanation }}</small></li></ul></div>
           <div v-if="lesson.selfTests.length"><h3>自测题</h3><ul class="self-test-list"><li v-for="item in lesson.selfTests" :key="item.questionId"><button type="button" class="text-button self-test-btn" @click="openSelfTest(item.questionId)"><span>{{ item.stem }}</span><ArrowRight :size="13" aria-hidden="true" /></button></li></ul></div>
         </section>
         <footer class="lesson-closure-footer">
+          <TutorJolCalibrationCard
+            v-if="lesson.triples.length >= 2"
+            :knowledge-point="lesson.title"
+            :triples="lesson.triples"
+            :seed="`ml-${lesson.id}`"
+            @mask-change="lessonMasked = $event"
+          />
           <div class="lesson-closure-actions">
             <button
               type="button"
@@ -295,6 +360,11 @@ onMounted(async () => {
 .self-test-btn span{min-width:0;overflow-wrap:anywhere}
 .self-test-btn:hover,.triple-link-btn:hover{text-decoration:underline}
 .triple-link-btn{display:inline;padding:2px 0;text-align:left;color:var(--accent-strong);font-size:13px}
+.lesson-maskable-zone{display:grid;gap:20px;transition:filter var(--motion),opacity var(--motion)}
+.lesson-maskable-zone.is-jol-masked{filter:blur(7px);opacity:.38;pointer-events:none;user-select:none}
+.evidence-panel{display:grid;gap:12px}
+.lesson-linked-excerpt{margin:0;padding:10px 12px;color:var(--text);background:var(--accent-soft);border-left:3px solid var(--accent);border-radius:var(--radius-xs);font-size:13px;line-height:1.55}
+.lesson-triple-item.is-active .triple-link-btn{font-weight:650;text-decoration:underline}
 .lesson-closure-footer{display:grid;gap:12px;padding-top:16px;border-top:1px solid var(--border-soft)}
 .lesson-closure-actions{display:flex;flex-wrap:wrap;gap:8px}
 .lesson-complete-notice{margin:0;color:var(--success-strong);font-size:13px}

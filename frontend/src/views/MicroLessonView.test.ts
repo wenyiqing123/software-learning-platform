@@ -3,8 +3,15 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import MicroLessonView from './MicroLessonView.vue'
 
-const http = vi.hoisted(() => ({ get: vi.fn() }))
-vi.mock('../api/client', () => ({ api: http, apiError: vi.fn(() => '微课暂时无法加载') }))
+const http = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
+const mockSubmitJol = vi.hoisted(() => vi.fn())
+vi.mock('../api/client', () => ({
+  api: http,
+  apiError: vi.fn(() => '微课暂时无法加载'),
+  learningApi: {
+    submitJolCalibration: mockSubmitJol,
+  },
+}))
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -181,6 +188,82 @@ describe('MicroLessonView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('等价类划分与边界值分析是核心黑盒技术')
+    wrapper.unmount()
+  })
+
+  it('links local SVG evidence topology with lesson excerpt and resets JOL blur mask when switching sections', async () => {
+    http.get.mockImplementation(async (path: string) => {
+      if (path === '/courses') return { data: [{ id: 1, name: '软件测试', term: '2026 秋季' }] }
+      if (path === '/courses/1/study') {
+        return {
+          data: {
+            chapters: [
+              {
+                id: 2,
+                name: '测试技术',
+                sections: [
+                  { id: 21, title: '黑盒与白盒对比' },
+                  { id: 22, title: '单元测试基础' },
+                ],
+              },
+            ],
+          },
+        }
+      }
+      if (path === '/courses/1/study/sections/21/micro-lesson') {
+        return {
+          data: {
+            id: 11,
+            title: '黑盒与白盒对比',
+            status: 'PUBLISHED',
+            generatedText: '黑盒测试主要依据需求规格说明书检验外部功能。白盒测试重点检查程序内部逻辑路径覆盖。',
+            objectives: ['区分两类测试方法'],
+            triples: [
+              { subject: '黑盒测试', predicate: '依据', object: '需求规格说明书', score: 0.96 },
+              { subject: '白盒测试', predicate: '检查', object: '内部逻辑路径', score: 0.94 },
+            ],
+            commonErrors: [],
+            selfTests: [],
+            prerequisites: [],
+            evidence: { graphEntity: '软件测试', tripleCount: 2 },
+          },
+        }
+      }
+      if (path === '/courses/1/study/sections/22/micro-lesson') {
+        return {
+          data: {
+            id: 12,
+            title: '单元测试基础',
+            status: 'PUBLISHED',
+            generatedText: '单元测试聚焦最小可测单元。',
+            objectives: [],
+            triples: [{ subject: '单元测试', predicate: '验证', object: '函数模块', score: 0.9 }],
+            commonErrors: [],
+            selfTests: [],
+            prerequisites: [],
+            evidence: { graphEntity: '单元测试', tripleCount: 1 },
+          },
+        }
+      }
+      throw new Error('unexpected path: ' + path)
+    })
+
+    const wrapper = await mountMicroLesson()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="micro-lesson-topology"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="micro-topology-edge-1"]').trigger('click')
+    expect(wrapper.get('[data-testid="micro-lesson-linked-excerpt"]').text()).toContain('白盒测试重点检查程序内部逻辑路径覆盖')
+
+    // Trigger JOL confidence -> masks lesson body
+    expect(wrapper.get('[data-testid="micro-lesson-maskable"]').classes()).not.toContain('is-jol-masked')
+    await wrapper.get('[data-testid="tutor-jol-level-75"]').trigger('click')
+    expect(wrapper.get('[data-testid="micro-lesson-maskable"]').classes()).toContain('is-jol-masked')
+
+    // Switching section while masked must immediately clear mask
+    await wrapper.get('select[aria-label="微课小节"]').setValue('22')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="micro-lesson-maskable"]').classes()).not.toContain('is-jol-masked')
     wrapper.unmount()
   })
 })
