@@ -389,4 +389,23 @@ describe('TutorAvatarStage', () => {
 
     wrapper.unmount()
   })
+
+  it('clamps avatar away from expanded left sidebar via leftObstructionPx on desktop viewports', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
+    const wrapper = mount(TutorAvatarStage, {
+      attachTo: document.body,
+      props: {
+        avatarState: 'idle',
+        lipSyncWeights: { volume: 0, aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 },
+        autoSpeak: false,
+        isSpeaking: false,
+        position: { x: 40, y: 500 },
+        leftObstructionPx: 304,
+      },
+    })
+    await flushPromises()
+    const root = document.body.querySelector('[data-testid="tutor-avatar-stage"]') as HTMLElement
+    expect(root.getAttribute('style')).toContain('translate3d(304px,')
+    wrapper.unmount()
+  })
 })

@@ -67,6 +67,7 @@ const props = withDefaults(defineProps<{
   lookAtEnabled?: boolean
   position?: AvatarOrbPosition | null
   collapsed?: boolean
+  leftObstructionPx?: number
   rightObstructionPx?: number
   bottomObstructionPx?: number
 }>(), {
@@ -79,6 +80,7 @@ const props = withDefaults(defineProps<{
   lookAtEnabled: true,
   position: null,
   collapsed: false,
+  leftObstructionPx: 0,
   rightObstructionPx: 0,
   bottomObstructionPx: 0,
 })
@@ -297,7 +299,7 @@ let dragMovedBeyondThreshold = false
 function clampPosition(raw: AvatarOrbPosition): AvatarOrbPosition {
   const w = figureWidth.value
   const h = figureHeight.value
-  const minX = 12
+  const minX = viewportW.value >= 900 ? Math.max(12, props.leftObstructionPx || 0) : 12
   const minY = 72
   const rightInset = viewportW.value >= 900 ? Math.max(12, props.rightObstructionPx || 0) : 12
   const bottomInset = viewportW.value >= 900 ? Math.max(12, props.bottomObstructionPx || 0) : 12

@@ -3040,6 +3040,7 @@ function handleExpandSidebarClick() {
       :look-at-enabled="avatarPrefs.lookAtEnabled.value"
       :position="avatarPrefs.position.value"
       :collapsed="!avatarPrefs.visible.value"
+      :left-obstruction-px="sidebarCollapsed ? 76 : 304"
       :right-obstruction-px="activeRightDrawerWidth"
       :bottom-obstruction-px="inspectedCitation ? 168 : (loading && activeRunId ? 156 : 0)"
       @update:position="avatarPrefs.setPosition"
