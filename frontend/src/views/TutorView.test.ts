@@ -31,6 +31,9 @@ const learning = vi.hoisted(() => ({
   steerAgentRun: vi.fn(),
   fetchRunCheckpoints: vi.fn(),
   resumeAgentRunStream: vi.fn(),
+  getEpisodicMemory: vi.fn(),
+  deleteEpisodicMemoryEntry: vi.fn(),
+  clearEpisodicMemory: vi.fn(),
 }))
 vi.mock('../api/client', () => ({
   learningApi: learning,
@@ -90,6 +93,9 @@ describe('TutorView', () => {
     learning.knowledgePoints.mockResolvedValue([])
     learning.listMyUnresolvedQuestions.mockResolvedValue([])
     learning.unresolvedUnreadCount.mockResolvedValue({ unreadCount: 0 })
+    learning.getEpisodicMemory.mockResolvedValue({ activeEntries: [], totalGraduatedCount: 0, updatedAt: '' })
+    learning.deleteEpisodicMemoryEntry.mockResolvedValue({ activeEntries: [], totalGraduatedCount: 0, updatedAt: '' })
+    learning.clearEpisodicMemory.mockResolvedValue({ activeEntries: [], totalGraduatedCount: 0, updatedAt: '' })
     learning.submitUnresolvedQuestion.mockResolvedValue({
       id: 77,
       studentId: 8,
@@ -1763,6 +1769,48 @@ describe('TutorView', () => {
     expect(wrapper.get('[data-testid="tutor-socratic-switch"]').attributes('aria-checked')).toBe('false')
     window.localStorage.removeItem('slp-user-id')
     window.localStorage.removeItem('slp-tutor-step-hint-sessions:101')
+    wrapper.unmount()
+  })
+
+  it('loads cross-session episodic misconception memory, supports transparent clear, and resets on session:changed', async () => {
+    learning.getEpisodicMemory.mockResolvedValue({
+      activeEntries: [
+        {
+          entryId: 'mem_demo_1',
+          subject: '黑盒测试',
+          predicate: '依据',
+          object: '需求规格说明书',
+          tripleKey: '黑盒测试|依据|需求规格说明书',
+          knowledgePoint: '软件测试',
+          source: 'JOL_ILLUSION',
+          sourceLabel: 'JOL 流畅性错觉',
+          occurrenceCount: 1,
+          verifiedCount: 1,
+          targetVerifyCount: 2,
+          updatedAt: '2026-12-28T04:00:00Z',
+        },
+      ],
+      totalGraduatedCount: 2,
+      updatedAt: '2026-12-28T04:00:00Z',
+    })
+
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="tutor-memory-badge"]').text()).toBe('1')
+    await wrapper.get('[data-testid="tutor-memory-trigger"]').trigger('click')
+    expect(wrapper.get('[data-testid="tutor-memory-panel"]').text()).toContain('黑盒测试 → 依据 → 需求规格说明书')
+
+    await wrapper.get('[data-testid="tutor-memory-clear-all"]').trigger('click')
+    await flushPromises()
+    expect(learning.clearEpisodicMemory).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="tutor-memory-badge"]').exists()).toBe(false)
+
+    // Re-populate and verify session:changed clears memory immediately
+    learning.getEpisodicMemory.mockResolvedValueOnce({ activeEntries: [], totalGraduatedCount: 0, updatedAt: '' })
+    window.dispatchEvent(new Event('session:changed'))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="tutor-memory-panel"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

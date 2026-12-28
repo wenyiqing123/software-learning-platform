@@ -151,6 +151,14 @@ export interface WrongQuestionTripleInsight {
   interpretation: string
 }
 
+export interface WrongQuestionFaithfulnessSummary {
+  verdict: string
+  supportRate: number
+  contradictedClaims: number
+  checkedTriples: number
+  guardTriggered: boolean
+}
+
 export interface WrongQuestionAnalysis {
   id?: number
   questionId: number
@@ -160,7 +168,8 @@ export interface WrongQuestionAnalysis {
   conceptContrast: string
   relatedTriples: WrongQuestionTripleInsight[]
   remediationSteps: string[]
-  source: 'LLM' | 'RULE_FALLBACK' | string
+  source: 'LLM' | 'RULE_FALLBACK' | 'RULE_FAITHFULNESS_GUARD' | string
+  faithfulnessAudit?: WrongQuestionFaithfulnessSummary | null
   cached: boolean
   updatedAt?: string
 }
@@ -1649,5 +1658,88 @@ export interface PptPipelineCommitRequest {
   chapters: PptChapterDraft[]
   questionDrafts: PptQuestionDraft[]
   approvedTriples: PptExtractedTripleDraft[]
+}
+
+export type EpisodicMisconceptionSource =
+  | 'JOL_ILLUSION'
+  | 'JOL_GAP'
+  | 'TUTEE_BLIND_SPOT'
+  | 'WRONG_QUESTION_MICRO_CHECK'
+  | 'EAPD_MISCONCEPTION'
+  | string
+
+export interface EpisodicMisconceptionEntry {
+  entryId: string
+  subject: string
+  predicate: string
+  object: string
+  tripleKey: string
+  knowledgePoint: string
+  source: EpisodicMisconceptionSource
+  sourceLabel: string
+  occurrenceCount: number
+  verifiedCount: number
+  targetVerifyCount: number
+  updatedAt: string
+}
+
+export interface EpisodicMemorySnapshot {
+  activeEntries: EpisodicMisconceptionEntry[]
+  totalGraduatedCount: number
+  updatedAt: string
+}
+
+export interface MemoryInteractionPayload {
+  subject: string
+  predicate: string
+  object: string
+  knowledgePoint?: string
+  correct: boolean
+  source?: string
+}
+
+export interface MemoryInteractionResponse {
+  graduated: boolean
+  activeCount: number
+  totalGraduatedCount: number
+  snapshot: EpisodicMemorySnapshot
+}
+
+export interface GoldenEvalCaseFailure {
+  caseId: string
+  suiteKey: string
+  description: string
+  expected: string
+  actual: string
+}
+
+export interface GoldenEvalSuiteMetrics {
+  suiteKey: string
+  suiteLabel: string
+  primaryMetricLabel: string
+  totalCases: number
+  passedCases: number
+  accuracy: number
+  precision: number
+  recall: number
+  f1Score: number
+  durationMs: number
+}
+
+export interface GoldenEvalReport {
+  benchmarkVersion: string
+  evaluatedAt: string
+  totalCases: number
+  passedCases: number
+  passRate: number
+  macroF1: number
+  durationMs: number
+  suites: GoldenEvalSuiteMetrics[]
+  failures: GoldenEvalCaseFailure[]
+}
+
+export interface GoldenEvalEnvelope {
+  available: boolean
+  report?: GoldenEvalReport | null
 }
 

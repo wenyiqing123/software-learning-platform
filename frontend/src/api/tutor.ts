@@ -2,6 +2,7 @@ import { api, refreshAccessToken } from './http'
 import { SseDecoder } from '../domain/sse'
 import type {
   ApproveHitlPayload,
+  EpisodicMemorySnapshot,
   FeynmanEvaluateRequest,
   FeynmanEvaluateResponse,
   FeynmanSessionResetResponse,
@@ -14,6 +15,8 @@ import type {
   JolCalibrationRequest,
   JolCalibrationResponse,
   LocalFileContextPayload,
+  MemoryInteractionPayload,
+  MemoryInteractionResponse,
   PedagogicalOverrideMode,
   RejectHitlPayload,
   ResumeRunRequest,
@@ -293,4 +296,16 @@ export const deleteWorkspaceSession = (sessionId: string | number) =>
   api.delete<WorkspaceFileListResponse>(
     `/ai/workspace/${encodeURIComponent(String(sessionId))}`,
   ).then((r) => r.data)
+
+export const getEpisodicMemory = () =>
+  api.get<EpisodicMemorySnapshot>('/ai/memory').then((r) => r.data)
+
+export const recordMemoryInteraction = (payload: MemoryInteractionPayload) =>
+  api.post<MemoryInteractionResponse>('/ai/memory/interaction', payload).then((r) => r.data)
+
+export const deleteEpisodicMemoryEntry = (entryId: string) =>
+  api.delete<EpisodicMemorySnapshot>(`/ai/memory/${encodeURIComponent(entryId)}`).then((r) => r.data)
+
+export const clearEpisodicMemory = () =>
+  api.delete<EpisodicMemorySnapshot>('/ai/memory').then((r) => r.data)
 

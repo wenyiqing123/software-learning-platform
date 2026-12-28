@@ -12,6 +12,7 @@ import type {
   CoverageAuditReport,
   ExperimentGroup,
   ExperimentTask,
+  GoldenEvalEnvelope,
   PptPipelineCommitOutcome,
   PptPipelineCommitRequest,
   PptPipelineJobSummary,
@@ -89,6 +90,12 @@ export const fetchAgentObservabilityOverview = (limit = 30) =>
   api.get<AgentObservabilityOverview>('/ai/admin/agent-observability/overview', {
     params: { limit },
   }).then((r) => r.data)
+
+export const fetchLatestGoldenEval = () =>
+  api.get<GoldenEvalEnvelope>('/ai/admin/agent-observability/golden-eval/latest').then((r) => r.data)
+
+export const runGoldenEval = () =>
+  api.post<GoldenEvalEnvelope>('/ai/admin/agent-observability/golden-eval/run').then((r) => r.data)
 
 export async function createPptPipelineJob(formData: FormData): Promise<PptPipelineJobSummary> {
   const sendRequest = () => {

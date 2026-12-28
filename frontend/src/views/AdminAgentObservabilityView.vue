@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Activity, Check, ChevronLeft, ChevronRight, Copy, Cpu, Database, Download, RefreshCw, ShieldCheck } from '@lucide/vue'
-import { apiError, learningApi, type AgentObservabilityOverview } from '../api/client'
+import { Activity, Check, ChevronLeft, ChevronRight, Copy, Cpu, Database, Download, FlaskConical, RefreshCw, ShieldCheck } from '@lucide/vue'
+import { apiError, learningApi, type AgentObservabilityOverview, type GoldenEvalReport } from '../api/client'
 import { formatBulkheadDomainLabel, formatStopReasonLabel, resolveStopCategoryBadge } from '../domain/agentRuntime'
-import { downloadBlobDelayed } from '../domain/studyExport'
+import { buildGoldenEvalLatexTable, buildGoldenEvalMarkdown } from '../domain/goldenEvalExport'
+import { downloadBlobDelayed, triggerMarkdownDownload } from '../domain/studyExport'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import { vSquashTrack } from '../directives/vSquashTrack'
@@ -28,6 +29,10 @@ const error = ref('')
 const copiedTraceId = ref('')
 const exportNotice = ref('')
 const copyErrorNotice = ref('')
+const goldenEvalReport = ref<GoldenEvalReport | null>(null)
+const goldenEvalRunning = ref(false)
+const goldenEvalError = ref('')
+const goldenEvalNotice = ref('')
 type TraceCrossFilter = {
   type: 'intent' | 'stopCategory' | 'stopReason' | 'stageTransition'
   value: string
@@ -546,6 +551,16 @@ async function load() {
     if (seq !== loadSeq) return
     overview.value = res
     tracePage.value = 1
+    if (typeof learningApi.fetchLatestGoldenEval === 'function') {
+      try {
+        const latestEval = await learningApi.fetchLatestGoldenEval()
+        if (seq === loadSeq && latestEval?.available && latestEval.report) {
+          goldenEvalReport.value = latestEval.report
+        }
+      } catch {
+        // 离线黄金集最新缓存不存在或未就绪时保持待执行空态
+      }
+    }
   } catch (cause) {
     if (seq !== loadSeq) return
     error.value = apiError(cause, '智能体运行观测数据暂不可用')
@@ -586,6 +601,47 @@ function exportObservabilitySnapshot() {
   const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json;charset=utf-8' })
   downloadBlobDelayed(blob, `agent-observability-${new Date().toISOString().slice(0, 10)}.json`)
   exportNotice.value = '已导出脱敏智能体运行观测 JSON 快照'
+}
+
+async function executeGoldenEval() {
+  if (goldenEvalRunning.value || typeof learningApi.runGoldenEval !== 'function') return
+  goldenEvalRunning.value = true
+  goldenEvalError.value = ''
+  goldenEvalNotice.value = ''
+  try {
+    const res = await learningApi.runGoldenEval()
+    if (res?.available && res.report) {
+      goldenEvalReport.value = res.report
+      goldenEvalNotice.value = `已完成 ${res.report.totalCases} 例黄金基准回归（通过 ${res.report.passedCases}/${res.report.totalCases}，耗时 ${res.report.durationMs} ms）`
+    }
+  } catch (cause) {
+    goldenEvalError.value = apiError(cause, '执行离线黄金基准回归失败')
+  } finally {
+    goldenEvalRunning.value = false
+  }
+}
+
+async function copyGoldenEvalLatex() {
+  if (!goldenEvalReport.value) return
+  goldenEvalError.value = ''
+  copyErrorNotice.value = ''
+  try {
+    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+      throw new Error('Clipboard API unavailable')
+    }
+    const latex = buildGoldenEvalLatexTable(goldenEvalReport.value)
+    await navigator.clipboard.writeText(latex)
+    goldenEvalNotice.value = '已复制论文第 5 章 LaTeX booktabs 三线实证表到剪贴板'
+  } catch {
+    copyErrorNotice.value = '复制 LaTeX 表格失败，请检查浏览器剪贴板权限或下载 Markdown 报告'
+  }
+}
+
+function downloadGoldenEvalMd() {
+  if (!goldenEvalReport.value) return
+  const md = buildGoldenEvalMarkdown(goldenEvalReport.value)
+  triggerMarkdownDownload(md, `agent-golden-eval-${new Date().toISOString().slice(0, 10)}.md`)
+  goldenEvalNotice.value = '已下载 Markdown 黄金基准实证报告'
 }
 
 onMounted(() => void load())
@@ -1348,6 +1404,110 @@ onBeforeUnmount(() => {
           <p v-else-if="!overview.recentTraces.length" class="obs-empty-inline">暂无最近追踪记录。</p>
         </section>
       </template>
+
+      <section
+        class="obs-panel obs-golden-panel"
+        aria-label="离线黄金基准一键回归与实证导表"
+        data-testid="agent-obs-golden-eval-panel"
+      >
+        <header class="obs-panel-head">
+          <div class="obs-golden-title-wrap">
+            <h2>
+              <FlaskConical :size="16" aria-hidden="true" />
+              <span>确定性内核离线黄金基准回归（0 Token · 论文实证导表）</span>
+            </h2>
+            <p class="obs-golden-desc">
+              直驱 6 类混合意图路由、CRAG 门控、KG-FVA 反事实微扰、运行时死循环护栏、EAPD 教学策略与 Space 3 跨图拓扑共 54 例基准用例。
+            </p>
+          </div>
+          <div class="obs-golden-actions">
+            <button
+              type="button"
+              class="button button-dark button-small"
+              :disabled="goldenEvalRunning"
+              data-testid="agent-obs-golden-run-btn"
+              @click="executeGoldenEval"
+            >
+              <RefreshCw :size="14" aria-hidden="true" />
+              <span>{{ goldenEvalRunning ? '回归评测中…' : '运行 54 例黄金回归' }}</span>
+            </button>
+            <button
+              v-if="goldenEvalReport"
+              type="button"
+              class="button button-outline button-small"
+              data-testid="agent-obs-golden-copy-latex"
+              @click="copyGoldenEvalLatex"
+            >
+              <Copy :size="14" aria-hidden="true" />
+              <span>复制 LaTeX 三线表</span>
+            </button>
+            <button
+              v-if="goldenEvalReport"
+              type="button"
+              class="button button-outline button-small"
+              data-testid="agent-obs-golden-export-md"
+              @click="downloadGoldenEvalMd"
+            >
+              <Download :size="14" aria-hidden="true" />
+              <span>下载 Markdown 报告</span>
+            </button>
+          </div>
+        </header>
+
+        <p v-if="goldenEvalError" class="inline-notice error-notice" role="alert">{{ goldenEvalError }}</p>
+        <p v-if="goldenEvalNotice" class="inline-notice success" role="status" data-testid="agent-obs-golden-notice">{{ goldenEvalNotice }}</p>
+
+        <template v-if="goldenEvalReport">
+          <div class="obs-intent-summary-row">
+            <span class="obs-subagent-chip">
+              <strong>基准版本</strong>
+              <span>{{ goldenEvalReport.benchmarkVersion }}</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>总体通过</strong>
+              <span>{{ goldenEvalReport.passedCases }} / {{ goldenEvalReport.totalCases }} ({{ (goldenEvalReport.passRate * 100).toFixed(1) }}%)</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>宏平均 F1 (Macro-F1)</strong>
+              <span>{{ goldenEvalReport.macroF1.toFixed(4) }}</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>全量执行耗时</strong>
+              <span>{{ goldenEvalReport.durationMs }} ms · 0 Token</span>
+            </span>
+          </div>
+
+          <div class="obs-golden-table-wrap">
+            <table class="obs-golden-table">
+              <thead>
+                <tr>
+                  <th scope="col">评测模块套件</th>
+                  <th scope="col">通过 / 总数</th>
+                  <th scope="col">准确率</th>
+                  <th scope="col">Precision</th>
+                  <th scope="col">Recall</th>
+                  <th scope="col">F1</th>
+                  <th scope="col">耗时</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="suite in goldenEvalReport.suites" :key="suite.suiteKey">
+                  <td>{{ suite.suiteLabel }}</td>
+                  <td>{{ suite.passedCases }} / {{ suite.totalCases }}</td>
+                  <td>{{ (suite.accuracy * 100).toFixed(1) }}%</td>
+                  <td>{{ suite.precision.toFixed(4) }}</td>
+                  <td>{{ suite.recall.toFixed(4) }}</td>
+                  <td><strong>{{ suite.f1Score.toFixed(4) }}</strong></td>
+                  <td>{{ suite.durationMs }} ms</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+        <p v-else class="obs-empty-inline">
+          尚未执行离线黄金基准回归；点击右上角「运行 54 例黄金回归」即可零 Token 生成可复现的模块级消融与回归实证表。
+        </p>
+      </section>
 
       <p class="obs-compliance-note" data-testid="agent-obs-compliance-note">
         <ShieldCheck :size="14" aria-hidden="true" />
@@ -2172,5 +2332,57 @@ onBeforeUnmount(() => {
   background: var(--accent-soft);
   color: var(--text);
   font-size: 13px;
+}
+
+.obs-golden-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.obs-golden-title-wrap h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.obs-golden-desc {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.obs-golden-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.obs-golden-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.obs-golden-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.obs-golden-table th,
+.obs-golden-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-soft);
+  white-space: nowrap;
+}
+
+.obs-golden-table th {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--surface-soft);
 }
 </style>

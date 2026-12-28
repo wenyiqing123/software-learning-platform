@@ -10,6 +10,7 @@ import type {
   AgentLoopTransitionEvent,
   AgentSteerAction,
   Course,
+  EpisodicMemorySnapshot,
   FaithfulnessAuditView,
   FaithfulnessPatchView,
   HitlProposalItem,
@@ -69,6 +70,7 @@ import TutorAvatarSettingsModal from '../components/TutorAvatarSettingsModal.vue
 import FeynmanTeachBackPanel from '../components/FeynmanTeachBackPanel.vue'
 import TutorTeacherQaPanel from '../components/TutorTeacherQaPanel.vue'
 import TutorWorkspaceDrawer from '../components/TutorWorkspaceDrawer.vue'
+import TutorEpisodicMemoryPopover from '../components/TutorEpisodicMemoryPopover.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 type TutorActivity = 'chat' | 'feynman' | 'teacher'
@@ -898,6 +900,63 @@ watch(
 const teacherNotifications = useTeacherReplyNotifications()
 const myUnresolvedQuestions = ref<StudentUnresolvedQuestion[]>([])
 const unresolvedLoading = ref(false)
+
+const EMPTY_EPISODIC_MEMORY: EpisodicMemorySnapshot = {
+  activeEntries: [],
+  totalGraduatedCount: 0,
+  updatedAt: '',
+}
+const episodicMemory = ref<EpisodicMemorySnapshot>({ ...EMPTY_EPISODIC_MEMORY })
+const episodicMemoryBusy = ref(false)
+const episodicPopoverRef = ref<{ closePanel: () => void } | null>(null)
+let episodicLoadSeq = 0
+
+async function loadEpisodicMemory() {
+  if (typeof learningApi?.getEpisodicMemory !== 'function') return
+  const seq = ++episodicLoadSeq
+  const epoch = sessionEpoch
+  try {
+    const snap = await learningApi.getEpisodicMemory()
+    if (seq !== episodicLoadSeq || epoch !== sessionEpoch) return
+    if (snap && Array.isArray(snap.activeEntries)) {
+      episodicMemory.value = snap
+    }
+  } catch {
+    // 跨会话情景记忆拉取异常静默隔离，不阻塞主问答
+  }
+}
+
+async function removeEpisodicMemoryEntry(entryId: string) {
+  if (!entryId || episodicMemoryBusy.value || typeof learningApi?.deleteEpisodicMemoryEntry !== 'function') return
+  const epoch = sessionEpoch
+  episodicMemoryBusy.value = true
+  try {
+    const snap = await learningApi.deleteEpisodicMemoryEntry(entryId)
+    if (epoch !== sessionEpoch) return
+    if (snap && Array.isArray(snap.activeEntries)) {
+      episodicMemory.value = snap
+    }
+  } catch (e) {
+    if (epoch === sessionEpoch) showCopyFeedback('err', apiError(e, '移除易混记忆失败'))
+  } finally {
+    if (epoch === sessionEpoch) episodicMemoryBusy.value = false
+  }
+}
+
+async function clearAllEpisodicMemory() {
+  if (episodicMemoryBusy.value || typeof learningApi?.clearEpisodicMemory !== 'function') return
+  const epoch = sessionEpoch
+  episodicMemoryBusy.value = true
+  try {
+    const snap = await learningApi.clearEpisodicMemory()
+    if (epoch !== sessionEpoch) return
+    episodicMemory.value = snap && Array.isArray(snap.activeEntries) ? snap : { ...EMPTY_EPISODIC_MEMORY }
+  } catch (e) {
+    if (epoch === sessionEpoch) showCopyFeedback('err', apiError(e, '清空易混记忆失败'))
+  } finally {
+    if (epoch === sessionEpoch) episodicMemoryBusy.value = false
+  }
+}
 const unresolvedError = ref('')
 const selectedUnresolvedId = ref<number | null>((() => {
   const raw = queryValue(route.query.questionId)
@@ -1109,6 +1168,7 @@ onMounted(async () => {
   }, 1800)
   void resolvePointContext()
   void loadMyUnresolvedQuestions()
+  void loadEpisodicMemory()
   void localDirectory.bindSessionScope(currentUserId.value, sessionId.value)
   try {
     sessions.value = await learningApi.sessions()
@@ -1159,6 +1219,8 @@ watch(
   (next) => {
     if (next === 'teacher') {
       void loadMyUnresolvedQuestions()
+    } else if (next === 'chat') {
+      void loadEpisodicMemory()
     }
     if (next !== 'chat') {
       pendingHappyAfterSpeech.value = false
@@ -1243,6 +1305,10 @@ function resetAllTutorState() {
   messages.value = []
   sessions.value = []
   sessionId.value = null
+  episodicLoadSeq++
+  episodicMemoryBusy.value = false
+  episodicMemory.value = { ...EMPTY_EPISODIC_MEMORY }
+  episodicPopoverRef.value?.closePanel()
   teacherNotifications.setUnreadCount(0)
 }
 
@@ -2331,6 +2397,9 @@ async function submit(
       streamingHitlProposals.value = []
       clearStreamingRuntimeFields()
       abortController = null
+      if (streamSucceeded) {
+        void loadEpisodicMemory()
+      }
     }
   }
 }
@@ -2510,6 +2579,16 @@ function handleExpandSidebarClick() {
           </div>
 
           <div class="tutor-topbar-right">
+            <TutorEpisodicMemoryPopover
+              v-if="activeActivity === 'chat'"
+              ref="episodicPopoverRef"
+              :snapshot="episodicMemory"
+              :busy="episodicMemoryBusy"
+              @open-ledger="loadEpisodicMemory"
+              @remove-entry="removeEpisodicMemoryEntry"
+              @clear-all="clearAllEpisodicMemory"
+              @prefill-practice="handlePrefillReply"
+            />
             <button
               v-if="activeActivity === 'chat' && messages.length > 0"
               type="button"

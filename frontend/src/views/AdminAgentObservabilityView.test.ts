@@ -5,6 +5,8 @@ import type { AgentObservabilityOverview } from '../api/types'
 
 const learning = vi.hoisted(() => ({
   fetchAgentObservabilityOverview: vi.fn(),
+  fetchLatestGoldenEval: vi.fn(),
+  runGoldenEval: vi.fn(),
 }))
 
 vi.mock('../api/client', () => ({
@@ -104,6 +106,34 @@ describe('AdminAgentObservabilityView', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     learning.fetchAgentObservabilityOverview.mockResolvedValue(sampleOverview())
+    learning.fetchLatestGoldenEval.mockResolvedValue({ available: false, report: null })
+    learning.runGoldenEval.mockResolvedValue({
+      available: true,
+      report: {
+        benchmarkVersion: '2026.4-Golden-54',
+        evaluatedAt: '2026-12-28T04:00:00Z',
+        totalCases: 54,
+        passedCases: 54,
+        passRate: 1,
+        macroF1: 1,
+        durationMs: 22,
+        suites: [
+          {
+            suiteKey: 'INTENT_ROUTING',
+            suiteLabel: '混合意图识别与动态工具裁剪（6 类）',
+            primaryMetricLabel: 'Macro-F1',
+            totalCases: 12,
+            passedCases: 12,
+            accuracy: 1,
+            precision: 1,
+            recall: 1,
+            f1Score: 1,
+            durationMs: 4,
+          },
+        ],
+        failures: [],
+      },
+    })
     Object.assign(navigator, {
       clipboard: {
         writeText: vi.fn().mockResolvedValue(undefined),
@@ -752,6 +782,26 @@ describe('AdminAgentObservabilityView', () => {
     const chip = wrapper.get('[data-testid="agent-obs-calibration-stats"]')
     expect(chip.text()).toContain('8 次')
     expect(chip.text()).toContain('25%')
+    wrapper.unmount()
+  })
+
+  it('runs 54-case offline golden evaluation benchmark and copies LaTeX booktabs table', async () => {
+    const wrapper = mount(AdminAgentObservabilityView, { props: { embedded: true } })
+    await flushPromises()
+
+    const panel = wrapper.get('[data-testid="agent-obs-golden-eval-panel"]')
+    expect(panel.text()).toContain('尚未执行离线黄金基准回归')
+
+    await wrapper.get('[data-testid="agent-obs-golden-run-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.runGoldenEval).toHaveBeenCalledTimes(1)
+    expect(panel.text()).toContain('54 / 54')
+    expect(panel.text()).toContain('混合意图识别与动态工具裁剪（6 类）')
+
+    await wrapper.get('[data-testid="agent-obs-golden-copy-latex"]').trigger('click')
+    await flushPromises()
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining('\\toprule'))
     wrapper.unmount()
   })
 })
