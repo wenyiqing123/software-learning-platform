@@ -1001,6 +1001,7 @@ public class AgentScopeProperties {
         private boolean streamPatchEnabled = true;
         private long streamPatchMinRemainingMs = 4000L;
         private long streamPatchTimeoutMs = 6000L;
+        private boolean wrongAnalysisGuardEnabled = true;
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -1041,6 +1042,11 @@ public class AgentScopeProperties {
         public void setStreamPatchTimeoutMs(long streamPatchTimeoutMs) {
             this.streamPatchTimeoutMs = Math.max(1000L, Math.min(30000L, streamPatchTimeoutMs));
         }
+
+        public boolean isWrongAnalysisGuardEnabled() { return wrongAnalysisGuardEnabled; }
+        public void setWrongAnalysisGuardEnabled(boolean wrongAnalysisGuardEnabled) {
+            this.wrongAnalysisGuardEnabled = wrongAnalysisGuardEnabled;
+        }
     }
 
     /** 学情感知双通道自适应元认知支架（LAS-SRL）配置。 */
@@ -1052,6 +1058,12 @@ public class AgentScopeProperties {
         private Duration signalTimeout = Duration.ofMillis(400);
         private int maxProbeTurns = 2;
         private boolean autoZpdProbeEnabled = true;
+        private boolean episodicMemoryEnabled = true;
+
+        public boolean isEpisodicMemoryEnabled() { return episodicMemoryEnabled; }
+        public void setEpisodicMemoryEnabled(boolean episodicMemoryEnabled) {
+            this.episodicMemoryEnabled = episodicMemoryEnabled;
+        }
 
         public boolean isSignalEnabled() { return signalEnabled; }
         public void setSignalEnabled(boolean signalEnabled) { this.signalEnabled = signalEnabled; }

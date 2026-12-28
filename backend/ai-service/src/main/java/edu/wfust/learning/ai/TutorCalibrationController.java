@@ -1,8 +1,11 @@
 package edu.wfust.learning.ai;
 
 import edu.wfust.learning.ai.agent.AgentObservabilityStore;
+import edu.wfust.learning.ai.agent.memory.AclSafeRedisEpisodicMemoryStore;
+import edu.wfust.learning.ai.agent.memory.EpisodicMemoryModels.MisconceptionSource;
 import edu.wfust.learning.ai.agent.scaffold.AclSafeRedisScaffoldStateStore;
 import edu.wfust.learning.common.pedagogy.MetacognitiveCalibrationEvaluator;
+import edu.wfust.learning.common.pedagogy.MetacognitiveCalibrationEvaluator.CalibrationQuadrant;
 import edu.wfust.learning.common.pedagogy.MetacognitiveCalibrationEvaluator.CalibrationResult;
 import edu.wfust.learning.common.pedagogy.UnderstandingEvidenceAssessor;
 import jakarta.validation.Valid;
@@ -34,15 +37,18 @@ public class TutorCalibrationController {
 
     private final AclSafeRedisScaffoldStateStore scaffoldStateStore;
     private final AgentObservabilityStore observabilityStore;
+    private final AclSafeRedisEpisodicMemoryStore episodicMemoryStore;
 
     @Autowired
     public TutorCalibrationController(
             ObjectProvider<AclSafeRedisScaffoldStateStore> scaffoldStoreProvider,
-            ObjectProvider<AgentObservabilityStore> observabilityProvider
+            ObjectProvider<AgentObservabilityStore> observabilityProvider,
+            ObjectProvider<AclSafeRedisEpisodicMemoryStore> episodicMemoryProvider
     ) {
         this(
                 scaffoldStoreProvider == null ? null : scaffoldStoreProvider.getIfAvailable(),
-                observabilityProvider == null ? null : observabilityProvider.getIfAvailable()
+                observabilityProvider == null ? null : observabilityProvider.getIfAvailable(),
+                episodicMemoryProvider == null ? null : episodicMemoryProvider.getIfAvailable()
         );
     }
 
@@ -50,8 +56,17 @@ public class TutorCalibrationController {
             AclSafeRedisScaffoldStateStore scaffoldStateStore,
             AgentObservabilityStore observabilityStore
     ) {
+        this(scaffoldStateStore, observabilityStore, null);
+    }
+
+    public TutorCalibrationController(
+            AclSafeRedisScaffoldStateStore scaffoldStateStore,
+            AgentObservabilityStore observabilityStore,
+            AclSafeRedisEpisodicMemoryStore episodicMemoryStore
+    ) {
         this.scaffoldStateStore = scaffoldStateStore;
         this.observabilityStore = observabilityStore;
+        this.episodicMemoryStore = episodicMemoryStore;
     }
 
     @PostMapping("/jol-calibration")
@@ -74,19 +89,36 @@ public class TutorCalibrationController {
 
         boolean gapQueued = false;
         String userId = resolveUserId(authentication);
-        if (evaluated.shouldQueueRemediation()
-                && !subject.isEmpty()
-                && !predicate.isEmpty()
-                && !object.isEmpty()
-                && scaffoldStateStore != null
-                && !userId.isEmpty()
-                && !"__anon__".equals(userId)) {
+        boolean validTriple = !subject.isEmpty() && !predicate.isEmpty() && !object.isEmpty();
+        boolean validUser = !userId.isEmpty() && !"__anon__".equals(userId);
+        if (evaluated.shouldQueueRemediation() && validTriple && validUser) {
+            String tripleKey = UnderstandingEvidenceAssessor.tripleKey(subject, predicate, object);
+            if (scaffoldStateStore != null) {
+                try {
+                    scaffoldStateStore.saveRecentFeynmanGaps(userId, request.knowledgePoint().trim(), List.of(tripleKey));
+                    gapQueued = true;
+                } catch (RuntimeException ignored) {
+                    // 缓存写入异常静默降级，不阻塞校准反馈
+                }
+            }
+            if (episodicMemoryStore != null) {
+                try {
+                    MisconceptionSource src = evaluated.quadrant() == CalibrationQuadrant.ILLUSION_OF_COMPETENCE
+                            ? MisconceptionSource.JOL_ILLUSION
+                            : MisconceptionSource.JOL_GAP;
+                    episodicMemoryStore.recordMisconception(
+                            userId, subject, predicate, object, request.knowledgePoint().trim(), src
+                    );
+                } catch (RuntimeException ignored) {
+                    // 情景记忆异常静默降级
+                }
+            }
+        } else if (request.correct() && validTriple && validUser && episodicMemoryStore != null) {
             try {
                 String tripleKey = UnderstandingEvidenceAssessor.tripleKey(subject, predicate, object);
-                scaffoldStateStore.saveRecentFeynmanGaps(userId, request.knowledgePoint().trim(), List.of(tripleKey));
-                gapQueued = true;
+                episodicMemoryStore.recordVerification(userId, tripleKey);
             } catch (RuntimeException ignored) {
-                // 缓存写入异常静默降级，不阻塞校准反馈
+                // 情景记忆验证异常静默降级
             }
         }
 

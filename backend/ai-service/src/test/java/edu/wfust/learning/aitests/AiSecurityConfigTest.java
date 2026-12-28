@@ -20,6 +20,7 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -129,6 +130,18 @@ class AiSecurityConfigTest {
         mvc.perform(get("/api/ai/admin/agent-observability/overview").header("Authorization", "Bearer admin-jwt"))
                 .andExpect(status().isOk());
 
+        mvc.perform(get("/api/ai/admin/agent-observability/golden-eval/latest")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/ai/admin/agent-observability/golden-eval/latest").header("Authorization", "Bearer student-jwt"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/ai/admin/agent-observability/golden-eval/latest").header("Authorization", "Bearer admin-jwt"))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/api/ai/admin/agent-observability/golden-eval/run")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/ai/admin/agent-observability/golden-eval/run").header("Authorization", "Bearer student-jwt"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/ai/admin/agent-observability/golden-eval/run").header("Authorization", "Bearer admin-jwt"))
+                .andExpect(status().isOk());
+
         mvc.perform(get("/api/ai/admin/ppt-pipeline/jobs")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/ai/admin/ppt-pipeline/jobs").header("Authorization", "Bearer student-jwt"))
                 .andExpect(status().isForbidden());
@@ -140,6 +153,24 @@ class AiSecurityConfigTest {
         mvc.perform(get("/api/ai/workspace/sess-1/files").header("Authorization", "Bearer admin-jwt"))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/ai/workspace/sess-1/files").header("Authorization", "Bearer student-jwt"))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/ai/memory")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/ai/memory").header("Authorization", "Bearer admin-jwt"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/ai/memory").header("Authorization", "Bearer student-jwt"))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/api/ai/memory/interaction")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/ai/memory/interaction").header("Authorization", "Bearer admin-jwt"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/ai/memory/interaction").header("Authorization", "Bearer student-jwt"))
+                .andExpect(status().isOk());
+
+        mvc.perform(delete("/api/ai/memory")).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/ai/memory").header("Authorization", "Bearer admin-jwt"))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/ai/memory").header("Authorization", "Bearer student-jwt"))
                 .andExpect(status().isOk());
     }
     @Test void runControlEndpointsRequireStudentRoleAndBlockAdminOrAnonymous() throws Exception {
@@ -208,8 +239,13 @@ class AiSecurityConfigTest {
         @GetMapping("/api/ai/hitl/proposals") String hitlList() { return "[]"; }
         @PostMapping("/api/ai/hitl/proposals/{proposalId}/approve") String hitlApprove(@PathVariable String proposalId) { return "ok"; }
         @GetMapping("/api/ai/admin/agent-observability/overview") String adminObsOverview() { return "{}"; }
+        @GetMapping("/api/ai/admin/agent-observability/golden-eval/latest") String adminGoldenLatest() { return "{}"; }
+        @PostMapping("/api/ai/admin/agent-observability/golden-eval/run") String adminGoldenRun() { return "{}"; }
         @GetMapping("/api/ai/admin/ppt-pipeline/jobs") String adminPptJobs() { return "[]"; }
         @GetMapping("/api/ai/workspace/{sessionId}/files") String workspaceFiles(@PathVariable String sessionId) { return "{}"; }
+        @GetMapping("/api/ai/memory") String memoryGet() { return "{}"; }
+        @PostMapping("/api/ai/memory/interaction") String memoryInteract() { return "{}"; }
+        @DeleteMapping("/api/ai/memory") String memoryClear() { return "{}"; }
         @PostMapping("/api/ai/runs/{runId}/steer") String runSteer(@PathVariable String runId) { return "{}"; }
         @GetMapping("/api/ai/runs/{runId}/checkpoints") String runCheckpoints(@PathVariable String runId) { return "{}"; }
         @PostMapping("/api/ai/runs/{runId}/resume") String runResume(@PathVariable String runId) { return "ok"; }

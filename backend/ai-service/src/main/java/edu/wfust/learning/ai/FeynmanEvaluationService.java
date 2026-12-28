@@ -10,6 +10,8 @@ import edu.wfust.learning.ai.agent.AgentObservabilityStore;
 import edu.wfust.learning.ai.agent.BoundedInMemoryAgentStateStore;
 import edu.wfust.learning.ai.agent.EvidenceAndAntiCheatMiddleware;
 import edu.wfust.learning.ai.agent.InputGuardAndBudgetMiddleware;
+import edu.wfust.learning.ai.agent.memory.AclSafeRedisEpisodicMemoryStore;
+import edu.wfust.learning.ai.agent.memory.EpisodicMemoryModels.MisconceptionSource;
 import edu.wfust.learning.ai.agent.scaffold.AclSafeRedisScaffoldStateStore;
 import edu.wfust.learning.common.pedagogy.KgMisconceptionInjector;
 import edu.wfust.learning.common.pedagogy.KgMisconceptionInjector.CritiqueCheck;
@@ -70,10 +72,16 @@ public class FeynmanEvaluationService {
     private final AgentStateStore stateStore;
     private final AgentObservabilityStore observabilityStore;
     private volatile AclSafeRedisScaffoldStateStore scaffoldStateStore;
+    private volatile AclSafeRedisEpisodicMemoryStore episodicMemoryStore;
 
     @Autowired(required = false)
     void setScaffoldStateStore(AclSafeRedisScaffoldStateStore scaffoldStateStore) {
         this.scaffoldStateStore = scaffoldStateStore;
+    }
+
+    @Autowired(required = false)
+    void setEpisodicMemoryStore(AclSafeRedisEpisodicMemoryStore episodicMemoryStore) {
+        this.episodicMemoryStore = episodicMemoryStore;
     }
 
     public FeynmanEvaluationService(PythonKnowledgeClient knowledgeClient,
@@ -584,19 +592,35 @@ public class FeynmanEvaluationService {
     }
 
     private void syncTuteeGapToScaffoldStore(String normUser, String topic, TripleFact gt, boolean conceptRepaired) {
-        AclSafeRedisScaffoldStateStore store = this.scaffoldStateStore;
-        if (store == null || normUser == null || "__anon__".equals(normUser) || gt == null) {
+        if (normUser == null || "__anon__".equals(normUser) || gt == null) {
             return;
         }
-        try {
-            if (conceptRepaired) {
-                store.saveRecentFeynmanGaps(normUser, topic, List.of());
-            } else {
-                String key = UnderstandingEvidenceAssessor.tripleKey(gt.subject(), gt.predicate(), gt.object());
-                store.saveRecentFeynmanGaps(normUser, topic, List.of(key));
+        String key = UnderstandingEvidenceAssessor.tripleKey(gt.subject(), gt.predicate(), gt.object());
+        AclSafeRedisScaffoldStateStore store = this.scaffoldStateStore;
+        if (store != null) {
+            try {
+                if (conceptRepaired) {
+                    store.saveRecentFeynmanGaps(normUser, topic, List.of());
+                } else {
+                    store.saveRecentFeynmanGaps(normUser, topic, List.of(key));
+                }
+            } catch (RuntimeException ignored) {
+                // 静默隔离缓存同步异常
             }
-        } catch (RuntimeException ignored) {
-            // 静默隔离缓存同步异常
+        }
+        AclSafeRedisEpisodicMemoryStore memStore = this.episodicMemoryStore;
+        if (memStore != null) {
+            try {
+                if (conceptRepaired) {
+                    memStore.recordVerification(normUser, key);
+                } else {
+                    memStore.recordMisconception(
+                            normUser, gt.subject(), gt.predicate(), gt.object(), topic, MisconceptionSource.TUTEE_BLIND_SPOT
+                    );
+                }
+            } catch (RuntimeException ignored) {
+                // 静默隔离情景记忆同步异常
+            }
         }
     }
 

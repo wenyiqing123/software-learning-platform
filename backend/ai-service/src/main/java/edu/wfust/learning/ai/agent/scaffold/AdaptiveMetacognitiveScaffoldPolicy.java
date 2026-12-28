@@ -2,6 +2,9 @@ package edu.wfust.learning.ai.agent.scaffold;
 
 import edu.wfust.learning.ai.AnswerRequest;
 import edu.wfust.learning.ai.agent.AgentScopeProperties;
+import edu.wfust.learning.ai.agent.memory.AclSafeRedisEpisodicMemoryStore;
+import edu.wfust.learning.ai.agent.memory.EpisodicMemoryModels.EpisodicMemorySnapshot;
+import edu.wfust.learning.ai.agent.memory.EpisodicMemoryModels.EpisodicMisconceptionEntry;
 import edu.wfust.learning.ai.agent.routing.TutorIntent;
 import edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteDecision;
 import edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels.ScaffoldDecision;
@@ -53,16 +56,16 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
     private final AclSafeRedisScaffoldStateStore stateStore;
     private final AgentScopeProperties properties;
     private final Clock clock;
+    private final AclSafeRedisEpisodicMemoryStore episodicMemoryStore;
 
     public AdaptiveMetacognitiveScaffoldPolicy(AclSafeRedisScaffoldStateStore stateStore) {
-        this(stateStore, new AgentScopeProperties(), Clock.systemUTC());
+        this(stateStore, new AgentScopeProperties(), Clock.systemUTC(), null);
     }
 
     AdaptiveMetacognitiveScaffoldPolicy(AclSafeRedisScaffoldStateStore stateStore, Clock clock) {
-        this(stateStore, new AgentScopeProperties(), clock);
+        this(stateStore, new AgentScopeProperties(), clock, null);
     }
 
-    @Autowired
     public AdaptiveMetacognitiveScaffoldPolicy(
             AclSafeRedisScaffoldStateStore stateStore,
             ObjectProvider<AgentScopeProperties> propertiesProvider
@@ -70,7 +73,22 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
         this(
                 stateStore,
                 propertiesProvider == null ? new AgentScopeProperties() : propertiesProvider.getIfAvailable(AgentScopeProperties::new),
-                Clock.systemUTC()
+                Clock.systemUTC(),
+                null
+        );
+    }
+
+    @Autowired
+    public AdaptiveMetacognitiveScaffoldPolicy(
+            AclSafeRedisScaffoldStateStore stateStore,
+            ObjectProvider<AgentScopeProperties> propertiesProvider,
+            ObjectProvider<AclSafeRedisEpisodicMemoryStore> episodicMemoryProvider
+    ) {
+        this(
+                stateStore,
+                propertiesProvider == null ? new AgentScopeProperties() : propertiesProvider.getIfAvailable(AgentScopeProperties::new),
+                Clock.systemUTC(),
+                episodicMemoryProvider == null ? null : episodicMemoryProvider.getIfAvailable()
         );
     }
 
@@ -79,9 +97,19 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
             AgentScopeProperties properties,
             Clock clock
     ) {
+        this(stateStore, properties, clock, null);
+    }
+
+    public AdaptiveMetacognitiveScaffoldPolicy(
+            AclSafeRedisScaffoldStateStore stateStore,
+            AgentScopeProperties properties,
+            Clock clock,
+            AclSafeRedisEpisodicMemoryStore episodicMemoryStore
+    ) {
         this.stateStore = stateStore;
         this.properties = properties == null ? new AgentScopeProperties() : properties;
         this.clock = clock == null ? Clock.systemUTC() : clock;
+        this.episodicMemoryStore = episodicMemoryStore;
     }
 
     public AclSafeRedisScaffoldStateStore stateStore() {
@@ -181,6 +209,28 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
                         signal == null ? null : signal.focusConceptMastery()
                 )
         );
+
+        EpisodicMisconceptionEntry matchedEpisodicEntry = null;
+        if (episodicMemoryStore != null
+                && properties.getScaffolding().isEpisodicMemoryEnabled()
+                && userId != null && !userId.isBlank()
+                && !"__anon__".equals(userId.trim())
+                && !"anonymous".equalsIgnoreCase(userId.trim())) {
+            try {
+                EpisodicMemorySnapshot episodicSnapshot = episodicMemoryStore.loadSnapshot(userId);
+                if (!isStall && assessment.misconceptions().isEmpty()
+                        && !assessment.newlyVerifiedLinkKeys().isEmpty()
+                        && !episodicSnapshot.activeEntries().isEmpty()) {
+                    for (String verifiedKey : assessment.newlyVerifiedLinkKeys()) {
+                        var outcome = episodicMemoryStore.recordVerification(userId, verifiedKey);
+                        episodicSnapshot = outcome.snapshot();
+                    }
+                }
+                matchedEpisodicEntry = findMatchingEpisodicEntry(episodicSnapshot, question, retrievedTriples);
+            } catch (RuntimeException ignored) {
+                // 跨会话情景记忆异常静默隔离，不阻塞主对话支架
+            }
+        }
 
         boolean explicitUnderstoodPhrase = EXPLICIT_UNDERSTOOD_PATTERN.matcher(question).find();
         boolean realSelfBridged = prevActive && !isStall && assessment.misconceptions().isEmpty()
@@ -394,8 +444,25 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
             extraTail = elevatedLoadBailout
                     ? buildBailoutExplainTail(targetLink)
                     : "\n[教学策略 · 直接结构化精讲] 请结合当前课程图谱证据给出结构清晰的完整归纳与 `[序号]` 引文，无需继续反问。";
+        } else if (!isSocraticGuidanceTurn && !automationBias && !"TARGETED_PROBE".equals(override)
+                && matchedEpisodicEntry != null) {
+            stage = MetacognitiveStage.MONITORING;
+            move = PedagogicalMove.DIRECT_EXPLAIN;
+            nextStallCount = 0;
+            nextProbeTurns = 0;
+            nextTurnsInCycle = 1;
+            adaptationMode = "EPISODIC_MEMORY_REMINDER";
+            String relText = matchedEpisodicEntry.subject() + " -> "
+                    + matchedEpisodicEntry.predicate() + " -> " + matchedEpisodicEntry.object();
+            summary = "命中跨会话易混记忆（「" + relText + "」），已附加非剧透关系辨析提醒。";
+            extraTail = buildEpisodicMemoryTail(matchedEpisodicEntry);
         } else {
             return ScaffoldDecision.none();
+        }
+
+        if (matchedEpisodicEntry != null && !"EPISODIC_MEMORY_REMINDER".equals(adaptationMode)) {
+            extraTail = extraTail + "\n" + buildEpisodicMemoryTail(matchedEpisodicEntry);
+            summary = summary + "（含跨会话易混记忆提醒）";
         }
 
         // 在已激活的 P/M/A 阶段叠加 LAS-SRL 学情感知适配说明
@@ -581,6 +648,50 @@ public class AdaptiveMetacognitiveScaffoldPolicy {
             list.add(new EvidenceTripleInput(i + 1, t.subject(), t.predicate(), t.object(), quote, quals));
         }
         return List.copyOf(list);
+    }
+
+    private static String buildEpisodicMemoryTail(EpisodicMisconceptionEntry entry) {
+        String rel = entry.subject() + " -> " + entry.predicate() + " -> " + entry.object();
+        return "[跨会话易混记忆提醒] 该生过往曾对关系「" + rel + "」存在混淆（巩固进度 "
+                + entry.verifiedCount() + "/" + entry.targetVerifyCount()
+                + "），请在解答关联概念时用 1 句自然点明该关系的准确方向与适用条件，严禁泄露任何题库选项答案。";
+    }
+
+    private static EpisodicMisconceptionEntry findMatchingEpisodicEntry(
+            EpisodicMemorySnapshot snapshot,
+            String question,
+            List<PythonTriple> triples
+    ) {
+        if (snapshot == null || snapshot.activeEntries().isEmpty()) {
+            return null;
+        }
+        String qLower = question == null ? "" : question.trim().toLowerCase(Locale.ROOT);
+        for (EpisodicMisconceptionEntry entry : snapshot.activeEntries()) {
+            if (entry == null) {
+                continue;
+            }
+            String s = entry.subject() == null ? "" : entry.subject().trim().toLowerCase(Locale.ROOT);
+            String o = entry.object() == null ? "" : entry.object().trim().toLowerCase(Locale.ROOT);
+            if ((s.length() >= 2 && qLower.contains(s)) || (o.length() >= 2 && qLower.contains(o))) {
+                return entry;
+            }
+            if (triples != null) {
+                int limit = Math.min(6, triples.size());
+                for (int i = 0; i < limit; i++) {
+                    PythonTriple t = triples.get(i);
+                    if (t == null) {
+                        continue;
+                    }
+                    String ts = t.subject() == null ? "" : t.subject().trim().toLowerCase(Locale.ROOT);
+                    String to = t.object() == null ? "" : t.object().trim().toLowerCase(Locale.ROOT);
+                    if ((!s.isEmpty() && (s.equals(ts) || s.equals(to)))
+                            || (!o.isEmpty() && (o.equals(ts) || o.equals(to)))) {
+                        return entry;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private static String buildTargetedProbeTail(TargetMissingLink target, int probeTurn, int maxProbeTurns) {

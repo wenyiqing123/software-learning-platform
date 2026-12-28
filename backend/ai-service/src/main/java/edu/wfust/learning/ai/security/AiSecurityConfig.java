@@ -31,6 +31,7 @@ public class AiSecurityConfig {
                         .requestMatchers("/api/ai/wrong-question/**").hasRole("STUDENT")
                         .requestMatchers("/api/ai/hitl/**").hasRole("STUDENT")
                         .requestMatchers("/api/ai/workspace/**").hasRole("STUDENT")
+                        .requestMatchers("/api/ai/memory", "/api/ai/memory/**").hasRole("STUDENT")
                         .requestMatchers("/api/ai/runs/**").hasRole("STUDENT")
                         .requestMatchers("/api/ai/micro-lesson").hasRole("ADMIN")
                         .requestMatchers("/api/ai/admin/**").hasRole("ADMIN")

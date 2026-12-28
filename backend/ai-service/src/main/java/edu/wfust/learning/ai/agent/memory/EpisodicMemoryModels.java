@@ -1,0 +1,86 @@
+package edu.wfust.learning.ai.agent.memory;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 跨会话学习者结构化迷思情景记忆（Episodic Misconception Memory）数据模型。
+ * 严格仅保存清洗后的课程知识图谱三元组结构化关系，绝不存储原始对话语句或题库标准答案。
+ */
+public final class EpisodicMemoryModels {
+    private EpisodicMemoryModels() {
+    }
+
+    public enum MisconceptionSource {
+        JOL_ILLUSION("JOL 流畅性错觉"),
+        JOL_GAP("脱辅微测缺口"),
+        TUTEE_BLIND_SPOT("学伴挑错盲区"),
+        WRONG_QUESTION_MICRO_CHECK("错题关系辨析"),
+        EAPD_MISCONCEPTION("对话关系偏差");
+
+        private final String label;
+
+        MisconceptionSource(String label) {
+            this.label = label;
+        }
+
+        public String label() {
+            return label;
+        }
+
+        public static MisconceptionSource fromCode(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return WRONG_QUESTION_MICRO_CHECK;
+            }
+            String normalized = raw.trim().toUpperCase(Locale.ROOT);
+            for (MisconceptionSource candidate : values()) {
+                if (candidate.name().equals(normalized)) {
+                    return candidate;
+                }
+            }
+            return WRONG_QUESTION_MICRO_CHECK;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record EpisodicMisconceptionEntry(
+            String entryId,
+            String subject,
+            String predicate,
+            String object,
+            String tripleKey,
+            String knowledgePoint,
+            String source,
+            String sourceLabel,
+            int occurrenceCount,
+            int verifiedCount,
+            int targetVerifyCount,
+            String updatedAt
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record EpisodicMemorySnapshot(
+            List<EpisodicMisconceptionEntry> activeEntries,
+            int totalGraduatedCount,
+            String updatedAt
+    ) {
+        public EpisodicMemorySnapshot {
+            activeEntries = activeEntries == null ? List.of() : List.copyOf(activeEntries);
+            totalGraduatedCount = Math.max(0, totalGraduatedCount);
+        }
+
+        public static EpisodicMemorySnapshot empty() {
+            return new EpisodicMemorySnapshot(List.of(), 0, "");
+        }
+    }
+
+    public record VerificationOutcome(
+            boolean graduatedThisTurn,
+            String graduatedRelation,
+            EpisodicMemorySnapshot snapshot
+    ) {
+    }
+}
