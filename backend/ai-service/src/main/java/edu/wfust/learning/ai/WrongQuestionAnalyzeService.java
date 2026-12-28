@@ -2,13 +2,19 @@ package edu.wfust.learning.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.beans.factory.annotation.Autowired;
+import edu.wfust.learning.ai.WrongQuestionAnalyzeModels.FaithfulnessGuardSummary;
 import edu.wfust.learning.ai.WrongQuestionAnalyzeModels.StaticDiagnosisItem;
 import edu.wfust.learning.ai.WrongQuestionAnalyzeModels.TripleInput;
 import edu.wfust.learning.ai.WrongQuestionAnalyzeModels.TripleInsight;
 import edu.wfust.learning.ai.WrongQuestionAnalyzeModels.WrongQuestionAnalyzeRequest;
 import edu.wfust.learning.ai.WrongQuestionAnalyzeModels.WrongQuestionAnalyzeResponse;
+import edu.wfust.learning.ai.agent.AgentScopeProperties;
 import edu.wfust.learning.ai.client.PythonKnowledgeClient;
+import edu.wfust.learning.common.faithfulness.FaithfulnessModels.EvidenceTripleInput;
+import edu.wfust.learning.common.faithfulness.FaithfulnessModels.FaithfulnessAuditReport;
+import edu.wfust.learning.common.faithfulness.KnowledgeFaithfulnessAuditor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.stereotype.Service;
 
@@ -44,13 +50,35 @@ public class WrongQuestionAnalyzeService {
     private final AiModelClient aiModelClient;
     private final KnowledgeRetrievalEnhancer retrievalEnhancer;
     private final ObjectMapper objectMapper;
+    private final AgentScopeProperties properties;
 
-    @Autowired
     public WrongQuestionAnalyzeService(
             AiModelClient aiModelClient,
             KnowledgeRetrievalEnhancer retrievalEnhancer
     ) {
-        this(aiModelClient, retrievalEnhancer, new ObjectMapper());
+        this(aiModelClient, retrievalEnhancer, new ObjectMapper(), new AgentScopeProperties());
+    }
+
+    public WrongQuestionAnalyzeService(
+            AiModelClient aiModelClient,
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            AgentScopeProperties properties
+    ) {
+        this(aiModelClient, retrievalEnhancer, new ObjectMapper(), properties);
+    }
+
+    @Autowired
+    public WrongQuestionAnalyzeService(
+            AiModelClient aiModelClient,
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            ObjectProvider<AgentScopeProperties> propertiesProvider
+    ) {
+        this(
+                aiModelClient,
+                retrievalEnhancer,
+                new ObjectMapper(),
+                propertiesProvider == null ? new AgentScopeProperties() : propertiesProvider.getIfAvailable(AgentScopeProperties::new)
+        );
     }
 
     WrongQuestionAnalyzeService(
@@ -58,9 +86,19 @@ public class WrongQuestionAnalyzeService {
             KnowledgeRetrievalEnhancer retrievalEnhancer,
             ObjectMapper objectMapper
     ) {
+        this(aiModelClient, retrievalEnhancer, objectMapper, new AgentScopeProperties());
+    }
+
+    WrongQuestionAnalyzeService(
+            AiModelClient aiModelClient,
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            ObjectMapper objectMapper,
+            AgentScopeProperties properties
+    ) {
         this.aiModelClient = aiModelClient;
         this.retrievalEnhancer = retrievalEnhancer;
-        this.objectMapper = objectMapper;
+        this.objectMapper = objectMapper == null ? new ObjectMapper() : objectMapper;
+        this.properties = properties == null ? new AgentScopeProperties() : properties;
     }
 
     public WrongQuestionAnalyzeResponse analyze(WrongQuestionAnalyzeRequest request) {
@@ -74,12 +112,84 @@ public class WrongQuestionAnalyzeService {
                     : null;
             WrongQuestionAnalyzeResponse parsed = parseJsonResponse(rawText, triples);
             if (parsed != null) {
-                return parsed;
+                return applyFaithfulnessGuard(request, parsed, triples);
             }
         } catch (RuntimeException ignored) {
             // LLM 调用超时、不可用或解析失败时平滑降级到规则兜底
         }
         return ruleFallback(request, triples);
+    }
+
+    private WrongQuestionAnalyzeResponse applyFaithfulnessGuard(
+            WrongQuestionAnalyzeRequest request,
+            WrongQuestionAnalyzeResponse parsed,
+            List<TripleInput> triples
+    ) {
+        boolean guardEnabled = properties == null
+                || properties.getFaithfulness() == null
+                || properties.getFaithfulness().isWrongAnalysisGuardEnabled();
+        if (!guardEnabled || triples == null || triples.isEmpty()) {
+            return parsed;
+        }
+        List<EvidenceTripleInput> evidenceInputs = new ArrayList<>(triples.size());
+        for (int i = 0; i < triples.size(); i++) {
+            TripleInput t = triples.get(i);
+            if (t != null && t.subject() != null && !t.subject().isBlank()
+                    && t.object() != null && !t.object().isBlank()) {
+                evidenceInputs.add(new EvidenceTripleInput(
+                        evidenceInputs.size() + 1,
+                        t.subject(),
+                        t.predicate() == null ? "" : t.predicate(),
+                        t.object()
+                ));
+            }
+        }
+        if (evidenceInputs.isEmpty()) {
+            return parsed;
+        }
+        String checkText = prepareFactTextForFaithfulnessAudit(parsed.rootCause(), parsed.conceptContrast());
+        if (checkText.isBlank()) {
+            return parsed;
+        }
+        FaithfulnessAuditReport report = KnowledgeFaithfulnessAuditor
+                .audit(request.questionStem(), checkText, evidenceInputs)
+                .orElse(null);
+        if (report == null) {
+            return parsed;
+        }
+        if (report.contradictedClaims() > 0) {
+            WrongQuestionAnalyzeResponse fallback = ruleFallback(request, triples);
+            return new WrongQuestionAnalyzeResponse(
+                    fallback.errorType(),
+                    fallback.rootCause(),
+                    fallback.conceptContrast(),
+                    fallback.relatedTriples(),
+                    fallback.remediationSteps(),
+                    "RULE_FAITHFULNESS_GUARD",
+                    new FaithfulnessGuardSummary(
+                            "GUARD_FALLBACK",
+                            report.symbolicEntailment(),
+                            report.contradictedClaims(),
+                            evidenceInputs.size(),
+                            true
+                    )
+            );
+        }
+        return new WrongQuestionAnalyzeResponse(
+                parsed.errorType(),
+                parsed.rootCause(),
+                parsed.conceptContrast(),
+                parsed.relatedTriples(),
+                parsed.remediationSteps(),
+                parsed.source(),
+                new FaithfulnessGuardSummary(
+                        report.riskLevel(),
+                        report.symbolicEntailment(),
+                        0,
+                        evidenceInputs.size(),
+                        false
+                )
+        );
     }
 
     private List<TripleInput> resolveTriples(WrongQuestionAnalyzeRequest request) {
@@ -291,6 +401,29 @@ public class WrongQuestionAnalyzeService {
         );
 
         return new WrongQuestionAnalyzeResponse(errorType, rootCause.toString(), conceptContrast, insights, steps, "RULE_FALLBACK");
+    }
+
+    private static String prepareFactTextForFaithfulnessAudit(String rootCause, String conceptContrast) {
+        String combined = (rootCause == null ? "" : rootCause.trim())
+                + "。"
+                + (conceptContrast == null ? "" : conceptContrast.trim());
+        String[] rawClauses = combined.split("[。！？；，,\\n\\r]+");
+        List<String> factClauses = new ArrayList<>();
+        for (String clause : rawClauses) {
+            if (clause == null) {
+                continue;
+            }
+            String trimmed = clause.trim();
+            if (trimmed.length() < 6) {
+                continue;
+            }
+            // 过滤归因学生错选心态的子句（如“而你误将其当作不...”“你误选了B”），避免将对误区的复述误判为 AI 事实矛盾
+            if (trimmed.matches(".*(?:你误|误将其|误以为|误认为|误把|错选|误选|错以为).*")) {
+                continue;
+            }
+            factClauses.add(trimmed);
+        }
+        return String.join("。", factClauses);
     }
 
     private static String extractJsonObject(String text) {
