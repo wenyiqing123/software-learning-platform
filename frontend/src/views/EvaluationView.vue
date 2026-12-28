@@ -4,7 +4,9 @@ import { Check, CircleAlert, Clock3, FileCheck2, ShieldCheck } from '@lucide/vue
 import { RouterLink, useRoute } from 'vue-router'
 import { apiError, learningApi, type EvaluationSession } from '../api/client'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SectionHeading from '../components/SectionHeading.vue'
+import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 
 const route = useRoute()
 const consentAccepted = ref(false)
@@ -308,7 +310,18 @@ onBeforeUnmount(() => {
     <div v-if="error" class="inline-notice error-notice" role="alert"><CircleAlert :size="16" />{{ error }}</div>
     <div v-if="notice" class="inline-notice success" role="status"><Check :size="16" />{{ notice }}</div>
 
-    <section v-if="!session" class="content-section evaluation-consent">
+    <SkeletonCrossfade
+      :loading="loading && !session"
+      :has-content="!loading || Boolean(session) || Boolean(error)"
+      :delay-ms="0"
+      min-height="320px"
+      label="正在读取评估会话"
+    >
+      <template #skeleton="{ exiting }">
+        <ContentSkeleton variant="report" :delay-ms="0" :exiting="exiting" label="正在读取评估会话" />
+      </template>
+
+      <section v-if="!session" class="content-section evaluation-consent">
       <div class="evaluation-consent-copy">
         <p class="eyebrow">开始前说明</p>
         <h2>自愿参与，数据用于去标识化统计</h2>
@@ -425,6 +438,7 @@ onBeforeUnmount(() => {
         <button class="button button-outline button-small" :disabled="saving || delayedScore === null" @click="measure('DELAYED')">保存延后测验</button>
       </section>
     </section>
+    </SkeletonCrossfade>
 
     <ConfirmDialog
       :open="confirmAbandonOpen"

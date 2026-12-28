@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import router, { clearRoleCache } from './router'
+import router, {
+  CHUNK_RELOAD_STORAGE_KEY,
+  clearRoleCache,
+  clearRouteLoadError,
+  handleRouteLoadError,
+  isDynamicImportError,
+  routeLoadError,
+} from './router'
 
 const learning = vi.hoisted(() => ({ currentUser: vi.fn() }))
 vi.mock('./api/client', () => ({ learningApi: learning }))
@@ -42,7 +49,9 @@ const ADMIN_LEGACY_ROUTES = [
 
 beforeEach(async () => {
   localStorage.clear()
+  sessionStorage.clear()
   clearRoleCache()
+  clearRouteLoadError()
   learning.currentUser.mockReset()
   await router.push('/login')
 })
@@ -168,5 +177,44 @@ describe('role-aware router', () => {
     learning.currentUser.mockResolvedValue({ role: 'ADMIN', username: 'admin' })
     await router.push('/teaching-dashboard')
     expect(learning.currentUser).toHaveBeenCalledTimes(2)
+  })
+
+  it('detects dynamic import and Vite outdated optimize dep failures accurately', () => {
+    expect(isDynamicImportError(new TypeError('Failed to fetch dynamically imported module: http://127.0.0.1:5173/src/views/DashboardView.vue'))).toBe(true)
+    expect(isDynamicImportError(new Error('504 (Outdated Optimize Dep)'))).toBe(true)
+    expect(isDynamicImportError(new Error('Importing a module script failed.'))).toBe(true)
+    expect(isDynamicImportError(new Error('error loading dynamically imported module'))).toBe(true)
+    expect(isDynamicImportError(new Error('Network timeout'))).toBe(false)
+    expect(isDynamicImportError(null)).toBe(false)
+  })
+
+  it('triggers a single reload on chunk error and falls back to routeLoadError without infinite loops', async () => {
+    const reloadFn = vi.fn()
+    const chunkErr = new TypeError('Failed to fetch dynamically imported module: /src/views/DashboardView.vue')
+
+    expect(handleRouteLoadError(chunkErr, '/dashboard', reloadFn)).toBe('RELOADED')
+    expect(reloadFn).toHaveBeenCalledTimes(1)
+    expect(reloadFn).toHaveBeenCalledWith('/dashboard')
+    expect(sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBeTruthy()
+    expect(routeLoadError.value).toBe('')
+
+    // 短期内再次失败应停止自动刷新，转为可见错误态
+    expect(handleRouteLoadError(chunkErr, '/dashboard', reloadFn)).toBe('ERROR_SHOWN')
+    expect(reloadFn).toHaveBeenCalledTimes(1)
+    expect(routeLoadError.value).toContain('加载失败')
+
+    // 成功完成导航后应清理错误态与重载节流标记
+    localStorage.setItem('slp-access-token', 'student-token')
+    learning.currentUser.mockResolvedValue({ role: 'STUDENT', username: 'student' })
+    await router.push('/dashboard')
+    expect(routeLoadError.value).toBe('')
+    expect(sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY)).toBeNull()
+  })
+
+  it('sets routeLoadError without reloading for non-chunk router errors', () => {
+    const reloadFn = vi.fn()
+    expect(handleRouteLoadError(new Error('unexpected guard error'), '/dashboard', reloadFn)).toBe('ERROR_SHOWN')
+    expect(reloadFn).not.toHaveBeenCalled()
+    expect(routeLoadError.value).toContain('加载失败')
   })
 })

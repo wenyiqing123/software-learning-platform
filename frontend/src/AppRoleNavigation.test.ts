@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import App from './App.vue'
+import { clearRouteLoadError, routeLoadError } from './router'
 
 const session = vi.hoisted(() => ({
   user: { value: { id: 1, username: 'admin', displayName: '管理员', role: 'ADMIN' } },
@@ -75,6 +76,7 @@ describe('App role navigation', () => {
     metricsState.overview.value = null
     metricsState.dueReviewCount.value = 0
     metricsState.dueFlashcardCount.value = 0
+    clearRouteLoadError()
   })
   it('renders two-level administrator navigation with active submenus, breadcrumb sync and collapsed flyout', async () => {
     session.user.value = { id: 1, username: 'admin', displayName: '管理员', role: 'ADMIN' }
@@ -628,6 +630,36 @@ describe('App role navigation', () => {
       await flushPromises()
       expect(wrapper.get('[data-testid="nav-group-count-practice"]').text()).toBe('99+')
     } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows immediate shimmer skeleton without duplicate root breadcrumb before initial route resolves, and renders retry card on route load error', async () => {
+    session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: () => new Promise(() => {}) },
+        ...BASE_NAV_ROUTES,
+      ],
+    })
+    // 故意不 await router.isReady()，模拟首屏路由尚未提交时 App.vue 先挂载的场景
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+    await flushPromises()
+
+    try {
+      expect(wrapper.get('.breadcrumb').text().replace(/\s+/g, ' ').trim()).toBe('学习空间')
+      const fallback = wrapper.get('[data-testid="route-loading-skeleton"]')
+      const skeleton = fallback.get('[data-testid="content-skeleton"]')
+      expect(skeleton.attributes('role')).toBe('status')
+      expect(skeleton.attributes('style') || '').toContain('--skeleton-delay: 0ms')
+
+      routeLoadError.value = '页面资源加载失败，请重试加载。'
+      await flushPromises()
+      expect(wrapper.get('[data-testid="route-load-error"]').text()).toContain('页面资源加载失败')
+      expect(wrapper.get('[data-testid="route-load-error"] button').text()).toContain('重新加载')
+    } finally {
+      clearRouteLoadError()
       wrapper.unmount()
     }
   })

@@ -25,6 +25,7 @@ const router = useRouter()
 
 const isStudentMode = computed(() => Boolean(props.studentTaskMode || route.path === '/experiment-run'))
 const assignedTask = ref<ExperimentAssignment | null>(null)
+const loadingAssignedTask = ref(false)
 
 interface Answer {
   mode: string
@@ -291,6 +292,9 @@ const summary = computed(() => {
 
 onMounted(async () => {
   if (isStudentMode.value) {
+    // 清除管理员示例题干，避免指派题干加载前短暂误显
+    question.value = ''
+    loadingAssignedTask.value = true
     try {
       const assignments = await learningApi.experimentAssignments()
       const matched = assignments.find(a =>
@@ -305,6 +309,8 @@ onMounted(async () => {
       }
     } catch (e) {
       error.value = apiError(e, '获取实验任务指派失败')
+    } finally {
+      loadingAssignedTask.value = false
     }
   } else {
     try {
@@ -827,7 +833,19 @@ defineExpose({
           </label>
           <div v-else class="readonly-task-stem">
             <span class="eyebrow">指派实验题干（只读）</span>
-            <p class="task-question-display">{{ question || '正在加载指派题目…' }}</p>
+            <div
+              v-if="loadingAssignedTask || (!question && !error)"
+              class="task-stem-skeleton"
+              role="status"
+              aria-busy="true"
+              aria-label="正在加载指派题目"
+              data-testid="student-task-stem-skeleton"
+            >
+              <span class="shimmer-surface task-stem-skeleton-line"></span>
+              <span class="shimmer-surface task-stem-skeleton-line is-short"></span>
+            </div>
+            <p v-else-if="question" class="task-question-display">{{ question }}</p>
+            <p v-else class="task-question-display task-question-empty">暂未获取到指派题目，请检查上方提示后重试。</p>
           </div>
           <label v-if="!isStudentMode" for="reference-answer">
             参考答案（可选）
@@ -1637,5 +1655,26 @@ defineExpose({
     white-space: normal;
     overflow-wrap: anywhere;
   }
+}
+
+.task-stem-skeleton {
+  display: grid;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.task-stem-skeleton-line {
+  display: block;
+  width: 100%;
+  height: 16px;
+  border-radius: var(--radius-xs);
+}
+
+.task-stem-skeleton-line.is-short {
+  width: 62%;
+}
+
+.task-question-empty {
+  color: var(--text-muted);
 }
 </style>

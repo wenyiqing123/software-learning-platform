@@ -3,6 +3,15 @@ import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
   plugins: [vue()],
+  optimizeDeps: {
+    // 预打包路由懒加载引用的 ECharts 子路径，防止冷启动首次跳入首页时触发全量依赖重优化与重载
+    include: [
+      'echarts/core',
+      'echarts/charts',
+      'echarts/components',
+      'echarts/renderers',
+    ],
+  },
   build: {
     // Graph renderers are route-level vendor chunks; keep the warning threshold
     // aligned with the largest renderer after the actual split, not the app shell.

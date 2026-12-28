@@ -24,9 +24,11 @@ import {
 } from './domain/navigation'
 import ChangePasswordDialog from './components/ChangePasswordDialog.vue'
 import CommandPalette from './components/CommandPalette.vue'
+import ContentSkeleton, { type SkeletonVariant } from './components/ContentSkeleton.vue'
 import FocusTimerFloatingWidget from './components/FocusTimerFloatingWidget.vue'
 import HoverMenu from './components/HoverMenu.vue'
 import KeyboardShortcutsModal from './components/KeyboardShortcutsModal.vue'
+import { clearRouteLoadError, routeLoadError } from './router'
 import { resetFocusTimer } from './composables/useFocusTimer'
 import { prefetchRoute, prefetchRoutes } from './domain/routePrefetch'
 import { isEditableShortcutContext } from './domain/shortcuts'
@@ -279,6 +281,48 @@ const breadcrumbCurrentLabel = computed(() => {
   if (matched) return matched.label
   return titles[activeNavPath.value] || titles[route.path] || (isAdmin.value ? '管理工作台' : '学习空间')
 })
+const showBreadcrumbSubSegment = computed(() => (
+  Boolean(breadcrumbGroup.value || breadcrumbSiblings.value.length || activePath.value !== '/')
+))
+const routeSkeletonVariant = computed<SkeletonVariant>(() => {
+  const path = activeNavPath.value
+  if (path === '/' || path === '/dashboard' || path === '/learning-report' || path === '/evaluation') return 'report'
+  if (path === '/teaching-dashboard') return 'teaching-dashboard'
+  if (path === '/courses') return 'reading'
+  if (path === '/notes') return 'notes'
+  if (path === '/micro-lessons') return 'lesson'
+  if (path === '/knowledge') return 'graph-canvas'
+  if (path === '/mastery-map') return 'graph-mastery'
+  if (path === '/practice' || path === '/adaptive-practice') return 'graph-quiz'
+  if (path === '/review' || path === '/flashcards') return 'flashcard'
+  if (path === '/recommendations') return 'deck'
+  if (
+    path === '/wrong-book'
+    || path === '/study-plan'
+    || path === '/experiment-tasks'
+    || path === '/admin/users'
+    || path === '/admin/content'
+    || path === '/admin/experiments'
+  ) {
+    return 'list'
+  }
+  return 'cards'
+})
+function retryRouteLoad() {
+  clearRouteLoadError()
+  try {
+    sessionStorage.removeItem('slp:router-chunk-reload')
+  } catch {
+    // 忽略隐私模式存储异常
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.location.reload()
+    } catch {
+      void router.replace(route.fullPath || homePath.value)
+    }
+  }
+}
 function onBreadcrumbMenuOpen() {
   healthOpen.value = false
   userMenuOpen.value = false
@@ -634,7 +678,7 @@ const currentYear = new Date().getFullYear()
             >
               {{ breadcrumbGroup.label }}
             </RouterLink>
-            <i aria-hidden="true">/</i>
+            <i v-if="showBreadcrumbSubSegment" aria-hidden="true">/</i>
             <HoverMenu
               v-if="breadcrumbSiblings.length"
               v-model:open="breadcrumbMenuOpen"
@@ -695,7 +739,7 @@ const currentYear = new Date().getFullYear()
                 </RouterLink>
               </template>
             </HoverMenu>
-            <strong v-else>{{ breadcrumbCurrentLabel }}</strong>
+            <strong v-else-if="showBreadcrumbSubSegment">{{ breadcrumbCurrentLabel }}</strong>
           </nav>
         </div>
 
@@ -847,8 +891,27 @@ const currentYear = new Date().getFullYear()
         <div v-if="roleNotice" class="inline-notice role-notice" role="status">{{ roleNotice }}</div>
         <div v-if="session.error.value" class="inline-notice" role="alert">{{ session.error.value }}<button class="text-button" @click="session.refresh()">重试</button></div>
         <RouterView v-slot="{ Component }">
+          <div v-if="routeLoadError && Component" class="inline-notice" role="alert" data-testid="route-load-error-banner">{{ routeLoadError }}<button class="text-button" @click="retryRouteLoad">重新加载</button></div>
           <Transition name="route-fade" mode="out-in" @before-enter="onRouteBeforeEnter">
-            <component :is="Component" :key="route.path" @navigate="navigate" />
+            <section
+              v-if="routeLoadError && !Component"
+              key="route-error"
+              class="route-fallback-error"
+              role="alert"
+              data-testid="route-load-error"
+            >
+              <p>{{ routeLoadError }}</p>
+              <button type="button" class="button button-outline" @click="retryRouteLoad">重新加载</button>
+            </section>
+            <component :is="Component" v-else-if="Component" :key="route.path" @navigate="navigate" />
+            <div
+              v-else
+              key="route-skeleton"
+              class="route-fallback-skeleton"
+              data-testid="route-loading-skeleton"
+            >
+              <ContentSkeleton :variant="routeSkeletonVariant" :delay-ms="0" label="正在加载页面…" />
+            </div>
           </Transition>
         </RouterView>
       </div>
@@ -948,3 +1011,26 @@ const currentYear = new Date().getFullYear()
   </Teleport>
   </ElConfigProvider>
 </template>
+
+<style scoped>
+.route-fallback-skeleton {
+  min-width: 0;
+}
+
+.route-fallback-error {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 40px 24px;
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.route-fallback-error p {
+  margin: 0;
+}
+</style>

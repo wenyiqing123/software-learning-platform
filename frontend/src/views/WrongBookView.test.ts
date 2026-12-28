@@ -192,4 +192,13 @@ describe('WrongBookView', () => {
     downloadSpy.mockRestore()
     wrapper.unmount()
   })
+
+  it('renders load error and retry button when initial wrong-book fetch fails', async () => {
+    learning.wrongBook.mockRejectedValueOnce(new Error('network down'))
+    const { wrapper } = await mountPage()
+
+    expect(wrapper.text()).toContain('暂时无法读取错题')
+    expect(wrapper.text()).toContain('重试加载')
+    wrapper.unmount()
+  })
 })

@@ -264,6 +264,22 @@ describe('student task restricted mode', () => {
     const wrapperForbidden = await renderStudentExperiments('/experiment-run?taskId=101')
     expect(wrapperForbidden.find('[role="alert"]').text()).toContain('403 Forbidden: 学生无权访问该资源')
   })
+
+  it('shows shimmer skeleton instead of plain loading text before assigned student question loads', async () => {
+    experimentApi.experimentAssignments.mockReturnValue(new Promise(() => {}))
+    const memoryRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/experiment-run', component: ExperimentsView, props: { studentTaskMode: true } }],
+    })
+    await memoryRouter.push('/experiment-run?taskId=101&assignmentId=5')
+    await memoryRouter.isReady()
+    const wrapper = mount(ExperimentsView, { props: { studentTaskMode: true }, global: { plugins: [memoryRouter] } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="student-task-stem-skeleton"]').exists()).toBe(true)
+    expect(wrapper.find('.readonly-task-stem').text()).not.toContain('正在加载指派题目…')
+    wrapper.unmount()
+  })
 })
 
 describe('fixed experiment suite manifest (M3-T12)', () => {

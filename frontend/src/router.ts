@@ -1,8 +1,77 @@
+import { ref } from 'vue'
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { learningApi } from './api/client'
 import { ROUTE_VIEW_LOADERS } from './domain/routePrefetch'
 
 export type UserRole = 'STUDENT' | 'ADMIN'
+
+export const CHUNK_RELOAD_STORAGE_KEY = 'slp:router-chunk-reload'
+const CHUNK_RELOAD_COOLDOWN_MS = 15_000
+
+const DYNAMIC_IMPORT_ERROR_PATTERNS = [
+  'failed to fetch dynamically imported module',
+  'importing a module script failed',
+  'error loading dynamically imported module',
+  'outdated optimize dep',
+]
+
+export const routeLoadError = ref('')
+
+export function clearRouteLoadError() {
+  routeLoadError.value = ''
+}
+
+export function isDynamicImportError(error: unknown): boolean {
+  const message = error instanceof Error
+    ? error.message
+    : typeof error === 'string'
+      ? error
+      : ''
+  if (!message) return false
+  const lower = message.toLowerCase()
+  return DYNAMIC_IMPORT_ERROR_PATTERNS.some((pattern) => lower.includes(pattern))
+}
+
+function defaultReload(targetPath?: string) {
+  if (typeof window === 'undefined') return
+  try {
+    if (targetPath && targetPath !== window.location.pathname + window.location.search + window.location.hash) {
+      window.location.assign(targetPath)
+    } else {
+      window.location.reload()
+    }
+  } catch {
+    // 忽略测试环境不支持页面导航异常
+  }
+}
+
+export function handleRouteLoadError(
+  error: unknown,
+  targetPath?: string,
+  reloadFn: (target?: string) => void = defaultReload,
+): 'RELOADED' | 'ERROR_SHOWN' {
+  if (isDynamicImportError(error)) {
+    let shouldReload = true
+    try {
+      const last = Number(sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY) || '0')
+      if (Number.isFinite(last) && last > 0 && Date.now() - last < CHUNK_RELOAD_COOLDOWN_MS) {
+        shouldReload = false
+      } else {
+        sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(Date.now()))
+      }
+    } catch {
+      // sessionStorage 不可用时允许回退为可见错误态，避免死循环刷新
+      shouldReload = false
+    }
+    if (shouldReload) {
+      clearRouteLoadError()
+      reloadFn(targetPath)
+      return 'RELOADED'
+    }
+  }
+  routeLoadError.value = '页面资源加载失败，请重试加载。'
+  return 'ERROR_SHOWN'
+}
 
 export function homeForRole(role: string | null | undefined) {
   return role === 'ADMIN' ? '/teaching-dashboard' : '/dashboard'
@@ -84,6 +153,7 @@ export async function resolveRole(token: string | null): Promise<UserRole | null
 }
 
 router.beforeEach(async (to) => {
+  clearRouteLoadError()
   const token = localStorage.getItem('slp-access-token')
   if (!token) {
     rolePromiseCache = null
@@ -102,7 +172,17 @@ router.beforeEach(async (to) => {
   return { path: homeForRole(role), query: { notice: role === 'ADMIN' ? 'admin' : 'student' } }
 })
 
+router.onError((error, to) => {
+  handleRouteLoadError(error, to?.fullPath)
+})
+
 router.afterEach((to, from) => {
+  clearRouteLoadError()
+  try {
+    sessionStorage.removeItem(CHUNK_RELOAD_STORAGE_KEY)
+  } catch {
+    // 忽略隐私模式存储异常
+  }
   if (to.path !== from.path && !to.hash && typeof window !== 'undefined' && !/jsdom/i.test(navigator.userAgent || '')) {
     try {
       window.scrollTo?.({ top: 0, left: 0, behavior: 'instant' })

@@ -41,9 +41,9 @@ const props = withDefaults(
 
 const rowIndices = computed(() => Array.from({ length: Math.max(1, Math.min(8, props.rows)) }, (_, idx) => idx))
 const chartBarHeights = [46, 72, 34, 88, 60, 52, 76]
-const skeletonStyle = computed(() => (
-  props.delayMs > 0 ? { '--skeleton-delay': `${props.delayMs}ms` } : undefined
-))
+const skeletonStyle = computed(() => ({
+  '--skeleton-delay': `${Math.max(0, props.delayMs)}ms`,
+}))
 </script>
 
 <template>

@@ -83,4 +83,13 @@ describe('ContentSkeleton', () => {
       w.unmount()
     }
   })
+
+  it('sets --skeleton-delay to 0ms explicitly when delayMs is 0 so shimmer appears immediately', () => {
+    const immediate = mount(ContentSkeleton, {
+      props: { variant: 'report', delayMs: 0, label: '正在加载页面…' },
+    })
+    const styleAttr = immediate.get('[data-testid="content-skeleton"]').attributes('style') || ''
+    expect(styleAttr).toContain('--skeleton-delay: 0ms')
+    immediate.unmount()
+  })
 })

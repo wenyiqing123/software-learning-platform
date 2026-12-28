@@ -271,4 +271,26 @@ describe('EvaluationView', () => {
     }))
     wrapper.unmount()
   })
+
+  it('shows immediate shimmer skeleton instead of flashing consent form while sessions are loading', async () => {
+    let resolveSessions!: (val: unknown[]) => void
+    api.evaluationSessions.mockReturnValue(new Promise((resolve) => { resolveSessions = resolve }))
+    const memoryRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/evaluation', component: EvaluationView }],
+    })
+    await memoryRouter.push('/evaluation')
+    await memoryRouter.isReady()
+    const wrapper = mount(EvaluationView, { global: { plugins: [memoryRouter] } })
+
+    const skeleton = wrapper.find('[data-testid="content-skeleton"]')
+    expect(skeleton.exists()).toBe(true)
+    expect(skeleton.attributes('style') || '').toContain('--skeleton-delay: 0ms')
+    expect(wrapper.find('.evaluation-consent').exists()).toBe(false)
+
+    resolveSessions([])
+    await flushPromises()
+    expect(wrapper.find('.evaluation-consent').exists()).toBe(true)
+    wrapper.unmount()
+  })
 })
