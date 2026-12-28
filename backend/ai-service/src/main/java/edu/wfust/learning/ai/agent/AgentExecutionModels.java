@@ -128,6 +128,7 @@ public final class AgentExecutionModels {
         private final AtomicReference<String> loopInterruptionMessage = new AtomicReference<>("");
         private final AtomicReference<ScaffoldDecision> scaffoldDecision = new AtomicReference<>();
         private volatile AgentObservabilityStore observabilityStore;
+        private volatile String recalledHistoryBlock;
 
         public StudentRequestContext(
                 String userId,
@@ -741,6 +742,14 @@ public final class AgentExecutionModels {
 
         public AgentObservabilityStore observabilityStore() {
             return observabilityStore;
+        }
+
+        public void setRecalledHistoryBlock(String block) {
+            this.recalledHistoryBlock = (block == null || block.isBlank()) ? null : block;
+        }
+
+        public String recalledHistoryBlock() {
+            return recalledHistoryBlock;
         }
 
         public void setScaffoldDecision(ScaffoldDecision decision) {

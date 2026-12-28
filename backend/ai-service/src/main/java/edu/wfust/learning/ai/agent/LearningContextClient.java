@@ -82,6 +82,76 @@ public class LearningContextClient {
         this.json = json;
     }
 
+    public record HydratedHistoryEntry(String role, String content) {
+    }
+
+    /**
+     * 在 Redis 会话状态过期或重启丢失后，从 learning-service 拉取当前学生自有会话的近期脱敏消息用于冷启动水合。
+     * 仅接受纯正整数 sessionId 以防路径注入，并采用短超时 signalClient 保障主问答首字延迟。
+     */
+    public List<HydratedHistoryEntry> fetchSessionHistoryForHydration(
+            StudentRequestContext ctx,
+            String rawSessionId,
+            int maxEntries
+    ) {
+        if (ctx == null || rawSessionId == null || rawSessionId.isBlank()) {
+            return List.of();
+        }
+        String cleanSessionId = rawSessionId.trim();
+        if (!cleanSessionId.matches("^[1-9]\\d{0,18}$")) {
+            return List.of();
+        }
+        String auth = ctx.authorizationHeader();
+        if (auth == null || auth.isBlank() || ctx.userId() == null
+                || ctx.userId().isBlank() || "anonymous".equalsIgnoreCase(ctx.userId().trim())) {
+            return List.of();
+        }
+        String traceId = ctx.traceId();
+        if (traceId == null || traceId.isBlank()) {
+            traceId = MDC.get(TraceHeaders.MDC_KEY);
+        }
+        int limit = Math.max(2, Math.min(maxEntries <= 0 ? 20 : maxEntries, 40));
+        try {
+            RestClient.RequestHeadersSpec<?> spec = signalClient.get()
+                    .uri("/api/tutor/sessions/{sessionId}/messages", cleanSessionId)
+                    .header("Authorization", auth);
+            if (traceId != null && !traceId.isBlank()) {
+                spec = spec.header(TraceHeaders.REQUEST_ID, traceId);
+            }
+            String body = spec.retrieve().body(String.class);
+            if (body == null || body.isBlank()) {
+                return List.of();
+            }
+            JsonNode root = json.readTree(body);
+            if (root == null || !root.isArray() || root.isEmpty()) {
+                return List.of();
+            }
+            List<HydratedHistoryEntry> entries = new ArrayList<>();
+            for (JsonNode item : root) {
+                if (item == null || !item.isObject()) {
+                    continue;
+                }
+                String role = item.path("role").asText("").trim().toUpperCase(Locale.ROOT);
+                if (!"USER".equals(role) && !"ASSISTANT".equals(role)) {
+                    continue;
+                }
+                String rawContent = item.path("content").asText("");
+                String cleaned = EvidenceAndAntiCheatMiddleware.scrubModelOutput(rawContent).trim();
+                if (cleaned.isEmpty()) {
+                    continue;
+                }
+                entries.add(new HydratedHistoryEntry(role, truncate(cleaned, 400)));
+            }
+            if (entries.size() > limit) {
+                return List.copyOf(entries.subList(entries.size() - limit, entries.size()));
+            }
+            return List.copyOf(entries);
+        } catch (Exception ex) {
+            log.debug("会话历史水合拉取降级（不影响主问答）: {}", ex.getMessage());
+            return List.of();
+        }
+    }
+
     private static Duration resolveSignalTimeout(ObjectProvider<AgentScopeProperties> propertiesProvider) {
         AgentScopeProperties props = propertiesProvider == null ? null : propertiesProvider.getIfAvailable();
         if (props != null && props.getScaffolding() != null && props.getScaffolding().getSignalTimeout() != null) {

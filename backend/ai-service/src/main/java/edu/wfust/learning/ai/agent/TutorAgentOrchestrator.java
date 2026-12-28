@@ -57,10 +57,12 @@ import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
 import io.agentscope.core.event.ModelCallEndEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
+import io.agentscope.core.message.AssistantMessage;
 import io.agentscope.core.message.Base64Source;
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.ImageBlock;
 import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.message.UserMessage;
 import io.agentscope.core.middleware.MiddlewareBase;
@@ -210,6 +212,7 @@ public class TutorAgentOrchestrator {
     private final DistributedSessionLeaseManager leaseManager;
     private volatile AdaptiveMetacognitiveScaffoldPolicy scaffoldPolicy = new AdaptiveMetacognitiveScaffoldPolicy(null);
     private volatile LearningContextClient learningContextClient;
+    private volatile ContextSummaryRefiner contextSummaryRefiner;
 
     @Autowired(required = false)
     void setScaffoldPolicy(AdaptiveMetacognitiveScaffoldPolicy scaffoldPolicy) {
@@ -223,6 +226,11 @@ public class TutorAgentOrchestrator {
         if (learningContextClient != null) {
             this.learningContextClient = learningContextClient;
         }
+    }
+
+    @Autowired(required = false)
+    void setContextSummaryRefiner(ContextSummaryRefiner contextSummaryRefiner) {
+        this.contextSummaryRefiner = contextSummaryRefiner;
     }
 
     public TutorAgentOrchestrator(
@@ -569,6 +577,13 @@ public class TutorAgentOrchestrator {
             }
             String localFilesPromptText = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
             boolean oneHopHitl = isOneHopHitlTurn(reqCtx) && createdPlan == null;
+            if (!oneHopHitl && scopedSessionId != null) {
+                if (!hasPersistedHistory) {
+                    hasPersistedHistory = hydrateSessionStateIfMissing(userId, scopedSessionId, request, reqCtx);
+                } else {
+                    recallRemoteHistoryIfNeeded(request, reqCtx);
+                }
+            }
             boolean docOrLocalTurn = !oneHopHitl && isDocOrLocalWorkspaceTurn(route, request);
             evaluateAndEmitScaffold(request, reqCtx, route, createdPlan != null);
 
@@ -831,6 +846,15 @@ public class TutorAgentOrchestrator {
         }
         String localFilesPromptText = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
         boolean oneHopHitl = isOneHopHitlTurn(reqCtx) && createdPlan == null;
+        boolean hydratedNow = false;
+        if (!oneHopHitl && scopedSessionId != null) {
+            if (!hasPersistedHistory) {
+                hydratedNow = hydrateSessionStateIfMissing(userId, scopedSessionId, request, reqCtx);
+            } else {
+                recallRemoteHistoryIfNeeded(request, reqCtx);
+            }
+        }
+        final boolean hasPersistedOrHydratedHistory = hasPersistedHistory || hydratedNow;
         boolean docOrLocalTurn = !oneHopHitl && isDocOrLocalWorkspaceTurn(route, request);
         evaluateAndEmitScaffold(request, reqCtx, route, createdPlan != null);
 
@@ -900,7 +924,7 @@ public class TutorAgentOrchestrator {
                             return Flux.error(reqCtx.knowledgeUnavailable());
                         }
                         Msg userMsg = buildUserMessage(
-                                request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedHistory,
+                                request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedOrHydratedHistory,
                                 gatherResult == null ? null : gatherResult.coordinatorPromptSuffix());
                         AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
                         activeRun.set(run);
@@ -917,7 +941,7 @@ public class TutorAgentOrchestrator {
                             return Flux.empty();
                         }
                         Msg userMsg = buildUserMessage(
-                                request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedHistory, prefetchBrief);
+                                request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedOrHydratedHistory, prefetchBrief);
                         AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
                         activeRun.set(run);
                         AtomicReference<String> attempt1BackupRef = new AtomicReference<>("");
@@ -996,7 +1020,7 @@ public class TutorAgentOrchestrator {
                             return Flux.error(reqCtx.knowledgeUnavailable());
                         }
                         Msg userMsg = buildUserMessage(
-                                request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedHistory,
+                                request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedOrHydratedHistory,
                                 fanoutResult == null ? null : fanoutResult.combinedBrief());
                         AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
                         activeRun.set(run);
@@ -1006,7 +1030,7 @@ public class TutorAgentOrchestrator {
                                 clientCancelled, finished, emitDeltasLive, activeRun);
                     });
         } else {
-            Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedHistory, null);
+            Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedOrHydratedHistory, null);
             AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
             activeRun.set(run);
             eventFlux = appendWorkspaceRefusalRetryIfNeeded(
@@ -1483,7 +1507,12 @@ public class TutorAgentOrchestrator {
                         properties.getRuntime(),
                         observabilityStore
                 ),
-                new ContextCompactionMiddleware(properties == null ? null : properties.getCompaction()),
+                new ContextCompactionMiddleware(
+                        properties == null ? null : properties.getCompaction(),
+                        observabilityStore,
+                        contextSummaryRefiner,
+                        agentStateStore
+                ),
                 new ToolGuardAndRetryMiddleware(properties, observabilityStore),
                 permissionMiddleware,
                 new EvidenceAndAntiCheatMiddleware()
@@ -1505,6 +1534,148 @@ public class TutorAgentOrchestrator {
             return agentStateStore != null && agentStateStore.exists(userId, scopedSessionId);
         } catch (RuntimeException ex) {
             return false;
+        }
+    }
+
+    /**
+     * Redis 24h TTL 过期或服务重启后，自动从 learning-service（降级回退 request.historyMessages）
+     * 水合历史轮次：早期消息折叠为带免责声明的结构化摘要，近期 ≤4 条原文保留在 context。
+     */
+    boolean hydrateSessionStateIfMissing(
+            String userId,
+            String scopedSessionId,
+            AnswerRequest request,
+            StudentRequestContext reqCtx
+    ) {
+        if (agentStateStore == null || scopedSessionId == null || userId == null || userId.isBlank()
+                || "anonymous".equalsIgnoreCase(userId.trim()) || request == null) {
+            return false;
+        }
+        List<Msg> hydratedMessages = new ArrayList<>();
+        List<LearningContextClient.HydratedHistoryEntry> remote = List.of();
+        String rawSession = request.sessionId();
+        if (learningContextClient != null && rawSession != null && !rawSession.isBlank()) {
+            remote = learningContextClient.fetchSessionHistoryForHydration(reqCtx, rawSession, 40);
+            for (LearningContextClient.HydratedHistoryEntry entry : remote) {
+                String clean = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(entry.content());
+                if (clean.isBlank()) {
+                    continue;
+                }
+                if ("ASSISTANT".equals(entry.role())) {
+                    hydratedMessages.add(new AssistantMessage(clean));
+                } else {
+                    hydratedMessages.add(new UserMessage(clean));
+                }
+            }
+        }
+        if (!remote.isEmpty() && remote.size() > 4) {
+            applyHistoryTurnRecall(request, reqCtx, remote);
+        }
+        if (hydratedMessages.isEmpty() && !request.historyMessages().isEmpty()) {
+            for (String raw : request.historyMessages()) {
+                String clean = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(raw);
+                if (!clean.isBlank()) {
+                    hydratedMessages.add(new UserMessage(truncate(clean, 400)));
+                }
+            }
+        }
+        if (hydratedMessages.isEmpty()) {
+            return false;
+        }
+        int keepRecent = Math.min(4, hydratedMessages.size());
+        int splitIdx = hydratedMessages.size() - keepRecent;
+        List<Msg> older = splitIdx > 0 ? hydratedMessages.subList(0, splitIdx) : List.of();
+        List<Msg> tail = new ArrayList<>(hydratedMessages.subList(splitIdx, hydratedMessages.size()));
+        int maxSummaryChars = properties == null ? 1800 : properties.getCompaction().getMaxSummaryChars();
+        String hydratedSummary = older.isEmpty()
+                ? ""
+                : ContextCompactionMiddleware.buildHydratedSummary(older, reqCtx, maxSummaryChars);
+        AgentState state = AgentState.builder()
+                .userId(userId)
+                .sessionId(scopedSessionId)
+                .summary(hydratedSummary)
+                .context(tail)
+                .build();
+        try {
+            agentStateStore.save(userId, scopedSessionId, HitlProposalService.AGENT_STATE_KEY, state);
+            if (!older.isEmpty() && properties != null && properties.getCompaction().isAsyncLlmSummaryEnabled()
+                    && contextSummaryRefiner != null) {
+                StringBuilder transcript = new StringBuilder();
+                for (Msg m : older) {
+                    String prefix = m.getRole() == MsgRole.ASSISTANT ? "助教：" : "学生：";
+                    transcript.append(prefix).append(truncate(m.getTextContent(), 200)).append('\n');
+                }
+                contextSummaryRefiner.refineAsync(
+                        userId,
+                        scopedSessionId,
+                        hydratedSummary,
+                        transcript.toString().trim(),
+                        properties.getCompaction().getLlmSummaryMaxTokens(),
+                        properties.getCompaction().getLlmSummaryTimeoutMs(),
+                        maxSummaryChars,
+                        agentStateStore,
+                        observabilityStore
+                );
+            }
+            return true;
+        } catch (RuntimeException ex) {
+            org.slf4j.LoggerFactory.getLogger(TutorAgentOrchestrator.class)
+                    .debug("Session hydration persistence skipped (session={}): {}", scopedSessionId, ex.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 在 Redis 热会话存在且提问包含明确回顾/延续线索时，从 learning-service 早期历史中混合召回 top-2 相关轮次。
+     */
+    void recallRemoteHistoryIfNeeded(AnswerRequest request, StudentRequestContext reqCtx) {
+        if (learningContextClient == null || request == null || reqCtx == null) {
+            return;
+        }
+        if ("anonymous".equalsIgnoreCase(String.valueOf(reqCtx.userId()).trim())) {
+            return;
+        }
+        String rawSession = request.sessionId();
+        if (rawSession == null || rawSession.isBlank() || !SessionHistoryRecallScorer.shouldRecallRemote(request.effectiveQuestion())) {
+            return;
+        }
+        List<LearningContextClient.HydratedHistoryEntry> remote =
+                learningContextClient.fetchSessionHistoryForHydration(reqCtx, rawSession, 40);
+        if (remote.size() > 4) {
+            applyHistoryTurnRecall(request, reqCtx, remote);
+        }
+    }
+
+    private void applyHistoryTurnRecall(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            List<LearningContextClient.HydratedHistoryEntry> remote
+    ) {
+        List<SessionHistoryRecallScorer.HistoryTurn> olderTurns = SessionHistoryRecallScorer.groupOlderTurns(remote, 4);
+        if (olderTurns.isEmpty()) {
+            return;
+        }
+        List<String> focusEntities = new ArrayList<>();
+        if (request.entities() != null) {
+            focusEntities.addAll(request.entities());
+        }
+        if (reqCtx.entities() != null) {
+            for (var entity : reqCtx.entities()) {
+                if (entity != null && entity.canonicalName() != null && !entity.canonicalName().isBlank()) {
+                    focusEntities.add(entity.canonicalName());
+                }
+            }
+        }
+        List<SessionHistoryRecallScorer.HistoryTurn> recalled = SessionHistoryRecallScorer.recallTopTurns(
+                request.effectiveQuestion(), focusEntities, olderTurns, 2, 0.25);
+        String block = SessionHistoryRecallScorer.formatRecallBlock(recalled);
+        if (!block.isBlank()) {
+            reqCtx.setRecalledHistoryBlock(block);
+            AgentTraceStep step = new AgentTraceStep(
+                    "history-recall", "agent", "TutorCoordinator", null,
+                    "recalled", "success", "已从早期对话召回 " + recalled.size() + " 轮相关上下文", null);
+            reqCtx.addOrUpdateStep(step);
+            reqCtx.emitTrace("agent_step", TraceAndMetricsMiddleware.stepPayload(step, reqCtx.traceId()));
         }
     }
 
@@ -1560,6 +1731,9 @@ public class TutorAgentOrchestrator {
         boolean oneHopHitl = isOneHopHitlTurn(reqCtx);
         boolean socraticTurn = isSocraticGuidanceTurn(request, reqCtx);
         StringBuilder text = new StringBuilder();
+        if (!oneHopHitl && reqCtx.recalledHistoryBlock() != null && !reqCtx.recalledHistoryBlock().isBlank()) {
+            text.append(reqCtx.recalledHistoryBlock()).append("\n\n");
+        }
         if (!hasPersistedHistory && !request.historyMessages().isEmpty()) {
             text.append("近期对话上下文：\n");
             int start = Math.max(0, request.historyMessages().size() - 4);
