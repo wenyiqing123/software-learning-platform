@@ -701,3 +701,14 @@ git diff --check:  pass
   - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`103` Vue 文件 / `5,515` 用法 / `429` 全局类 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.80s`，`charts` chunk **`667.60 kB`**）；
   - **Playwright 双视口 UI 冒烟**：`node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`）**`244/244` passed**（0 横向溢出；覆盖 `tutor-jol-calibration-card` 遮蔽与揭晓、`feynman-tutee-critique` 学伴挑错闭环、`admin-ppt-pipeline` 跨图谱环路详情与规范实体归并、`admin-agent-observability` 校准统计芯片，目视抽检双视口截图后彻底清空 `.ui-visual-review`）；
   - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**（对齐 `BRIDGE_HYBRID_PPR_ENABLED`、`BRIDGE_SCORING_CACHE_SIZE`、`AGENTSCOPE_PPT_CROSS_GRAPH_AUDIT_ENABLED`）；Flyway 严格 **`24`** 脚本；8 份核心文档违规算法禁词 **`0` 命中**。
+
+## 追加验收：2026-12-28 跨会话易混记忆、54 例黄金回归、错题忠实度守卫与微课拓扑校准（`feat/four-closure-enhancements`，V24）
+
+- **范围**：全栈落地 F1（跨会话易混概念情景记忆、满 2 次自主验证自动毕业与学生隐私台账浮层）、F2（零 Token 确定性内核 `54` 例离线黄金基准回归与 LaTeX `booktabs` / Markdown 一键导出）、F3（错题 AI 剖析 `KG-FVA` 事实矛盾守卫与无字母三元组关系微检）、F4（证据微课内嵌局部有向 SVG 拓扑原句联动与课后 `JOL` 遮蔽脱辅校准），**严格保持 0 新增 Flyway 迁移（24 脚本 / V24）且 `backend/learning-service` 业务源码 0 改动**。
+- **精确自动化门禁数字**：
+  - **后端 Maven 四模块（Temurin JDK `21.0.13+9`）**：**`701/701 passed`**（`learning-common` **30**、`learning-service` **340**、`ai-service` **318**、`learning-gateway` **13**；0 失败 / 0 错误 / 0 跳过；新增 `EpisodicMisconceptionMemoryTest` 4 项、`GoldenEvalHarnessServiceTest` 54 例全套断言、`WrongQuestionFaithfulnessGuardTest` 2 项并扩充 `AiSecurityConfigTest` 角色边界）；
+  - **Python Knowledge Bridge 单元测试**：**`46/46 passed`**（`6.329s`，`OK`）；
+  - **前端全量 Vitest**：**`144` 文件 / `688` passed**（`156.86s`，0 失败；新增 `goldenEvalExport.test.ts`、`TutorEpisodicMemoryPopover.test.ts`、`MicroLessonEvidenceTopology.test.ts` 并扩充 `TutorView.test.ts`、`AdminAgentObservabilityView.test.ts`、`WrongQuestionWorkbenchModal.test.ts`、`MicroLessonView.test.ts`；`design-system-contract` 与 `compliance-guard` 全绿）；
+  - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`105` Vue 文件 / `5,604` 用法 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.98s`，`charts` chunk **`667.60 kB`** / gzip `222.80 kB`）；
+  - **Playwright 双视口 UI 冒烟**：`node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`）**`246/246` passed**（0 横向溢出；新增 `tutor-episodic-memory-ledger`、`micro-lesson-topology-jol` 与观测台 `54` 例黄金回归表格/导出契约抽检，目视核验双视口截图后彻底清空 `.ui-visual-review`）；
+  - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**（对齐 `AGENTSCOPE_WRONG_ANALYSIS_FAITHFULNESS_GUARD_ENABLED` 与 `AGENTSCOPE_EPISODIC_MEMORY_ENABLED`）；Flyway 严格 **`24`** 脚本；8 份核心文档违规算法禁词 **`0` 命中**。

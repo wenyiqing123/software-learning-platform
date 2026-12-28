@@ -846,3 +846,21 @@
   - 静态样式、包体积与构建：`scan-vue-classes.mjs --check` **`103` 文件 / `5,515` 用法 / `429` 全局类 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.80s`，`charts` chunk **`667.60 kB`**）；
   - Playwright 双视口 UI 冒烟：**`244/244` passed**（0 横向溢出，`.ui-visual-review` 已清空）；
   - 部署与卫生：双环境 `docker compose config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；8 份核心文档违规算法禁词 **`0` 命中**。
+
+### 教学记忆、实证导表与微课/错题闭环四大增强收官（`feat/four-closure-enhancements`，V24，2026-12-28）
+
+- **分支与严格边界**：前序 `feat/six-papers-four-innovations`（`5059fdb`）合入并推送 `origin/master` 后，基于干净 `master`（`5059fdb`）切出 `feat/four-closure-enhancements`（暂不合入 `master`、暂不推送远程）；全栈严守 **0 新增 Flyway 迁移（维持 24 脚本 / V24）**、**`backend/learning-service` 业务源码 0 改动**、**单键 Redis ACL 白名单**、**`Space 1/2` 与 `/api/ai/compare*` 物理隔离**。
+- **语义化本地提交链**：
+  1. `2fd5f10`（`docs(spec,plan)`）：新增设计规范 `docs/superpowers/specs/2026-12-28-four-closure-enhancements-design.md` 与实施计划 `docs/superpowers/plans/2026-12-28-four-closure-enhancements-plan.md`。
+  2. `d3de413`（`feat(ai)`）：落地 F1 `EpisodicMemoryModels`、`AclSafeRedisEpisodicMemoryStore`（`slp:as:mem:{userId}` 单键 `SET EX 7d`、上限 6 条结构化三元组、满 2 次自主验证自动毕业、`ReentrantLock` 有界内存兜底）、`LearnerEpisodicMemoryController`（`ROLE_STUDENT` 双层守卫），并联通 `JOL` 校准、费曼正/逆向核验与 `AdaptiveMetacognitiveScaffoldPolicy` 非剧透辨析提示。
+  3. `0d22787`（`feat(ai)`）：落地 F2 `GoldenEvalHarnessService`（0 Token 毫秒级直驱 6 套件 54 例确定性黄金用例 + 单键 `slp:as:eval:latest`）及 F3 `WrongQuestionAnalyzeService` `KG-FVA` 矛盾守卫（剥离学生归因子句防误杀，检出事实矛盾自动回退 `source = "RULE_FAITHFULNESS_GUARD"`）。
+  4. `65fc5b5`（`feat(frontend)`）：落地 `TutorEpisodicMemoryPopover.vue`、`domain/goldenEvalExport.ts`（LaTeX `booktabs` 转义三线表与 Markdown 导出）及 `TutorView.vue` / `AdminAgentObservabilityView.vue` 集成与单测。
+  5. `5f6cc1f`（`feat(frontend)`）：落地 `MicroLessonEvidenceTopology.vue`（原生有向 SVG 局部拓扑双向联动正文原句）、`MicroLessonView.vue` 课后 `JOL` 模糊遮蔽脱辅校准、`WrongQuestionWorkbenchModal.vue` `KG-FVA` 核验徽章与无字母三元组微检、观测台黄金表顶边框合规样式及 Playwright 双视口冒烟扩展（`246/246 passed`，目视核验截图后彻底删除 `.ui-visual-review`）。
+  6. Commit 6（`chore(deploy,docs)`）：双环境 `compose.*.yml` 与 `.env.*.example` 对齐 `AGENTSCOPE_WRONG_ANALYSIS_FAITHFULNESS_GUARD_ENABLED`、`AGENTSCOPE_EPISODIC_MEMORY_ENABLED` 并刷新全仓 8 份核心文档。
+- **终版全量硬门禁实测结果**：
+  - 后端四模块（Temurin JDK `21.0.13+9`）：**`701/701 passed`**（`30 + 340 + 318 + 13`，0 失败 / 0 错误）；
+  - Python Bridge（`.venv` `unittest discover`）：**`46/46 passed`**（`6.329s`，`OK`）；
+  - 前端 Vitest（`--maxWorkers=2`）：**`144` 文件 / `688` passed**（`156.86s`）；
+  - 静态样式、包体积与构建：`scan-vue-classes.mjs --check` **`105` 文件 / `5,604` 用法 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.98s`，`charts` chunk **`667.60 kB`**）；
+  - Playwright 双视口 UI 冒烟：**`246/246` passed**（0 横向溢出，`.ui-visual-review` 已清空）；
+  - 部署与卫生：双环境 `docker compose config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；8 份核心文档违规算法禁词 **`0` 命中**。

@@ -360,3 +360,16 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 - **F4 PPT 建课 `Space 3` 内部只读拓扑快照与跨图谱环路/消歧审计**：
   - **Python Bridge 新增内部端点 `GET /internal/knowledge/graph-snapshot?spaceId=3`**：强制校验 `X-Internal-Token`（缺失 `401`、错误 `403`），非可写空间（`spaceId=1` 或 `2`）一律返回 `403 Forbidden`，严禁经 `learning-gateway` 暴露；返回 `{ spaceId, entityCount, tripleCount, entities, triples }`；
   - `PptPipelineModels.ExtractedTripleDraft` 向后兼容新增可选字段 `conflictDetail`、`canonicalSubjectSuggestion`、`canonicalObjectSuggestion`（保留原 12 参与 15 参构造重载），`guardFlags` 新增 `CROSS_GRAPH_PREREQ_CYCLE`、`CROSS_GRAPH_ASYMMETRIC_CONFLICT`、`CROSS_GRAPH_OPPOSITE_CONFLICT`（命中自动 `selected=false`）与非阻断性 `ENTITY_CANONICAL_SUGGESTION`；新增环境变量 `AGENTSCOPE_PPT_CROSS_GRAPH_AUDIT_ENABLED=true`。
+
+## 2026-12-28 跨会话易混记忆、54 例黄金基准与错题忠实度守卫接口契约（`feat/four-closure-enhancements`，0 新增 Flyway 迁移 / V24）
+
+- **F1 跨会话易混概念情景记忆与透明遗忘台账（`LearnerEpisodicMemoryController`，严格 `ROLE_STUDENT` 双层守卫，跨用户严格按 JWT `userId` 物理隔离）**：
+  - 存储契约：单键 Redis `slp:as:mem:{userId}`（仅调用 ACL 白名单 `GET` / `SET EX 7d` / `DEL` 并配备 `ReentrantLock` 有界内存降级），每个学生最多保留 `6` 条结构化三元组易混项（严禁存储对话原文、个人信息或题目选项字母答案），满 `2` 次跨轮/跨会话自主验证答对自动毕业移出活跃列表并累加 `graduatedTotal`；
+  - `GET /api/ai/memory`：返回 `EpisodicMemorySnapshot`（`{ activeCount, maxActiveCapacity: 6, graduatedTotal, entries: [{ entryId, tripleKey, subject, predicate, object, confusionSource, confusionSourceLabel, failCount, verifiedSuccessCount, graduationTarget: 2, updatedAt }] }`）；
+  - `POST /api/ai/memory/interaction`：请求 `{ subject, predicate, object, source?, verified (boolean) }`（供错题工作台三元组微检与微课脱辅校准回写）；返回 `{ graduatedThisTurn, activeCount, graduatedTotal }`；
+  - `DELETE /api/ai/memory/{entryId}`（单条移除）与 `DELETE /api/ai/memory`（一键全部遗忘，`DEL` 单键清空）；同时 `POST /api/ai/tutor/jol-calibration`、`POST /api/ai/feynman/evaluate`、`POST /api/ai/feynman/tutee/verify` 自动双向联动写入迷思与验证毕业进度，`AdaptiveMetacognitiveScaffoldPolicy` 在新会话命中活跃易混实体时生成非剧透 `<= 80` Token 辨析提示（写/改/Plan/HITL 意图 100% 豁免）。
+- **F2 确定性内核 54 例离线黄金基准回归（`AdminAgentObservabilityController`，严格 `ROLE_ADMIN` 双层守卫，0 Token / 0 外部 LLM 或 Nebula 调用）**：
+  - `GET /api/ai/admin/agent-observability/golden-eval/latest`：读取单键 Redis `slp:as:eval:latest`（`SET EX 24h` + 内存兜底）最新缓存报告，未执行过时返回 `204 No Content`；
+  - `POST /api/ai/admin/agent-observability/golden-eval/run`：通过 `ReentrantLock` 串行执行 `54` 例确定性黄金用例（覆盖 `INTENT_ROUTING` 12 例、`CRAG_EVIDENCE_GATE` 9 例、`KG_FVA_COUNTERFACTUAL` 12 例、`RUNTIME_LOOP_GUARD` 6 例、`EAPD_SCAFFOLD_POLICY` 9 例、`CROSS_GRAPH_TOPOLOGY` 6 例），返回 `GoldenEvalReport`（`benchmarkVersion: "2026.4-Golden-54"`、总体通过率、宏平均 F1、毫秒耗时、6 套子表指标与失败样例摘要）。
+- **F3 错题 AI 剖析 `KG-FVA` 事实矛盾守卫（`POST /api/ai/wrong-question/analyze`，零新增接口、`learning-service` 零代码修改）**：
+  - 在 `AGENTSCOPE_WRONG_ANALYSIS_FAITHFULNESS_GUARD_ENABLED=true` 且检索三元组非空时，`WrongQuestionAnalyzeService` 自动剥离学生错因归因子句后调用 `KnowledgeFaithfulnessAuditor.audit(...)` 审计 `explanation` 与 `distractorReasons`；一旦检出 `contradictedClaims > 0`，立即拦截矛盾文本并安全回退至确定性规则剖析，将既有响应字段 `source` 标记为 `"RULE_FAITHFULNESS_GUARD"`（长度 `23 <= 32`，无缝透传存入 `wrong_question_analysis.source`）；新增双环境部署变量 `AGENTSCOPE_WRONG_ANALYSIS_FAITHFULNESS_GUARD_ENABLED=true` 与 `AGENTSCOPE_EPISODIC_MEMORY_ENABLED=true`。
