@@ -881,3 +881,20 @@
   - 静态样式、包体积与构建：`scan-vue-classes.mjs --check` **`105` 文件 / `5,796` 用法 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.67s`，`charts` chunk **`667.60 kB`**）；
   - Playwright 双视口 UI 冒烟：**`246/246` passed**（`5m16s`，0 横向溢出 / 0 `pageerror`，目视验图后 `.ui-visual-review` 已彻底删除）；
   - 部署与卫生：双环境 `docker compose config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；`git diff --check` 退出码 **`0`**；8 份核心文档禁用词 **`0` 命中**。
+
+### 八项国内外前沿论文与开源机制全栈落地收口（`feat/eight-literature-innovations`，V24，2026-12-29）
+
+- **文献归档**：于上级 `主要参考文献/` 新增 **12 篇** arXiv 开放获取 PDF（均校验 `%PDF-` 文件头与体积，目录现共 `26` 篇 PDF）与 `新增八项顶会前沿创新与参考文献映射导读.md`。
+- **语义化本地提交链（严禁 `git push`）**：
+  1. `bb13bbb`（`feat(teacher-copilot,question-bank)`）：`#5` Tutor CoPilot 教师答疑分层草稿副驾驶 + `#6` KAQG/KGGDG/KGQuest 图谱约束变式题草稿工厂（对齐 V12 `DRAFT` 导入 JSON 格式）。
+  2. `43f2f70`（`feat(bridge,observability)`）：`#7` LightRAG 双层社区检索（`community_index.py`，`Space 1`/`top_k=0` 隔离）+ `#8` Dialogue-KT 轨迹与 Classroom Simulacra 4×3 仿真压测及 LaTeX 导表。
+  3. `1ac0fab`（`feat(concept-map,goal-path)`）：`#1` 学生自建概念图双对齐诊断 + `#2` GenMentor 目标技能缺口与预算冲刺路径规划。
+  4. `f8087fa`（`feat(rubric,debate)`）：`#3` 开放案例 KG-Rubric 透明采分（含中文相邻分句主语省略识别）+ `#4` OpenMAIC 双视角工程微研讨沙盒 + `TutorAgentOrchestrator` `[宏观主题脉络]` 摘要注入 + `StudentSimulacraServiceTest`。
+  5. 批次 5（`chore(deploy,docs)`）：部署环境变量对齐、辩论面板语义页头修正、Playwright UI 冒烟与 8 份核心文档同步。
+- **终版全量硬门禁实测结果**：
+  - 后端四模块（Temurin JDK `21.0.13+9`）：**`769/769 passed`**（`40 + 361 + 355 + 13`，0 失败 / 0 错误 / 0 跳过）；注：`repackage` 因本机运行中的旧服务进程占用 JAR 锁，未强杀用户进程。
+  - Python Bridge：**`56/56 passed`**（`4.708s`，`OK`）。
+  - 前端 Vitest：**`146` 文件 / `717` passed**（`189.76s`）。
+  - 静态样式、包体积与构建：`scan-vue-classes` **`113` 文件 / `6,008` 用法 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`charts` chunk **`667.60 kB`**）。
+  - Playwright 双视口 UI 冒烟：修复 `TutorDebateSandboxPanel` 语义页头后全量重跑 **`252/252` passed**（0 横向溢出 / 0 `pageerror`），目视验图后 `.ui-visual-review` 已清空。
+  - 部署与卫生：双环境 `docker compose config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；`git diff --check master..HEAD` 退出码 **`0`**；8 份核心文档禁用词 **`0` 命中**。

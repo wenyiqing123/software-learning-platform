@@ -723,3 +723,14 @@ git diff --check:  pass
   - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`105` Vue 文件 / `5,796` 用法 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.67s`，`charts` chunk **`667.60 kB`** / gzip `222.80 kB`）；
   - **Playwright 双视口 UI 冒烟**：`node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`）**`246/246` passed**（`5m16s`，0 横向溢出 / 0 `pageerror`；已扩充并目视验图教师答疑反哺面板、AlgoBo 心智图与小测、学习报告 SRL 行为流转画像及评价统计交叉校准面板，完成后彻底清空 `.ui-visual-review`）；
   - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；`git diff --check` 退出码 **`0`**；8 份核心文档违规禁用词 **`0` 命中**。
+
+## 追加验收：2026-12-29 八项国内外前沿论文与开源机制全栈闭环门禁（`feat/eight-literature-innovations`，V24）
+
+- **范围**：归档 **12 篇** arXiv 开放获取 PDF 至上级 `主要参考文献/`（目录现共 `26` 篇 PDF + 映射导读文档），严格维持 **0 新增 Flyway 迁移（24 脚本 / V24）**、**单键 Redis ACL 白名单** 与 **`Space 1/2` / `/api/ai/compare*` 物理隔离**，完整落地 `#5` Tutor CoPilot、`#6` KAQG/KGGDG/KGQuest 变式题草稿工厂、`#7` LightRAG 双层社区摘要检索、`#8` Dialogue-KT 理解证据轨迹 + Classroom Simulacra 4×3 仿真压测、`#1` 学生自建概念图双对齐诊断、`#2` GenMentor 目标技能缺口与预算冲刺路径、`#3` 开放案例 KG-Rubric 透明采分诊断、`#4` OpenMAIC 双视角工程架构微研讨沙盒。
+- **精确自动化门禁数字**：
+  - **后端 Maven 四模块（Temurin JDK `21.0.13+9`）**：**`769/769 passed`**（`learning-common` **`40`**、`learning-service` **`361`**、`ai-service` **`355`**、`learning-gateway` **`13`**；0 失败 / 0 错误 / 0 跳过；较基线 `746` 新增 `23` 项测试）；注：运行 JAR `spring-boot:repackage` 因本机后台运行中的旧服务进程（PID `23740`、`16724`、`13524`）占用文件锁，未强杀用户进程，停服后重跑 `mvn -f backend/pom.xml "-DskipTests" package` 即可生成新版 JAR；
+  - **Python Knowledge Bridge 单元测试**：**`56/56 passed`**（`4.708s`，`OK`；较基线 `54` 新增 `2` 项 `test_community_index.py` 双层社区隔离与确定性用例）；
+  - **前端全量 Vitest**：**`146` 文件 / `717` passed**（`189.76s`，0 失败；含 `eightLiteratureInnovations.test.ts` 8 项、`compliance-guard.test.ts` 6 项与 `design-system-contract.test.ts` 12 项全绿）；
+  - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`113` Vue 文件 / `6,008` 用法 / `429` 全局类 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`charts` chunk **`667.60 kB`** / gzip `222.80 kB`）；
+  - **Playwright 双视口 UI 冒烟**：修复 `TutorDebateSandboxPanel.vue` 为语义化 `<h1>` + `<p class="section-description db-sub">` 后，全量重跑 `node scripts/authenticated-ui-smoke.mjs` **`252/252` passed**（`0` 横向溢出 / `0 pageerror` / `pageHeader: true` / `pageDescription: true`），目视抽检 `concept-map-builder`、`case-rubric-panel` 与 `tutor-debate-sandbox` 截图后已彻底清空 `.ui-visual-review`；
+  - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**（对齐 `BRIDGE_DUAL_LEVEL_COMMUNITY_ENABLED` 与 `BRIDGE_DUAL_LEVEL_MAX_COMMUNITIES`）；Flyway 严格 **`24`** 脚本；`git diff --check master..HEAD` 退出码 **`0`**；8 份核心文档违规禁用词 **`0` 命中**。

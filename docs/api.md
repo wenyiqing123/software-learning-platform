@@ -389,3 +389,16 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
   - `GET /api/admin/teaching-dashboard`（保留旧构造重载）末尾追加匿名班级汇总 `srlSummary`：`analyzedLearners, strategicCount, offloadingRiskCount, trialErrorCount, accumulatingCount, meanDeepRegulationRatio, meanAiOffloadingRatio`（旧缓存无该字段时自动重算刷新）。
 - **⑤ 无侵入行为效率 × 三维主观负荷交叉校准（刘娟, 2025）**：
   - **新增 `GET /api/admin/evaluations/load-calibration`**（可选 `conditionKey`，严格 `@PreAuthorize("hasRole('ADMIN')")`）：零 DDL 复用 `completedRows` 与 `CognitiveLoadCodec.parse`，返回 `{ totalCompletedSessions, calibratedThreeDimSessions, spearmanEclVsGain, spearmanGclVsGain, spearmanElapsedVsEffort, extraneousFrictionAlertCount, illusionOfCompetenceCount, academicBoundaryNote, quadrants[], byCondition[] }`（`N < 3` 或零方差返回 `null`，绝无 `NaN`/`Infinity`）。
+
+## 2026-12-29 八项前沿论文与开源机制新增接口契约（`feat/eight-literature-innovations`，0 新增 Flyway 迁移 / V24）
+
+- **教师答疑人机协同分层草稿副驾驶（`#5`，`ROLE_ADMIN`）**：`POST /api/ai/admin/teacher-qa-graph/draft-reply`（`SOCRATIC_PROBE` / `MISCONCEPTION_CONTRAST` / `STEPWISE_SCAFFOLD`，经 `KnowledgeFaithfulnessAuditor` 守卫，异常或矛盾自动回退 `RULE_FALLBACK`）。
+- **图谱约束变式题与迷思干扰项草稿工厂（`#6`，`ROLE_ADMIN`）**：`POST /api/ai/admin/question-bank/generate-drafts`（输入 `courseId`, `knowledgePointId`, `knowledgePointName`, `bloomLevel`, `count 1..5`；输出直接兼容 V12 `DRAFT` 导入 JSON 的草稿、`difficultySignals` 与 `distractorRationales`，不自动入库发布）。
+- **LightRAG 双层社区检索（`#7`，内部 Bridge `space_id >= 2 && top_k > 0`）**：`RetrieveResponse` 末尾向后兼容新增可选字段 `communitySummaries[]` 与 `retrievalLevel`（`LOW_LEVEL` | `DUAL_LEVEL`）；`space_id=1` 与 `top_k=0` 物理隔离；新增环境变量 `BRIDGE_DUAL_LEVEL_COMMUNITY_ENABLED=true`、`BRIDGE_DUAL_LEVEL_MAX_COMMUNITIES=3`。
+- **Dialogue-KT 对话理解证据轨迹 & Classroom Simulacra 压测（`#8`）**：
+  - 学生端（`ROLE_STUDENT`，单键 Redis `slp:as:dkt:{userId}` `SET EX 7d`）：`GET /api/ai/memory/dialogue-trajectory`、`DELETE /api/ai/memory/dialogue-trajectory`；
+  - 管理端（`ROLE_ADMIN`，单键 Redis `slp:as:eval:simulacra:latest`）：`GET /api/ai/admin/agent-observability/simulacra/latest`、`POST /api/ai/admin/agent-observability/simulacra/run`（4 画像 × 3 策略 × 4 轮确定性仿真与 LaTeX 三线表）。
+- **学生自建概念图双对齐诊断（`#1`，`ROLE_STUDENT`）**：`GET /api/ai/concept-map/challenge?topic=...&maxNodes=6`（零标准边泄露，单键 `slp:as:cmap:{userId}:{challengeId}`）与 `POST /api/ai/concept-map/evaluate`（拓扑分型 `ISOLATED`/`CHAIN`/`SPOKE`/`NETWORK` 与边级对齐）。
+- **GenMentor 目标导向技能缺口冲刺路径（`#2`，`ROLE_STUDENT`）**：`POST /api/diagnosis/goal-pathway`（`learning-service`，无写事务/无阻塞 LLM，输出已跳过已掌握先修数、节省分钟、预算内 `sprintSteps` 与 `overflowSteps`）。
+- **开放案例 KG-Rubric 透明采分诊断（`#3`，`ROLE_STUDENT`）**：`POST /api/ai/case-rubric/generate`（单键 `slp:as:rubric:{userId}:{promptId}`）与 `POST /api/ai/case-rubric/evaluate`（符号确定性采分不可被 LLM 评语推翻，支持相邻中文分句主语省略识别）。
+- **OpenMAIC 双视角工程架构微研讨沙盒（`#4`，`ROLE_STUDENT`）**：`GET /api/ai/debate/topics`、`POST /api/ai/debate/start`（单键 `slp:as:debate:{userId}:{debateId}`）、`POST /api/ai/debate/verdict`（权衡思维双视角覆盖度与图谱证据引用评分）。

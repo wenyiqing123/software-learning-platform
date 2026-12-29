@@ -66,8 +66,8 @@ onMounted(() => {
     <header class="db-head">
       <div class="db-title">
         <MessageSquareText :size="16" aria-hidden="true" />
-        <strong>双视角工程架构微研讨沙盒（OpenMAIC）</strong>
-        <span class="db-sub">方案倡导者与架构审查官基于课程图谱证据立论，由你完成工程权衡裁决</span>
+        <h1>双视角工程架构微研讨沙盒（OpenMAIC）</h1>
+        <p class="section-description db-sub">方案倡导者与架构审查官基于课程图谱证据立论，由你完成工程权衡裁决</p>
       </div>
       <div class="db-topic-chips">
         <button
@@ -172,7 +172,15 @@ onMounted(() => {
   font-size: 14px;
 }
 
+.db-title h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
 .db-sub {
+  margin: 0;
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 400;

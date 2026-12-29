@@ -2143,6 +2143,119 @@ function apiResponse(url, role, scenario, method, body = null) {
       snapshot: { activeEntries: [], totalGraduatedCount: 2, updatedAt: '2026-12-28T04:01:00Z' },
     })
   }
+  if (path === '/api/ai/memory/dialogue-trajectory') {
+    if (method === 'DELETE') {
+      return json({ entries: [], totalConceptsTracked: 0, methodologyNote: '基于自由问答轮次中的概念关联证据规则统计，仅作学习反思辅助，不替代正式测验掌握度。', updatedAt: '' })
+    }
+    return json({
+      entries: [{ conceptName: '等价类划分', turnsObserved: 3, latestUnderstandingScore: 0.82, emaUnderstandingScore: 0.74, trend: 'IMPROVING', lastAction: 'DIRECT_EXPLAIN', updatedAt: '2026-12-29T08:00:00Z' }],
+      totalConceptsTracked: 1,
+      methodologyNote: '基于自由问答轮次中的概念关联证据规则统计，仅作学习反思辅助，不替代正式测验掌握度。',
+      updatedAt: '2026-12-29T08:00:00Z',
+    })
+  }
+  if (path === '/api/ai/admin/agent-observability/simulacra/latest') {
+    return json({ available: false, report: null })
+  }
+  if (path === '/api/ai/admin/agent-observability/simulacra/run' && method === 'POST') {
+    return json({
+      available: true,
+      report: {
+        version: '2026.5-Simulacra-4x3',
+        simulatedAt: '2026-12-29T08:00:00Z',
+        personaCount: 4,
+        turnsPerPersona: 4,
+        totalSimulatedTurns: 48,
+        armSummaries: [
+          { armKey: 'STRATEGY_ALWAYS_DIRECT', armLabel: '全直答基线 (Always-Direct)', avgFinalUnderstanding: 0.56, avgDeltaUnderstanding: 0.285, avgInteractionLoad: 0.30, misconceptionRepairRate: 0.5, overloadRate: 0.0, avgConvergedTurn: 3.75 },
+          { armKey: 'STRATEGY_FIXED_PROBING', armLabel: '固定追问基线 (Fixed-Probing)', avgFinalUnderstanding: 0.65, avgDeltaUnderstanding: 0.375, avgInteractionLoad: 0.78, misconceptionRepairRate: 0.5, overloadRate: 0.75, avgConvergedTurn: 3.5 },
+          { armKey: 'STRATEGY_EVIDENCE_ADAPTIVE', armLabel: '证据自适应策略 (EAPD)', avgFinalUnderstanding: 0.91, avgDeltaUnderstanding: 0.635, avgInteractionLoad: 0.42, misconceptionRepairRate: 1.0, overloadRate: 0.0, avgConvergedTurn: 2.5 },
+        ],
+        matrix: [],
+        latexTable: '\\begin{table}\\toprule\\bottomrule\\end{table}',
+        boundaryNote: '确定性模拟学生状态机仿真结果，用于教学策略消融对照，不替代真人受试者随机对照实验结论。',
+      },
+    })
+  }
+  if (path === '/api/ai/admin/teacher-qa-graph/draft-reply' && method === 'POST') {
+    return json({
+      strategy: body?.strategy || 'STEPWISE_SCAFFOLD',
+      strategyLabel: '分步脚手架精讲型',
+      draftReply: '建议先明确需求分析与概要设计的先后依赖，再结合项目案例梳理输入输出。',
+      pedagogicalMoves: ['重申核心定义', '拆解前后依赖', '指明巩固动作'],
+      groundedTriples: ['需求分析 — 前置于 → 概要设计'],
+      source: 'RULE_FALLBACK',
+      fallbackReason: 'MODEL_NOT_CONFIGURED',
+    })
+  }
+  if (path === '/api/ai/admin/question-bank/generate-drafts' && method === 'POST') {
+    return json({
+      courseId: body?.courseId || 3,
+      knowledgePointId: body?.knowledgePointId || 12,
+      knowledgePointName: body?.knowledgePointName || '数据流图',
+      bloomLevel: body?.bloomLevel || 'UNDERSTAND',
+      source: 'RULE_FALLBACK',
+      graphTripleCount: 3,
+      drafts: [],
+      importJsonPreview: [],
+      notice: '已基于图谱关系生成 0 道预览草稿（冒烟桩数据）。',
+    })
+  }
+  if (path === '/api/ai/concept-map/challenge') {
+    return json({
+      challengeId: 'cm-smoke-1',
+      topic: '需求分析',
+      anchorConcept: '需求分析',
+      conceptNodes: ['需求分析', '概要设计', '详细设计'],
+      suggestedRelations: ['前置于', '包含', '产出'],
+      referenceEdgeCount: 2,
+      available: true,
+      notice: '请自行连线构建有向关系图。',
+    })
+  }
+  if (path === '/api/ai/concept-map/evaluate' && method === 'POST') {
+    return json({
+      challengeId: 'cm-smoke-1',
+      topic: '需求分析',
+      evaluation: { topologyType: 'CHAIN', topologyLabel: '线性链状型', topologyDescription: '单线连接', connectivityRatio: 0.67, avgDegree: 1, crossLinkCount: 0, alignmentScore: 76, matchedCount: 1, reversedCount: 0, relationMismatchCount: 0, extraneousCount: 0, missingCount: 1, edgeVerdicts: [], missingKeyEdges: [], summaryFeedback: '命中一致关系 1 条。' },
+      feynmanCompatibleCovered: 1, feynmanCompatibleMissing: 1, feynmanCompatibleMisconceptions: 0,
+    })
+  }
+  if (path === '/api/diagnosis/goal-pathway' && method === 'POST') {
+    return json({
+      goalText: body?.goalText || '掌握黑盒测试',
+      budgetMinutes: body?.budgetMinutes || 90,
+      mappingMode: 'KEYWORD_MATCH',
+      matchedTargetNames: ['数据流图'],
+      totalClosureCount: 2, masteredSkipCount: 1, gapSkillCount: 1, plannedMinutes: 15, savedMinutes: 15, goalReadinessPercent: 50,
+      sprintSteps: [{ stepOrder: 1, knowledgePointId: 12, courseId: 3, name: '数据流图', roleCode: 'GOAL_SKILL', roleLabel: '目标技能', thetaPercent: 42, estimatedMinutes: 15, planType: 'PRACTICE', actionLabel: '靶向专项练习', actionRoute: '/practice?knowledgePointId=12', reason: '直接服务于目标主题', withinBudget: true }],
+      overflowSteps: [],
+      summaryNote: '跳过 1 个已掌握先修节点。',
+    })
+  }
+  if (path === '/api/ai/case-rubric/generate' && method === 'POST') {
+    return json({
+      promptId: 'cr-smoke-1',
+      topic: body?.topic || '黑盒测试',
+      scenarioText: '【软件工程开放案例】请分析黑盒测试方案与等价类划分关系。',
+      maxTotalScore: 55,
+      rubricDimensions: [{ criterionId: 'r-1', dimensionLabel: '核心概念界定', maxPoints: 30 }],
+      available: true, notice: '按图谱 Rubric 核验',
+    })
+  }
+  if (path === '/api/ai/debate/topics') {
+    return json([
+      { topicId: 'waterfall-vs-agile', title: '瀑布模型 vs 敏捷迭代', proConcept: '瀑布模型', conConcept: '敏捷迭代', tradeOffPrompt: '如何权衡？' },
+    ])
+  }
+  if (path === '/api/ai/debate/start' && method === 'POST') {
+    return json({
+      debateId: 'db-smoke-1', title: '瀑布模型 vs 敏捷迭代',
+      advocate: { roleName: '方案倡导者', stanceConcept: '瀑布模型', argumentText: '强调阶段基线与文档规范。', evidenceTriples: ['需求分析 — 前置于 → 概要设计'] },
+      reviewer: { roleName: '架构审查官', stanceConcept: '敏捷迭代', argumentText: '强调小步快跑与快速响应变化。', evidenceTriples: [] },
+      guidingQuestion: '请给出你的权衡裁决。', source: 'RULE_FALLBACK',
+    })
+  }
   if (path === '/api/ai/admin/agent-observability/golden-eval/latest') {
     return json({ available: false, report: null })
   }
@@ -2710,6 +2823,22 @@ const visualScenarios = {
       if (overflow > 1) throw new Error(`Expected zero horizontal overflow on feynman-tutee-critique, got ${overflow}`)
       await page.getByTestId('tutee-belief-graph').scrollIntoViewIfNeeded()
       await page.screenshot({ path: path.join(auditDir, `feynman-algobo-quiz-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
+    } },
+    { route: '/mastery-map', name: 'concept-map-builder', async check(page) {
+      await page.getByTestId('mastery-view-builder').click()
+      await page.getByTestId('concept-map-builder-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('cm-start-btn').click()
+      await page.getByTestId('cm-evaluate-btn').waitFor({ state: 'visible' })
+    } },
+    { route: '/practice?mode=case-rubric', name: 'case-rubric-panel', async check(page) {
+      await page.getByTestId('case-rubric-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('cr-generate-btn').click()
+      await page.getByTestId('cr-submit-btn').waitFor({ state: 'visible' })
+    } },
+    { route: '/tutor?activity=debate', name: 'tutor-debate-sandbox', async check(page) {
+      await page.getByTestId('tutor-debate-sandbox-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('debate-topic-waterfall-vs-agile').click()
+      await page.getByTestId('debate-verdict-submit').waitFor({ state: 'visible' })
     } },
     { route: '/tutor?activity=feynman&courseId=3&entity=%E6%95%B0%E6%8D%AE%E6%B5%81%E5%9B%BEDFD', name: 'feynman-multiturn', async check(page) {
       await page.getByTestId('feynman-panel').waitFor()
