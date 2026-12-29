@@ -20,6 +20,7 @@ import VisualizationViewport from '../components/VisualizationViewport.vue'
 import GraphEvidenceDrawer from '../components/GraphEvidenceDrawer.vue'
 import ThreeGraphCanvas from '../components/ThreeGraphCanvas.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
+import ConceptMapBuilderPanel from '../components/ConceptMapBuilderPanel.vue'
 import BlurReveal from '../components/BlurReveal.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
@@ -42,7 +43,7 @@ const mapRenderSeq = ref(0)
 const loading = ref(true)
 const error = ref('')
 const renderMode = ref<'2d' | '3d'>('2d')
-const mapViewMode = ref<'graph' | 'roadmap'>('graph')
+const mapViewMode = ref<'graph' | 'roadmap' | 'builder'>('graph')
 const isFullscreen = ref(false)
 const selectedNodeId = ref<number | undefined>()
 const evidenceOpen = ref(false)
@@ -376,7 +377,7 @@ onBeforeUnmount(() => {
     </SectionHeading>
     <div v-if="exportNotice" class="inline-notice no-print" role="status" data-testid="mastery-export-notice">{{ exportNotice }}</div>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16" />{{ error }}<button class="text-button" @click="load">重试</button></div>
-    <section class="mastery-controls workspace-toolbar"><label><Network :size="15" />课程<select v-model.number="courseId" @change="onCourseChange"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><div v-squash-track="{ itemSelector: '.mastery-view-btn', variant: 'accent-soft' }" class="mastery-view-switch" role="tablist" aria-label="掌握视图形态"><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'graph' }" :aria-selected="mapViewMode === 'graph'" data-testid="mastery-view-graph" @click="switchMapViewMode('graph')"><GitFork :size="14" />关系画布</button><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'roadmap' }" :aria-selected="mapViewMode === 'roadmap'" data-testid="mastery-view-roadmap" @click="switchMapViewMode('roadmap')"><ListTree :size="14" />能力路线图</button></div><span v-if="map" class="mastery-summary">{{ map.courseName }} · {{ map.nodes.length }} 个知识点 · {{ map.edges.length }} 条先修关系</span></section>
+    <section class="mastery-controls workspace-toolbar"><label><Network :size="15" />课程<select v-model.number="courseId" @change="onCourseChange"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><div v-squash-track="{ itemSelector: '.mastery-view-btn', variant: 'accent-soft' }" class="mastery-view-switch" role="tablist" aria-label="掌握视图形态"><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'graph' }" :aria-selected="mapViewMode === 'graph'" data-testid="mastery-view-graph" @click="switchMapViewMode('graph')"><GitFork :size="14" />关系画布</button><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'roadmap' }" :aria-selected="mapViewMode === 'roadmap'" data-testid="mastery-view-roadmap" @click="switchMapViewMode('roadmap')"><ListTree :size="14" />能力路线图</button><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'builder' }" :aria-selected="mapViewMode === 'builder'" data-testid="mastery-view-builder" @click="mapViewMode = 'builder'"><Network :size="14" />概念图自建</button></div><span v-if="map" class="mastery-summary">{{ map.courseName }} · {{ map.nodes.length }} 个知识点 · {{ map.edges.length }} 条先修关系</span></section>
     <SkeletonCrossfade
       :loading="loading && !map"
       :has-content="Boolean(map) || Boolean(error)"
@@ -389,7 +390,8 @@ onBeforeUnmount(() => {
         <ContentSkeleton variant="graph-mastery" :delay-ms="0" :exiting="exiting" label="正在汇总个人掌握记录" />
       </template>
       <div v-if="map" class="page-stack">
-        <BlurReveal v-if="mapViewMode === 'roadmap'" :active="Boolean(map) && !loading" :reveal-key="mapRenderSeq" :blur-px="14" :duration-ms="700">
+        <ConceptMapBuilderPanel v-if="mapViewMode === 'builder'" :course-id="courseId" :default-topic="map.nodes[0]?.name || '需求分析'" />
+        <BlurReveal v-else-if="mapViewMode === 'roadmap'" :active="Boolean(map) && !loading" :reveal-key="mapRenderSeq" :blur-px="14" :duration-ms="700">
           <section class="roadmap-board" data-testid="mastery-roadmap-board" aria-label="先修分层能力路线图">
             <div v-if="!roadmapStages.length" class="empty-state"><strong>当前筛选条件下暂无路线图节点</strong></div>
             <div v-for="stage in roadmapStages" :key="stage.stageIndex" class="roadmap-stage">

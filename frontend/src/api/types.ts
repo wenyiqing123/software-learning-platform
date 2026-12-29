@@ -2022,3 +2022,146 @@ export interface VariantQuestionDraftResponse {
   notice: string
 }
 
+export interface ConceptTrajectoryEntry {
+  conceptName: string
+  turnsObserved: number
+  latestUnderstandingScore: number
+  emaUnderstandingScore: number
+  trend: 'IMPROVING' | 'STABLE' | 'NEEDS_REINFORCEMENT' | string
+  lastAction: string
+  updatedAt: string
+}
+export interface DialogueTrajectorySnapshot {
+  entries: ConceptTrajectoryEntry[]
+  totalConceptsTracked: number
+  methodologyNote: string
+  updatedAt: string
+}
+
+export interface SimulacraArmSummary {
+  armKey: string
+  armLabel: string
+  avgFinalUnderstanding: number
+  avgDeltaUnderstanding: number
+  avgInteractionLoad: number
+  misconceptionRepairRate: number
+  overloadRate: number
+  avgConvergedTurn: number
+}
+export interface SimulacraPersonaTrace {
+  personaCode: string
+  personaLabel: string
+  armKey: string
+  armLabel: string
+  finalUnderstanding: number
+  deltaUnderstanding: number
+  avgInteractionLoad: number
+  misconceptionRepaired: boolean
+  overloadTriggered: boolean
+  convergedTurn: number
+}
+export interface SimulacraReport {
+  version: string
+  simulatedAt: string
+  personaCount: number
+  turnsPerPersona: number
+  totalSimulatedTurns: number
+  armSummaries: SimulacraArmSummary[]
+  matrix: SimulacraPersonaTrace[]
+  latexTable: string
+  boundaryNote: string
+}
+export interface SimulacraEnvelope {
+  available: boolean
+  report?: SimulacraReport | null
+}
+
+export interface ConceptMapStudentEdge {
+  source: string
+  relation: string
+  target: string
+}
+export interface ConceptMapReferenceEdge {
+  subject: string
+  predicate: string
+  object: string
+}
+export interface ConceptMapChallengeResponse {
+  challengeId: string
+  topic: string
+  anchorConcept: string
+  conceptNodes: string[]
+  suggestedRelations: string[]
+  referenceEdgeCount: number
+  available: boolean
+  notice: string
+}
+export interface ConceptMapEdgeVerdict {
+  source: string
+  relation: string
+  target: string
+  status: 'MATCHED' | 'REVERSED_DIRECTION' | 'RELATION_MISMATCH' | 'EXTRANEOUS_OR_WRONG' | string
+  suggestion: string
+}
+export interface ConceptMapEvaluationResponse {
+  challengeId: string
+  topic: string
+  evaluation: {
+    topologyType: string
+    topologyLabel: string
+    topologyDescription: string
+    connectivityRatio: number
+    avgDegree: number
+    crossLinkCount: number
+    alignmentScore: number
+    matchedCount: number
+    reversedCount: number
+    relationMismatchCount: number
+    extraneousCount: number
+    missingCount: number
+    edgeVerdicts: ConceptMapEdgeVerdict[]
+    missingKeyEdges: ConceptMapReferenceEdge[]
+    summaryFeedback: string
+  }
+  feynmanCompatibleCovered: number
+  feynmanCompatibleMissing: number
+  feynmanCompatibleMisconceptions: number
+}
+
+export interface GoalSkillGapRequest {
+  courseId?: number
+  goalText?: string
+  targetKnowledgePointIds?: number[]
+  budgetMinutes?: number
+}
+export interface SkillGapStep {
+  stepOrder: number
+  knowledgePointId: number
+  courseId: number
+  name: string
+  roleCode: string
+  roleLabel: string
+  thetaPercent: number
+  estimatedMinutes: number
+  planType: 'REVIEW' | 'READING' | 'PRACTICE' | string
+  actionLabel: string
+  actionRoute: string
+  reason: string
+  withinBudget: boolean
+}
+export interface GoalSkillGapResponse {
+  goalText: string
+  budgetMinutes: number
+  mappingMode: string
+  matchedTargetNames: string[]
+  totalClosureCount: number
+  masteredSkipCount: number
+  gapSkillCount: number
+  plannedMinutes: number
+  savedMinutes: number
+  goalReadinessPercent: number
+  sprintSteps: SkillGapStep[]
+  overflowSteps: SkillGapStep[]
+  summaryNote: string
+}
+

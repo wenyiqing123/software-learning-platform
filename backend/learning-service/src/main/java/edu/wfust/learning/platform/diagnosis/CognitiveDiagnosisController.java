@@ -2,6 +2,8 @@ package edu.wfust.learning.platform.diagnosis;
 
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordRequest;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordResponse;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.GoalSkillGapRequest;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.GoalSkillGapResponse;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.LearnerScaffoldSignal;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.LearningPathwayResponse;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.RediagnosisReport;
@@ -77,5 +79,13 @@ public class CognitiveDiagnosisController {
             @RequestParam(required = false) @Positive Long courseId
     ) {
         return service.learnerScaffoldSignal(Long.parseLong(authentication.getName()), focusEntity, courseId);
+    }
+
+    @PostMapping("/goal-pathway")
+    public GoalSkillGapResponse goalPathway(
+            Authentication authentication,
+            @Valid @RequestBody GoalSkillGapRequest request
+    ) {
+        return service.planGoalSkillGap(Long.parseLong(authentication.getName()), request);
     }
 }

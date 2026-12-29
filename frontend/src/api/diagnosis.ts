@@ -3,6 +3,8 @@ import type {
   CognitiveDiagnosisPathwayResponse,
   FeynmanDiagnosisRecordPayload,
   FeynmanDiagnosisRecordResponse,
+  GoalSkillGapRequest,
+  GoalSkillGapResponse,
   RediagnosisReport,
 } from './types'
 
@@ -30,3 +32,6 @@ export const rediagnoseCycle = (cycleId: number) =>
 
 export const recordFeynmanDiagnosis = (payload: FeynmanDiagnosisRecordPayload) =>
   api.post<FeynmanDiagnosisRecordResponse>('/diagnosis/feynman-records', payload).then(r => r.data)
+
+export const planGoalSkillGap = (payload: GoalSkillGapRequest) =>
+  api.post<GoalSkillGapResponse>('/diagnosis/goal-pathway', payload).then(r => r.data)

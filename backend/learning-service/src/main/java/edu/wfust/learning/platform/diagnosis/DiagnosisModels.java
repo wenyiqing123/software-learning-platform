@@ -249,4 +249,46 @@ public final class DiagnosisModels {
                     : List.copyOf(recentMisconceptionTags);
         }
     }
+
+    public record GoalSkillGapRequest(
+            @Positive Long courseId,
+            @Size(max = 240) String goalText,
+            @Size(max = 10) List<@Positive Long> targetKnowledgePointIds,
+            @jakarta.validation.constraints.Min(15) @jakarta.validation.constraints.Max(360) Integer budgetMinutes
+    ) {
+    }
+
+    public record SkillGapStep(
+            int stepOrder,
+            Long knowledgePointId,
+            Long courseId,
+            String name,
+            String roleCode,
+            String roleLabel,
+            double thetaPercent,
+            int estimatedMinutes,
+            String planType,
+            String actionLabel,
+            String actionRoute,
+            String reason,
+            boolean withinBudget
+    ) {
+    }
+
+    public record GoalSkillGapResponse(
+            String goalText,
+            int budgetMinutes,
+            String mappingMode,
+            List<String> matchedTargetNames,
+            int totalClosureCount,
+            int masteredSkipCount,
+            int gapSkillCount,
+            int plannedMinutes,
+            int savedMinutes,
+            double goalReadinessPercent,
+            List<SkillGapStep> sprintSteps,
+            List<SkillGapStep> overflowSteps,
+            String summaryNote
+    ) {
+    }
 }

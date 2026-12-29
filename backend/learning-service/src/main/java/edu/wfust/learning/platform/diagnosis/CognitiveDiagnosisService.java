@@ -8,6 +8,8 @@ import edu.wfust.learning.platform.diagnosis.DiagnosisModels.ChapterMasterySumma
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.CycleSummaryView;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordRequest;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.FeynmanRecordResponse;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.GoalSkillGapRequest;
+import edu.wfust.learning.platform.diagnosis.DiagnosisModels.GoalSkillGapResponse;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.GuidanceResult;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.InitialNodeSnapshot;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels.LearnerScaffoldSignal;
@@ -249,6 +251,12 @@ public class CognitiveDiagnosisService {
                 score,
                 now
         );
+    }
+
+    public GoalSkillGapResponse planGoalSkillGap(long userId, GoalSkillGapRequest request) {
+        CourseEntity course = resolveTargetCourse(request == null ? null : request.courseId());
+        List<NodeState> states = computeCourseStates(userId, course.getId());
+        return GoalSkillGapPlanner.plan(states, request);
     }
 
     public LearningPathwayResponse learningPathway(

@@ -2,6 +2,10 @@ import { api, refreshAccessToken } from './http'
 import { SseDecoder } from '../domain/sse'
 import type {
   ApproveHitlPayload,
+  ConceptMapChallengeResponse,
+  ConceptMapEvaluationResponse,
+  ConceptMapStudentEdge,
+  DialogueTrajectorySnapshot,
   EpisodicMemorySnapshot,
   FeynmanEvaluateRequest,
   FeynmanEvaluateResponse,
@@ -348,4 +352,16 @@ export const deleteEpisodicMemoryEntry = (entryId: string) =>
 
 export const clearEpisodicMemory = () =>
   api.delete<EpisodicMemorySnapshot>('/ai/memory').then((r) => r.data)
+
+export const getDialogueTrajectory = () =>
+  api.get<DialogueTrajectorySnapshot>('/ai/memory/dialogue-trajectory').then((r) => r.data)
+
+export const clearDialogueTrajectory = () =>
+  api.delete<DialogueTrajectorySnapshot>('/ai/memory/dialogue-trajectory').then((r) => r.data)
+
+export const getConceptMapChallenge = (topic: string, maxNodes = 6) =>
+  api.get<ConceptMapChallengeResponse>('/ai/concept-map/challenge', { params: { topic, maxNodes } }).then((r) => r.data)
+
+export const evaluateConceptMap = (payload: { challengeId: string; edges: ConceptMapStudentEdge[] }) =>
+  api.post<ConceptMapEvaluationResponse>('/ai/concept-map/evaluate', payload).then((r) => r.data)
 

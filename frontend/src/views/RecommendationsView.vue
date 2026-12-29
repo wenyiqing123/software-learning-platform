@@ -11,6 +11,7 @@ import {
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import CognitivePathwayPanel from '../components/CognitivePathwayPanel.vue'
+import GoalSkillGapPanel from '../components/GoalSkillGapPanel.vue'
 import CycleExpandCards from '../components/CycleExpandCards.vue'
 import RevealSection from '../components/RevealSection.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
@@ -202,6 +203,7 @@ onBeforeUnmount(() => {
         @rediagnose="handleRediagnose"
       />
     </RevealSection>
+    <GoalSkillGapPanel :course-id="pathway?.courseId" />
     <AsyncContentBoundary
       :loading="loading"
       :has-data="hasCards"
