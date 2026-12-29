@@ -228,18 +228,27 @@ class KnowledgeService:
             return self.scorer.score(question, triples)
 
     def _ppr_index(self, space_id: int) -> Optional[PprHybridIndex]:
-        catalog = self._triple_catalog(space_id)
+        int_sid = int(space_id)
+        if int_sid < 2:
+            return None
+        catalog = self._triple_catalog(int_sid)
         if not catalog:
             return None
         with self._cache_lock:
-            triple_entry = self._triple_cache.get(space_id)
+            triple_entry = self._triple_cache.get(int_sid)
             stamp = triple_entry[0] if triple_entry else time.time()
-            cached = self._ppr_index_cache.get(space_id)
+            cached = self._ppr_index_cache.get(int_sid)
             if cached and cached[0] == stamp:
                 return cached[1]
-        index = PprHybridIndex(catalog)
+        provenance_entries = self.provenance_index.entries_for_space(int_sid)
+        index = PprHybridIndex(
+            catalog,
+            provenance_entries=provenance_entries or None,
+            passage_weight_factor=float(getattr(self.settings, "hybrid_ppr_passage_weight", 0.05)),
+            recognition_filter_enabled=bool(getattr(self.settings, "hybrid_ppr_recognition_filter", True)),
+        )
         with self._cache_lock:
-            self._ppr_index_cache[space_id] = (stamp, index)
+            self._ppr_index_cache[int_sid] = (stamp, index)
         return index
 
     def get_graph_snapshot(self, space_id: int = 3, max_triples: int = 10000) -> GraphSnapshotResponse:
@@ -399,7 +408,9 @@ class KnowledgeService:
         ]
         failed_items.extend(db_failed)
 
-        # 清理 Bridge 缓存并增量挂载本次溯源元数据
+        # 先增量挂载本次溯源元数据，再统一清理 Bridge 缓存，避免并发重建双部图 PPR 时漏读新溯源
+        if provenance_entries:
+            self.provenance_index.register_entries(space_id, provenance_entries)
         with self.resolver._lock:
             self.resolver._catalog_cache.pop(space_id, None)
         with self._cache_lock:
@@ -407,8 +418,6 @@ class KnowledgeService:
             self._ppr_index_cache.pop(space_id, None)
         if hasattr(self.scorer, "invalidate_space"):
             self.scorer.invalidate_space(space_id)
-        if provenance_entries:
-            self.provenance_index.register_entries(space_id, provenance_entries)
 
         return TriplesUpsertResponse(
             space_id=space_id,

@@ -71,6 +71,17 @@ class ProvenanceIndex:
     def size_for_space(self, space_id: int) -> int:
         return len(self._entries_by_space.get(int(space_id), {}))
 
+    def entries_for_space(self, space_id: int) -> Dict[str, TripleProvenance]:
+        """返回指定图空间的只读溯源快照浅拷贝；space_id=1 或未启用空间严格返回空字典。"""
+        int_sid = int(space_id)
+        if int_sid == 1 or int_sid not in self._enabled_space_ids:
+            return {}
+        with self._lock:
+            entries = self._entries_by_space.get(int_sid)
+            if not entries:
+                return {}
+            return dict(entries)
+
     def _load_file(self, path: Path) -> Dict[str, TripleProvenance]:
         if not path.is_file():
             LOG.info("未发现可选课件溯源旁路文件 %s，将仅返回图谱三元组。", path)

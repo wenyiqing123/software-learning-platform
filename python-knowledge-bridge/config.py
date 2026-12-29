@@ -32,6 +32,8 @@ class Settings:
     internal_token: str = ""
     hybrid_ppr_enabled: bool = True
     scoring_cache_size: int = 2048
+    hybrid_ppr_passage_weight: float = 0.05
+    hybrid_ppr_recognition_filter: bool = True
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -59,6 +61,12 @@ class Settings:
             scoring_cache_size = max(0, int(os.getenv("BRIDGE_SCORING_CACHE_SIZE", "2048")))
         except ValueError:
             scoring_cache_size = 2048
+        try:
+            hybrid_ppr_passage_weight = max(0.0, float(os.getenv("HYBRID_PPR_PASSAGE_WEIGHT", "0.05")))
+        except ValueError:
+            hybrid_ppr_passage_weight = 0.05
+        recog_env = (os.getenv("HYBRID_PPR_RECOGNITION_FILTER") or "true").strip().lower()
+        hybrid_ppr_recognition_filter = recog_env not in {"0", "false", "no", "off"}
 
         return cls(
             bridge_root=bridge_root,
@@ -83,4 +91,6 @@ class Settings:
             internal_token=internal_token,
             hybrid_ppr_enabled=hybrid_ppr_enabled,
             scoring_cache_size=scoring_cache_size,
+            hybrid_ppr_passage_weight=hybrid_ppr_passage_weight,
+            hybrid_ppr_recognition_filter=hybrid_ppr_recognition_filter,
         )
