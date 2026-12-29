@@ -83,6 +83,16 @@ function exportMarkdown() {
   const md = buildTeachingReportMarkdown(dashboard.value)
   triggerTextDownload(`teaching-weekly-report-${dashboard.value.from || 'export'}.md`, md, 'text/markdown;charset=utf-8')
 }
+function formatCohortRatio(ratio?: number | null): string {
+  if (typeof ratio !== 'number' || !Number.isFinite(ratio)) return '0.0%'
+  return `${(ratio * 100).toFixed(1)}%`
+}
+function cohortSharePct(count?: number | null, total?: number | null): number {
+  const n = Number(count ?? 0)
+  const d = Number(total ?? 0)
+  if (!d || d <= 0) return 0
+  return Math.min(100, Math.round((n / d) * 100))
+}
 onMounted(async()=>{await loadCourses();await load()})
 </script>
 
@@ -149,6 +159,61 @@ onMounted(async()=>{await loadCourses();await load()})
                 <div class="weak-progress"><i :style="{ width: (diagnosisTotalLearners ? Math.round(item.learnerCount / diagnosisTotalLearners * 100) : 0) + '%', '--bar-delay': `${Math.min(dIdx * 45, 270)}ms` }"></i></div>
               </div>
             </div>
+          </div>
+        </RevealSection>
+        <RevealSection
+          v-if="dashboard.srlSummary && dashboard.srlSummary.analyzedLearners > 0"
+          tag="section"
+          class="teaching-panel teaching-srl-panel"
+          :delay="130"
+          data-testid="teaching-srl-summary"
+          aria-label="匿名班级自调节学习过程分布"
+        >
+          <div class="teaching-panel-heading">
+            <h2>匿名班级自调节学习（SRL）过程分布</h2>
+          </div>
+          <div class="teaching-srl-metrics">
+            <span>纳入分析学习者：<strong>{{ dashboard.srlSummary.analyzedLearners }} 人</strong></span>
+            <span>班级平均深度调节流转比：<strong>{{ formatCohortRatio(dashboard.srlSummary.meanDeepRegulationRatio) }}</strong></span>
+            <span>班级平均助教卸载往返比：<strong>{{ formatCohortRatio(dashboard.srlSummary.meanAiOffloadingRatio) }}</strong></span>
+          </div>
+          <div class="teaching-srl-grid">
+            <article class="teaching-srl-tile">
+              <div class="teaching-srl-tile-head">
+                <strong>策略性自调节协同</strong>
+                <span>{{ dashboard.srlSummary.strategicCount }} 人（{{ cohortSharePct(dashboard.srlSummary.strategicCount, dashboard.srlSummary.analyzedLearners) }}%）</span>
+              </div>
+              <div class="teaching-srl-track">
+                <i class="teaching-srl-fill-ok" :style="{ width: `${cohortSharePct(dashboard.srlSummary.strategicCount, dashboard.srlSummary.analyzedLearners)}%` }"></i>
+              </div>
+            </article>
+            <article class="teaching-srl-tile">
+              <div class="teaching-srl-tile-head">
+                <strong>存在元认知卸载倾向</strong>
+                <span>{{ dashboard.srlSummary.offloadingRiskCount }} 人（{{ cohortSharePct(dashboard.srlSummary.offloadingRiskCount, dashboard.srlSummary.analyzedLearners) }}%）</span>
+              </div>
+              <div class="teaching-srl-track">
+                <i class="teaching-srl-fill-warn" :style="{ width: `${cohortSharePct(dashboard.srlSummary.offloadingRiskCount, dashboard.srlSummary.analyzedLearners)}%` }"></i>
+              </div>
+            </article>
+            <article class="teaching-srl-tile">
+              <div class="teaching-srl-tile-head">
+                <strong>高频试错刷题倾向</strong>
+                <span>{{ dashboard.srlSummary.trialErrorCount }} 人（{{ cohortSharePct(dashboard.srlSummary.trialErrorCount, dashboard.srlSummary.analyzedLearners) }}%）</span>
+              </div>
+              <div class="teaching-srl-track">
+                <i class="teaching-srl-fill-warn" :style="{ width: `${cohortSharePct(dashboard.srlSummary.trialErrorCount, dashboard.srlSummary.analyzedLearners)}%` }"></i>
+              </div>
+            </article>
+            <article class="teaching-srl-tile">
+              <div class="teaching-srl-tile-head">
+                <strong>轨迹积累中</strong>
+                <span>{{ dashboard.srlSummary.accumulatingCount }} 人（{{ cohortSharePct(dashboard.srlSummary.accumulatingCount, dashboard.srlSummary.analyzedLearners) }}%）</span>
+              </div>
+              <div class="teaching-srl-track">
+                <i class="teaching-srl-fill-muted" :style="{ width: `${cohortSharePct(dashboard.srlSummary.accumulatingCount, dashboard.srlSummary.analyzedLearners)}%` }"></i>
+              </div>
+            </article>
           </div>
         </RevealSection>
         <RevealSection v-if="dashboard.commonMistakes?.length" tag="section" class="teaching-panel" :delay="140" data-testid="teaching-common-mistakes" aria-label="班级共性错因与卡壳三元组">
@@ -218,6 +283,18 @@ th:not(:first-child),td:not(:first-child){text-align:right}
 .diagnosis-profile-bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 16px}
 .diagnosis-profile-row{display:grid;gap:6px;min-width:0}
 .diagnosis-profile-head{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-variant-numeric:tabular-nums}
+.teaching-srl-panel{min-width:0;padding:var(--card-padding);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);display:grid;gap:12px;font-variant-numeric:tabular-nums}
+.teaching-srl-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;font-size:13px;color:var(--text-muted)}
+.teaching-srl-metrics strong{color:var(--accent-strong)}
+.teaching-srl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.teaching-srl-tile{display:grid;gap:6px;padding:10px 12px;background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-sm)}
+.teaching-srl-tile-head{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--text)}
+.teaching-srl-tile-head span{color:var(--text-muted);font-size:12px}
+.teaching-srl-track{height:5px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
+.teaching-srl-track i{display:block;height:100%;border-radius:inherit}
+.teaching-srl-fill-ok{background:var(--accent)}
+.teaching-srl-fill-warn{background:var(--warning)}
+.teaching-srl-fill-muted{background:var(--text-subtle)}
 @media(max-width:850px){.teaching-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.teaching-kpis article:nth-child(2n){border-right:0}.teaching-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}.dashboard-period{margin-left:0}}
 @media(max-width:620px){.teaching-kpis article,.weak-point-list,.teaching-diagnosis-panel{padding:var(--card-padding)}}
 @media(prefers-reduced-motion:reduce){.weak-progress i{transform:none;transition:none}}

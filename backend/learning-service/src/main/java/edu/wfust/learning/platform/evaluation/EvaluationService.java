@@ -193,6 +193,12 @@ public class EvaluationService {
         return EvaluationInferenceEngine.compare(a,b,toStatRows(details==null?List.of():details));
     }
 
+    public CognitiveLoadCalibrationAnalyzer.LoadCalibrationReport loadCalibration(String conditionKey) {
+        String normalizedCondition = (conditionKey == null || conditionKey.isBlank()) ? null : conditionKey.strip();
+        var details = mapper.completedRows(normalizedCondition);
+        return CognitiveLoadCalibrationAnalyzer.analyze(details == null ? List.of() : details);
+    }
+
     public String exportAnonymized(String conditionKey){
         var details=mapper.completedRows(conditionKey);
         if(details==null) details=List.of();

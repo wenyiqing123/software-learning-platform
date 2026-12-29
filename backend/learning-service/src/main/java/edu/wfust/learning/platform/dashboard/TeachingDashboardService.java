@@ -9,6 +9,7 @@ import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.CognitiveDiagnosisMapper;
 import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.TeachingDashboardMapper;
+import edu.wfust.learning.platform.report.SrlProcessMiningAnalyzer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -22,6 +23,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -82,7 +84,7 @@ public class TeachingDashboardService {
                     : globalVersion + "_" + cache.currentVersion(RedisKeys.teachingDashboardVersion(courseId));
             cacheKey = RedisKeys.teachingDashboard(courseId, days, version);
             var cached = cache.get(cacheKey, DashboardView.class);
-            if (cached.isPresent()) {
+            if (cached.isPresent() && cached.get().srlSummary() != null) {
                 return cached.get();
             }
         }
@@ -128,11 +130,29 @@ public class TeachingDashboardService {
             new OverviewView(value(overview.activeLearners()),value(overview.totalSections()),value(overview.completedReads()),value(overview.attempts()),value(overview.correct()),value(overview.openWrong()),resolvedAverageMastery),daily,
             weakPoints,
             buildDiagnosisSummary(courseId),
-            buildCommonMistakes(courseId));
+            buildCommonMistakes(courseId),
+            buildCohortSrlSummary(courseId, start, end));
         if (cache != null && cacheKey != null) {
             cache.set(cacheKey, result, DASHBOARD_CACHE_TTL);
         }
         return result;
+    }
+
+    private SrlProcessMiningAnalyzer.CohortSrlProcessSummary buildCohortSrlSummary(
+            Long courseId, LocalDateTime start, LocalDateTime end) {
+        List<TeachingDashboardMapper.CohortSrlEventRow> rows = mapper.recentStudentSrlEvents(courseId, start, end);
+        if (rows == null || rows.isEmpty()) {
+            return SrlProcessMiningAnalyzer.summarizeCohort(Map.of());
+        }
+        Map<Long, List<SrlProcessMiningAnalyzer.SrlActionEvent>> byLearner = new LinkedHashMap<>();
+        for (TeachingDashboardMapper.CohortSrlEventRow row : rows) {
+            if (row == null || row.userId() == null || row.occurredAt() == null) {
+                continue;
+            }
+            byLearner.computeIfAbsent(row.userId(), k -> new ArrayList<>())
+                    .add(new SrlProcessMiningAnalyzer.SrlActionEvent(row.stageCode(), row.occurredAt()));
+        }
+        return SrlProcessMiningAnalyzer.summarizeCohort(byLearner);
     }
     private DiagnosisSummaryView buildDiagnosisSummary(Long courseId) {
         if (diagnosisMapper == null) return new DiagnosisSummaryView(0L, 0.0, 0L, List.of());
@@ -184,12 +204,27 @@ public class TeachingDashboardService {
     private long value(Long value){return value==null?0:value;}
     private double round(Double value){return value==null?0:Math.round(Math.max(0,Math.min(100,value))*100.0)/100.0;}
     private static final class ActivityBuilder {long learners,attempts,correct,reads;void practice(TeachingDashboardMapper.DailyPractice row){learners=Math.max(learners,value(row.activeLearners()));attempts+=value(row.attempts());correct+=value(row.correct());}void reading(TeachingDashboardMapper.DailyReading row){reads+=value(row.completedReads());}DailyActivity view(LocalDate day){return new DailyActivity(day,learners,attempts,correct,reads);}private long value(Long value){return value==null?0:value;}}
-    public record DashboardView(LocalDate from,LocalDate to,int days,Long courseId,String courseName,OverviewView overview,List<DailyActivity> dailyActivity,List<WeakPointView> weakPoints,DiagnosisSummaryView diagnosisSummary,List<CommonMistakeView> commonMistakes){
+    public record DashboardView(
+            LocalDate from,
+            LocalDate to,
+            int days,
+            Long courseId,
+            String courseName,
+            OverviewView overview,
+            List<DailyActivity> dailyActivity,
+            List<WeakPointView> weakPoints,
+            DiagnosisSummaryView diagnosisSummary,
+            List<CommonMistakeView> commonMistakes,
+            SrlProcessMiningAnalyzer.CohortSrlProcessSummary srlSummary
+    ){
         public DashboardView(LocalDate from,LocalDate to,int days,Long courseId,String courseName,OverviewView overview,List<DailyActivity> dailyActivity,List<WeakPointView> weakPoints){
-            this(from,to,days,courseId,courseName,overview,dailyActivity,weakPoints,null,List.of());
+            this(from,to,days,courseId,courseName,overview,dailyActivity,weakPoints,null,List.of(),null);
         }
         public DashboardView(LocalDate from,LocalDate to,int days,Long courseId,String courseName,OverviewView overview,List<DailyActivity> dailyActivity,List<WeakPointView> weakPoints,DiagnosisSummaryView diagnosisSummary){
-            this(from,to,days,courseId,courseName,overview,dailyActivity,weakPoints,diagnosisSummary,List.of());
+            this(from,to,days,courseId,courseName,overview,dailyActivity,weakPoints,diagnosisSummary,List.of(),null);
+        }
+        public DashboardView(LocalDate from,LocalDate to,int days,Long courseId,String courseName,OverviewView overview,List<DailyActivity> dailyActivity,List<WeakPointView> weakPoints,DiagnosisSummaryView diagnosisSummary,List<CommonMistakeView> commonMistakes){
+            this(from,to,days,courseId,courseName,overview,dailyActivity,weakPoints,diagnosisSummary,commonMistakes,null);
         }
     }
     public record OverviewView(long activeLearners,long totalSections,long completedReads,long attempts,long correct,long openWrong,double averageMastery){ }

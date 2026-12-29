@@ -2,7 +2,15 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type * as echarts from 'echarts'
 import { Download, RefreshCw } from '@lucide/vue'
-import { apiError, learningApi, type AgentObservabilityOverview, type EvaluationComparisonReport, type EvaluationSummary } from '../api/client'
+import {
+  apiError,
+  learningApi,
+  type AgentObservabilityOverview,
+  type EvaluationCalibrationQuadrantItem,
+  type EvaluationComparisonReport,
+  type EvaluationLoadCalibrationReport,
+  type EvaluationSummary,
+} from '../api/client'
 import { buildResearchEvidencePackJson, buildResearchEvidencePackMarkdown } from '../domain/researchEvidencePack'
 import { triggerTextDownload } from '../domain/studyStreak'
 import { exportChartAsPng, safeDisposeChart, syncChartInstance } from '../domain/chartExport'
@@ -38,6 +46,7 @@ const compareConditionB = ref('')
 const compareLoading = ref(false)
 const compareError = ref('')
 const compareReport = ref<EvaluationComparisonReport | null>(null)
+const calibrationReport = ref<EvaluationLoadCalibrationReport | null>(null)
 const { isDark } = useTheme()
 const paasChartHost = ref<HTMLElement | null>(null)
 let paasChartInstance: echarts.ECharts | null = null
@@ -104,6 +113,49 @@ function cliffsMagnitudeLabel(mag?: string | null): string {
   }
 }
 
+const DEFAULT_CALIBRATION_QUADRANTS: Array<{ code: string; label: string }> = [
+  { code: 'OPTIMAL_GERMANE_SYNERGY', label: '高效关联投入' },
+  { code: 'PRODUCTIVE_INTRINSIC_CHALLENGE', label: '高挑战有效攻坚' },
+  { code: 'ILLUSION_OF_COMPETENCE', label: '低负荷低增益预警' },
+  { code: 'EXTRANEOUS_FRICTION_OVERLOAD', label: '外在负荷摩擦预警' },
+]
+
+const normalizedCalibrationQuadrants = computed(() => {
+  const report = calibrationReport.value
+  if (!report) return []
+  const rawList = Array.isArray(report.quadrants) ? report.quadrants : []
+  const totalCalibrated = Number(report.calibratedThreeDimSessions ?? 0)
+  return DEFAULT_CALIBRATION_QUADRANTS.map((preset) => {
+    const matched = rawList.find((q: EvaluationCalibrationQuadrantItem) => {
+      const code = (q.quadrantCode || q.code || '').toUpperCase()
+      const label = (q.quadrantLabel || q.label || '').trim()
+      return code === preset.code || label === preset.label
+    })
+    const count = Number(matched?.count ?? matched?.sampleCount ?? 0)
+    let sharePct = matched?.sharePercent ?? matched?.percentage
+    if (typeof sharePct !== 'number' && typeof matched?.ratio === 'number') {
+      sharePct = matched.ratio <= 1 ? matched.ratio * 100 : matched.ratio
+    }
+    if (typeof sharePct !== 'number') {
+      sharePct = totalCalibrated > 0 ? (count / totalCalibrated) * 100 : 0
+    }
+    const isAlert = preset.code === 'ILLUSION_OF_COMPETENCE' || preset.code === 'EXTRANEOUS_FRICTION_OVERLOAD'
+    return {
+      code: preset.code,
+      label: matched?.quadrantLabel || matched?.label || preset.label,
+      count,
+      sharePercentText: `${Number(sharePct).toFixed(1)}%`,
+      description: matched?.description || '',
+      isAlert,
+    }
+  })
+})
+
+function formatSpearmanChip(val?: number | null): string {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return '样本不足'
+  return val.toFixed(3)
+}
+
 async function runCompare() {
   if (!compareConditionA.value || !compareConditionB.value) return
   if (compareConditionA.value === compareConditionB.value) {
@@ -143,9 +195,20 @@ async function load() {
   error.value = ''
   packWarning.value = ''
   try {
-    const nextRows = await learningApi.evaluationSummary(condition.value || undefined)
+    const filterKey = condition.value || undefined
+    const calibrationPromise = typeof learningApi.evaluationLoadCalibration === 'function'
+      ? Promise.resolve()
+        .then(() => learningApi.evaluationLoadCalibration(filterKey))
+        .then(res => res ?? null)
+        .catch(() => null)
+      : Promise.resolve(null)
+    const [nextRows, nextCalibration] = await Promise.all([
+      learningApi.evaluationSummary(filterKey),
+      calibrationPromise,
+    ])
     if (seq !== loadSeq) return
     rows.value = nextRows
+    calibrationReport.value = nextCalibration
     const merged = new Set(knownConditions.value)
     for (const row of rows.value) {
       if (row.conditionKey) merged.add(row.conditionKey)
@@ -430,6 +493,69 @@ onBeforeUnmount(() => {
             有效标准化坐标点不足 2 组（如样本不足或标准差 SD 为 0），暂不绘制象限散点图。
           </div>
         </div>
+      </div>
+
+      <div
+        v-if="calibrationReport"
+        class="eval-iestat-block eval-calibration-block"
+        data-testid="eval-load-calibration-panel"
+      >
+        <header class="eval-iestat-head">
+          <div class="eval-calibration-title-row">
+            <h2>无侵入行为效率 × 三维主观认知负荷交叉校准</h2>
+            <span class="eval-calibration-meta">
+              已完成会话 {{ calibrationReport.totalCompletedSessions }} 例 · 三维负荷有效样本 {{ calibrationReport.calibratedThreeDimSessions }} 例
+            </span>
+          </div>
+          <p>结合客观前后测表现、任务耗时与 ICL / ECL / GCL 三维主观量表进行四象限分布校准与 Spearman 秩相关参照。</p>
+        </header>
+
+        <div class="eval-calibration-quadrants">
+          <article
+            v-for="quad in normalizedCalibrationQuadrants"
+            :key="quad.code"
+            class="eval-calibration-card"
+            :class="{ 'eval-calibration-card-alert': quad.isAlert }"
+            :data-testid="`eval-calibration-quadrant-${quad.code}`"
+          >
+            <div class="eval-calibration-card-top">
+              <strong>{{ quad.label }}</strong>
+              <span class="eval-calibration-share" :class="quad.isAlert ? 'eval-calibration-share-warn' : 'eval-calibration-share-ok'">
+                {{ quad.sharePercentText }}
+              </span>
+            </div>
+            <div class="eval-calibration-count">
+              <strong>{{ quad.count }}</strong>
+              <span>例有效会话</span>
+            </div>
+            <p v-if="quad.description" class="eval-calibration-desc">{{ quad.description }}</p>
+          </article>
+        </div>
+
+        <div class="eval-spearman-strip" aria-label="Spearman 秩相关系数">
+          <div class="eval-spearman-chip">
+            <span>ECL vs 增益</span>
+            <strong :class="{ 'eval-muted-text': calibrationReport.spearmanEclVsGain == null }">
+              {{ formatSpearmanChip(calibrationReport.spearmanEclVsGain) }}
+            </strong>
+          </div>
+          <div class="eval-spearman-chip">
+            <span>GCL vs 增益</span>
+            <strong :class="{ 'eval-muted-text': calibrationReport.spearmanGclVsGain == null }">
+              {{ formatSpearmanChip(calibrationReport.spearmanGclVsGain) }}
+            </strong>
+          </div>
+          <div class="eval-spearman-chip">
+            <span>任务用时 vs 主观努力</span>
+            <strong :class="{ 'eval-muted-text': calibrationReport.spearmanElapsedVsEffort == null }">
+              {{ formatSpearmanChip(calibrationReport.spearmanElapsedVsEffort) }}
+            </strong>
+          </div>
+        </div>
+
+        <p class="evaluation-admin-note" data-testid="eval-calibration-boundary-note">
+          {{ calibrationReport.academicBoundaryNote || '基于任务耗时、前后测表现与三维主观量表（ICL/ECL/GCL）的无侵入式观察性交叉参考，不构成普遍因果结论。' }}
+        </p>
       </div>
 
       <div class="eval-iestat-block" data-testid="eval-compare-panel">
@@ -873,5 +999,135 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
   font-size: 13px;
   text-align: center;
+}
+
+.eval-calibration-block {
+  gap: 14px;
+}
+
+.eval-calibration-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.eval-calibration-meta {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.eval-calibration-quadrants {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.eval-calibration-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+
+.eval-calibration-card-alert {
+  border-color: color-mix(in srgb, var(--warning) 36%, var(--border-soft));
+}
+
+.eval-calibration-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.eval-calibration-card-top strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+.eval-calibration-share {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.eval-calibration-share-ok {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.eval-calibration-share-warn {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
+}
+
+.eval-calibration-count {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.eval-calibration-count strong {
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.eval-calibration-count span,
+.eval-calibration-desc {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.eval-spearman-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.eval-spearman-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.eval-spearman-chip strong {
+  color: var(--text);
+  font-size: 13px;
+}
+
+@media (max-width: 960px) {
+  .eval-calibration-quadrants {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .eval-spearman-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .eval-calibration-quadrants {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

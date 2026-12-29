@@ -145,11 +145,120 @@ public interface TeachingDashboardMapper {
         """)
     List<StudentMasteryRow> studentMasteryRows(@Param("courseId") Long courseId);
 
+    @Select("""
+        SELECT ev.userId AS userId, ev.stageCode AS stageCode, ev.occurredAt AS occurredAt
+        FROM (
+            SELECT p.user_id AS userId, 'PLANNING' AS stageCode, p.created_at AS occurredAt
+            FROM daily_study_plan p
+            JOIN sys_user u ON u.id = p.user_id AND u.role = 'STUDENT'
+            WHERE p.created_at >= #{start} AND p.created_at < #{end}
+
+            UNION ALL
+            SELECT cdc.user_id AS userId, 'PLANNING' AS stageCode, cdc.created_at AS occurredAt
+            FROM cognitive_diagnosis_cycle cdc
+            JOIN sys_user u ON u.id = cdc.user_id AND u.role = 'STUDENT'
+            JOIN course c ON c.id = cdc.course_id AND c.enabled = TRUE
+            WHERE cdc.created_at >= #{start} AND cdc.created_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT sp.user_id AS userId, 'READING' AS stageCode, sp.updated_at AS occurredAt
+            FROM course_study_progress sp
+            JOIN sys_user u ON u.id = sp.user_id AND u.role = 'STUDENT'
+            JOIN course_study_section s ON s.id = sp.section_id
+            JOIN course c ON c.id = s.course_id AND c.enabled = TRUE
+            WHERE sp.completed = TRUE AND sp.updated_at >= #{start} AND sp.updated_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT ses.user_id AS userId, 'AI_SCAFFOLD' AS stageCode, m.created_at AS occurredAt
+            FROM ai_message m
+            JOIN ai_session ses ON ses.id = m.session_id
+            JOIN sys_user u ON u.id = ses.user_id AND u.role = 'STUDENT'
+            WHERE m.role = 'USER' AND m.created_at >= #{start} AND m.created_at < #{end}
+
+            UNION ALL
+            SELECT qa.user_id AS userId, 'MONITORING' AS stageCode, qa.submitted_at AS occurredAt
+            FROM quiz_attempt qa
+            JOIN sys_user u ON u.id = qa.user_id AND u.role = 'STUDENT'
+            JOIN quiz_question q ON q.id = qa.question_id AND q.enabled = TRUE
+            JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
+            WHERE qa.submitted_at >= #{start} AND qa.submitted_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT srl.user_id AS userId, 'EVALUATION' AS stageCode, srl.reviewed_at AS occurredAt
+            FROM spaced_review_log srl
+            JOIN sys_user u ON u.id = srl.user_id AND u.role = 'STUDENT'
+            JOIN wrong_question w ON w.id = srl.wrong_question_id
+            JOIN quiz_question q ON q.id = w.question_id AND q.enabled = TRUE
+            JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
+            WHERE srl.reviewed_at >= #{start} AND srl.reviewed_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT wrl.user_id AS userId, 'EVALUATION' AS stageCode, wrl.created_at AS occurredAt
+            FROM wrong_question_remediation_log wrl
+            JOIN sys_user u ON u.id = wrl.user_id AND u.role = 'STUDENT'
+            JOIN quiz_question q ON q.id = wrl.source_question_id AND q.enabled = TRUE
+            JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
+            WHERE wrl.created_at >= #{start} AND wrl.created_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT frs.user_id AS userId, 'EVALUATION' AS stageCode, frs.last_reviewed_at AS occurredAt
+            FROM flashcard_review_state frs
+            JOIN sys_user u ON u.id = frs.user_id AND u.role = 'STUDENT'
+            JOIN knowledge_point kp ON kp.id = frs.knowledge_point_id AND kp.enabled = TRUE
+            JOIN course c ON c.id = kp.course_id AND c.enabled = TRUE
+            WHERE frs.last_reviewed_at IS NOT NULL
+              AND frs.last_reviewed_at >= #{start} AND frs.last_reviewed_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT cdc2.user_id AS userId, 'EVALUATION' AS stageCode, cdc2.rediagnosed_at AS occurredAt
+            FROM cognitive_diagnosis_cycle cdc2
+            JOIN sys_user u ON u.id = cdc2.user_id AND u.role = 'STUDENT'
+            JOIN course c ON c.id = cdc2.course_id AND c.enabled = TRUE
+            WHERE cdc2.rediagnosed_at IS NOT NULL
+              AND cdc2.rediagnosed_at >= #{start} AND cdc2.rediagnosed_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT fdr.user_id AS userId, 'ELABORATION' AS stageCode, fdr.created_at AS occurredAt
+            FROM feynman_diagnosis_record fdr
+            JOIN sys_user u ON u.id = fdr.user_id AND u.role = 'STUDENT'
+            JOIN knowledge_point kp ON kp.id = fdr.knowledge_point_id AND kp.enabled = TRUE
+            JOIN course c ON c.id = kp.course_id AND c.enabled = TRUE
+            WHERE fdr.created_at >= #{start} AND fdr.created_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT n.user_id AS userId, 'ELABORATION' AS stageCode, n.updated_at AS occurredAt
+            FROM learning_note n
+            JOIN sys_user u ON u.id = n.user_id AND u.role = 'STUDENT'
+            LEFT JOIN course_study_section s ON s.id = n.section_id
+            LEFT JOIN course c1 ON c1.id = s.course_id
+            LEFT JOIN knowledge_point kp2 ON kp2.id = n.knowledge_point_id AND kp2.enabled = TRUE
+            LEFT JOIN course c2 ON c2.id = kp2.course_id
+            WHERE n.updated_at >= #{start} AND n.updated_at < #{end}
+              AND (n.section_id IS NULL OR c1.enabled = TRUE)
+              AND (n.knowledge_point_id IS NULL OR (kp2.enabled = TRUE AND c2.enabled = TRUE))
+              AND (#{courseId} IS NULL OR COALESCE(c1.id, c2.id) = #{courseId})
+        ) ev
+        ORDER BY ev.userId ASC, ev.occurredAt ASC
+        LIMIT 5000
+        """)
+    List<CohortSrlEventRow> recentStudentSrlEvents(@Param("courseId") Long courseId,
+                                                   @Param("start") LocalDateTime start,
+                                                   @Param("end") LocalDateTime end);
+
     record Overview(Long activeLearners,Long totalSections,Long completedReads,Long attempts,Long correct,Long openWrong,Double averageMastery) { }
     record DailyPractice(LocalDate day,Long activeLearners,Long attempts,Long correct) { }
     record DailyReading(LocalDate day,Long completedReads) { }
     record WeakPoint(Long pointId,String pointName,Double averageMastery,Long attempts,Long learners) { }
     record StudentMasteryRow(Long pointId,Double masteryScore,Double peakMastery,LocalDateTime lastStudiedAt) { }
     record CommonMistake(Long questionId,String questionStem,Long courseId,Long knowledgePointId,String knowledgePointName,Long wrongLearners,Long totalWrongCount,String topWrongOption,String commonErrorType,String commonRootCause,String relatedTriplesJson) { }
+    record CohortSrlEventRow(Long userId, String stageCode, LocalDateTime occurredAt) { }
 }
 

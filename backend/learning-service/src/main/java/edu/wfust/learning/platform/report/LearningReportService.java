@@ -117,7 +117,18 @@ public class LearningReportService {
                 return new KnowledgeView(row.pointId(), row.pointName(), round(effective), value(row.attempts()), value(row.correct()), value(row.dueReviewCount()));
             }).toList(),
             buildClosure(userId, courseId),
-            buildWrongRemediation(userId, courseId, start, end));
+            buildWrongRemediation(userId, courseId, start, end),
+            buildSrlProcess(userId, courseId, start, end));
+    }
+
+    private SrlProcessMiningAnalyzer.SrlProcessModelView buildSrlProcess(
+            long userId, Long courseId, LocalDateTime start, LocalDateTime end) {
+        List<LearningReportMapper.SrlActionRow> rows = safeList(mapper.srlActionEvents(userId, courseId, start, end));
+        List<SrlProcessMiningAnalyzer.SrlActionEvent> events = rows.stream()
+                .filter(Objects::nonNull)
+                .map(r -> new SrlProcessMiningAnalyzer.SrlActionEvent(r.stageCode(), r.occurredAt()))
+                .toList();
+        return SrlProcessMiningAnalyzer.analyze(events);
     }
 
     private DiagnosisPortfolioView buildDiagnosisPortfolio(long userId, Long courseId) {
@@ -404,12 +415,31 @@ public class LearningReportService {
     private static double round(Double value){return value==null?0:Math.round(Math.max(0,Math.min(100,value))*100.0)/100.0;}
 
     private static final class ActivityBuilder { long attempts,correct,reading; void practice(LearningReportMapper.DailyPractice row){attempts=value(row.attempts());correct=value(row.correct());} void reading(LearningReportMapper.DailyReading row){reading=value(row.completed());} DailyActivity view(LocalDate date){return new DailyActivity(date,attempts,correct,reading);} }
-    public record ReportView(LocalDate from, LocalDate to, int days, Long courseId, String courseName, ReadingView reading, PracticeView practice, ReviewView reviews, PlanView plans, List<DailyActivity> dailyActivity, List<ChapterView> chapters, List<KnowledgeView> knowledge, DiagnosisClosureView diagnosisClosure, WrongRemediationView wrongRemediation) {
+    public record ReportView(
+            LocalDate from,
+            LocalDate to,
+            int days,
+            Long courseId,
+            String courseName,
+            ReadingView reading,
+            PracticeView practice,
+            ReviewView reviews,
+            PlanView plans,
+            List<DailyActivity> dailyActivity,
+            List<ChapterView> chapters,
+            List<KnowledgeView> knowledge,
+            DiagnosisClosureView diagnosisClosure,
+            WrongRemediationView wrongRemediation,
+            SrlProcessMiningAnalyzer.SrlProcessModelView srlProcess
+    ) {
         public ReportView(LocalDate from, LocalDate to, int days, Long courseId, String courseName, ReadingView reading, PracticeView practice, ReviewView reviews, PlanView plans, List<DailyActivity> dailyActivity, List<ChapterView> chapters, List<KnowledgeView> knowledge) {
-            this(from, to, days, courseId, courseName, reading, practice, reviews, plans, dailyActivity, chapters, knowledge, null, null);
+            this(from, to, days, courseId, courseName, reading, practice, reviews, plans, dailyActivity, chapters, knowledge, null, null, null);
         }
         public ReportView(LocalDate from, LocalDate to, int days, Long courseId, String courseName, ReadingView reading, PracticeView practice, ReviewView reviews, PlanView plans, List<DailyActivity> dailyActivity, List<ChapterView> chapters, List<KnowledgeView> knowledge, DiagnosisClosureView diagnosisClosure) {
-            this(from, to, days, courseId, courseName, reading, practice, reviews, plans, dailyActivity, chapters, knowledge, diagnosisClosure, null);
+            this(from, to, days, courseId, courseName, reading, practice, reviews, plans, dailyActivity, chapters, knowledge, diagnosisClosure, null, null);
+        }
+        public ReportView(LocalDate from, LocalDate to, int days, Long courseId, String courseName, ReadingView reading, PracticeView practice, ReviewView reviews, PlanView plans, List<DailyActivity> dailyActivity, List<ChapterView> chapters, List<KnowledgeView> knowledge, DiagnosisClosureView diagnosisClosure, WrongRemediationView wrongRemediation) {
+            this(from, to, days, courseId, courseName, reading, practice, reviews, plans, dailyActivity, chapters, knowledge, diagnosisClosure, wrongRemediation, null);
         }
     }
     public record ErrorTypeStatView(String errorType, long count) { }

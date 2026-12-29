@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import EvaluationAdminView from './EvaluationAdminView.vue'
 
-const learning = vi.hoisted(() => ({ evaluationSummary: vi.fn(), exportEvaluationSummary: vi.fn(), compareEvaluations: vi.fn(), fetchAgentObservabilityOverview: vi.fn() }))
+const learning = vi.hoisted(() => ({
+  evaluationSummary: vi.fn(),
+  exportEvaluationSummary: vi.fn(),
+  compareEvaluations: vi.fn(),
+  evaluationLoadCalibration: vi.fn(),
+  fetchAgentObservabilityOverview: vi.fn(),
+}))
 vi.mock('../api/client', () => ({
   learningApi: learning,
   apiError: vi.fn((_cause: unknown, fallback: string) => fallback),
@@ -272,5 +278,52 @@ describe('EvaluationAdminView', () => {
     expect(emptyWrapper.get('[data-testid="eval-paas-scatter-empty"]').text()).toContain('有效标准化坐标点不足 2 组')
     expect(emptyWrapper.find('[data-testid="eval-paas-scatter-canvas"]').exists()).toBe(false)
     emptyWrapper.unmount()
+  })
+
+  it('renders 3D cognitive load cross-calibration 4 quadrants and Spearman correlation chips with null honesty and isolates errors', async () => {
+    learning.evaluationLoadCalibration.mockResolvedValueOnce({
+      totalCompletedSessions: 18,
+      calibratedThreeDimSessions: 15,
+      spearmanEclVsGain: -0.462,
+      spearmanGclVsGain: 0.584,
+      spearmanElapsedVsEffort: null,
+      extraneousFrictionAlertCount: 2,
+      illusionOfCompetenceCount: 3,
+      academicBoundaryNote: '基于任务耗时、前后测表现与三维主观量表（ICL/ECL/GCL）的无侵入式观察性交叉参考，不构成普遍因果结论。',
+      quadrants: [
+        { quadrantCode: 'OPTIMAL_GERMANE_SYNERGY', quadrantLabel: '高效关联投入', count: 6, sharePercent: 40.0 },
+        { quadrantCode: 'PRODUCTIVE_INTRINSIC_CHALLENGE', quadrantLabel: '高挑战有效攻坚', count: 4, sharePercent: 26.7 },
+        { quadrantCode: 'ILLUSION_OF_COMPETENCE', quadrantLabel: '低负荷低增益预警', count: 3, sharePercent: 20.0 },
+        { quadrantCode: 'EXTRANEOUS_FRICTION_OVERLOAD', quadrantLabel: '外在负荷摩擦预警', count: 2, sharePercent: 13.3 },
+      ],
+      byCondition: [],
+    })
+
+    const wrapper = mount(EvaluationAdminView)
+    await flushPromises()
+
+    expect(learning.evaluationLoadCalibration).toHaveBeenCalledWith(undefined)
+    const calPanel = wrapper.get('[data-testid="eval-load-calibration-panel"]')
+    expect(calPanel.text()).toContain('高效关联投入')
+    expect(calPanel.text()).toContain('高挑战有效攻坚')
+    expect(calPanel.text()).toContain('低负荷低增益预警')
+    expect(calPanel.text()).toContain('外在负荷摩擦预警')
+    expect(calPanel.text()).toContain('40.0%')
+    expect(calPanel.text()).toContain('ECL vs 增益')
+    expect(calPanel.text()).toContain('-0.462')
+    expect(calPanel.text()).toContain('GCL vs 增益')
+    expect(calPanel.text()).toContain('0.584')
+    expect(calPanel.text()).toContain('任务用时 vs 主观努力')
+    expect(calPanel.text()).toContain('样本不足')
+    expect(calPanel.text()).toContain('不构成普遍因果结论')
+    wrapper.unmount()
+
+    // 接口异常时容错隔离，绝不阻断主表渲染
+    learning.evaluationLoadCalibration.mockRejectedValueOnce(new Error('calibration endpoint offline'))
+    const isolatedWrapper = mount(EvaluationAdminView)
+    await flushPromises()
+    expect(isolatedWrapper.find('table').exists()).toBe(true)
+    expect(isolatedWrapper.text()).toContain('METHODS')
+    isolatedWrapper.unmount()
   })
 })

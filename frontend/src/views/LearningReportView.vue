@@ -96,11 +96,34 @@ const primaryWeakKnowledgePoint = computed(() => {
     || [...kps].filter(k => (k.mastery ?? 100) < 100).sort((a, b) => (a.mastery ?? 0) - (b.mastery ?? 0))[0]
   return priority?.pointName || undefined
 })
-function goWrongBook(knowledgePoint?: string) {
+  function goWrongBook(knowledgePoint?: string) {
   void router?.push({
     path: '/wrong-book',
     ...(knowledgePoint ? { query: { knowledgePoint } } : {})
   })
+}
+
+function formatRatioPercent(ratio?: number | null): string {
+  if (typeof ratio !== 'number' || !Number.isFinite(ratio)) return '0.0%'
+  return `${(ratio * 100).toFixed(1)}%`
+}
+
+function srlPatternBadgeClass(code?: string | null): string {
+  switch ((code || '').toUpperCase()) {
+    case 'STRATEGIC_SELF_REGULATION':
+      return 'srl-pattern-badge-positive'
+    case 'METACOGNITIVE_LAZINESS_RISK':
+    case 'TRIAL_AND_ERROR_DRILLING':
+      return 'srl-pattern-badge-warning'
+    default:
+      return 'srl-pattern-badge-neutral'
+  }
+}
+
+function goSrlRecommendedRoute(targetRoute?: string | null) {
+  const path = (targetRoute || '').trim()
+  if (!path) return
+  void router?.push(path)
 }
 
 let reportLoadSeq = 0
@@ -364,6 +387,91 @@ onBeforeUnmount(() => {
           <span>已完成 <AnimatedNumber :value="report.diagnosisClosure.completedCycles" :ready="Boolean(report)" /> 轮学习路径闭环 · 攻克薄弱知识点 <AnimatedNumber :value="report.diagnosisClosure.resolvedWeakPoints" :ready="Boolean(report)" /> 项 · 平均掌握度提升 <AnimatedNumber :value="report.diagnosisClosure.averageGain" :ready="Boolean(report)" decimals="auto" show-plus-sign suffix="%" /></span>
         </div>
         <RevealSection
+          v-if="report.srlProcess"
+          tag="section"
+          class="report-panel srl-process-panel"
+          :delay="45"
+          data-testid="report-srl-process-panel"
+          aria-label="一阶马尔可夫自调节学习过程画像"
+        >
+          <div class="srl-process-head">
+            <div class="srl-process-title-row">
+              <h2>自调节学习（SRL）行为流转画像</h2>
+              <span class="srl-pattern-badge" :class="srlPatternBadgeClass(report.srlProcess.patternCode)">
+                {{ report.srlProcess.patternLabel }}
+              </span>
+            </div>
+            <div class="srl-process-head-right">
+              <span class="srl-process-meta">
+                共 {{ report.srlProcess.totalActions }} 次学习交互 · 归并 {{ report.srlProcess.episodeCount }} 个连续片段
+              </span>
+              <button
+                v-if="report.srlProcess.recommendedRoute && report.srlProcess.recommendedActionLabel"
+                type="button"
+                class="button button-outline button-small no-print"
+                data-testid="srl-recommended-action-btn"
+                @click="goSrlRecommendedRoute(report.srlProcess.recommendedRoute)"
+              >
+                <span>{{ report.srlProcess.recommendedActionLabel }}</span>
+                <ArrowRight :size="13" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <p class="srl-process-summary">{{ report.srlProcess.diagnosisSummary }}</p>
+
+          <div class="srl-ratio-strip">
+            <span>深度自调节流转占比：<strong>{{ formatRatioPercent(report.srlProcess.deepRegulationRatio) }}</strong></span>
+            <span>助教—练习卸载往返占比：<strong>{{ formatRatioPercent(report.srlProcess.aiOffloadingLoopRatio) }}</strong></span>
+          </div>
+
+          <div v-if="report.srlProcess.stageCounts?.length" class="srl-stage-pills" role="list" aria-label="六阶段动作占比">
+            <article
+              v-for="stage in report.srlProcess.stageCounts"
+              :key="stage.stageCode"
+              role="listitem"
+              class="srl-stage-pill"
+            >
+              <div class="srl-stage-pill-top">
+                <strong>{{ stage.stageLabel }}</strong>
+                <span class="srl-stage-code">{{ stage.shortCode }}</span>
+              </div>
+              <div class="srl-stage-pill-metrics">
+                <strong>{{ Number(stage.sharePercent ?? 0).toFixed(1) }}%</strong>
+                <small>{{ stage.count }} 次</small>
+              </div>
+              <div class="srl-stage-bar" aria-hidden="true">
+                <i :style="{ width: `${Math.min(100, Math.max(0, Number(stage.sharePercent ?? 0)))}%` }"></i>
+              </div>
+            </article>
+          </div>
+
+          <div v-if="report.srlProcess.topTransitions?.length" class="srl-transitions-block">
+            <h3>高频一阶马尔可夫状态转移流向 P(S_t+1 | S_t)</h3>
+            <div class="srl-transitions-list">
+              <div
+                v-for="(tr, tIdx) in report.srlProcess.topTransitions"
+                :key="`${tr.fromCode}-${tr.toCode}-${tIdx}`"
+                class="srl-transition-item"
+                :class="{ 'srl-transition-offloading': tr.isOffloadingLoop }"
+                :data-testid="tr.isOffloadingLoop ? 'srl-offloading-edge' : undefined"
+              >
+                <div class="srl-transition-label">
+                  <strong>{{ tr.fromLabel }} → {{ tr.toLabel }}</strong>
+                  <span v-if="tr.isOffloadingLoop" class="srl-offloading-tag">卸载往返边</span>
+                </div>
+                <div class="srl-transition-meta">
+                  <strong>{{ formatRatioPercent(tr.probability) }}</strong>
+                  <small>（{{ tr.count }} 次）</small>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="srl-boundary-note">
+            基于周期内无侵入式学习动作时间戳序列构建的一阶状态转移观察性参考，不作为终结性学业评定依据。
+          </p>
+        </RevealSection>
+        <RevealSection
           v-if="report.wrongRemediation"
           tag="section"
           class="report-panel remediation-report"
@@ -503,6 +611,38 @@ onBeforeUnmount(() => {
 .error-type-progress i{display:block;height:100%;background:var(--danger);border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms),width 520ms var(--ease-out-expo)}
 .is-chart-in-view .error-type-progress i{transform:scaleX(1)}
 .knowledge-wrong-link{justify-self:start;font-size:12px;padding:0}
+.srl-process-panel{display:grid;gap:12px;min-width:0}
+.srl-process-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
+.srl-process-title-row,.srl-process-head-right{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.srl-process-title-row h2{margin:0;color:var(--text);font-size:16px}
+.srl-pattern-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:var(--radius-pill);font-size:12px;font-weight:600}
+.srl-pattern-badge-positive{color:var(--accent-strong);background:var(--accent-soft)}
+.srl-pattern-badge-warning{color:var(--warning-strong);background:var(--warning-soft)}
+.srl-pattern-badge-neutral{color:var(--text-muted);background:var(--surface-tint)}
+.srl-process-meta,.srl-boundary-note{margin:0;color:var(--text-muted);font-size:12px}
+.srl-process-summary{margin:0;color:var(--text);font-size:13px;line-height:1.6}
+.srl-ratio-strip{display:flex;align-items:center;flex-wrap:wrap;gap:8px 20px;padding:8px 12px;background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-sm);color:var(--text-muted);font-size:12px}
+.srl-ratio-strip strong{color:var(--text);font-size:13px}
+.srl-stage-pills{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.srl-stage-pill{display:grid;gap:6px;min-width:0;padding:10px 12px;background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-sm)}
+.srl-stage-pill-top{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;color:var(--text)}
+.srl-stage-code{padding:1px 6px;border-radius:var(--radius-pill);background:var(--surface);border:1px solid var(--border-soft);color:var(--accent-strong);font-family:var(--font-mono);font-size:12px;font-weight:600}
+.srl-stage-pill-metrics{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+.srl-stage-pill-metrics strong{font-size:16px;color:var(--text)}
+.srl-stage-pill-metrics small{font-size:12px;color:var(--text-muted)}
+.srl-stage-bar{height:5px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
+.srl-stage-bar i{display:block;height:100%;background:var(--accent);border-radius:inherit}
+.srl-transitions-block{display:grid;gap:8px}
+.srl-transitions-block h3{margin:0;color:var(--text-muted);font-size:13px;font-weight:600}
+.srl-transitions-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px}
+.srl-transition-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-sm);font-size:13px}
+.srl-transition-offloading{background:var(--warning-soft);border-color:color-mix(in srgb,var(--warning) 36%,var(--border-soft))}
+.srl-transition-label{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;color:var(--text)}
+.srl-offloading-tag{padding:1px 7px;border-radius:var(--radius-pill);background:var(--surface);color:var(--warning-strong);font-size:12px;font-weight:600}
+.srl-transition-meta{display:inline-flex;align-items:baseline;gap:4px;flex-shrink:0;color:var(--text)}
+.srl-transition-meta small{color:var(--text-muted);font-size:12px}
+@media(max-width:1080px){.srl-stage-pills{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:620px){.srl-stage-pills{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .report-knowledge-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border-soft)}
 .report-page-btns,.report-page-meta{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px}
 .report-page-meta{color:var(--text-muted);font-size:13px}

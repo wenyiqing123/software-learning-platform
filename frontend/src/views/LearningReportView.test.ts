@@ -12,10 +12,18 @@ const http = vi.hoisted(() => ({ get: vi.fn() }))
 vi.mock('../api/client', () => ({ learningApi: learning, api: http, apiError: vi.fn(() => '加载失败') }))
 
 async function mountPage(initialPath = '/learning-report') {
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/learning-report', component: LearningReportView }] })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/learning-report', component: LearningReportView },
+      { path: '/tutor', component: { template: '<div>助教页</div>' } },
+      { path: '/wrong-book', component: { template: '<div>错题本</div>' } },
+      { path: '/study-plan', component: { template: '<div>学习计划</div>' } },
+    ],
+  })
   await router.push(initialPath)
   await router.isReady()
-  return mount(LearningReportView, { global: { plugins: [router] } })
+  return { wrapper: mount(LearningReportView, { global: { plugins: [router] } }), router }
 }
 
 beforeEach(() => {
@@ -65,7 +73,7 @@ beforeEach(() => {
 
 describe('learning report page', () => {
   it('shows traceable learning metrics and reloads the selected period', async () => {
-    const wrapper = await mountPage()
+    const { wrapper } = await mountPage()
     await flushPromises()
     expect(learning.learningReport).toHaveBeenCalledWith(7, undefined)
     expect(wrapper.text()).toContain('3 / 8')
@@ -84,7 +92,7 @@ describe('learning report page', () => {
     const revokeObjectUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
-    const wrapper = await mountPage()
+    const { wrapper } = await mountPage()
     await flushPromises()
     expect(learning.learningPortfolio).not.toHaveBeenCalled()
 
@@ -129,7 +137,7 @@ describe('learning report page', () => {
       notes: [],
       bookmarks: [],
     })
-    const wrapper = await mountPage('/learning-report?mode=handout')
+    const { wrapper } = await mountPage('/learning-report?mode=handout')
     await flushPromises()
     expect(learning.learningPortfolio).toHaveBeenCalledTimes(1)
     expect(wrapper.find('[data-testid="handout-section-wrongQuestions"]').text()).toContain('暂无记录')
@@ -160,7 +168,7 @@ describe('learning report page', () => {
       knowledge: fourteenPoints,
     })
 
-    const wrapper = await mountPage()
+    const { wrapper } = await mountPage()
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('BY KNOWLEDGE POINT')
@@ -175,7 +183,7 @@ describe('learning report page', () => {
 
   it('displays study streak rhythm strip and triggers window.print for PDF export in analytics mode', async () => {
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
-    const wrapper = await mountPage()
+    const { wrapper } = await mountPage()
     await flushPromises()
 
     expect(wrapper.find('[data-testid="report-streak-strip"]').exists()).toBe(true)
@@ -193,6 +201,87 @@ describe('learning report page', () => {
     expect(printSpy).toHaveBeenCalledTimes(1)
 
     printSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('renders FOMM SRL process profile with 6-stage pills, Markov transitions, offloading loop highlight, and action jump', async () => {
+    learning.learningReport.mockResolvedValueOnce({
+      from: '2026-11-13',
+      to: '2026-11-19',
+      days: 7,
+      courseName: '软件工程',
+      reading: { totalSections: 8, completedSections: 3, completedInPeriod: 1 },
+      practice: { attempts: 8, correct: 5, accuracy: 62.5 },
+      reviews: { reviews: 1, correct: 1, accuracy: 100 },
+      plans: { totalTasks: 2, completedTasks: 1, plannedMinutes: 30, completedMinutes: 15 },
+      dailyActivity: [],
+      chapters: [],
+      knowledge: [],
+      srlProcess: {
+        totalActions: 18,
+        episodeCount: 9,
+        patternCode: 'METACOGNITIVE_LAZINESS_RISK',
+        patternLabel: '存在元认知卸载倾向',
+        aiOffloadingLoopRatio: 0.5,
+        deepRegulationRatio: 0.125,
+        diagnosisSummary: '近期在助教问答与做题之间高频往返，建议补充章节精读或费曼复述自检。',
+        recommendedActionLabel: '前往费曼复述自检',
+        recommendedRoute: '/tutor?activity=feynman',
+        stageCounts: [
+          { stageCode: 'PLANNING', stageLabel: '规划定标', shortCode: 'MC.P', count: 1, sharePercent: 5.6 },
+          { stageCode: 'READING', stageLabel: '教材研读', shortCode: 'LC.FR', count: 2, sharePercent: 11.1 },
+          { stageCode: 'AI_SCAFFOLD', stageLabel: '助教互动', shortCode: 'AI.S', count: 7, sharePercent: 38.9 },
+          { stageCode: 'MONITORING', stageLabel: '练习监控', shortCode: 'MC.M', count: 6, sharePercent: 33.3 },
+          { stageCode: 'EVALUATION', stageLabel: '消错评估', shortCode: 'MC.E', count: 1, sharePercent: 5.6 },
+          { stageCode: 'ELABORATION', stageLabel: '精加工', shortCode: 'HC.EO', count: 1, sharePercent: 5.5 },
+        ],
+        topTransitions: [
+          {
+            fromCode: 'AI_SCAFFOLD',
+            fromLabel: '助教互动',
+            toCode: 'MONITORING',
+            toLabel: '练习监控',
+            count: 3,
+            probability: 0.6,
+            isOffloadingLoop: true,
+          },
+          {
+            fromCode: 'READING',
+            fromLabel: '教材研读',
+            toCode: 'MONITORING',
+            toLabel: '练习监控',
+            count: 1,
+            probability: 0.5,
+            isOffloadingLoop: false,
+          },
+        ],
+      },
+    })
+
+    const { wrapper, router } = await mountPage()
+    await flushPromises()
+
+    const srlPanel = wrapper.get('[data-testid="report-srl-process-panel"]')
+    expect(srlPanel.text()).toContain('存在元认知卸载倾向')
+    expect(srlPanel.text()).toContain('规划定标')
+    expect(srlPanel.text()).toContain('MC.P')
+    expect(srlPanel.text()).toContain('教材研读')
+    expect(srlPanel.text()).toContain('LC.FR')
+    expect(srlPanel.text()).toContain('助教互动')
+    expect(srlPanel.text()).toContain('AI.S')
+    expect(srlPanel.text()).toContain('练习监控')
+    expect(srlPanel.text()).toContain('MC.M')
+    expect(srlPanel.text()).toContain('消错评估')
+    expect(srlPanel.text()).toContain('MC.E')
+    expect(srlPanel.text()).toContain('精加工')
+    expect(srlPanel.text()).toContain('HC.EO')
+    expect(srlPanel.text()).toContain('助教互动 → 练习监控')
+    expect(srlPanel.text()).toContain('60.0%')
+    expect(srlPanel.find('[data-testid="srl-offloading-edge"]').exists()).toBe(true)
+
+    await srlPanel.get('[data-testid="srl-recommended-action-btn"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/tutor?activity=feynman')
     wrapper.unmount()
   })
 })

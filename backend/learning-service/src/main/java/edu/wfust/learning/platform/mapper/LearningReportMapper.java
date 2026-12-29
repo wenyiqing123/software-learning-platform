@@ -273,6 +273,107 @@ public interface LearningReportMapper {
         """)
     List<BookmarkPortfolioRow> pointBookmarkPortfolio(@Param("userId") Long userId, @Param("courseId") Long courseId);
 
+    @Select("""
+        SELECT ev.stageCode AS stageCode, ev.occurredAt AS occurredAt
+        FROM (
+            SELECT 'PLANNING' AS stageCode, p.created_at AS occurredAt
+            FROM daily_study_plan p
+            WHERE p.user_id = #{userId} AND p.created_at >= #{start} AND p.created_at < #{end}
+
+            UNION ALL
+            SELECT 'PLANNING' AS stageCode, cdc.created_at AS occurredAt
+            FROM cognitive_diagnosis_cycle cdc
+            JOIN course c ON c.id = cdc.course_id AND c.enabled = TRUE
+            WHERE cdc.user_id = #{userId} AND cdc.created_at >= #{start} AND cdc.created_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT 'READING' AS stageCode, sp.updated_at AS occurredAt
+            FROM course_study_progress sp
+            JOIN course_study_section s ON s.id = sp.section_id
+            JOIN course c ON c.id = s.course_id AND c.enabled = TRUE
+            WHERE sp.user_id = #{userId} AND sp.completed = TRUE
+              AND sp.updated_at >= #{start} AND sp.updated_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT 'AI_SCAFFOLD' AS stageCode, m.created_at AS occurredAt
+            FROM ai_message m
+            JOIN ai_session ses ON ses.id = m.session_id
+            WHERE ses.user_id = #{userId} AND m.role = 'USER'
+              AND m.created_at >= #{start} AND m.created_at < #{end}
+
+            UNION ALL
+            SELECT 'MONITORING' AS stageCode, qa.submitted_at AS occurredAt
+            FROM quiz_attempt qa
+            JOIN quiz_question q ON q.id = qa.question_id AND q.enabled = TRUE
+            JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
+            WHERE qa.user_id = #{userId} AND qa.submitted_at >= #{start} AND qa.submitted_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT 'EVALUATION' AS stageCode, srl.reviewed_at AS occurredAt
+            FROM spaced_review_log srl
+            JOIN wrong_question w ON w.id = srl.wrong_question_id
+            JOIN quiz_question q ON q.id = w.question_id AND q.enabled = TRUE
+            JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
+            WHERE srl.user_id = #{userId} AND srl.reviewed_at >= #{start} AND srl.reviewed_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT 'EVALUATION' AS stageCode, wrl.created_at AS occurredAt
+            FROM wrong_question_remediation_log wrl
+            JOIN quiz_question q ON q.id = wrl.source_question_id AND q.enabled = TRUE
+            JOIN course c ON c.id = q.course_id AND c.enabled = TRUE
+            WHERE wrl.user_id = #{userId} AND wrl.created_at >= #{start} AND wrl.created_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT 'EVALUATION' AS stageCode, frs.last_reviewed_at AS occurredAt
+            FROM flashcard_review_state frs
+            JOIN knowledge_point kp ON kp.id = frs.knowledge_point_id AND kp.enabled = TRUE
+            JOIN course c ON c.id = kp.course_id AND c.enabled = TRUE
+            WHERE frs.user_id = #{userId} AND frs.last_reviewed_at IS NOT NULL
+              AND frs.last_reviewed_at >= #{start} AND frs.last_reviewed_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT 'EVALUATION' AS stageCode, cdc2.rediagnosed_at AS occurredAt
+            FROM cognitive_diagnosis_cycle cdc2
+            JOIN course c ON c.id = cdc2.course_id AND c.enabled = TRUE
+            WHERE cdc2.user_id = #{userId} AND cdc2.rediagnosed_at IS NOT NULL
+              AND cdc2.rediagnosed_at >= #{start} AND cdc2.rediagnosed_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT 'ELABORATION' AS stageCode, fdr.created_at AS occurredAt
+            FROM feynman_diagnosis_record fdr
+            JOIN knowledge_point kp ON kp.id = fdr.knowledge_point_id AND kp.enabled = TRUE
+            JOIN course c ON c.id = kp.course_id AND c.enabled = TRUE
+            WHERE fdr.user_id = #{userId} AND fdr.created_at >= #{start} AND fdr.created_at < #{end}
+              AND (#{courseId} IS NULL OR c.id = #{courseId})
+
+            UNION ALL
+            SELECT 'ELABORATION' AS stageCode, n.updated_at AS occurredAt
+            FROM learning_note n
+            LEFT JOIN course_study_section s ON s.id = n.section_id
+            LEFT JOIN course c1 ON c1.id = s.course_id
+            LEFT JOIN knowledge_point kp2 ON kp2.id = n.knowledge_point_id AND kp2.enabled = TRUE
+            LEFT JOIN course c2 ON c2.id = kp2.course_id
+            WHERE n.user_id = #{userId}
+              AND n.updated_at >= #{start} AND n.updated_at < #{end}
+              AND (n.section_id IS NULL OR c1.enabled = TRUE)
+              AND (n.knowledge_point_id IS NULL OR (kp2.enabled = TRUE AND c2.enabled = TRUE))
+              AND (#{courseId} IS NULL OR COALESCE(c1.id, c2.id) = #{courseId})
+        ) ev
+        ORDER BY ev.occurredAt ASC
+        LIMIT 500
+        """)
+    List<SrlActionRow> srlActionEvents(@Param("userId") Long userId,
+                                       @Param("courseId") Long courseId,
+                                       @Param("start") LocalDateTime start,
+                                       @Param("end") LocalDateTime end);
+
     record ReadingSummary(Long totalSections, Long completedSections, Long completedInPeriod) { }
     record ChapterSummary(Long chapterId, String chapterName, Long totalSections, Long completedSections, Long completedInPeriod) { }
     record PracticeSummary(Long attempts, Long correct) { }
@@ -303,4 +404,5 @@ public interface LearningReportMapper {
                             LocalDateTime updatedAt) { }
     record BookmarkPortfolioRow(String targetType, Long targetId, String title, Long courseId, String courseName,
                                 Long pointId, String pointName, String graphEntity, LocalDateTime createdAt) { }
+    record SrlActionRow(String stageCode, LocalDateTime occurredAt) { }
 }

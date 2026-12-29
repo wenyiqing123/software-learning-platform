@@ -1,6 +1,6 @@
 import type { AxiosProgressEvent } from 'axios'
 import { api } from './http'
-import type { EvaluationComparisonReport, EvaluationSession, EvaluationSummary } from './types'
+import type { EvaluationComparisonReport, EvaluationLoadCalibrationReport, EvaluationSession, EvaluationSummary } from './types'
 
 export const evaluationSessions = () => api.get<EvaluationSession[]>('/evaluations/sessions').then((r) => r.data)
 export const startEvaluation = (payload: { conditionKey: string; taskKey: string; taskOrder?: string; assignmentId?: number; consentVersion: string; consentAccepted: boolean }) => api.post<EvaluationSession>('/evaluations/sessions', payload).then((r) => r.data)
@@ -9,6 +9,7 @@ export const completeEvaluation = (id: number, payload: { elapsedSeconds: number
 export const abandonEvaluation = (id: number) => api.delete('/evaluations/sessions/' + id).then((r) => r.data)
 export const evaluationSummary = (conditionKey?: string) => api.get<EvaluationSummary[]>('/admin/evaluations/summary', { params: conditionKey ? { conditionKey } : undefined }).then((r) => r.data)
 export const compareEvaluations = (conditionA: string, conditionB: string) => api.get<EvaluationComparisonReport>('/admin/evaluations/compare', { params: { conditionA, conditionB } }).then((r) => r.data)
+export const evaluationLoadCalibration = (conditionKey?: string) => api.get<EvaluationLoadCalibrationReport>('/admin/evaluations/load-calibration', { params: conditionKey ? { conditionKey } : undefined }).then((r) => r.data)
 export const exportEvaluationSummary = (
   conditionKey?: string,
   onDownloadProgress?: (event: AxiosProgressEvent) => void,

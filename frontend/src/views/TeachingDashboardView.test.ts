@@ -218,4 +218,82 @@ describe('TeachingDashboardView', () => {
     clickSpy.mockRestore()
     wrapper.unmount()
   })
+
+  it('renders anonymous class SRL process distribution card only when analyzedLearners > 0', async () => {
+    http.get.mockImplementation(async (path: string) => {
+      if (path === '/admin/courses') return { data: [{ id: 1, name: '软件工程', term: '2026 秋季' }] }
+      if (path === '/admin/teaching-dashboard') {
+        return {
+          data: {
+            from: '2026-11-13',
+            to: '2026-11-19',
+            days: 7,
+            courseId: 1,
+            courseName: '软件工程',
+            overview: { activeLearners: 10, totalSections: 8, completedReads: 5, attempts: 40, correct: 30, openWrong: 4, averageMastery: 71 },
+            dailyActivity: [],
+            weakPoints: [],
+            srlSummary: {
+              analyzedLearners: 10,
+              strategicCount: 5,
+              offloadingRiskCount: 2,
+              trialErrorCount: 2,
+              accumulatingCount: 1,
+              meanDeepRegulationRatio: 0.42,
+              meanAiOffloadingRatio: 0.21,
+            },
+          },
+        }
+      }
+      throw new Error('unexpected path: ' + path)
+    })
+
+    const router = makeTeachingRouter()
+    await router.push('/teaching-dashboard')
+    await router.isReady()
+    const wrapper = mount(TeachingDashboardView, { global: { plugins: [router] } })
+    await flushPromises()
+
+    const srlCard = wrapper.get('[data-testid="teaching-srl-summary"]')
+    expect(srlCard.text()).toContain('10')
+    expect(srlCard.text()).toContain('策略性自调节协同')
+    expect(srlCard.text()).toContain('存在元认知卸载倾向')
+    expect(srlCard.text()).toContain('高频试错刷题倾向')
+    expect(srlCard.text()).toContain('轨迹积累中')
+    expect(srlCard.text()).toContain('42.0%')
+    expect(srlCard.text()).toContain('21.0%')
+    wrapper.unmount()
+
+    // analyzedLearners === 0 时隐藏该面板
+    http.get.mockImplementation(async (path: string) => {
+      if (path === '/admin/courses') return { data: [] }
+      if (path === '/admin/teaching-dashboard') {
+        return {
+          data: {
+            from: '2026-11-13',
+            to: '2026-11-19',
+            days: 7,
+            courseName: '全部课程',
+            overview: { activeLearners: 0, totalSections: 8, completedReads: 0, attempts: 0, correct: 0, openWrong: 0, averageMastery: 0 },
+            dailyActivity: [],
+            weakPoints: [],
+            srlSummary: {
+              analyzedLearners: 0,
+              strategicCount: 0,
+              offloadingRiskCount: 0,
+              trialErrorCount: 0,
+              accumulatingCount: 0,
+              meanDeepRegulationRatio: 0,
+              meanAiOffloadingRatio: 0,
+            },
+          },
+        }
+      }
+      throw new Error('unexpected path: ' + path)
+    })
+    const emptyWrapper = mount(TeachingDashboardView, { global: { plugins: [router] } })
+    await flushPromises()
+    expect(emptyWrapper.find('[data-testid="teaching-srl-summary"]').exists()).toBe(false)
+    emptyWrapper.unmount()
+  })
 })
