@@ -2165,3 +2165,78 @@ export interface GoalSkillGapResponse {
   summaryNote: string
 }
 
+export interface CaseCriterionOverview {
+  criterionId: string
+  dimensionLabel: string
+  maxPoints: number
+}
+export interface CasePromptResponse {
+  promptId: string
+  topic: string
+  scenarioText: string
+  maxTotalScore: number
+  rubricDimensions: CaseCriterionOverview[]
+  available: boolean
+  notice: string
+}
+export interface CaseCriterionResult {
+  criterionId: string
+  dimension: string
+  dimensionLabel: string
+  title: string
+  maxPoints: number
+  earnedPoints: number
+  status: 'FULL' | 'PARTIAL' | 'MISSING' | 'CONTRADICTED' | string
+  matchedEvidence: string
+  gapHint: string
+}
+export interface EvaluateCaseResponse {
+  promptId: string
+  topic: string
+  report: {
+    totalScore: number
+    maxTotalScore: number
+    fullCount: number
+    partialCount: number
+    missingCount: number
+    contradictedCount: number
+    criterionResults: CaseCriterionResult[]
+    brokenLinks: string[]
+    summaryFeedback: string
+  }
+  coachingNote: string
+  coachingSource: string
+}
+
+export interface DebateTopicOption {
+  topicId: string
+  title: string
+  proConcept: string
+  conConcept: string
+  tradeOffPrompt: string
+}
+export interface SpeakerStatement {
+  roleName: string
+  stanceConcept: string
+  argumentText: string
+  evidenceTriples: string[]
+}
+export interface StartDebateResponse {
+  debateId: string
+  title: string
+  advocate: SpeakerStatement
+  reviewer: SpeakerStatement
+  guidingQuestion: string
+  source: string
+}
+export interface DebateVerdictResponse {
+  debateId: string
+  tradeOffScore: number
+  mentionsPro: boolean
+  mentionsCon: boolean
+  citedEvidenceCount: number
+  uncoveredConstraints: string[]
+  feedback: string
+  source: string
+}
+

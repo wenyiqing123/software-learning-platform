@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Database, Download, FolderKanban, GraduationCap, MessageCircleQuestion, MessageSquare, Network, PanelLeftOpen, Plus, Settings, Sparkles, Volume2, VolumeX, X } from '@lucide/vue'
+import { Database, Download, FolderKanban, GraduationCap, MessageCircleQuestion, MessageSquare, MessageSquareText, Network, PanelLeftOpen, Plus, Settings, Sparkles, Volume2, VolumeX, X } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiError, learningApi } from '../api/client'
 import type { TutorSession, StreamAskAttachmentPayload } from '../api/tutor'
@@ -68,12 +68,13 @@ import { DEFAULT_AVATAR_SKINS } from '../domain/avatarRig'
 import { vSquashTrack } from '../directives/vSquashTrack'
 import TutorAvatarSettingsModal from '../components/TutorAvatarSettingsModal.vue'
 import FeynmanTeachBackPanel from '../components/FeynmanTeachBackPanel.vue'
+import TutorDebateSandboxPanel from '../components/TutorDebateSandboxPanel.vue'
 import TutorTeacherQaPanel from '../components/TutorTeacherQaPanel.vue'
 import TutorWorkspaceDrawer from '../components/TutorWorkspaceDrawer.vue'
 import TutorEpisodicMemoryPopover from '../components/TutorEpisodicMemoryPopover.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
-type TutorActivity = 'chat' | 'feynman' | 'teacher'
+type TutorActivity = 'chat' | 'feynman' | 'teacher' | 'debate'
 
 const route = useRoute()
 const router = useRouter()
@@ -87,7 +88,9 @@ const activeActivity = ref<TutorActivity>(
     ? 'feynman'
     : initialActivityQuery === 'teacher'
       ? 'teacher'
-      : 'chat',
+      : initialActivityQuery === 'debate'
+        ? 'debate'
+        : 'chat',
 )
 const feynmanReferenceExcerpt = computed(() => queryValue(route.query.prompt).trim())
 
@@ -95,7 +98,7 @@ watch(
   () => route.query.activity,
   (next) => {
     const mode = queryValue(next)
-    if (mode === 'feynman' || mode === 'chat' || mode === 'teacher') {
+    if (mode === 'feynman' || mode === 'chat' || mode === 'teacher' || mode === 'debate') {
       activeActivity.value = mode
     }
   },
@@ -2640,6 +2643,18 @@ function handleExpandSidebarClick() {
                   data-testid="tutor-teacher-unread-badge"
                 >{{ unreadTeacherCount > 99 ? '99+' : unreadTeacherCount }}</em>
               </button>
+              <button
+                type="button"
+                role="tab"
+                class="tutor-activity-tab"
+                :class="{ active: activeActivity === 'debate' }"
+                :aria-selected="activeActivity === 'debate'"
+                data-testid="tutor-activity-debate"
+                @click="activeActivity = 'debate'"
+              >
+                <MessageSquareText :size="14" aria-hidden="true" />
+                <span>工程微研讨</span>
+              </button>
             </div>
             <div v-if="activeActivity === 'chat' && (messages.length || loading || hintLoading || error)" class="tutor-topbar-titles">
               <h1 class="tutor-heading-title">
@@ -2862,6 +2877,7 @@ function handleExpandSidebarClick() {
           @mark-read="markQuestionAsRead"
           @ask-followup="askFollowupFromTeacherQa"
         />
+        <TutorDebateSandboxPanel v-if="activeActivity === 'debate'" />
         <div
           v-if="copyFeedback"
           class="tutor-copy-toast"

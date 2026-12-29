@@ -10,6 +10,7 @@ import LearningContextActions from '../components/LearningContextActions.vue'
 import WrongQuestionWorkbenchModal from '../components/WrongQuestionWorkbenchModal.vue'
 import PracticeQuestionCard from '../components/PracticeQuestionCard.vue'
 import PracticeMockExamPanel from '../components/PracticeMockExamPanel.vue'
+import CaseRubricPracticePanel from '../components/CaseRubricPracticePanel.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import {
@@ -83,10 +84,12 @@ const isWrongBookTimedExam = computed(
   () => route.query.mode === 'exam' && route.query.source === 'wrong-book' && batchIds.value.length > 0,
 )
 const showFilterToolbar = computed(() => !targeted.value && !isBatch.value && route.query.knowledgePointId === undefined)
-const practiceMode = ref<'drill' | 'exam'>(route.query.mode === 'exam' ? 'exam' : 'drill')
+const practiceMode = ref<'drill' | 'exam' | 'case-rubric'>(
+  route.query.mode === 'exam' ? 'exam' : (route.query.mode === 'case-rubric' ? 'case-rubric' : 'drill'),
+)
 watch(() => route.query.mode, (next) => {
   if (showFilterToolbar.value) {
-    practiceMode.value = next === 'exam' ? 'exam' : 'drill'
+    practiceMode.value = next === 'exam' ? 'exam' : (next === 'case-rubric' ? 'case-rubric' : 'drill')
   }
 })
 
@@ -571,6 +574,17 @@ onBeforeUnmount(() => {
         >
           限时模拟考场
         </button>
+        <button
+          type="button"
+          role="tab"
+          class="practice-mode-btn"
+          :class="{ active: practiceMode === 'case-rubric' }"
+          :aria-selected="practiceMode === 'case-rubric'"
+          data-testid="practice-mode-case-rubric"
+          @click="practiceMode = 'case-rubric'"
+        >
+          案例简答自测
+        </button>
       </div>
     </SectionHeading>
     <PracticeMockExamPanel
@@ -579,6 +593,7 @@ onBeforeUnmount(() => {
       preset-title="错题专测"
     />
     <PracticeMockExamPanel v-else-if="showFilterToolbar && practiceMode === 'exam'" />
+    <CaseRubricPracticePanel v-else-if="showFilterToolbar && practiceMode === 'case-rubric'" />
     <template v-else>
     <section
       v-if="showFilterToolbar && (courses.length > 0 || rawQuestions.length > 1)"

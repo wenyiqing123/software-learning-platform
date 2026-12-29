@@ -129,6 +129,9 @@ public final class AgentExecutionModels {
         private final AtomicReference<ScaffoldDecision> scaffoldDecision = new AtomicReference<>();
         private volatile AgentObservabilityStore observabilityStore;
         private volatile String recalledHistoryBlock;
+        private final CopyOnWriteArrayList<PythonKnowledgeResponse.CommunitySummaryHit> communitySummaries =
+                new CopyOnWriteArrayList<>();
+        private final Set<String> communityKeys = ConcurrentHashMap.newKeySet();
 
         public StudentRequestContext(
                 String userId,
@@ -294,6 +297,21 @@ public final class AgentExecutionModels {
                 hasEvidence.set(true);
                 knowledgeMatched.set(true);
             }
+            if (response.communitySummaries() != null) {
+                for (PythonKnowledgeResponse.CommunitySummaryHit hit : response.communitySummaries()) {
+                    if (hit == null || hit.summary() == null || hit.summary().isBlank()) {
+                        continue;
+                    }
+                    String key = (hit.communityId() == null ? "" : hit.communityId().strip()) + "|" + hit.title();
+                    if (communitySummaries.size() < 3 && communityKeys.add(key)) {
+                        communitySummaries.add(hit);
+                    }
+                }
+            }
+        }
+
+        public List<PythonKnowledgeResponse.CommunitySummaryHit> communitySummaries() {
+            return List.copyOf(communitySummaries);
         }
 
         public List<PythonTriple> allowedTriples() {

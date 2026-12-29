@@ -2,10 +2,15 @@ import { api, refreshAccessToken } from './http'
 import { SseDecoder } from '../domain/sse'
 import type {
   ApproveHitlPayload,
+  CasePromptResponse,
   ConceptMapChallengeResponse,
   ConceptMapEvaluationResponse,
   ConceptMapStudentEdge,
+  DebateTopicOption,
+  DebateVerdictResponse,
   DialogueTrajectorySnapshot,
+  EvaluateCaseResponse,
+  StartDebateResponse,
   EpisodicMemorySnapshot,
   FeynmanEvaluateRequest,
   FeynmanEvaluateResponse,
@@ -364,4 +369,19 @@ export const getConceptMapChallenge = (topic: string, maxNodes = 6) =>
 
 export const evaluateConceptMap = (payload: { challengeId: string; edges: ConceptMapStudentEdge[] }) =>
   api.post<ConceptMapEvaluationResponse>('/ai/concept-map/evaluate', payload).then((r) => r.data)
+
+export const generateCaseRubricPrompt = (topic: string) =>
+  api.post<CasePromptResponse>('/ai/case-rubric/generate', { topic }, { timeout: 65_000 }).then((r) => r.data)
+
+export const evaluateCaseRubricAnswer = (payload: { promptId: string; answerText: string }) =>
+  api.post<EvaluateCaseResponse>('/ai/case-rubric/evaluate', payload, { timeout: 65_000 }).then((r) => r.data)
+
+export const listDebateTopics = () =>
+  api.get<DebateTopicOption[]>('/ai/debate/topics').then((r) => r.data)
+
+export const startArchitectureDebate = (payload: { proConcept: string; conConcept: string; title?: string }) =>
+  api.post<StartDebateResponse>('/ai/debate/start', payload, { timeout: 65_000 }).then((r) => r.data)
+
+export const submitDebateVerdict = (payload: { debateId: string; verdictText: string }) =>
+  api.post<DebateVerdictResponse>('/ai/debate/verdict', payload, { timeout: 65_000 }).then((r) => r.data)
 

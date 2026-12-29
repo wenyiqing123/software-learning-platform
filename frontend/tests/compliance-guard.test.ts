@@ -56,6 +56,14 @@ describe('thesis compliance guards', () => {
       'src/views/EvaluationAdminView.vue',
       'src/views/MicroLessonAdminView.vue',
       'src/views/ExperimentTaskAdminView.vue',
+      'src/components/TeacherQaCopilotBar.vue',
+      'src/components/QuestionBankVariantFactoryPanel.vue',
+      'src/components/ObservabilitySimulacraPanel.vue',
+      'src/components/DialogueTrajectoryPanel.vue',
+      'src/components/ConceptMapBuilderPanel.vue',
+      'src/components/GoalSkillGapPanel.vue',
+      'src/components/CaseRubricPracticePanel.vue',
+      'src/components/TutorDebateSandboxPanel.vue',
     ].map(source).join('\n')
     for (const phrase of ['机器学习知识追踪', 'AI 预测掌握度', '采集生理信号', '已证明降低认知负荷', '系统已降低认知负荷', 'SM-2', '系统提示词']) {
       expect(copy).not.toContain(phrase)

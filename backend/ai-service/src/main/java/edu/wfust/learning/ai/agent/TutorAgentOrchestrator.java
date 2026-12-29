@@ -1774,6 +1774,16 @@ public class TutorAgentOrchestrator {
             int limit = Math.min(triples.size(), 12);
             text.append(KnowledgePromptLinearizer.formatGroupedDualSource(
                     request.effectiveQuestion(), triples.subList(0, limit), 1, true));
+            List<PythonKnowledgeResponse.CommunitySummaryHit> communities = reqCtx.communitySummaries();
+            if (!communities.isEmpty()) {
+                text.append("\n[宏观主题脉络]\n");
+                int maxLines = Math.min(2, communities.size());
+                for (int i = 0; i < maxLines; i++) {
+                    PythonKnowledgeResponse.CommunitySummaryHit c = communities.get(i);
+                    String cleanSummary = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(c.summary());
+                    text.append("- ").append(cleanSummary).append('\n');
+                }
+            }
             text.append("\n\n");
         } else if (!request.hasAttachments() && !request.hasLocalFiles() && !oneHopHitl && request.mode() != QaMode.DIRECT) {
             text.append("初始课程知识图谱检索暂未命中三元组证据；如需核查细化概念，可委派 call_graph_evidence_coach（最多 1 次，无新增证据请直接基于课程知识作答）。")
