@@ -36,6 +36,7 @@ class Settings:
     hybrid_ppr_recognition_filter: bool = True
     dual_level_community_enabled: bool = True
     dual_level_max_communities: int = 3
+    nebula_session_pool_size: int = 4
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -75,6 +76,10 @@ class Settings:
             dual_level_max_communities = max(1, min(6, int(os.getenv("BRIDGE_DUAL_LEVEL_MAX_COMMUNITIES", "3"))))
         except ValueError:
             dual_level_max_communities = 3
+        try:
+            nebula_session_pool_size = max(1, min(8, int(os.getenv("BRIDGE_NEBULA_SESSION_POOL_SIZE", "4"))))
+        except ValueError:
+            nebula_session_pool_size = 4
 
         return cls(
             bridge_root=bridge_root,
@@ -103,4 +108,5 @@ class Settings:
             hybrid_ppr_recognition_filter=hybrid_ppr_recognition_filter,
             dual_level_community_enabled=dual_level_community_enabled,
             dual_level_max_communities=dual_level_max_communities,
+            nebula_session_pool_size=nebula_session_pool_size,
         )

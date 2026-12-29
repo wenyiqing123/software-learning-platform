@@ -398,4 +398,33 @@ class AgentObservabilityStoreTest {
         assertThat(recovered.summary().totalRuns()).isEqualTo(15L);
         assertThat(recovered.summary().successRuns()).isEqualTo(14L);
     }
+
+    @Test
+    void coalescesBurstRedisWritesAndFlushesLatestSnapshot() {
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getSession().setStore("redis");
+        props.getObservability().setPersistDebounceMs(1500L);
+
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get("slp:as:obs:overview")).thenReturn(null);
+
+        AgentObservabilityStore store = new AgentObservabilityStore(
+                props, redis, new SanitizedStudioBridge(props), Clock.systemUTC());
+
+        for (int i = 0; i < 30; i++) {
+            store.recordTutorRun("burst-" + i, "u-" + i, "s-" + i, "TUTOR_ASK", "agentscope-v3",
+                    false, 20L, 40L, "SUCCESS", List.of(), List.of());
+        }
+        // leading 落盘至多 1 次，剩余 29 次突发写被合并
+        verify(valueOps, org.mockito.Mockito.atMost(2))
+                .set(eq("slp:as:obs:overview"), anyString(), any(Duration.class));
+
+        store.flushPendingSnapshotNow();
+        verify(valueOps, org.mockito.Mockito.atMost(3))
+                .set(eq("slp:as:obs:overview"), org.mockito.ArgumentMatchers.contains("\"totalRuns\":30"), any(Duration.class));
+        store.flushAndShutdown();
+    }
 }

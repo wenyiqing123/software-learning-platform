@@ -267,6 +267,70 @@ class NebulaRetrieverTests(unittest.TestCase):
         )
         self.assertEqual(ensure_calls, 1)
 
+    def test_pooled_sessions_execute_concurrently_without_global_lock(self):
+        import threading
+        import time
+
+        class PooledSession:
+            def __init__(self, idx: int):
+                self.idx = idx
+                self.released = False
+
+            def execute(self, nql: str) -> FakeResultSet:
+                if nql.startswith("USE "):
+                    return FakeResultSet(succeeded=True)
+                time.sleep(0.15)
+                return FakeResultSet(succeeded=True, rows=[[f"E{self.idx}", "相关", "目标"]])
+
+            def release(self) -> None:
+                self.released = True
+
+        class PooledConnPool:
+            def __init__(self):
+                self.counter = 0
+                self.lock = threading.Lock()
+
+            def get_session(self, account: str, password: str) -> PooledSession:
+                with self.lock:
+                    self.counter += 1
+                    return PooledSession(self.counter)
+
+        class PooledDatabase:
+            def __init__(self):
+                self.account = "root"
+                self.password = "nebula"
+                self.connection_pool = PooledConnPool()
+                self.session = None
+                self.closed = False
+
+            def close(self) -> None:
+                self.closed = True
+
+        retriever = make_retriever()
+        pooled_db = PooledDatabase()
+        retriever._ensure_database = lambda: pooled_db  # type: ignore[method-assign]
+
+        results: List[List[List[str]]] = []
+        r_lock = threading.Lock()
+
+        def worker():
+            res = retriever.search(entity_name="测试", relation=None, space_id=2)
+            with r_lock:
+                results.append(res)
+
+        t0 = time.monotonic()
+        threads = [threading.Thread(target=worker) for _ in range(3)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        elapsed = time.monotonic() - t0
+
+        self.assertEqual(len(results), 3)
+        self.assertLess(elapsed, 0.35, f"pooled queries should run concurrently, got {elapsed:.3f}s")
+        self.assertGreaterEqual(pooled_db.connection_pool.counter, 2)
+        retriever.close()
+
 
 if __name__ == "__main__":
     unittest.main()

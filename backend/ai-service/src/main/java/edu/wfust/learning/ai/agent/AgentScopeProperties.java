@@ -477,6 +477,7 @@ public class AgentScopeProperties {
     public static class Observability {
         private int maxRecentTraces = 100;
         private int retentionSeconds = 86400;
+        private long persistDebounceMs = 1500L;
 
         public int getMaxRecentTraces() {
             return maxRecentTraces;
@@ -492,6 +493,14 @@ public class AgentScopeProperties {
 
         public void setRetentionSeconds(int retentionSeconds) {
             this.retentionSeconds = Math.max(300, Math.min(604800, retentionSeconds));
+        }
+
+        public long getPersistDebounceMs() {
+            return persistDebounceMs;
+        }
+
+        public void setPersistDebounceMs(long persistDebounceMs) {
+            this.persistDebounceMs = Math.max(0L, Math.min(30_000L, persistDebounceMs));
         }
 
         public Duration retentionDuration() {

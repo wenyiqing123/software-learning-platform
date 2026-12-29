@@ -4,6 +4,7 @@ import type * as echarts from 'echarts'
 import { Download } from '@lucide/vue'
 import { useTheme } from '../composables/useTheme'
 import { useInViewOnce } from '../composables/useInViewOnce'
+import { useChartResizeObserver } from '../composables/useChartResizeObserver'
 import { exportChartAsPng, safeDisposeChart, syncChartInstance } from '../domain/chartExport'
 import { buildActivityChartOption, buildWeakPointChartOption, type TeachingActivityPoint, type TeachingWeakPoint } from '../domain/teachingDashboardCharts'
 
@@ -51,22 +52,26 @@ function renderCharts() {
     )
   }
 }
-function resizeCharts() {
-  try {
-    activityChart?.resize()
-    weakChart?.resize()
-  } catch {
-    // 忽略隐藏容器 resize
-  }
-}
+const { syncObserved } = useChartResizeObserver([
+  () => ({ host: activityHost, chart: () => activityChart }),
+  () => ({ host: weakHost, chart: () => weakChart }),
+])
+
 watch(
   () => [props.dailyActivity, props.weakPoints, isDark.value, activityInView.value, weakInView.value],
-  () => void nextTick(renderCharts),
+  () => void nextTick(() => {
+    renderCharts()
+    syncObserved()
+  }),
   { deep: true },
 )
-onMounted(() => { void nextTick(renderCharts); window.addEventListener('resize', resizeCharts) })
+onMounted(() => {
+  void nextTick(() => {
+    renderCharts()
+    syncObserved()
+  })
+})
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', resizeCharts)
   safeDisposeChart(activityChart)
   safeDisposeChart(weakChart)
   activityChart = null

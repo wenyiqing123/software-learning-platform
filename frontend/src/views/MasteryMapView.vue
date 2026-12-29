@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Graph } from '@antv/g6'
 import { ArrowRight, ChevronLeft, ChevronRight, CircleAlert, Clock3, Download, GitFork, ListTree, Network, RotateCcw, RotateCw } from '@lucide/vue'
@@ -18,7 +18,7 @@ import {
 import SectionHeading from '../components/SectionHeading.vue'
 import VisualizationViewport from '../components/VisualizationViewport.vue'
 import GraphEvidenceDrawer from '../components/GraphEvidenceDrawer.vue'
-import ThreeGraphCanvas from '../components/ThreeGraphCanvas.vue'
+const ThreeGraphCanvas = defineAsyncComponent(() => import('../components/ThreeGraphCanvas.vue'))
 import LearningContextActions from '../components/LearningContextActions.vue'
 import ConceptMapBuilderPanel from '../components/ConceptMapBuilderPanel.vue'
 import BlurReveal from '../components/BlurReveal.vue'

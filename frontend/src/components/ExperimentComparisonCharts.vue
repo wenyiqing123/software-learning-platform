@@ -4,6 +4,7 @@ import type * as echarts from 'echarts'
 import { Download, TrendingUp } from '@lucide/vue'
 import { useTheme } from '../composables/useTheme'
 import { useInViewOnce } from '../composables/useInViewOnce'
+import { useChartResizeObserver } from '../composables/useChartResizeObserver'
 import AnimatedNumber from './AnimatedNumber.vue'
 import { exportChartAsPng, safeDisposeChart, syncChartInstance } from '../domain/chartExport'
 import {
@@ -67,6 +68,10 @@ function exportComparisonChart() {
   exportChartAsPng(chartInstance, 'slp-experiment-comparison', isDark.value)
 }
 
+const { syncObserved } = useChartResizeObserver([
+  () => ({ host: chartHost, chart: () => chartInstance }),
+])
+
 function renderChart() {
   if (!hasMetricValues.value || !chartHost.value) {
     chartInstance = syncChartInstance(chartInstance, null, null)
@@ -78,14 +83,7 @@ function renderChart() {
     chartHost.value,
     buildExperimentBarOption(deltaSummary.value.rows, isDark.value),
   )
-}
-
-function resizeChart() {
-  try {
-    chartInstance?.resize()
-  } catch {
-    // 忽略隐藏容器 resize
-  }
+  syncObserved()
 }
 
 watch(
@@ -98,11 +96,9 @@ watch(
 
 onMounted(() => {
   void nextTick(renderChart)
-  window.addEventListener('resize', resizeChart)
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', resizeChart)
   safeDisposeChart(chartInstance)
   chartInstance = null
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Graph } from '@antv/g6'
 import { ArrowUpRight, BookOpen, CheckSquare, CircleHelp, Clock3, GitCommitHorizontal, GraduationCap, Network, Plus, Sparkles, Wrench } from '@lucide/vue'
@@ -12,7 +12,7 @@ import { effectiveMasteryPercent, peakMasteryPercent, retentionAlertLabel } from
 import SectionHeading from '../components/SectionHeading.vue'
 import PrerequisitePathPanel from './PrerequisitePathPanel.vue'
 import VisualizationViewport from '../components/VisualizationViewport.vue'
-import ThreeGraphCanvas from '../components/ThreeGraphCanvas.vue'
+const ThreeGraphCanvas = defineAsyncComponent(() => import('../components/ThreeGraphCanvas.vue'))
 import GraphEvidenceDrawer, { type EvidenceTriple } from '../components/GraphEvidenceDrawer.vue'
 import ConceptComparisonPanel from '../components/ConceptComparisonPanel.vue'
 import GraphTripleQuizPanel from '../components/GraphTripleQuizPanel.vue'

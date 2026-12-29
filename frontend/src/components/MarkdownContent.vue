@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Check, Copy, GitBranch } from '@lucide/vue'
 import { alignSentenceCitations, splitMarkdownLineIntoSentences, type NormalizedCitationTriple } from '../domain/citationAlignment'
 import { parseInlineMarkdown, parseSimpleMarkdown, type InlineSpan } from '../domain/markdown'
@@ -35,15 +35,34 @@ interface AlignedSentence {
   citationIndices: number[]
 }
 
+const alignedLineCache = new Map<string, AlignedSentence[]>()
+const ALIGNED_CACHE_LIMIT = 256
+
+watch(
+  () => props.citations,
+  () => {
+    alignedLineCache.clear()
+  },
+  { deep: false },
+)
+
 function buildAlignedSentences(line: string): AlignedSentence[] {
   const list = props.citations || []
   if (!list.length) {
     return [{ spans: parseInlineMarkdown(line), citationIndices: [] }]
   }
-  return splitMarkdownLineIntoSentences(line).map((sentence) => ({
+  const cached = alignedLineCache.get(line)
+  if (cached) return cached
+  const computed = splitMarkdownLineIntoSentences(line).map((sentence) => ({
     spans: parseInlineMarkdown(sentence),
     citationIndices: alignSentenceCitations(sentence, list),
   }))
+  if (alignedLineCache.size >= ALIGNED_CACHE_LIMIT) {
+    const oldest = alignedLineCache.keys().next().value
+    if (oldest !== undefined) alignedLineCache.delete(oldest)
+  }
+  alignedLineCache.set(line, computed)
+  return computed
 }
 
 function triplePreview(index: number): string {

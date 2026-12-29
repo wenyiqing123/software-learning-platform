@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import queue
 import socket
 import sys
 import threading
@@ -22,6 +23,10 @@ class NebulaRetriever:
         self._parse_result = None
         self._space_dict: Dict[int, str] | None = None
         self._lock = threading.RLock()
+        self._pool_size = max(1, min(8, int(getattr(settings, "nebula_session_pool_size", 4) or 4)))
+        self._session_pool: queue.Queue[Any] = queue.Queue(maxsize=self._pool_size)
+        self._pooled_mode = False
+        self._pool_epoch = 0
 
     def _load_nebula_module(self):
         project_root = str(self.settings.project_root)
@@ -69,6 +74,9 @@ class NebulaRetriever:
 
     def _reset_database(self) -> None:
         with self._lock:
+            self._drain_session_pool_locked()
+            self._pooled_mode = False
+            self._pool_epoch += 1
             if self._database is not None:
                 try:
                     self._database.close()
@@ -76,6 +84,63 @@ class NebulaRetriever:
                     pass
                 finally:
                     self._database = None
+
+    def _drain_session_pool_locked(self) -> None:
+        while True:
+            try:
+                sess = self._session_pool.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                if hasattr(sess, "release"):
+                    sess.release()
+            except Exception:
+                pass
+
+    def _supports_session_pool(self, database: Any) -> bool:
+        pool = getattr(database, "connection_pool", None)
+        return pool is not None and callable(getattr(pool, "get_session", None))
+
+    def _acquire_pooled_handle(self, database: Any) -> Tuple[Any, int, bool]:
+        """返回一个具备 .session 属性的临时包装句柄，并发查询无需持有全局 RLock。"""
+        with self._lock:
+            epoch = self._pool_epoch
+        try:
+            sess = self._session_pool.get_nowait()
+            return sess, epoch, True
+        except queue.Empty:
+            pass
+        account = getattr(database, "account", self.settings.nebula_account)
+        password = getattr(database, "password", self.settings.nebula_password)
+        sess = database.connection_pool.get_session(account, password)
+        return sess, epoch, True
+
+    def _release_pooled_session(self, sess: Any, epoch: int, healthy: bool) -> None:
+        if not healthy:
+            try:
+                if hasattr(sess, "release"):
+                    sess.release()
+            except Exception:
+                pass
+            return
+        with self._lock:
+            if epoch != self._pool_epoch:
+                try:
+                    if hasattr(sess, "release"):
+                        sess.release()
+                except Exception:
+                    pass
+                return
+            try:
+                self._session_pool.put_nowait(sess)
+                return
+            except queue.Full:
+                pass
+        try:
+            if hasattr(sess, "release"):
+                sess.release()
+        except Exception:
+            pass
 
     def _resolve_space_name(self, space_id: int) -> str:
         if self._space_dict is None:
@@ -86,19 +151,50 @@ class NebulaRetriever:
         return space_map[space_id]
 
     def _run_with_reconnect(self, operation: Callable[[Any], T]) -> T:
-        with self._lock:
-            for attempt in range(2):
+        for attempt in range(2):
+            with self._lock:
                 database = self._ensure_database()
+                use_pool = self._supports_session_pool(database)
+                if use_pool:
+                    self._pooled_mode = True
+            if use_pool:
+                sess = None
+                epoch = -1
+                healthy = False
                 try:
-                    return operation(database)
+                    sess, epoch, _ = self._acquire_pooled_handle(database)
+                    handle = type("_SessionHandle", (), {"session": sess})()
+                    result = operation(handle)
+                    healthy = True
+                    return result
                 except ValueError:
+                    healthy = True
                     raise
                 except Exception as exc:
-                    self._reset_database()
+                    healthy = False
                     if attempt == 0:
-                        logger.warning("NebulaGraph 查询失败，正在重置连接并重试一次: %s", exc)
+                        logger.warning("NebulaGraph 池化会话查询失败，正在回收并重试一次: %s", exc)
+                        if "connection" in str(exc).lower() or "broken pipe" in str(exc).lower():
+                            self._reset_database()
                         continue
+                    self._reset_database()
                     raise
+                finally:
+                    if sess is not None:
+                        self._release_pooled_session(sess, epoch, healthy)
+            else:
+                with self._lock:
+                    database = self._ensure_database()
+                    try:
+                        return operation(database)
+                    except ValueError:
+                        raise
+                    except Exception as exc:
+                        self._reset_database()
+                        if attempt == 0:
+                            logger.warning("NebulaGraph 查询失败，正在重置连接并重试一次: %s", exc)
+                            continue
+                        raise
 
     @staticmethod
     def _use_space_checked(database: Any, space_id: int, space_name: str) -> None:

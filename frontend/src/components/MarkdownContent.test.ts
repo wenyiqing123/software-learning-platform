@@ -197,4 +197,21 @@ describe('MarkdownContent', () => {
       if (innerHeightDescriptor) Object.defineProperty(window, 'innerHeight', innerHeightDescriptor)
     }
   })
+
+  it('invalidates memoized citation alignment when citations prop reference changes', async () => {
+    const wrapper = mount(MarkdownContent, {
+      props: {
+        content: '黑盒测试用于验证功能需求。',
+        citations: [{ index: 1, subject: '黑盒测试', predicate: '验证', object: '功能需求' }],
+      },
+    })
+    expect(wrapper.find('[data-testid="inline-citation-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="inline-citation-3"]').exists()).toBe(false)
+
+    await wrapper.setProps({
+      citations: [{ index: 3, subject: '黑盒测试', predicate: '验证', object: '功能需求' }],
+    })
+    expect(wrapper.find('[data-testid="inline-citation-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="inline-citation-3"]').exists()).toBe(true)
+  })
 })

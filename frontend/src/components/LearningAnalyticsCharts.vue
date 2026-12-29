@@ -4,6 +4,7 @@ import type * as echarts from 'echarts'
 import { Download } from '@lucide/vue'
 import { useTheme } from '../composables/useTheme'
 import { useInViewOnce } from '../composables/useInViewOnce'
+import { useChartResizeObserver } from '../composables/useChartResizeObserver'
 import { exportChartAsPng, safeDisposeChart, syncChartInstance } from '../domain/chartExport'
 import {
   buildHeatmapActivityOption,
@@ -75,30 +76,30 @@ function renderCharts() {
   }
 }
 
-function resizeCharts() {
-  try {
-    heatmapChart?.resize()
-    radarChart?.resize()
-  } catch {
-    // 忽略不可见容器 resize 异常
-  }
-}
+const { syncObserved } = useChartResizeObserver([
+  () => ({ host: heatmapHost, chart: () => heatmapChart }),
+  () => ({ host: radarHost, chart: () => radarChart }),
+])
 
 watch(
   () => [props.heatmapDays, props.radarPoints, props.showHeatmap, props.showRadar, isDark.value, heatmapInView.value, radarInView.value],
   () => {
-    void nextTick(renderCharts)
+    void nextTick(() => {
+      renderCharts()
+      syncObserved()
+    })
   },
   { deep: true }
 )
 
 onMounted(() => {
-  void nextTick(renderCharts)
-  window.addEventListener('resize', resizeCharts)
+  void nextTick(() => {
+    renderCharts()
+    syncObserved()
+  })
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', resizeCharts)
   safeDisposeChart(heatmapChart)
   safeDisposeChart(radarChart)
   heatmapChart = null

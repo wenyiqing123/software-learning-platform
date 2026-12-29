@@ -25,7 +25,13 @@ vi.mock('@antv/g6', () => ({
     }
   },
 }))
-vi.mock('../components/ThreeGraphCanvas.vue', () => ({ default: { template: '<div data-testid="three-graph" />', props: ['nodes', 'edges', 'selectedId'] } }))
+vi.mock('../components/ThreeGraphCanvas.vue', () => ({
+  __esModule: true,
+  __isTeleport: false,
+  __isKeepAlive: false,
+  __isSuspense: false,
+  default: { template: '<div data-testid="three-graph" />', props: ['nodes', 'edges', 'selectedId'] },
+}))
 vi.mock('../api/client', () => ({ learningApi: graphApi }))
 
 async function renderGraphView() {
@@ -96,6 +102,7 @@ describe('knowledge graph view modes', () => {
   it('switches to the real 3D viewport and exposes interaction analysis', async () => {
     const wrapper = await renderGraphMode()
     await wrapper.get('button[aria-label="3D 图谱"]').trigger('click')
+    await flushPromises()
     expect(wrapper.find('[data-testid="three-graph"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('交互分析')
     expect(wrapper.text()).toContain('平均证据分')

@@ -57,7 +57,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import jakarta.annotation.PreDestroy;
 
 /**
  * 原生管理端「智能体观测台」聚合记录与脱敏存储：
@@ -119,6 +124,14 @@ public class AgentObservabilityStore {
     private final Object lock = new Object();
     private final AtomicBoolean snapshotLoaded = new AtomicBoolean(false);
     private volatile long nextLoadRetryEpochMs = 0L;
+    private final AtomicLong lastPersistEpochMs = new AtomicLong(0L);
+    private final AtomicBoolean persistScheduled = new AtomicBoolean(false);
+    private volatile PersistedSnapshot pendingSnapshot = null;
+    private final ScheduledExecutorService persistExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "obs-snapshot-flusher");
+        t.setDaemon(true);
+        return t;
+    });
 
     private long totalRuns;
     private long successRuns;
@@ -1444,6 +1457,50 @@ public class AgentObservabilityStore {
             // 首次基线快照尚未成功加载，严禁以内存空值覆盖 Redis 历史统计
             return;
         }
+        long debounceMs = properties.getObservability().getPersistDebounceMs();
+        long now = System.currentTimeMillis();
+        long prev = lastPersistEpochMs.get();
+        if (debounceMs <= 0L || prev == 0L || (now - prev) >= debounceMs) {
+            if (prev == 0L && !lastPersistEpochMs.compareAndSet(0L, now)) {
+                scheduleDeferredPersist(snapshot, debounceMs);
+                return;
+            }
+            if (prev != 0L && !lastPersistEpochMs.compareAndSet(prev, now)) {
+                scheduleDeferredPersist(snapshot, debounceMs);
+                return;
+            }
+            writeSnapshotToRedis(snapshot);
+            return;
+        }
+        scheduleDeferredPersist(snapshot, debounceMs);
+    }
+
+    private void scheduleDeferredPersist(PersistedSnapshot snapshot, long debounceMs) {
+        pendingSnapshot = snapshot;
+        if (persistScheduled.compareAndSet(false, true)) {
+            long delay = Math.max(50L, debounceMs);
+            try {
+                persistExecutor.schedule(() -> {
+                    persistScheduled.set(false);
+                    flushPendingSnapshotNow();
+                }, delay, TimeUnit.MILLISECONDS);
+            } catch (Exception ex) {
+                persistScheduled.set(false);
+            }
+        }
+    }
+
+    void flushPendingSnapshotNow() {
+        PersistedSnapshot toWrite = pendingSnapshot;
+        if (toWrite == null || !useRedis() || !snapshotLoaded.get()) {
+            return;
+        }
+        pendingSnapshot = null;
+        lastPersistEpochMs.set(System.currentTimeMillis());
+        writeSnapshotToRedis(toWrite);
+    }
+
+    private void writeSnapshotToRedis(PersistedSnapshot snapshot) {
         try {
             String json = jsonMapper.writeValueAsString(snapshot);
             redisTemplate.opsForValue().set(
@@ -1453,6 +1510,15 @@ public class AgentObservabilityStore {
             );
         } catch (Exception ex) {
             log.warn("Failed to persist observability snapshot to Redis (ignored): {}", ex.getMessage());
+        }
+    }
+
+    @PreDestroy
+    public void flushAndShutdown() {
+        try {
+            flushPendingSnapshotNow();
+        } finally {
+            persistExecutor.shutdownNow();
         }
     }
 
