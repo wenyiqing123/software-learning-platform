@@ -8,6 +8,8 @@ import type {
   FeynmanSessionResetResponse,
   FeynmanTuteeChallengeRequest,
   FeynmanTuteeChallengeResponse,
+  FeynmanTuteeQuizRequest,
+  FeynmanTuteeQuizResponse,
   FeynmanTuteeVerifyRequest,
   FeynmanTuteeVerifyResponse,
   HitlDecisionResponse,
@@ -49,6 +51,8 @@ export const startFeynmanTuteeChallenge = (payload: FeynmanTuteeChallengeRequest
   api.post<FeynmanTuteeChallengeResponse>('/ai/feynman/tutee/challenge', payload, { timeout: AI_REQUEST_TIMEOUT_MS }).then((r) => r.data)
 export const verifyFeynmanTuteeCritique = (payload: FeynmanTuteeVerifyRequest) =>
   api.post<FeynmanTuteeVerifyResponse>('/ai/feynman/tutee/verify', payload, { timeout: AI_REQUEST_TIMEOUT_MS }).then((r) => r.data)
+export const runFeynmanTuteeQuiz = (payload: FeynmanTuteeQuizRequest) =>
+  api.post<FeynmanTuteeQuizResponse>('/ai/feynman/tutee/quiz', payload, { timeout: AI_REQUEST_TIMEOUT_MS }).then((r) => r.data)
 export const submitJolCalibration = (payload: JolCalibrationRequest) =>
   api.post<JolCalibrationResponse>('/ai/tutor/jol-calibration', payload).then((r) => r.data)
 export const tutorHint = (

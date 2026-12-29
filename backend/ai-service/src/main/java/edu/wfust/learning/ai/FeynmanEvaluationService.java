@@ -2,8 +2,14 @@ package edu.wfust.learning.ai;
 
 import edu.wfust.learning.ai.FeynmanEvaluateResponse.TripleEvidence;
 import edu.wfust.learning.ai.FeynmanTuteeModels.FeynmanTuteeSessionState;
+import edu.wfust.learning.ai.FeynmanTuteeModels.QuizOptionView;
+import edu.wfust.learning.ai.FeynmanTuteeModels.TeachingHelperFeedback;
+import edu.wfust.learning.ai.FeynmanTuteeModels.TuteeBeliefEdge;
 import edu.wfust.learning.ai.FeynmanTuteeModels.TuteeChallengeRequest;
 import edu.wfust.learning.ai.FeynmanTuteeModels.TuteeChallengeResponse;
+import edu.wfust.learning.ai.FeynmanTuteeModels.TuteeQuizItemResult;
+import edu.wfust.learning.ai.FeynmanTuteeModels.TuteeQuizRequest;
+import edu.wfust.learning.ai.FeynmanTuteeModels.TuteeQuizResponse;
 import edu.wfust.learning.ai.FeynmanTuteeModels.TuteeVerifyRequest;
 import edu.wfust.learning.ai.FeynmanTuteeModels.TuteeVerifyResponse;
 import edu.wfust.learning.ai.agent.AgentObservabilityStore;
@@ -59,6 +65,20 @@ public class FeynmanEvaluationService {
     private static final String TUTEE_STATE_KEY = "feynman_tutee_session";
     private static final String TUTEE_SESSION_NAMESPACE_PREFIX = "feynman_tutee:";
     private static final List<String> TUTEE_SPOILER_CUES = List.of("故意", "破绽", "伪造", "注入错误", "测试你", "考考你");
+    private static final int MAX_BELIEF_EDGES = 5;
+    private static final int MAX_TUTEE_QUIZ_ITEMS = 3;
+    private static final String UNTESTED_MASKED_OBJECT = "？(待你讲解点亮)";
+    private static final Pattern CRITIQUE_CLAUSE_SPLIT = Pattern.compile("[，,。！？!?;；\\r\\n]+");
+    private static final List<String> CRITIQUE_NEGATION_MARKERS = List.of(
+            "并不是", "不是", "并非", "不能说", "而不是", "绝不是", "不等于", "不可能"
+    );
+    private static final List<String> EXPLANATORY_CAUSAL_CUES = List.of(
+            "因为", "由于", "原理", "作用", "意味着", "会导致", "区别", "例如", "所以", "目的"
+    );
+    private static final List<String> QUIZ_OPTION_KEYS = List.of("A", "B", "C", "D");
+    private static final List<String> GENERIC_QUIZ_FALLBACK_CONCEPTS = List.of(
+            "形式化规约约束", "运行时监控探针", "部署流水线编排", "版本归档快照"
+    );
     private static final int MAX_EVIDENCE = 8;
     private static final int MAX_LIST_ITEMS = 8;
     private static final int MAX_CUMULATIVE_POINTS = 16;
@@ -313,10 +333,20 @@ public class FeynmanEvaluationService {
                 );
             }
 
-            List<TripleFact> facts = evidenceTriples.stream()
+            List<TripleFact> allFacts = evidenceTriples.stream()
                     .map(t -> new TripleFact(t.subject(), t.predicate(), t.object()))
                     .toList();
-            InjectedMisconception injected = KgMisconceptionInjector.inject(topic, facts, round).orElse(null);
+
+            Set<String> preservedLearnedKeys = collectLearnedKeys(previous);
+            List<TripleFact> unlearnedPool = allFacts.stream()
+                    .filter(f -> !preservedLearnedKeys.contains(tripleKey(f.subject(), f.predicate(), f.object())))
+                    .toList();
+            List<TripleFact> injectionPool = unlearnedPool.isEmpty() ? allFacts : unlearnedPool;
+
+            InjectedMisconception injected = KgMisconceptionInjector.inject(topic, injectionPool, round).orElse(null);
+            if (injected == null && injectionPool != allFacts) {
+                injected = KgMisconceptionInjector.inject(topic, allFacts, round).orElse(null);
+            }
             if (injected == null) {
                 recordFeynmanObs(normUser, resolvedSessionId, round, startedAt, false, true, false);
                 return new TuteeChallengeResponse(
@@ -329,6 +359,15 @@ public class FeynmanEvaluationService {
                         ""
                 );
             }
+
+            List<TripleFact> selectedSubgraph = selectBeliefSubgraphFacts(
+                    allFacts, injected, previous, preservedLearnedKeys);
+            List<TuteeBeliefEdge> beliefGraph = buildChallengeBeliefGraph(
+                    selectedSubgraph, injected, preservedLearnedKeys);
+            List<FeynmanSessionState.TripleItem> truthItems = selectedSubgraph.stream()
+                    .map(f -> new FeynmanSessionState.TripleItem(f.subject(), f.predicate(), f.object()))
+                    .toList();
+            int masteredCount = countMasteredEdges(beliefGraph);
 
             TuteeDraft draft = generateTuteeNoteWithFallback(topic, injected);
             FeynmanTuteeSessionState nextState = new FeynmanTuteeSessionState(
@@ -350,7 +389,9 @@ public class FeynmanEvaluationService {
                     ),
                     injected.corruptedStatement(),
                     injected.nonSpoilerHint(),
-                    draft.note()
+                    draft.note(),
+                    beliefGraph,
+                    truthItems
             );
             safeSaveTuteeState(normUser, namespacedId, nextState);
             return new TuteeChallengeResponse(
@@ -360,7 +401,10 @@ public class FeynmanEvaluationService {
                     topic,
                     draft.note(),
                     draft.question(),
-                    injected.nonSpoilerHint()
+                    injected.nonSpoilerHint(),
+                    beliefGraph,
+                    masteredCount,
+                    beliefGraph.size()
             );
         } catch (RuntimeException ex) {
             boolean degraded = ex instanceof KnowledgeServiceUnavailableException;
@@ -416,6 +460,31 @@ public class FeynmanEvaluationService {
         CritiqueCheck check = KgMisconceptionInjector.verifyCritiqueDeterministically(injected, cleanCritique);
         TuteeVerifyFeedback feedback = generateTuteeVerifyFeedbackWithFallback(state, gt, check, cleanCritique);
 
+        List<FeynmanSessionState.TripleItem> truthTriples = ensureTruthTriples(state, gt);
+        List<TuteeBeliefEdge> updatedBeliefGraph = updateBeliefGraphAfterVerify(
+                state, truthTriples, gt, check.conceptRepaired(), cleanCritique);
+        int masteredCount = countMasteredEdges(updatedBeliefGraph);
+        TeachingHelperFeedback teachingHelper = diagnoseTeachingHelperPattern(cleanCritique, gt, check);
+        String followUpThoughtQuestion = buildSocraticFollowUpThoughtQuestion(
+                state.knowledgePoint(), gt, truthTriples, updatedBeliefGraph);
+
+        FeynmanTuteeSessionState updatedState = new FeynmanTuteeSessionState(
+                state.sessionId(),
+                state.userId(),
+                state.knowledgePoint(),
+                state.round(),
+                state.flawType(),
+                state.flawTypeLabel(),
+                state.groundTruth(),
+                state.corruptedTriple(),
+                state.corruptedStatement(),
+                state.nonSpoilerHint(),
+                state.tuteeNote(),
+                updatedBeliefGraph,
+                truthTriples
+        );
+        safeSaveTuteeState(normUser, namespacedId, updatedState);
+
         syncTuteeGapToScaffoldStore(normUser, state.knowledgePoint(), gt, check.conceptRepaired());
         recordFeynmanObs(normUser, resolvedSessionId, state.round(), startedAt, check.conceptRepaired(), false, false);
 
@@ -433,8 +502,655 @@ public class FeynmanEvaluationService {
                 new TripleEvidence(gt.subject(), gt.predicate(), gt.object(), 1.0),
                 feedback.tuteeReply(),
                 feedback.diagnosticFeedback(),
-                true
+                true,
+                updatedBeliefGraph,
+                masteredCount,
+                updatedBeliefGraph.size(),
+                teachingHelper,
+                followUpThoughtQuestion
         );
+    }
+
+    /**
+     * 二阶可教智能体 AlgoBo 随堂小测（方案 B1，零访问 MySQL 正式题库）：
+     * 基于当前会话知识图谱子图确定性合成最多 3 道四选一辨析题，
+     * AI 学伴严格遵循 Reflect-Respond 约束，只能依据当前心智子图（LEARNED / MISCONCEIVED / UNTESTED）作答。
+     */
+    public TuteeQuizResponse runTuteeQuiz(TuteeQuizRequest request, String userId) {
+        String normUser = normalizeUser(userId);
+        String resolvedSessionId = request.sessionId().trim();
+        String namespacedId = TUTEE_SESSION_NAMESPACE_PREFIX + resolvedSessionId;
+
+        FeynmanTuteeSessionState state = safeLoadTuteeState(normUser, namespacedId);
+        if (state == null || state.groundTruth() == null || !normUser.equals(state.userId())) {
+            throw new AiFailure(
+                    HttpStatus.NOT_FOUND,
+                    "TUTEE_CHALLENGE_NOT_FOUND",
+                    "未找到当前学伴挑错记录或会话已过期，请先点击生成学伴笔记。",
+                    true
+            );
+        }
+
+        TripleFact primaryGt = new TripleFact(
+                state.groundTruth().subject(),
+                state.groundTruth().predicate(),
+                state.groundTruth().object()
+        );
+        List<FeynmanSessionState.TripleItem> truthPool = ensureTruthTriples(state, primaryGt);
+        List<TuteeBeliefEdge> currentEdges = state.beliefEdges().isEmpty()
+                ? buildFallbackBeliefEdgesFromLegacyState(state, primaryGt)
+                : state.beliefEdges();
+
+        Map<String, FeynmanSessionState.TripleItem> truthByKey = new LinkedHashMap<>();
+        for (int i = 0; i < truthPool.size(); i++) {
+            FeynmanSessionState.TripleItem t = truthPool.get(i);
+            String opaqueKey = beliefEdgeKey(i);
+            truthByKey.put(opaqueKey, t);
+            if (i < currentEdges.size() && !currentEdges.get(i).key().isEmpty()) {
+                truthByKey.put(currentEdges.get(i).key(), t);
+            }
+            truthByKey.putIfAbsent(tripleKey(t.subject(), t.predicate(), t.object()), t);
+        }
+
+        List<TuteeBeliefEdge> quizTargetEdges = selectEdgesForQuiz(currentEdges);
+        List<TuteeQuizItemResult> quizItems = new ArrayList<>(quizTargetEdges.size());
+        int correctCount = 0;
+
+        for (int idx = 0; idx < quizTargetEdges.size(); idx++) {
+            TuteeBeliefEdge edge = quizTargetEdges.get(idx);
+            FeynmanSessionState.TripleItem truth = resolveTruthForEdge(edge, truthByKey, state.groundTruth());
+            TuteeQuizItemResult item = synthesizeQuizItemForEdge(idx, edge, truth, truthPool, state);
+            if (item.tuteeCorrect()) {
+                correctCount++;
+            }
+            quizItems.add(item);
+        }
+
+        int total = quizItems.size();
+        int scorePercent = total == 0 ? 0 : (int) Math.round(correctCount * 100.0 / total);
+        boolean allPassed = total > 0 && correctCount == total;
+        String topic = state.knowledgePoint().isBlank() ? request.knowledgePoint().trim() : state.knowledgePoint();
+        String summaryText = buildTuteeQuizSummaryText(topic, correctCount, total, allPassed);
+
+        return new TuteeQuizResponse(
+                resolvedSessionId,
+                topic,
+                total,
+                correctCount,
+                scorePercent,
+                allPassed,
+                summaryText,
+                quizItems
+        );
+    }
+
+    private static String beliefEdgeKey(int zeroBasedIndex) {
+        return "belief-edge-" + (zeroBasedIndex + 1);
+    }
+
+    private static Set<String> collectLearnedKeys(FeynmanTuteeSessionState previous) {
+        if (previous == null || previous.beliefEdges().isEmpty()) {
+            return Set.of();
+        }
+        Set<String> learned = new LinkedHashSet<>();
+        for (int i = 0; i < previous.beliefEdges().size(); i++) {
+            TuteeBeliefEdge edge = previous.beliefEdges().get(i);
+            if (FeynmanTuteeModels.BELIEF_LEARNED.equals(edge.status())) {
+                learned.add(tripleKey(edge.subject(), edge.predicate(), edge.object()));
+                if (i < previous.groundTruthTriples().size()) {
+                    FeynmanSessionState.TripleItem gt = previous.groundTruthTriples().get(i);
+                    learned.add(tripleKey(gt.subject(), gt.predicate(), gt.object()));
+                }
+            }
+        }
+        return learned;
+    }
+
+    private static List<TripleFact> selectBeliefSubgraphFacts(
+            List<TripleFact> allFacts,
+            InjectedMisconception injected,
+            FeynmanTuteeSessionState previous,
+            Set<String> preservedLearnedKeys
+    ) {
+        Map<String, TripleFact> ordered = new LinkedHashMap<>();
+
+        // 跨轮连续会话：优先沿用同一批子图三元组以保持学伴心智子图节点稳定可追踪
+        if (previous != null && !previous.groundTruthTriples().isEmpty()) {
+            for (FeynmanSessionState.TripleItem item : previous.groundTruthTriples()) {
+                if (item != null && !item.subject().isBlank() && !item.predicate().isBlank() && !item.object().isBlank()) {
+                    String k = tripleKey(item.subject(), item.predicate(), item.object());
+                    ordered.putIfAbsent(k, new TripleFact(item.subject(), item.predicate(), item.object()));
+                }
+            }
+        }
+
+        TripleFact targetGt = injected.groundTruth();
+        String targetKey = tripleKey(targetGt.subject(), targetGt.predicate(), targetGt.object());
+        if (!ordered.containsKey(targetKey)) {
+            if (ordered.size() >= MAX_BELIEF_EDGES) {
+                // 替换一条非已掌握的旧边以容纳新迷思目标
+                String removableKey = ordered.keySet().stream()
+                        .filter(k -> !preservedLearnedKeys.contains(k))
+                        .reduce((first, second) -> second)
+                        .orElse(null);
+                if (removableKey != null) {
+                    ordered.remove(removableKey);
+                }
+            }
+            ordered.put(targetKey, targetGt);
+        }
+
+        if (!injected.contextTriples().isEmpty() && ordered.size() < MAX_BELIEF_EDGES) {
+            TripleFact ctx = injected.contextTriples().getFirst();
+            ordered.putIfAbsent(tripleKey(ctx.subject(), ctx.predicate(), ctx.object()), ctx);
+        }
+
+        for (TripleFact f : allFacts) {
+            if (ordered.size() >= MAX_BELIEF_EDGES) {
+                break;
+            }
+            ordered.putIfAbsent(tripleKey(f.subject(), f.predicate(), f.object()), f);
+        }
+
+        return List.copyOf(ordered.values());
+    }
+
+    private static List<TuteeBeliefEdge> buildChallengeBeliefGraph(
+            List<TripleFact> subgraph,
+            InjectedMisconception injected,
+            Set<String> preservedLearnedKeys
+    ) {
+        String targetSig = tripleKey(
+                injected.groundTruth().subject(),
+                injected.groundTruth().predicate(),
+                injected.groundTruth().object()
+        );
+        String firstContextSig = injected.contextTriples().isEmpty()
+                ? ""
+                : tripleKey(
+                        injected.contextTriples().getFirst().subject(),
+                        injected.contextTriples().getFirst().predicate(),
+                        injected.contextTriples().getFirst().object()
+                );
+
+        boolean contextLearnedAssigned = !preservedLearnedKeys.isEmpty();
+        List<TuteeBeliefEdge> edges = new ArrayList<>(subgraph.size());
+
+        for (int i = 0; i < subgraph.size(); i++) {
+            TripleFact fact = subgraph.get(i);
+            String sig = tripleKey(fact.subject(), fact.predicate(), fact.object());
+            // 使用不透明稳定槽位键 belief-edge-{i+1}，彻底杜绝 key 字段泄露 groundTruth 真值宾语！
+            String opaqueKey = beliefEdgeKey(i);
+            if (sig.equals(targetSig)) {
+                TripleFact corr = injected.corruptedTriple();
+                edges.add(new TuteeBeliefEdge(
+                        opaqueKey,
+                        corr.subject(),
+                        corr.predicate(),
+                        corr.object(),
+                        FeynmanTuteeModels.BELIEF_MISCONCEIVED,
+                        injected.corruptedStatement()
+                ));
+            } else if (preservedLearnedKeys.contains(sig)) {
+                edges.add(new TuteeBeliefEdge(
+                        opaqueKey,
+                        fact.subject(),
+                        fact.predicate(),
+                        fact.object(),
+                        FeynmanTuteeModels.BELIEF_LEARNED,
+                        "「" + fact.subject() + "」" + fact.predicate() + "「" + fact.object() + "」"
+                ));
+            } else if (!contextLearnedAssigned && sig.equals(firstContextSig) && subgraph.size() >= 3) {
+                contextLearnedAssigned = true;
+                edges.add(new TuteeBeliefEdge(
+                        opaqueKey,
+                        fact.subject(),
+                        fact.predicate(),
+                        fact.object(),
+                        FeynmanTuteeModels.BELIEF_LEARNED,
+                        "「" + fact.subject() + "」" + fact.predicate() + "「" + fact.object() + "」"
+                ));
+            } else {
+                edges.add(new TuteeBeliefEdge(
+                        opaqueKey,
+                        fact.subject(),
+                        fact.predicate(),
+                        UNTESTED_MASKED_OBJECT,
+                        FeynmanTuteeModels.BELIEF_UNTESTED,
+                        "关于「" + fact.subject() + "」的「" + fact.predicate() + "」关联，我还没学明白"
+                ));
+            }
+        }
+        return List.copyOf(edges);
+    }
+
+    private static List<FeynmanSessionState.TripleItem> ensureTruthTriples(
+            FeynmanTuteeSessionState state,
+            TripleFact fallbackGt
+    ) {
+        if (state.groundTruthTriples() != null && !state.groundTruthTriples().isEmpty()) {
+            return state.groundTruthTriples();
+        }
+        return List.of(new FeynmanSessionState.TripleItem(
+                fallbackGt.subject(), fallbackGt.predicate(), fallbackGt.object()));
+    }
+
+    private static List<TuteeBeliefEdge> buildFallbackBeliefEdgesFromLegacyState(
+            FeynmanTuteeSessionState state,
+            TripleFact gt
+    ) {
+        FeynmanSessionState.TripleItem corr = state.corruptedTriple() != null
+                ? state.corruptedTriple()
+                : new FeynmanSessionState.TripleItem(gt.object(), gt.predicate(), gt.subject());
+        String claim = state.corruptedStatement().isBlank()
+                ? "「" + corr.subject() + "」" + corr.predicate() + "「" + corr.object() + "」"
+                : state.corruptedStatement();
+        return List.of(new TuteeBeliefEdge(
+                beliefEdgeKey(0),
+                corr.subject(),
+                corr.predicate(),
+                corr.object(),
+                FeynmanTuteeModels.BELIEF_MISCONCEIVED,
+                claim
+        ));
+    }
+
+    private static List<TuteeBeliefEdge> updateBeliefGraphAfterVerify(
+            FeynmanTuteeSessionState state,
+            List<FeynmanSessionState.TripleItem> truthTriples,
+            TripleFact currentGt,
+            boolean conceptRepaired,
+            String studentCritique
+    ) {
+        List<TuteeBeliefEdge> currentEdges = state.beliefEdges().isEmpty()
+                ? buildFallbackBeliefEdgesFromLegacyState(state, currentGt)
+                : state.beliefEdges();
+
+        Map<String, FeynmanSessionState.TripleItem> truthByKey = new LinkedHashMap<>();
+        for (int i = 0; i < truthTriples.size(); i++) {
+            FeynmanSessionState.TripleItem t = truthTriples.get(i);
+            truthByKey.put(beliefEdgeKey(i), t);
+            truthByKey.putIfAbsent(tripleKey(t.subject(), t.predicate(), t.object()), t);
+        }
+        String currentGtSig = tripleKey(currentGt.subject(), currentGt.predicate(), currentGt.object());
+
+        List<TuteeBeliefEdge> updated = new ArrayList<>(currentEdges.size());
+        for (int i = 0; i < currentEdges.size(); i++) {
+            TuteeBeliefEdge edge = currentEdges.get(i);
+            String slotKey = edge.key().isBlank() ? beliefEdgeKey(i) : edge.key();
+            FeynmanSessionState.TripleItem matchedTruth = truthByKey.get(slotKey);
+            if (matchedTruth == null && i < truthTriples.size()) {
+                matchedTruth = truthTriples.get(i);
+            }
+            String matchedSig = matchedTruth == null
+                    ? ""
+                    : tripleKey(matchedTruth.subject(), matchedTruth.predicate(), matchedTruth.object());
+
+            if (FeynmanTuteeModels.BELIEF_LEARNED.equals(edge.status())) {
+                updated.add(edge);
+                continue;
+            }
+
+            if (FeynmanTuteeModels.BELIEF_MISCONCEIVED.equals(edge.status())
+                    || matchedSig.equals(currentGtSig)) {
+                if (conceptRepaired) {
+                    FeynmanSessionState.TripleItem resolved = matchedTruth != null
+                            ? matchedTruth
+                            : new FeynmanSessionState.TripleItem(currentGt.subject(), currentGt.predicate(), currentGt.object());
+                    updated.add(new TuteeBeliefEdge(
+                            slotKey,
+                            resolved.subject(),
+                            resolved.predicate(),
+                            resolved.object(),
+                            FeynmanTuteeModels.BELIEF_LEARNED,
+                            "「" + resolved.subject() + "」" + resolved.predicate() + "「" + resolved.object() + "」"
+                    ));
+                } else {
+                    updated.add(edge);
+                }
+                continue;
+            }
+
+            if (FeynmanTuteeModels.BELIEF_UNTESTED.equals(edge.status())
+                    && matchedTruth != null
+                    && critiquePositivelyCoversTruth(studentCritique, matchedTruth)) {
+                updated.add(new TuteeBeliefEdge(
+                        slotKey,
+                        matchedTruth.subject(),
+                        matchedTruth.predicate(),
+                        matchedTruth.object(),
+                        FeynmanTuteeModels.BELIEF_LEARNED,
+                        "「" + matchedTruth.subject() + "」" + matchedTruth.predicate() + "「" + matchedTruth.object() + "」"
+                ));
+            } else {
+                updated.add(edge);
+            }
+        }
+        return List.copyOf(updated);
+    }
+
+    private static boolean critiquePositivelyCoversTruth(
+            String studentCritique,
+            FeynmanSessionState.TripleItem truth
+    ) {
+        if (studentCritique == null || studentCritique.isBlank() || truth == null) {
+            return false;
+        }
+        String normS = normalizeCompact(truth.subject());
+        String normO = normalizeCompact(truth.object());
+        if (normS.isEmpty() || normO.isEmpty()) {
+            return false;
+        }
+        String normAll = normalizeCompact(studentCritique);
+        if (!normAll.contains(normS) || !normAll.contains(normO)) {
+            return false;
+        }
+        for (String clause : CRITIQUE_CLAUSE_SPLIT.split(studentCritique)) {
+            String nc = normalizeCompact(clause);
+            if (nc.isEmpty()) {
+                continue;
+            }
+            boolean hasNegation = CRITIQUE_NEGATION_MARKERS.stream().anyMatch(clause::contains);
+            int idxS = nc.indexOf(normS);
+            int idxO = nc.indexOf(normO);
+            if (!hasNegation && idxS >= 0 && idxO >= 0 && idxS < idxO) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int countMasteredEdges(List<TuteeBeliefEdge> edges) {
+        if (edges == null || edges.isEmpty()) {
+            return 0;
+        }
+        int count = 0;
+        for (TuteeBeliefEdge e : edges) {
+            if (FeynmanTuteeModels.BELIEF_LEARNED.equals(e.status())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static TeachingHelperFeedback diagnoseTeachingHelperPattern(
+            String studentCritique,
+            TripleFact gt,
+            CritiqueCheck check
+    ) {
+        String trimmed = studentCritique == null ? "" : studentCritique.strip();
+        if (!check.conceptRepaired()) {
+            return new TeachingHelperFeedback(
+                    FeynmanTuteeModels.PATTERN_UNDER_TEACHING,
+                    "纠偏尚未闭环",
+                    "warning",
+                    "你已经察觉到笔记存在偏差，但还没把「" + gt.subject() + "」与对应概念的正确关系完整讲透；教学伴时既要指出哪里错，也要把正确机制立起来。",
+                    List.of(
+                            "这里「" + gt.subject() + "」的关系不准确，正确的关联应该是……，因为……",
+                            "如果按你原来的写法会导致……，实际上「" + gt.subject() + "」是通过「" + gt.predicate() + "」衔接核心环节的。"
+                    )
+            );
+        }
+
+        boolean hasExplanatoryDepth = EXPLANATORY_CAUSAL_CUES.stream().anyMatch(trimmed::contains);
+        if (trimmed.length() < 16 || !hasExplanatoryDepth) {
+            return new TeachingHelperFeedback(
+                    FeynmanTuteeModels.PATTERN_COMMANDING,
+                    "指令灌输倾向",
+                    "warning",
+                    "你直接告诉了学伴正确结论，但缺少“为什么这样关联”的原理或因果解释；补充一句机制或反例能让学伴真正建立深层迁移。",
+                    List.of(
+                            "之所以是「" + gt.subject() + gt.predicate() + gt.object() + "」，核心原理在于……",
+                            "举例来说，如果把两者关系颠倒，在实际工程中就会出现……"
+                    )
+            );
+        }
+
+        return new TeachingHelperFeedback(
+                FeynmanTuteeModels.PATTERN_CONSTRUCTIVE,
+                "建构式深度讲解",
+                "positive",
+                "既有精准的误区定位，又结合因果原理阐明了「" + gt.subject() + " — " + gt.predicate() + " → " + gt.object() + "」的内在逻辑，有效促进了二阶可教智能体的知识内化！",
+                List.of(
+                        "顺着这个原理，我再给你串讲一下相邻的另一条概念关联……",
+                        "为了检验你有没有彻底搞懂，咱们可以对比一下它和相邻概念的边界……"
+                )
+        );
+    }
+
+    private static String buildSocraticFollowUpThoughtQuestion(
+            String topic,
+            TripleFact gt,
+            List<FeynmanSessionState.TripleItem> truthTriples,
+            List<TuteeBeliefEdge> updatedBeliefGraph
+    ) {
+        for (int i = 0; i < updatedBeliefGraph.size(); i++) {
+            TuteeBeliefEdge edge = updatedBeliefGraph.get(i);
+            if (FeynmanTuteeModels.BELIEF_UNTESTED.equals(edge.status())) {
+                return "如果把刚才理顺的「" + gt.subject() + "」进一步延伸到「" + edge.subject()
+                        + "」的「" + edge.predicate() + "」环节，为什么这两个概念在「" + topic + "」里缺一不可？";
+            }
+        }
+        if (truthTriples.size() >= 2) {
+            FeynmanSessionState.TripleItem neighbor = truthTriples.stream()
+                    .filter(t -> !normalizeCompact(t.subject()).equals(normalizeCompact(gt.subject()))
+                            || !normalizeCompact(t.object()).equals(normalizeCompact(gt.object())))
+                    .findFirst()
+                    .orElse(truthTriples.getFirst());
+            return "如果在真实项目场景中忽略了「" + gt.subject() + gt.predicate() + gt.object()
+                    + "」这一约束，会对「" + neighbor.subject() + "」产生怎样的连锁影响？";
+        }
+        return "为什么在「" + topic + "」中必须坚持「" + gt.subject() + gt.predicate() + gt.object()
+                + "」，如果反过来处理会导致什么工程后果？";
+    }
+
+    private static List<TuteeBeliefEdge> selectEdgesForQuiz(List<TuteeBeliefEdge> allEdges) {
+        if (allEdges.size() <= MAX_TUTEE_QUIZ_ITEMS) {
+            return allEdges;
+        }
+        // 优先确保当前迷思边、已学会边与未测盲区边各占席位，全面检验学伴心智状态
+        List<TuteeBeliefEdge> picked = new ArrayList<>(MAX_TUTEE_QUIZ_ITEMS);
+        Set<String> pickedKeys = new LinkedHashSet<>();
+        for (String priorityStatus : List.of(
+                FeynmanTuteeModels.BELIEF_MISCONCEIVED,
+                FeynmanTuteeModels.BELIEF_LEARNED,
+                FeynmanTuteeModels.BELIEF_UNTESTED
+        )) {
+            for (TuteeBeliefEdge e : allEdges) {
+                if (priorityStatus.equals(e.status()) && pickedKeys.add(e.key())) {
+                    picked.add(e);
+                    break;
+                }
+            }
+        }
+        for (TuteeBeliefEdge e : allEdges) {
+            if (picked.size() >= MAX_TUTEE_QUIZ_ITEMS) {
+                break;
+            }
+            if (pickedKeys.add(e.key())) {
+                picked.add(e);
+            }
+        }
+        return List.copyOf(picked);
+    }
+
+    private static FeynmanSessionState.TripleItem resolveTruthForEdge(
+            TuteeBeliefEdge edge,
+            Map<String, FeynmanSessionState.TripleItem> truthByKey,
+            FeynmanSessionState.TripleItem fallback
+    ) {
+        FeynmanSessionState.TripleItem byKey = truthByKey.get(edge.key());
+        if (byKey != null) {
+            return byKey;
+        }
+        for (FeynmanSessionState.TripleItem candidate : truthByKey.values()) {
+            if (candidate.subject().equals(edge.subject()) && candidate.predicate().equals(edge.predicate())) {
+                return candidate;
+            }
+        }
+        return fallback;
+    }
+
+    private static TuteeQuizItemResult synthesizeQuizItemForEdge(
+            int zeroBasedIndex,
+            TuteeBeliefEdge edge,
+            FeynmanSessionState.TripleItem truth,
+            List<FeynmanSessionState.TripleItem> truthPool,
+            FeynmanTuteeSessionState state
+    ) {
+        String s = truth.subject();
+        String p = truth.predicate();
+        String o = truth.object();
+
+        String correctStmt = "「" + s + "」" + p + "「" + o + "」";
+        List<String> distractors = buildThreeDistinctDistractors(edge, truth, truthPool, state, correctStmt);
+
+        // 确定性旋转正确选项位置：(idx + 1) % 4 -> 第1题 B、第2题 C、第3题 D（绝不恒为 A）
+        int correctSlot = Math.floorMod(zeroBasedIndex + 1, 4);
+        String[] optionTexts = new String[4];
+        optionTexts[correctSlot] = correctStmt;
+        int dCursor = 0;
+        for (int slot = 0; slot < 4; slot++) {
+            if (slot != correctSlot) {
+                optionTexts[slot] = distractors.get(dCursor++);
+            }
+        }
+
+        List<QuizOptionView> options = new ArrayList<>(4);
+        for (int slot = 0; slot < 4; slot++) {
+            options.add(new QuizOptionView(QUIZ_OPTION_KEYS.get(slot), optionTexts[slot]));
+        }
+
+        String status = edge.status();
+        int selectedSlot;
+        boolean isCorrect;
+        String reasoning;
+        String remediationTip;
+
+        if (FeynmanTuteeModels.BELIEF_LEARNED.equals(status)) {
+            selectedSlot = correctSlot;
+            isCorrect = true;
+            reasoning = "这道题考的正好是你刚才给我讲明白的知识！「" + s + "」" + p + "「" + o + "」，所以我笃定选 "
+                    + QUIZ_OPTION_KEYS.get(selectedSlot) + "。";
+            remediationTip = "学伴已牢牢掌握「" + s + " — " + p + "」关联，并成功迁移作答！";
+        } else if (FeynmanTuteeModels.BELIEF_MISCONCEIVED.equals(status)) {
+            // distractor[0] 固定对应学伴当前持有的迷思表述，落在第一个非正确槽位
+            selectedSlot = correctSlot == 0 ? 1 : 0;
+            isCorrect = false;
+            reasoning = "我还是按照自己原先笔记里的印象（「" + edge.subject() + "」" + edge.predicate()
+                    + "「" + edge.object() + "」）选了 " + QUIZ_OPTION_KEYS.get(selectedSlot) + "，看来这个误区还没纠正过来……";
+            remediationTip = "学伴在「" + s + " — " + p + "」关系维度上仍受旧迷思误导，快回到纠偏面板用因果原理帮它扭转过来吧！";
+        } else {
+            // UNTESTED：学伴因学生尚未讲到该边而误选了邻接混淆干扰项
+            selectedSlot = Math.floorMod(correctSlot + 2, 4);
+            isCorrect = false;
+            reasoning = "关于「" + s + "」在「" + p + "」方面的关联你还没给我讲过，我拿不准，凭感觉猜了 "
+                    + QUIZ_OPTION_KEYS.get(selectedSlot) + " 结果选错了。";
+            remediationTip = "这是学伴心智子图里尚未点亮的盲区（「" + s + " — " + p + "」），在纠偏或下一轮讲解中顺带提一下就能帮它点亮！";
+        }
+
+        return new TuteeQuizItemResult(
+                zeroBasedIndex + 1,
+                s + " — " + p,
+                "【学伴随堂辨析】围绕课程知识点「" + state.knowledgePoint() + "」，下列关于「" + s + "」在「" + p + "」维度上的表述，哪一项准确无误？",
+                options,
+                QUIZ_OPTION_KEYS.get(selectedSlot),
+                isCorrect,
+                status,
+                reasoning,
+                remediationTip
+        );
+    }
+
+    private static List<String> buildThreeDistinctDistractors(
+            TuteeBeliefEdge edge,
+            FeynmanSessionState.TripleItem truth,
+            List<FeynmanSessionState.TripleItem> truthPool,
+            FeynmanTuteeSessionState state,
+            String correctStmt
+    ) {
+        String s = truth.subject();
+        String p = truth.predicate();
+        String o = truth.object();
+
+        Set<String> trueStatements = new LinkedHashSet<>();
+        trueStatements.add(normalizeCompact(correctStmt));
+        for (FeynmanSessionState.TripleItem t : truthPool) {
+            trueStatements.add(normalizeCompact("「" + t.subject() + "」" + t.predicate() + "「" + t.object() + "」"));
+        }
+
+        List<String> distractors = new ArrayList<>(3);
+        Set<String> usedNorms = new LinkedHashSet<>(trueStatements);
+
+        // 干扰项 1：若是当前 MISCONCEIVED 边，优先放入学伴当前的错误信念表述
+        if (FeynmanTuteeModels.BELIEF_MISCONCEIVED.equals(edge.status())) {
+            String misStmt = !edge.currentClaim().isBlank()
+                    ? edge.currentClaim()
+                    : "「" + edge.subject() + "」" + edge.predicate() + "「" + edge.object() + "」";
+            if (usedNorms.add(normalizeCompact(misStmt))) {
+                distractors.add(misStmt);
+            }
+        }
+
+        // 干扰项候选 A：方向颠倒
+        String reversed = "「" + o + "」" + p + "「" + s + "」";
+        if (distractors.size() < 3 && usedNorms.add(normalizeCompact(reversed))) {
+            distractors.add(reversed);
+        }
+
+        // 干扰项候选 B：极性反转
+        String negPred = p.startsWith("不") ? p.substring(1) : ("并不" + p);
+        String polarityInverted = "「" + s + "」" + negPred + "「" + o + "」";
+        if (distractors.size() < 3 && usedNorms.add(normalizeCompact(polarityInverted))) {
+            distractors.add(polarityInverted);
+        }
+
+        // 干扰项候选 C：同子图邻接概念张冠李戴
+        for (FeynmanSessionState.TripleItem other : truthPool) {
+            if (distractors.size() >= 3) {
+                break;
+            }
+            if (!normalizeCompact(other.object()).equals(normalizeCompact(o))
+                    && !normalizeCompact(other.object()).equals(normalizeCompact(s))) {
+                String swapped = "「" + s + "」" + p + "「" + other.object() + "」";
+                if (usedNorms.add(normalizeCompact(swapped))) {
+                    distractors.add(swapped);
+                }
+            }
+        }
+
+        // 兜底干扰项：确保始终凑齐 3 个与真实子图零重合的干扰选项
+        for (String fallbackConcept : GENERIC_QUIZ_FALLBACK_CONCEPTS) {
+            if (distractors.size() >= 3) {
+                break;
+            }
+            String candidate = "「" + s + "」仅在脱离课程约束时直接等同于「" + fallbackConcept + "」";
+            if (usedNorms.add(normalizeCompact(candidate))) {
+                distractors.add(candidate);
+            }
+        }
+        return distractors;
+    }
+
+    private static String buildTuteeQuizSummaryText(
+            String topic,
+            int correctCount,
+            int total,
+            boolean allPassed
+    ) {
+        if (allPassed) {
+            return "太棒了！AI 学伴运用你教它的「" + topic + "」图谱关联，在随堂小测中 "
+                    + correctCount + "/" + total + " 全部答对，顺利通关！";
+        }
+        return "AI 学伴在「" + topic + "」随堂小测中答对 " + correctCount + "/" + total
+                + " 题；未答对的题目对应学伴尚未被纠正的迷思或尚未听你讲到的盲区关联，快回去继续教它补齐吧！";
+    }
+
+    private static String normalizeCompact(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return raw.strip().replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
     }
 
     private record TuteeDraft(String note, String question) {

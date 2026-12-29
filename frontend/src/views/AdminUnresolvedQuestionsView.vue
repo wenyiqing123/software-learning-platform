@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CheckCircle2, Clock3, MessageCircleQuestion, RotateCcw, Search, Send } from '@lucide/vue'
+import { CheckCircle2, CircleAlert, Clock3, MessageCircleQuestion, Network, RotateCcw, Search, Send, Sparkles } from '@lucide/vue'
 import { apiError, learningApi } from '../api/client'
-import type { AdminUnresolvedQuestionItem, AdminUnresolvedQuestionSummary, UnresolvedQuestionStatus } from '../api/types'
+import type {
+  AdminUnresolvedQuestionItem,
+  AdminUnresolvedQuestionSummary,
+  TeacherQaExtractResponse,
+  TeacherQaGraphUpsertResponse,
+  UnresolvedQuestionStatus,
+} from '../api/types'
 import { buildTeachingFeedbackRoute, type TeachingFeedbackTargetTab } from '../domain/teachingFeedback'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -48,6 +54,7 @@ watch(
     selectedId.value = targetId
     if (found) {
       feedback.value = null
+      resetKgFeedbackPanel()
       syncDraftToSelection(found)
     }
   },
@@ -57,8 +64,195 @@ const submitting = ref(false)
 const replyLength = computed(() => draftReply.value.trim().length)
 
 let requestSeq = 0
+let kgRequestSeq = 0
 let active = true
 let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
+
+interface EditableKgTripleDraft {
+  key: string
+  selected: boolean
+  subject: string
+  predicate: string
+  object: string
+  originalSubject: string
+  originalPredicate: string
+  originalObject: string
+  confidence: number
+  evidenceQuote: string
+  alreadyInGraph: boolean
+  initialBlockingConflict: boolean
+  conflictDetail: string
+  canonicalSubjectSuggestion: string
+  canonicalObjectSuggestion: string
+}
+
+const kgExtracting = ref(false)
+const kgUpserting = ref(false)
+const kgExtractResult = ref<TeacherQaExtractResponse | null>(null)
+const kgTripleDrafts = ref<EditableKgTripleDraft[]>([])
+const kgSubjectNameInput = ref('')
+const kgError = ref('')
+const kgUpsertReceipt = ref<TeacherQaGraphUpsertResponse | null>(null)
+
+function resetKgFeedbackPanel() {
+  kgRequestSeq++
+  kgExtracting.value = false
+  kgUpserting.value = false
+  kgExtractResult.value = null
+  kgTripleDrafts.value = []
+  kgSubjectNameInput.value = ''
+  kgError.value = ''
+  kgUpsertReceipt.value = null
+}
+
+function isRowSelfLoop(row: EditableKgTripleDraft): boolean {
+  const s = row.subject.trim()
+  const o = row.object.trim()
+  return Boolean(s && o && s.toLowerCase() === o.toLowerCase())
+}
+
+function isRowBlockingConflict(row: EditableKgTripleDraft): boolean {
+  if (isRowSelfLoop(row)) return true
+  if (!row.initialBlockingConflict) return false
+  return (
+    row.subject.trim() === row.originalSubject
+    && row.predicate.trim() === row.originalPredicate
+    && row.object.trim() === row.originalObject
+  )
+}
+
+function rowConflictMessage(row: EditableKgTripleDraft): string {
+  if (isRowSelfLoop(row)) {
+    return '主语与宾语不能相同（禁止自环三元组）'
+  }
+  if (isRowBlockingConflict(row)) {
+    return row.conflictDetail || '存在跨图拓扑阻断冲突，请调整实体或关系后再勾选'
+  }
+  return ''
+}
+
+function handleKgFieldEdit(row: EditableKgTripleDraft) {
+  if (isRowBlockingConflict(row)) {
+    row.selected = false
+  }
+}
+
+function adoptCanonicalSubject(row: EditableKgTripleDraft) {
+  if (!row.canonicalSubjectSuggestion) return
+  row.subject = row.canonicalSubjectSuggestion
+  handleKgFieldEdit(row)
+}
+
+function adoptCanonicalObject(row: EditableKgTripleDraft) {
+  if (!row.canonicalObjectSuggestion) return
+  row.object = row.canonicalObjectSuggestion
+  handleKgFieldEdit(row)
+}
+
+const validSelectedKgTriples = computed(() =>
+  kgTripleDrafts.value.filter(
+    row =>
+      row.selected
+      && Boolean(row.subject.trim())
+      && Boolean(row.predicate.trim())
+      && Boolean(row.object.trim())
+      && !isRowBlockingConflict(row),
+  ),
+)
+
+const showKgFeedbackPanel = computed(() =>
+  Boolean(kgExtracting.value || kgExtractResult.value || kgError.value || kgUpsertReceipt.value),
+)
+
+async function handleExtractKgTriples() {
+  const current = selectedItem.value
+  if (!current || submitting.value || kgExtracting.value || kgUpserting.value) return
+  const publishedReply = (current.teacherReply || '').trim()
+  if (current.status !== 'RESOLVED' || !publishedReply) {
+    feedback.value = {
+      type: 'err',
+      text: '请先提交并发布教师解答，再抽取三元组反哺知识图谱。',
+    }
+    return
+  }
+  if (typeof learningApi.extractTeacherQaTriples !== 'function') return
+
+  const seq = ++kgRequestSeq
+  kgExtracting.value = true
+  kgError.value = ''
+  kgUpsertReceipt.value = null
+  try {
+    const res = await learningApi.extractTeacherQaTriples({
+      questionId: current.id,
+      questionText: current.questionText,
+      teacherReply: publishedReply,
+      ...(current.knowledgePointHint ? { knowledgePointHint: current.knowledgePointHint } : {}),
+      ...(kgSubjectNameInput.value.trim() ? { subjectName: kgSubjectNameInput.value.trim() } : {}),
+    })
+    if (!active || seq !== kgRequestSeq) return
+    kgExtractResult.value = res
+    kgTripleDrafts.value = (res.candidates ?? []).map((item, idx) => {
+      const blocking = Boolean(item.hasBlockingConflict)
+      const existing = Boolean(item.alreadyInGraph)
+      return {
+        key: item.key || `cand-${idx}`,
+        selected: !blocking && !existing && (item.recommended ?? true),
+        subject: item.subject || '',
+        predicate: item.predicate || '',
+        object: item.object || '',
+        originalSubject: (item.subject || '').trim(),
+        originalPredicate: (item.predicate || '').trim(),
+        originalObject: (item.object || '').trim(),
+        confidence: Number(item.confidence ?? 0),
+        evidenceQuote: item.evidenceQuote || '',
+        alreadyInGraph: existing,
+        initialBlockingConflict: blocking,
+        conflictDetail: item.conflictDetail || '',
+        canonicalSubjectSuggestion: item.canonicalSubjectSuggestion || '',
+        canonicalObjectSuggestion: item.canonicalObjectSuggestion || '',
+      }
+    })
+  } catch (cause) {
+    if (!active || seq !== kgRequestSeq) return
+    kgError.value = apiError(cause, '候选三元组抽取服务暂不可用，请稍后重试。')
+  } finally {
+    if (active && seq === kgRequestSeq) {
+      kgExtracting.value = false
+    }
+  }
+}
+
+async function handleUpsertKgTriples() {
+  const current = selectedItem.value
+  const triplesToSave = validSelectedKgTriples.value
+  if (!current || !triplesToSave.length || kgUpserting.value || kgExtracting.value) return
+  if (typeof learningApi.upsertTeacherQaTriples !== 'function') return
+
+  const seq = ++kgRequestSeq
+  kgUpserting.value = true
+  kgError.value = ''
+  try {
+    const subjectTag = kgSubjectNameInput.value.trim()
+    const receipt = await learningApi.upsertTeacherQaTriples(current.id, {
+      ...(subjectTag ? { subjectName: subjectTag } : {}),
+      triples: triplesToSave.map(item => ({
+        subject: item.subject.trim(),
+        predicate: item.predicate.trim(),
+        object: item.object.trim(),
+        ...(item.evidenceQuote.trim() ? { evidenceQuote: item.evidenceQuote.trim() } : {}),
+      })),
+    })
+    if (!active || seq !== kgRequestSeq) return
+    kgUpsertReceipt.value = receipt
+  } catch (cause) {
+    if (!active || seq !== kgRequestSeq) return
+    kgError.value = apiError(cause, '写入 Space 3 知识图谱失败，请检查图谱服务状态后重试。')
+  } finally {
+    if (active && seq === kgRequestSeq) {
+      kgUpserting.value = false
+    }
+  }
+}
 
 const selectedItem = computed<AdminUnresolvedQuestionItem | null>(() => {
   if (!summary.value.items.length) return null
@@ -139,6 +333,7 @@ async function selectItem(item: AdminUnresolvedQuestionItem) {
   }
   selectedId.value = item.id
   feedback.value = null
+  resetKgFeedbackPanel()
   syncDraftToSelection(item)
 }
 
@@ -162,6 +357,7 @@ async function handleStatusFilterChange(nextStatus: 'ALL' | UnresolvedQuestionSt
   selectedId.value = null
   draftReply.value = ''
   feedback.value = null
+  resetKgFeedbackPanel()
   await loadQuestions()
 }
 
@@ -205,6 +401,7 @@ async function applyKeywordSearch() {
   keyword.value = nextKeyword
   selectedId.value = null
   feedback.value = null
+  resetKgFeedbackPanel()
   await loadQuestions()
 }
 
@@ -238,6 +435,7 @@ async function loadQuestions() {
     } else {
       const nextSelected = summary.value.items[0] || null
       selectedId.value = nextSelected?.id ?? null
+      resetKgFeedbackPanel()
       syncDraftToSelection(nextSelected)
       if (prevSelectedId !== null && prevDirty) {
         feedback.value = {
@@ -285,6 +483,7 @@ async function submitReply() {
     emit('pending-change', summary.value.pendingCount)
     const afterSelection = summary.value.items.find(item => item.id === updated.id) || summary.value.items[0] || null
     selectedId.value = afterSelection?.id ?? null
+    resetKgFeedbackPanel()
     syncDraftToSelection(afterSelection)
     feedback.value = {
       type: 'ok',
@@ -553,6 +752,17 @@ onBeforeUnmount(() => {
           <div class="unresolved-feedback-buttons">
             <button
               type="button"
+              class="button button-dark button-small"
+              :disabled="submitting || kgExtracting || kgUpserting"
+              data-testid="unresolved-extract-triples-btn"
+              @click="handleExtractKgTriples"
+            >
+              <span v-if="kgExtracting" class="button-spinner" aria-hidden="true"></span>
+              <Network v-else :size="14" aria-hidden="true" />
+              <span>{{ kgExtracting ? '正在抽取三元组…' : '抽取三元组反哺图谱' }}</span>
+            </button>
+            <button
+              type="button"
               class="button button-outline button-small"
               data-testid="unresolved-feedback-micro"
               @click="jumpToTeachingFeedback('micro-lessons')"
@@ -576,6 +786,200 @@ onBeforeUnmount(() => {
               配置错因诊断
             </button>
           </div>
+        </section>
+
+        <section
+          v-if="showKgFeedbackPanel"
+          class="unresolved-kg-panel"
+          data-testid="unresolved-kg-feedback-panel"
+          aria-label="Space 3 教师答疑知识图谱反哺审校面板"
+        >
+          <header class="unresolved-kg-head">
+            <div class="unresolved-kg-title-row">
+              <strong>Space 3 教师答疑图谱审校</strong>
+              <span
+                v-if="kgExtractResult"
+                class="unresolved-kg-badge"
+                :class="kgExtractResult.sourceMode === 'LLM_ASSISTED' ? 'unresolved-kg-badge-llm' : 'unresolved-kg-badge-rule'"
+              >
+                <Sparkles :size="12" aria-hidden="true" />
+                <span>{{ kgExtractResult.sourceMode === 'LLM_ASSISTED' ? '智能抽取' : '规则兜底' }}</span>
+              </span>
+              <span
+                v-if="kgExtractResult && !kgExtractResult.graphSnapshotAvailable"
+                class="unresolved-kg-badge unresolved-kg-badge-warn"
+              >
+                存量图谱快照离线（局部拓扑审校）
+              </span>
+            </div>
+            <label class="unresolved-kg-subject-bar">
+              <span>所属课程标签（可选）</span>
+              <input
+                v-model="kgSubjectNameInput"
+                type="text"
+                maxlength="120"
+                :disabled="kgExtracting || kgUpserting"
+                placeholder="留空自动关联所属课程"
+                data-testid="unresolved-kg-subject-input"
+              >
+            </label>
+          </header>
+
+          <p v-if="kgError" class="admin-message error" role="alert">
+            <CircleAlert :size="15" aria-hidden="true" />
+            <span>{{ kgError }}</span>
+          </p>
+
+          <div
+            v-if="kgUpsertReceipt"
+            class="unresolved-kg-receipt"
+            role="status"
+            data-testid="unresolved-kg-upsert-receipt"
+          >
+            <div class="unresolved-kg-title-row">
+              <CheckCircle2 :size="15" aria-hidden="true" />
+              <strong>已受控写入 Space {{ kgUpsertReceipt.spaceId }} 演进知识图谱</strong>
+            </div>
+            <div class="unresolved-kg-receipt-metrics">
+              <span>新增关系边：<strong>{{ kgUpsertReceipt.insertedEdges }}</strong></span>
+              <span>新增实体节点：<strong>{{ kgUpsertReceipt.insertedVertices }}</strong></span>
+              <span>幂等跳过重复边：<strong>{{ kgUpsertReceipt.skippedDuplicates }}</strong></span>
+              <span>溯源文档：<strong>{{ kgUpsertReceipt.sourceDocument }}</strong></span>
+            </div>
+            <ul v-if="kgUpsertReceipt.failedItems?.length" class="unresolved-kg-failed-list">
+              <li v-for="(fItem, fIdx) in kgUpsertReceipt.failedItems" :key="fIdx">
+                {{ fItem.subject }} — {{ fItem.predicate }} → {{ fItem.object }}：{{ fItem.reason }}
+              </li>
+            </ul>
+          </div>
+
+          <div v-if="kgExtractResult && !kgTripleDrafts.length" class="unresolved-kg-empty">
+            未从当前解答中提取到满足规范的短实体三元组，请补充更明确的概念关系表述后重新抽取。
+          </div>
+
+          <div v-else-if="kgTripleDrafts.length" class="unresolved-kg-list">
+            <article
+              v-for="(row, idx) in kgTripleDrafts"
+              :key="row.key"
+              class="unresolved-kg-item"
+              :class="{
+                'unresolved-kg-item-conflict': isRowBlockingConflict(row),
+                'unresolved-kg-item-existing': row.alreadyInGraph && !isRowBlockingConflict(row),
+              }"
+              :data-testid="`unresolved-kg-row-${idx}`"
+            >
+              <div class="unresolved-kg-item-top">
+                <label class="unresolved-kg-check-label">
+                  <input
+                    v-model="row.selected"
+                    type="checkbox"
+                    :disabled="kgUpserting || isRowBlockingConflict(row)"
+                    :data-testid="`kg-triple-check-${idx}`"
+                  >
+                  <span>纳入反哺入库（置信度 {{ Math.round(row.confidence * 100) }}%）</span>
+                </label>
+                <div class="unresolved-kg-status-pills">
+                  <span v-if="row.alreadyInGraph" class="unresolved-kg-pill unresolved-kg-pill-existing">
+                    图谱已存在
+                  </span>
+                  <span v-if="isRowBlockingConflict(row)" class="unresolved-kg-pill unresolved-kg-pill-conflict">
+                    拓扑阻断冲突
+                  </span>
+                  <span v-else-if="!row.alreadyInGraph" class="unresolved-kg-pill unresolved-kg-pill-ok">
+                    拓扑校验通过
+                  </span>
+                </div>
+              </div>
+
+              <div class="unresolved-kg-fields">
+                <label class="unresolved-kg-field">
+                  <span>主语实体</span>
+                  <input
+                    v-model="row.subject"
+                    type="text"
+                    maxlength="200"
+                    :disabled="kgUpserting"
+                    :data-testid="`kg-triple-subject-${idx}`"
+                    @input="handleKgFieldEdit(row)"
+                  >
+                </label>
+                <label class="unresolved-kg-field">
+                  <span>关系谓词</span>
+                  <input
+                    v-model="row.predicate"
+                    type="text"
+                    maxlength="120"
+                    :disabled="kgUpserting"
+                    :data-testid="`kg-triple-predicate-${idx}`"
+                    @input="handleKgFieldEdit(row)"
+                  >
+                </label>
+                <label class="unresolved-kg-field">
+                  <span>宾语实体</span>
+                  <input
+                    v-model="row.object"
+                    type="text"
+                    maxlength="200"
+                    :disabled="kgUpserting"
+                    :data-testid="`kg-triple-object-${idx}`"
+                    @input="handleKgFieldEdit(row)"
+                  >
+                </label>
+              </div>
+
+              <div
+                v-if="(row.canonicalSubjectSuggestion && row.canonicalSubjectSuggestion !== row.subject.trim()) || (row.canonicalObjectSuggestion && row.canonicalObjectSuggestion !== row.object.trim())"
+                class="unresolved-kg-canonical-row"
+              >
+                <button
+                  v-if="row.canonicalSubjectSuggestion && row.canonicalSubjectSuggestion !== row.subject.trim()"
+                  type="button"
+                  class="unresolved-kg-canonical-btn"
+                  :disabled="kgUpserting"
+                  :data-testid="`kg-adopt-subject-${idx}`"
+                  @click="adoptCanonicalSubject(row)"
+                >
+                  一键采纳规范实体（主语 → {{ row.canonicalSubjectSuggestion }}）
+                </button>
+                <button
+                  v-if="row.canonicalObjectSuggestion && row.canonicalObjectSuggestion !== row.object.trim()"
+                  type="button"
+                  class="unresolved-kg-canonical-btn"
+                  :disabled="kgUpserting"
+                  :data-testid="`kg-adopt-object-${idx}`"
+                  @click="adoptCanonicalObject(row)"
+                >
+                  一键采纳规范实体（宾语 → {{ row.canonicalObjectSuggestion }}）
+                </button>
+              </div>
+
+              <p v-if="row.evidenceQuote" class="unresolved-kg-quote">
+                依据摘录：「{{ row.evidenceQuote }}」
+              </p>
+
+              <p v-if="rowConflictMessage(row)" class="unresolved-kg-conflict-alert" role="alert">
+                <CircleAlert :size="14" aria-hidden="true" />
+                <span>{{ rowConflictMessage(row) }}</span>
+              </p>
+            </article>
+          </div>
+
+          <footer v-if="kgTripleDrafts.length" class="unresolved-kg-footer">
+            <small>
+              已勾选 {{ validSelectedKgTriples.length }} / {{ kgTripleDrafts.length }} 条可入库三元组（溯源标记为 教师答疑#{{ selectedItem.id }}，严格物理隔离 Space 1/2）
+            </small>
+            <button
+              type="button"
+              class="button button-dark button-small"
+              :disabled="kgUpserting || kgExtracting || validSelectedKgTriples.length === 0"
+              data-testid="unresolved-upsert-triples-btn"
+              @click="handleUpsertKgTriples"
+            >
+              <span v-if="kgUpserting" class="button-spinner" aria-hidden="true"></span>
+              <CheckCircle2 v-else :size="14" aria-hidden="true" />
+              <span>{{ kgUpserting ? '正在写入 Space 3…' : '确认写入 Space 3 图谱' }}</span>
+            </button>
+          </footer>
         </section>
       </article>
     </div>
@@ -927,6 +1331,251 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.unresolved-kg-panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.unresolved-kg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.unresolved-kg-title-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.unresolved-kg-badge,
+.unresolved-kg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.unresolved-kg-badge-llm,
+.unresolved-kg-pill-ok {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.unresolved-kg-badge-rule,
+.unresolved-kg-pill-existing {
+  color: var(--info-strong);
+  background: var(--info-soft);
+}
+
+.unresolved-kg-badge-warn,
+.unresolved-kg-pill-conflict {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.unresolved-kg-subject-bar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.unresolved-kg-subject-bar input {
+  width: 180px;
+  min-height: var(--control-height-small);
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.unresolved-kg-list {
+  display: grid;
+  gap: 10px;
+}
+
+.unresolved-kg-item {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.unresolved-kg-item-conflict {
+  border-color: var(--danger-border);
+  background: color-mix(in srgb, var(--danger-soft) 55%, var(--surface));
+}
+
+.unresolved-kg-item-existing {
+  border-color: var(--border-soft);
+}
+
+.unresolved-kg-item-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.unresolved-kg-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.unresolved-kg-status-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.unresolved-kg-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.unresolved-kg-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.unresolved-kg-field input {
+  width: 100%;
+  min-height: var(--control-height-small);
+  padding: 5px 10px;
+  font-size: 13px;
+}
+
+.unresolved-kg-canonical-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.unresolved-kg-canonical-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 3px 10px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid var(--border-focus);
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--motion), color var(--motion);
+}
+
+.unresolved-kg-canonical-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+}
+
+.unresolved-kg-quote {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.unresolved-kg-conflict-alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-radius: var(--radius-xs);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.unresolved-kg-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.unresolved-kg-footer small {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unresolved-kg-receipt {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unresolved-kg-receipt-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 12px;
+}
+
+.unresolved-kg-failed-list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.unresolved-kg-empty {
+  padding: 14px;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .unresolved-kg-fields {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 960px) {

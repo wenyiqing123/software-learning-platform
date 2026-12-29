@@ -7,12 +7,16 @@ import AdminUnresolvedQuestionsView from './AdminUnresolvedQuestionsView.vue'
 const mocks = vi.hoisted(() => ({
   adminUnresolvedQuestions: vi.fn(),
   replyAdminUnresolvedQuestion: vi.fn(),
+  extractTeacherQaTriples: vi.fn(),
+  upsertTeacherQaTriples: vi.fn(),
 }))
 
 vi.mock('../api/client', () => ({
   learningApi: {
     adminUnresolvedQuestions: mocks.adminUnresolvedQuestions,
     replyAdminUnresolvedQuestion: mocks.replyAdminUnresolvedQuestion,
+    extractTeacherQaTriples: mocks.extractTeacherQaTriples,
+    upsertTeacherQaTriples: mocks.upsertTeacherQaTriples,
   },
   apiError: vi.fn((err: any, fallback?: string) => err?.message || fallback || '请求失败'),
 }))
@@ -291,6 +295,134 @@ describe('AdminUnresolvedQuestionsView', () => {
       source: 'unresolved',
       knowledgePointName: '领域建模',
     })
+    wrapper.unmount()
+  })
+
+  it('guards unpublished ticket from graph extraction, renders A1 triple review panel with conflict/canonical controls, and upserts to Space 3', async () => {
+    mocks.extractTeacherQaTriples.mockResolvedValueOnce({
+      questionId: 100,
+      targetSpaceId: 3,
+      sourceMode: 'RULE_FALLBACK',
+      graphSnapshotAvailable: true,
+      candidates: [
+        {
+          key: 'c1',
+          subject: '非功能需求',
+          predicate: '约束',
+          object: '系统架构质量属性',
+          confidence: 0.88,
+          evidenceQuote: '非功能性需求决定系统架构质量边界。',
+          alreadyInGraph: false,
+          hasBlockingConflict: false,
+          flags: ['CANONICAL_SUGGESTION'],
+          conflictDetail: null,
+          canonicalSubjectSuggestion: '非功能性需求',
+          canonicalObjectSuggestion: null,
+          recommended: true,
+        },
+        {
+          key: 'c2',
+          subject: '架构设计',
+          predicate: '前置于',
+          object: '需求分析',
+          confidence: 0.61,
+          evidenceQuote: '架构与需求的先后约束',
+          alreadyInGraph: false,
+          hasBlockingConflict: true,
+          flags: ['PREREQ_CYCLE'],
+          conflictDetail: '与存量边「需求分析 — 前置于 → 架构设计」构成先修环路',
+          canonicalSubjectSuggestion: null,
+          canonicalObjectSuggestion: null,
+          recommended: false,
+        },
+        {
+          key: 'c3',
+          subject: '需求规格说明书',
+          predicate: '包含',
+          object: '功能性需求',
+          confidence: 0.92,
+          evidenceQuote: '需求规格说明书包含功能性与非功能性需求',
+          alreadyInGraph: true,
+          hasBlockingConflict: false,
+          flags: [],
+          conflictDetail: null,
+          canonicalSubjectSuggestion: null,
+          canonicalObjectSuggestion: null,
+          recommended: false,
+        },
+      ],
+    })
+    mocks.upsertTeacherQaTriples.mockResolvedValueOnce({
+      questionId: 100,
+      spaceId: 3,
+      sourceDocument: '教师答疑#100',
+      insertedVertices: 2,
+      insertedEdges: 1,
+      skippedDuplicates: 1,
+      failedItems: [],
+      affectedEntities: ['非功能性需求', '系统架构质量属性'],
+    })
+
+    const { wrapper } = await mountView()
+    await flushPromises()
+
+    // 当前默认选中待处理工单 101（尚未发布解答），点击抽取应提示先提交解答，不发请求
+    await wrapper.get('[data-testid="unresolved-extract-triples-btn"]').trigger('click')
+    await flushPromises()
+    expect(mocks.extractTeacherQaTriples).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="admin-unresolved-feedback"]').text()).toContain('请先提交')
+
+    // 切换到已解答工单 100
+    await wrapper.get('[data-testid="admin-unresolved-item-100"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="unresolved-extract-triples-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.extractTeacherQaTriples).toHaveBeenCalledWith({
+      questionId: 100,
+      questionText: '需求规格说明书为什么要区分功能性与非功能性需求？',
+      teacherReply: '非功能性需求决定系统架构质量边界。',
+      knowledgePointHint: '需求分析',
+    })
+
+    const panel = wrapper.get('[data-testid="unresolved-kg-feedback-panel"]')
+    expect(panel.text()).toContain('规则兜底')
+    expect(panel.text()).toContain('与存量边「需求分析 — 前置于 → 架构设计」构成先修环路')
+    expect(panel.text()).toContain('图谱已存在')
+
+    // 阻断冲突项自动取消勾选
+    const checkboxes = panel.findAll('input[type="checkbox"]')
+    expect((checkboxes[0].element as HTMLInputElement).checked).toBe(true)
+    expect((checkboxes[1].element as HTMLInputElement).checked).toBe(false)
+    expect((checkboxes[2].element as HTMLInputElement).checked).toBe(false)
+
+    // 一键采纳规范实体建议，随后内联微调宾语
+    await panel.get('[data-testid="kg-adopt-subject-0"]').trigger('click')
+    expect((panel.get('[data-testid="kg-triple-subject-0"]').element as HTMLInputElement).value).toBe('非功能性需求')
+    await panel.get('[data-testid="kg-triple-object-0"]').setValue('系统架构质量边界')
+
+    // 确认写入 Space 3 图谱（只提交勾选且无冲突的第 1 条）
+    await panel.get('[data-testid="unresolved-upsert-triples-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.upsertTeacherQaTriples).toHaveBeenCalledWith(100, {
+      triples: [
+        {
+          subject: '非功能性需求',
+          predicate: '约束',
+          object: '系统架构质量边界',
+          evidenceQuote: '非功能性需求决定系统架构质量边界。',
+        },
+      ],
+    })
+    expect(panel.text()).toContain('教师答疑#100')
+    expect(panel.text()).toContain('1')
+
+    // 切回工单 101 时自动清理旧工单的图谱审校面板
+    await wrapper.get('[data-testid="admin-unresolved-item-101"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="unresolved-kg-feedback-panel"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

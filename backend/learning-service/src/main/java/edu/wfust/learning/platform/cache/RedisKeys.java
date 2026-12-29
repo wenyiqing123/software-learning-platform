@@ -78,6 +78,10 @@ public final class RedisKeys {
         return PREFIX + "lock:qa-note-seed:" + userId + ":" + ticketId;
     }
 
+    public static String teacherQaSourceDocument(long ticketId) {
+        return "教师答疑#" + ticketId;
+    }
+
     public static String authRevokedBefore(long userId) {
         return AuthRevocationKeys.authRevokedBefore(userId);
     }

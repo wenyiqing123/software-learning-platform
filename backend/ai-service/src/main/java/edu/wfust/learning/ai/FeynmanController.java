@@ -56,6 +56,14 @@ public class FeynmanController {
         return service.verifyTuteeCritique(request, resolveUserId(authentication));
     }
 
+    @PostMapping("/tutee/quiz")
+    public FeynmanTuteeModels.TuteeQuizResponse runTuteeQuiz(
+            @Valid @RequestBody FeynmanTuteeModels.TuteeQuizRequest request,
+            Authentication authentication
+    ) {
+        return service.runTuteeQuiz(request, resolveUserId(authentication));
+    }
+
     @DeleteMapping("/sessions/{sessionId}")
     public Map<String, Object> resetSession(
             @PathVariable

@@ -67,7 +67,36 @@ export interface LearningReportWrongRemediation {
   remediationRate: number
   errorTypeDistribution: LearningReportErrorTypeStat[]
 }
-export interface LearningReport { from: string; to: string; days: number; courseId?: number; courseName: string; reading: { totalSections: number; completedSections: number; completedInPeriod: number }; practice: { attempts: number; correct: number; accuracy: number }; reviews: { reviews: number; correct: number; accuracy: number }; plans: { totalTasks: number; completedTasks: number; plannedMinutes: number; completedMinutes: number }; dailyActivity: { date: string; attempts: number; correct: number; readingCompleted: number }[]; chapters: { chapterId: number; chapterName: string; totalSections: number; completedSections: number; completedInPeriod: number }[]; knowledge: { pointId: number; pointName: string; mastery: number; attempts: number; correct: number; dueReviewCount: number }[]; diagnosisClosure?: LearningReportDiagnosisClosure | null; wrongRemediation?: LearningReportWrongRemediation | null }
+export interface SrlStageCountItem {
+  stageCode: 'PLANNING' | 'READING' | 'AI_SCAFFOLD' | 'MONITORING' | 'EVALUATION' | 'ELABORATION' | string
+  stageLabel: string
+  shortCode: 'MC.P' | 'LC.FR' | 'AI.S' | 'MC.M' | 'MC.E' | 'HC.EO' | string
+  count: number
+  sharePercent: number
+}
+export interface SrlTransitionItem {
+  fromCode: string
+  fromLabel: string
+  toCode: string
+  toLabel: string
+  count: number
+  probability: number
+  isOffloadingLoop: boolean
+}
+export interface SrlProcessModelView {
+  totalActions: number
+  episodeCount: number
+  patternCode: 'STRATEGIC_SELF_REGULATION' | 'METACOGNITIVE_LAZINESS_RISK' | 'TRIAL_AND_ERROR_DRILLING' | 'INSUFFICIENT_TRACE' | string
+  patternLabel: string
+  aiOffloadingLoopRatio: number
+  deepRegulationRatio: number
+  diagnosisSummary: string
+  recommendedActionLabel: string
+  recommendedRoute: string
+  stageCounts: SrlStageCountItem[]
+  topTransitions: SrlTransitionItem[]
+}
+export interface LearningReport { from: string; to: string; days: number; courseId?: number; courseName: string; reading: { totalSections: number; completedSections: number; completedInPeriod: number }; practice: { attempts: number; correct: number; accuracy: number }; reviews: { reviews: number; correct: number; accuracy: number }; plans: { totalTasks: number; completedTasks: number; plannedMinutes: number; completedMinutes: number }; dailyActivity: { date: string; attempts: number; correct: number; readingCompleted: number }[]; chapters: { chapterId: number; chapterName: string; totalSections: number; completedSections: number; completedInPeriod: number }[]; knowledge: { pointId: number; pointName: string; mastery: number; attempts: number; correct: number; dueReviewCount: number }[]; diagnosisClosure?: LearningReportDiagnosisClosure | null; wrongRemediation?: LearningReportWrongRemediation | null; srlProcess?: SrlProcessModelView | null }
 export interface LearningNote { id: number; sectionId?: number; knowledgePointId?: number; title: string; content: string; tags: string[]; createdAt?: string; updatedAt?: string }
 export interface LearningBookmark { targetType: 'SECTION' | 'KNOWLEDGE_POINT'; targetId: number; bookmarked: boolean }
 export interface RecommendationItem {
@@ -126,7 +155,16 @@ export interface TeachingCommonMistake {
   commonRootCause: string
   stuckTriple: string
 }
-export interface TeachingDashboard { from: string; to: string; days: number; courseId?: number; courseName: string; overview: { activeLearners: number; totalSections: number; completedReads: number; attempts: number; correct: number; openWrong: number; averageMastery: number }; dailyActivity: { date: string; activeLearners: number; attempts: number; correct: number; completedReads: number }[]; weakPoints: { pointId: number; pointName: string; averageMastery: number; attempts: number; learners: number }[]; diagnosisSummary?: TeachingDiagnosisSummary | null; commonMistakes?: TeachingCommonMistake[] }
+export interface CohortSrlProcessSummary {
+  analyzedLearners: number
+  strategicCount: number
+  offloadingRiskCount: number
+  trialErrorCount: number
+  accumulatingCount: number
+  meanDeepRegulationRatio: number
+  meanAiOffloadingRatio: number
+}
+export interface TeachingDashboard { from: string; to: string; days: number; courseId?: number; courseName: string; overview: { activeLearners: number; totalSections: number; completedReads: number; attempts: number; correct: number; openWrong: number; averageMastery: number }; dailyActivity: { date: string; activeLearners: number; attempts: number; correct: number; completedReads: number }[]; weakPoints: { pointId: number; pointName: string; averageMastery: number; attempts: number; learners: number }[]; diagnosisSummary?: TeachingDiagnosisSummary | null; commonMistakes?: TeachingCommonMistake[]; srlSummary?: CohortSrlProcessSummary | null }
 
 export type RemediationStatus = 'PENDING' | 'ANALYZED' | 'VERIFYING' | 'VERIFIED' | 'MANUAL_MASTERED'
 
@@ -326,6 +364,43 @@ export interface EvaluationComparisonReport {
   orderBalance: EvaluationOrderBalanceSummary
   metrics: EvaluationMetricComparison[]
   complianceNotice: string
+}
+export interface EvaluationCalibrationQuadrantItem {
+  quadrantCode?: string
+  code?: string
+  quadrantLabel?: string
+  label?: string
+  count?: number
+  sampleCount?: number
+  sharePercent?: number
+  ratio?: number
+  percentage?: number
+  description?: string
+}
+export interface EvaluationConditionCalibrationItem {
+  conditionKey: string
+  calibratedCount?: number
+  sampleCount?: number
+  meanIcl?: number | null
+  meanEcl?: number | null
+  meanGcl?: number | null
+  meanGain?: number | null
+  meanElapsedSeconds?: number | null
+  optimalSynergyCount?: number
+  extraneousFrictionCount?: number
+  dominantQuadrantLabel?: string | null
+}
+export interface EvaluationLoadCalibrationReport {
+  totalCompletedSessions: number
+  calibratedThreeDimSessions: number
+  spearmanEclVsGain?: number | null
+  spearmanGclVsGain?: number | null
+  spearmanElapsedVsEffort?: number | null
+  extraneousFrictionAlertCount: number
+  illusionOfCompetenceCount: number
+  academicBoundaryNote: string
+  quadrants: EvaluationCalibrationQuadrantItem[]
+  byCondition?: EvaluationConditionCalibrationItem[]
 }
 export type FaithfulnessRiskLevel = 'VERIFIED' | 'CAUTION' | 'CONTRADICTION_ALERT'
 export type ClaimVerdictStatus = 'SUPPORTED' | 'PARTIAL' | 'UNSUPPORTED' | 'CONTRADICTED'
@@ -893,6 +968,68 @@ export interface AdminUnresolvedQuestionSummary {
   items: AdminUnresolvedQuestionItem[]
 }
 
+export interface TeacherQaExtractRequest {
+  questionId?: number
+  questionText: string
+  teacherReply: string
+  knowledgePointHint?: string
+  subjectName?: string
+}
+
+export interface TeacherQaCandidateTriple {
+  key: string
+  subject: string
+  predicate: string
+  object: string
+  confidence: number
+  evidenceQuote?: string | null
+  alreadyInGraph: boolean
+  hasBlockingConflict: boolean
+  flags?: string[]
+  conflictDetail?: string | null
+  canonicalSubjectSuggestion?: string | null
+  canonicalObjectSuggestion?: string | null
+  recommended: boolean
+}
+
+export interface TeacherQaExtractResponse {
+  questionId?: number | null
+  targetSpaceId: number
+  sourceMode: 'LLM_ASSISTED' | 'RULE_FALLBACK' | string
+  graphSnapshotAvailable: boolean
+  candidates: TeacherQaCandidateTriple[]
+}
+
+export interface TeacherQaGraphUpsertTriplePayload {
+  subject: string
+  predicate: string
+  object: string
+  evidenceQuote?: string
+}
+
+export interface TeacherQaGraphUpsertRequest {
+  subjectName?: string
+  triples: TeacherQaGraphUpsertTriplePayload[]
+}
+
+export interface TeacherQaGraphFailedItem {
+  subject: string
+  predicate: string
+  object: string
+  reason: string
+}
+
+export interface TeacherQaGraphUpsertResponse {
+  questionId: number
+  spaceId: number
+  sourceDocument: string
+  insertedVertices: number
+  insertedEdges: number
+  skippedDuplicates: number
+  failedItems?: TeacherQaGraphFailedItem[]
+  affectedEntities?: string[]
+}
+
 export interface TeacherReplySsePayload {
   questionId: number
   questionSummary: string
@@ -1428,6 +1565,25 @@ export interface JolCalibrationResponse {
   gapQueuedForFollowUp: boolean
 }
 
+export type TuteeBeliefStatus = 'LEARNED' | 'MISCONCEIVED' | 'UNTESTED' | string
+
+export interface TuteeBeliefEdge {
+  key: string
+  subject: string
+  predicate: string
+  object: string
+  status: TuteeBeliefStatus
+  currentClaim: string
+}
+
+export interface TeachingHelperFeedback {
+  patternCode: 'COMMANDING' | 'UNDER_TEACHING' | 'CONSTRUCTIVE' | string
+  patternLabel: string
+  tone: 'warning' | 'positive' | string
+  guidance: string
+  suggestedPrompts: string[]
+}
+
 export interface FeynmanTuteeChallengeRequest {
   knowledgePoint: string
   sessionId?: string
@@ -1442,6 +1598,9 @@ export interface FeynmanTuteeChallengeResponse {
   tuteeNote: string
   tuteeQuestion: string
   hintPrompt: string
+  beliefGraph?: TuteeBeliefEdge[]
+  masteredEdgeCount?: number
+  totalEdgeCount?: number
 }
 
 export interface FeynmanTuteeVerifyRequest {
@@ -1470,6 +1629,44 @@ export interface FeynmanTuteeVerifyResponse {
   tuteeReply: string
   diagnosticFeedback: string
   canTryAnotherFlaw: boolean
+  beliefGraph?: TuteeBeliefEdge[]
+  masteredEdgeCount?: number
+  totalEdgeCount?: number
+  teachingHelper?: TeachingHelperFeedback | null
+  followUpThoughtQuestion?: string | null
+}
+
+export interface FeynmanTuteeQuizRequest {
+  sessionId: string
+  knowledgePoint: string
+}
+
+export interface FeynmanTuteeQuizOption {
+  key: string
+  text: string
+}
+
+export interface FeynmanTuteeQuizItem {
+  index: number
+  targetRelationLabel: string
+  stem: string
+  options: FeynmanTuteeQuizOption[]
+  tuteeSelectedKey: string
+  tuteeCorrect: boolean
+  beliefStatusUsed: TuteeBeliefStatus
+  tuteeReasoning: string
+  remediationTip?: string | null
+}
+
+export interface FeynmanTuteeQuizResponse {
+  sessionId: string
+  knowledgePoint: string
+  totalQuestions: number
+  correctCount: number
+  masteryScorePercent: number
+  allPassed: boolean
+  summaryText: string
+  items: FeynmanTuteeQuizItem[]
 }
 
 export interface AgentObservabilityOverview {

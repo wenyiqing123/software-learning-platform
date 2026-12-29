@@ -51,6 +51,7 @@ describe('thesis compliance guards', () => {
       'src/views/AdminExperimentCenterView.vue',
       'src/views/AdminAgentObservabilityView.vue',
       'src/views/AdminPptPipelineView.vue',
+      'src/views/AdminUnresolvedQuestionsView.vue',
       'src/views/TeachingDashboardView.vue',
       'src/views/EvaluationAdminView.vue',
       'src/views/MicroLessonAdminView.vue',

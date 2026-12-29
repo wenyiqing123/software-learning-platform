@@ -73,7 +73,7 @@ public class PptPipelineBridgeClient {
         );
     }
 
-    PptPipelineBridgeClient(
+    public PptPipelineBridgeClient(
             RestClient bridgeClient,
             RestClient learningClient,
             PythonKnowledgeClient knowledgeClient,
@@ -182,28 +182,33 @@ public class PptPipelineBridgeClient {
     }
 
     /**
-     * 只读导出 Space 3 拓扑快照用于跨批次先修环路检测、逆边/极性冲突与规范实体消歧；
-     * 未配置内部令牌或 Bridge 离线时静默降级为空快照，自动回退局部检索对齐。
+     * 只读导出指定图空间（如 Space 3）拓扑快照用于跨批次先修环路检测、逆边/极性冲突与规范实体消歧；
+     * 未配置内部令牌或 Bridge 离线时静默降级为空快照，绝不抛 500 阻断抽取。
      */
-    public GraphSnapshotPayload fetchSpace3GraphSnapshot(String traceId) {
+    public GraphSnapshotPayload fetchGraphSnapshot(int spaceId, String traceId) {
+        int safeSpaceId = spaceId <= 0 ? 3 : spaceId;
         if (bridgeClient == null || bridgeInternalToken.isBlank()) {
-            return GraphSnapshotPayload.empty(3);
+            return GraphSnapshotPayload.empty(safeSpaceId);
         }
         String effectiveTrace = resolveTraceId(traceId);
         try {
             RestClient.RequestHeadersSpec<?> spec = bridgeClient.get()
-                    .uri("/internal/knowledge/graph-snapshot?spaceId=3")
+                    .uri("/internal/knowledge/graph-snapshot?spaceId=" + safeSpaceId)
                     .header(INTERNAL_TOKEN_HEADER, bridgeInternalToken);
             if (effectiveTrace != null) {
                 spec = spec.header(TraceHeaders.REQUEST_ID, effectiveTrace);
             }
             GraphSnapshotPayload payload = spec.retrieve().body(GraphSnapshotPayload.class);
-            return payload == null ? GraphSnapshotPayload.empty(3) : payload;
+            return payload == null ? GraphSnapshotPayload.empty(safeSpaceId) : payload;
         } catch (RuntimeException ex) {
-            log.info("Space 3 graph snapshot unavailable, falling back to local alignment [traceId={}]: {}",
-                    effectiveTrace, ex.getMessage());
-            return GraphSnapshotPayload.empty(3);
+            log.info("Space {} graph snapshot unavailable, falling back to local alignment [traceId={}]: {}",
+                    safeSpaceId, effectiveTrace, ex.getMessage());
+            return GraphSnapshotPayload.empty(safeSpaceId);
         }
+    }
+
+    public GraphSnapshotPayload fetchSpace3GraphSnapshot(String traceId) {
+        return fetchGraphSnapshot(3, traceId);
     }
 
     /**

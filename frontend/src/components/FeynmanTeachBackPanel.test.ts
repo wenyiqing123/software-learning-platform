@@ -10,6 +10,7 @@ const learning = vi.hoisted(() => ({
   resetFeynmanSession: vi.fn(),
   startFeynmanTuteeChallenge: vi.fn(),
   verifyFeynmanTuteeCritique: vi.fn(),
+  runFeynmanTuteeQuiz: vi.fn(),
 }))
 
 vi.mock('../api/client', () => ({
@@ -404,6 +405,212 @@ describe('FeynmanTeachBackPanel', () => {
       missingCount: 0,
       misconceptionCount: 0,
     })
+    wrapper.unmount()
+  })
+
+  it('renders AlgoBo belief graph, Teaching Helper chips, and tutee quiz with belief status badges and clears quiz on session:changed', async () => {
+    localStorage.setItem('slp-access-token', 'token-stu-15')
+    localStorage.setItem('slp-user-id', '15')
+
+    learning.startFeynmanTuteeChallenge.mockResolvedValueOnce({
+      available: true,
+      sessionId: 'tutee-algobo-1',
+      round: 1,
+      knowledgePoint: '需求分析',
+      tuteeNote: '我记的是：「软件需求规格说明书」输出「需求分析」。',
+      tuteeQuestion: '学长，这句顺序对吗？',
+      hintPrompt: '留意先后产出关系。',
+      masteredEdgeCount: 1,
+      totalEdgeCount: 3,
+      beliefGraph: [
+        {
+          key: 'e1',
+          subject: '需求分析',
+          predicate: '使用',
+          object: '数据流图DFD',
+          status: 'LEARNED',
+          currentClaim: '我知道需求分析阶段可以使用数据流图刻画数据流转。',
+        },
+        {
+          key: 'e2',
+          subject: '软件需求规格说明书',
+          predicate: '输出',
+          object: '需求分析',
+          status: 'MISCONCEIVED',
+          currentClaim: '我以为是规格说明书输出需求分析。',
+        },
+        {
+          key: 'e3',
+          subject: '需求分析',
+          predicate: '约束',
+          object: '？(待你讲解点亮)',
+          status: 'UNTESTED',
+          currentClaim: '关于「需求分析」的「约束」关联，我还没学明白',
+        },
+      ],
+    })
+
+    learning.verifyFeynmanTuteeCritique.mockResolvedValueOnce({
+      sessionId: 'tutee-algobo-1',
+      round: 1,
+      knowledgePoint: '需求分析',
+      errorDetected: true,
+      conceptRepaired: false,
+      coveredCount: 1,
+      missingCount: 1,
+      misconceptionCount: 1,
+      comprehensionScore: 60,
+      flawTypeLabel: '先后方向颠倒',
+      groundTruthTriple: {
+        subject: '需求分析',
+        predicate: '输出',
+        object: '软件需求规格说明书',
+        score: 1,
+      },
+      tuteeReply: '我知道错了，但我还是没太听懂为什么这样排序。',
+      diagnosticFeedback: '已指出错误，但缺少因果解释。',
+      canTryAnotherFlaw: true,
+      masteredEdgeCount: 2,
+      totalEdgeCount: 3,
+      beliefGraph: [
+        {
+          key: 'e1',
+          subject: '需求分析',
+          predicate: '使用',
+          object: '数据流图DFD',
+          status: 'LEARNED',
+          currentClaim: '我知道需求分析阶段可以使用数据流图刻画数据流转。',
+        },
+        {
+          key: 'e2',
+          subject: '需求分析',
+          predicate: '输出',
+          object: '软件需求规格说明书',
+          status: 'LEARNED',
+          currentClaim: '原来需求分析阶段输出软件需求规格说明书。',
+        },
+        {
+          key: 'e3',
+          subject: '需求分析',
+          predicate: '约束',
+          object: '？(待你讲解点亮)',
+          status: 'UNTESTED',
+          currentClaim: '关于「需求分析」的「约束」关联，我还没学明白',
+        },
+      ],
+      teachingHelper: {
+        patternCode: 'COMMANDING',
+        patternLabel: '指令灌输倾向',
+        tone: 'warning',
+        guidance: '建议补充“因为……”阐明阶段产出的因果作用，帮助学伴建立深层理解。',
+        suggestedPrompts: ['因为需求分析先冻结业务边界，所以最终沉淀为软件需求规格说明书'],
+      },
+      followUpThoughtQuestion: '如果跳过需求规格说明书评审直接进入编码，会对后续验收测试造成什么影响？',
+    })
+
+    learning.runFeynmanTuteeQuiz.mockResolvedValueOnce({
+      sessionId: 'tutee-algobo-1',
+      knowledgePoint: '需求分析',
+      totalQuestions: 3,
+      correctCount: 1,
+      masteryScorePercent: 33,
+      allPassed: false,
+      summaryText: '学伴独立完成了 3 道辨析题，答对 1 题，仍有未消除迷思与盲区待你继续点亮。',
+      items: [
+        {
+          index: 1,
+          targetRelationLabel: '需求分析 · 使用工具',
+          stem: '关于需求分析阶段常用的建模工具，哪项表述准确？',
+          options: [
+            { key: 'A', text: '需求分析使用数据流图DFD' },
+            { key: 'B', text: '数据流图DFD排斥需求分析' },
+          ],
+          tuteeSelectedKey: 'A',
+          tuteeCorrect: true,
+          beliefStatusUsed: 'LEARNED',
+          tuteeReasoning: '刚才你教过我需求分析可以使用数据流图刻画数据流转，所以我选 A。',
+          remediationTip: null,
+        },
+        {
+          index: 2,
+          targetRelationLabel: '需求分析 · 阶段产出',
+          stem: '关于需求分析与规格说明书的先后关系，哪项正确？',
+          options: [
+            { key: 'A', text: '需求分析输出软件需求规格说明书' },
+            { key: 'B', text: '软件需求规格说明书输出需求分析' },
+          ],
+          tuteeSelectedKey: 'B',
+          tuteeCorrect: false,
+          beliefStatusUsed: 'MISCONCEIVED',
+          tuteeReasoning: '我笔记里还是觉得规格说明书在前面，所以选了 B。',
+          remediationTip: '学伴在该产出方向上仍受旧迷思影响，请回到笔记纠偏区用因果逻辑讲清楚。',
+        },
+        {
+          index: 3,
+          targetRelationLabel: '需求分析 · 边界约束',
+          stem: '关于需求分析的约束对象，哪项表述准确？',
+          options: [
+            { key: 'A', text: '需求分析约束系统架构边界' },
+            { key: 'B', text: '需求分析与系统边界无关' },
+          ],
+          tuteeSelectedKey: 'B',
+          tuteeCorrect: false,
+          beliefStatusUsed: 'UNTESTED',
+          tuteeReasoning: '这部分关联你还没给我讲过，我拿不准选错了。',
+          remediationTip: '该关联尚属未讲解盲区，继续向学伴补充相关概念关系即可点亮。',
+        },
+      ],
+    })
+
+    const { wrapper } = await mountPanel({ initialKnowledgePoint: '需求分析', courseId: 3 })
+    await wrapper.get('[data-testid="feynman-mode-tutee"]').trigger('click')
+    await wrapper.get('[data-testid="feynman-tutee-start-btn"]').trigger('click')
+    await flushPromises()
+
+    const beliefPanel = wrapper.get('[data-testid="tutee-belief-graph"]')
+    expect(beliefPanel.text()).toContain('已教会点亮 1 / 3 条概念关联')
+    expect(beliefPanel.text()).toContain('已点亮')
+    expect(beliefPanel.text()).toContain('待纠偏迷思')
+    expect(beliefPanel.text()).toContain('待讲解盲区')
+    expect(beliefPanel.text()).toContain('关于「需求分析」的「约束」关联，我还没学明白')
+
+    // 提交简短指令式纠偏，触发 Teaching Helper 反馈与点亮更新
+    await wrapper.get('[data-testid="feynman-tutee-critique-input"]').setValue('不对，反了！')
+    await wrapper.get('[data-testid="feynman-tutee-verify-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="tutee-belief-graph"]').text()).toContain('已教会点亮 2 / 3 条概念关联')
+    const helperPanel = wrapper.get('[data-testid="tutee-teaching-helper"]')
+    expect(helperPanel.text()).toContain('指令灌输倾向')
+    expect(helperPanel.text()).toContain('如果跳过需求规格说明书评审直接进入编码')
+
+    // 点击启发短语芯片一键填入纠偏框
+    await helperPanel.get('[data-testid="tutee-helper-prompt-0"]').trigger('click')
+    expect((wrapper.get('[data-testid="feynman-tutee-critique-input"]').element as HTMLTextAreaElement).value).toContain(
+      '因为需求分析先冻结业务边界',
+    )
+
+    // 派学伴参加随堂小测
+    await wrapper.get('[data-testid="tutee-start-quiz-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(learning.runFeynmanTuteeQuiz).toHaveBeenCalledWith({
+      sessionId: 'tutee-algobo-1',
+      knowledgePoint: '需求分析',
+    })
+    const quizPanel = wrapper.get('[data-testid="tutee-quiz-panel"]')
+    expect(quizPanel.text()).toContain('依赖已教会知识')
+    expect(quizPanel.text()).toContain('受未消除迷思误导')
+    expect(quizPanel.text()).toContain('因尚未讲到而卡壳')
+    expect(quizPanel.text()).toContain('继续教学伴补齐薄弱关联')
+
+    // 切号/登出同步清空 tuteeQuizResult
+    localStorage.removeItem('slp-access-token')
+    window.dispatchEvent(new Event('session:changed'))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="tutee-quiz-panel"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="tutee-belief-graph"]').exists()).toBe(false)
+
     wrapper.unmount()
   })
 })

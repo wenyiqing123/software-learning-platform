@@ -5,11 +5,14 @@ import edu.wfust.learning.platform.cache.RedisCacheClient;
 import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.entity.KnowledgePointEntity;
 import edu.wfust.learning.platform.flashcard.FlashcardService;
+import edu.wfust.learning.platform.knowledge.PythonGraphClient;
 import edu.wfust.learning.platform.mapper.FlashcardMapper;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
 import edu.wfust.learning.platform.notes.LearningNotesMapper;
 import edu.wfust.learning.platform.notes.LearningNotesService;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.ObjectProvider;
@@ -34,6 +37,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -49,6 +53,9 @@ import java.util.regex.Pattern;
 @Service
 public class TutorUnresolvedQuestionService {
     private static final Pattern PROMPT_MARKER_PATTERN = Pattern.compile("\\[(?:EVIDENCE_SELECTION_V1|GROUNDED_ANSWER_V3|DIRECT|TRIPLES|RANKED|COMPARE)]");
+    private static final Pattern CONTROL_CHAR_PATTERN = Pattern.compile("[\\p{Cntrl}]+");
+    private static final int CONTROLLED_GRAPH_SPACE_ID = 3;
+    private static final String DEFAULT_GRAPH_SUBJECT_NAME = "课程知识图谱";
     private static final Set<String> VALID_FILTERS = Set.of("ALL", "PENDING", "RESOLVED");
     private static final ReentrantLock[] NOTE_SEED_LOCKS = createLocks(64);
 
@@ -62,14 +69,14 @@ public class TutorUnresolvedQuestionService {
     private final Clock clock;
     private final RedisCacheClient cache;
     private final TransactionTemplate txTemplate;
+    private final PythonGraphClient graphClient;
 
     public TutorUnresolvedQuestionService(JdbcTemplate db, UnresolvedQuestionNotificationBroker broker) {
         this(db, broker, (LearningNotesService) null, (LearningNotesMapper) null,
                 (FlashcardService) null, (FlashcardMapper) null, (KnowledgePointMapper) null, (Clock) null,
-                (RedisCacheClient) null, (PlatformTransactionManager) null);
+                (RedisCacheClient) null, (PlatformTransactionManager) null, (PythonGraphClient) null);
     }
 
-    @Autowired
     public TutorUnresolvedQuestionService(
             JdbcTemplate db,
             UnresolvedQuestionNotificationBroker broker,
@@ -85,6 +92,35 @@ public class TutorUnresolvedQuestionService {
         this(
                 db,
                 broker,
+                notesServiceProvider,
+                notesMapperProvider,
+                flashcardServiceProvider,
+                flashcardMapperProvider,
+                knowledgePointMapperProvider,
+                clockProvider,
+                cacheProvider,
+                txManagerProvider,
+                null
+        );
+    }
+
+    @Autowired
+    public TutorUnresolvedQuestionService(
+            JdbcTemplate db,
+            UnresolvedQuestionNotificationBroker broker,
+            ObjectProvider<LearningNotesService> notesServiceProvider,
+            ObjectProvider<LearningNotesMapper> notesMapperProvider,
+            ObjectProvider<FlashcardService> flashcardServiceProvider,
+            ObjectProvider<FlashcardMapper> flashcardMapperProvider,
+            ObjectProvider<KnowledgePointMapper> knowledgePointMapperProvider,
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<RedisCacheClient> cacheProvider,
+            ObjectProvider<PlatformTransactionManager> txManagerProvider,
+            ObjectProvider<PythonGraphClient> graphClientProvider
+    ) {
+        this(
+                db,
+                broker,
                 notesServiceProvider == null ? null : notesServiceProvider.getIfAvailable(),
                 notesMapperProvider == null ? null : notesMapperProvider.getIfAvailable(),
                 flashcardServiceProvider == null ? null : flashcardServiceProvider.getIfAvailable(),
@@ -92,7 +128,8 @@ public class TutorUnresolvedQuestionService {
                 knowledgePointMapperProvider == null ? null : knowledgePointMapperProvider.getIfAvailable(),
                 clockProvider == null ? null : clockProvider.getIfAvailable(),
                 cacheProvider == null ? null : cacheProvider.getIfAvailable(),
-                txManagerProvider == null ? null : txManagerProvider.getIfAvailable()
+                txManagerProvider == null ? null : txManagerProvider.getIfAvailable(),
+                graphClientProvider == null ? null : graphClientProvider.getIfAvailable()
         );
     }
 
@@ -106,7 +143,7 @@ public class TutorUnresolvedQuestionService {
             KnowledgePointMapper knowledgePointMapper,
             Clock clock
     ) {
-        this(db, broker, notesService, notesMapper, flashcardService, flashcardMapper, knowledgePointMapper, clock, null, null);
+        this(db, broker, notesService, notesMapper, flashcardService, flashcardMapper, knowledgePointMapper, clock, null, null, null);
     }
 
     TutorUnresolvedQuestionService(
@@ -121,6 +158,22 @@ public class TutorUnresolvedQuestionService {
             RedisCacheClient cache,
             PlatformTransactionManager txManager
     ) {
+        this(db, broker, notesService, notesMapper, flashcardService, flashcardMapper, knowledgePointMapper, clock, cache, txManager, null);
+    }
+
+    TutorUnresolvedQuestionService(
+            JdbcTemplate db,
+            UnresolvedQuestionNotificationBroker broker,
+            LearningNotesService notesService,
+            LearningNotesMapper notesMapper,
+            FlashcardService flashcardService,
+            FlashcardMapper flashcardMapper,
+            KnowledgePointMapper knowledgePointMapper,
+            Clock clock,
+            RedisCacheClient cache,
+            PlatformTransactionManager txManager,
+            PythonGraphClient graphClient
+    ) {
         this.db = db;
         this.broker = broker;
         this.notesService = notesService;
@@ -131,6 +184,7 @@ public class TutorUnresolvedQuestionService {
         this.clock = clock == null ? Clock.systemDefaultZone() : clock;
         this.cache = cache;
         this.txTemplate = txManager == null ? null : new TransactionTemplate(txManager);
+        this.graphClient = graphClient;
     }
 
     private static ReentrantLock[] createLocks(int count) {
@@ -158,6 +212,29 @@ public class TutorUnresolvedQuestionService {
 
     public record ReplyRequest(
             @NotBlank @Size(min = 2, max = 4000) String replyContent
+    ) { }
+
+    public record GraphTripleDraftItem(
+            @NotBlank @Size(max = 200) String subject,
+            @NotBlank @Size(max = 120) String predicate,
+            @NotBlank @Size(max = 200) String object,
+            @Size(max = 500) String evidenceQuote
+    ) { }
+
+    public record GraphUpsertRequest(
+            @Size(max = 120) String subjectName,
+            @NotEmpty @Size(max = 10) List<@Valid GraphTripleDraftItem> triples
+    ) { }
+
+    public record TeacherQaGraphUpsertResponse(
+            long questionId,
+            int spaceId,
+            String sourceDocument,
+            int insertedVertices,
+            int insertedEdges,
+            int skippedDuplicates,
+            List<PythonGraphClient.FailedTripleItem> failedItems,
+            List<String> affectedEntities
     ) { }
 
     public record UnreadCountResponse(long unreadCount) { }
@@ -766,4 +843,209 @@ public class TutorUnresolvedQuestionService {
     }
 
     private record SignalCandidate(String text, boolean shortHint) { }
+
+    private record GraphUpsertTicketRow(
+            long id,
+            String questionText,
+            String knowledgePointHint,
+            String status,
+            String teacherReply
+    ) { }
+
+    private record CleanedTripleDraft(
+            String subject,
+            String predicate,
+            String object,
+            String evidenceQuote
+    ) { }
+
+    /**
+     * 教师已解答工单审校后受控反哺写入 Space 3 图谱（严禁包裹在 DB @Transactional / TransactionTemplate 内）。
+     */
+    public TeacherQaGraphUpsertResponse adminUpsertToGraph(long questionId, GraphUpsertRequest request) {
+        if (request == null || request.triples() == null || request.triples().isEmpty() || request.triples().size() > 10) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请至少提交 1 条且不超过 10 条待入库三元组");
+        }
+
+        List<GraphUpsertTicketRow> rows = db.query(
+                "SELECT id, question_text, knowledge_point_hint, status, teacher_reply FROM tutor_unresolved_question WHERE id = ?",
+                (rs, rowNum) -> new GraphUpsertTicketRow(
+                        rs.getLong("id"),
+                        rs.getString("question_text"),
+                        rs.getString("knowledge_point_hint"),
+                        rs.getString("status"),
+                        rs.getString("teacher_reply")
+                ),
+                questionId
+        );
+        if (rows.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "未找到对应的学生提问记录");
+        }
+        GraphUpsertTicketRow ticket = rows.getFirst();
+        String cleanedReply = sanitizeGraphText(ticket.teacherReply());
+        if (!"RESOLVED".equals(ticket.status()) || cleanedReply.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "请先提交并发布教师解答，再执行知识图谱反哺入库");
+        }
+
+        List<CleanedTripleDraft> cleanedTriples = new ArrayList<>(request.triples().size());
+        Set<String> entitiesToEvict = new LinkedHashSet<>();
+        for (GraphTripleDraftItem item : request.triples()) {
+            if (item == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "三元组条目不能为空");
+            }
+            String s = sanitizeGraphText(item.subject());
+            String p = sanitizeGraphText(item.predicate());
+            String o = sanitizeGraphText(item.object());
+            String quote = sanitizeGraphText(item.evidenceQuote());
+            if (s.isEmpty() || p.isEmpty() || o.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "三元组的主语、谓词与宾语均不能为空");
+            }
+            if (s.length() > 200 || p.length() > 120 || o.length() > 200 || quote.length() > 500) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "三元组字段超出最大长度限制");
+            }
+            if (s.equalsIgnoreCase(o)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不允许写入主语与宾语相同的自环三元组: " + s);
+            }
+            cleanedTriples.add(new CleanedTripleDraft(s, p, o, quote));
+            entitiesToEvict.add(s);
+            entitiesToEvict.add(o);
+        }
+
+        if (graphClient == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "知识图谱服务暂未配置或不可用");
+        }
+
+        String effectiveSubjectName = resolveEffectiveGraphSubjectName(
+                request.subjectName(),
+                ticket.knowledgePointHint(),
+                ticket.questionText(),
+                cleanedReply
+        );
+        String sourceDocument = RedisKeys.teacherQaSourceDocument(questionId);
+        String cleanedHint = sanitizeGraphText(ticket.knowledgePointHint());
+        String section = !cleanedHint.isEmpty() ? cleanedHint : summarizeQuestion(ticket.questionText());
+        String defaultEvidence = cleanedReply.length() > 180 ? cleanedReply.substring(0, 180) : cleanedReply;
+
+        List<PythonGraphClient.TripleUpsertItem> items = cleanedTriples.stream()
+                .map(t -> new PythonGraphClient.TripleUpsertItem(
+                        t.subject(),
+                        t.predicate(),
+                        t.object(),
+                        sourceDocument,
+                        section,
+                        List.of(),
+                        !t.evidenceQuote().isEmpty() ? t.evidenceQuote() : defaultEvidence,
+                        effectiveSubjectName
+                ))
+                .toList();
+
+        // 在无 DB 事务状态下执行外部 HTTP 图谱增量写入
+        PythonGraphClient.TriplesUpsertResponse res = graphClient.upsertTriples(
+                CONTROLLED_GRAPH_SPACE_ID,
+                effectiveSubjectName,
+                items
+        );
+
+        List<PythonGraphClient.FailedTripleItem> failedItems =
+                res.failedItems() == null ? List.of() : List.copyOf(res.failedItems());
+        List<String> affectedEntities =
+                res.affectedEntities() == null ? List.of() : List.copyOf(res.affectedEntities());
+
+        if (cache != null) {
+            for (String affected : affectedEntities) {
+                String cleanAffected = sanitizeGraphText(affected);
+                if (!cleanAffected.isEmpty()) {
+                    entitiesToEvict.add(cleanAffected);
+                }
+            }
+            for (String entity : entitiesToEvict) {
+                cache.delete(RedisKeys.graphEntity(CONTROLLED_GRAPH_SPACE_ID, entity));
+            }
+        }
+
+        return new TeacherQaGraphUpsertResponse(
+                questionId,
+                CONTROLLED_GRAPH_SPACE_ID,
+                sourceDocument,
+                res.insertedVertices(),
+                res.insertedEdges(),
+                res.skippedDuplicates(),
+                failedItems,
+                affectedEntities
+        );
+    }
+
+    private String resolveEffectiveGraphSubjectName(
+            String requestedSubjectName,
+            String hint,
+            String questionText,
+            String teacherReply
+    ) {
+        String explicit = sanitizeGraphText(requestedSubjectName);
+        if (!explicit.isEmpty()) {
+            return explicit.length() > 120 ? explicit.substring(0, 120) : explicit;
+        }
+        try {
+            record PointCourseCandidate(String pointName, String graphEntity, String courseName) { }
+            List<PointCourseCandidate> candidates = db.query(
+                    "SELECT kp.name AS point_name, kp.graph_entity AS graph_entity, c.name AS course_name " +
+                            "FROM knowledge_point kp JOIN course c ON c.id = kp.course_id " +
+                            "WHERE kp.enabled = 1 AND c.enabled = 1 ORDER BY kp.id ASC",
+                    (rs, rowNum) -> new PointCourseCandidate(
+                            rs.getString("point_name"),
+                            rs.getString("graph_entity"),
+                            rs.getString("course_name")
+                    )
+            );
+            if (!candidates.isEmpty()) {
+                List<SignalCandidate> signals = new ArrayList<>();
+                if (hint != null && !hint.isBlank()) signals.add(new SignalCandidate(hint.strip(), true));
+                if (questionText != null && !questionText.isBlank()) signals.add(new SignalCandidate(questionText.strip(), false));
+                if (teacherReply != null && !teacherReply.isBlank()) signals.add(new SignalCandidate(teacherReply.strip(), false));
+
+                for (SignalCandidate sig : signals) {
+                    String raw = sig.text();
+                    String lower = raw.toLowerCase(Locale.ROOT);
+                    for (PointCourseCandidate cand : candidates) {
+                        if ((cand.pointName() != null && cand.pointName().equalsIgnoreCase(raw))
+                                || (cand.graphEntity() != null && cand.graphEntity().equalsIgnoreCase(raw))) {
+                            String cn = sanitizeGraphText(cand.courseName());
+                            if (!cn.isEmpty()) return cn;
+                        }
+                    }
+                    PointCourseCandidate best = null;
+                    int bestLen = -1;
+                    for (PointCourseCandidate cand : candidates) {
+                        String nameLower = cand.pointName() == null ? "" : cand.pointName().trim().toLowerCase(Locale.ROOT);
+                        String graphLower = cand.graphEntity() == null ? "" : cand.graphEntity().trim().toLowerCase(Locale.ROOT);
+                        boolean matchedName = !nameLower.isEmpty()
+                                && (lower.contains(nameLower) || (sig.shortHint() && lower.length() >= 2 && nameLower.contains(lower)));
+                        boolean matchedGraph = !graphLower.isEmpty()
+                                && (lower.contains(graphLower) || (sig.shortHint() && lower.length() >= 2 && graphLower.contains(lower)));
+                        if (matchedName || matchedGraph) {
+                            int scoreLen = Math.max(matchedName ? nameLower.length() : 0, matchedGraph ? graphLower.length() : 0);
+                            if (scoreLen > bestLen) {
+                                best = cand;
+                                bestLen = scoreLen;
+                            }
+                        }
+                    }
+                    if (best != null) {
+                        String cn = sanitizeGraphText(best.courseName());
+                        if (!cn.isEmpty()) return cn;
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // 知识点或课程表未就绪时平滑回退默认图谱学科名
+        }
+        return DEFAULT_GRAPH_SUBJECT_NAME;
+    }
+
+    private static String sanitizeGraphText(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return CONTROL_CHAR_PATTERN.matcher(raw).replaceAll(" ").replaceAll("\\s+", " ").strip();
+    }
 }

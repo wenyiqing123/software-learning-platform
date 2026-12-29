@@ -17,6 +17,10 @@ import type {
   PptPipelineCommitRequest,
   PptPipelineJobSummary,
   PptPipelineJobView,
+  TeacherQaExtractRequest,
+  TeacherQaExtractResponse,
+  TeacherQaGraphUpsertRequest,
+  TeacherQaGraphUpsertResponse,
   UnresolvedQuestionStatus,
 } from './types'
 
@@ -85,6 +89,12 @@ export const adminUnresolvedQuestions = (params?: { status?: 'ALL' | UnresolvedQ
 
 export const replyAdminUnresolvedQuestion = (id: number, replyContent: string) =>
   api.post<AdminUnresolvedQuestionItem>(`/admin/unresolved-questions/${id}/reply`, { replyContent }).then((r) => normalizeAdminUnresolved(r.data))
+
+export const extractTeacherQaTriples = (payload: TeacherQaExtractRequest) =>
+  api.post<TeacherQaExtractResponse>('/ai/admin/teacher-qa-graph/extract', payload, { timeout: 90_000 }).then((r) => r.data)
+
+export const upsertTeacherQaTriples = (id: number, payload: TeacherQaGraphUpsertRequest) =>
+  api.post<TeacherQaGraphUpsertResponse>(`/admin/unresolved-questions/${id}/graph-upsert`, payload).then((r) => r.data)
 
 export const fetchAgentObservabilityOverview = (limit = 30) =>
   api.get<AgentObservabilityOverview>('/ai/admin/agent-observability/overview', {

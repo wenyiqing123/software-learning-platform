@@ -29,4 +29,11 @@ public class AdminUnresolvedQuestionController {
             @Valid @RequestBody TutorUnresolvedQuestionService.ReplyRequest body) {
         return service.adminReply(Long.parseLong(auth.getName()), id, body);
     }
+
+    @PostMapping("/{id}/graph-upsert")
+    public TutorUnresolvedQuestionService.TeacherQaGraphUpsertResponse graphUpsert(
+            @PathVariable long id,
+            @Valid @RequestBody TutorUnresolvedQuestionService.GraphUpsertRequest body) {
+        return service.adminUpsertToGraph(id, body);
+    }
 }
