@@ -404,3 +404,11 @@
 - **`WrongQuestionWorkbenchModal.vue`（F3 错题 `KG-FVA` 核验徽章与无字母三元组微检）**：顶部按 `analysis.source` 渲染「`KG-FVA` 事实核验通过」或「已拦截矛盾陈述并回退图谱规则（`RULE_FAITHFULNESS_GUARD`）」语义徽章；当存在 `>= 2` 条关联三元组且处于验证步骤时，内嵌不含任何 `A./B./C./D.` 题库字母的概念关系微检条并自动同步跨会话易混记忆毕业进度。
 - **`MicroLessonEvidenceTopology.vue` & `MicroLessonView.vue`（F4 证据微课内嵌局部 SVG 拓扑与课后 `JOL` 遮蔽校准）**：采用纯 Vue 原生 SVG + CSS 设计令牌绘制中心焦点实体与最多 6 条有向三元组边（零新增第三方图库体积、零 `#hex`），点击边或下方胶囊即双向高亮匹配的微课正文原句；微课底部复用 `TutorJolCalibrationCard.vue`，点选把握度后通过 `.micro-lesson-body.is-jol-masked` 模糊遮蔽上方正文完成脱辅检验，并在切换 `courseId`/`sectionId` 或组件卸载时自动解除遮罩。
 - **终版静态与双视口基线**：全站 **105 Vue 文件 / 5,604 用法 / 0 missing classes**、`<style>` 中 **0 `#hex`** / **0 `!important`** / **0 `transition: all`** / **0 `v-html`**、`npm run build` **0 error / 0 chunk warning**（`2.98s`，`charts` chunk 保持 `667.60 kB`）；Playwright 双视口 **`246/246` passed**（`1440×900` & `1280×800` 0 横向溢出，目视抽检双视口截图后已彻底删除 `.ui-visual-review`）。
+
+## 2026-12-29 五项文献创新交互界面规范（`feat/literature-five-innovations`）
+
+- **`AdminUnresolvedQuestionsView.vue`（教师答疑三元组反哺 Space 3 审校面板）**：工单底部新增 `unresolved-extract-triples-btn` 与单层审校卡 `unresolved-kg-feedback-panel`，以语义令牌区分 `智能抽取` / `规则兜底`、`拓扑校验通过` / `拓扑阻断冲突`（自动禁用勾选并呈现成环路径）与「一键采纳规范实体」（`kg-adopt-subject-*`），确认写入后展示 `教师答疑#ID` 回执。
+- **`FeynmanTeachBackPanel.vue`（AlgoBo 心智信念子图、Teaching Helper 与随堂小测）**：在 `tutee` 模式下新增 `tutee-belief-graph`（点亮进度条与 `已点亮` / `待纠偏迷思` / `待讲解盲区` 徽章，未讲边脱敏 `？`）、`tutee-teaching-helper`（教学法督导反馈、可一键填入启发芯片与苏格拉底延伸追问）与 `tutee-quiz-panel`（3 道辨析题、信念状态标记、第一人称心声与未全对闭环引导），切号/重置同步清理。
+- **`LearningReportView.vue` & `TeachingDashboardView.vue`（SRL 一阶马尔可夫行为流转画像）**：阶段性报告页新增 `report-srl-process-panel`（模式徽章、6 阶段 `MC.P/LC.FR/AI.S/MC.M/MC.E/HC.EO` 占比条、高频转移流向及 `卸载往返边` 高亮与行动跳转按钮 `/tutor?activity=feynman`）；教学总览页新增匿名班级分布卡片 `teaching-srl-summary`（`analyzedLearners > 0` 时展示）。
+- **`EvaluationAdminView.vue`（无侵入行为效率 × 三维主观负荷交叉校准面板）**：在 Paas 散点图下方新增 `eval-load-calibration-panel`（4 象限卡片、3 项 Spearman 秩相关芯片 `null → 样本不足` 及中性非因果边界说明，接口异常独立容错不阻塞主表）。
+- **最新静态与双视口基线**：全站 **105 Vue 文件 / 5,796 处类名用法 / 0 missing classes**、**0 `!important`**、**0 `#hex`** / **0 `v-html`** / **0 `transition: all`**、`npm run build` **0 error / 0 chunk warning**（`2.67s`，`charts` chunk `667.60 kB`）；Playwright 双视口 **`246/246` passed**（`1440×900` & `1280×800` 0 横向溢出，目视验图确认后彻底清空 `.ui-visual-review`）。

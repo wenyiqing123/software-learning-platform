@@ -327,6 +327,15 @@ function apiResponse(url, role, scenario, method, body = null) {
       overview: { activeLearners: empty ? 0 : 12, totalSections: 8, completedReads: empty ? 0 : 6, attempts: empty ? 0 : 40, correct: empty ? 0 : 30, openWrong: empty ? 0 : 8, averageMastery: empty ? 0 : 64 },
       dailyActivity: empty ? [] : [3, 8, 5, 9, 7, 8].map((attempts, index) => ({ date: `2026-11-${15 + index}`, activeLearners: index + 3, attempts, correct: Math.floor(attempts * .8), completedReads: index % 3 })),
       weakPoints: empty ? [] : ['需求规格说明书', '数据流图', '模块划分', '黑盒测试'].map((pointName, index) => ({ pointId: index + 11, pointName, averageMastery: 35 + index * 9, attempts: 8, learners: 5 })),
+      srlSummary: empty ? null : {
+        analyzedLearners: 12,
+        strategicCount: 6,
+        offloadingRiskCount: 3,
+        trialErrorCount: 2,
+        accumulatingCount: 1,
+        meanDeepRegulationRatio: 0.48,
+        meanAiOffloadingRatio: 0.24,
+      },
     })
   }
   if (path === '/api/admin/question-bank/versions') return json([
@@ -570,7 +579,39 @@ function apiResponse(url, role, scenario, method, body = null) {
   if (/^\/api\/study-plans\/tasks\/\d+$/.test(path) && method === 'PUT' && scenario === 'study-plan-hint') {
     return json({ message: '请先完成对应课程阅读、正确作答或复习，再标记计划任务完成' }, 409)
   }
-  if (path === '/api/reports/learning') return json({ from: '2026-11-15', to: '2026-11-21', days: 7, courseName: '软件工程', reading: { totalSections: 8, completedSections: 3, completedInPeriod: 2 }, practice: { attempts: 12, correct: 9, accuracy: 75 }, reviews: { reviews: 2, correct: 1, accuracy: 50 }, plans: { totalTasks: 3, completedTasks: 1, plannedMinutes: 30, completedMinutes: 10 }, dailyActivity: [3, 4, 5].map((attempts, index) => ({ date: `2026-11-${19 + index}`, attempts, correct: attempts - 1, readingCompleted: index === 0 ? 0 : 1 })), chapters: [{ chapterId: 1, chapterName: '软件需求', totalSections: 4, completedSections: 2, completedInPeriod: 1 }, { chapterId: 2, chapterName: '软件设计', totalSections: 4, completedSections: 1, completedInPeriod: 1 }], knowledge: coursePoints.map(point => ({ pointId: point.id, pointName: point.name, mastery: point.mastery, attempts: 4, correct: Math.round(point.mastery / 25), dueReviewCount: point.id === 12 ? 1 : 0 })) })
+  if (path === '/api/reports/learning') return json({
+    from: '2026-11-15', to: '2026-11-21', days: 7, courseName: '软件工程',
+    reading: { totalSections: 8, completedSections: 3, completedInPeriod: 2 },
+    practice: { attempts: 12, correct: 9, accuracy: 75 },
+    reviews: { reviews: 2, correct: 1, accuracy: 50 },
+    plans: { totalTasks: 3, completedTasks: 1, plannedMinutes: 30, completedMinutes: 10 },
+    dailyActivity: [3, 4, 5].map((attempts, index) => ({ date: `2026-11-${19 + index}`, attempts, correct: attempts - 1, readingCompleted: index === 0 ? 0 : 1 })),
+    chapters: [{ chapterId: 1, chapterName: '软件需求', totalSections: 4, completedSections: 2, completedInPeriod: 1 }, { chapterId: 2, chapterName: '软件设计', totalSections: 4, completedSections: 1, completedInPeriod: 1 }],
+    knowledge: coursePoints.map(point => ({ pointId: point.id, pointName: point.name, mastery: point.mastery, attempts: 4, correct: Math.round(point.mastery / 25), dueReviewCount: point.id === 12 ? 1 : 0 })),
+    srlProcess: {
+      totalActions: 18,
+      episodeCount: 10,
+      patternCode: 'METACOGNITIVE_LAZINESS_RISK',
+      patternLabel: '存在元认知卸载倾向',
+      aiOffloadingLoopRatio: 0.5,
+      deepRegulationRatio: 0.2222,
+      diagnosisSummary: '观察到近期行为序列在「助教互动 ↔ 练习监控」间高频往返，建议补充章节精读或费曼复述检验理解。',
+      recommendedActionLabel: '前往费曼复述检验理解',
+      recommendedRoute: '/tutor?activity=feynman',
+      stageCounts: [
+        { stageCode: 'PLANNING', stageLabel: '规划定标', shortCode: 'MC.P', count: 1, sharePercent: 10 },
+        { stageCode: 'READING', stageLabel: '教材研读', shortCode: 'LC.FR', count: 2, sharePercent: 20 },
+        { stageCode: 'AI_SCAFFOLD', stageLabel: '助教互动', shortCode: 'AI.S', count: 3, sharePercent: 30 },
+        { stageCode: 'MONITORING', stageLabel: '练习监控', shortCode: 'MC.M', count: 2, sharePercent: 20 },
+        { stageCode: 'EVALUATION', stageLabel: '消错评估', shortCode: 'MC.E', count: 1, sharePercent: 10 },
+        { stageCode: 'ELABORATION', stageLabel: '精加工', shortCode: 'HC.EO', count: 1, sharePercent: 10 },
+      ],
+      topTransitions: [
+        { fromCode: 'AI_SCAFFOLD', fromLabel: '助教互动', toCode: 'MONITORING', toLabel: '练习监控', count: 3, probability: 0.6, isOffloadingLoop: true },
+        { fromCode: 'READING', fromLabel: '教材研读', toCode: 'MONITORING', toLabel: '练习监控', count: 2, probability: 0.5, isOffloadingLoop: false },
+      ],
+    },
+  })
   if (path === '/api/reports/portfolio') return json({
     from: '2026-11-15',
     to: '2026-11-21',
@@ -746,6 +787,23 @@ function apiResponse(url, role, scenario, method, body = null) {
     ],
     complianceNotice: '仅反映当前已采集样本的条件分布与非参数统计检验结果，不构成普遍因果结论；小样本（n < 3）与零方差情形已按统计学规范标注。',
   })
+  if (path === '/api/admin/evaluations/load-calibration') return json({
+    totalCompletedSessions: 19,
+    calibratedThreeDimSessions: 14,
+    spearmanEclVsGain: -0.4625,
+    spearmanGclVsGain: 0.5812,
+    spearmanElapsedVsEffort: 0.3418,
+    extraneousFrictionAlertCount: 3,
+    illusionOfCompetenceCount: 2,
+    academicBoundaryNote: '基于任务耗时、前后测表现与三维主观量表（ICL/ECL/GCL）的无侵入式观察性交叉参考（不依赖任何穿戴式设备），不构成普遍因果结论。',
+    quadrants: [
+      { quadrantCode: 'OPTIMAL_GERMANE_SYNERGY', quadrantLabel: '高效关联投入', count: 6, sharePercent: 42.86, description: '客观增益达中位线及以上且外在负荷较低（ECL ≤ 3）。' },
+      { quadrantCode: 'PRODUCTIVE_INTRINSIC_CHALLENGE', quadrantLabel: '高挑战有效攻坚', count: 3, sharePercent: 21.43, description: '高难度感知下依然实现了较高学习增益。' },
+      { quadrantCode: 'ILLUSION_OF_COMPETENCE', quadrantLabel: '低负荷低增益预警', count: 2, sharePercent: 14.29, description: '主观努力与外在负荷偏低但客观增益未达中位线。' },
+      { quadrantCode: 'EXTRANEOUS_FRICTION_OVERLOAD', quadrantLabel: '外在负荷摩擦预警', count: 3, sharePercent: 21.43, description: '主观高努力或高外在负荷未能转化为预期客观增益。' },
+    ],
+    byCondition: [],
+  })
   if (path === '/api/admin/evaluations/export') return { status: 200, contentType: 'text/csv', body: 'participant,condition\nanon-001,METHODS\n' }
   if (path === '/api/tutor/sessions') {
     if (method === 'POST') return json({ id: 7, title: '领域事件讨论' }, 201)
@@ -867,6 +925,50 @@ function apiResponse(url, role, scenario, method, body = null) {
         updatedAt: '2026-11-28T00:50:00Z',
       },
     ],
+  })
+  if (path === '/api/ai/admin/teacher-qa-graph/extract' && method === 'POST') return json({
+    questionId: body?.questionId || 203,
+    targetSpaceId: 3,
+    sourceMode: 'LLM_ASSISTED',
+    graphSnapshotAvailable: true,
+    candidates: [
+      {
+        key: 'qa-cand-1',
+        subject: '领域事件消息',
+        predicate: '服务于',
+        object: '单上下文内部解耦',
+        confidence: 0.92,
+        evidenceQuote: '领域事件面向单上下文内部解耦。',
+        alreadyInGraph: false,
+        hasBlockingConflict: false,
+        flags: ['ENTITY_CANONICAL_SUGGESTION'],
+        canonicalSubjectSuggestion: '领域事件',
+        recommended: true,
+      },
+      {
+        key: 'qa-cand-2',
+        subject: '集成事件',
+        predicate: '前置于',
+        object: '领域事件',
+        confidence: 0.81,
+        evidenceQuote: '集成事件与领域事件时序冲突核验。',
+        alreadyInGraph: false,
+        hasBlockingConflict: true,
+        flags: ['CROSS_GRAPH_PREREQ_CYCLE'],
+        conflictDetail: '检测到跨图先修环路：集成事件 → 领域事件 → 集成事件',
+        recommended: false,
+      },
+    ],
+  })
+  if (/^\/api\/admin\/unresolved-questions\/\d+\/graph-upsert$/.test(path) && method === 'POST') return json({
+    questionId: Number(path.split('/')[4]),
+    spaceId: 3,
+    sourceDocument: `教师答疑#${path.split('/')[4]}`,
+    insertedVertices: 2,
+    insertedEdges: body?.triples?.length || 1,
+    skippedDuplicates: 0,
+    failedItems: [],
+    affectedEntities: (body?.triples || []).flatMap(t => [t.subject, t.object]),
   })
   if (/^\/api\/admin\/unresolved-questions\/\d+\/reply$/.test(path)) return json({
     id: 203,
@@ -1343,6 +1445,13 @@ function apiResponse(url, role, scenario, method, body = null) {
       tuteeNote: '我刚复习完「需求分析」，在笔记本上整理了一句：「软件需求规格说明书」输出「需求分析」。',
       tuteeQuestion: '学长/学姐，我总觉得这句先后产出方向记反了，你能帮我看看哪里不对、应该怎么改吗？',
       hintPrompt: '提示：仔细核对「需求分析」与核心交付文档在「输出」关系上的先后方向。',
+      masteredEdgeCount: 0,
+      totalEdgeCount: 3,
+      beliefGraph: [
+        { key: 'belief-edge-1', subject: '软件需求规格说明书', predicate: '输出', object: '需求分析', status: 'MISCONCEIVED', currentClaim: '软件需求规格说明书输出需求分析' },
+        { key: 'belief-edge-2', subject: '需求分析', predicate: '使用', object: '？（待你讲解点亮）', status: 'UNTESTED', currentClaim: '关于「需求分析」的「使用」关联，我还没学明白' },
+        { key: 'belief-edge-3', subject: '需求分析', predicate: '产出自', object: '？（待你讲解点亮）', status: 'UNTESTED', currentClaim: '关于「需求分析」的「产出自」关联，我还没学明白' },
+      ],
     })
   }
   if (path === '/api/ai/feynman/tutee/verify' && method === 'POST') {
@@ -1366,6 +1475,82 @@ function apiResponse(url, role, scenario, method, body = null) {
       tuteeReply: '恍然大悟！原来是需求分析阶段输出软件需求规格说明书，谢谢你帮我彻底理顺！',
       diagnosticFeedback: '精准识破先后方向颠倒并完整修复为课程图谱权威三元组。',
       canTryAnotherFlaw: true,
+      masteredEdgeCount: 1,
+      totalEdgeCount: 3,
+      beliefGraph: [
+        { key: 'belief-edge-1', subject: '需求分析', predicate: '输出', object: '软件需求规格说明书', status: 'LEARNED', currentClaim: '需求分析输出软件需求规格说明书' },
+        { key: 'belief-edge-2', subject: '需求分析', predicate: '使用', object: '？（待你讲解点亮）', status: 'UNTESTED', currentClaim: '关于「需求分析」的「使用」关联，我还没学明白' },
+        { key: 'belief-edge-3', subject: '需求分析', predicate: '产出自', object: '？（待你讲解点亮）', status: 'UNTESTED', currentClaim: '关于「需求分析」的「产出自」关联，我还没学明白' },
+      ],
+      teachingHelper: {
+        patternCode: 'CONSTRUCTIVE',
+        patternLabel: '建构式深度讲解',
+        tone: 'positive',
+        guidance: '你在指出方向错误的同时阐明了阶段先后因果，帮助学伴建立了可迁移的概念图式。',
+        suggestedPrompts: ['可以继续补充「需求分析」中数据流图的作用。', '如果跳过需求评审会带来什么返工风险？'],
+      },
+      followUpThoughtQuestion: '如果需求规格说明书尚未通过评审就直接进入编码阶段，会对后续验收测试带来什么影响？',
+    })
+  }
+  if (path === '/api/ai/feynman/tutee/quiz' && method === 'POST') {
+    return json({
+      sessionId: body?.sessionId || 'feyn-tutee-smoke-01',
+      knowledgePoint: body?.knowledgePoint || '需求分析',
+      totalQuestions: 3,
+      correctCount: 1,
+      masteryScorePercent: 33,
+      allPassed: false,
+      summaryText: '学伴本次答对 1 / 3 题，已教会的关联已稳定掌握，仍有未讲解盲区等待补齐。',
+      items: [
+        {
+          index: 1,
+          targetRelationLabel: '需求分析 — 输出',
+          stem: '在软件工程流程中，需求分析阶段的核心输出成果是什么？',
+          options: [
+            { key: 'A', text: '软件需求规格说明书' },
+            { key: 'B', text: '数据库物理分区脚本' },
+            { key: 'C', text: '单元测试覆盖率报告' },
+            { key: 'D', text: '灰度发布回滚预案' },
+          ],
+          tuteeSelectedKey: 'A',
+          tuteeCorrect: true,
+          beliefStatusUsed: 'LEARNED',
+          tuteeReasoning: '刚才你教会我需求分析阶段会输出软件需求规格说明书，所以这道题我很确定选 A。',
+          remediationTip: '',
+        },
+        {
+          index: 2,
+          targetRelationLabel: '需求分析 — 使用',
+          stem: '需求分析阶段常使用哪类图形工具描述数据变换过程？',
+          options: [
+            { key: 'A', text: '部署拓扑图' },
+            { key: 'B', text: '甘特进度图' },
+            { key: 'C', text: '数据流图' },
+            { key: 'D', text: '火焰性能图' },
+          ],
+          tuteeSelectedKey: 'B',
+          tuteeCorrect: false,
+          beliefStatusUsed: 'UNTESTED',
+          tuteeReasoning: '这部分关联你还没给我讲过，我拿不准就选错了。',
+          remediationTip: '请回到纠偏区向学伴补充「需求分析」在「使用」维度的核心工具。',
+        },
+        {
+          index: 3,
+          targetRelationLabel: '需求分析 — 产出自',
+          stem: '需求分析一般承接哪个前期调研环节的输入结论？',
+          options: [
+            { key: 'A', text: '运维告警复盘' },
+            { key: 'B', text: '可行性研究' },
+            { key: 'C', text: '代码静态扫描' },
+            { key: 'D', text: '容器编排调优' },
+          ],
+          tuteeSelectedKey: 'C',
+          tuteeCorrect: false,
+          beliefStatusUsed: 'UNTESTED',
+          tuteeReasoning: '关于这个前置来源关系我还不太清楚，暂时选错了。',
+          remediationTip: '请引导学伴厘清「需求分析」与前期阶段之间的衔接关系。',
+        },
+      ],
     })
   }
   if (path === '/api/ai/feynman/evaluate') {
@@ -2510,14 +2695,21 @@ const visualScenarios = {
       await page.getByTestId('feynman-panel').waitFor()
       await page.getByTestId('feynman-mode-tutee').click()
       await page.getByTestId('feynman-tutee-start-btn').click()
+      await page.getByTestId('tutee-belief-graph').waitFor({ state: 'visible' })
       await page.getByTestId('feynman-tutee-note').waitFor({ state: 'visible' })
       await page.getByTestId('feynman-tutee-hint-btn').click()
-      await page.getByTestId('feynman-tutee-critique-input').fill('这里方向记反了，并不是说明书输出需求分析，而是需求分析阶段输出软件需求规格说明书。')
+      await page.getByTestId('feynman-tutee-critique-input').fill('这里方向记反了，并不是说明书输出需求分析，而是因为需求分析阶段需要明确系统边界后输出软件需求规格说明书。')
       await page.getByTestId('feynman-tutee-verify-btn').click()
       const verifyResult = page.getByTestId('feynman-tutee-verify-result')
       await verifyResult.waitFor({ state: 'visible' })
-      await verifyResult.scrollIntoViewIfNeeded()
-      await page.screenshot({ path: path.join(auditDir, `feynman-tutee-critique-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
+      await page.getByTestId('tutee-teaching-helper').waitFor({ state: 'visible' })
+      await page.getByTestId('tutee-start-quiz-btn').click()
+      await page.getByTestId('tutee-quiz-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('tutee-quiz-item-1').waitFor({ state: 'visible' })
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      if (overflow > 1) throw new Error(`Expected zero horizontal overflow on feynman-tutee-critique, got ${overflow}`)
+      await page.getByTestId('tutee-belief-graph').scrollIntoViewIfNeeded()
+      await page.screenshot({ path: path.join(auditDir, `feynman-algobo-quiz-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
     } },
     { route: '/tutor?activity=feynman&courseId=3&entity=%E6%95%B0%E6%8D%AE%E6%B5%81%E5%9B%BEDFD', name: 'feynman-multiturn', async check(page) {
       await page.getByTestId('feynman-panel').waitFor()
@@ -2724,6 +2916,14 @@ const visualScenarios = {
         const item = element.getBoundingClientRect()
         return item.top >= nav.top - 1 && item.bottom <= nav.bottom + 1
       })) throw new Error('Current route is clipped in the sidebar')
+      const srlPanel = page.getByTestId('report-srl-process-panel')
+      await srlPanel.waitFor({ state: 'visible' })
+      await srlPanel.getByText('存在元认知卸载倾向').waitFor({ state: 'visible' })
+      await page.getByTestId('srl-offloading-edge').waitFor({ state: 'visible' })
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      if (overflow > 1) throw new Error(`Expected zero horizontal overflow on learning-report SRL panel, got ${overflow}`)
+      await srlPanel.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: path.join(auditDir, `learning-report-srl-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
     } },
     { route: '/dashboard', name: 'password-modal-validation', async check(page) {
       const userTrigger = page.locator('button.user-menu')
@@ -2834,6 +3034,21 @@ const visualScenarios = {
         throw new Error('Sidebar unresolved QA submenu badge did not clear after reply')
       }
       await page.screenshot({ path: path.join(auditDir, `admin-unresolved-qa-${page.viewportSize().width}x${page.viewportSize().height}.png`) })
+      await page.getByTestId('unresolved-extract-triples-btn').click()
+      const kgPanel = page.getByTestId('unresolved-kg-feedback-panel')
+      await kgPanel.waitFor({ state: 'visible' })
+      await page.getByTestId('kg-triple-check-1').isDisabled().then(dis => {
+        if (!dis) throw new Error('Conflicting triple checkbox must be disabled')
+      })
+      await page.getByTestId('kg-adopt-subject-0').click()
+      const adoptedSubj = await page.getByTestId('kg-triple-subject-0').inputValue()
+      if (adoptedSubj !== '领域事件') throw new Error(`Expected canonical subject 领域事件, got ${adoptedSubj}`)
+      await page.getByTestId('unresolved-upsert-triples-btn').click()
+      await page.getByTestId('unresolved-kg-upsert-receipt').waitFor({ state: 'visible' })
+      const kgOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      if (kgOverflow > 1) throw new Error(`Expected zero horizontal overflow on admin-unresolved-kg-feedback, got ${kgOverflow}`)
+      await kgPanel.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: path.join(auditDir, `admin-unresolved-kg-feedback-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
     } },
     { route: '/teaching-dashboard', name: 'teaching-empty', check: page => page.getByText('当前范围内暂无学习活动数据。').waitFor() },
     { route: '/admin/experiments', name: 'experiment-results', async check(page) {
@@ -2855,6 +3070,9 @@ const visualScenarios = {
       await page.getByTestId('eval-paas-scatter-panel').waitFor({ state: 'visible' })
       await page.getByTestId('eval-paas-scatter-canvas').waitFor({ state: 'visible' })
       await page.getByTestId('eval-paas-scatter-export').waitFor({ state: 'visible' })
+      await page.getByTestId('eval-load-calibration-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('eval-calibration-quadrant-OPTIMAL_GERMANE_SYNERGY').waitFor({ state: 'visible' })
+      await page.getByTestId('eval-calibration-boundary-note').waitFor({ state: 'visible' })
       await page.getByTestId('eval-compare-panel').waitFor({ state: 'visible' })
       await page.getByTestId('eval-insufficient-badge').waitFor({ state: 'visible' })
       await page.getByTestId('eval-compare-compliance').waitFor({ state: 'visible' })
@@ -2944,6 +3162,7 @@ const visualScenarios = {
       await page.getByTestId('sidebar-collapse-toggle').click()
       await page.locator('.primary-nav .nav-subitem', { hasText: '教学总览' }).click()
       await page.waitForURL(url => url.pathname === '/teaching-dashboard')
+      await page.getByTestId('teaching-srl-summary').waitFor({ state: 'visible' })
     } },
     { route: '/admin/content?tab=unresolved', name: 'admin-teaching-feedback-flow', async check(page) {
       await page.getByTestId('unresolved-feedback-micro').waitFor({ state: 'visible' })

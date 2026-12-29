@@ -712,3 +712,14 @@ git diff --check:  pass
   - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`105` Vue 文件 / `5,604` 用法 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.98s`，`charts` chunk **`667.60 kB`** / gzip `222.80 kB`）；
   - **Playwright 双视口 UI 冒烟**：`node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`）**`246/246` passed**（0 横向溢出；新增 `tutor-episodic-memory-ledger`、`micro-lesson-topology-jol` 与观测台 `54` 例黄金回归表格/导出契约抽检，目视核验双视口截图后彻底清空 `.ui-visual-review`）；
   - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**（对齐 `AGENTSCOPE_WRONG_ANALYSIS_FAITHFULNESS_GUARD_ENABLED` 与 `AGENTSCOPE_EPISODIC_MEMORY_ENABLED`）；Flyway 严格 **`24`** 脚本；8 份核心文档违规算法禁词 **`0` 命中**。
+
+## 追加验收：2026-12-29 五项文献创新全栈闭环门禁（`feat/literature-five-innovations`，V24）
+
+- **范围**：全栈落地 A1（BEKO 教师答疑三元组抽取、跨图拓扑审计与 `Space 3` 受控反哺）、B1（AlgoBo 二阶可教智能体心智信念子图、Teaching Helper 与隔离随堂小测）、C1-HippoRAG2（段落—短语双部图协同 PPR + 确定性识别记忆种子门控）、C1-SRL（Fan & Gašević 2025 一阶马尔可夫 SRL 过程挖掘与匿名班级汇总，同时修正卸载模式跳转路由 `/tutor?activity=feynman`）与功能 5（刘娟 2025 无侵入行为效率 × 三维主观认知负荷交叉校准与 Spearman 秩相关）。严格维持 **0 新增 Flyway 迁移（24 脚本 / V24）**、**单键 Redis ACL**、**`Space 1/2` 只读物理隔离**。
+- **精确自动化门禁数字**：
+  - **后端 Maven 四模块（Temurin JDK `21.0.13+9`）**：**`746/746 passed`**（`learning-common` **30**、`learning-service` **359**、`ai-service` **344**、`learning-gateway` **13**；0 失败 / 0 错误 / 0 跳过；`1m22s`）；
+  - **Python Knowledge Bridge 单元测试**：**`54/54 passed`**（`4.016s`，`OK`；较基线 `46` 新增 `8` 项 HippoRAG 2 双部图与识别记忆用例）；
+  - **前端全量 Vitest**：**`145` 文件 / `709` passed**（`158.05s`，0 失败；含 `literatureInnovations.test.ts`、`compliance-guard.test.ts` 与 `design-system-contract.test.ts` 全绿）；
+  - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`105` Vue 文件 / `5,796` 用法 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.67s`，`charts` chunk **`667.60 kB`** / gzip `222.80 kB`）；
+  - **Playwright 双视口 UI 冒烟**：`node scripts/authenticated-ui-smoke.mjs`（`1440×900` & `1280×800`）**`246/246` passed**（`5m16s`，0 横向溢出 / 0 `pageerror`；已扩充并目视验图教师答疑反哺面板、AlgoBo 心智图与小测、学习报告 SRL 行为流转画像及评价统计交叉校准面板，完成后彻底清空 `.ui-visual-review`）；
+  - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；`git diff --check` 退出码 **`0`**；8 份核心文档违规禁用词 **`0` 命中**。

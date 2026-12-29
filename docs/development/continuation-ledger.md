@@ -864,3 +864,20 @@
   - 静态样式、包体积与构建：`scan-vue-classes.mjs --check` **`105` 文件 / `5,604` 用法 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.98s`，`charts` chunk **`667.60 kB`**）；
   - Playwright 双视口 UI 冒烟：**`246/246` passed**（0 横向溢出，`.ui-visual-review` 已清空）；
   - 部署与卫生：双环境 `docker compose config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；8 份核心文档违规算法禁词 **`0` 命中**。
+
+### 五项文献创新全栈融合收口（`feat/literature-five-innovations`，V24，2026-12-29）
+
+- **协作与交付模式**：4 位并行作者物理隔离开发（`@bridge-hipporag2`、`@ai-author`、`@learning-author`、`@frontend-author`），由 `@qa-verifier` 执行跨端契约核验、全栈门禁实测、双视口 UI 验图、文档对齐与 4 笔本地原子提交（严禁 `git push`）。
+- **契约核验修复**：审查发现 `SrlProcessMiningAnalyzer.java` 中 `METACOGNITIVE_LAZINESS_RISK` 推荐路由 `/tutor?mode=feynman` 与 `TutorView.vue` 实际监听的 `route.query.activity` 不一致，已最小对齐修复为 `/tutor?activity=feynman` 并同步更新前后端单测。
+- **4 笔语义化本地原子提交**：
+  1. `feat(pedagogy-kg): add BEKO teacher QA Space 3 feedback loop and AlgoBo belief-state tutee quiz`（第一批 A1+B1）；
+  2. `feat(bridge): upgrade Space 2/3 PPR to HippoRAG 2 passage-phrase bipartite graph with recognition filter`（第二批 C1-HippoRAG2）；
+  3. `feat(analytics): add FOMM SRL process mining and 3D cognitive load behavioral cross-calibration`（第三批 C1-SRL+CL）；
+  4. `docs: sync five literature innovations, API contracts, and verified test baselines`（8 份核心文档与冒烟脚本）。
+- **终版全量硬门禁实测结果**：
+  - 后端四模块（Temurin JDK `21.0.13+9`）：**`746/746 passed`**（`30 + 359 + 344 + 13`，0 失败 / 0 错误 / 0 跳过）；
+  - Python Bridge（`.venv` `unittest discover`）：**`54/54 passed`**（`4.016s`，`OK`）；
+  - 前端 Vitest（`--maxWorkers=2`）：**`145` 文件 / `709` passed**（`158.05s`）；
+  - 静态样式、包体积与构建：`scan-vue-classes.mjs --check` **`105` 文件 / `5,796` 用法 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.67s`，`charts` chunk **`667.60 kB`**）；
+  - Playwright 双视口 UI 冒烟：**`246/246` passed**（`5m16s`，0 横向溢出 / 0 `pageerror`，目视验图后 `.ui-visual-review` 已彻底删除）；
+  - 部署与卫生：双环境 `docker compose config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；`git diff --check` 退出码 **`0`**；8 份核心文档禁用词 **`0` 命中**。
