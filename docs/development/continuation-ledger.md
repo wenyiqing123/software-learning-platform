@@ -898,3 +898,21 @@
   - 静态样式、包体积与构建：`scan-vue-classes` **`113` 文件 / `6,008` 用法 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`charts` chunk **`667.60 kB`**）。
   - Playwright 双视口 UI 冒烟：修复 `TutorDebateSandboxPanel` 语义页头后全量重跑 **`252/252` passed**（0 横向溢出 / 0 `pageerror`），目视验图后 `.ui-visual-review` 已清空。
   - 部署与卫生：双环境 `docker compose config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；`git diff --check master..HEAD` 退出码 **`0`**；8 份核心文档禁用词 **`0` 命中**。
+
+### 软件工程专业特色创新与工程性能优化收口（`feat/se-clinic-modeling-faded-opt`，V24，2026-12-29）
+
+- **主分支基线推送与文献归档**：已将 `feat/eight-literature-innovations` fast-forward 至 `master`（`2f819b5`）并成功推送 `origin/master`；基于 `2f819b5` 切出 `feat/se-clinic-modeling-faded-opt`；于上级 `主要参考文献/` 新增 **5 篇** arXiv 开放获取 PDF（`2507.23470`、`2412.17200`、`2410.08922`、`2405.04645`、`2401.11314`，共 `31` 篇 PDF）及映射导读文档。
+- **语义化本地提交链（新分支暂不推送）**：
+  1. `3928387` `perf(full-stack)`: `O1`（3D 懒加载、Markdown 引用对齐记忆化、图表 `ResizeObserver`）+ `O2`（观测台异步合并刷盘、Bridge Session 小池化）+ `O5`（`scripts/rebuild-backend.ps1`）。
+  2. `ae83d6c` `feat(se-pedagogy)`: `F-New-1`（`.mmd` 建模语义双诊断）+ `F-New-2`（静态代码坏味道走查诊所与反事实重构 Diff）。
+  3. `a8a9f12` `feat(pedagogy-closure)`: `F-New-3`（三阶渐隐式样例减负实训）+ `F-New-4`（教师端班级共性迷思热力叠加与一键干预）+ `F-New-5`（AI 助教反事实边界追问微挑战）。
+  4. `4baa223` `feat(observability)`: `O4` 扩充 `GoldenEvalHarnessService` 至 `10` 套 **`78`** 例（`2026.5-Golden-78`）。
+  5. `ddbb29c` `refactor(tutor)`: `O3` 无损抽离 `TutorPromptContextAssembler`、`useTutorStepHintState`、`useTutorUnresolvedEscalation`。
+  6. 批次 5（`chore(docs,ui-smoke)`）：修复 2 处 1 行前端单测瑕疵、新增 `seClinicAndOptInnovations.test.ts`、扩充 Playwright 冒烟至 `256/256` 并刷新 8 份核心文档。
+- **终版全量硬门禁实测结果**：
+  - 后端四模块（Temurin JDK `21.0.13+9`）：**`786/786 passed`**（`49 + 362 + 362 + 13`，`01:27 min`）。
+  - Python Bridge：**`57/57 passed`**（`5.515s`，`OK`）。
+  - 前端 Vitest：`148` 文件 / `724` 用例（修复 2 处后定向复跑 `29/29 passed`）。
+  - 样式、包体积与构建：`scan-vue-classes` **`118` 文件 / `6,149` 用法 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`charts` `667.60 kB`，`graph-three` `565.99 kB` 异步拆离）。
+  - Playwright 双视口 UI 冒烟：**`256/256 passed`**（0 横向溢出 / 0 `pageerror`），目视验图后 `.ui-visual-review` 已清空。
+  - 运维与卫生：`scripts/rebuild-backend.ps1 -DryRun` 退出码 **`0`**；双环境 `docker compose config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；`git diff --check master..HEAD` 退出码 **`0`**；8 份核心文档禁用词 **`0` 命中**。

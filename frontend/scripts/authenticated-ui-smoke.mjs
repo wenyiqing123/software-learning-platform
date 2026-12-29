@@ -320,6 +320,18 @@ function apiResponse(url, role, scenario, method, body = null) {
     assignments: [{ taskId: 9, taskTitle: experimentTask.title, groupName: 'A 组', conditionKey: 'METHODS', status: 'IN_PROGRESS', assignedAt: '2026-11-20T08:00:00Z' }],
     aiActivity: [{ sessionId: 7, title: '需求规格说明书练习', userMessageCount: 3, updatedAt: '2026-11-25T09:00:00Z' }],
   })
+  if (path === '/api/admin/teaching-dashboard/misconception-overlay') {
+    const empty = scenario === 'teaching-empty'
+    return json({
+      courseId: 3, courseName: '软件工程', days: 7,
+      nodes: empty ? [] : [
+        { knowledgePointId: 11, knowledgePointName: '需求规格说明书', averageMastery: 35, wrongCount: 9, wrongLearners: 5, commonErrorType: '概念混淆', stuckTriple: '需求分析 → 输出 → 需求规格说明书', heatScore: 84, recommendedActions: ['预填定向微课', '生成变式草稿题'] },
+        { knowledgePointId: 12, knowledgePointName: '数据流图', averageMastery: 44, wrongCount: 6, wrongLearners: 4, commonErrorType: '边界漏检', stuckTriple: '数据流图 → 要求 → 父子图平衡', heatScore: 68, recommendedActions: ['预填定向微课', '生成变式草稿题'] },
+      ],
+      edges: empty ? [] : [{ sourcePointId: 11, targetPointId: 12, relationLabel: '关联薄弱链路' }],
+      briefNotice: '仅展示匿名班级聚合热度（不含任何学生个体身份或私有笔记），点击节点可一键联动微课或变式题工厂。',
+    })
+  }
   if (path === '/api/admin/teaching-dashboard') {
     const empty = scenario === 'teaching-empty'
     return json({
@@ -2243,6 +2255,37 @@ function apiResponse(url, role, scenario, method, body = null) {
       available: true, notice: '按图谱 Rubric 核验',
     })
   }
+  if (path === '/api/ai/code-clinic/cases') {
+    return json([
+      {
+        caseId: 'sql-concat-injection',
+        title: '动态字符串拼接 SQL 查询',
+        language: 'java',
+        difficulty: '进阶',
+        scenario: '请定位高危行并给出修复思路。',
+        lines: [
+          { lineNo: 1, text: 'public User findByName(String username) {' },
+          { lineNo: 2, text: '    String sql = "SELECT id FROM users WHERE name = \'" + username;' },
+          { lineNo: 3, text: '    return jdbc.queryForObject(sql, User.class);' },
+          { lineNo: 4, text: '}' },
+        ],
+        principleOptions: ['安全编码 / 防 SQL 注入', '开闭原则 (OCP)'],
+      },
+    ])
+  }
+  if (path === '/api/ai/code-clinic/evaluate' && method === 'POST') {
+    return json({
+      evaluation: {
+        caseId: 'sql-concat-injection', score: 95, principleMatched: true,
+        expectedPrinciple: '安全编码 / 防 SQL 注入', matchedLines: [2], missedLines: [], lineF1: 1,
+        matchedKeywords: ['PreparedStatement'], missedKeywords: [], diagnosisSummary: '走查准确度良好。',
+        beforeSnippet: '直接拼接 SQL', afterSnippet: 'PreparedStatement 参数化占位符',
+        counterfactualExplanation: '反事实对比：参数化预编译始终将输入视为纯字面量。',
+        relatedConcepts: ['SQL注入'],
+      },
+      graphAvailable: true, evidenceTriples: ['SQL注入 — 防护方式 — 参数化查询'],
+    })
+  }
   if (path === '/api/ai/debate/topics') {
     return json([
       { topicId: 'waterfall-vs-agile', title: '瀑布模型 vs 敏捷迭代', proConcept: '瀑布模型', conConcept: '敏捷迭代', tradeOffPrompt: '如何权衡？' },
@@ -2830,6 +2873,14 @@ const visualScenarios = {
       await page.getByTestId('cm-start-btn').click()
       await page.getByTestId('cm-evaluate-btn').waitFor({ state: 'visible' })
     } },
+    { route: '/practice?mode=code-clinic', name: 'code-clinic-panel', async check(page) {
+      await page.getByTestId('code-review-clinic-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('clinic-line-2').click()
+      await page.getByTestId('clinic-principle-select').selectOption('安全编码 / 防 SQL 注入')
+      await page.getByTestId('clinic-refactor-input').fill('使用 PreparedStatement 预编译参数化查询')
+      await page.getByTestId('clinic-submit-btn').click()
+      await page.getByTestId('clinic-result-panel').waitFor({ state: 'visible' })
+    } },
     { route: '/practice?mode=case-rubric', name: 'case-rubric-panel', async check(page) {
       await page.getByTestId('case-rubric-panel').waitFor({ state: 'visible' })
       await page.getByTestId('cr-generate-btn').click()
@@ -3178,6 +3229,10 @@ const visualScenarios = {
       if (kgOverflow > 1) throw new Error(`Expected zero horizontal overflow on admin-unresolved-kg-feedback, got ${kgOverflow}`)
       await kgPanel.scrollIntoViewIfNeeded()
       await page.screenshot({ path: path.join(auditDir, `admin-unresolved-kg-feedback-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
+    } },
+    { route: '/teaching-dashboard', name: 'teaching-misconception-overlay', async check(page) {
+      await page.getByTestId('teaching-misconception-overlay').waitFor({ state: 'visible' })
+      await page.getByTestId('overlay-selected-detail').waitFor({ state: 'visible' })
     } },
     { route: '/teaching-dashboard', name: 'teaching-empty', check: page => page.getByText('当前范围内暂无学习活动数据。').waitFor() },
     { route: '/admin/experiments', name: 'experiment-results', async check(page) {

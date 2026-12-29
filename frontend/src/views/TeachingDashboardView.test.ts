@@ -6,6 +6,7 @@ import TeachingDashboardView from './TeachingDashboardView.vue'
 const http = vi.hoisted(() => ({ get: vi.fn() }))
 vi.mock('../api/client', () => ({
   api: http,
+  learningApi: {},
   apiError: vi.fn(() => '看板加载失败'),
 }))
 

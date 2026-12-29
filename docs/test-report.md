@@ -734,3 +734,14 @@ git diff --check:  pass
   - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`113` Vue 文件 / `6,008` 用法 / `429` 全局类 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`charts` chunk **`667.60 kB`** / gzip `222.80 kB`）；
   - **Playwright 双视口 UI 冒烟**：修复 `TutorDebateSandboxPanel.vue` 为语义化 `<h1>` + `<p class="section-description db-sub">` 后，全量重跑 `node scripts/authenticated-ui-smoke.mjs` **`252/252` passed**（`0` 横向溢出 / `0 pageerror` / `pageHeader: true` / `pageDescription: true`），目视抽检 `concept-map-builder`、`case-rubric-panel` 与 `tutor-debate-sandbox` 截图后已彻底清空 `.ui-visual-review`；
   - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**（对齐 `BRIDGE_DUAL_LEVEL_COMMUNITY_ENABLED` 与 `BRIDGE_DUAL_LEVEL_MAX_COMMUNITIES`）；Flyway 严格 **`24`** 脚本；`git diff --check master..HEAD` 退出码 **`0`**；8 份核心文档违规禁用词 **`0` 命中**。
+
+## 追加验收：2026-12-29 软件工程专业特色创新与工程性能优化全栈门禁（`feat/se-clinic-modeling-faded-opt`，V24）
+
+- **范围**：归档 **5 篇** arXiv 开放获取 PDF 至上级 `主要参考文献/`（目录现共 `31` 篇 PDF + 映射导读文档），严格维持 **0 新增 Flyway 迁移（24 脚本 / V24）**、**单键 Redis ACL 白名单** 与 **`Space 1/2` / `/api/ai/compare*` / 外部 `Mecha-QA` 物理隔离**，完整落地 `O1`–`O5`（3D 图谱懒加载、Markdown 引用对齐记忆化、图表 `ResizeObserver`、观测台异步合并刷盘、Bridge Session 小池化、黄金基准扩至 `10` 套 `78` 例、无损抽离 3 个协作者/composable、`scripts/rebuild-backend.ps1`）与 `F-New-1`–`F-New-5`（`.mmd` 建模语义诊断、静态代码走查诊所、渐隐式样例减负实训、教师班级迷思热力叠加与一键干预、AI 助教反事实边界追问）。
+- **精确自动化门禁数字**：
+  - **后端 Maven 四模块（Temurin JDK `21.0.13+9`）**：**`786/786 passed`**（`learning-common` **`49`**、`learning-service` **`362`**、`ai-service` **`362`**、`learning-gateway` **`13`**；0 失败 / 0 错误 / 0 跳过；`01:27 min`，较基线 `769` 新增 `17` 项测试）；
+  - **Python Knowledge Bridge 单元测试**：**`57/57 passed`**（`5.515s`，`OK`；较基线 `56` 新增 `1` 项并发 Session 池测试）；
+  - **前端 Vitest**：全量跑批 **`148` 文件 / `724` 用例**（首次 `722/724`，修复 `TeachingMisconceptionOverlayPanel` 字号 `11px → 12px` 与 `TeachingDashboardView` 可选链 mock 兼容性后，定向复跑 `design-system-contract` + `compliance-guard` + `seClinicAndOptInnovations` + `TeachingDashboardView` **`29/29 passed`**）；
+  - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`118` Vue 文件 / `6,149` 用法 / `429` 全局类 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`3.33s`，`charts` chunk **`667.60 kB`**，`graph-three` **`565.99 kB`** 已从 `GraphView`/`MasteryMapView` 异步拆离）；
+  - **Playwright 双视口 UI 冒烟**：`node scripts/authenticated-ui-smoke.mjs` **`256/256 passed`**（`5m32s`，`0` 横向溢出 / `0 pageerror`），目视复核 `code-clinic-panel` 与 `teaching-misconception-overlay` `1280×800` 全窗口截图排版清晰、对比度良好后彻底清空 `.ui-visual-review`；
+  - **运维、部署与合规**：`scripts/rebuild-backend.ps1 -DryRun` 退出码 **`0`**（准确识别本地 PID `23740/16724/13524`）；`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；`git diff --check master..HEAD` 退出码 **`0`**；8 份核心文档违规禁用词 **`0` 命中**。

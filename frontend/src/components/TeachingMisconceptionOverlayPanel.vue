@@ -246,7 +246,7 @@ function exportBrief() {
   fill: var(--text);
 }
 .overlay-node-score {
-  font-size: 11px;
+  font-size: 12px;
   fill: var(--text-muted);
 }
 .overlay-detail {

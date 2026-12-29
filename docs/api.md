@@ -402,3 +402,12 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 - **GenMentor 目标导向技能缺口冲刺路径（`#2`，`ROLE_STUDENT`）**：`POST /api/diagnosis/goal-pathway`（`learning-service`，无写事务/无阻塞 LLM，输出已跳过已掌握先修数、节省分钟、预算内 `sprintSteps` 与 `overflowSteps`）。
 - **开放案例 KG-Rubric 透明采分诊断（`#3`，`ROLE_STUDENT`）**：`POST /api/ai/case-rubric/generate`（单键 `slp:as:rubric:{userId}:{promptId}`）与 `POST /api/ai/case-rubric/evaluate`（符号确定性采分不可被 LLM 评语推翻，支持相邻中文分句主语省略识别）。
 - **OpenMAIC 双视角工程架构微研讨沙盒（`#4`，`ROLE_STUDENT`）**：`GET /api/ai/debate/topics`、`POST /api/ai/debate/start`（单键 `slp:as:debate:{userId}:{debateId}`）、`POST /api/ai/debate/verdict`（权衡思维双视角覆盖度与图谱证据引用评分）。
+
+## 2026-12-29 第十一阶段：软件工程专业特色创新与工程优化接口契约（`feat/se-clinic-modeling-faded-opt`，0 新增 Flyway 迁移 / V24）
+
+- **工作区 `.mmd` 建模语义双诊断（`F-New-1`，`ROLE_STUDENT`）**：`POST /api/ai/workspace/mmd-diagnose`（受 `/api/ai/workspace/**` 保护；输入 `mermaidCode`, `topic?`, `filename?`；对照只读 `Space 3` 图谱检测语法、概念覆盖、关系方向倒置与分层反向依赖，离线优雅降级为纯结构诊断，零标准图泄露）。
+- **静态代码坏味道与设计原则走查诊所（`F-New-2`，`ROLE_STUDENT`）**：`GET /api/ai/code-clinic/cases`（6 道静态案例，严禁提前泄露缺陷行号与重构 Diff）与 `POST /api/ai/code-clinic/evaluate`（确定性核算行定位 F1、原则判断与重构要点，提交后返回反事实最小重构 Diff 与课程图谱依据；全程零代码执行）。
+- **渐隐式样例减负实训（`F-New-3`，`ROLE_STUDENT`）**：`POST /api/ai/faded-example/generate`（单键 Redis `slp:as:faded:{sessionId}` `SET EX 30m` 按 `userId` 隔离，生成响应绝不泄露 Stage 2/3 标准答案）与 `POST /api/ai/faded-example/verify`（跨生返回 `404`）。
+- **教师端班级共性迷思热力叠加（`F-New-4`，`ROLE_ADMIN`）**：`GET /api/admin/teaching-dashboard/misconception-overlay?days=7&courseId=...`（零 DDL 匿名聚合，返回综合风险热度 `heatScore`、高频卡壳三元组、共现薄弱连边及推荐干预动作，零个体身份明细）。
+- **AI 助教反事实边界追问（`F-New-5`，`ROLE_STUDENT`）**：`POST /api/ai/tutor/counterfactual/generate` 与 `POST /api/ai/tutor/counterfactual/verify`（受 `/api/ai/tutor/**` 保护，基于 `>= 2` 条三元组构造工程约束反转假设并按锚点/风险/缓解三维度确定性核验，跨生返回 `404`）。
+- **黄金基准与运行时配置**：`GoldenEvalHarnessService` 升级为 `2026.5-Golden-78`（10 大套件共 `78` 例，0 Token）；`AgentScopeProperties.Observability` 新增 `persistDebounceMs`（默认 `1500`）；Python Bridge 新增 `BRIDGE_NEBULA_SESSION_POOL_SIZE`（默认 `4`，范围 `1..8`）。

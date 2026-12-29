@@ -37,7 +37,7 @@ async function load(){
     const res=(await api.get<TeachingDashboard>('/admin/teaching-dashboard',{params:{days:days.value,courseId:courseId.value}})).data
     if(seq!==loadSeq) return
     dashboard.value=res
-    if(typeof learningApi.getMisconceptionOverlay==='function'){
+    if(res && typeof learningApi?.getMisconceptionOverlay==='function'){
       void learningApi.getMisconceptionOverlay({days:days.value,courseId:courseId.value}).then(ov=>{
         if(seq===loadSeq) overlay.value=ov
       }).catch(()=>{ if(seq===loadSeq) overlay.value=null })
