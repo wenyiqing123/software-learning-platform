@@ -12,6 +12,7 @@ import RevealSection from '../components/RevealSection.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import CycleExpandCards from '../components/CycleExpandCards.vue'
 import WrongQuestionWorkbenchModal from '../components/WrongQuestionWorkbenchModal.vue'
+import FadedWorkedExampleModal from '../components/FadedWorkedExampleModal.vue'
 import type { RemediationStatus } from '../api/types'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { useDeckViewMode } from '../composables/useDeckViewMode'
@@ -282,6 +283,13 @@ async function reopenWrong(id: number) {
   }
 }
 const isPrinting = ref(false)
+const fadedOpen = ref(false)
+const fadedTopic = ref('')
+function openFadedForPending() {
+  const first = pending.value[0]
+  fadedTopic.value = first?.knowledgePoint || first?.question?.slice(0, 20) || '软件测试'
+  fadedOpen.value = true
+}
 function onBeforePrint() { isPrinting.value = true }
 function onAfterPrint() { isPrinting.value = false }
 onMounted(() => {
@@ -324,10 +332,12 @@ async function printHandout() {
 
 <template>
   <div class="page-stack">
+    <FadedWorkedExampleModal :open="fadedOpen" :topic="fadedTopic" @close="fadedOpen = false" />
     <SectionHeading v-reveal title="错题复习" description="按知识点归集待巩固错题">
       <div class="wrong-heading-actions no-print">
         <button type="button" class="button button-outline" :disabled="loading || !loaded || !items.length" data-testid="wrong-export-md" @click="exportMarkdown"><Download :size="15" />导出讲义</button>
         <button type="button" class="button button-outline" :disabled="loading || !loaded || !items.length" data-testid="wrong-print" @click="printHandout"><Printer :size="15" />打印清单</button>
+        <button type="button" class="button button-outline" :disabled="loading || !loaded || !pending.length" data-testid="open-faded-example-btn" @click="openFadedForPending">渐隐样例减负练</button>
         <button type="button" class="button button-outline" :disabled="loading || !loaded || !pending.length" data-testid="wrong-timed-exam" @click="startWrongTimedExam">限时错题专测</button>
         <button class="button button-outline" :disabled="loading || !loaded || pending.length < 2" data-testid="wrong-batch-review" @click="startBatchReview">连续复习（{{ pending.length }} 题）</button>
         <button class="button button-dark" :disabled="loading || !loaded || !pending.length" @click="review(pending[0])"><RotateCcw :size="16" />开始复习</button>

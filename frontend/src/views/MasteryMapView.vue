@@ -21,6 +21,7 @@ import GraphEvidenceDrawer from '../components/GraphEvidenceDrawer.vue'
 const ThreeGraphCanvas = defineAsyncComponent(() => import('../components/ThreeGraphCanvas.vue'))
 import LearningContextActions from '../components/LearningContextActions.vue'
 import ConceptMapBuilderPanel from '../components/ConceptMapBuilderPanel.vue'
+import FadedWorkedExampleModal from '../components/FadedWorkedExampleModal.vue'
 import BlurReveal from '../components/BlurReveal.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
@@ -33,6 +34,12 @@ import { vFloatingDock } from '../directives/vFloatingDock'
 
 interface Course { id: number; name: string; term: string }
 const router = useRouter()
+const fadedOpen = ref(false)
+const fadedTopic = ref('')
+function openFadedExample(node: MasteryMapNode) {
+  fadedTopic.value = node.graphEntity || node.name || '软件工程'
+  fadedOpen.value = true
+}
 const route = useRoute()
 const host = ref<HTMLElement | null>(null)
 const courses = ref<Course[]>([])
@@ -549,10 +556,12 @@ onBeforeUnmount(() => {
                   <div class="mastery-actions">
                     <button class="text-button" :data-testid="`mastery-study-${node.id}`" @click.stop="study(node)">课程阅读<ArrowRight :size="13" /></button>
                     <button class="text-button" :data-testid="`mastery-practice-${node.id}`" @click.stop="practice(node)">专项练习<ArrowRight :size="13" /></button>
+                    <button v-if="node.status !== 'MASTERED'" type="button" class="text-button" :data-testid="`mastery-faded-${node.id}`" @click.stop="openFadedExample(node)">渐隐样例练<ArrowRight :size="13" /></button>
                     <button v-if="retentionAlertLabel(node) || node.dueReviewCount > 0" class="text-button mastery-review-btn" :data-testid="`mastery-review-${node.id}`" @click.stop="review()">间隔复习<ArrowRight :size="13" /></button>
                   </div>
                 </article>
               </section>
+              <FadedWorkedExampleModal :open="fadedOpen" :topic="fadedTopic" @close="fadedOpen = false" />
 
               <nav
                 v-if="totalPages > 1"

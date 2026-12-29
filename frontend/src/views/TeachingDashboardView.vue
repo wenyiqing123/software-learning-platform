@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { BarChart3, CircleAlert, Download, FileText, RefreshCw, Users } from '@lucide/vue'
-import { api, apiError, type TeachingCommonMistake, type TeachingDashboard } from '../api/client'
+import { api, apiError, learningApi, type MisconceptionOverlayResponse, type TeachingCommonMistake, type TeachingDashboard } from '../api/client'
 import { buildTeachingFeedbackRoute } from '../domain/teachingFeedback'
 import { buildTeachingReportCsv, buildTeachingReportMarkdown, triggerTextDownload } from '../domain/studyStreak'
 
@@ -12,13 +12,14 @@ import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import RevealSection from '../components/RevealSection.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
 import TeachingDashboardCharts from '../components/TeachingDashboardCharts.vue'
+import TeachingMisconceptionOverlayPanel from '../components/TeachingMisconceptionOverlayPanel.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { vReveal } from '../directives/vReveal'
 
 interface Course { id: number; name: string; term: string }
 const router=useRouter()
-const courses=ref<Course[]>([]);const courseId=ref<number|undefined>();const days=ref(7);const dashboard=ref<TeachingDashboard|null>(null);const loading=ref(true);const error=ref('')
+const courses=ref<Course[]>([]);const courseId=ref<number|undefined>();const days=ref(7);const dashboard=ref<TeachingDashboard|null>(null);const overlay=ref<MisconceptionOverlayResponse|null>(null);const loading=ref(true);const error=ref('')
 const accuracy=computed(()=>dashboard.value?.overview.attempts?Math.round(dashboard.value.overview.correct/dashboard.value.overview.attempts*100):0)
 const readingRate=computed(()=>dashboard.value?.overview.totalSections?Math.round(dashboard.value.overview.completedReads/dashboard.value.overview.totalSections*100):0)
 const diagnosisTotalLearners=computed(()=>dashboard.value?.diagnosisSummary?.profiles?.reduce((sum,p)=>sum+p.learnerCount,0)??0)
@@ -36,6 +37,11 @@ async function load(){
     const res=(await api.get<TeachingDashboard>('/admin/teaching-dashboard',{params:{days:days.value,courseId:courseId.value}})).data
     if(seq!==loadSeq) return
     dashboard.value=res
+    if(typeof learningApi.getMisconceptionOverlay==='function'){
+      void learningApi.getMisconceptionOverlay({days:days.value,courseId:courseId.value}).then(ov=>{
+        if(seq===loadSeq) overlay.value=ov
+      }).catch(()=>{ if(seq===loadSeq) overlay.value=null })
+    }
   }catch(cause){
     if(seq===loadSeq) error.value=apiError(cause,'教学看板暂时无法加载。')
   }finally{
@@ -216,6 +222,7 @@ onMounted(async()=>{await loadCourses();await load()})
             </article>
           </div>
         </RevealSection>
+        <TeachingMisconceptionOverlayPanel v-if="overlay && overlay.nodes.length" :overlay="overlay" />
         <RevealSection v-if="dashboard.commonMistakes?.length" tag="section" class="teaching-panel" :delay="140" data-testid="teaching-common-mistakes" aria-label="班级共性错因与卡壳三元组">
           <header><h2>班级共性错因与卡壳三元组</h2><span>高频错题 TOP {{ dashboard.commonMistakes.length }} · 一键教研干预</span></header>
           <div class="common-mistakes-grid">

@@ -138,6 +138,60 @@ public class TeachingDashboardService {
         return result;
     }
 
+    public MisconceptionOverlayView misconceptionOverlay(Integer requestedDays, Long courseId) {
+        DashboardView dash = dashboard(requestedDays, courseId);
+        Map<Long, CommonMistakeView> mistakeByPoint = new LinkedHashMap<>();
+        if (dash.commonMistakes() != null) {
+            for (CommonMistakeView m : dash.commonMistakes()) {
+                if (m.knowledgePointId() != null) {
+                    mistakeByPoint.merge(m.knowledgePointId(), m, (a, b) -> a.totalWrongCount() >= b.totalWrongCount() ? a : b);
+                }
+            }
+        }
+        List<MisconceptionOverlayNode> nodes = new ArrayList<>();
+        if (dash.weakPoints() != null) {
+            for (WeakPointView wp : dash.weakPoints()) {
+                CommonMistakeView m = wp.pointId() == null ? null : mistakeByPoint.get(wp.pointId());
+                long wrongCount = m == null ? Math.max(0L, Math.round(wp.attempts() * (1.0 - wp.averageMastery() / 100.0))) : m.totalWrongCount();
+                long wrongLearners = m == null ? wp.learners() : m.wrongLearners();
+                int heat = (int) Math.round(Math.min(100.0, (100.0 - wp.averageMastery()) * 0.6 + Math.min(40.0, wrongCount * 8.0)));
+                List<String> actions = new ArrayList<>();
+                actions.add("预填定向微课");
+                actions.add("生成变式草稿题");
+                if (m != null) actions.add("配置错因诊断");
+                nodes.add(new MisconceptionOverlayNode(
+                        wp.pointId(),
+                        wp.pointName(),
+                        wp.averageMastery(),
+                        wrongCount,
+                        wrongLearners,
+                        m == null ? "薄弱待巩固" : m.commonErrorType(),
+                        m == null ? "" : m.stuckTriple(),
+                        heat,
+                        actions
+                ));
+                if (nodes.size() >= 10) break;
+            }
+        }
+        nodes.sort(java.util.Comparator.comparingInt(MisconceptionOverlayNode::heatScore).reversed());
+        List<MisconceptionOverlayEdge> edges = new ArrayList<>();
+        for (int i = 0; i + 1 < nodes.size() && edges.size() < 8; i++) {
+            MisconceptionOverlayNode a = nodes.get(i);
+            MisconceptionOverlayNode b = nodes.get(i + 1);
+            if (a.knowledgePointId() != null && b.knowledgePointId() != null) {
+                edges.add(new MisconceptionOverlayEdge(a.knowledgePointId(), b.knowledgePointId(), "关联薄弱链路"));
+            }
+        }
+        return new MisconceptionOverlayView(
+                dash.courseId(),
+                dash.courseName(),
+                dash.days(),
+                nodes,
+                edges,
+                "仅展示匿名班级聚合热度（不含任何学生个体身份或私有笔记），点击节点可一键联动微课或变式题工厂。"
+        );
+    }
+
     private SrlProcessMiningAnalyzer.CohortSrlProcessSummary buildCohortSrlSummary(
             Long courseId, LocalDateTime start, LocalDateTime end) {
         List<TeachingDashboardMapper.CohortSrlEventRow> rows = mapper.recentStudentSrlEvents(courseId, start, end);
@@ -233,5 +287,8 @@ public class TeachingDashboardService {
     public record ProfileCountView(String profileType,String profileLabel,long learnerCount){ }
     public record DiagnosisSummaryView(long completedCycles,double averageGain,long totalResolvedWeakPoints,List<ProfileCountView> profiles){ }
     public record CommonMistakeView(Long questionId,String questionStem,Long courseId,Long knowledgePointId,String knowledgePointName,long wrongLearners,long totalWrongCount,String topWrongOption,String commonErrorType,String commonRootCause,String stuckTriple){ }
+    public record MisconceptionOverlayNode(Long knowledgePointId,String knowledgePointName,double averageMastery,long wrongCount,long wrongLearners,String commonErrorType,String stuckTriple,int heatScore,List<String> recommendedActions){ }
+    public record MisconceptionOverlayEdge(Long sourcePointId,Long targetPointId,String relationLabel){ }
+    public record MisconceptionOverlayView(Long courseId,String courseName,int days,List<MisconceptionOverlayNode> nodes,List<MisconceptionOverlayEdge> edges,String briefNotice){ }
 }
 

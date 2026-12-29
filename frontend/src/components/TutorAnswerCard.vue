@@ -6,6 +6,7 @@ import TutorAgentTracePanel from './TutorAgentTracePanel.vue'
 import TutorExecutionPlanCard from './TutorExecutionPlanCard.vue'
 import TutorHitlProposalCard from './TutorHitlProposalCard.vue'
 import TutorJolCalibrationCard from './TutorJolCalibrationCard.vue'
+import TutorCounterfactualChip from './TutorCounterfactualChip.vue'
 import { learningApi } from '../api/client'
 import type {
   AgentCheckpointSummary,
@@ -926,6 +927,13 @@ onBeforeUnmount(() => {
       :seed="`${primaryEntity || ''}|${cleanedAnswer.length}`"
       :disabled="interactionBusy"
       @mask-change="jolMasked = $event"
+    />
+
+    <!-- 反事实边界追问抗盲从微挑战（回复完成且 >= 2 条图谱三元组时渲染） -->
+    <TutorCounterfactualChip
+      v-if="!item.error && cleanedAnswer && (item.triples?.length || 0) >= 2"
+      :triples="(item.triples || []).map(t => ({ subject: String(t.subject || ''), predicate: String(t.predicate || ''), object: String(t.object || '') }))"
+      :disabled="interactionBusy"
     />
 
     <!-- 课后 PMS 一句话微费曼图式巩固折叠卡 -->

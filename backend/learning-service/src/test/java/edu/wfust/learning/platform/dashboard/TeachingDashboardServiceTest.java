@@ -35,5 +35,29 @@ class TeachingDashboardServiceTest {
         assertThat(result.commonMistakes()).hasSize(1);
         assertThat(result.commonMistakes().getFirst().stuckTriple()).isEqualTo("UML用例图 → 描述 → 功能边界");
     }
+
+    @Test void computesSortedAnonymousMisconceptionOverlayAndHandlesEmptyState(){
+        var course=new CourseEntity();course.setId(2L);course.setName("软件测试");course.setEnabled(true);when(courses.selectById(2L)).thenReturn(course);
+        when(mapper.defaultDays(2L)).thenReturn(7);
+        when(mapper.overview(eq(2L),any(),any())).thenReturn(new TeachingDashboardMapper.Overview(5L,6L,4L,30L,18L,6L,55.0));
+        when(mapper.dailyPractice(eq(2L),any(),any())).thenReturn(List.of());
+        when(mapper.dailyReading(eq(2L),any(),any())).thenReturn(List.of());
+        when(mapper.weakPoints(2L)).thenReturn(List.of(
+                new TeachingDashboardMapper.WeakPoint(11L,"白盒测试",70.0,4L,2L),
+                new TeachingDashboardMapper.WeakPoint(12L,"边界值分析",25.0,10L,5L)
+        ));
+        when(mapper.commonMistakes(2L)).thenReturn(List.of(
+                new TeachingDashboardMapper.CommonMistake(
+                        21L,"边界值题",2L,12L,"边界值分析",5L,9L,"B","概念混淆","忽略边界",
+                        "[{\"subject\":\"边界值分析\",\"predicate\":\"补充\",\"object\":\"等价类划分\"}]"
+                )
+        ));
+        var overlay=service.misconceptionOverlay(7,2L);
+        assertThat(overlay.nodes()).hasSize(2);
+        assertThat(overlay.nodes().getFirst().knowledgePointName()).isEqualTo("边界值分析");
+        assertThat(overlay.nodes().getFirst().heatScore()).isGreaterThan(overlay.nodes().getLast().heatScore());
+        assertThat(overlay.edges()).hasSize(1);
+        assertThat(overlay.briefNotice()).contains("匿名班级聚合");
+    }
 }
 

@@ -13,6 +13,7 @@ import type {
   ExperimentGroup,
   ExperimentTask,
   GoldenEvalEnvelope,
+  MisconceptionOverlayResponse,
   SimulacraEnvelope,
   PptPipelineCommitOutcome,
   PptPipelineCommitRequest,
@@ -226,4 +227,7 @@ export async function streamPptPipelineJob(
   }
   return lastJob
 }
+
+export const getMisconceptionOverlay = (params?: { days?: number; courseId?: number }) =>
+  api.get<MisconceptionOverlayResponse>('/admin/teaching-dashboard/misconception-overlay', { params }).then((r) => r.data)
 

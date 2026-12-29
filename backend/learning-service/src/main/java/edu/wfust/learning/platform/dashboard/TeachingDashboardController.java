@@ -15,5 +15,6 @@ public class TeachingDashboardController {
     private final TeachingDashboardService service;
     public TeachingDashboardController(TeachingDashboardService service){this.service=service;}
     @GetMapping public TeachingDashboardService.DashboardView dashboard(@RequestParam(required=false) @Min(1) @Max(30) Integer days,@RequestParam(required=false) @Positive Long courseId,Authentication authentication){return service.dashboard(days,courseId);}
+    @GetMapping("/misconception-overlay") public TeachingDashboardService.MisconceptionOverlayView misconceptionOverlay(@RequestParam(required=false) @Min(1) @Max(30) Integer days,@RequestParam(required=false) @Positive Long courseId){return service.misconceptionOverlay(days,courseId);}
 }
 

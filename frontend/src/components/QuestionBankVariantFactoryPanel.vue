@@ -7,6 +7,7 @@ import type { KnowledgePoint, VariantBloomLevel, VariantQuestionDraftResponse } 
 const props = defineProps<{
   courseId?: number
   disabled?: boolean
+  initialTopic?: string
 }>()
 
 const emit = defineEmits<{
@@ -22,7 +23,10 @@ const BLOOM_OPTIONS: Array<{ value: VariantBloomLevel; label: string }> = [
 
 const points = ref<KnowledgePoint[]>([])
 const selectedKpId = ref<number | undefined>()
-const customKpName = ref('')
+const customKpName = ref(props.initialTopic || '')
+watch(() => props.initialTopic, (next) => {
+  if (next && next.trim()) customKpName.value = next.trim()
+})
 const bloomLevel = ref<VariantBloomLevel>('UNDERSTAND')
 const count = ref(3)
 const loading = ref(false)

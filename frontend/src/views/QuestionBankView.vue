@@ -45,6 +45,10 @@ const feedbackContext = computed(() => parseTeachingFeedbackQuery(route?.query a
 const feedbackDismissed = ref(false)
 const showFeedbackBanner = computed(() => !feedbackDismissed.value && hasFeedbackContextSignal(feedbackContext.value))
 const feedbackSourceLabel = computed(() => formatFeedbackSourceLabel(feedbackContext.value.source))
+const initialVariantTopic = computed(() => {
+  const raw = route?.query?.variantTopic
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined
+})
 
 const jsonPrecheck = computed(() => {
   const raw = questionsJson.value.trim()
@@ -376,6 +380,7 @@ onMounted(async () => { loading.value = true; await loadCourses(); await loadVer
       <QuestionBankVariantFactoryPanel
         v-if="workspaceView !== 'versions'"
         :course-id="selectedCourseId"
+        :initial-topic="initialVariantTopic"
         :disabled="working"
         @fill-import-json="(text) => { questionsJson = text; notice = '已将图谱变式题草稿填入导入区，请人工审校后导入草稿版本。' }"
       />
