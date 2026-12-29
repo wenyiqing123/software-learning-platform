@@ -216,6 +216,13 @@ public class TutorAgentOrchestrator {
     private volatile LearningContextClient learningContextClient;
     private volatile ContextSummaryRefiner contextSummaryRefiner;
     private volatile edu.wfust.learning.ai.AiModelClient fallbackModelClient;
+    private volatile edu.wfust.learning.ai.agent.memory.AclSafeRedisDialogueTrajectoryStore dialogueTrajectoryStore;
+
+    @Autowired(required = false)
+    void setDialogueTrajectoryStore(
+            edu.wfust.learning.ai.agent.memory.AclSafeRedisDialogueTrajectoryStore dialogueTrajectoryStore) {
+        this.dialogueTrajectoryStore = dialogueTrajectoryStore;
+    }
 
     @Autowired(required = false)
     void setScaffoldPolicy(AdaptiveMetacognitiveScaffoldPolicy scaffoldPolicy) {
@@ -2688,6 +2695,15 @@ public class TutorAgentOrchestrator {
                 reqCtx.emitTrace("scaffold_state", decision.toSseMap(reqCtx.traceId()));
                 if (observabilityStore != null) {
                     observabilityStore.recordScaffoldDecision(decision);
+                }
+                if (dialogueTrajectoryStore != null && !reqCtx.allowedTriples().isEmpty()) {
+                    String conceptName = reqCtx.allowedTriples().getFirst().subject();
+                    dialogueTrajectoryStore.recordObservation(
+                            reqCtx.userId(),
+                            conceptName,
+                            decision.understandingScore(),
+                            decision.pedagogicalMove() == null ? "DIRECT_EXPLAIN" : decision.pedagogicalMove().name()
+                    );
                 }
             }
         } catch (RuntimeException ignored) {

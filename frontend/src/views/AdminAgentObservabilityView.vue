@@ -4,6 +4,7 @@ import { Activity, Check, ChevronLeft, ChevronRight, Copy, Cpu, Database, Downlo
 import { apiError, learningApi, type AgentObservabilityOverview, type GoldenEvalReport } from '../api/client'
 import { formatBulkheadDomainLabel, formatStopReasonLabel, resolveStopCategoryBadge } from '../domain/agentRuntime'
 import { buildGoldenEvalLatexTable, buildGoldenEvalMarkdown } from '../domain/goldenEvalExport'
+import ObservabilitySimulacraPanel from '../components/ObservabilitySimulacraPanel.vue'
 import { downloadBlobDelayed, triggerMarkdownDownload } from '../domain/studyExport'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
@@ -1535,6 +1536,8 @@ onBeforeUnmount(() => {
           尚未执行离线黄金基准回归；点击右上角「运行 54 例黄金回归」即可零 Token 生成可复现的模块级消融与回归实证表。
         </p>
       </section>
+
+      <ObservabilitySimulacraPanel />
 
       <p class="obs-compliance-note" data-testid="agent-obs-compliance-note">
         <ShieldCheck :size="14" aria-hidden="true" />

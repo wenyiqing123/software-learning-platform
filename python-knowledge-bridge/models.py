@@ -56,6 +56,16 @@ class TripleHit(CamelModel):
     provenance: Optional[TripleProvenance] = None
 
 
+class CommunityHit(CamelModel):
+    community_id: str
+    title: str
+    hub_entities: List[str] = Field(default_factory=list)
+    key_relations: List[str] = Field(default_factory=list)
+    triple_count: int = 0
+    score: float = 0.0
+    summary: str = ""
+
+
 class RetrieveResponse(CamelModel):
     question: str
     entities: List[EntityHit]
@@ -63,6 +73,8 @@ class RetrieveResponse(CamelModel):
     prompt: str
     has_evidence: bool
     prompt_template: str = "make_qa4ft.prompt_template"
+    community_summaries: List[CommunityHit] = Field(default_factory=list)
+    retrieval_level: str = "LOW_LEVEL"
 
 
 class TtsSynthesizeRequest(CamelModel):

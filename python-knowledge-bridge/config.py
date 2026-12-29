@@ -34,6 +34,8 @@ class Settings:
     scoring_cache_size: int = 2048
     hybrid_ppr_passage_weight: float = 0.05
     hybrid_ppr_recognition_filter: bool = True
+    dual_level_community_enabled: bool = True
+    dual_level_max_communities: int = 3
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -67,6 +69,12 @@ class Settings:
             hybrid_ppr_passage_weight = 0.05
         recog_env = (os.getenv("HYBRID_PPR_RECOGNITION_FILTER") or "true").strip().lower()
         hybrid_ppr_recognition_filter = recog_env not in {"0", "false", "no", "off"}
+        dual_env = (os.getenv("BRIDGE_DUAL_LEVEL_COMMUNITY_ENABLED") or "true").strip().lower()
+        dual_level_community_enabled = dual_env not in {"0", "false", "no", "off"}
+        try:
+            dual_level_max_communities = max(1, min(6, int(os.getenv("BRIDGE_DUAL_LEVEL_MAX_COMMUNITIES", "3"))))
+        except ValueError:
+            dual_level_max_communities = 3
 
         return cls(
             bridge_root=bridge_root,
@@ -93,4 +101,6 @@ class Settings:
             scoring_cache_size=scoring_cache_size,
             hybrid_ppr_passage_weight=hybrid_ppr_passage_weight,
             hybrid_ppr_recognition_filter=hybrid_ppr_recognition_filter,
+            dual_level_community_enabled=dual_level_community_enabled,
+            dual_level_max_communities=dual_level_max_communities,
         )

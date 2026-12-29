@@ -11,6 +11,7 @@ LOG = logging.getLogger("knowledge_service")
 from config import Settings
 from entity_resolver import EntityResolver
 from models import (
+    CommunityHit,
     EntityHit,
     FailedTripleItem,
     GraphSnapshotResponse,
@@ -21,6 +22,7 @@ from models import (
     TriplesUpsertRequest,
     TriplesUpsertResponse,
 )
+from community_index import TopicCommunityIndex
 from nebula_retriever import NebulaRetriever
 from ppr_hybrid_ranker import PprHybridIndex
 from prompt_builder import build_original_prompt
@@ -62,6 +64,7 @@ class KnowledgeService:
             )
         self._triple_cache: Dict[int, Tuple[float, List[List[str]]]] = {}
         self._ppr_index_cache: Dict[int, Tuple[float, PprHybridIndex]] = {}
+        self._community_index_cache: Dict[int, Tuple[float, TopicCommunityIndex]] = {}
         self._cache_lock = threading.RLock()
         self._space_locks: Dict[int, threading.Lock] = {}
 
@@ -134,6 +137,28 @@ class KnowledgeService:
                     triples=triples,
                 )
 
+        use_dual_level = bool(
+            request.top_k
+            and space_id >= 2
+            and getattr(self.settings, "dual_level_community_enabled", True)
+        )
+        community_hits: List[CommunityHit] = []
+        retrieval_level = "LOW_LEVEL"
+        if use_dual_level:
+            comm_index = self._community_index(space_id)
+            if comm_index is not None and comm_index.should_activate_dual_level(request.question, seed_names):
+                max_comms = int(getattr(self.settings, "dual_level_max_communities", 3))
+                community_hits, bridge_rows = comm_index.retrieve_communities(
+                    request.question, seed_names, max_communities=max_comms
+                )
+                if community_hits:
+                    retrieval_level = "DUAL_LEVEL"
+                for row in bridge_rows:
+                    key = (row[0], row[1], row[2])
+                    if key not in seen:
+                        seen.add(key)
+                        triples.append(row)
+
         scores = self._invoke_scorer(request.question, triples, space_id=space_id)
 
         # Select the highest scoring candidates first. Prompt formatting itself
@@ -181,6 +206,8 @@ class KnowledgeService:
             triples=triple_hits,
             prompt=prompt,
             has_evidence=bool(triple_hits),
+            community_summaries=community_hits,
+            retrieval_level=retrieval_level,
         )
 
     def _space_lock(self, space_id: int) -> threading.Lock:
@@ -219,6 +246,7 @@ class KnowledgeService:
             with self._cache_lock:
                 self._triple_cache[space_id] = (now, cleaned)
                 self._ppr_index_cache.pop(space_id, None)
+                self._community_index_cache.pop(space_id, None)
             return cleaned
 
     def _invoke_scorer(self, question: str, triples: Sequence[Sequence[str]], space_id: int) -> List[float]:
@@ -249,6 +277,25 @@ class KnowledgeService:
         )
         with self._cache_lock:
             self._ppr_index_cache[int_sid] = (stamp, index)
+        return index
+
+    def _community_index(self, space_id: int) -> Optional[TopicCommunityIndex]:
+        int_sid = int(space_id)
+        if int_sid < 2:
+            return None
+        catalog = self._triple_catalog(int_sid)
+        if not catalog:
+            return None
+        with self._cache_lock:
+            triple_entry = self._triple_cache.get(int_sid)
+            stamp = triple_entry[0] if triple_entry else time.time()
+            cached = self._community_index_cache.get(int_sid)
+            if cached and cached[0] == stamp:
+                return cached[1]
+        provenance_entries = self.provenance_index.entries_for_space(int_sid)
+        index = TopicCommunityIndex(catalog, provenance_entries=provenance_entries or None)
+        with self._cache_lock:
+            self._community_index_cache[int_sid] = (stamp, index)
         return index
 
     def get_graph_snapshot(self, space_id: int = 3, max_triples: int = 10000) -> GraphSnapshotResponse:
@@ -416,6 +463,7 @@ class KnowledgeService:
         with self._cache_lock:
             self._triple_cache.pop(space_id, None)
             self._ppr_index_cache.pop(space_id, None)
+            self._community_index_cache.pop(space_id, None)
         if hasattr(self.scorer, "invalidate_space"):
             self.scorer.invalidate_space(space_id)
 

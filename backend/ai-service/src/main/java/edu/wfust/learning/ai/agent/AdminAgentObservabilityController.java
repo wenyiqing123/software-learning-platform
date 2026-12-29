@@ -2,6 +2,8 @@ package edu.wfust.learning.ai.agent;
 
 import edu.wfust.learning.ai.agent.eval.GoldenEvalHarnessService;
 import edu.wfust.learning.ai.agent.eval.GoldenEvalModels.GoldenEvalEnvelope;
+import edu.wfust.learning.ai.agent.eval.StudentSimulacraService;
+import edu.wfust.learning.ai.agent.eval.StudentSimulacraService.SimulacraEnvelope;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -21,19 +23,22 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminAgentObservabilityController {
     private final AgentObservabilityStore observabilityStore;
     private final GoldenEvalHarnessService goldenEvalHarnessService;
+    private final StudentSimulacraService studentSimulacraService;
 
     public AdminAgentObservabilityController(AgentObservabilityStore observabilityStore) {
-        this(observabilityStore, new GoldenEvalHarnessService());
+        this(observabilityStore, new GoldenEvalHarnessService(), new StudentSimulacraService());
     }
 
     @Autowired
     public AdminAgentObservabilityController(
             AgentObservabilityStore observabilityStore,
-            ObjectProvider<GoldenEvalHarnessService> goldenEvalProvider
+            ObjectProvider<GoldenEvalHarnessService> goldenEvalProvider,
+            ObjectProvider<StudentSimulacraService> simulacraProvider
     ) {
         this(
                 observabilityStore,
-                goldenEvalProvider == null ? new GoldenEvalHarnessService() : goldenEvalProvider.getIfAvailable(GoldenEvalHarnessService::new)
+                goldenEvalProvider == null ? new GoldenEvalHarnessService() : goldenEvalProvider.getIfAvailable(GoldenEvalHarnessService::new),
+                simulacraProvider == null ? new StudentSimulacraService() : simulacraProvider.getIfAvailable(StudentSimulacraService::new)
         );
     }
 
@@ -41,10 +46,21 @@ public class AdminAgentObservabilityController {
             AgentObservabilityStore observabilityStore,
             GoldenEvalHarnessService goldenEvalHarnessService
     ) {
+        this(observabilityStore, goldenEvalHarnessService, new StudentSimulacraService());
+    }
+
+    public AdminAgentObservabilityController(
+            AgentObservabilityStore observabilityStore,
+            GoldenEvalHarnessService goldenEvalHarnessService,
+            StudentSimulacraService studentSimulacraService
+    ) {
         this.observabilityStore = observabilityStore;
         this.goldenEvalHarnessService = goldenEvalHarnessService == null
                 ? new GoldenEvalHarnessService()
                 : goldenEvalHarnessService;
+        this.studentSimulacraService = studentSimulacraService == null
+                ? new StudentSimulacraService()
+                : studentSimulacraService;
     }
 
     @GetMapping("/overview")
@@ -62,5 +78,15 @@ public class AdminAgentObservabilityController {
     @PostMapping("/golden-eval/run")
     public GoldenEvalEnvelope runGoldenEval() {
         return goldenEvalHarnessService.runEvaluation();
+    }
+
+    @GetMapping("/simulacra/latest")
+    public SimulacraEnvelope latestSimulacra() {
+        return studentSimulacraService.getLatest();
+    }
+
+    @PostMapping("/simulacra/run")
+    public SimulacraEnvelope runSimulacra() {
+        return studentSimulacraService.runSimulation();
     }
 }

@@ -13,6 +13,7 @@ import type {
   ExperimentGroup,
   ExperimentTask,
   GoldenEvalEnvelope,
+  SimulacraEnvelope,
   PptPipelineCommitOutcome,
   PptPipelineCommitRequest,
   PptPipelineJobSummary,
@@ -116,6 +117,12 @@ export const fetchLatestGoldenEval = () =>
 
 export const runGoldenEval = () =>
   api.post<GoldenEvalEnvelope>('/ai/admin/agent-observability/golden-eval/run').then((r) => r.data)
+
+export const fetchLatestSimulacra = () =>
+  api.get<SimulacraEnvelope>('/ai/admin/agent-observability/simulacra/latest').then((r) => r.data)
+
+export const runSimulacraSimulation = () =>
+  api.post<SimulacraEnvelope>('/ai/admin/agent-observability/simulacra/run').then((r) => r.data)
 
 export async function createPptPipelineJob(formData: FormData): Promise<PptPipelineJobSummary> {
   const sendRequest = () => {

@@ -11,6 +11,7 @@ import LearningAnalyticsCharts from '../components/LearningAnalyticsCharts.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
 import StudyPortfolioHandoutPanel from '../components/StudyPortfolioHandoutPanel.vue'
+import DialogueTrajectoryPanel from '../components/DialogueTrajectoryPanel.vue'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { useObservableProgress } from '../composables/useObservableProgress'
 import { vReveal } from '../directives/vReveal'
@@ -382,6 +383,7 @@ onBeforeUnmount(() => {
             <button type="submit" class="button button-dark button-small" data-testid="report-goal-save">保存目标</button>
           </form>
         </section>
+        <DialogueTrajectoryPanel class="no-print" />
         <div v-if="report.diagnosisClosure && report.diagnosisClosure.completedCycles > 0" class="report-closure-strip" data-testid="report-closure-strip">
           <strong>认知诊断与再诊断闭环进展</strong>
           <span>已完成 <AnimatedNumber :value="report.diagnosisClosure.completedCycles" :ready="Boolean(report)" /> 轮学习路径闭环 · 攻克薄弱知识点 <AnimatedNumber :value="report.diagnosisClosure.resolvedWeakPoints" :ready="Boolean(report)" /> 项 · 平均掌握度提升 <AnimatedNumber :value="report.diagnosisClosure.averageGain" :ready="Boolean(report)" decimals="auto" show-plus-sign suffix="%" /></span>

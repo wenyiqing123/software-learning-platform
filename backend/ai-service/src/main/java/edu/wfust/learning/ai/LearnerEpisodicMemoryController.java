@@ -1,6 +1,8 @@
 package edu.wfust.learning.ai;
 
+import edu.wfust.learning.ai.agent.memory.AclSafeRedisDialogueTrajectoryStore;
 import edu.wfust.learning.ai.agent.memory.AclSafeRedisEpisodicMemoryStore;
+import edu.wfust.learning.ai.agent.memory.DialogueMasteryTrajectoryModels.DialogueTrajectorySnapshot;
 import edu.wfust.learning.ai.agent.memory.EpisodicMemoryModels.EpisodicMemorySnapshot;
 import edu.wfust.learning.ai.agent.memory.EpisodicMemoryModels.MisconceptionSource;
 import edu.wfust.learning.ai.agent.memory.EpisodicMemoryModels.VerificationOutcome;
@@ -8,6 +10,7 @@ import edu.wfust.learning.common.pedagogy.UnderstandingEvidenceAssessor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
@@ -30,9 +33,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class LearnerEpisodicMemoryController {
 
     private final AclSafeRedisEpisodicMemoryStore episodicMemoryStore;
+    private final AclSafeRedisDialogueTrajectoryStore dialogueTrajectoryStore;
 
     public LearnerEpisodicMemoryController(AclSafeRedisEpisodicMemoryStore episodicMemoryStore) {
+        this(episodicMemoryStore, null);
+    }
+
+    @Autowired
+    public LearnerEpisodicMemoryController(
+            AclSafeRedisEpisodicMemoryStore episodicMemoryStore,
+            AclSafeRedisDialogueTrajectoryStore dialogueTrajectoryStore
+    ) {
         this.episodicMemoryStore = episodicMemoryStore;
+        this.dialogueTrajectoryStore = dialogueTrajectoryStore;
     }
 
     @GetMapping
@@ -89,6 +102,24 @@ public class LearnerEpisodicMemoryController {
     @DeleteMapping
     public EpisodicMemorySnapshot clearAll(Authentication authentication) {
         return episodicMemoryStore.clearAll(resolveUserId(authentication));
+    }
+
+    @GetMapping("/dialogue-trajectory")
+    public DialogueTrajectorySnapshot getDialogueTrajectory(Authentication authentication) {
+        if (dialogueTrajectoryStore == null) {
+            return new DialogueTrajectorySnapshot(java.util.List.of(), 0,
+                    edu.wfust.learning.ai.agent.memory.DialogueMasteryTrajectoryModels.METHODOLOGY_NOTE, "");
+        }
+        return dialogueTrajectoryStore.loadSnapshot(resolveUserId(authentication));
+    }
+
+    @DeleteMapping("/dialogue-trajectory")
+    public DialogueTrajectorySnapshot clearDialogueTrajectory(Authentication authentication) {
+        if (dialogueTrajectoryStore == null) {
+            return new DialogueTrajectorySnapshot(java.util.List.of(), 0,
+                    edu.wfust.learning.ai.agent.memory.DialogueMasteryTrajectoryModels.METHODOLOGY_NOTE, "");
+        }
+        return dialogueTrajectoryStore.clearAll(resolveUserId(authentication));
     }
 
     private static String resolveUserId(Authentication authentication) {
