@@ -1951,3 +1951,74 @@ export interface GoldenEvalEnvelope {
   report?: GoldenEvalReport | null
 }
 
+// === 八项顶会前沿创新契约 ===
+
+export type TeacherQaDraftStrategy = 'SOCRATIC_PROBE' | 'MISCONCEPTION_CONTRAST' | 'STEPWISE_SCAFFOLD'
+export interface TeacherQaDraftRequest {
+  questionId?: number | null
+  questionText: string
+  knowledgePointHint?: string
+  strategy?: TeacherQaDraftStrategy
+  learnerWeakContext?: string
+}
+export interface TeacherQaDraftResponse {
+  strategy: TeacherQaDraftStrategy | string
+  strategyLabel: string
+  draftReply: string
+  pedagogicalMoves: string[]
+  groundedTriples: string[]
+  source: 'LLM' | 'RULE_FALLBACK' | string
+  fallbackReason?: string
+}
+
+export type VariantBloomLevel = 'REMEMBER' | 'UNDERSTAND' | 'APPLY' | 'ANALYZE'
+export interface GenerateVariantDraftsRequest {
+  courseId: number
+  knowledgePointId: number
+  knowledgePointName: string
+  bloomLevel: VariantBloomLevel
+  count: number
+}
+export interface VariantOptionItem { key: string; text: string }
+export interface VariantDistractorRationale {
+  optionKey: string
+  flawType: string
+  flawLabel: string
+  rationale: string
+}
+export interface VariantDifficultySignals {
+  bloomLevel: string
+  bloomLabel: string
+  bloomWeight: number
+  subgraphTripleCount: number
+  entityDegree: number
+  distractorPlausibility: number
+  estimatedDifficulty: number
+}
+export interface VariantQuestionDraft {
+  draftId: string
+  courseId: number
+  knowledgePointId: number
+  type: string
+  stem: string
+  options: VariantOptionItem[]
+  answer: string[]
+  explanation: string
+  difficulty: number
+  bloomLevel: string
+  sourceTriple: string
+  difficultySignals: VariantDifficultySignals
+  distractorRationales: VariantDistractorRationale[]
+}
+export interface VariantQuestionDraftResponse {
+  courseId: number
+  knowledgePointId: number
+  knowledgePointName: string
+  bloomLevel: string
+  source: 'LLM_REFINED' | 'RULE_FALLBACK' | string
+  graphTripleCount: number
+  drafts: VariantQuestionDraft[]
+  importJsonPreview: Array<Record<string, unknown>>
+  notice: string
+}
+

@@ -7,6 +7,7 @@ import SectionHeading from '../components/SectionHeading.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
+import QuestionBankVariantFactoryPanel from '../components/QuestionBankVariantFactoryPanel.vue'
 import { formatBytes, useObservableProgress } from '../composables/useObservableProgress'
 import { useFormBaseline, useUnsavedChanges } from '../composables/useUnsavedChanges'
 import { vSquashTrack } from '../directives/vSquashTrack'
@@ -372,6 +373,12 @@ onMounted(async () => { loading.value = true; await loadCourses(); await loadVer
         </article>
       </section>
       <section v-if="importResult" class="import-result" aria-live="polite"><strong>本批次：共 {{ importResult.totalRows }} 条，成功 {{ importResult.successCount }} 条，错误 {{ importResult.errorCount }} 条</strong><ul><li v-for="item in importResult.errors" :key="item.rowNumber">第 {{ item.rowNumber }} 行：{{ item.message }}</li></ul></section>
+      <QuestionBankVariantFactoryPanel
+        v-if="workspaceView !== 'versions'"
+        :course-id="selectedCourseId"
+        :disabled="working"
+        @fill-import-json="(text) => { questionsJson = text; notice = '已将图谱变式题草稿填入导入区，请人工审校后导入草稿版本。' }"
+      />
       <section v-if="workspaceView !== 'import'" class="version-list"><div class="panel-heading"><div><p class="eyebrow">VERSION HISTORY</p><h2>版本记录</h2></div></div><RealProgressBar data-testid="question-bank-publish-progress" :visible="publishing" mode="indeterminate" size="compact" :show-percentage="false" label="正在发布题库版本并归档旧版本…" :detail="`已等待 ${publishElapsed}s`" /><div v-if="!versions.length" class="empty-state">暂无题库版本，请先创建导入草稿。</div><div v-else class="version-table"><div v-for="version in versions" :key="version.id" class="version-row"><div><strong>{{ version.versionName }}</strong><small>{{ version.sourceFilename || '未填写来源文件' }} · {{ version.questionCount }} 条题目</small></div><span :class="['status-tag', version.status.toLowerCase()]">{{ version.status === 'DRAFT' ? '草稿' : version.status === 'PUBLISHED' ? '已发布' : '已归档' }}</span><div class="version-row-actions"><button type="button" class="text-button" :data-testid="'preview-version-' + version.id" @click="togglePreview(version.id)">{{ previewVersionId === version.id ? '收起题目' : '预览题目' }}</button><button v-if="version.status === 'DRAFT'" class="text-button" :aria-label="'发布题库版本 ' + version.id" :disabled="working || version.questionCount === 0" @click="publishVersion(version.id)">发布版本</button></div></div></div>
       <div v-if="previewVersionId !== null" class="version-preview-panel" data-testid="version-preview-panel">
         <h3>版本 #{{ previewVersionId }} 题目明细</h3>

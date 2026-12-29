@@ -17,6 +17,7 @@ import ContentSkeleton from '../components/ContentSkeleton.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
+import TeacherQaCopilotBar from '../components/TeacherQaCopilotBar.vue'
 import { vReveal } from '../directives/vReveal'
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
@@ -697,6 +698,13 @@ onBeforeUnmount(() => {
         </div>
 
         <form class="unresolved-reply-form form-section" @submit.prevent="submitReply">
+          <TeacherQaCopilotBar
+            :question-id="selectedItem.id"
+            :question-text="selectedItem.questionText"
+            :knowledge-point-hint="selectedItem.knowledgePointHint"
+            :disabled="submitting"
+            @apply-draft="(text) => { draftReply = text }"
+          />
           <label class="unresolved-reply-label form-label" for="admin-teacher-reply-input">
             <span>教师权威解答（支持 Markdown 排版）<span class="form-required" aria-hidden="true">*</span></span>
             <small v-if="selectedItem.repliedAt">

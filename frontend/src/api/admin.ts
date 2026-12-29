@@ -17,11 +17,15 @@ import type {
   PptPipelineCommitRequest,
   PptPipelineJobSummary,
   PptPipelineJobView,
+  TeacherQaDraftRequest,
+  TeacherQaDraftResponse,
   TeacherQaExtractRequest,
   TeacherQaExtractResponse,
   TeacherQaGraphUpsertRequest,
   TeacherQaGraphUpsertResponse,
   UnresolvedQuestionStatus,
+  GenerateVariantDraftsRequest,
+  VariantQuestionDraftResponse,
 } from './types'
 
 export const adminExperimentTasks = () => api.get<ExperimentTask[]>('/admin/experiment-tasks').then((r) => r.data)
@@ -92,6 +96,12 @@ export const replyAdminUnresolvedQuestion = (id: number, replyContent: string) =
 
 export const extractTeacherQaTriples = (payload: TeacherQaExtractRequest) =>
   api.post<TeacherQaExtractResponse>('/ai/admin/teacher-qa-graph/extract', payload, { timeout: 90_000 }).then((r) => r.data)
+
+export const draftTeacherQaReply = (payload: TeacherQaDraftRequest) =>
+  api.post<TeacherQaDraftResponse>('/ai/admin/teacher-qa-graph/draft-reply', payload, { timeout: 65_000 }).then((r) => r.data)
+
+export const generateVariantQuestionDrafts = (payload: GenerateVariantDraftsRequest) =>
+  api.post<VariantQuestionDraftResponse>('/ai/admin/question-bank/generate-drafts', payload, { timeout: 65_000 }).then((r) => r.data)
 
 export const upsertTeacherQaTriples = (id: number, payload: TeacherQaGraphUpsertRequest) =>
   api.post<TeacherQaGraphUpsertResponse>(`/admin/unresolved-questions/${id}/graph-upsert`, payload).then((r) => r.data)
