@@ -2240,3 +2240,134 @@ export interface DebateVerdictResponse {
   source: string
 }
 
+export interface MmdDiagnosticIssue {
+  code: string
+  severity: 'ERROR' | 'WARN' | 'INFO' | string
+  summary: string
+  hint: string
+  relatedNodes: string[]
+}
+export interface MmdDiagnoseResponse {
+  topic: string
+  graphAvailable: boolean
+  evidenceCount: number
+  evidenceTriples: string[]
+  diagnostic: {
+    diagramType: string
+    syntaxValid: boolean
+    nodeCount: number
+    edgeCount: number
+    score: number
+    conceptCoverage: number
+    coveredConcepts: string[]
+    missingConceptHints: string[]
+    issues: MmdDiagnosticIssue[]
+    socraticPrompts: string[]
+  }
+}
+
+export interface ClinicCodeLine {
+  lineNo: number
+  text: string
+}
+export interface ClinicCasePublicView {
+  caseId: string
+  title: string
+  language: string
+  difficulty: string
+  scenario: string
+  lines: ClinicCodeLine[]
+  principleOptions: string[]
+}
+export interface ClinicEvaluateResponse {
+  evaluation: {
+    caseId: string
+    score: number
+    principleMatched: boolean
+    expectedPrinciple: string
+    matchedLines: number[]
+    missedLines: number[]
+    lineF1: number
+    matchedKeywords: string[]
+    missedKeywords: string[]
+    diagnosisSummary: string
+    beforeSnippet: string
+    afterSnippet: string
+    counterfactualExplanation: string
+    relatedConcepts: string[]
+  }
+  graphAvailable: boolean
+  evidenceTriples: string[]
+}
+
+export interface FadedExampleOption {
+  key: string
+  text: string
+}
+export interface FadedExampleStage1Step {
+  stepOrder: number
+  subject: string
+  predicate: string
+  object: string
+  explanation: string
+}
+export interface FadedExampleGenerateResponse {
+  sessionId: string
+  topic: string
+  graphAvailable: boolean
+  stage1Chain: FadedExampleStage1Step[]
+  stage2Prompt: string
+  stage2Options: FadedExampleOption[]
+  stage3Prompt: string
+  stage3Options: FadedExampleOption[]
+  academicNote: string
+}
+export interface FadedExampleVerifyResponse {
+  sessionId: string
+  stage: number
+  correct: boolean
+  feedback: string
+  expectedHint: string
+}
+
+export interface MisconceptionOverlayNode {
+  knowledgePointId: number
+  knowledgePointName: string
+  averageMastery: number
+  wrongCount: number
+  wrongLearners: number
+  commonErrorType: string
+  stuckTriple: string
+  heatScore: number
+  recommendedActions: string[]
+}
+export interface MisconceptionOverlayEdge {
+  sourcePointId: number
+  targetPointId: number
+  relationLabel: string
+}
+export interface MisconceptionOverlayResponse {
+  courseId?: number | null
+  courseName: string
+  days: number
+  nodes: MisconceptionOverlayNode[]
+  edges: MisconceptionOverlayEdge[]
+  briefNotice: string
+}
+
+export interface CounterfactualChallengeResponse {
+  challengeId: string
+  anchorSubject: string
+  anchorPredicate: string
+  anchorObject: string
+  scenarioPrompt: string
+  guidingHint: string
+}
+export interface CounterfactualVerifyResponse {
+  challengeId: string
+  passed: boolean
+  score: number
+  feedback: string
+  expectedMechanism: string
+}
+

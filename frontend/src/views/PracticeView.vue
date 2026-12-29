@@ -11,6 +11,7 @@ import WrongQuestionWorkbenchModal from '../components/WrongQuestionWorkbenchMod
 import PracticeQuestionCard from '../components/PracticeQuestionCard.vue'
 import PracticeMockExamPanel from '../components/PracticeMockExamPanel.vue'
 import CaseRubricPracticePanel from '../components/CaseRubricPracticePanel.vue'
+import CodeReviewClinicPanel from '../components/CodeReviewClinicPanel.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import {
@@ -84,12 +85,24 @@ const isWrongBookTimedExam = computed(
   () => route.query.mode === 'exam' && route.query.source === 'wrong-book' && batchIds.value.length > 0,
 )
 const showFilterToolbar = computed(() => !targeted.value && !isBatch.value && route.query.knowledgePointId === undefined)
-const practiceMode = ref<'drill' | 'exam' | 'case-rubric'>(
-  route.query.mode === 'exam' ? 'exam' : (route.query.mode === 'case-rubric' ? 'case-rubric' : 'drill'),
+const practiceMode = ref<'drill' | 'exam' | 'case-rubric' | 'code-clinic'>(
+  route.query.mode === 'exam'
+    ? 'exam'
+    : route.query.mode === 'case-rubric'
+    ? 'case-rubric'
+    : route.query.mode === 'code-clinic'
+    ? 'code-clinic'
+    : 'drill',
 )
 watch(() => route.query.mode, (next) => {
   if (showFilterToolbar.value) {
-    practiceMode.value = next === 'exam' ? 'exam' : (next === 'case-rubric' ? 'case-rubric' : 'drill')
+    practiceMode.value = next === 'exam'
+      ? 'exam'
+      : next === 'case-rubric'
+      ? 'case-rubric'
+      : next === 'code-clinic'
+      ? 'code-clinic'
+      : 'drill'
   }
 })
 
@@ -585,6 +598,17 @@ onBeforeUnmount(() => {
         >
           案例简答自测
         </button>
+        <button
+          type="button"
+          role="tab"
+          class="practice-mode-btn"
+          :class="{ active: practiceMode === 'code-clinic' }"
+          :aria-selected="practiceMode === 'code-clinic'"
+          data-testid="practice-mode-code-clinic"
+          @click="practiceMode = 'code-clinic'"
+        >
+          代码走查诊所
+        </button>
       </div>
     </SectionHeading>
     <PracticeMockExamPanel
@@ -594,6 +618,7 @@ onBeforeUnmount(() => {
     />
     <PracticeMockExamPanel v-else-if="showFilterToolbar && practiceMode === 'exam'" />
     <CaseRubricPracticePanel v-else-if="showFilterToolbar && practiceMode === 'case-rubric'" />
+    <CodeReviewClinicPanel v-else-if="showFilterToolbar && practiceMode === 'code-clinic'" />
     <template v-else>
     <section
       v-if="showFilterToolbar && (courses.length > 0 || rawQuestions.length > 1)"

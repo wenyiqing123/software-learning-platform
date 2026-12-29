@@ -23,6 +23,9 @@ import {
 } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import MermaidDiagram from './MermaidDiagram.vue'
+import MermaidModelingDiagnosticPanel from './MermaidModelingDiagnosticPanel.vue'
+import { apiError, learningApi } from '../api/client'
+import type { MmdDiagnoseResponse } from '../api/types'
 import type {
   LocalDirectoryFileEntry,
   PendingLocalWritePreview,
@@ -725,6 +728,32 @@ watch(chosenCourseId, (nextCourseId) => {
   }
 })
 
+const mmdDiagBusy = ref(false)
+const mmdDiagError = ref('')
+const mmdDiagResult = ref<MmdDiagnoseResponse | null>(null)
+
+async function runMmdDiagnose() {
+  if (!activeFile.value || activeFile.value.extension !== '.mmd' || mmdDiagBusy.value) return
+  if (typeof learningApi.diagnoseWorkspaceMermaid !== 'function') return
+  mmdDiagBusy.value = true
+  mmdDiagError.value = ''
+  try {
+    mmdDiagResult.value = await learningApi.diagnoseWorkspaceMermaid({
+      mermaidCode: activeFile.value.content,
+      filename: activeFile.value.filename,
+    })
+  } catch (cause) {
+    mmdDiagError.value = apiError(cause, '建模语义诊断暂不可用，请稍后重试。')
+  } finally {
+    mmdDiagBusy.value = false
+  }
+}
+
+watch(activeFile, () => {
+  mmdDiagResult.value = null
+  mmdDiagError.value = ''
+})
+
 function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(bytes))} B`
   return `${(bytes / 1024).toFixed(1)} KB`
@@ -1392,6 +1421,16 @@ onBeforeUnmount(() => {
 
                 <div class="ws-actions-bar">
                   <button
+                    v-if="activeFile.extension === '.mmd'"
+                    type="button"
+                    class="button button-outline button-small"
+                    :disabled="mmdDiagBusy"
+                    data-testid="ws-mmd-diagnose-btn"
+                    @click="runMmdDiagnose"
+                  >
+                    <span>{{ mmdDiagBusy ? '诊断中...' : '图谱建模诊断' }}</span>
+                  </button>
+                  <button
                     type="button"
                     class="button button-outline button-small"
                     :disabled="downloading"
@@ -1529,7 +1568,15 @@ onBeforeUnmount(() => {
             >
               <div class="ws-preview-doc">
                 <MarkdownContent v-if="activeFile.extension === '.md'" :content="activeFile.content" />
-                <MermaidDiagram v-else-if="activeFile.extension === '.mmd'" :code="activeFile.content" />
+                <template v-else-if="activeFile.extension === '.mmd'">
+                  <p v-if="mmdDiagError" class="ws-inline-error" role="alert">{{ mmdDiagError }}</p>
+                  <MermaidModelingDiagnosticPanel
+                    v-if="mmdDiagResult"
+                    :result="mmdDiagResult"
+                    @close="mmdDiagResult = null"
+                  />
+                  <MermaidDiagram :code="activeFile.content" />
+                </template>
                 <div v-else-if="activeFile.extension === '.csv'" class="ws-csv-wrap">
                   <table class="ws-csv-table">
                     <thead>

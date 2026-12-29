@@ -3,13 +3,20 @@ import { SseDecoder } from '../domain/sse'
 import type {
   ApproveHitlPayload,
   CasePromptResponse,
+  ClinicCasePublicView,
+  ClinicEvaluateResponse,
   ConceptMapChallengeResponse,
   ConceptMapEvaluationResponse,
   ConceptMapStudentEdge,
+  CounterfactualChallengeResponse,
+  CounterfactualVerifyResponse,
   DebateTopicOption,
   DebateVerdictResponse,
   DialogueTrajectorySnapshot,
   EvaluateCaseResponse,
+  FadedExampleGenerateResponse,
+  FadedExampleVerifyResponse,
+  MmdDiagnoseResponse,
   StartDebateResponse,
   EpisodicMemorySnapshot,
   FeynmanEvaluateRequest,
@@ -384,4 +391,29 @@ export const startArchitectureDebate = (payload: { proConcept: string; conConcep
 
 export const submitDebateVerdict = (payload: { debateId: string; verdictText: string }) =>
   api.post<DebateVerdictResponse>('/ai/debate/verdict', payload, { timeout: 65_000 }).then((r) => r.data)
+
+export const diagnoseWorkspaceMermaid = (payload: { mermaidCode: string; topic?: string; filename?: string }) =>
+  api.post<MmdDiagnoseResponse>('/ai/workspace/mmd-diagnose', payload).then((r) => r.data)
+
+export const listCodeClinicCases = () =>
+  api.get<ClinicCasePublicView[]>('/ai/code-clinic/cases').then((r) => r.data)
+
+export const evaluateCodeClinic = (payload: {
+  caseId: string
+  identifiedLines: number[]
+  selectedPrinciple: string
+  refactorIdea: string
+}) => api.post<ClinicEvaluateResponse>('/ai/code-clinic/evaluate', payload).then((r) => r.data)
+
+export const generateFadedExample = (payload: { topic: string }) =>
+  api.post<FadedExampleGenerateResponse>('/ai/faded-example/generate', payload).then((r) => r.data)
+
+export const verifyFadedExample = (payload: { sessionId: string; stage: 2 | 3; selectedKey: string }) =>
+  api.post<FadedExampleVerifyResponse>('/ai/faded-example/verify', payload).then((r) => r.data)
+
+export const generateCounterfactualChallenge = (payload: { triples: Array<{ subject: string; predicate: string; object: string }> }) =>
+  api.post<CounterfactualChallengeResponse>('/ai/tutor/counterfactual/generate', payload).then((r) => r.data)
+
+export const verifyCounterfactualChallenge = (payload: { challengeId: string; studentReasoning: string }) =>
+  api.post<CounterfactualVerifyResponse>('/ai/tutor/counterfactual/verify', payload).then((r) => r.data)
 
