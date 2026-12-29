@@ -564,39 +564,26 @@ function askAboutInspectedEntity(entity: string) {
   composerRef.value?.focus()
 }
 
-const STEP_HINT_STORAGE_KEY = 'slp-tutor-step-hint-sessions'
+import {
+  buildStepHintStorageKey,
+  loadStoredStepHintSessions,
+  saveStoredStepHintSessions,
+} from '../composables/tutor/useTutorStepHintState'
+import {
+  countUnreadTeacherReplies,
+  upsertUnresolvedQuestionItem,
+} from '../composables/tutor/useTutorUnresolvedEscalation'
 
 function stepHintStorageKey(uid: string | null = currentUserId.value): string {
-  return `${STEP_HINT_STORAGE_KEY}:${uid && uid.trim() ? uid.trim() : 'anon'}`
+  return buildStepHintStorageKey(uid)
 }
 
 function loadStepHintSessions(uid: string | null = currentUserId.value): Record<number, boolean> {
-  if (typeof window === 'undefined') return {}
-  try {
-    const raw = window.localStorage.getItem(stepHintStorageKey(uid))
-    if (!raw) return {}
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object') return {}
-    const clean: Record<number, boolean> = {}
-    for (const [key, value] of Object.entries(parsed)) {
-      const id = Number(key)
-      if (Number.isInteger(id) && id > 0 && typeof value === 'boolean') {
-        clean[id] = value
-      }
-    }
-    return clean
-  } catch {
-    return {}
-  }
+  return loadStoredStepHintSessions(uid)
 }
 
 function persistStepHintSessions(map: Record<number, boolean>, uid: string | null = currentUserId.value) {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem(stepHintStorageKey(uid), JSON.stringify(map))
-  } catch {
-    // 忽略存储配额限制或隐私模式写入失败
-  }
+  saveStoredStepHintSessions(map, uid)
 }
 
 const draftStepHint = ref(false)
@@ -1017,12 +1004,7 @@ const unresolvedByKey = computed<Record<string, StudentUnresolvedQuestion>>(() =
 })
 
 function mergeUnresolvedQuestion(item: StudentUnresolvedQuestion) {
-  const existingIdx = myUnresolvedQuestions.value.findIndex(q => q.id === item.id)
-  if (existingIdx >= 0) {
-    myUnresolvedQuestions.value = myUnresolvedQuestions.value.map(q => q.id === item.id ? item : q)
-  } else {
-    myUnresolvedQuestions.value = [item, ...myUnresolvedQuestions.value]
-  }
+  myUnresolvedQuestions.value = upsertUnresolvedQuestionItem(myUnresolvedQuestions.value, item)
   const msgId = item.messageId ?? item.tutorMessageId
   if (msgId != null) {
     localEscalations.value = {
@@ -1030,8 +1012,7 @@ function mergeUnresolvedQuestion(item: StudentUnresolvedQuestion) {
       [`id:${msgId}`]: item,
     }
   }
-  const unreadTotal = myUnresolvedQuestions.value.filter(q => q.status === 'RESOLVED' && !q.studentRead).length
-  teacherNotifications.setUnreadCount(unreadTotal)
+  teacherNotifications.setUnreadCount(countUnreadTeacherReplies(myUnresolvedQuestions.value))
 }
 
 async function loadMyUnresolvedQuestions() {
@@ -1045,8 +1026,7 @@ async function loadMyUnresolvedQuestions() {
     if (seq !== unresolvedLoadSeq || epoch !== sessionEpoch) return
     const list = Array.isArray(items) ? items : []
     myUnresolvedQuestions.value = list
-    const unreadTotal = list.filter(q => q.status === 'RESOLVED' && !q.studentRead).length
-    teacherNotifications.setUnreadCount(unreadTotal)
+    teacherNotifications.setUnreadCount(countUnreadTeacherReplies(list))
   } catch (cause) {
     if (seq !== unresolvedLoadSeq || epoch !== sessionEpoch) return
     unresolvedError.value = apiError(cause, '教师答疑记录加载失败')
