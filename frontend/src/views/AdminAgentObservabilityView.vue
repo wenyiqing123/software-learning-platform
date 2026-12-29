@@ -1445,7 +1445,7 @@ onBeforeUnmount(() => {
               <span>确定性内核离线黄金基准回归（0 Token · 论文实证导表）</span>
             </h2>
             <p class="obs-golden-desc">
-              直驱 6 类混合意图路由、CRAG 门控、KG-FVA 反事实微扰、运行时死循环护栏、EAPD 教学策略与 Space 3 跨图拓扑共 54 例基准用例。
+              直驱意图路由、CRAG 门控、KG-FVA 反事实微扰、死循环护栏、EAPD 策略、跨图拓扑、概念图对齐、KG-Rubric、变式题与 .mmd 建模、代码诊所与渐隐反事实共 10 套 78 例基准用例。
             </p>
           </div>
           <div class="obs-golden-actions">
@@ -1457,7 +1457,7 @@ onBeforeUnmount(() => {
               @click="executeGoldenEval"
             >
               <RefreshCw :size="14" aria-hidden="true" />
-              <span>{{ goldenEvalRunning ? '回归评测中…' : '运行 54 例黄金回归' }}</span>
+              <span>{{ goldenEvalRunning ? '回归评测中…' : '运行 78 例黄金回归' }}</span>
             </button>
             <button
               v-if="goldenEvalReport"
@@ -1533,7 +1533,7 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <p v-else class="obs-empty-inline">
-          尚未执行离线黄金基准回归；点击右上角「运行 54 例黄金回归」即可零 Token 生成可复现的模块级消融与回归实证表。
+          尚未执行离线黄金基准回归；点击右上角「运行 78 例黄金回归」即可零 Token 生成可复现的模块级消融与回归实证表。
         </p>
       </section>
 

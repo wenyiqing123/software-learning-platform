@@ -31,7 +31,18 @@ import edu.wfust.learning.common.faithfulness.FaithfulnessModels.EvidenceTripleI
 import edu.wfust.learning.common.faithfulness.FaithfulnessModels.FaithfulnessAuditReport;
 import edu.wfust.learning.common.faithfulness.FaithfulnessModels.QualifierInput;
 import edu.wfust.learning.common.faithfulness.KnowledgeFaithfulnessAuditor;
+import edu.wfust.learning.common.pedagogy.CodeReviewClinicEvaluator;
+import edu.wfust.learning.common.pedagogy.ConceptMapAlignmentEvaluator;
+import edu.wfust.learning.common.pedagogy.ConceptMapAlignmentEvaluator.ReferenceEdge;
+import edu.wfust.learning.common.pedagogy.ConceptMapAlignmentEvaluator.StudentEdge;
+import edu.wfust.learning.common.pedagogy.CounterfactualChallengeBuilder;
+import edu.wfust.learning.common.pedagogy.FadedWorkedExampleSynthesizer;
+import edu.wfust.learning.common.pedagogy.KgRubricEvaluator;
+import edu.wfust.learning.common.pedagogy.KgRubricEvaluator.RubricTriple;
+import edu.wfust.learning.common.pedagogy.MermaidModelingEvaluator;
 import edu.wfust.learning.common.pedagogy.PedagogicalModels.PedagogicalMove;
+import edu.wfust.learning.common.pedagogy.KgMisconceptionInjector.TripleFact;
+import edu.wfust.learning.common.pedagogy.VariantQuestionDraftSynthesizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -58,7 +69,7 @@ import java.util.function.Supplier;
 @Service
 public class GoldenEvalHarnessService {
     private static final Logger log = LoggerFactory.getLogger(GoldenEvalHarnessService.class);
-    static final String BENCHMARK_VERSION = "2026.4-Golden-54";
+    static final String BENCHMARK_VERSION = "2026.5-Golden-78";
     static final Duration CACHE_TTL = Duration.ofHours(24);
 
     private final AgentScopeProperties properties;
@@ -123,7 +134,7 @@ public class GoldenEvalHarnessService {
         try {
             long t0 = System.nanoTime();
             List<CaseFailureDetail> failures = new ArrayList<>();
-            List<SuiteEvalMetrics> suites = new ArrayList<>(6);
+            List<SuiteEvalMetrics> suites = new ArrayList<>(10);
 
             suites.add(runIntentRoutingSuite(failures));
             suites.add(runCragGateSuite(failures));
@@ -131,6 +142,10 @@ public class GoldenEvalHarnessService {
             suites.add(runRuntimeLoopGuardSuite(failures));
             suites.add(runEapdScaffoldSuite(failures));
             suites.add(runCrossGraphTopologySuite(failures));
+            suites.add(runConceptMapSuite(failures));
+            suites.add(runKgRubricSuite(failures));
+            suites.add(runVariantAndMermaidSuite(failures));
+            suites.add(runSeClinicAndFadedSuite(failures));
 
             int total = suites.stream().mapToInt(SuiteEvalMetrics::totalCases).sum();
             int passed = suites.stream().mapToInt(SuiteEvalMetrics::passedCases).sum();
@@ -707,6 +722,117 @@ public class GoldenEvalHarnessService {
                 round4(f1Sum / k),
                 ms
         );
+    }
+
+    private SuiteEvalMetrics runConceptMapSuite(List<CaseFailureDetail> failures) {
+        long t0 = System.nanoTime();
+        List<ReferenceEdge> refs = List.of(
+                new ReferenceEdge("需求分析", "前置于", "软件设计"),
+                new ReferenceEdge("软件设计", "前置于", "编码实现")
+        );
+        int passed = 0;
+        int tp = 0, fn = 0;
+        List<Boolean> checks = List.of(
+                ConceptMapAlignmentEvaluator.evaluate(List.of("需求分析", "软件设计", "编码实现"),
+                        List.of(new StudentEdge("需求分析", "前置于", "软件设计"), new StudentEdge("软件设计", "前置于", "编码实现")), refs).matchedCount() == 2,
+                ConceptMapAlignmentEvaluator.evaluate(List.of("需求分析", "软件设计"),
+                        List.of(new StudentEdge("软件设计", "前置于", "需求分析")), refs).reversedCount() == 1,
+                ConceptMapAlignmentEvaluator.evaluate(List.of("需求分析", "软件设计"),
+                        List.of(new StudentEdge("需求分析", "区别于", "软件设计")), refs).relationMismatchCount() == 1,
+                ConceptMapAlignmentEvaluator.evaluate(List.of("需求分析", "无关节点"),
+                        List.of(new StudentEdge("需求分析", "包含", "无关节点")), refs).extraneousCount() >= 1,
+                ConceptMapAlignmentEvaluator.evaluate(List.of("需求分析", "软件设计"), List.of(), refs).missingCount() == 2,
+                ConceptMapAlignmentEvaluator.evaluate(List.of("A", "B"),
+                        List.of(new StudentEdge("A", "前置于", "B")), List.of()).alignmentScore() >= 0
+        );
+        for (int i = 0; i < checks.size(); i++) {
+            if (checks.get(i)) { passed++; tp++; }
+            else { fn++; failures.add(new CaseFailureDetail("CONCEPT_MAP", "CM-0" + (i + 1), "概念图对齐回归", "passed", "failed")); }
+        }
+        return buildBinaryDetectionMetrics("CONCEPT_MAP", "概念图双对齐诊断", "Alignment F1", checks.size(), passed, tp, 0, fn, t0);
+    }
+
+    private SuiteEvalMetrics runKgRubricSuite(List<CaseFailureDetail> failures) {
+        long t0 = System.nanoTime();
+        var criteria = KgRubricEvaluator.buildCriteria("软件测试", List.of(
+                new RubricTriple("需求分析", "输出", "需求规格说明书"),
+                new RubricTriple("软件测试", "验证", "软件质量")
+        ));
+        int passed = 0;
+        int tp = 0, fn = 0;
+        List<Boolean> checks = List.of(
+                criteria.size() == 2,
+                KgRubricEvaluator.evaluate("需求分析输出需求规格说明书，软件测试验证软件质量", criteria).fullCount() == 2,
+                KgRubricEvaluator.evaluate("需求分析并非输出需求规格说明书", criteria).contradictedCount() >= 1,
+                KgRubricEvaluator.evaluate("无关闲聊内容", criteria).missingCount() == 2,
+                KgRubricEvaluator.evaluate("", criteria).totalScore() == 0,
+                KgRubricEvaluator.buildCriteria("空主题", List.of()).isEmpty()
+        );
+        for (int i = 0; i < checks.size(); i++) {
+            if (checks.get(i)) { passed++; tp++; }
+            else { fn++; failures.add(new CaseFailureDetail("KG_RUBRIC", "KR-0" + (i + 1), "案例透明采分回归", "passed", "failed")); }
+        }
+        return buildBinaryDetectionMetrics("KG_RUBRIC", "开放案例 KG-Rubric 采分", "Rubric F1", checks.size(), passed, tp, 0, fn, t0);
+    }
+
+    private SuiteEvalMetrics runVariantAndMermaidSuite(List<CaseFailureDetail> failures) {
+        long t0 = System.nanoTime();
+        var drafts = VariantQuestionDraftSynthesizer.synthesize(1L, 2L, "黑盒测试", "UNDERSTAND", 2, List.of(
+                new TripleFact("黑盒测试", "包含", "等价类划分"),
+                new TripleFact("等价类划分", "配合", "边界值分析"),
+                new TripleFact("黑盒测试", "区别于", "白盒测试")
+        ));
+        var revMmd = MermaidModelingEvaluator.evaluate("flowchart TD\nA[软件设计]-->B[需求分析]",
+                List.of(new MermaidModelingEvaluator.GraphTriple("需求分析", "先修", "软件设计")));
+        var cleanMmd = MermaidModelingEvaluator.evaluate("flowchart TD\nA[需求分析]-->B[软件设计]",
+                List.of(new MermaidModelingEvaluator.GraphTriple("需求分析", "先修", "软件设计")));
+        var badLayer = MermaidModelingEvaluator.evaluate("flowchart TD\nD[数据访问层]-->C[表现层]", List.of());
+        var noHdr = MermaidModelingEvaluator.evaluate("A-->B", List.of());
+
+        int passed = 0;
+        int tp = 0, fn = 0;
+        List<Boolean> checks = List.of(
+                !drafts.isEmpty() && "SINGLE".equals(drafts.getFirst().toV12ImportRow().get("type")),
+                !drafts.isEmpty() && drafts.getFirst().answer() != null && !drafts.getFirst().answer().isEmpty(),
+                revMmd.issues().stream().anyMatch(x -> "RELATION_DIRECTION_REVERSED".equals(x.code())),
+                cleanMmd.syntaxValid() && cleanMmd.score() == 100,
+                badLayer.issues().stream().anyMatch(x -> "LAYER_REVERSE_DEPENDENCY".equals(x.code())),
+                !noHdr.syntaxValid() && noHdr.issues().stream().anyMatch(x -> "MISSING_HEADER".equals(x.code()))
+        );
+        for (int i = 0; i < checks.size(); i++) {
+            if (checks.get(i)) { passed++; tp++; }
+            else { fn++; failures.add(new CaseFailureDetail("VARIANT_MERMAID", "VM-0" + (i + 1), "变式题契约与建模诊断", "passed", "failed")); }
+        }
+        return buildBinaryDetectionMetrics("VARIANT_MERMAID", "变式题 V12 与 .mmd 建模诊断", "Contract F1", checks.size(), passed, tp, 0, fn, t0);
+    }
+
+    private SuiteEvalMetrics runSeClinicAndFadedSuite(List<CaseFailureDetail> failures) {
+        long t0 = System.nanoTime();
+        var clinicOk = CodeReviewClinicEvaluator.evaluate("sql-concat-injection", List.of(2, 3, 4), "安全编码 / 防 SQL 注入", "PreparedStatement 预编译参数化占位符");
+        var clinicMiss = CodeReviewClinicEvaluator.evaluate("boundary-null-off-by-one", List.of(3), "单一职责原则 (SRP)", "越界");
+        var faded = FadedWorkedExampleSynthesizer.synthesize("需求分析", List.of(
+                new FadedWorkedExampleSynthesizer.Triple("需求分析", "输出", "需求规格说明书"),
+                new FadedWorkedExampleSynthesizer.Triple("需求规格说明书", "指导", "软件设计")
+        ));
+        var cf = CounterfactualChallengeBuilder.build(List.of(new CounterfactualChallengeBuilder.Edge("集成测试", "依赖", "单元测试")));
+        var cfPass = CounterfactualChallengeBuilder.verify(cf, "取消单元测试依赖会导致集成测试失败风险，需要补充隔离测试兜底");
+        var cfWeak = CounterfactualChallengeBuilder.verify(cf, "不清楚");
+
+        int passed = 0;
+        int tp = 0, fn = 0;
+        List<Boolean> checks = List.of(
+                CodeReviewClinicEvaluator.listPublicCases().size() == 6,
+                clinicOk.score() == 100 && clinicOk.principleMatched(),
+                !clinicMiss.principleMatched() && clinicMiss.missedLines().contains(6),
+                faded.stage2Options().size() == 4 && faded.stage3Options().size() == 4,
+                cfPass.passed() && cfPass.score() >= 65,
+                !cfWeak.passed()
+        );
+        for (int i = 0; i < checks.size(); i++) {
+            if (checks.get(i)) { passed++; tp++; }
+            else { fn++; failures.add(new CaseFailureDetail("SE_CLINIC_FADED", "SC-0" + (i + 1), "代码诊所与渐隐反事实闭环", "passed", "failed")); }
+        }
+        return buildBinaryDetectionMetrics("SE_CLINIC_FADED", "代码诊所 / 渐隐样例 / 反事实追问", "Clinic F1", checks.size(), passed, tp, 0, fn, t0);
     }
 
     private static SuiteEvalMetrics buildBinaryDetectionMetrics(
