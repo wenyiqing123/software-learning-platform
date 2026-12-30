@@ -1998,6 +1998,11 @@ function apiResponse(url, role, scenario, method, body = null) {
         meanBrierScore: 0.118,
         overconfidenceRate: 0.2222,
       },
+      pedagogyLabStats: [
+        { labKey: 'BLACKBOX_TEST_LAB', labLabel: '黑盒 EP/BVA 测试台', totalRuns: 8, passedRuns: 7, degradedRuns: 0, passRate: 87.5, avgScore: 89.4, avgDurationMs: 12 },
+        { labKey: 'SRS_AMBIGUITY_CLINIC', labLabel: 'SRS 需求歧义诊所', totalRuns: 6, passedRuns: 5, degradedRuns: 0, passRate: 83.3, avgScore: 84.0, avgDurationMs: 9 },
+        { labKey: 'KG_PARSONS_PUZZLE', labLabel: '图谱 Parsons 拼装', totalRuns: 5, passedRuns: 5, degradedRuns: 1, passRate: 100.0, avgScore: 93.2, avgDurationMs: 16 },
+      ],
       complianceNotice: '仅展示去标识化运行摘要、工具耗时与审批计数；不含后台约束模板文本、学生对话原文、附件载荷与题库答案。',
       generatedAt: '2026-12-15T06:05:00Z',
     })
@@ -2299,6 +2304,111 @@ function apiResponse(url, role, scenario, method, body = null) {
       guidingQuestion: '请给出你的权衡裁决。', source: 'RULE_FALLBACK',
     })
   }
+  if (path === '/api/ai/faded-example/generate' && method === 'POST') {
+    return json({
+      sessionId: 'fade-smoke-1',
+      topic: body?.topic || '需求分析',
+      graphAvailable: true,
+      stage1Chain: [{ stepOrder: 1, subject: '干系人访谈', predicate: '输入', object: '需求分析', explanation: '示例锚点 1：仅展示前驱关系，不剧透后续挖空。' }],
+      stage2Prompt: '请补全「需求分析」的输出文档：',
+      stage2Options: [
+        { key: 'A', text: '需求分析 — 输出 → 软件需求规格说明书' },
+        { key: 'B', text: '软件需求规格说明书 — 输出 → 需求分析' },
+      ],
+      stage3Prompt: '独立变式迁移：',
+      stage3Options: [
+        { key: 'A', text: 'SRS 指导后续概要设计' },
+        { key: 'B', text: '跳过需求评审直接上线' },
+      ],
+      academicNote: '三阶渐隐样例，用于减缓初学者外在认知负荷。',
+    })
+  }
+  if (path === '/api/ai/blackbox-lab/cases') {
+    return json([
+      {
+        caseId: 'exam-grade-tier',
+        title: '考试成绩百分制分档',
+        difficulty: '基础',
+        specification: '输入整数成绩 score（0 ≤ score ≤ 100），分档：90-100 优秀，80-89 良好，60-79 及格，0-59 不及格。',
+        inputFormatHint: '单个整数成绩，如：85',
+        exampleInput: '85',
+        validPartitionCount: 4,
+        invalidPartitionCount: 3,
+        boundaryTargetCount: 7,
+        relatedConcepts: ['等价类划分', '边界值分析'],
+      },
+    ])
+  }
+  if (path === '/api/ai/blackbox-lab/evaluate' && method === 'POST') {
+    return json({
+      evaluation: {
+        caseId: 'exam-grade-tier', score: 92, passed: true,
+        validEpCoverage: 1, invalidEpCoverage: 1, onPointCoverage: 1, offPointCoverage: 1, inPointCoverage: 1, bvaCoverage: 1,
+        submittedCount: 1, uniqueInputCount: 1, redundantCaseCount: 0,
+        items: [{ id: 'ep-g-b', category: 'EP_VALID', label: '良好档 [80,89]', covered: true }],
+        missedHints: [], summaryFeedback: '覆盖表现良好：有效/无效等价类与边界值均已覆盖。',
+        relatedConcepts: ['等价类划分', '边界值分析'],
+      },
+      graphAvailable: true,
+      groundedEvidence: ['等价类划分 — 配合 → 边界值分析'],
+      coachingNote: '建议迁移至单元测试断言形成回归。',
+    })
+  }
+  if (path === '/api/ai/srs-clinic/cases') {
+    return json([
+      {
+        caseId: 'login-fast-response',
+        title: '登录响应时间未量化',
+        difficulty: '基础',
+        rawRequirement: '系统应在用户输入账号密码后快速完成登录验证，高峰期也要流畅响应。',
+        contextNote: '高校教务系统认证模块 SRS 草案',
+        tagOptions: [
+          { tagKey: 'VAGUE_ADJECTIVE', label: '模糊形容词 / 主观表述' },
+          { tagKey: 'UNQUANTIFIED_NFR', label: '非功能指标未量化' },
+          { tagKey: 'MISSING_EXCEPTION', label: '缺失前置或异常分支' },
+        ],
+      },
+    ])
+  }
+  if (path === '/api/ai/srs-clinic/evaluate' && method === 'POST') {
+    return json({
+      evaluation: {
+        caseId: 'login-fast-response', score: 90, passed: true, tagF1: 1,
+        matchedTags: ['VAGUE_ADJECTIVE', 'UNQUANTIFIED_NFR'], missedTags: [], wrongTags: [],
+        quantifiedMetricsFound: 2, hasTestableCondition: true, remainingVagueTerms: [],
+        feedbackSummary: '诊断与改写达标。',
+        referenceRewrite: '当 500 并发用户登录时，P95 响应时间应 ≤ 1.5s。',
+        relatedConcepts: ['需求分析'],
+      },
+      graphAvailable: true,
+      groundedEvidence: ['需求分析 — 输出 → 需求规格说明书'],
+      coachingNote: '可作为黑盒测试设计输入。',
+    })
+  }
+  if (path === '/api/ai/parsons/generate' && method === 'POST') {
+    return json({
+      sessionId: 'prs-smoke-1', topic: body?.topic || '软件开发 V 模型', difficulty: body?.difficulty || 'STANDARD',
+      source: 'SE_TEMPLATE_FALLBACK', graphAvailable: false,
+      promptInstruction: '标准档：请剔除 1 项干扰步骤并还原正确顺序。',
+      blocks: [
+        { stepId: 's2', text: '概要设计与模块划分', locked: false },
+        { stepId: 's1', text: '需求分析与确认（SRS）', locked: false },
+        { stepId: 'd1', text: '跳过需求确认直接编写全部代码', locked: false },
+      ],
+      expectedValidCount: 2, distractorCount: 1,
+      academicNote: '经典软件工程生命周期流程模板（零编造图谱边）。',
+    })
+  }
+  if (path === '/api/ai/parsons/verify' && method === 'POST') {
+    return json({
+      sessionId: 'prs-smoke-1',
+      verification: {
+        score: 100, passed: true, exactMatch: true, kendallConsistency: 1, distractorExclusionRate: 1,
+        inversionCount: 0, includedDistractors: [], firstMisplacedStepLabel: '', feedback: '完全正确！',
+      },
+      expectedOrderLabels: ['需求分析与确认（SRS）', '概要设计与模块划分'],
+    })
+  }
   if (path === '/api/ai/admin/agent-observability/golden-eval/latest') {
     return json({ available: false, report: null })
   }
@@ -2306,13 +2416,13 @@ function apiResponse(url, role, scenario, method, body = null) {
     return json({
       available: true,
       report: {
-        benchmarkVersion: '2026.4-Golden-54',
-        evaluatedAt: '2026-12-28T04:05:00Z',
-        totalCases: 54,
-        passedCases: 54,
+        benchmarkVersion: '2026.6-Golden-96',
+        evaluatedAt: '2026-12-30T05:25:00Z',
+        totalCases: 96,
+        passedCases: 96,
         passRate: 1,
         macroF1: 1,
-        durationMs: 24,
+        durationMs: 28,
         suites: [
           { suiteKey: 'INTENT_ROUTING', suiteLabel: '混合意图识别与动态工具裁剪（6 类）', primaryMetricLabel: 'Macro-F1', totalCases: 12, passedCases: 12, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 5 },
           { suiteKey: 'CRAG_EVIDENCE_GATE', suiteLabel: 'CRAG 检索充分度三档门控与改写', primaryMetricLabel: 'Macro-F1', totalCases: 9, passedCases: 9, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 4 },
@@ -2320,6 +2430,13 @@ function apiResponse(url, role, scenario, method, body = null) {
           { suiteKey: 'RUNTIME_LOOP_GUARD', suiteLabel: '运行时参数护栏、死循环与状态机守卫', primaryMetricLabel: 'Pass-F1', totalCases: 6, passedCases: 6, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 2 },
           { suiteKey: 'EAPD_SCAFFOLD_POLICY', suiteLabel: 'EAPD + LAS-SRL 自适应教学对话决策树', primaryMetricLabel: 'Policy-F1', totalCases: 9, passedCases: 9, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 5 },
           { suiteKey: 'CROSS_GRAPH_TOPOLOGY', suiteLabel: 'Space 3 跨图先修环路、矛盾拦截与 EDC 消歧', primaryMetricLabel: 'Audit-F1', totalCases: 6, passedCases: 6, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 3 },
+          { suiteKey: 'CONCEPT_MAP_ALIGNMENT', suiteLabel: '学生自建概念图双对齐诊断', primaryMetricLabel: 'Align-F1', totalCases: 6, passedCases: 6, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 1 },
+          { suiteKey: 'KG_RUBRIC_GRADING', suiteLabel: '开放案例 KG-Rubric 采分核验', primaryMetricLabel: 'Rubric-F1', totalCases: 6, passedCases: 6, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 1 },
+          { suiteKey: 'VARIANT_MERMAID', suiteLabel: '变式题 V12 与 .mmd 建模诊断', primaryMetricLabel: 'Contract F1', totalCases: 6, passedCases: 6, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 1 },
+          { suiteKey: 'SE_CLINIC_FADED', suiteLabel: '代码诊所 / 渐隐样例 / 反事实追问', primaryMetricLabel: 'Clinic F1', totalCases: 6, passedCases: 6, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 1 },
+          { suiteKey: 'BLACKBOX_EP_BVA', suiteLabel: '黑盒 EP/BVA 测试设计实验台', primaryMetricLabel: 'Coverage F1', totalCases: 6, passedCases: 6, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 1 },
+          { suiteKey: 'SRS_AMBIGUITY', suiteLabel: 'SRS / User Story 需求歧义诊所', primaryMetricLabel: 'Audit F1', totalCases: 6, passedCases: 6, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 1 },
+          { suiteKey: 'KG_PARSONS', suiteLabel: '图谱驱动分层 Parsons 流程拼装', primaryMetricLabel: 'Order F1', totalCases: 6, passedCases: 6, accuracy: 1, precision: 1, recall: 1, f1Score: 1, durationMs: 1 },
         ],
         failures: [],
       },
@@ -2832,6 +2949,7 @@ const visualScenarios = {
       await page.waitForFunction(() => document.documentElement.dataset.theme === 'light')
       await page.getByTestId('command-palette-trigger').click()
       await page.getByTestId('command-palette-dialog').waitFor({ state: 'visible' })
+      await page.getByTestId('command-palette-dialog').getByText('软件工程 V 模型综合工坊').waitFor({ state: 'visible' })
       await page.keyboard.press('Escape')
       await page.getByTestId('command-palette-dialog').waitFor({ state: 'detached' })
     } },
@@ -2872,6 +2990,39 @@ const visualScenarios = {
       await page.getByTestId('concept-map-builder-panel').waitFor({ state: 'visible' })
       await page.getByTestId('cm-start-btn').click()
       await page.getByTestId('cm-evaluate-btn').waitFor({ state: 'visible' })
+      const fadedTrigger = page.locator('[data-testid^="mastery-faded-"]').first()
+      if (await fadedTrigger.count()) {
+        await fadedTrigger.click()
+        const dialog = page.getByTestId('faded-worked-example-modal')
+        await dialog.waitFor({ state: 'visible' })
+        if ((await dialog.getAttribute('role')) !== 'dialog') throw new Error('FadedWorkedExampleModal missing role=dialog')
+        await page.screenshot({ path: path.join(auditDir, `faded-modal-${page.viewportSize().width}x${page.viewportSize().height}.png`), animations: 'disabled' })
+        await page.getByTestId('fade-modal-close-btn').click()
+        await dialog.waitFor({ state: 'detached' })
+      }
+    } },
+    { route: '/practice?mode=se-studio', name: 'se-vmodel-studio', async check(page) {
+      await page.getByTestId('se-lifecycle-studio-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('bb-fill-example-btn').click()
+      await page.getByTestId('bb-submit-btn').click()
+      await page.getByTestId('bb-evaluation-report').waitFor({ state: 'visible' })
+      if (page.viewportSize().width === 1280) {
+        await page.screenshot({ path: path.join(auditDir, 'se-vmodel-blackbox-1280x800.png'), fullPage: true, animations: 'disabled' })
+      }
+      await page.getByTestId('se-subtab-srs').click()
+      await page.getByTestId('srs-tag-VAGUE_ADJECTIVE').click()
+      await page.getByTestId('srs-rewrite-input').fill('当 500 并发登录时 P95 响应时间 <= 1.5s。')
+      await page.getByTestId('srs-submit-btn').click()
+      await page.getByTestId('srs-evaluation-report').waitFor({ state: 'visible' })
+      await page.getByTestId('se-subtab-parsons').click()
+      await page.getByTestId('pr-generate-btn').click()
+      await page.getByTestId('pr-up-s1').click()
+      await page.getByTestId('pr-exclude-d1').click()
+      await page.getByTestId('pr-verify-btn').click()
+      await page.getByTestId('pr-verification-report').waitFor({ state: 'visible' })
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      if (overflow > 1) throw new Error(`Expected zero horizontal overflow on se-vmodel-studio, got ${overflow}`)
+      await page.screenshot({ path: path.join(auditDir, `se-vmodel-parsons-${page.viewportSize().width}x${page.viewportSize().height}.png`), fullPage: true, animations: 'disabled' })
     } },
     { route: '/practice?mode=code-clinic', name: 'code-clinic-panel', async check(page) {
       await page.getByTestId('code-review-clinic-panel').waitFor({ state: 'visible' })
@@ -3430,6 +3581,9 @@ const visualScenarios = {
 
       await page.getByTestId('agent-obs-tab-routing').click()
       await page.getByTestId('agent-obs-golden-eval-panel').waitFor({ state: 'visible' })
+      await page.getByTestId('agent-obs-golden-eval-panel').getByText('13 套 96 例').waitFor({ state: 'visible' })
+      await page.getByTestId('obs-pedagogy-labs-card').waitFor({ state: 'visible' })
+      await page.getByTestId('obs-pedagogy-labs-card').getByText('黑盒 EP/BVA 测试台').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-golden-run-btn').click()
       await page.getByTestId('agent-obs-golden-copy-latex').waitFor({ state: 'visible' })
       await page.getByTestId('agent-obs-golden-copy-latex').click()

@@ -916,3 +916,21 @@
   - 样式、包体积与构建：`scan-vue-classes` **`118` 文件 / `6,149` 用法 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`charts` `667.60 kB`，`graph-three` `565.99 kB` 异步拆离）。
   - Playwright 双视口 UI 冒烟：**`256/256 passed`**（0 横向溢出 / 0 `pageerror`），目视验图后 `.ui-visual-review` 已清空。
   - 运维与卫生：`scripts/rebuild-backend.ps1 -DryRun` 退出码 **`0`**；双环境 `docker compose config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；`git diff --check master..HEAD` 退出码 **`0`**；8 份核心文档禁用词 **`0` 命中**。
+
+
+## 2026-12-30 第十二阶段：全栈加固闭环、包体积瘦身与 V 模型综合工坊（`feat/stage12-hardening-closure-vmodel`，V24）
+
+- **本地提交清单（严格未执行 `git push`）**：
+  1. `d96a159` `fix(common,platform,bridge,deploy)`: 规则引擎防剧透/否定窗/Mermaid 归一化、教师看板真实先修边、Bridge 写锁+信号量+防连坐+双检锁、`compose.intranet`/`compose.server` 2B 快速档与 `512m` 舱壁收紧。
+  2. `65cbf8c` `feat(ai,gateway)`: 有界 LRU 缓存、观测单键 `slp:as:obs:overview` 收口与 POJO 默认同步刷盘、协作者无损拆分、学生端依赖脱敏、第 10–11 阶段记忆/轨迹/观测闭环、网关按 `userId` 分桶限流。
+  3. `c27ee86` `fix(frontend)`: 修复 `FadedWorkedExampleModal` 弹窗壳、`TeacherQaCopilotBar` 切单防串稿、`TeachingMisconceptionOverlayPanel` 先修箭头与 `knowledgePointId` 绑定、9 组件竞态/切号/A11y 补齐、概念图直连与空态 UML 直测、首页四步闭环导览与 `CommandPalette` 扩充、彻底移除 `element-plus` 与动态 `@antv/g6` 减包。
+  4. `0535ea6` `feat(common,ai)`: 新增黑盒 EP/BVA、SRS 需求歧义诊所、图谱 Parsons 拼装后端 3 套模块及单测，黄金基准升级 `2026.6-Golden-96`（13 套 96 例）。
+  5. `c319126` `feat(frontend)`: 新增 `BlackBoxTestLabPanel`、`SrsAmbiguityClinicPanel`、`KgParsonsPuzzlePanel`、`SeLifecycleStudioPanel` 挂载 `PracticeView` 第 5 Tab，观测台新增 `obs-pedagogy-labs-card` 与 96 例回归文案，新增 `seVModelStudioAndClosure.test.ts`。
+  6. 批次 6（`chore(docs,ui-smoke)`）：恢复 `TutorDebateSandboxPanel` 语义化 `<h1>`、`authenticated-ui-smoke.mjs` 扩充至 `258/258 passed` 并目视抽检后删除 `.ui-visual-review`，下载校验 5 篇 arXiv PDF 与映射导读，刷新 8 份核心 V24 文档。
+- **终版全量硬门禁实测结果**：
+  - 后端四模块（Temurin JDK `21.0.13+9`）：**`806/806 passed`**（`61 + 363 + 368 + 14`，0 失败 / 0 错误 / 0 跳过）。
+  - Python Bridge：**`61/61 OK`**（`5.571s`）。
+  - 前端 Vitest：**`149 文件 / 728 用例 passed`**（`165.16s`，改回 `<h1>` 后定向复跑 `26/26 passed`）。
+  - 样式、包体积与构建：`scan-vue-classes` **`122` 文件 / `6,344` 用法 / `0 missing classes`**；`!important` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.97s`，`element-plus` chunk 归零、`SeLifecycleStudioPanel` `24.78 kB`、`charts` `667.60 kB`、`graph-three` `565.99 kB`）。
+  - Playwright 双视口 UI 冒烟：**`258/258 passed`**（0 横向溢出 / 0 `pageerror`），抽检后 `.ui-visual-review` 已删除。
+  - 部署与合规：双环境 Compose `config --quiet` 退出码 **`0`**；Flyway（排除 `\target\`）严格 **`24`** 脚本；`git diff --check master..HEAD` 退出码 **`0`**；8 份核心文档禁词 **`0` 命中**。

@@ -745,3 +745,15 @@ git diff --check:  pass
   - **样式扫描、包体积与生产构建**：`scan-vue-classes` **`118` Vue 文件 / `6,149` 用法 / `429` 全局类 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`3.33s`，`charts` chunk **`667.60 kB`**，`graph-three` **`565.99 kB`** 已从 `GraphView`/`MasteryMapView` 异步拆离）；
   - **Playwright 双视口 UI 冒烟**：`node scripts/authenticated-ui-smoke.mjs` **`256/256 passed`**（`5m32s`，`0` 横向溢出 / `0 pageerror`），目视复核 `code-clinic-panel` 与 `teaching-misconception-overlay` `1280×800` 全窗口截图排版清晰、对比度良好后彻底清空 `.ui-visual-review`；
   - **运维、部署与合规**：`scripts/rebuild-backend.ps1 -DryRun` 退出码 **`0`**（准确识别本地 PID `23740/16724/13524`）；`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**；Flyway 严格 **`24`** 脚本；`git diff --check master..HEAD` 退出码 **`0`**；8 份核心文档违规禁用词 **`0` 命中**。
+
+
+## 追加验收：2026-12-30 第十二阶段全栈加固、前端瘦身与 V 模型综合工坊门禁（`feat/stage12-hardening-closure-vmodel`，V24）
+
+- **范围**：落地 6 笔语义化原子提交（Batch 1 后端/Bridge 并发与规则引擎加固 → Batch 2 观测单键收口/鉴权/2B 快速档/`512m` 舱壁/限流分桶/协作者拆分 → Batch 3 前端 Defects 修复/闭环整合/移除 `element-plus` 与动态 `@antv/g6` 瘦身 → Batch 4 V 模型 N1/N2/N3 后端与 13 套件 96 例黄金基准 → Batch 5 V 模型前端工坊与观测台统计卡 → Batch 6 5 篇 arXiv PDF 归档、Playwright 冒烟与 8 份核心文档刷新）。
+- **精确自动化门禁数字**：
+  - **后端 Maven 四模块（Temurin JDK `21.0.13+9`）**：**`806/806 passed`**（`learning-common` **`61`** / `learning-service` **`363`** / `ai-service` **`368`** / `learning-gateway` **`14`**；0 失败 / 0 错误 / 0 跳过；含 `2026.6-Golden-96` 13 套件 96 例 0 Token 回归）；
+  - **Python Knowledge Bridge 单元测试**：**`61/61 OK`**（`5.571s`，新增并发写锁、信号量上限、非连接异常防连坐与模型单次加载双检锁用例）；
+  - **前端全量 Vitest**：**`149` 文件 / `728` 用例 passed**（0 失败；含 `seVModelStudioAndClosure.test.ts`、`AdminCentersView.test.ts`、`TutorView.test.ts`、`design-system-contract` 与 `compliance-guard` 全绿）；
+  - **样式扫描、减包与生产构建**：`scan-vue-classes` **`122` Vue 文件 / `6,344` 用法 / `429` 全局类 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.97s`，`element-plus` chunk 归零、`SeLifecycleStudioPanel` `24.78 kB` / gzip `7.91 kB`、`charts` `667.60 kB`、`graph-three` `565.99 kB`）；
+  - **Playwright 双视口 UI 冒烟**：修复 `TutorDebateSandboxPanel.vue` 语义化 `<h1>` 后全量重跑 `node scripts/authenticated-ui-smoke.mjs` **`258/258 passed`**（`1440×900` & `1280×800`，`0` 横向溢出 / `0 pageerror`），目视抽检 `se-vmodel-blackbox`、`se-vmodel-parsons`、`faded-modal`、`admin-agent-observability`、`tutor-debate-sandbox` 截图后已彻底删除 `.ui-visual-review`；
+  - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**；Flyway（排除 `\target\`）严格 **`24`** 脚本（V24）；5 篇 arXiv PDF（`2505.09830`、`2510.03641`、`2507.15157`、`2509.05995`、`2401.12125`）已校验 `%PDF-` 且 `> 50 KB`；`git diff --check master..HEAD` 退出码 **`0`**；8 份核心文档违规禁用词 **`0` 命中**。

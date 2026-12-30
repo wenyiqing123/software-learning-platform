@@ -111,7 +111,7 @@ onBeforeUnmount(() => {
     <header class="db-head">
       <div class="db-title">
         <MessageSquareText :size="16" aria-hidden="true" />
-        <h2>双视角工程架构微研讨沙盒（OpenMAIC）</h2>
+        <h1>双视角工程架构微研讨沙盒（OpenMAIC）</h1>
         <p class="section-description db-sub">方案倡导者与架构审查官基于课程图谱证据立论，由你完成工程权衡裁决</p>
       </div>
       <div class="db-topic-chips">

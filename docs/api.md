@@ -411,3 +411,11 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 - **教师端班级共性迷思热力叠加（`F-New-4`，`ROLE_ADMIN`）**：`GET /api/admin/teaching-dashboard/misconception-overlay?days=7&courseId=...`（零 DDL 匿名聚合，返回综合风险热度 `heatScore`、高频卡壳三元组、共现薄弱连边及推荐干预动作，零个体身份明细）。
 - **AI 助教反事实边界追问（`F-New-5`，`ROLE_STUDENT`）**：`POST /api/ai/tutor/counterfactual/generate` 与 `POST /api/ai/tutor/counterfactual/verify`（受 `/api/ai/tutor/**` 保护，基于 `>= 2` 条三元组构造工程约束反转假设并按锚点/风险/缓解三维度确定性核验，跨生返回 `404`）。
 - **黄金基准与运行时配置**：`GoldenEvalHarnessService` 升级为 `2026.5-Golden-78`（10 大套件共 `78` 例，0 Token）；`AgentScopeProperties.Observability` 新增 `persistDebounceMs`（默认 `1500`）；Python Bridge 新增 `BRIDGE_NEBULA_SESSION_POOL_SIZE`（默认 `4`，范围 `1..8`）。
+
+
+## 2026-12-30 第十二阶段：V 模型全周期实训工坊、闭环加固与限流契约（`feat/stage12-hardening-closure-vmodel`，0 新增 Flyway 迁移 / V24）
+
+- **黑盒等价类划分（EP）与边界值分析（BVA）实验台（`ROLE_STUDENT`）**：`GET /api/ai/blackbox-lab/cases`（6 套经典规格，零隐藏测试点泄露）与 `POST /api/ai/blackbox-lab/evaluate`（确定性核算有效/无效等价类、上点/离点/内点覆盖与冗余用例数）。
+- **SRS / User Story 需求歧义诊所（`ROLE_STUDENT`）**：`GET /api/ai/srs-clinic/cases`（6 套 IEEE 830 / INVEST 病例）与 `POST /api/ai/srs-clinic/evaluate`（评测缺陷标签 F1、量化指标阈值、可测试条件句与残留模糊词，提交后返回参考改写对照）。
+- **图谱驱动分层 Parsons 流程/拓扑拼装题（`ROLE_STUDENT`）**：`POST /api/ai/parsons/generate`（`GUIDED`/`STANDARD`/`CHALLENGE` 三档，单键 Redis `slp:as:parsons:` + 有界 LRU 兜底，图谱稀疏/离线平滑降级 4 套生命周期模板）与 `POST /api/ai/parsons/verify`（按 `userId` 归属隔离，跨生返回 `404`；评测 Kendall 一致率与干扰项排除率）。
+- **观测单键收口、黄金基准与网关限流**：`AgentObservabilityStore` 将 `pedagogyLabs` 合入单键 `slp:as:obs:overview` 兼容快照（POJO 默认 `persistDebounceMs=0`，`application.yml` 默认 `1500`）；`GoldenEvalHarnessService` 升级为 **`2026.6-Golden-96`（13 套件 96 例，0 Token）**；网关 `GatewayRateLimitGlobalFilter` 优先按已鉴权 `userId` 分桶并对零成本只读配置列表豁免 AI 写桶；`GET /api/ai/dependencies` 对学生隐藏模型与调试配置细节。
