@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowUpRight, BookOpen, BrainCircuit, CalendarCheck, CircleCheck, Clock3, Flame, Network, RotateCcw, Sparkles } from '@lucide/vue'
 import { useLearningMetrics, weeklyActivity } from '../composables/useLearningMetrics'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import MetricTile from '../components/MetricTile.vue'
 import SectionHeading from '../components/SectionHeading.vue'
-import LearningAnalyticsCharts from '../components/LearningAnalyticsCharts.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
+const LearningAnalyticsCharts = defineAsyncComponent(() => import('../components/LearningAnalyticsCharts.vue'))
 import DashboardOnboardingCard from '../components/DashboardOnboardingCard.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import CycleExpandCards from '../components/CycleExpandCards.vue'

@@ -3,8 +3,39 @@ import axios from 'axios'
 export const api = axios.create({ baseURL: '/api', timeout: 20_000, headers: { 'Content-Type': 'application/json' } })
 
 let refreshInFlight: Promise<string> | null = null
+const inFlightGets = new Map<string, Promise<unknown>>()
+
+export function clearInFlightGetCache() {
+  inFlightGets.clear()
+}
+
+function currentScopeToken(): string {
+  try {
+    const token = localStorage.getItem('slp-access-token') || ''
+    return token ? token.slice(-16) : 'anon'
+  } catch {
+    return 'anon'
+  }
+}
+
+/**
+ * 对并发发出的相同只读 GET 请求执行 in-flight 去重合并，按当前登录态隔离并在切号/登出时自动清理。
+ */
+export function dedupGet<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
+  const scopedKey = `${currentScopeToken()}:${key}`
+  const existing = inFlightGets.get(scopedKey)
+  if (existing) return existing as Promise<T>
+  const pending = fetcher().finally(() => {
+    if (inFlightGets.get(scopedKey) === pending) {
+      inFlightGets.delete(scopedKey)
+    }
+  })
+  inFlightGets.set(scopedKey, pending)
+  return pending
+}
 
 export function notifySessionChanged() {
+  clearInFlightGetCache()
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('session:changed'))
   }
@@ -27,6 +58,7 @@ export function clearFeynmanDraftStorage() {
 }
 
 export function clearSession() {
+  clearInFlightGetCache()
   for (const key of ['slp-access-token', 'slp-refresh-token', 'slp-user-name', 'slp-user-role', 'slp-user-id']) {
     localStorage.removeItem(key)
   }

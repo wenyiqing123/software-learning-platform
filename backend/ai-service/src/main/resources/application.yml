@@ -8,6 +8,9 @@ server:
 spring:
   application:
     name: learning-ai-service
+  threads:
+    virtual:
+      enabled: ${SPRING_VIRTUAL_THREADS_ENABLED:true}
   servlet:
     multipart:
       max-file-size: ${AI_PPT_MAX_FILE_SIZE:15MB}

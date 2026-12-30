@@ -70,18 +70,15 @@ public class CourseController {
     public List<CourseView> courses() {
         String key = RedisKeys.courseCatalog();
         if (cache != null) {
-            var cached = cache.get(key, new TypeReference<List<CourseView>>() { });
-            if (cached.isPresent()) {
-                return cached.get();
-            }
+            return cache.getOrLoad(key, new TypeReference<List<CourseView>>() { }, COURSE_CACHE_TTL, this::queryEnabledCourses);
         }
-        List<CourseView> list = courseMapper.selectList(new QueryWrapper<CourseEntity>().eq("enabled", true).orderByAsc("id")).stream()
+        return queryEnabledCourses();
+    }
+
+    private List<CourseView> queryEnabledCourses() {
+        return courseMapper.selectList(new QueryWrapper<CourseEntity>().eq("enabled", true).orderByAsc("id")).stream()
                 .map(course -> new CourseView(course.getId(), course.getCode(), course.getName(), course.getTerm(), course.getDescription(), course.getGraphSpaceId()))
                 .toList();
-        if (cache != null) {
-            cache.set(key, list, COURSE_CACHE_TTL);
-        }
-        return list;
     }
 
     @org.springframework.security.access.prepost.PreAuthorize("hasRole('STUDENT')")
@@ -123,13 +120,8 @@ public class CourseController {
         if (cache != null) {
             String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
             String key = RedisKeys.knowledgePointCatalog(catalogVer, courseId);
-            var cached = cache.get(key, new TypeReference<List<CachedKnowledgePoint>>() { });
-            if (cached.isPresent()) {
-                return cached.get();
-            }
-            List<CachedKnowledgePoint> loaded = queryEnabledKnowledgePoints(courseId);
-            cache.set(key, loaded, KP_CATALOG_CACHE_TTL);
-            return loaded;
+            return cache.getOrLoad(key, new TypeReference<List<CachedKnowledgePoint>>() { }, KP_CATALOG_CACHE_TTL,
+                    () -> queryEnabledKnowledgePoints(courseId));
         }
         return queryEnabledKnowledgePoints(courseId);
     }

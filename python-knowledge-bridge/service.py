@@ -144,9 +144,9 @@ class KnowledgeService:
 
         triples: List[List[str]] = []
         seen = set()
-        for entity in entities:
-            rows = self.retriever.search(
-                entity_name=entity.canonical_name,
+        if len(entities) >= 2 and hasattr(self.retriever, "search_batch"):
+            rows = self.retriever.search_batch(
+                entity_names=[e.canonical_name for e in entities if e.canonical_name],
                 relation=request.relation,
                 space_id=space_id,
             )
@@ -158,6 +158,21 @@ class KnowledgeService:
                 if key not in seen:
                     seen.add(key)
                     triples.append(triple)
+        else:
+            for entity in entities:
+                rows = self.retriever.search(
+                    entity_name=entity.canonical_name,
+                    relation=request.relation,
+                    space_id=space_id,
+                )
+                for row in rows:
+                    if len(row) < 3:
+                        continue
+                    triple = [str(row[0]), str(row[1]), str(row[2])]
+                    key = tuple(triple)
+                    if key not in seen:
+                        seen.add(key)
+                        triples.append(triple)
 
         use_hybrid_ppr = bool(
             request.top_k

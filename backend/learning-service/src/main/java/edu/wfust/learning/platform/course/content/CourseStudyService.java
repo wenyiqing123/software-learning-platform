@@ -91,13 +91,7 @@ public class CourseStudyService {
         if (cache != null && courseId != null) {
             String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
             String key = RedisKeys.courseOutline(catalogVer, courseId);
-            var cached = cache.get(key, CachedCourseOutline.class);
-            if (cached.isPresent()) {
-                return cached.get();
-            }
-            CachedCourseOutline loaded = buildCourseOutline(courseId);
-            cache.set(key, loaded, OUTLINE_CACHE_TTL);
-            return loaded;
+            return cache.getOrLoad(key, CachedCourseOutline.class, OUTLINE_CACHE_TTL, () -> buildCourseOutline(courseId));
         }
         return buildCourseOutline(courseId);
     }

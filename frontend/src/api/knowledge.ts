@@ -1,5 +1,5 @@
 import type { AxiosProgressEvent } from 'axios'
-import { api } from './http'
+import { api, dedupGet } from './http'
 import type {
   GraphResponse,
   KnowledgePoint,
@@ -11,7 +11,10 @@ import type {
   WeakKnowledgeEdgesResponse,
 } from './types'
 
-export const knowledgePoints = (courseId?: number) => api.get<KnowledgePoint[]>('/knowledge/points', { params: courseId ? { courseId } : undefined }).then((r) => r.data)
+export const knowledgePoints = (courseId?: number) =>
+  dedupGet(`GET:/knowledge/points:${courseId ?? 'all'}`, () =>
+    api.get<KnowledgePoint[]>('/knowledge/points', { params: courseId ? { courseId } : undefined }).then((r) => r.data),
+  )
 export const learningPath = (targetId: number) => api.get<PrerequisitePath>('/knowledge/learning-path', { params: { targetId } }).then((r) => r.data)
 export const prerequisiteQuality = (courseId: number) => api.get<PrerequisiteQualityReport>('/admin/courses/' + courseId + '/prerequisite-quality').then((r) => r.data)
 export const masteryMap = (courseId?: number) => api.get<MasteryMap>('/knowledge/mastery-map', { params: courseId ? { courseId } : undefined }).then((r) => r.data)

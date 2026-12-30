@@ -492,6 +492,57 @@ class NebulaRetriever:
 
         return self._run_with_reconnect(_op)
 
+    def search_batch(
+        self,
+        entity_names: Sequence[str],
+        relation: str | None = None,
+        space_id: int | None = None,
+    ) -> List[List[str]]:
+        """批量合并多实体一跳正反向邻居查询（每批最多 20 个 vid，仅发 2 条 GO 语句）。"""
+        deduped = list(dict.fromkeys(str(n).strip() for n in (entity_names or []) if n and str(n).strip()))
+        if not deduped:
+            return []
+        if len(deduped) == 1:
+            return self.search(deduped[0], relation, space_id if space_id is not None else self.settings.default_space_id)
+        target_space = space_id if space_id is not None else self.settings.default_space_id
+        space_name = self._resolve_space_name(target_space)
+        vids = list(dict.fromkeys(self.entity_vid(name) for name in deduped))
+        where_clause = ""
+        if relation is not None:
+            escaped_rel = self._escape_nql_literal(relation)
+            where_clause = f" WHERE properties(edge).name == '{escaped_rel}'"
+
+        def _op(database: Any) -> List[List[str]]:
+            self._use_space_checked(database, target_space, space_name)
+            unique_rows: List[List[str]] = []
+            seen: set[Tuple[str, str, str]] = set()
+            batch_size = 20
+            for idx in range(0, len(vids), batch_size):
+                chunk = vids[idx : idx + batch_size]
+                vid_list = ", ".join(f"'{self._escape_nql_literal(v)}'" for v in chunk)
+                queries = (
+                    f"GO FROM {vid_list} OVER relation{where_clause} "
+                    f"YIELD $^.entity.name AS head, properties(edge).name AS rel, $$.entity.name AS tail;",
+                    f"GO FROM {vid_list} OVER relation REVERSELY{where_clause} "
+                    f"YIELD $$.entity.name AS head, properties(edge).name AS rel, $^.entity.name AS tail;",
+                )
+                for nql in queries:
+                    res = database.session.execute(nql)
+                    if not res.is_succeeded():
+                        raise RuntimeError(f"NebulaGraph 批量邻居检索失败: {res.error_msg()}")
+                    rows = self._parse_result(res) if self._parse_result else []
+                    for row in rows:
+                        cleaned = self._clean_row(row)
+                        if len(cleaned) >= 3:
+                            triple = cleaned[:3]
+                            key = (triple[0], triple[1], triple[2])
+                            if key not in seen:
+                                seen.add(key)
+                                unique_rows.append(triple)
+            return unique_rows
+
+        return self._run_with_reconnect(_op)
+
     def list_entities(self, space_id: int) -> List[str]:
         self._resolve_space_name(space_id)
         return self._run_with_reconnect(lambda database: self._list_entities_op(database, space_id))

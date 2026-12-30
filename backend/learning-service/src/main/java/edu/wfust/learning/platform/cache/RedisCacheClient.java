@@ -15,7 +15,10 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Supplier;
 
 /**
  * 统一封装 Redis 缓存读写、防雪崩 TTL 抖动、版本号 O(1) 逻辑失效与分布式租约锁。
@@ -26,27 +29,144 @@ import java.util.concurrent.ThreadLocalRandom;
 public class RedisCacheClient {
     private static final Logger log = LoggerFactory.getLogger(RedisCacheClient.class);
     private static final Duration VERSION_TTL = Duration.ofHours(24);
+    private static final int L1_MAX_ENTRIES = 512;
+    private static final long L1_TTL_MILLIS = 5_000L;
+
+    private record L1Entry(String value, long expiresAtMillis) {
+        boolean expired(long now) { return now >= expiresAtMillis; }
+    }
 
     private final StringRedisTemplate redis;
     private final ObjectMapper json;
     private final boolean enabled;
+    private final boolean l1Enabled;
+    private final ConcurrentHashMap<String, L1Entry> l1Cache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CompletableFuture<Object>> inFlightLoads = new ConcurrentHashMap<>();
 
     @Autowired
     public RedisCacheClient(
             ObjectProvider<StringRedisTemplate> redisProvider,
             ObjectMapper json,
-            @Value("${slp.cache.enabled:true}") boolean enabled) {
-        this(redisProvider == null ? null : redisProvider.getIfAvailable(), json, enabled);
+            @Value("${slp.cache.enabled:true}") boolean enabled,
+            @Value("${slp.cache.l1-enabled:true}") boolean l1Enabled) {
+        this(redisProvider == null ? null : redisProvider.getIfAvailable(), json, enabled, l1Enabled);
     }
 
     public RedisCacheClient(StringRedisTemplate redis, ObjectMapper json, boolean enabled) {
+        this(redis, json, enabled, true);
+    }
+
+    public RedisCacheClient(StringRedisTemplate redis, ObjectMapper json, boolean enabled, boolean l1Enabled) {
         this.redis = redis;
         this.json = json;
         this.enabled = enabled;
+        this.l1Enabled = l1Enabled;
     }
 
     public boolean isAvailable() {
         return enabled && redis != null;
+    }
+
+    private String readL1(String key) {
+        if (!l1Enabled || key == null) {
+            return null;
+        }
+        L1Entry entry = l1Cache.get(key);
+        if (entry == null) {
+            return null;
+        }
+        if (entry.expired(System.currentTimeMillis())) {
+            l1Cache.remove(key, entry);
+            return null;
+        }
+        return entry.value();
+    }
+
+    private void putL1(String key, String value) {
+        if (!l1Enabled || key == null || value == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (l1Cache.size() >= L1_MAX_ENTRIES) {
+            l1Cache.entrySet().removeIf(e -> e.getValue().expired(now));
+            if (l1Cache.size() >= L1_MAX_ENTRIES) {
+                var it = l1Cache.keySet().iterator();
+                if (it.hasNext()) {
+                    l1Cache.remove(it.next());
+                }
+            }
+        }
+        l1Cache.put(key, new L1Entry(value, now + L1_TTL_MILLIS));
+    }
+
+    private void evictL1(String key) {
+        if (key != null) {
+            l1Cache.remove(key);
+        }
+    }
+
+    /**
+     * 读穿 + SingleFlight 并发回源合并（同一热点 Key 瞬时未命中时仅放行 1 个线程执行 loader）。
+     */
+    @SuppressWarnings("unchecked")
+    public <T> T getOrLoad(String key, Class<T> type, Duration ttl, Supplier<T> loader) {
+        if (key != null && isAvailable()) {
+            Optional<T> hit = get(key, type);
+            if (hit.isPresent()) {
+                return hit.get();
+            }
+        }
+        return singleFlightLoad(key, () -> loader.get(), value -> {
+            if (key != null && value != null) {
+                set(key, value, ttl);
+            }
+        });
+    }
+
+    public <T> T getOrLoad(String key, TypeReference<T> type, Duration ttl, Supplier<T> loader) {
+        if (key != null && isAvailable()) {
+            Optional<T> hit = get(key, type);
+            if (hit.isPresent()) {
+                return hit.get();
+            }
+        }
+        return singleFlightLoad(key, loader, value -> {
+            if (key != null && value != null) {
+                set(key, value, ttl);
+            }
+        });
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> T singleFlightLoad(String key, Supplier<T> loader, java.util.function.Consumer<T> cacheWriter) {
+        if (key == null || key.isBlank()) {
+            return loader.get();
+        }
+        CompletableFuture<Object> created = new CompletableFuture<>();
+        CompletableFuture<Object> existing = inFlightLoads.putIfAbsent(key, created);
+        if (existing != null) {
+            try {
+                return (T) existing.join();
+            } catch (java.util.concurrent.CompletionException ex) {
+                Throwable cause = ex.getCause();
+                if (cause instanceof RuntimeException re) throw re;
+                if (cause instanceof Error err) throw err;
+                throw ex;
+            }
+        }
+        try {
+            T loaded = loader.get();
+            if (loaded != null) {
+                cacheWriter.accept(loaded);
+            }
+            created.complete(loaded);
+            return loaded;
+        } catch (Throwable ex) {
+            created.completeExceptionally(ex);
+            throw ex;
+        } finally {
+            inFlightLoads.remove(key, created);
+        }
     }
 
     public <T> Optional<T> get(String key, Class<T> type) {
@@ -83,6 +203,7 @@ public class RedisCacheClient {
         }
         try {
             String payload = json.writeValueAsString(value);
+            putL1(key, payload);
             var ops = redis.opsForValue();
             if (ops != null) {
                 ops.set(key, payload, withJitter(baseTtl));
@@ -102,12 +223,20 @@ public class RedisCacheClient {
         if (!isAvailable() || key == null) {
             return new StringReadResult(false, null);
         }
+        String l1Hit = readL1(key);
+        if (l1Hit != null) {
+            return new StringReadResult(false, l1Hit);
+        }
         try {
             var ops = redis.opsForValue();
             if (ops == null) {
                 return new StringReadResult(false, null);
             }
-            return new StringReadResult(false, ops.get(key));
+            String value = ops.get(key);
+            if (value != null) {
+                putL1(key, value);
+            }
+            return new StringReadResult(false, value);
         } catch (RuntimeException ex) {
             log.warn("Redis get failed for key={}: {}", key, ex.getMessage());
             return new StringReadResult(true, null);
@@ -118,6 +247,7 @@ public class RedisCacheClient {
         if (!isAvailable() || key == null || value == null || ttl == null || ttl.isZero() || ttl.isNegative()) {
             return;
         }
+        putL1(key, value);
         try {
             var ops = redis.opsForValue();
             if (ops != null) {
@@ -136,6 +266,7 @@ public class RedisCacheClient {
             if (key == null || key.isBlank()) {
                 continue;
             }
+            evictL1(key);
             try {
                 redis.delete(key);
             } catch (RuntimeException ex) {

@@ -216,16 +216,12 @@ public class MicroLessonService {
         if (cache != null && courseId != null && sectionId != null) {
             String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
             String key = RedisKeys.publishedMicroLesson(catalogVer, courseId, sectionId);
-            var cached = cache.get(key, DraftView.class);
-            if (cached.isPresent()) {
-                return cached.get();
-            }
-            enabledCourse(courseId);
-            MicroLessonDraftEntity row = drafts.published(courseId, sectionId);
-            if (row == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "本小节暂未发布微课");
-            DraftView view = view(row, sectionTitle(row));
-            cache.set(key, view, PUBLISHED_CACHE_TTL);
-            return view;
+            return cache.getOrLoad(key, DraftView.class, PUBLISHED_CACHE_TTL, () -> {
+                enabledCourse(courseId);
+                MicroLessonDraftEntity row = drafts.published(courseId, sectionId);
+                if (row == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "本小节暂未发布微课");
+                return view(row, sectionTitle(row));
+            });
         }
         enabledCourse(courseId);
         MicroLessonDraftEntity row = drafts.published(courseId, sectionId);

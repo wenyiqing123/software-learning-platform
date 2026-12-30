@@ -8,6 +8,9 @@ server:
 spring:
   application:
     name: learning-service
+  threads:
+    virtual:
+      enabled: ${SPRING_VIRTUAL_THREADS_ENABLED:true}
   datasource:
     url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:software_learning}?useUnicode=true&characterEncoding=UTF-8&connectionTimeZone=%2B08:00&forceConnectionTimeZoneToSession=true&useSSL=false&allowPublicKeyRetrieval=true
     username: ${MYSQL_USERNAME:software_learning}
