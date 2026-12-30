@@ -577,14 +577,12 @@ public class TutorAgentOrchestrator {
 
             genStart = System.nanoTime();
             String scopedSessionId = resolveScopedSessionId(request, userId);
-            preloadWorkspaceSummaries(reqCtx);
-            settleStalePendingConfirmationsIfPresent(userId, scopedSessionId);
-            boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
-
             IntentRouteDecision route = routeAndEmit(request, reqCtx, false);
             reqCtx.tryTransitionLoopState(AgentLoopState.ROUTING, null, null, 0L,
                     "已完成混合意图路由：" + route.intent().label(), false);
             saveRunMetadata(reqCtx, AgentLoopState.ROUTING, null, false);
+            reqCtx.setPromptPrefixHash(PromptPrefixStabilityGuard.computeStablePrefixHash(
+                    COORDINATOR_BASE_PROMPT, route.activeCoordinatorTools()));
 
             TutorPlanModels.ExecutionPlanView createdPlan = planAndExecuteService.createAndInitPlan(request, route, reqCtx);
             if (createdPlan != null) {
@@ -594,6 +592,25 @@ public class TutorAgentOrchestrator {
             }
             String localFilesPromptText = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
             boolean oneHopHitl = isOneHopHitlTurn(reqCtx) && createdPlan == null;
+            boolean shouldPrefetchScaffold = shouldFetchScaffoldSignal(request, reqCtx, route, createdPlan != null);
+            String focusEntity = reqCtx.allowedTriples().isEmpty() ? null : reqCtx.allowedTriples().getFirst().subject();
+            var prefetched = TutorTurnPrefetchService.prefetch(
+                    reqCtx,
+                    scopedSessionId,
+                    true,
+                    shouldPrefetchScaffold,
+                    focusEntity,
+                    workspaceFileService,
+                    agentStateStore,
+                    resolveLearningContextClient(),
+                    scaffoldPolicy,
+                    Duration.ofMillis(Math.min(2_500L, Math.max(500L, reqCtx.remainingTimeout().toMillis() / 3)))
+            );
+            applyWorkspacePrefetch(reqCtx, prefetched.workspaceFiles());
+            boolean hasPersistedHistory = prefetched.hasPersistedHistory();
+            if (hasPersistedHistory) {
+                settleStalePendingConfirmationsIfPresent(userId, scopedSessionId);
+            }
             if (!oneHopHitl && scopedSessionId != null) {
                 if (!hasPersistedHistory) {
                     hasPersistedHistory = hydrateSessionStateIfMissing(userId, scopedSessionId, request, reqCtx);
@@ -602,7 +619,7 @@ public class TutorAgentOrchestrator {
                 }
             }
             boolean docOrLocalTurn = !oneHopHitl && isDocOrLocalWorkspaceTurn(route, request);
-            evaluateAndEmitScaffold(request, reqCtx, route, createdPlan != null);
+            evaluateAndEmitScaffold(request, reqCtx, route, createdPlan != null, prefetched.scaffoldPrefetched(), prefetched.learnerSignal(), prefetched.feynmanGaps());
 
             ThreeStateToolPermissionMiddleware permissionMiddleware = new ThreeStateToolPermissionMiddleware(
                     hitlProposalStore,
@@ -847,14 +864,12 @@ public class TutorAgentOrchestrator {
 
         long generationStart = System.nanoTime();
         String scopedSessionId = resolveScopedSessionId(request, userId);
-        preloadWorkspaceSummaries(reqCtx);
-        settleStalePendingConfirmationsIfPresent(userId, scopedSessionId);
-        boolean hasPersistedHistory = scopedSessionId != null && hasPersistedSession(userId, scopedSessionId);
-
         IntentRouteDecision route = routeAndEmit(request, reqCtx, true);
         reqCtx.tryTransitionLoopState(AgentLoopState.ROUTING, null, null, 0L,
                 "已完成混合意图路由：" + route.intent().label(), false);
         saveRunMetadata(reqCtx, AgentLoopState.ROUTING, null, false);
+        reqCtx.setPromptPrefixHash(PromptPrefixStabilityGuard.computeStablePrefixHash(
+                COORDINATOR_BASE_PROMPT, route.activeCoordinatorTools()));
         TutorPlanModels.ExecutionPlanView createdPlan = planAndExecuteService.createAndInitPlan(request, route, reqCtx);
         if (createdPlan != null) {
             reqCtx.tryTransitionLoopState(AgentLoopState.PLANNING, null, null, 0L,
@@ -863,6 +878,25 @@ public class TutorAgentOrchestrator {
         }
         String localFilesPromptText = AttachmentPromptSupport.prepareLocalFilesForAgent(request.localFiles());
         boolean oneHopHitl = isOneHopHitlTurn(reqCtx) && createdPlan == null;
+        boolean shouldPrefetchScaffold = shouldFetchScaffoldSignal(request, reqCtx, route, createdPlan != null);
+        String focusEntity = reqCtx.allowedTriples().isEmpty() ? null : reqCtx.allowedTriples().getFirst().subject();
+        var prefetched = TutorTurnPrefetchService.prefetch(
+                reqCtx,
+                scopedSessionId,
+                true,
+                shouldPrefetchScaffold,
+                focusEntity,
+                workspaceFileService,
+                agentStateStore,
+                resolveLearningContextClient(),
+                scaffoldPolicy,
+                Duration.ofMillis(Math.min(2_500L, Math.max(500L, reqCtx.remainingTimeout().toMillis() / 3)))
+        );
+        applyWorkspacePrefetch(reqCtx, prefetched.workspaceFiles());
+        boolean hasPersistedHistory = prefetched.hasPersistedHistory();
+        if (hasPersistedHistory) {
+            settleStalePendingConfirmationsIfPresent(userId, scopedSessionId);
+        }
         boolean hydratedNow = false;
         if (!oneHopHitl && scopedSessionId != null) {
             if (!hasPersistedHistory) {
@@ -873,7 +907,7 @@ public class TutorAgentOrchestrator {
         }
         final boolean hasPersistedOrHydratedHistory = hasPersistedHistory || hydratedNow;
         boolean docOrLocalTurn = !oneHopHitl && isDocOrLocalWorkspaceTurn(route, request);
-        evaluateAndEmitScaffold(request, reqCtx, route, createdPlan != null);
+        evaluateAndEmitScaffold(request, reqCtx, route, createdPlan != null, prefetched.scaffoldPrefetched(), prefetched.learnerSignal(), prefetched.feynmanGaps());
 
         ThreeStateToolPermissionMiddleware permissionMiddleware = new ThreeStateToolPermissionMiddleware(
                 hitlProposalStore,
@@ -911,6 +945,7 @@ public class TutorAgentOrchestrator {
                     if ((emitDeltasLive.get() || (docOrLocalTurn && reqCtx.workspaceWriteCalled()))
                             && chunk != null && !chunk.isEmpty()) {
                         anyDeltaForwarded.set(true);
+                        reqCtx.recordFirstTokenLatencyMs(elapsedMs(startedAt));
                         deltaConsumer.accept(chunk);
                     }
                 };
@@ -2563,11 +2598,57 @@ public class TutorAgentOrchestrator {
                 && after.netFidelity() > before.netFidelity());
     }
 
+    private LearningContextClient resolveLearningContextClient() {
+        return this.learningContextClient != null
+                ? this.learningContextClient
+                : (learnerContextTools != null ? learnerContextTools.learningClient() : null);
+    }
+
+    private boolean shouldFetchScaffoldSignal(AnswerRequest request, StudentRequestContext reqCtx, IntentRouteDecision route, boolean hasExecutionPlan) {
+        if (scaffoldPolicy == null || request == null || hasExecutionPlan || request.hasLocalFiles()) {
+            return false;
+        }
+        boolean socraticGuidance = isSocraticGuidanceTurn(request, reqCtx);
+        if (route != null && (route.intent() == TutorIntent.DOC_AUTHORING
+                || route.intent() == TutorIntent.LOCAL_FILE_INSPECT
+                || route.intent() == TutorIntent.STUDY_ACTION_HITL
+                || (route.intent() == TutorIntent.SOCRATIC_OR_FEYNMAN && !socraticGuidance))) {
+            return false;
+        }
+        return properties != null && properties.getScaffolding().isSignalEnabled();
+    }
+
+    private static void applyWorkspacePrefetch(
+            StudentRequestContext reqCtx,
+            List<WorkspaceModels.WorkspaceFileView> files
+    ) {
+        if (reqCtx == null || files == null || files.isEmpty()) {
+            return;
+        }
+        for (WorkspaceModels.WorkspaceFileView file : files) {
+            if (file != null) {
+                reqCtx.recordWorkspaceFileSummary(file.filename(), file.summary());
+            }
+        }
+    }
+
     private void evaluateAndEmitScaffold(
             AnswerRequest request,
             StudentRequestContext reqCtx,
             IntentRouteDecision route,
             boolean hasExecutionPlan
+    ) {
+        evaluateAndEmitScaffold(request, reqCtx, route, hasExecutionPlan, false, null, null);
+    }
+
+    private void evaluateAndEmitScaffold(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            IntentRouteDecision route,
+            boolean hasExecutionPlan,
+            boolean scaffoldPrefetched,
+            LearnerScaffoldSignal prefetchedSignal,
+            List<String> prefetchedFeynmanGaps
     ) {
         if (scaffoldPolicy == null || reqCtx == null) {
             return;
@@ -2581,13 +2662,12 @@ public class TutorAgentOrchestrator {
                     || route.intent() == TutorIntent.LOCAL_FILE_INSPECT
                     || route.intent() == TutorIntent.STUDY_ACTION_HITL
                     || (route.intent() == TutorIntent.SOCRATIC_OR_FEYNMAN && !socraticGuidance)));
-            LearnerScaffoldSignal learnerSignal = null;
-            List<String> feynmanGaps = List.of();
+            LearnerScaffoldSignal learnerSignal = prefetchedSignal;
+            List<String> feynmanGaps = prefetchedFeynmanGaps == null ? List.of() : prefetchedFeynmanGaps;
             if (!exempt) {
-                if (properties != null && properties.getScaffolding().isSignalEnabled()) {
-                    LearningContextClient client = this.learningContextClient != null
-                            ? this.learningContextClient
-                            : (learnerContextTools != null ? learnerContextTools.learningClient() : null);
+                if (!scaffoldPrefetched
+                        && properties != null && properties.getScaffolding().isSignalEnabled()) {
+                    LearningContextClient client = resolveLearningContextClient();
                     if (client != null) {
                         String focusEntity = reqCtx.allowedTriples().isEmpty()
                                 ? null
@@ -2595,7 +2675,7 @@ public class TutorAgentOrchestrator {
                         learnerSignal = client.fetchLearnerScaffoldSignal(reqCtx, focusEntity);
                     }
                 }
-                if (scaffoldPolicy.stateStore() != null) {
+                if (!scaffoldPrefetched && scaffoldPolicy.stateStore() != null) {
                     feynmanGaps = scaffoldPolicy.stateStore().loadRecentFeynmanGaps(reqCtx.userId());
                 }
             }
@@ -3160,6 +3240,9 @@ public class TutorAgentOrchestrator {
                     ? edu.wfust.learning.ai.agent.scaffold.MetacognitiveStage.NONE.name()
                     : sd.previousStage().name();
             scaffoldTransition = prevStage + "->" + sd.stage().name();
+        }
+        if (reqCtx.firstTokenLatencyMs() >= 0L) {
+            observabilityStore.recordTtftMs(reqCtx.firstTokenLatencyMs());
         }
         observabilityStore.recordTutorRun(
                 reqCtx.traceId(),

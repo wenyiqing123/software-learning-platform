@@ -45,8 +45,35 @@ public final class AgentObservabilityModels {
             long workspaceFileOperations,
             long routedRuns,
             long prunedToolCallsTotal,
-            long planRuns
+            long planRuns,
+            long ttftP50Ms,
+            long ttftP95Ms
     ) {
+        public SummaryMetrics(
+                long totalRuns,
+                long successRuns,
+                long failedRuns,
+                long degradedRuns,
+                long avgDurationMs,
+                long p95DurationMs,
+                long totalEstimatedTokens,
+                long socraticRuns,
+                double socraticRatio,
+                long feynmanRuns,
+                long feynmanConvergedCount,
+                long parallelFanoutRuns,
+                long avgFanoutWallClockMs,
+                long workspaceFileOperations,
+                long routedRuns,
+                long prunedToolCallsTotal,
+                long planRuns
+        ) {
+            this(totalRuns, successRuns, failedRuns, degradedRuns, avgDurationMs, p95DurationMs,
+                    totalEstimatedTokens, socraticRuns, socraticRatio, feynmanRuns, feynmanConvergedCount,
+                    parallelFanoutRuns, avgFanoutWallClockMs, workspaceFileOperations, routedRuns,
+                    prunedToolCallsTotal, planRuns, 0L, 0L);
+        }
+
         public SummaryMetrics(
                 long totalRuns,
                 long successRuns,

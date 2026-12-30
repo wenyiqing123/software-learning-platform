@@ -77,6 +77,7 @@ import jakarta.annotation.PreDestroy;
 public class AgentObservabilityStore {
     private static final Logger log = LoggerFactory.getLogger(AgentObservabilityStore.class);
     private static final int DURATION_WINDOW_SIZE = 512;
+    private static final int TTFT_WINDOW_SIZE = 256;
     private static final int TOOL_DURATION_WINDOW_SIZE = 256;
     private static final String COMPLIANCE_NOTICE =
             "仅展示去标识化运行摘要、工具耗时与审批计数；不含后台约束模板文本、学生对话原文、附件载荷与题库答案。";
@@ -153,6 +154,7 @@ public class AgentObservabilityStore {
     private long prunedToolCallsTotal;
     private long planRuns;
     private final Deque<Long> durationSamples = new ArrayDeque<>();
+    private final Deque<Long> ttftSamples = new ArrayDeque<>();
 
     private long totalProposals;
     private long pendingCount;
@@ -497,6 +499,39 @@ public class AgentObservabilityStore {
         synchronized (lock) {
             preValidationRejects++;
         }
+    }
+
+    /** 记录一次流式问答首字延迟 TTFT（毫秒）。 */
+    public void recordTtftMs(long ttftMs) {
+        if (ttftMs < 0L) {
+            return;
+        }
+        synchronized (lock) {
+            appendBoundedSample(ttftSamples, ttftMs, TTFT_WINDOW_SIZE);
+        }
+    }
+
+    public long ttftP50Ms() {
+        synchronized (lock) {
+            return computePercentile(ttftSamples, 0.50);
+        }
+    }
+
+    public long ttftP95Ms() {
+        synchronized (lock) {
+            return computeP95(ttftSamples);
+        }
+    }
+
+    private static long computePercentile(Deque<Long> samples, double quantile) {
+        if (samples == null || samples.isEmpty()) {
+            return 0L;
+        }
+        List<Long> sorted = new ArrayList<>(samples);
+        sorted.sort(Long::compareTo);
+        int idx = (int) Math.ceil(quantile * sorted.size()) - 1;
+        idx = Math.max(0, Math.min(sorted.size() - 1, idx));
+        return sorted.get(idx);
     }
 
     public void recordToolErrorCategory(ToolErrorCategory category) {
@@ -1039,6 +1074,8 @@ public class AgentObservabilityStore {
         synchronized (lock) {
             long avgDuration = totalRuns == 0 ? 0L : Math.round((double) durationSumMs / totalRuns);
             long p95Duration = computeP95(durationSamples);
+            long ttftP50 = computePercentile(ttftSamples, 0.50);
+            long ttftP95 = computeP95(ttftSamples);
             double socraticRatio = totalRuns == 0 ? 0.0 : roundOneDecimal((socraticRuns * 100.0) / totalRuns);
             long avgFanoutWallClock = parallelFanoutRuns == 0
                     ? 0L
@@ -1060,7 +1097,9 @@ public class AgentObservabilityStore {
                     workspaceFileOperations,
                     routedRuns,
                     prunedToolCallsTotal,
-                    planRuns
+                    planRuns,
+                    ttftP50,
+                    ttftP95
             );
 
             List<IntentStat> intents = intentDistribution.entrySet().stream()

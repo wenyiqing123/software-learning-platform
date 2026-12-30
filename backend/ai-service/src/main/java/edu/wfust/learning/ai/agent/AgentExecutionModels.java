@@ -129,6 +129,8 @@ public final class AgentExecutionModels {
         private final AtomicReference<ScaffoldDecision> scaffoldDecision = new AtomicReference<>();
         private volatile AgentObservabilityStore observabilityStore;
         private volatile String recalledHistoryBlock;
+        private final AtomicLong firstTokenLatencyMs = new AtomicLong(-1L);
+        private volatile String promptPrefixHash;
         private final CopyOnWriteArrayList<PythonKnowledgeResponse.CommunitySummaryHit> communitySummaries =
                 new CopyOnWriteArrayList<>();
         private final Set<String> communityKeys = ConcurrentHashMap.newKeySet();
@@ -788,6 +790,24 @@ public final class AgentExecutionModels {
 
         public String recalledHistoryBlock() {
             return recalledHistoryBlock;
+        }
+
+        /** 仅在首段非空正向文本 delta 到达时原子记录 TTFT（毫秒）。 */
+        public boolean recordFirstTokenLatencyMs(long latencyMs) {
+            long clean = Math.max(0L, latencyMs);
+            return firstTokenLatencyMs.compareAndSet(-1L, clean);
+        }
+
+        public long firstTokenLatencyMs() {
+            return firstTokenLatencyMs.get();
+        }
+
+        public void setPromptPrefixHash(String hash) {
+            this.promptPrefixHash = (hash == null || hash.isBlank()) ? null : hash;
+        }
+
+        public String promptPrefixHash() {
+            return promptPrefixHash;
         }
 
         public void setScaffoldDecision(ScaffoldDecision decision) {
