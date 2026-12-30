@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import { Database, RefreshCw } from '@lucide/vue'
+import { apiError, learningApi, type SearchIndexStatus } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import { setAdminUnresolvedCount } from '../composables/useAdminUnresolvedCount'
 
@@ -25,14 +27,81 @@ const tabs = [
 const activeKey = computed(() => tabs.some(tab => tab.key === route.query.tab) ? String(route.query.tab) : 'course')
 const activeTab = computed(() => tabs.find(tab => tab.key === activeKey.value) || tabs[0])
 
+const searchStatus = ref<SearchIndexStatus | null>(null)
+const reindexing = ref(false)
+const searchFeedback = ref('')
+
+async function loadSearchStatus() {
+  const apiRecord = learningApi as Record<string, unknown>
+  if (typeof apiRecord.adminSearchStatus !== 'function') return
+  try {
+    searchStatus.value = await learningApi.adminSearchStatus()
+  } catch {
+    searchStatus.value = null
+  }
+}
+
+async function handleReindex() {
+  const apiRecord = learningApi as Record<string, unknown>
+  if (reindexing.value || typeof apiRecord.adminSearchReindex !== 'function') return
+  reindexing.value = true
+  searchFeedback.value = ''
+  try {
+    const result = await learningApi.adminSearchReindex()
+    searchFeedback.value = result.message || '索引重建完成'
+    await loadSearchStatus()
+  } catch (err) {
+    searchFeedback.value = apiError(err, '全文索引重建失败，请确认 Elasticsearch 状态。')
+  } finally {
+    reindexing.value = false
+  }
+}
+
 function onPendingChange(count: number) {
   setAdminUnresolvedCount(count)
 }
+
+onMounted(() => {
+  void loadSearchStatus()
+})
 </script>
 
 <template>
   <div class="page-stack admin-center-page">
     <SectionHeading title="内容与题库中心" description="统一维护课程、题库版本、错因诊断、微课与学生答疑" />
+    <section
+      v-if="searchStatus"
+      class="admin-search-bar"
+      data-testid="admin-search-index-bar"
+      aria-label="长文本全文检索索引状态"
+    >
+      <div class="admin-search-meta">
+        <Database :size="15" aria-hidden="true" />
+        <strong>全文检索索引</strong>
+        <span
+          class="admin-search-badge"
+          :class="searchStatus.healthy ? 'is-online' : 'is-fallback'"
+        >
+          {{ searchStatus.healthy ? 'Elasticsearch 在线' : 'MySQL 兜底' }}
+        </span>
+        <span class="admin-search-desc">
+          {{ searchStatus.healthy ? `索引 ${searchStatus.indexName} · ${searchStatus.documentCount} 篇文档` : searchStatus.message }}
+        </span>
+      </div>
+      <div class="admin-search-actions">
+        <span v-if="searchFeedback" class="admin-search-feedback" role="status">{{ searchFeedback }}</span>
+        <button
+          type="button"
+          class="button button-outline button-small"
+          data-testid="admin-search-reindex-btn"
+          :disabled="reindexing || !searchStatus.enabled"
+          @click="handleReindex"
+        >
+          <RefreshCw :size="13" aria-hidden="true" />
+          {{ reindexing ? '重建中…' : '重建全文索引' }}
+        </button>
+      </div>
+    </section>
     <component :is="activeTab.component" embedded @pending-change="onPendingChange" />
   </div>
 </template>
@@ -40,6 +109,58 @@ function onPendingChange(count: number) {
 <style scoped>
 .admin-center-page {
   min-width: 0;
+}
+
+.admin-search-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-search-meta,
+.admin-search-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.admin-search-meta strong {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.admin-search-desc,
+.admin-search-feedback {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.admin-search-badge {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.admin-search-badge.is-online {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.admin-search-badge.is-fallback {
+  color: var(--warning-strong);
+  background: var(--warning-soft);
 }
 </style>
 

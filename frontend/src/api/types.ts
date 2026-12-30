@@ -2495,3 +2495,62 @@ export interface ParsonsVerifyResponse {
   expectedOrderLabels: string[]
 }
 
+export type FullTextSearchDocType =
+  | 'COURSE_SECTION'
+  | 'MICRO_LESSON'
+  | 'NOTE'
+  | 'TUTOR_MESSAGE'
+  | 'TEACHER_QA'
+
+export interface HighlightSegment {
+  text: string
+  matched: boolean
+}
+
+export interface FullTextSearchHit {
+  docId: string
+  docType: FullTextSearchDocType | string
+  docTypeLabel: string
+  sourceId: number
+  title: string
+  snippet: string
+  segments: HighlightSegment[]
+  score: number
+  courseId?: number | null
+  sectionId?: number | null
+  knowledgePointId?: number | null
+  sessionId?: number | null
+  updatedAt?: string
+}
+
+export interface FullTextSearchResponse {
+  query: string
+  engine: 'ELASTICSEARCH' | 'MYSQL_FALLBACK' | string
+  total: number
+  tookMs: number
+  hits: FullTextSearchHit[]
+}
+
+export interface SearchIndexStatus {
+  enabled: boolean
+  healthy: boolean
+  engine: 'ELASTICSEARCH' | 'MYSQL_FALLBACK' | string
+  indexName: string
+  analyzer: string
+  clusterName: string
+  esVersion: string
+  documentCount: number
+  message: string
+  checkedAt: string
+}
+
+export interface ReindexResult {
+  success: boolean
+  engine: 'ELASTICSEARCH' | 'MYSQL_FALLBACK' | string
+  indexName: string
+  totalIndexed: number
+  tookMs: number
+  countsByType: Record<string, number>
+  message: string
+}
+

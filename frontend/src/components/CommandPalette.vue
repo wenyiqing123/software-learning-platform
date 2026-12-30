@@ -30,6 +30,8 @@ import type {
   AdminUnresolvedQuestionItem,
   Course,
   CoverageAuditItem,
+  FullTextSearchHit,
+  HighlightSegment,
   KnowledgePoint,
   LearningBookmarkItem,
   LearningNote,
@@ -54,6 +56,7 @@ type PaletteItemKind =
   | 'session'
   | 'ticket'
   | 'coverage'
+  | 'fulltext'
 
 interface PaletteCategoryTab {
   key: string
@@ -66,6 +69,7 @@ interface PaletteItem {
   group: string
   label: string
   hint: string
+  segments?: HighlightSegment[]
   keywords: string
   kind: PaletteItemKind
   actionTag?: string
@@ -111,9 +115,14 @@ const sessionItems = ref<TutorSession[]>([])
 const wrongItems = ref<WrongQuestionView[]>([])
 const pendingTicketItems = ref<AdminUnresolvedQuestionItem[]>([])
 const coverageItems = ref<CoverageAuditItem[]>([])
+const fullTextHits = ref<FullTextSearchHit[]>([])
+const fullTextEngine = ref('')
+const fullTextLoading = ref(false)
 const lastLearningCtx = ref<LearningContext | null>(readLastLearningContext())
 
 let indexReqSeq = 0
+let fullTextReqSeq = 0
+let fullTextDebounceTimer: ReturnType<typeof setTimeout> | null = null
 
 const isAdmin = computed(() => props.role === 'ADMIN')
 
@@ -169,8 +178,20 @@ const categoryTabs = computed<PaletteCategoryTab[]>(() => {
   ]
 })
 
+function clearFullTextState() {
+  if (fullTextDebounceTimer !== null) {
+    clearTimeout(fullTextDebounceTimer)
+    fullTextDebounceTimer = null
+  }
+  fullTextReqSeq++
+  fullTextHits.value = []
+  fullTextEngine.value = ''
+  fullTextLoading.value = false
+}
+
 function resetSearchIndex() {
   indexReqSeq++
+  clearFullTextState()
   loadingData.value = false
   loadedStudentData.value = false
   loadedAdminData.value = false
@@ -845,12 +866,100 @@ const filteredItems = computed(() => {
     return [...actionsAndRoutes, ...extraCourses, ...extraWrongs].slice(0, 26)
   }
   const tokens = kw.split(/\s+/).filter(Boolean)
-  return source
+  const localMatches = source
     .filter((item) => {
       const haystack = `${item.label} ${item.hint} ${item.group} ${item.keywords}`.toLowerCase()
       return tokens.every((t) => haystack.includes(t))
     })
-    .slice(0, 28)
+    .slice(0, 20)
+
+  const remoteItems: PaletteItem[] =
+    activeCategory.value === 'all' && kw.length >= 2
+      ? fullTextHits.value.map((hit) => ({
+          id: `fulltext:${hit.docId}`,
+          group: hit.docTypeLabel || '正文全文',
+          label: hit.title || '全文命中',
+          hint: hit.snippet || '',
+          segments: hit.segments,
+          keywords: '',
+          kind: 'fulltext' as const,
+          actionTag: fullTextEngine.value === 'ELASTICSEARCH' ? 'ES' : 'MySQL',
+          run: () => navigateFullTextHit(hit),
+        }))
+      : []
+
+  return [...localMatches, ...remoteItems].slice(0, 28)
+})
+
+function navigateFullTextHit(hit: FullTextSearchHit) {
+  switch (hit.docType) {
+    case 'COURSE_SECTION':
+      navigateTo('/courses', {
+        ...(hit.courseId ? { courseId: hit.courseId } : {}),
+        ...(hit.sectionId ? { sectionId: hit.sectionId } : {}),
+      })
+      return
+    case 'MICRO_LESSON':
+      navigateTo('/micro-lessons', {
+        ...(hit.courseId ? { courseId: hit.courseId } : {}),
+        ...(hit.sectionId ? { sectionId: hit.sectionId } : {}),
+        ...(hit.knowledgePointId ? { knowledgePointId: hit.knowledgePointId } : {}),
+      })
+      return
+    case 'NOTE':
+      navigateTo('/notes', { noteId: hit.sourceId })
+      return
+    case 'TUTOR_MESSAGE':
+      navigateTo('/tutor', {
+        ...(hit.sessionId ? { sessionId: hit.sessionId } : {}),
+      })
+      return
+    case 'TEACHER_QA':
+      if (isAdmin.value) {
+        navigateTo('/admin/content', { tab: 'unresolved' })
+      } else {
+        navigateTo('/tutor', { activity: 'teacher-qa' })
+      }
+      return
+    default:
+      navigateTo('/dashboard')
+  }
+}
+
+watch(query, (raw) => {
+  if (!props.open) return
+  if (fullTextDebounceTimer !== null) {
+    clearTimeout(fullTextDebounceTimer)
+    fullTextDebounceTimer = null
+  }
+  const trimmed = raw.trim()
+  if (trimmed.length < 2) {
+    fullTextReqSeq++
+    fullTextHits.value = []
+    fullTextEngine.value = ''
+    fullTextLoading.value = false
+    return
+  }
+  const apiRecord = learningApi as Record<string, unknown>
+  if (typeof apiRecord.fullTextSearch !== 'function') return
+  const callSearch = apiRecord.fullTextSearch as (q: string, type?: string, limit?: number) => Promise<{ engine: string; hits: FullTextSearchHit[] }>
+  const seq = ++fullTextReqSeq
+  fullTextLoading.value = true
+  fullTextDebounceTimer = setTimeout(async () => {
+    fullTextDebounceTimer = null
+    try {
+      const resp = await callSearch(trimmed, undefined, 8)
+      if (seq !== fullTextReqSeq) return
+      fullTextEngine.value = resp?.engine || ''
+      fullTextHits.value = Array.isArray(resp?.hits) ? resp.hits : []
+    } catch {
+      if (seq !== fullTextReqSeq) return
+      fullTextHits.value = []
+      fullTextEngine.value = ''
+    } finally {
+      if (seq === fullTextReqSeq) fullTextLoading.value = false
+    }
+  }, 260)
 })
 
 watch(filteredItems, (list) => {
@@ -876,12 +985,15 @@ watch(
       query.value = ''
       activeCategory.value = 'all'
       activeIndex.value = 0
+      clearFullTextState()
       lastLearningCtx.value = readLastLearningContext()
       if (isAdmin.value) {
         void ensureAdminSearchIndex()
       } else {
         void ensureStudentSearchIndex()
       }
+    } else {
+      clearFullTextState()
     }
   },
   { immediate: true },
@@ -925,6 +1037,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearFullTextState()
   window.removeEventListener('session:changed', resetSearchIndex)
 })
 </script>
@@ -962,7 +1075,12 @@ onBeforeUnmount(() => {
           aria-label="搜索命令与学习内容"
           @keydown="onInputKeydown"
         >
-        <span v-if="loadingData" class="command-palette-status">索引同步中</span>
+        <span v-if="loadingData || fullTextLoading" class="command-palette-status">{{ fullTextLoading ? '全文检索中' : '索引同步中' }}</span>
+        <span
+          v-else-if="fullTextEngine && query.trim().length >= 2"
+          class="palette-engine-badge"
+          data-testid="palette-search-engine"
+        >{{ fullTextEngine === 'ELASTICSEARCH' ? 'Elasticsearch' : 'MySQL 兜底' }}</span>
         <button
           type="button"
           class="command-palette-close"
@@ -1045,7 +1163,13 @@ onBeforeUnmount(() => {
           </span>
           <span class="command-palette-item-body">
             <strong>{{ item.label }}</strong>
-            <small>{{ item.hint }}</small>
+            <small v-if="item.segments && item.segments.length">
+              <template v-for="(seg, sIdx) in item.segments" :key="sIdx">
+                <mark v-if="seg.matched" class="palette-hl">{{ seg.text }}</mark>
+                <template v-else>{{ seg.text }}</template>
+              </template>
+            </small>
+            <small v-else>{{ item.hint }}</small>
           </span>
           <span v-if="item.actionTag" class="command-palette-action-tag">{{ item.actionTag }}</span>
           <span class="command-palette-item-group">{{ item.group }}</span>
@@ -1131,6 +1255,24 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: var(--text-subtle);
   white-space: nowrap;
+}
+
+.palette-engine-badge {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background: var(--surface-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.palette-hl {
+  background: var(--warning-soft);
+  color: var(--warning-strong);
+  border-radius: var(--radius-xs);
+  padding: 0 2px;
 }
 
 .command-palette-close {
