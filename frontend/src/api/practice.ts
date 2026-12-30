@@ -1,12 +1,19 @@
 import { api } from './http'
 import type {
   AdaptivePracticeItem,
+  BlackBoxCasePublicView,
+  BlackBoxEvaluateResponse,
   FlashcardSeedResult,
   NoteSeedResult,
+  ParsonsDifficulty,
+  ParsonsGenerateResponse,
+  ParsonsVerifyResponse,
   QuizDiagnosis,
   SimilarQuestionItem,
   SpacedReviewCard,
   SpacedReviewResult,
+  SrsCasePublicView,
+  SrsEvaluateResponse,
   StudyPlan,
   StudyPlanTask,
   WrongQuestionAnalysis,
@@ -52,3 +59,26 @@ export const createWrongQuestionFlashcard = (questionId: number) =>
   api.post<FlashcardSeedResult>(`/quiz/wrong-questions/${questionId}/to-flashcard`).then((r) => r.data)
 export const createWrongQuestionNote = (questionId: number) =>
   api.post<NoteSeedResult>(`/quiz/wrong-questions/${questionId}/to-note`).then((r) => r.data)
+
+export const listBlackBoxLabCases = () =>
+  api.get<BlackBoxCasePublicView[]>('/ai/blackbox-lab/cases').then((r) => r.data)
+
+export const evaluateBlackBoxLab = (payload: {
+  caseId: string
+  testCases: Array<{ inputText: string; expectedBehavior?: string }>
+}) => api.post<BlackBoxEvaluateResponse>('/ai/blackbox-lab/evaluate', payload).then((r) => r.data)
+
+export const listSrsClinicCases = () =>
+  api.get<SrsCasePublicView[]>('/ai/srs-clinic/cases').then((r) => r.data)
+
+export const evaluateSrsClinic = (payload: {
+  caseId: string
+  selectedTags: string[]
+  rewriteText: string
+}) => api.post<SrsEvaluateResponse>('/ai/srs-clinic/evaluate', payload).then((r) => r.data)
+
+export const generateParsonsPuzzle = (payload: { topic: string; difficulty?: ParsonsDifficulty }) =>
+  api.post<ParsonsGenerateResponse>('/ai/parsons/generate', payload).then((r) => r.data)
+
+export const verifyParsonsPuzzle = (payload: { sessionId: string; submittedStepIds: string[] }) =>
+  api.post<ParsonsVerifyResponse>('/ai/parsons/verify', payload).then((r) => r.data)

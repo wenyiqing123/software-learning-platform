@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, ChevronDown, ChevronUp, CircleHelp, Filter, Flag, Lightbulb, ListChecks, RotateCcw, Sparkles } from '@lucide/vue'
 import { learningApi, type QuizDiagnosis } from '../api/client'
@@ -12,6 +12,8 @@ import PracticeQuestionCard from '../components/PracticeQuestionCard.vue'
 import PracticeMockExamPanel from '../components/PracticeMockExamPanel.vue'
 import CaseRubricPracticePanel from '../components/CaseRubricPracticePanel.vue'
 import CodeReviewClinicPanel from '../components/CodeReviewClinicPanel.vue'
+import type { SeStudioSubTab } from '../components/SeLifecycleStudioPanel.vue'
+const SeLifecycleStudioPanel = defineAsyncComponent(() => import('../components/SeLifecycleStudioPanel.vue'))
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import {
@@ -85,24 +87,25 @@ const isWrongBookTimedExam = computed(
   () => route.query.mode === 'exam' && route.query.source === 'wrong-book' && batchIds.value.length > 0,
 )
 const showFilterToolbar = computed(() => !targeted.value && !isBatch.value && route.query.knowledgePointId === undefined)
-const practiceMode = ref<'drill' | 'exam' | 'case-rubric' | 'code-clinic'>(
-  route.query.mode === 'exam'
-    ? 'exam'
-    : route.query.mode === 'case-rubric'
-    ? 'case-rubric'
-    : route.query.mode === 'code-clinic'
-    ? 'code-clinic'
-    : 'drill',
-)
+type PracticeMode = 'drill' | 'exam' | 'case-rubric' | 'code-clinic' | 'se-studio'
+function resolvePracticeModeFromQuery(raw: unknown): PracticeMode {
+  if (raw === 'exam' || raw === 'case-rubric' || raw === 'code-clinic' || raw === 'se-studio') {
+    return raw
+  }
+  if (raw === 'blackbox-test' || raw === 'srs-clinic' || raw === 'parsons') {
+    return 'se-studio'
+  }
+  return 'drill'
+}
+function resolveSeSubTabFromQuery(raw: unknown): SeStudioSubTab {
+  if (raw === 'srs-clinic' || raw === 'parsons') return raw
+  return 'blackbox-test'
+}
+const practiceMode = ref<PracticeMode>(resolvePracticeModeFromQuery(route.query.mode))
+const seStudioInitialTab = computed<SeStudioSubTab>(() => resolveSeSubTabFromQuery(route.query.mode))
 watch(() => route.query.mode, (next) => {
   if (showFilterToolbar.value) {
-    practiceMode.value = next === 'exam'
-      ? 'exam'
-      : next === 'case-rubric'
-      ? 'case-rubric'
-      : next === 'code-clinic'
-      ? 'code-clinic'
-      : 'drill'
+    practiceMode.value = resolvePracticeModeFromQuery(next)
   }
 })
 
@@ -609,6 +612,17 @@ onBeforeUnmount(() => {
         >
           代码走查诊所
         </button>
+        <button
+          type="button"
+          role="tab"
+          class="practice-mode-btn"
+          :class="{ active: practiceMode === 'se-studio' }"
+          :aria-selected="practiceMode === 'se-studio'"
+          data-testid="practice-mode-se-studio"
+          @click="practiceMode = 'se-studio'"
+        >
+          V 模型工坊
+        </button>
       </div>
     </SectionHeading>
     <PracticeMockExamPanel
@@ -619,6 +633,7 @@ onBeforeUnmount(() => {
     <PracticeMockExamPanel v-else-if="showFilterToolbar && practiceMode === 'exam'" />
     <CaseRubricPracticePanel v-else-if="showFilterToolbar && practiceMode === 'case-rubric'" :default-topic="kpFilterOptions[0] || undefined" />
     <CodeReviewClinicPanel v-else-if="showFilterToolbar && practiceMode === 'code-clinic'" />
+    <SeLifecycleStudioPanel v-else-if="showFilterToolbar && practiceMode === 'se-studio'" :initial-sub-tab="seStudioInitialTab" />
     <template v-else>
     <section
       v-if="showFilterToolbar && (courses.length > 0 || rawQuestions.length > 1)"

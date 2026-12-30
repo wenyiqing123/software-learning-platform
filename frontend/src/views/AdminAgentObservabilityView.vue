@@ -1445,7 +1445,7 @@ onBeforeUnmount(() => {
               <span>确定性内核离线黄金基准回归（0 Token · 论文实证导表）</span>
             </h2>
             <p class="obs-golden-desc">
-              直驱意图路由、CRAG 门控、KG-FVA 反事实微扰、死循环护栏、EAPD 策略、跨图拓扑、概念图对齐、KG-Rubric、变式题与 .mmd 建模、代码诊所与渐隐反事实共 10 套 78 例基准用例。
+              直驱意图路由、CRAG 门控、KG-FVA 反事实微扰、死循环护栏、EAPD 策略、跨图拓扑、概念图对齐、KG-Rubric、变式题与 .mmd 建模、代码诊所与渐隐反事实、黑盒 EP/BVA、SRS 歧义诊所与图谱 Parsons 拼装共 13 套 96 例基准用例。
             </p>
           </div>
           <div class="obs-golden-actions">
@@ -1457,7 +1457,7 @@ onBeforeUnmount(() => {
               @click="executeGoldenEval"
             >
               <RefreshCw :size="14" aria-hidden="true" />
-              <span>{{ goldenEvalRunning ? '回归评测中…' : '运行 78 例黄金回归' }}</span>
+              <span>{{ goldenEvalRunning ? '回归评测中…' : '运行 96 例黄金回归' }}</span>
             </button>
             <button
               v-if="goldenEvalReport"
@@ -1533,7 +1533,43 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <p v-else class="obs-empty-inline">
-          尚未执行离线黄金基准回归；点击右上角「运行 78 例黄金回归」即可零 Token 生成可复现的模块级消融与回归实证表。
+          尚未执行离线黄金基准回归；点击右上角「运行 96 例黄金回归」即可零 Token 生成可复现的模块级消融与回归实证表。
+        </p>
+      </section>
+
+      <section class="obs-panel" data-testid="obs-pedagogy-labs-card" aria-label="工程实训专题统计">
+        <header class="obs-panel-head">
+          <div>
+            <h2>工程实训专题统计（EP/BVA · SRS · Parsons · 诊所等）</h2>
+            <p>汇总去标识化实训调用次数、通过率、均分与图谱降级次数，随观测快照持久化。</p>
+          </div>
+        </header>
+        <div v-if="overview?.pedagogyLabStats?.length" class="obs-golden-table-wrap">
+          <table class="obs-golden-table">
+            <thead>
+              <tr>
+                <th scope="col">实训专题</th>
+                <th scope="col">调用次数</th>
+                <th scope="col">通过率</th>
+                <th scope="col">平均得分</th>
+                <th scope="col">图谱降级</th>
+                <th scope="col">平均耗时</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="lab in overview.pedagogyLabStats" :key="lab.labKey">
+                <td>{{ lab.labLabel }}</td>
+                <td>{{ lab.totalRuns }}</td>
+                <td>{{ lab.passRate.toFixed(1) }}%</td>
+                <td>{{ lab.avgScore.toFixed(1) }}</td>
+                <td>{{ lab.degradedRuns }}</td>
+                <td>{{ lab.avgDurationMs }} ms</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-else class="obs-empty-inline">
+          暂无工程实训提交记录。学生完成代码走查、概念图对齐、黑盒 EP/BVA 测试、SRS 歧义诊所或 Parsons 拼装后将在此自动聚合。
         </p>
       </section>
 

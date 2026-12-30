@@ -1683,6 +1683,7 @@ export interface AgentObservabilityOverview {
   scaffolding?: AgentScaffoldingMetrics | null
   faithfulness?: AgentFaithfulnessMetrics | null
   calibration?: AgentCalibrationMetrics | null
+  pedagogyLabStats?: PedagogyLabStat[]
 }
 
 export type PptPipelineJobStatus =
@@ -2369,5 +2370,128 @@ export interface CounterfactualVerifyResponse {
   score: number
   feedback: string
   expectedMechanism: string
+}
+
+export interface PedagogyLabStat {
+  labKey: string
+  labLabel: string
+  totalRuns: number
+  passedRuns: number
+  degradedRuns: number
+  passRate: number
+  avgScore: number
+  avgDurationMs: number
+}
+
+export interface BlackBoxCasePublicView {
+  caseId: string
+  title: string
+  difficulty: string
+  specification: string
+  inputFormatHint: string
+  exampleInput: string
+  validPartitionCount: number
+  invalidPartitionCount: number
+  boundaryTargetCount: number
+  relatedConcepts: string[]
+}
+export interface BlackBoxCoverageItem {
+  id: string
+  category: string
+  label: string
+  covered: boolean
+}
+export interface BlackBoxEvaluationResult {
+  caseId: string
+  score: number
+  passed: boolean
+  validEpCoverage: number
+  invalidEpCoverage: number
+  onPointCoverage: number
+  offPointCoverage: number
+  inPointCoverage: number
+  bvaCoverage: number
+  submittedCount: number
+  uniqueInputCount: number
+  redundantCaseCount: number
+  items: BlackBoxCoverageItem[]
+  missedHints: string[]
+  summaryFeedback: string
+  relatedConcepts: string[]
+}
+export interface BlackBoxEvaluateResponse {
+  evaluation: BlackBoxEvaluationResult
+  graphAvailable: boolean
+  groundedEvidence: string[]
+  coachingNote: string
+}
+
+export interface SrsDefectTagOption {
+  tagKey: string
+  label: string
+}
+export interface SrsCasePublicView {
+  caseId: string
+  title: string
+  difficulty: string
+  rawRequirement: string
+  contextNote: string
+  tagOptions: SrsDefectTagOption[]
+}
+export interface SrsEvaluationResult {
+  caseId: string
+  score: number
+  passed: boolean
+  tagF1: number
+  matchedTags: string[]
+  missedTags: string[]
+  wrongTags: string[]
+  quantifiedMetricsFound: number
+  hasTestableCondition: boolean
+  remainingVagueTerms: string[]
+  feedbackSummary: string
+  referenceRewrite: string
+  relatedConcepts: string[]
+}
+export interface SrsEvaluateResponse {
+  evaluation: SrsEvaluationResult
+  graphAvailable: boolean
+  groundedEvidence: string[]
+  coachingNote: string
+}
+
+export type ParsonsDifficulty = 'GUIDED' | 'STANDARD' | 'CHALLENGE'
+export interface ParsonsStepBlock {
+  stepId: string
+  text: string
+  locked: boolean
+}
+export interface ParsonsGenerateResponse {
+  sessionId: string
+  topic: string
+  difficulty: string
+  source: string
+  graphAvailable: boolean
+  promptInstruction: string
+  blocks: ParsonsStepBlock[]
+  expectedValidCount: number
+  distractorCount: number
+  academicNote: string
+}
+export interface ParsonsVerifyResult {
+  score: number
+  passed: boolean
+  exactMatch: boolean
+  kendallConsistency: number
+  distractorExclusionRate: number
+  inversionCount: number
+  includedDistractors: string[]
+  firstMisplacedStepLabel: string
+  feedback: string
+}
+export interface ParsonsVerifyResponse {
+  sessionId: string
+  verification: ParsonsVerifyResult
+  expectedOrderLabels: string[]
 }
 
