@@ -253,10 +253,19 @@ public interface TeachingDashboardMapper {
                                                    @Param("start") LocalDateTime start,
                                                    @Param("end") LocalDateTime end);
 
+    @Select("""
+        SELECT kp.id AS pointId, kp.prerequisites_json AS prerequisitesJson
+        FROM knowledge_point kp
+        JOIN course c ON c.id = kp.course_id AND c.enabled = TRUE
+        WHERE kp.enabled = TRUE AND (#{courseId} IS NULL OR c.id = #{courseId})
+        """)
+    List<PointPrerequisiteRow> pointPrerequisites(@Param("courseId") Long courseId);
+
     record Overview(Long activeLearners,Long totalSections,Long completedReads,Long attempts,Long correct,Long openWrong,Double averageMastery) { }
     record DailyPractice(LocalDate day,Long activeLearners,Long attempts,Long correct) { }
     record DailyReading(LocalDate day,Long completedReads) { }
     record WeakPoint(Long pointId,String pointName,Double averageMastery,Long attempts,Long learners) { }
+    record PointPrerequisiteRow(Long pointId,String prerequisitesJson) { }
     record StudentMasteryRow(Long pointId,Double masteryScore,Double peakMastery,LocalDateTime lastStudiedAt) { }
     record CommonMistake(Long questionId,String questionStem,Long courseId,Long knowledgePointId,String knowledgePointName,Long wrongLearners,Long totalWrongCount,String topWrongOption,String commonErrorType,String commonRootCause,String relatedTriplesJson) { }
     record CohortSrlEventRow(Long userId, String stageCode, LocalDateTime occurredAt) { }

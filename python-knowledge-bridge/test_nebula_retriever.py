@@ -331,6 +331,190 @@ class NebulaRetrieverTests(unittest.TestCase):
         self.assertGreaterEqual(pooled_db.connection_pool.counter, 2)
         retriever.close()
 
+    def test_pooled_non_connection_error_does_not_reset_global_pool(self):
+        class PooledSession:
+            def execute(self, nql: str) -> FakeResultSet:
+                if nql.startswith("USE "):
+                    return FakeResultSet(succeeded=True)
+                raise RuntimeError("SyntaxError: invalid nGQL clause")
+
+            def release(self) -> None:
+                pass
+
+        class PooledConnPool:
+            def get_session(self, account: str, password: str) -> PooledSession:
+                return PooledSession()
+
+        class PooledDatabase:
+            def __init__(self):
+                self.account = "root"
+                self.password = "nebula"
+                self.connection_pool = PooledConnPool()
+                self.session = None
+                self.closed = False
+
+            def close(self) -> None:
+                self.closed = True
+
+        retriever = make_retriever()
+        pooled_db = PooledDatabase()
+        retriever._ensure_database = lambda: pooled_db  # type: ignore[method-assign]
+
+        with self.assertRaises(RuntimeError):
+            retriever.search(entity_name="测试", relation=None, space_id=2)
+
+        self.assertFalse(pooled_db.closed)
+        retriever.close()
+
+    def test_pool_semaphore_caps_concurrent_sessions(self):
+        import threading
+        import time
+
+        active = 0
+        max_active = 0
+        stat_lock = threading.Lock()
+
+        class PooledSession:
+            def execute(self, nql: str) -> FakeResultSet:
+                nonlocal active, max_active
+                if nql.startswith("USE "):
+                    return FakeResultSet(succeeded=True)
+                with stat_lock:
+                    active += 1
+                    max_active = max(max_active, active)
+                time.sleep(0.08)
+                with stat_lock:
+                    active -= 1
+                return FakeResultSet(succeeded=True, rows=[["A", "关联", "B"]])
+
+            def release(self) -> None:
+                pass
+
+        class PooledConnPool:
+            def get_session(self, account: str, password: str) -> PooledSession:
+                return PooledSession()
+
+        class PooledDatabase:
+            def __init__(self):
+                self.account = "root"
+                self.password = "nebula"
+                self.connection_pool = PooledConnPool()
+                self.session = None
+
+            def close(self) -> None:
+                pass
+
+        settings = Settings.from_env()
+        retriever = NebulaRetriever(settings)
+        retriever._pool_size = 2
+        retriever._pool_sem = threading.BoundedSemaphore(2)
+        retriever._session_pool = __import__("queue").Queue(maxsize=2)
+        retriever._parse_result = lambda result: result.rows()
+        retriever._space_dict = {2: "textbook_ch3_pptx"}
+        pooled_db = PooledDatabase()
+        retriever._ensure_database = lambda: pooled_db  # type: ignore[method-assign]
+
+        threads = [
+            threading.Thread(target=lambda: retriever.search("A", None, 2))
+            for _ in range(5)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        self.assertLessEqual(max_active, 2)
+        retriever.close()
+
+    def test_upsert_triples_serializes_concurrent_writes_for_distinct_ranks(self):
+        import threading
+        import time
+
+        stored_edges: dict[tuple[str, str, int], str] = {}
+        state_lock = threading.Lock()
+
+        class PooledSession:
+            def execute(self, nql: str) -> FakeResultSet:
+                if nql.startswith("USE ") or nql.startswith("FETCH PROP") or nql.startswith("INSERT VERTEX"):
+                    return FakeResultSet(succeeded=True)
+                if nql.startswith("GO FROM "):
+                    time.sleep(0.06)
+                    with state_lock:
+                        rows = [[s, d, rel, r] for (s, d, r), rel in stored_edges.items()]
+                    return FakeResultSet(succeeded=True, rows=rows)
+                if nql.startswith("INSERT EDGE"):
+                    import re
+                    for s, d, r, rel in re.findall(r"'([^']+)'->'([^']+)'@(\d+):\('([^']+)'\)", nql):
+                        with state_lock:
+                            stored_edges.setdefault((s, d, int(r)), rel)
+                    return FakeResultSet(succeeded=True)
+                return FakeResultSet(succeeded=True)
+
+            def release(self) -> None:
+                pass
+
+        class PooledConnPool:
+            def get_session(self, account: str, password: str) -> PooledSession:
+                return PooledSession()
+
+        class PooledDatabase:
+            def __init__(self):
+                self.account = "root"
+                self.password = "nebula"
+                self.connection_pool = PooledConnPool()
+                self.session = None
+
+            def close(self) -> None:
+                pass
+
+        retriever = make_retriever()
+        retriever._space_dict = {3: "multi_subject_kg"}
+        pooled_db = PooledDatabase()
+        retriever._ensure_database = lambda: pooled_db  # type: ignore[method-assign]
+
+        t1 = threading.Thread(target=lambda: retriever.upsert_triples(3, [("A", "前置于", "B")]))
+        t2 = threading.Thread(target=lambda: retriever.upsert_triples(3, [("A", "验证", "B")]))
+        t1.start()
+        t2.start()
+        t1.join()
+        t2.join()
+
+        self.assertEqual(set(stored_edges.values()), {"前置于", "验证"})
+        self.assertEqual(len({rank for (_, _, rank) in stored_edges.keys()}), 2)
+        retriever.close()
+
+    def test_semantic_scorer_loads_model_once_under_concurrency(self):
+        import sys
+        import threading
+        import time
+        import types
+        from unittest.mock import patch
+        from scoring import SemanticScorer
+
+        load_count = 0
+        load_lock = threading.Lock()
+
+        class FakeModel:
+            def __init__(self, *args, **kwargs):
+                nonlocal load_count
+                time.sleep(0.05)
+                with load_lock:
+                    load_count += 1
+
+        fake_st = types.ModuleType("sentence_transformers")
+        fake_st.SentenceTransformer = FakeModel  # type: ignore[attr-defined]
+        fake_st.util = object()  # type: ignore[attr-defined]
+
+        scorer = SemanticScorer(Settings.from_env())
+        with patch.dict(sys.modules, {"sentence_transformers": fake_st}):
+            threads = [threading.Thread(target=scorer._ensure_model) for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+
+        self.assertEqual(load_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

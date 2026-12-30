@@ -14,6 +14,7 @@ class SemanticScorer:
         self.settings = settings
         self._model = None
         self._util = None
+        self._model_lock = threading.Lock()
         self._cache_lock = threading.RLock()
         self._max_cache_entries = max(0, int(getattr(settings, "scoring_cache_size", 2048)))
         self._triple_emb_cache: "OrderedDict[Tuple[int, str], torch.Tensor]" = OrderedDict()
@@ -21,15 +22,18 @@ class SemanticScorer:
     def _ensure_model(self):
         if self._model is not None:
             return
+        with self._model_lock:
+            if self._model is not None:
+                return
+            from sentence_transformers import SentenceTransformer, util
 
-        from sentence_transformers import SentenceTransformer, util
-
-        model_path = str(self.settings.scoring_model_path)
-        if self.settings.scoring_device == "auto":
-            self._model = SentenceTransformer(model_path)
-        else:
-            self._model = SentenceTransformer(model_path, device=self.settings.scoring_device)
-        self._util = util
+            model_path = str(self.settings.scoring_model_path)
+            if self.settings.scoring_device == "auto":
+                loaded_model = SentenceTransformer(model_path)
+            else:
+                loaded_model = SentenceTransformer(model_path, device=self.settings.scoring_device)
+            self._util = util
+            self._model = loaded_model
 
     @staticmethod
     def _normalize_1d(vec: torch.Tensor) -> torch.Tensor:

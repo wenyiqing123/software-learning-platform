@@ -52,12 +52,38 @@ class TeachingDashboardServiceTest {
                         "[{\"subject\":\"边界值分析\",\"predicate\":\"补充\",\"object\":\"等价类划分\"}]"
                 )
         ));
+        when(mapper.pointPrerequisites(2L)).thenReturn(List.of(
+                new TeachingDashboardMapper.PointPrerequisiteRow(12L, "[11]"),
+                new TeachingDashboardMapper.PointPrerequisiteRow(11L, "[]")
+        ));
         var overlay=service.misconceptionOverlay(7,2L);
         assertThat(overlay.nodes()).hasSize(2);
         assertThat(overlay.nodes().getFirst().knowledgePointName()).isEqualTo("边界值分析");
         assertThat(overlay.nodes().getFirst().heatScore()).isGreaterThan(overlay.nodes().getLast().heatScore());
-        assertThat(overlay.edges()).hasSize(1);
+        assertThat(overlay.edges()).containsExactly(
+                new TeachingDashboardService.MisconceptionOverlayEdge(11L, 12L, "先修传导")
+        );
         assertThat(overlay.briefNotice()).contains("匿名班级聚合");
+    }
+
+    @Test void misconceptionOverlayReturnsEmptyEdgesWhenNoDirectPrerequisiteExists(){
+        var course=new CourseEntity();course.setId(2L);course.setName("软件测试");course.setEnabled(true);when(courses.selectById(2L)).thenReturn(course);
+        when(mapper.defaultDays(2L)).thenReturn(7);
+        when(mapper.overview(eq(2L),any(),any())).thenReturn(new TeachingDashboardMapper.Overview(5L,6L,4L,30L,18L,6L,55.0));
+        when(mapper.dailyPractice(eq(2L),any(),any())).thenReturn(List.of());
+        when(mapper.dailyReading(eq(2L),any(),any())).thenReturn(List.of());
+        when(mapper.weakPoints(2L)).thenReturn(List.of(
+                new TeachingDashboardMapper.WeakPoint(11L,"白盒测试",70.0,4L,2L),
+                new TeachingDashboardMapper.WeakPoint(12L,"边界值分析",25.0,10L,5L)
+        ));
+        when(mapper.commonMistakes(2L)).thenReturn(List.of());
+        when(mapper.pointPrerequisites(2L)).thenReturn(List.of(
+                new TeachingDashboardMapper.PointPrerequisiteRow(11L, "[]"),
+                new TeachingDashboardMapper.PointPrerequisiteRow(12L, "[999]")
+        ));
+        var overlay=service.misconceptionOverlay(7,2L);
+        assertThat(overlay.edges()).isEmpty();
+        assertThat(overlay.briefNotice()).contains("无直接先修边");
     }
 }
 

@@ -17,6 +17,9 @@ public final class KgRubricEvaluator {
             "不能", "不是", "并非", "并不是", "绝不", "禁止", "不需要", "无需", "不先", "不该", "不应该"
     );
     private static final List<String> PREREQ_CUES = List.of("先", "前置", "前提", "之前", "依赖", "基础", "随后", "再");
+    private static final List<String> STRONG_DIRECTION_PREDICATES = List.of(
+            "前置", "先修", "依赖", "输入", "产出", "包含", "属于", "推导", "触发", "基于"
+    );
 
     private KgRubricEvaluator() {
     }
@@ -127,6 +130,7 @@ public final class KgRubricEvaluator {
             boolean hasS = norm(raw).contains(sNorm);
             boolean hasO = norm(raw).contains(oNorm);
             boolean negatedInSameClause = false;
+            boolean directionReversed = false;
             boolean predicateAligned = false;
             String evidenceClause = "";
 
@@ -146,6 +150,10 @@ public final class KgRubricEvaluator {
                     if (hasNeg && !refNeg) {
                         negatedInSameClause = true;
                     }
+                    if (inSameClause && !hasNeg && isDirectionReversed(cNorm, sNorm, oNorm, t.predicate())) {
+                        directionReversed = true;
+                        break;
+                    }
                     if (cNorm.contains(pNorm)
                             || (t.predicate().contains("前") && PREREQ_CUES.stream().anyMatch(clause::contains))
                             || (!hasNeg && (inSameClause ? clause.length() >= 8 : clause.length() >= 4))) {
@@ -160,7 +168,13 @@ public final class KgRubricEvaluator {
             String status;
             int earned;
             String gapHint;
-            if (negatedInSameClause) {
+            if (directionReversed) {
+                status = "CONTRADICTED";
+                earned = 0;
+                contradicted++;
+                brokenLinks.add(t.subject() + " — " + t.predicate() + " → " + t.object());
+                gapHint = "表述中的主宾先后/依赖方向可能颠倒了（应为「" + t.subject() + " " + t.predicate() + " " + t.object() + "」），请核对关系方向。";
+            } else if (negatedInSameClause) {
                 status = "CONTRADICTED";
                 earned = 0;
                 contradicted++;
@@ -208,6 +222,34 @@ public final class KgRubricEvaluator {
                 totalEarned, totalMax, full, partial, missing, contradicted,
                 List.copyOf(results), List.copyOf(brokenLinks), summary
         );
+    }
+
+    private static boolean isDirectionReversed(String clauseNorm, String sNorm, String oNorm, String predicate) {
+        String pNorm = norm(predicate);
+        boolean strongDir = STRONG_DIRECTION_PREDICATES.stream().anyMatch(kw -> pNorm.contains(norm(kw)));
+        if (!strongDir) {
+            return false;
+        }
+        int sIdx = clauseNorm.indexOf(sNorm);
+        int oIdx = clauseNorm.indexOf(oNorm);
+        if (sIdx < 0 || oIdx < 0 || oIdx > sIdx) {
+            return false;
+        }
+        String between = clauseNorm.substring(oIdx + oNorm.length(), sIdx);
+        if (between.contains("被")) {
+            return false;
+        }
+        if (!pNorm.isEmpty() && between.contains(pNorm)) {
+            return true;
+        }
+        for (String kw : STRONG_DIRECTION_PREDICATES) {
+            String kn = norm(kw);
+            if (!kn.isEmpty() && pNorm.contains(kn) && between.contains(kn)) {
+                return true;
+            }
+        }
+        return (pNorm.contains("前置") || pNorm.contains("先修"))
+                && (between.contains("先于") || between.contains("后再") || between.contains("之前"));
     }
 
     private static String norm(String raw) {

@@ -25,6 +25,12 @@ public final class MermaidModelingEvaluator {
     private static final Pattern EDGE_PATTERN = Pattern.compile(
             "(.+?)\\s*(?:-->|-.->|==>|---|-->>|->|<\\|--|\\.\\.>|\\*--|o--)\\s*(?:\\|([^|]*)\\|\\s*)?(.+)"
     );
+    private static final Pattern INLINE_LABEL_EDGE_PATTERN = Pattern.compile(
+            "^(.+?)\\s*--\\s+([^-]+?)\\s+-->\\s*(.+)$"
+    );
+    private static final Pattern ARROW_SPLIT_PATTERN = Pattern.compile(
+            "\\s*(?:-->|-.->|==>|---|-->>|->|<\\|--|\\.\\.>|\\*--|o--)\\s*"
+    );
 
     private static final Pattern COLON_LABEL_PATTERN = Pattern.compile("^([^:：]+)[:：]\\s*(.+)$");
     private static final Pattern NODE_BRACKET_PATTERN = Pattern.compile("^([A-Za-z0-9_\\u4e00-\\u9fa5]+)\\s*[\\[\\(\\{]+([^\\]\\)\\}]+)[\\]\\)\\}]+$");
@@ -124,6 +130,37 @@ public final class MermaidModelingEvaluator {
                     trailingLabel = cm.group(2).trim();
                 }
             }
+            Matcher ilm = INLINE_LABEL_EDGE_PATTERN.matcher(edgeCandidate);
+            if (ilm.matches()) {
+                String fromName = registerNode(ilm.group(1).trim(), nodeLabels);
+                String toName = registerNode(ilm.group(3).trim(), nodeLabels);
+                String label = ilm.group(2).trim();
+                if (!fromName.isEmpty() && !toName.isEmpty()) {
+                    edges.add(new ParsedEdge(fromName, toName, label, i + 1));
+                } else {
+                    invalidEdgeLines++;
+                }
+                continue;
+            }
+            if (diagramType.equals("CLASS") && edgeCandidate.contains("<|--")) {
+                String[] parts = edgeCandidate.split("<\\|--", 2);
+                if (parts.length == 2) {
+                    // 类图 Parent <|-- Child 的语义依赖方向为 Child 继承 Parent，统一归一化为 Child -> Parent
+                    String parentName = registerNode(parts[0].trim(), nodeLabels);
+                    String childName = registerNode(parts[1].trim(), nodeLabels);
+                    if (!childName.isEmpty() && !parentName.isEmpty()) {
+                        edges.add(new ParsedEdge(childName, parentName, !trailingLabel.isEmpty() ? trailingLabel : "继承", i + 1));
+                    } else {
+                        invalidEdgeLines++;
+                    }
+                    continue;
+                }
+            }
+            List<ParsedEdge> chained = parseChainedEdges(edgeCandidate, trailingLabel, i + 1, nodeLabels);
+            if (chained.size() >= 2) {
+                edges.addAll(chained);
+                continue;
+            }
             Matcher em = EDGE_PATTERN.matcher(edgeCandidate);
             if (em.matches()) {
                 String fromRaw = em.group(1).trim();
@@ -133,7 +170,9 @@ public final class MermaidModelingEvaluator {
                 String fromName = registerNode(fromRaw, nodeLabels);
                 String toName = registerNode(toRaw, nodeLabels);
                 if (!fromName.isEmpty() && !toName.isEmpty()) {
-                    edges.add(new ParsedEdge(fromName, toName, label, i + 1));
+                    boolean isSeqReturn = diagramType.equals("SEQUENCE")
+                            && (edgeCandidate.contains("-->>") || edgeCandidate.contains("-->"));
+                    edges.add(new ParsedEdge(fromName, toName, isSeqReturn ? "__SEQ_RETURN__:" + label : label, i + 1));
                 } else {
                     invalidEdgeLines++;
                 }
@@ -172,9 +211,12 @@ public final class MermaidModelingEvaluator {
 
         boolean syntaxValid = headerFound && invalidEdgeLines == 0 && !edges.isEmpty();
 
-        // 1. 分层反向依赖反模式检测
+        // 1. 分层反向依赖反模式检测（跳过时序图合法虚线响应返回箭头）
         int layerViolations = 0;
         for (ParsedEdge edge : edges) {
+            if (diagramType.equals("SEQUENCE") && edge.label() != null && edge.label().startsWith("__SEQ_RETURN__:")) {
+                continue;
+            }
             int fromRank = resolveLayerRank(edge.from());
             int toRank = resolveLayerRank(edge.to());
             if (fromRank > 0 && toRank > 0 && fromRank > toRank) {
@@ -282,6 +324,35 @@ public final class MermaidModelingEvaluator {
                 issues,
                 prompts
         );
+    }
+
+    private static List<ParsedEdge> parseChainedEdges(
+            String edgeCandidate, String trailingLabel, int lineNumber, Map<String, String> labels) {
+        String[] segments = ARROW_SPLIT_PATTERN.split(edgeCandidate);
+        if (segments.length < 3) {
+            return List.of();
+        }
+        List<ParsedEdge> out = new ArrayList<>();
+        for (int s = 0; s < segments.length - 1; s++) {
+            String left = segments[s].trim();
+            String right = segments[s + 1].trim();
+            String label = trailingLabel;
+            if (right.startsWith("|")) {
+                int close = right.indexOf('|', 1);
+                if (close > 1) {
+                    label = right.substring(1, close).trim();
+                    right = right.substring(close + 1).trim();
+                    segments[s + 1] = right;
+                }
+            }
+            String fromName = registerNode(left, labels);
+            String toName = registerNode(right, labels);
+            if (fromName.isEmpty() || toName.isEmpty()) {
+                return List.of();
+            }
+            out.add(new ParsedEdge(fromName, toName, label, lineNumber));
+        }
+        return out;
     }
 
     private static boolean containsArrow(String text) {

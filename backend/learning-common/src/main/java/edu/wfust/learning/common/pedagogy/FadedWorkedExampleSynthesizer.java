@@ -50,6 +50,10 @@ public final class FadedWorkedExampleSynthesizer {
     private FadedWorkedExampleSynthesizer() { }
 
     public static SynthesizedFadedExample synthesize(String topic, List<Triple> sourceTriples) {
+        return synthesize(topic, sourceTriples, (long) (topic == null ? "" : topic.trim()).hashCode());
+    }
+
+    public static SynthesizedFadedExample synthesize(String topic, List<Triple> sourceTriples, long salt) {
         String cleanTopic = topic == null || topic.isBlank() ? "软件工程核心概念" : topic.trim();
         List<Triple> valid = sourceTriples == null ? List.of() : sourceTriples.stream()
                 .filter(t -> t != null && !t.subject().isEmpty() && !t.predicate().isEmpty() && !t.object().isEmpty())
@@ -60,15 +64,31 @@ public final class FadedWorkedExampleSynthesizer {
             chain = fallbackChain(cleanTopic);
         }
 
+        // 当候选三元组 >= 3 时，Stage 1 仅示范锚点前驱步，避免提前把 Stage 2 挖空与 Stage 3 迁移目标原句明文剧透
+        List<Triple> stage1Triples = chain.size() >= 3 ? chain.subList(0, chain.size() - 2) : chain.subList(0, 1);
+        final Triple s2Target = chain.size() >= 3 ? chain.get(1) : (chain.size() >= 2 ? chain.get(1) : chain.getFirst());
+        final Triple firstStep = chain.getFirst();
+        final Triple s3Target;
+        if (chain.size() >= 3) {
+            s3Target = chain.get(2);
+        } else if (valid.size() >= 3) {
+            s3Target = valid.stream()
+                    .filter(t -> !t.equals(firstStep) && !t.equals(s2Target))
+                    .findFirst()
+                    .orElse(chain.getLast());
+        } else {
+            s3Target = chain.getLast();
+        }
+
         List<Stage1Step> stage1 = new ArrayList<>();
-        for (int i = 0; i < chain.size(); i++) {
-            Triple t = chain.get(i);
+        for (int i = 0; i < stage1Triples.size(); i++) {
+            Triple t = stage1Triples.get(i);
             stage1.add(new Stage1Step(
                     i + 1,
                     t.subject(),
                     t.predicate(),
                     t.object(),
-                    "步骤 " + (i + 1) + "：先理解「" + t.subject() + "」通过「" + t.predicate() + "」关联到「" + t.object() + "」，建立前置到后继的推理桥接。"
+                    "示范步骤 " + (i + 1) + "：先掌握「" + t.subject() + "」通过「" + t.predicate() + "」关联到「" + t.object() + "」的推导方向与语义边界。"
             ));
         }
 
@@ -80,27 +100,29 @@ public final class FadedWorkedExampleSynthesizer {
         }
         pool.addAll(List.of("黑盒测试", "需求规格说明书", "模块低耦合", "边界值分析", "状态转换图", "回归测试"));
 
-        // Stage 2: 遮盖中间/末步客体
-        Triple s2Target = chain.size() >= 2 ? chain.get(1) : chain.getFirst();
+        // Stage 2: 遮盖承接步客体（不在 Stage 1 明文展示答案）
         String s2Correct = s2Target.object();
         List<String> s2Distractors = pickDistractors(s2Correct, s2Target.subject(), pool, 3);
-        List<ChoiceOption> s2Options = buildShuffledOptions(s2Correct, s2Distractors, cleanTopic.hashCode() + 17);
+        int s2Seed = Long.hashCode(salt * 31L + 17L);
+        List<ChoiceOption> s2Options = buildShuffledOptions(s2Correct, s2Distractors, s2Seed);
         String s2Key = findKey(s2Options, s2Correct);
-        String s2Prompt = "【渐隐挖空】依据上方样例推理链，在步骤「" + s2Target.subject() + " — " + s2Target.predicate() + " → [ ？ ]」中，最符合图谱证据的概念是？";
-        String s2Hint = "回顾第 1 步建立的语义方向，思考哪一项直接承接「" + s2Target.predicate() + "」的结果。";
+        String s2Prompt = "【渐隐挖空】延续上方示范的推导方向，在下一步「" + s2Target.subject() + " — " + s2Target.predicate() + " → [ ？ ]」中，最符合课程图谱证据的概念是？";
+        String s2Hint = "回顾示范步骤的语义方向，思考哪一项直接承接「" + s2Target.subject() + "」的「" + s2Target.predicate() + "」结果。";
 
-        // Stage 3: 独立迁移判断（考察反向/关系匹配）
-        Triple s3Target = chain.getLast();
+        // Stage 3: 独立迁移判断（采用主宾倒置/谓词错配/邻接混搭的强干扰项，剔除一眼假表述）
+        String altEntity = s2Distractors.isEmpty() ? "回归测试" : s2Distractors.getFirst();
+        String altPred = resolveConfusablePredicate(s3Target.predicate());
         String s3Correct = s3Target.subject() + " — " + s3Target.predicate() + " → " + s3Target.object();
         List<String> s3Distractors = List.of(
-                s3Target.object() + " — 取代 → " + s3Target.subject(),
-                s3Target.subject() + " — 与之无关 → " + s3Target.object(),
-                s3Target.object() + " — " + s3Target.predicate() + " → " + (s2Distractors.isEmpty() ? "无关模块" : s2Distractors.getFirst())
+                s3Target.object() + " — " + s3Target.predicate() + " → " + s3Target.subject(),
+                s3Target.subject() + " — " + altPred + " → " + s3Target.object(),
+                s3Target.object() + " — " + s3Target.predicate() + " → " + altEntity
         );
-        List<ChoiceOption> s3Options = buildShuffledOptions(s3Correct, s3Distractors, cleanTopic.hashCode() + 53);
+        int s3Seed = Long.hashCode(salt * 31L + 53L);
+        List<ChoiceOption> s3Options = buildShuffledOptions(s3Correct, s3Distractors, s3Seed);
         String s3Key = findKey(s3Options, s3Correct);
         String s3Prompt = "【独立迁移】在新项目评审中，若需向队友准确复述「" + s3Target.subject() + "」与「" + s3Target.object() + "」的关系，下列哪项表述与课程图谱一致？";
-        String s3Hint = "核对关系主体、谓词语义与箭头方向是否保持与完整样例一致，避免主宾倒置。";
+        String s3Hint = "核对关系主体、谓词语义与箭头方向是否与课程定义一致，警惕主宾倒置或邻接概念错配。";
 
         return new SynthesizedFadedExample(
                 cleanTopic,
@@ -115,6 +137,15 @@ public final class FadedWorkedExampleSynthesizer {
                 s3Hint,
                 ACADEMIC_NOTE
         );
+    }
+
+    private static String resolveConfusablePredicate(String predicate) {
+        if (predicate == null || predicate.isBlank()) return "依赖于";
+        if (predicate.contains("前置") || predicate.contains("先修")) return "后置于";
+        if (predicate.contains("依赖") || predicate.contains("基于")) return "替代";
+        if (predicate.contains("包含") || predicate.contains("组成")) return "属于";
+        if (predicate.contains("验证") || predicate.contains("测试")) return "取代";
+        return "先修于";
     }
 
     private static List<Triple> buildChain(String topic, List<Triple> valid) {

@@ -77,12 +77,12 @@ public final class CounterfactualChallengeBuilder {
             hits.add("概念锚点");
         }
         List<String> riskWords = List.of("失效", "风险", "错误", "冲突", "失败", "异常", "断裂", "耦合", "漏洞", "无法", "降低", "失守", "越界");
-        if (riskWords.stream().anyMatch(w -> norm.contains(normalize(w)))) {
+        if (hasUnnegatedMatch(norm, riskWords)) {
             score += 35;
             hits.add("失效风险推演");
         }
         List<String> remedyWords = List.of("降级", "校验", "隔离", "抽象", "接口", "回滚", "测试", "补充", "替换", "缓存", "监控", "保护", "解耦", "兜底");
-        if (remedyWords.stream().anyMatch(w -> norm.contains(normalize(w)))) {
+        if (hasUnnegatedMatch(norm, remedyWords)) {
             score += 30;
             hits.add("缓解措施");
         }
@@ -93,6 +93,30 @@ public final class CounterfactualChallengeBuilder {
                 : "已命中维度：" + (hits.isEmpty() ? "暂无" : String.join("、", hits)) + "；建议补齐「失效风险」与「缓解措施」再对照参考机制。";
 
         return new Verification(passed, Math.min(100, score), feedback, challenge.expectedMechanism());
+    }
+
+    private static final List<String> NEGATION_PREFIXES = List.of(
+            "没有", "无须", "无需", "不需要", "不用", "不会", "不存在", "并非", "不是", "不", "无"
+    );
+
+    private static boolean hasUnnegatedMatch(String normText, List<String> keywords) {
+        for (String kw : keywords) {
+            String target = normalize(kw);
+            int from = 0;
+            while (from < normText.length()) {
+                int idx = normText.indexOf(target, from);
+                if (idx < 0) break;
+                int winStart = Math.max(0, idx - 6);
+                String prefix = normText.substring(winStart, idx);
+                boolean negated = NEGATION_PREFIXES.stream().anyMatch(prefix::endsWith)
+                        || NEGATION_PREFIXES.stream().anyMatch(neg -> neg.length() >= 2 && prefix.contains(neg));
+                if (!negated) {
+                    return true;
+                }
+                from = idx + target.length();
+            }
+        }
+        return false;
     }
 
     private static String normalize(String s) {

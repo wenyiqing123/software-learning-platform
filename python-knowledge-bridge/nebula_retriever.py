@@ -23,7 +23,9 @@ class NebulaRetriever:
         self._parse_result = None
         self._space_dict: Dict[int, str] | None = None
         self._lock = threading.RLock()
+        self._write_lock = threading.Lock()
         self._pool_size = max(1, min(8, int(getattr(settings, "nebula_session_pool_size", 4) or 4)))
+        self._pool_sem = threading.BoundedSemaphore(self._pool_size)
         self._session_pool: queue.Queue[Any] = queue.Queue(maxsize=self._pool_size)
         self._pooled_mode = False
         self._pool_epoch = 0
@@ -72,8 +74,30 @@ class NebulaRetriever:
             raise RuntimeError("NebulaGraph 连接池初始化或 Session 登录失败") from exception
         return self._database
 
-    def _reset_database(self) -> None:
+    @staticmethod
+    def _is_connection_error(exc: BaseException) -> bool:
+        msg = str(exc or "").lower()
+        return any(
+            token in msg
+            for token in (
+                "connection",
+                "broken pipe",
+                "eof",
+                "socket",
+                "session",
+                "timeout",
+                "timed out",
+                "reset by peer",
+                "closed",
+                "transport",
+                "network",
+            )
+        )
+
+    def _reset_database(self, expected_epoch: int | None = None) -> None:
         with self._lock:
+            if expected_epoch is not None and expected_epoch != self._pool_epoch:
+                return
             self._drain_session_pool_locked()
             self._pooled_mode = False
             self._pool_epoch += 1
@@ -102,45 +126,60 @@ class NebulaRetriever:
         return pool is not None and callable(getattr(pool, "get_session", None))
 
     def _acquire_pooled_handle(self, database: Any) -> Tuple[Any, int, bool]:
-        """返回一个具备 .session 属性的临时包装句柄，并发查询无需持有全局 RLock。"""
-        with self._lock:
-            epoch = self._pool_epoch
+        """受 BoundedSemaphore 限流获取池化 Session，并在锁内原子绑定 epoch 防 TOCTOU。"""
+        self._pool_sem.acquire()
+        sess = None
         try:
-            sess = self._session_pool.get_nowait()
+            with self._lock:
+                epoch = self._pool_epoch
+                try:
+                    sess = self._session_pool.get_nowait()
+                    return sess, epoch, True
+                except queue.Empty:
+                    pass
+            account = getattr(database, "account", self.settings.nebula_account)
+            password = getattr(database, "password", self.settings.nebula_password)
+            sess = database.connection_pool.get_session(account, password)
             return sess, epoch, True
-        except queue.Empty:
-            pass
-        account = getattr(database, "account", self.settings.nebula_account)
-        password = getattr(database, "password", self.settings.nebula_password)
-        sess = database.connection_pool.get_session(account, password)
-        return sess, epoch, True
+        except BaseException:
+            if sess is not None:
+                try:
+                    if hasattr(sess, "release"):
+                        sess.release()
+                except Exception:
+                    pass
+            self._pool_sem.release()
+            raise
 
     def _release_pooled_session(self, sess: Any, epoch: int, healthy: bool) -> None:
-        if not healthy:
-            try:
-                if hasattr(sess, "release"):
-                    sess.release()
-            except Exception:
-                pass
-            return
-        with self._lock:
-            if epoch != self._pool_epoch:
+        try:
+            if not healthy:
                 try:
                     if hasattr(sess, "release"):
                         sess.release()
                 except Exception:
                     pass
                 return
+            with self._lock:
+                if epoch != self._pool_epoch:
+                    try:
+                        if hasattr(sess, "release"):
+                            sess.release()
+                    except Exception:
+                        pass
+                    return
+                try:
+                    self._session_pool.put_nowait(sess)
+                    return
+                except queue.Full:
+                    pass
             try:
-                self._session_pool.put_nowait(sess)
-                return
-            except queue.Full:
+                if hasattr(sess, "release"):
+                    sess.release()
+            except Exception:
                 pass
-        try:
-            if hasattr(sess, "release"):
-                sess.release()
-        except Exception:
-            pass
+        finally:
+            self._pool_sem.release()
 
     def _resolve_space_name(self, space_id: int) -> str:
         if self._space_dict is None:
@@ -172,12 +211,15 @@ class NebulaRetriever:
                     raise
                 except Exception as exc:
                     healthy = False
+                    conn_err = self._is_connection_error(exc)
                     if attempt == 0:
                         logger.warning("NebulaGraph 池化会话查询失败，正在回收并重试一次: %s", exc)
-                        if "connection" in str(exc).lower() or "broken pipe" in str(exc).lower():
-                            self._reset_database()
+                        if conn_err:
+                            self._reset_database(expected_epoch=epoch if epoch >= 0 else None)
                         continue
-                    self._reset_database()
+                    # 非连接级异常绝不连坐关闭全局 ConnectionPool，避免打崩在飞并发查询
+                    if conn_err:
+                        self._reset_database(expected_epoch=epoch if epoch >= 0 else None)
                     raise
                 finally:
                     if sess is not None:
@@ -656,7 +698,9 @@ class NebulaRetriever:
                 "affectedEntities": affected_entities,
             }
 
-        return self._run_with_reconnect(_op)
+        # 写路径串行保护：防止并发预检 max_rank 算出重复 @rank 导致边静默丢弃
+        with self._write_lock:
+            return self._run_with_reconnect(_op)
 
     def close(self) -> None:
         self._reset_database()

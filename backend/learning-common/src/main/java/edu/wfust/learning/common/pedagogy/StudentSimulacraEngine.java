@@ -83,11 +83,24 @@ public final class StudentSimulacraEngine {
             new SimulatedPersona("PREREQ_GAP_EXPLORER", "先修断层探索型", 0.32, 0.48, 1.00, true, false, true)
     );
 
+    public interface PolicyActionResolver {
+        String resolveAction(double understanding, double interactionLoad, int probeStreak, int turn,
+                             SimulatedPersona persona, String armKey);
+    }
+
     public static SimulacraReport runDefaultSimulation() {
-        return runSimulation(DEFAULT_PERSONAS, Instant.now());
+        return runSimulation(DEFAULT_PERSONAS, Instant.now(), null);
     }
 
     public static SimulacraReport runSimulation(List<SimulatedPersona> personas, Instant timestamp) {
+        return runSimulation(personas, timestamp, null);
+    }
+
+    public static SimulacraReport runSimulation(
+            List<SimulatedPersona> personas,
+            Instant timestamp,
+            PolicyActionResolver adaptiveResolver
+    ) {
         List<SimulatedPersona> activePersonas = (personas == null || personas.isEmpty())
                 ? DEFAULT_PERSONAS
                 : personas;
@@ -101,7 +114,7 @@ public final class StudentSimulacraEngine {
 
         for (SimulatedPersona p : activePersonas) {
             for (String arm : arms) {
-                PersonaArmTrace trace = simulateOne(p, arm);
+                PersonaArmTrace trace = simulateOne(p, arm, adaptiveResolver);
                 matrix.add(trace);
                 byArm.get(arm).add(trace);
             }
@@ -156,7 +169,7 @@ public final class StudentSimulacraEngine {
         );
     }
 
-    private static PersonaArmTrace simulateOne(SimulatedPersona p, String arm) {
+    private static PersonaArmTrace simulateOne(SimulatedPersona p, String arm, PolicyActionResolver adaptiveResolver) {
         double u = p.initUnderstanding();
         double l = p.initLoad();
         double loadSum = 0.0;
@@ -192,14 +205,22 @@ public final class StudentSimulacraEngine {
                     if (p.hasMisconception() && turn >= 2) repaired = true;
                 }
             } else {
-                // 证据自适应 EAPD：根据理解证据与交互负荷动态切换直解铺垫/靶向追问/预算退路
-                if (l >= 0.60 || (p.prereqGap() && turn == 1) || probeCount >= 2) {
+                // 证据自适应 EAPD：优先直驱外部注入的真实 AdaptiveMetacognitiveScaffoldPolicy 决策器
+                String action = adaptiveResolver != null
+                        ? adaptiveResolver.resolveAction(u, l, probeCount, turn, p, arm)
+                        : ((l >= 0.60 || (p.prereqGap() && turn == 1) || probeCount >= 2)
+                                ? "BUDGET_BAILOUT_EXPLAIN" : "TARGETED_LINK_PROBE");
+                boolean isExplainOrBailout = action == null
+                        || "DIRECT_EXPLAIN".equals(action)
+                        || "FOUNDATION_EXPLAIN_THEN_CHECK".equals(action)
+                        || "BUDGET_BAILOUT_EXPLAIN".equals(action);
+                if (isExplainOrBailout) {
                     // 触发基础铺垫或预算退路降载
                     lDelta = -0.10;
                     uGain = p.prereqGap() ? 0.19 : 0.16;
                     if (p.hasMisconception() && turn >= 2) repaired = true;
                 } else {
-                    // 适中负荷下执行单点靶向追问
+                    // 适中负荷下执行单点靶向追问或对比提示
                     probeCount++;
                     lDelta = 0.07 * p.loadSensitivity();
                     uGain = p.hasMisconception() ? 0.22 : (p.offloadingTendency() ? 0.18 : 0.17);

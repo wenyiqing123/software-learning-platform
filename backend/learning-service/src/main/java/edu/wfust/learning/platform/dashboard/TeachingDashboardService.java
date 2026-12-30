@@ -174,22 +174,67 @@ public class TeachingDashboardService {
             }
         }
         nodes.sort(java.util.Comparator.comparingInt(MisconceptionOverlayNode::heatScore).reversed());
-        List<MisconceptionOverlayEdge> edges = new ArrayList<>();
-        for (int i = 0; i + 1 < nodes.size() && edges.size() < 8; i++) {
-            MisconceptionOverlayNode a = nodes.get(i);
-            MisconceptionOverlayNode b = nodes.get(i + 1);
-            if (a.knowledgePointId() != null && b.knowledgePointId() != null) {
-                edges.add(new MisconceptionOverlayEdge(a.knowledgePointId(), b.knowledgePointId(), "关联薄弱链路"));
+        java.util.Set<Long> nodeIdSet = new java.util.LinkedHashSet<>();
+        for (MisconceptionOverlayNode n : nodes) {
+            if (n.knowledgePointId() != null) {
+                nodeIdSet.add(n.knowledgePointId());
             }
         }
+        List<MisconceptionOverlayEdge> edges = new ArrayList<>();
+        java.util.Set<String> seenEdgeKeys = new java.util.LinkedHashSet<>();
+        List<TeachingDashboardMapper.PointPrerequisiteRow> prereqRows = mapper.pointPrerequisites(courseId);
+        if (prereqRows != null) {
+            for (TeachingDashboardMapper.PointPrerequisiteRow row : prereqRows) {
+                if (row == null || row.pointId() == null || !nodeIdSet.contains(row.pointId())) {
+                    continue;
+                }
+                for (Long prereqId : parsePrerequisiteIds(row.prerequisitesJson())) {
+                    if (prereqId != null && !prereqId.equals(row.pointId()) && nodeIdSet.contains(prereqId)) {
+                        String edgeKey = prereqId + "->" + row.pointId();
+                        if (seenEdgeKeys.add(edgeKey) && edges.size() < 16) {
+                            edges.add(new MisconceptionOverlayEdge(prereqId, row.pointId(), "先修传导"));
+                        }
+                    }
+                }
+            }
+        }
+        String notice = edges.isEmpty()
+                ? "仅展示匿名班级聚合热度（不含任何学生个体身份或私有笔记）；当前薄弱点之间无直接先修边，点击节点可一键联动微课或变式题工厂。"
+                : "仅展示匿名班级聚合热度与真实先修传导边（不含任何学生个体身份或私有笔记），点击节点可一键联动微课或变式题工厂。";
         return new MisconceptionOverlayView(
                 dash.courseId(),
                 dash.courseName(),
                 dash.days(),
                 nodes,
                 edges,
-                "仅展示匿名班级聚合热度（不含任何学生个体身份或私有笔记），点击节点可一键联动微课或变式题工厂。"
+                notice
         );
+    }
+
+    private List<Long> parsePrerequisiteIds(String json) {
+        if (json == null || json.isBlank() || "[]".equals(json.trim())) {
+            return List.of();
+        }
+        try {
+            var root = JSON.readTree(json);
+            if (!root.isArray()) {
+                return List.of();
+            }
+            List<Long> ids = new ArrayList<>();
+            for (var item : root) {
+                if (item.isIntegralNumber()) {
+                    ids.add(item.asLong());
+                } else if (item.isString()) {
+                    String s = item.asString().trim();
+                    if (s.matches("\\d+")) {
+                        ids.add(Long.parseLong(s));
+                    }
+                }
+            }
+            return ids;
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
     }
 
     private SrlProcessMiningAnalyzer.CohortSrlProcessSummary buildCohortSrlSummary(
