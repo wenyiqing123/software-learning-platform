@@ -122,6 +122,10 @@ upsert_kv "REDIS_DATABASE" "2"
 upsert_kv "AGENTSCOPE_ENABLED" "true"
 upsert_kv "AGENTSCOPE_SESSION_STORE" "redis"
 upsert_kv "AGENTSCOPE_STUDIO_ENABLED" "false"
+upsert_kv "ELASTICSEARCH_ENABLED" "false"
+upsert_kv "ELASTICSEARCH_URIS" "http://elasticsearch:9200"
+upsert_kv "ELASTICSEARCH_INDEX" "slp_longtext_v1"
+upsert_kv "ELASTICSEARCH_ANALYZER" "slp_cn_analyzer"
 upsert_kv "PROVENANCE_RUNTIME_SPACE3_PATH" "/opt/bridge-runtime/space3_runtime_provenance.json"
 ensure_secret_if_empty "AI_INTERNAL_SERVICE_TOKEN"
 ensure_secret_if_empty "PYTHON_BRIDGE_INTERNAL_TOKEN"
@@ -173,6 +177,14 @@ $variables = [ordered]@{
     AGENTSCOPE_ENABLED = 'true'
     AGENTSCOPE_SESSION_STORE = 'redis'
     AGENTSCOPE_STUDIO_ENABLED = 'false'
+    ELASTICSEARCH_ENABLED = 'false'
+    ELASTICSEARCH_URIS = 'http://elasticsearch:9200'
+    ELASTICSEARCH_USERNAME = ''
+    ELASTICSEARCH_PASSWORD = ''
+    ELASTICSEARCH_API_KEY = ''
+    ELASTICSEARCH_CA_CERT_PATH = ''
+    ELASTICSEARCH_INDEX = 'slp_longtext_v1'
+    ELASTICSEARCH_ANALYZER = 'slp_cn_analyzer'
     PROVENANCE_RUNTIME_SPACE3_PATH = '/opt/bridge-runtime/space3_runtime_provenance.json'
     AI_INTERNAL_SERVICE_TOKEN = $(
         $bytes = New-Object byte[] 32
