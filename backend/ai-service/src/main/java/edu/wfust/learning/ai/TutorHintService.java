@@ -206,6 +206,7 @@ public class TutorHintService {
             - 证据充分时，可依次使用 `### 核心结论`（加粗关键术语与命名规范）与 `### 要点解析`（用 `- ` 分条或 `> ` 引用说明依据与示例，仅使用所给证据中的内容）；
             - 证据不足时，明确说明缺少的知识点，并用列表梳理已有证据中的可复习要点；
             - 控制篇幅简洁准确，不要堆砌无关套话，不要扩展证据之外的事实。
+            - 不要使用 LaTeX 数学符号语法（如 $\\to$），流程箭头请直接使用纯文本 →。
             """.strip();
 
     private static String buildLevelThreeUserPrompt(String question, List<TutorHintResponse.HintEvidence> evidence) {

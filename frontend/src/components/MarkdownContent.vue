@@ -9,9 +9,11 @@ const MermaidDiagram = defineAsyncComponent(() => import('./MermaidDiagram.vue')
 const props = withDefaults(defineProps<{
   content?: string
   citations?: NormalizedCitationTriple[]
+  streaming?: boolean
 }>(), {
   content: '',
   citations: () => [],
+  streaming: false,
 })
 
 const emit = defineEmits<{
@@ -91,6 +93,7 @@ async function copyCode(index: number, text: string) {
           <code v-else-if="span.kind === 'code'">{{ span.text }}</code>
           <template v-else>{{ span.text }}</template>
         </template>
+        <span v-if="streaming && index === blocks.length - 1" class="streaming-cursor" aria-hidden="true"></span>
       </h3>
 
       <h4 v-else-if="block.kind === 'heading' && block.level === 4">
@@ -100,6 +103,7 @@ async function copyCode(index: number, text: string) {
           <code v-else-if="span.kind === 'code'">{{ span.text }}</code>
           <template v-else>{{ span.text }}</template>
         </template>
+        <span v-if="streaming && index === blocks.length - 1" class="streaming-cursor" aria-hidden="true"></span>
       </h4>
 
       <p v-else-if="block.kind === 'paragraph'">
@@ -122,6 +126,7 @@ async function copyCode(index: number, text: string) {
               @open-graph="emit('open-graph', $event)"
             />
           </template>
+          <span v-if="streaming && index === blocks.length - 1 && lineIndex === block.lines.length - 1" class="streaming-cursor" aria-hidden="true"></span>
         </template>
       </p>
 
@@ -144,6 +149,7 @@ async function copyCode(index: number, text: string) {
               @open-graph="emit('open-graph', $event)"
             />
           </template>
+          <span v-if="streaming && index === blocks.length - 1 && lineIndex === block.lines.length - 1" class="streaming-cursor" aria-hidden="true"></span>
         </li>
       </ol>
 
@@ -166,6 +172,7 @@ async function copyCode(index: number, text: string) {
               @open-graph="emit('open-graph', $event)"
             />
           </template>
+          <span v-if="streaming && index === blocks.length - 1 && lineIndex === block.lines.length - 1" class="streaming-cursor" aria-hidden="true"></span>
         </li>
       </ul>
 
@@ -190,6 +197,7 @@ async function copyCode(index: number, text: string) {
                 @open-graph="emit('open-graph', $event)"
               />
             </template>
+            <span v-if="streaming && index === blocks.length - 1 && lineIndex === block.lines.length - 1" class="streaming-cursor" aria-hidden="true"></span>
           </template>
         </p>
       </blockquote>
@@ -260,4 +268,7 @@ async function copyCode(index: number, text: string) {
 .mermaid-streaming-bar{min-height:32px}
 .mermaid-streaming-box pre{margin:0;padding:12px 16px;overflow-x:auto}
 .mermaid-streaming-box .language-mermaid{font-family:var(--font-mono)}
+.streaming-cursor{display:inline-block;width:7px;height:15px;margin-left:3px;vertical-align:text-bottom;background:var(--accent);border-radius:2px;animation:md-cursor-blink 0.9s steps(2,start) infinite}
+@keyframes md-cursor-blink{0%,100%{opacity:1}50%{opacity:0.15}}
+@media (prefers-reduced-motion:reduce){.streaming-cursor{animation:none}}
 </style>

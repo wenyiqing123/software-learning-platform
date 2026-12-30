@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowDown, ArrowRight, BookOpen, CircleAlert, Copy, Database, FileText, GraduationCap, Image as ImageIcon, Lightbulb, Network, RefreshCw, Sparkles, Volume2, VolumeX } from '@lucide/vue'
 import MarkdownContent from './MarkdownContent.vue'
 import TutorAnswerCard from './TutorAnswerCard.vue'
@@ -18,6 +18,7 @@ import type {
   StudentUnresolvedQuestion,
   TutorAgentTraceStep,
   TutorExecutionPlan,
+  TutorHintResult,
   TutorIntentRoute,
   UnresolvedTriageResult,
 } from '../api/types'
@@ -49,6 +50,7 @@ const props = withDefaults(defineProps<{
   streamingScaffold?: MetacognitiveScaffoldView | null
   requireL3SelfCheckGate?: boolean
   unlockedL3HintKeys?: string[]
+  expandedL3AnalysisKeys?: string[]
   streamingHitlProposals?: HitlProposalItem[]
   streamingRunId?: string
   streamingLoopState?: string | null
@@ -97,6 +99,7 @@ const props = withDefaults(defineProps<{
   streamingScaffold: null,
   requireL3SelfCheckGate: false,
   unlockedL3HintKeys: () => [],
+  expandedL3AnalysisKeys: () => [],
   streamingHitlProposals: () => [],
   streamingRunId: '',
   streamingLoopState: null,
@@ -150,6 +153,7 @@ const emit = defineEmits<{
   'load-checkpoints': [runId: string]
   'resume-run': [payload: { runId: string; fromStepIndex?: number; extraInstruction?: string; messageIndex: number }]
   'unlock-hint-gate': [payload: { key: string; choice: string; note: string }]
+  'streaming-hint-analysis-toggle': [open: boolean]
   'bailout-explain': [question: string]
   'prefill-reply': [text: string]
   'probe-missing-link': [question: string]
@@ -166,6 +170,19 @@ const streamingDisplayedAnswer = computed(() => {
 const shouldHideStreamingHintText = computed(() =>
   Boolean(props.requireL3SelfCheckGate && props.streamingHintLevel === 3),
 )
+
+const streamingHintCardModel = computed<TutorHintResult | null>(() => {
+  if (!props.streamingHintLevel || !props.streamingHintText) return null
+  return {
+    question: '',
+    level: props.streamingHintLevel,
+    content: props.streamingHintText,
+    hasEvidence: (props.streamingHintEvidenceCount || 0) > 0,
+    evidence: [],
+    nextLevelAvailable: props.streamingHintLevel < 3,
+    source: 'STREAMING',
+  }
+})
 
 function messageEscalationKey(message: TutorChatMessage, index: number): string {
   return message.id != null ? `id:${message.id}` : `idx:${index}`
@@ -262,21 +279,83 @@ function retry() {
   }
 }
 
+let pendingScrollRaf: number | null = null
+let isProgrammaticScrolling = false
+let lastTrackedScrollHeight = 0
+
+function cancelPendingScroll() {
+  if (pendingScrollRaf !== null) {
+    if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(pendingScrollRaf)
+    } else {
+      clearTimeout(pendingScrollRaf)
+    }
+    pendingScrollRaf = null
+  }
+}
+
+function onUserScrollIntent(event?: Event) {
+  if (event && 'deltaY' in event) {
+    if ((event as WheelEvent).deltaY < 0) {
+      isProgrammaticScrolling = false
+      cancelPendingScroll()
+    }
+    return
+  }
+  isProgrammaticScrolling = false
+}
+
 function onScroll() {
   const el = scrollContainer.value
   if (!el) return
   const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-  isUserScrolledUp.value = distanceFromBottom > 60
+  if (isProgrammaticScrolling) {
+    if (distanceFromBottom <= 60) {
+      isUserScrolledUp.value = false
+    }
+    return
+  }
+  if (distanceFromBottom > 60) {
+    isUserScrolledUp.value = true
+  } else if (distanceFromBottom <= 28) {
+    isUserScrolledUp.value = false
+  }
 }
 
 function scrollToBottom(smooth = true) {
   const el = scrollContainer.value
   if (!el) return
+  cancelPendingScroll()
   isUserScrolledUp.value = false
-  if (typeof el.scrollTo === 'function') {
-    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+  isProgrammaticScrolling = true
+  lastTrackedScrollHeight = el.scrollHeight
+  if (smooth && typeof el.scrollTo === 'function') {
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
   } else {
     el.scrollTop = el.scrollHeight
+  }
+  void Promise.resolve().then(() => {
+    isProgrammaticScrolling = false
+  })
+}
+
+function scheduleScrollToBottom() {
+  if (isUserScrolledUp.value) return
+  if (pendingScrollRaf !== null) return
+  const run = () => {
+    pendingScrollRaf = null
+    if (isUserScrolledUp.value) return
+    const el = scrollContainer.value
+    if (!el) return
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+    if (el.scrollHeight !== lastTrackedScrollHeight || distanceFromBottom > 2) {
+      scrollToBottom(false)
+    }
+  }
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    pendingScrollRaf = window.requestAnimationFrame(run)
+  } else {
+    run()
   }
 }
 
@@ -294,16 +373,26 @@ watch(
   async () => {
     if (isUserScrolledUp.value) return
     await nextTick()
-    scrollToBottom(false)
+    scheduleScrollToBottom()
   }
 )
+
+onBeforeUnmount(() => {
+  cancelPendingScroll()
+})
 
 defineExpose({ scrollToBottom })
 </script>
 
 <template>
   <section class="tutor-message-viewport" aria-label="学习助手对话">
-    <div ref="scrollContainer" class="tutor-message-scroll" @scroll="onScroll">
+    <div
+      ref="scrollContainer"
+      class="tutor-message-scroll"
+      @scroll="onScroll"
+      @wheel.passive="onUserScrollIntent"
+      @touchmove.passive="onUserScrollIntent"
+    >
       <div class="tutor-thread-container">
         <!-- 居中现代空态欢迎页与 2x2 建议提问卡片 -->
         <div v-if="!messages.length && !loading && !hintLoading && !error" class="tutor-welcome">
@@ -410,6 +499,7 @@ defineExpose({ scrollToBottom })
                   :hint="hintOf(message)!"
                   :fallback-content="stripLegacyModePrefix(message.content)"
                   :require-self-check-gate="Boolean(requireL3SelfCheckGate && !unlockedL3HintKeys?.includes(messageEscalationKey(message, index)))"
+                  :initial-analysis-open="Boolean(expandedL3AnalysisKeys?.includes(messageEscalationKey(message, index)))"
                   @self-check-unlocked="emit('unlock-hint-gate', { key: messageEscalationKey(message, index), ...$event })"
                 />
 
@@ -673,8 +763,7 @@ defineExpose({ scrollToBottom })
               streaming
             />
             <div v-if="streamingDisplayedAnswer" class="tutor-streaming-prose">
-              <MarkdownContent :content="streamingDisplayedAnswer" />
-              <span class="streaming-cursor" aria-hidden="true"></span>
+              <MarkdownContent :content="streamingDisplayedAnswer" streaming />
             </div>
             <div v-if="streamingHitlProposals?.length" class="tutor-streaming-hitl-list">
               <TutorHitlProposalCard
@@ -707,14 +796,33 @@ defineExpose({ scrollToBottom })
               </span>
               <span v-else>正在结合课程知识图谱生成分步思考提示…</span>
             </div>
-            <div
-              v-if="streamingHintText && !shouldHideStreamingHintText"
-              class="tutor-streaming-prose"
-              data-testid="tutor-hint-stream-prose"
-            >
-              <MarkdownContent :content="streamingHintText" />
-              <span class="streaming-cursor" aria-hidden="true"></span>
-            </div>
+            <template v-if="streamingHintText && !shouldHideStreamingHintText">
+              <div
+                v-if="streamingHintCardModel && (streamingHintLevel === 1 || streamingHintLevel === 3)"
+                class="tutor-hint-stream-card"
+                data-testid="tutor-hint-stream-prose"
+              >
+                <TutorStepHintCard
+                  :hint="streamingHintCardModel"
+                  streaming
+                  @analysis-open-change="emit('streaming-hint-analysis-toggle', $event)"
+                />
+              </div>
+              <div
+                v-else
+                class="tutor-streaming-prose"
+                data-testid="tutor-hint-stream-prose"
+              >
+                <MarkdownContent :content="streamingHintText" streaming />
+              </div>
+              <div
+                v-if="streamingHintLevel === 3"
+                class="tutor-hint-stream-footer"
+                data-testid="tutor-hint-stream-footer"
+              >
+                <span>生成完成后可复制、前往图谱或语音朗读</span>
+              </div>
+            </template>
           </div>
         </div>
 
@@ -765,6 +873,8 @@ defineExpose({ scrollToBottom })
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
+  scrollbar-gutter: stable;
   padding: 24px 24px 28px;
   scrollbar-width: thin;
   scrollbar-color: var(--border-default) transparent;
@@ -970,11 +1080,13 @@ defineExpose({ scrollToBottom })
   gap: 5px;
   width: max-content;
   max-width: 100%;
-  padding: 4px 12px;
+  min-height: 28px;
+  padding: 3px 12px;
   color: var(--warning);
   background: var(--warning-soft);
   border-radius: var(--radius-pill);
   font-size: 12px;
+  line-height: 1.4;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1101,13 +1213,14 @@ defineExpose({ scrollToBottom })
   gap: 8px;
   width: max-content;
   max-width: 100%;
-  min-height: 30px;
-  padding: 4px 12px;
+  min-height: 28px;
+  padding: 3px 12px;
   color: var(--text-muted);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
   font-size: 12px;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1157,20 +1270,16 @@ defineExpose({ scrollToBottom })
   overflow-wrap: anywhere;
 }
 
-.streaming-cursor {
-  display: inline-block;
-  width: 7px;
-  height: 15px;
-  margin-left: 3px;
-  vertical-align: text-bottom;
-  background: var(--accent);
-  border-radius: 2px;
-  animation: tutor-blink 0.9s steps(2, start) infinite;
+.tutor-hint-stream-card {
+  min-width: 0;
 }
 
-@keyframes tutor-blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.15; }
+.tutor-hint-stream-footer {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  color: var(--text-subtle);
+  font-size: 12px;
 }
 
 .tutor-message-error {

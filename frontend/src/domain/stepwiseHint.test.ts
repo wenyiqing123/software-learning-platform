@@ -41,5 +41,60 @@ describe('stepwiseHint parser', () => {
     expect(parsed.conclusion).toBe('完整解释：数据流图中的加工统一采用动宾短语命名。')
     expect(parsed.analysis).toBe('')
     expect(parsed.analysisPointCount).toBe(0)
+    expect(parsed.activeSection).toBe('conclusion')
+    expect(parsed.hasAnalysisSection).toBe(false)
+    expect(parsed.latestAnalysisPreview).toBe('')
+  })
+
+  it('disables double-newline auto-splitting when streaming without explicit headings', () => {
+    const raw = '先理解黑盒测试关注外部行为。\n\n- 黑盒测试常用等价类划分。\n- 白盒测试常用分支覆盖。'
+    const parsed = parseLevel3Hint(raw, { streaming: true })
+    expect(parsed.conclusion).toBe(raw)
+    expect(parsed.analysis).toBe('')
+    expect(parsed.hasAnalysisSection).toBe(false)
+    expect(parsed.activeSection).toBe('conclusion')
+  })
+
+  it('buffers incomplete trailing markdown heading prefixes during streaming', () => {
+    const pendingHeading = parseLevel3Hint('### 核心结论\n加工统一采用动宾短语。\n\n### 要点', { streaming: true })
+    expect(pendingHeading.conclusion).toBe('加工统一采用动宾短语。')
+    expect(pendingHeading.analysis).toBe('')
+    expect(pendingHeading.hasAnalysisSection).toBe(false)
+    expect(pendingHeading.activeSection).toBe('conclusion')
+
+    const onlyPrefix = parseLevel3Hint('### ', { streaming: true })
+    expect(onlyPrefix.conclusion).toBe('')
+    expect(onlyPrefix.activeSection).toBe('conclusion')
+  })
+
+  it('switches immediately to analysis section when ### 要点解析 arrives during streaming', () => {
+    const headerOnly = parseLevel3Hint('### 核心结论\n核心一句话\n\n### 要点解析', { streaming: true })
+    expect(headerOnly.conclusion).toBe('核心一句话')
+    expect(headerOnly.hasAnalysisSection).toBe(true)
+    expect(headerOnly.activeSection).toBe('analysis')
+    expect(headerOnly.analysisPointCount).toBe(0)
+    expect(headerOnly.latestAnalysisPreview).toBe('')
+  })
+
+  it('extracts normalized plain-text latestAnalysisPreview and truncates long entries', () => {
+    const raw = [
+      '### 核心结论',
+      '构建完整闭环。',
+      '',
+      '### 要点解析',
+      '- 第一条：输入分析。',
+      '- 第二条：**用户提问** $\\to$ `向量嵌入` $\\to$ 检索重排，确保链路清晰且可解释的完整步骤说明持续延展到很长的演示文本内容，补充更多关于知识图谱语义匹配与证据核查的详细说明以真正超过七十二个字符从而验证截断效果',
+    ].join('\n')
+
+    const parsed = parseLevel3Hint(raw, { streaming: true })
+    expect(parsed.activeSection).toBe('analysis')
+    expect(parsed.hasAnalysisSection).toBe(true)
+    expect(parsed.analysisPointCount).toBe(2)
+    expect(parsed.latestAnalysisPreview).toContain('用户提问 → 向量嵌入 → 检索重排')
+    expect(parsed.latestAnalysisPreview).not.toContain('**')
+    expect(parsed.latestAnalysisPreview).not.toContain('`')
+    expect(parsed.latestAnalysisPreview).not.toContain('$\\to$')
+    expect(parsed.latestAnalysisPreview.endsWith('…')).toBe(true)
+    expect(parsed.latestAnalysisPreview.length).toBeLessThanOrEqual(73)
   })
 })

@@ -40,4 +40,50 @@ describe('TutorStepHintCard L3 self-check gate', () => {
     ])
     wrapper.unmount()
   })
+
+  it('keeps streaming L3 analysis collapsed with live counter and preview, then emits toggle state', async () => {
+    const wrapper = mount(TutorStepHintCard, {
+      props: {
+        hint: {
+          ...level3Hint,
+          content: [
+            '### 核心结论',
+            '优先打通输入 $\\to$ 向量检索链路。',
+            '',
+            '### 要点解析',
+            '- 第一条：先对齐实体口径。',
+            '- 第二条：用户提问 $\\to$ 向量嵌入。',
+          ].join('\n'),
+        },
+        streaming: true,
+      },
+    })
+
+    expect(wrapper.get('[data-testid="hint-l3-conclusion"]').text()).toContain('输入 → 向量检索链路')
+    const details = wrapper.get('[data-testid="hint-l3-analysis"]')
+    expect((details.element as HTMLDetailsElement).open).toBe(false)
+    expect(wrapper.get('[data-testid="hint-l3-analysis-live"]').text()).toContain('正在生成第 2 条解析…')
+    expect(wrapper.get('[data-testid="hint-l3-analysis-preview"]').text()).toContain('用户提问 → 向量嵌入')
+    expect(wrapper.get('[data-testid="hint-l3-analysis-toggle"]').text()).toContain('实时展开')
+
+    await wrapper.get('[data-testid="hint-l3-analysis-toggle"]').trigger('click')
+    expect((details.element as HTMLDetailsElement).open).toBe(true)
+    expect(wrapper.find('[data-testid="hint-l3-analysis-preview"]').exists()).toBe(false)
+    expect(wrapper.emitted('analysis-open-change')).toEqual([[true]])
+    wrapper.unmount()
+  })
+
+  it('respects initialAnalysisOpen when handing off from streaming to finalized state', () => {
+    const wrapper = mount(TutorStepHintCard, {
+      props: {
+        hint: level3Hint,
+        initialAnalysisOpen: true,
+      },
+    })
+
+    const details = wrapper.get('[data-testid="hint-l3-analysis"]')
+    expect((details.element as HTMLDetailsElement).open).toBe(true)
+    expect(wrapper.get('[data-testid="hint-l3-analysis-toggle"]').text()).toContain('收起解析')
+    wrapper.unmount()
+  })
 })

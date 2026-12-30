@@ -27,6 +27,31 @@ const ORDERED_ITEM_RE = /^\s*\d+[.、)]\s+(.+)$/
 const UNORDERED_ITEM_RE = /^\s*[-*•]\s+(.+)$/
 const TABLE_DIVIDER_RE = /^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?:\s*:?-{2,}:?\s*)?\|?\s*$/
 
+const INLINE_MATH_SYMBOL_RULES: ReadonlyArray<[RegExp, string]> = [
+  [/\$\s*\\(?:to|rightarrow|longrightarrow)\s*\$/g, '→'],
+  [/\$\s*\\(?:leftarrow|longleftarrow)\s*\$/g, '←'],
+  [/\$\s*\\(?:leftrightarrow|longleftrightarrow)\s*\$/g, '↔'],
+  [/\$\s*\\(?:Rightarrow|implies)\s*\$/g, '⇒'],
+  [/\$\s*\\(?:Leftrightarrow|iff)\s*\$/g, '⇔'],
+  [/\$\s*\\times\s*\$/g, '×'],
+  [/\$\s*\\leq?\s*\$/g, '≤'],
+  [/\$\s*\\geq?\s*\$/g, '≥'],
+  [/\$\s*\\neq?\s*\$/g, '≠'],
+  [/\$\s*\\approx\s*\$/g, '≈'],
+  [/\$\s*\\pm\s*\$/g, '±'],
+  [/\$\s*\\infty\s*\$/g, '∞'],
+]
+
+/** 将成对 `$...$` 包裹的常见单符号 LaTeX 命令规范化为 Unicode 字符，不触碰普通金额或变量 */
+export function normalizeInlineMathSymbols(input: string): string {
+  let result = String(input || '')
+  if (!result.includes('$')) return result
+  for (const [pattern, replacement] of INLINE_MATH_SYMBOL_RULES) {
+    result = result.replace(pattern, replacement)
+  }
+  return result
+}
+
 /** 将单行文本安全拆分为行内样式片段（无 HTML 注入风险） */
 export function parseInlineMarkdown(input: string): InlineSpan[] {
   const source = String(input || '')
@@ -38,23 +63,23 @@ export function parseInlineMarkdown(input: string): InlineSpan[] {
   for (const match of source.matchAll(INLINE_TOKEN_RE)) {
     const idx = match.index ?? 0
     if (idx > lastIndex) {
-      spans.push({ kind: 'text', text: source.slice(lastIndex, idx) })
+      spans.push({ kind: 'text', text: normalizeInlineMathSymbols(source.slice(lastIndex, idx)) })
     }
     const token = match[0]
     if ((token.startsWith('**') && token.endsWith('**')) || (token.startsWith('__') && token.endsWith('__'))) {
-      spans.push({ kind: 'strong', text: token.slice(2, -2) })
+      spans.push({ kind: 'strong', text: normalizeInlineMathSymbols(token.slice(2, -2)) })
     } else if (token.startsWith('`') && token.endsWith('`')) {
       spans.push({ kind: 'code', text: token.slice(1, -1) })
     } else if (token.startsWith('*') && token.endsWith('*')) {
-      spans.push({ kind: 'em', text: token.slice(1, -1) })
+      spans.push({ kind: 'em', text: normalizeInlineMathSymbols(token.slice(1, -1)) })
     } else {
-      spans.push({ kind: 'text', text: token })
+      spans.push({ kind: 'text', text: normalizeInlineMathSymbols(token) })
     }
     lastIndex = idx + token.length
   }
 
   if (lastIndex < source.length) {
-    spans.push({ kind: 'text', text: source.slice(lastIndex) })
+    spans.push({ kind: 'text', text: normalizeInlineMathSymbols(source.slice(lastIndex)) })
   }
   return spans
 }

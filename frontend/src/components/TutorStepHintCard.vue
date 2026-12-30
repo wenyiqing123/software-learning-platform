@@ -9,21 +9,35 @@ const props = withDefaults(defineProps<{
   hint: TutorHintResult
   fallbackContent?: string
   requireSelfCheckGate?: boolean
+  streaming?: boolean
+  initialAnalysisOpen?: boolean
 }>(), {
   fallbackContent: '',
   requireSelfCheckGate: false,
+  streaming: false,
+  initialAnalysisOpen: false,
 })
 
 const emit = defineEmits<{
   'self-check-unlocked': [payload: { choice: string; note: string }]
+  'analysis-open-change': [open: boolean]
 }>()
 
 const rawText = computed(() => (props.hint.content || props.fallbackContent || '').trim())
 const level1Parsed = computed(() => parseLevel1Hint(rawText.value))
-const level3Parsed = computed(() => parseLevel3Hint(rawText.value))
+const level3Parsed = computed(() => parseLevel3Hint(rawText.value, { streaming: props.streaming }))
 
-// 第 3 级“要点解析”默认收起，用户可按需点击展开细读
-const analysisOpen = ref(false)
+// 第 3 级“要点解析”默认收起，用户可按需点击展开细读（流式态可继承至完成态）
+const analysisOpen = ref(Boolean(props.initialAnalysisOpen))
+const isStreamingConclusion = computed(() =>
+  Boolean(props.streaming && props.hint.level >= 3 && level3Parsed.value.activeSection === 'conclusion'),
+)
+const isStreamingAnalysis = computed(() =>
+  Boolean(props.streaming && props.hint.level >= 3 && level3Parsed.value.activeSection === 'analysis'),
+)
+const showAnalysisBox = computed(() =>
+  Boolean(level3Parsed.value.hasAnalysisSection || level3Parsed.value.analysis),
+)
 const gateUnlocked = ref(false)
 const selectedChoice = ref('我已明确考点，核对推导细节')
 const selfExplainNote = ref('')
@@ -43,12 +57,14 @@ function unlockGate() {
 
 function toggleAnalysis() {
   analysisOpen.value = !analysisOpen.value
+  emit('analysis-open-change', analysisOpen.value)
 }
 
 function onAnalysisToggle(event: Event) {
   const el = event.target as HTMLDetailsElement | null
-  if (el) {
+  if (el && el.open !== analysisOpen.value) {
     analysisOpen.value = el.open
+    emit('analysis-open-change', analysisOpen.value)
   }
 }
 </script>
@@ -60,9 +76,13 @@ function onAnalysisToggle(event: Event) {
         <Lightbulb :size="13" aria-hidden="true" />
         <span>思考方向指引</span>
       </span>
+      <span v-if="streaming" class="hint-live-pill">
+        <span class="hint-live-dot" aria-hidden="true"></span>
+        <span>实时生成中</span>
+      </span>
     </div>
     <div class="hint-l1-markdown">
-      <MarkdownContent :content="level1Parsed.markdown" />
+      <MarkdownContent :content="level1Parsed.markdown" :streaming="streaming" />
     </div>
   </div>
 
@@ -114,14 +134,22 @@ function onAnalysisToggle(event: Event) {
           <CheckCircle2 :size="13" aria-hidden="true" />
           <span>核心结论</span>
         </span>
+        <span v-if="isStreamingConclusion" class="hint-live-pill">
+          <span class="hint-live-dot" aria-hidden="true"></span>
+          <span>提炼中…</span>
+        </span>
       </header>
       <div class="hint-l3-conclusion-body">
-        <MarkdownContent :content="level3Parsed.conclusion" />
+        <MarkdownContent v-if="level3Parsed.conclusion" :content="level3Parsed.conclusion" :streaming="isStreamingConclusion" />
+        <p v-else-if="streaming" class="hint-l3-placeholder">
+          正在提炼核心结论…
+          <span class="streaming-cursor" aria-hidden="true"></span>
+        </p>
       </div>
     </section>
 
     <details
-      v-if="level3Parsed.analysis"
+      v-if="showAnalysisBox"
       class="hint-l3-analysis-box"
       :open="analysisOpen"
       data-testid="hint-l3-analysis"
@@ -132,27 +160,46 @@ function onAnalysisToggle(event: Event) {
         data-testid="hint-l3-analysis-toggle"
         @click.prevent="toggleAnalysis"
       >
-        <span class="hint-l3-analysis-title">
-          <span class="hint-l3-analysis-pill">
-            <BookOpen :size="13" aria-hidden="true" />
-            <span>要点解析</span>
+        <span class="hint-l3-analysis-summary-row">
+          <span class="hint-l3-analysis-title">
+            <span class="hint-l3-analysis-pill">
+              <BookOpen :size="13" aria-hidden="true" />
+              <span>要点解析</span>
+            </span>
+            <span v-if="isStreamingAnalysis" class="hint-l3-analysis-live" data-testid="hint-l3-analysis-live">
+              <span class="hint-live-dot is-info" aria-hidden="true"></span>
+              <span>{{ level3Parsed.analysisPointCount > 0 ? `正在生成第 ${level3Parsed.analysisPointCount} 条解析…` : '正在展开要点解析…' }}</span>
+            </span>
+            <span v-else-if="level3Parsed.analysisPointCount > 0" class="hint-l3-analysis-count">
+              共 {{ level3Parsed.analysisPointCount }} 条解析
+            </span>
           </span>
-          <span v-if="level3Parsed.analysisPointCount > 0" class="hint-l3-analysis-count">
-            共 {{ level3Parsed.analysisPointCount }} 条解析
+          <span
+            v-if="isStreamingAnalysis && !analysisOpen && level3Parsed.latestAnalysisPreview"
+            class="hint-l3-analysis-preview"
+            data-testid="hint-l3-analysis-preview"
+            :title="level3Parsed.latestAnalysisPreview"
+          >
+            <span class="hint-l3-analysis-preview-tag">最新</span>
+            <span class="hint-l3-analysis-preview-text">{{ level3Parsed.latestAnalysisPreview }}</span>
           </span>
-        </span>
-        <span class="hint-l3-analysis-action">
-          <span>{{ analysisOpen ? '收起解析' : '点击展开' }}</span>
-          <ChevronDown
-            :size="14"
-            class="hint-l3-chevron"
-            :class="{ 'is-open': analysisOpen }"
-            aria-hidden="true"
-          />
+          <span class="hint-l3-analysis-action">
+            <span>{{ analysisOpen ? '收起解析' : (isStreamingAnalysis ? '实时展开' : '点击展开') }}</span>
+            <ChevronDown
+              :size="14"
+              class="hint-l3-chevron"
+              :class="{ 'is-open': analysisOpen }"
+              aria-hidden="true"
+            />
+          </span>
         </span>
       </summary>
       <div class="hint-l3-analysis-body" data-testid="hint-l3-analysis-body">
-        <MarkdownContent :content="level3Parsed.analysis" />
+        <MarkdownContent v-if="level3Parsed.analysis" :content="level3Parsed.analysis" :streaming="isStreamingAnalysis" />
+        <p v-else-if="isStreamingAnalysis" class="hint-l3-placeholder">
+          正在逐条整理要点解析…
+          <span class="streaming-cursor" aria-hidden="true"></span>
+        </p>
       </div>
     </details>
     </template>
@@ -332,14 +379,21 @@ function onAnalysisToggle(event: Event) {
 }
 
 .hint-l3-analysis-summary {
+  display: block;
+  min-height: 44px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.hint-l3-analysis-summary-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 11px 14px;
-  cursor: pointer;
-  list-style: none;
-  user-select: none;
+  min-width: 0;
+  min-height: 24px;
 }
 
 .hint-l3-analysis-summary::-webkit-details-marker {
@@ -353,8 +407,10 @@ function onAnalysisToggle(event: Event) {
 .hint-l3-analysis-title {
   display: inline-flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 8px;
-  min-width: 0;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .hint-l3-analysis-pill {
@@ -374,6 +430,109 @@ function onAnalysisToggle(event: Event) {
   color: var(--text-subtle);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.hint-l3-analysis-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--info);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.hint-l3-analysis-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 2px 8px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  border: 1px solid color-mix(in srgb, var(--info) 18%, var(--border-soft));
+  border-radius: var(--radius-sm);
+}
+
+.hint-l3-analysis-preview-tag {
+  flex-shrink: 0;
+  color: var(--info);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hint-l3-analysis-preview-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.hint-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hint-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: hint-live-pulse 1.2s ease-in-out infinite;
+}
+
+.hint-live-dot.is-info {
+  background: var(--info);
+}
+
+.streaming-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  margin-left: 3px;
+  vertical-align: text-bottom;
+  background: var(--accent);
+  border-radius: 2px;
+  animation: hint-cursor-blink 0.9s steps(2, start) infinite;
+}
+
+.hint-l3-placeholder {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@keyframes hint-live-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
+
+@keyframes hint-cursor-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.15; }
+}
+
+@media (max-width: 620px) {
+  .hint-l3-analysis-preview {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hint-live-dot,
+  .streaming-cursor {
+    animation: none;
+  }
 }
 
 .hint-l3-analysis-action {

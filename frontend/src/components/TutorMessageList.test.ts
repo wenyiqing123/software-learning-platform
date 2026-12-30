@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import TutorMessageList from './TutorMessageList.vue'
 
@@ -242,7 +243,7 @@ describe('TutorMessageList', () => {
     expect(wrapper.find('.tutor-streaming-pill').text()).toContain('文字实时输出')
   })
 
-  it('renders streaming L3 hint text progressively unless self-check gate is enabled', () => {
+  it('renders streaming L3 hint inside dual cards with collapsed analysis unless self-check gate is enabled', async () => {
     const openWrapper = mount(TutorMessageList, {
       props: {
         messages: [],
@@ -250,7 +251,7 @@ describe('TutorMessageList', () => {
         streamingEvidence: null,
         loading: false,
         hintLoading: true,
-        streamingHintText: '### 核心结论\n加工统一采用动宾短语',
+        streamingHintText: '### 核心结论\n加工统一采用动宾短语\n\n### 要点解析\n- 动词表示处理动作。\n- 宾语表示数据对象。',
         streamingHintLevel: 3,
         streamingHintStage: 'generating',
         streamingHintEvidenceCount: 2,
@@ -258,8 +259,17 @@ describe('TutorMessageList', () => {
         error: '',
       },
     })
-    expect(openWrapper.find('[data-testid="tutor-hint-stream-prose"]').text()).toContain('加工统一采用动宾短语')
+    const streamContainer = openWrapper.get('[data-testid="tutor-hint-stream-prose"]')
+    expect(streamContainer.get('[data-testid="hint-l3-conclusion"]').text()).toContain('加工统一采用动宾短语')
+    const analysis = streamContainer.get('[data-testid="hint-l3-analysis"]')
+    expect((analysis.element as HTMLDetailsElement).open).toBe(false)
+    expect(streamContainer.get('[data-testid="hint-l3-analysis-live"]').text()).toContain('正在生成第 2 条解析…')
+    expect(streamContainer.get('[data-testid="hint-l3-analysis-preview"]').text()).toContain('宾语表示数据对象')
+    expect(openWrapper.get('[data-testid="tutor-hint-stream-footer"]').text()).toContain('生成完成后可复制')
     expect(openWrapper.find('.tutor-streaming-pill').text()).toContain('第 3 级')
+
+    await streamContainer.get('[data-testid="hint-l3-analysis-toggle"]').trigger('click')
+    expect(openWrapper.emitted('streaming-hint-analysis-toggle')).toEqual([[true]])
 
     const gatedWrapper = mount(TutorMessageList, {
       props: {
@@ -305,5 +315,68 @@ describe('TutorMessageList', () => {
       },
     })
     expect(planningWrapper.find('.tutor-streaming-pill').text()).toContain('学习规划')
+  })
+
+  it('batches auto-scroll via rAF and respects user upward wheel intent', async () => {
+    const rafCallbacks: FrameRequestCallback[] = []
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafCallbacks.push(cb)
+      return rafCallbacks.length
+    })
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined)
+
+    try {
+      const wrapper = mount(TutorMessageList, {
+        props: {
+          messages: [],
+          streamingAnswer: '',
+          streamingEvidence: null,
+          loading: false,
+          hintLoading: true,
+          streamingHintLevel: 3,
+          streamingHintStage: 'generating',
+          streamingHintText: '第一句',
+          error: '',
+        },
+      })
+
+      const scrollEl = wrapper.get('.tutor-message-scroll').element as HTMLElement
+      let scrollTopVal = 0
+      let scrollHeightVal = 600
+      Object.defineProperty(scrollEl, 'clientHeight', { configurable: true, get: () => 400 })
+      Object.defineProperty(scrollEl, 'scrollHeight', { configurable: true, get: () => scrollHeightVal })
+      Object.defineProperty(scrollEl, 'scrollTop', {
+        configurable: true,
+        get: () => scrollTopVal,
+        set: (val: number) => { scrollTopVal = val },
+      })
+
+      // 连续两次流式增量只挂起 1 个 rAF 帧
+      await wrapper.setProps({ streamingHintText: '第一句，第二句' })
+      await nextTick()
+      scrollHeightVal = 720
+      await wrapper.setProps({ streamingHintText: '第一句，第二句，第三句' })
+      await nextTick()
+      expect(rafSpy).toHaveBeenCalledTimes(1)
+
+      rafCallbacks.shift()?.(16)
+      await Promise.resolve()
+      expect(scrollTopVal).toBe(720)
+
+      // 用户主动向上滚轮并停在中部后，后续增量不得强行拉回底部
+      await wrapper.get('.tutor-message-scroll').trigger('wheel', { deltaY: -120 })
+      scrollTopVal = 100
+      await wrapper.get('.tutor-message-scroll').trigger('scroll')
+      scrollHeightVal = 900
+      await wrapper.setProps({ streamingHintText: '第一句，第二句，第三句，第四句' })
+      await nextTick()
+      expect(rafCallbacks).toHaveLength(0)
+      expect(scrollTopVal).toBe(100)
+
+      wrapper.unmount()
+    } finally {
+      rafSpy.mockRestore()
+      cancelSpy.mockRestore()
+    }
   })
 })

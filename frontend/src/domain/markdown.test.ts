@@ -51,4 +51,22 @@ describe('simple markdown renderer', () => {
       { kind: 'code', language: 'mermaid', text: 'flowchart LR\n  A --> B', closed: true },
     ])
   })
+
+  it('normalizes common inline LaTeX math symbols outside code spans and fenced blocks', () => {
+    const input = [
+      '流程：提问 $\\to$ **向量 $\\Rightarrow$ 检索**，范围 $a \\leq b$ 保持价格 $100 与 `$\\to$` 原样。',
+      '',
+      '常用符号：$\\leftarrow$ $\\leftrightarrow$ $\\Leftrightarrow$ $\\times$ $\\geq$ $\\neq$ $\\approx$ $\\pm$ $\\infty$。',
+      '',
+      '```tex',
+      '$\\to$ $\\leq$',
+      '```',
+    ].join('\n')
+    const html = renderSimpleMarkdown(input)
+
+    expect(html).toContain('提问 → <strong>向量 ⇒ 检索</strong>')
+    expect(html).toContain('范围 $a \\leq b$ 保持价格 $100 与 <code>$\\to$</code> 原样。')
+    expect(html).toContain('← ↔ ⇔ × ≥ ≠ ≈ ± ∞')
+    expect(html).toContain('<pre><code class="language-tex">$\\to$ $\\leq$</code></pre>')
+  })
 })

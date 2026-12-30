@@ -60,6 +60,7 @@ import {
 import { contextFromQuery, graphHref, type LearningContext } from '../domain/learningContext'
 import { downloadBlobDelayed, triggerMarkdownDownload } from '../domain/studyExport'
 import { buildTutorConversationMarkdown } from '../domain/tutorExport'
+import { createRafTextBuffer } from '../domain/rafTextBuffer'
 import LearningContextActions from '../components/LearningContextActions.vue'
 import TutorConversationList from '../components/TutorConversationList.vue'
 import TutorMessageList from '../components/TutorMessageList.vue'
@@ -141,6 +142,7 @@ const streamingHintText = ref('')
 const streamingHintLevel = ref<number | null>(null)
 const streamingHintStage = ref<'idle' | 'retrieving' | 'generating'>('idle')
 const streamingHintEvidenceCount = ref(0)
+const streamingHintAnalysisOpen = ref(false)
 const streamingAgentTrace = ref<TutorAgentTraceStep[]>([])
 const streamingIntentRoute = ref<TutorIntentRoute | null>(null)
 const streamingExecutionPlan = ref<TutorExecutionPlan | null>(null)
@@ -148,6 +150,13 @@ const streamingScaffold = ref<MetacognitiveScaffoldView | null>(null)
 const streamingFaithfulnessAudit = ref<FaithfulnessAuditView | null>(null)
 const streamingFaithfulnessPatch = ref<FaithfulnessPatchView | null>(null)
 const unlockedL3HintKeys = ref<string[]>([])
+const expandedL3AnalysisKeys = ref<string[]>([])
+const hintStreamBuffer = createRafTextBuffer((chunk) => {
+  streamingHintText.value += chunk
+})
+const answerStreamBuffer = createRafTextBuffer((chunk) => {
+  streamingAnswer.value += chunk
+})
 const streamingHitlProposals = ref<HitlProposalItem[]>([])
 const activeRunId = ref('')
 const streamingLoopState = ref<string | null>(null)
@@ -1219,10 +1228,12 @@ watch(
 )
 
 function resetStreamingHintState() {
+  hintStreamBuffer.reset()
   streamingHintText.value = ''
   streamingHintLevel.value = null
   streamingHintStage.value = 'idle'
   streamingHintEvidenceCount.value = 0
+  streamingHintAnalysisOpen.value = false
 }
 
 function stopGenerating() {
@@ -1268,6 +1279,9 @@ function resetAllTutorState() {
   sessionLoadSeq++
   unresolvedLoadSeq++
   stopGenerating()
+  answerStreamBuffer.reset()
+  resetStreamingHintState()
+  hintLoading.value = false
   clearHitlState()
   clearWorkspaceState()
   clearRuntimeRunState()
@@ -1299,6 +1313,7 @@ function resetAllTutorState() {
   streamingIntentRoute.value = null
   streamingExecutionPlan.value = null
   unlockedL3HintKeys.value = []
+  expandedL3AnalysisKeys.value = []
   messages.value = []
   sessions.value = []
   sessionId.value = null
@@ -1442,6 +1457,8 @@ function openHitlTarget(targetPath: string) {
 onBeforeUnmount(() => {
   window.removeEventListener('session:changed', handleSessionChanged)
   stopGenerating()
+  answerStreamBuffer.reset()
+  hintStreamBuffer.reset()
   speech.dispose()
   clearPendingAttachments()
   clearFailedAttachments()
@@ -1466,6 +1483,8 @@ async function selectSession() {
   void localDirectory.bindSessionScope(currentUserId.value, sessionId.value)
   intentHint.value = ''
   failedAsHint.value = false
+  answerStreamBuffer.reset()
+  hintStreamBuffer.reset()
   streamingAnswer.value = ''
   streamingEvidence.value = null
   streamingAgentTrace.value = []
@@ -1480,6 +1499,7 @@ async function selectSession() {
   workspaceSaveNoteResult.value = null
   workspaceSaveNoteError.value = ''
   unlockedL3HintKeys.value = []
+  expandedL3AnalysisKeys.value = []
   messages.value = []
   if (!sessionId.value) return
   try {
@@ -1529,6 +1549,7 @@ function newSession() {
   inspectedCitation.value = null
   draftStepHint.value = false
   unlockedL3HintKeys.value = []
+  expandedL3AnalysisKeys.value = []
   messages.value = []
   failedQuestion.value = ''
   clearFailedAttachments()
@@ -1541,6 +1562,7 @@ function newSession() {
   intentHint.value = ''
   failedAsHint.value = false
   error.value = ''
+  answerStreamBuffer.reset()
   streamingAnswer.value = ''
   streamingEvidence.value = null
   streamingAgentTrace.value = []
@@ -1668,7 +1690,7 @@ function buildHistoryContext() {
   return { historyMessages, historyEntities }
 }
 
-async function saveAndPushHintMessage(activeSessionId: number, data: TutorHintResult): Promise<string> {
+async function saveAndPushHintMessage(activeSessionId: number, data: TutorHintResult, inheritAnalysisOpen = false): Promise<string> {
   const hintContent = `第${data.level}级学习提示：${data.content}`.slice(0, 20000)
   let pushedMsg: TutorChatMessage
   try {
@@ -1693,8 +1715,11 @@ async function saveAndPushHintMessage(activeSessionId: number, data: TutorHintRe
     }
   }
   const pushedIndex = messages.value.length
-  messages.value.push(pushedMsg)
   const msgKey = pushedMsg.id != null ? `id:${pushedMsg.id}` : `idx:${pushedIndex}`
+  if (inheritAnalysisOpen && data.level >= 3 && !expandedL3AnalysisKeys.value.includes(msgKey)) {
+    expandedL3AnalysisKeys.value = [...expandedL3AnalysisKeys.value, msgKey]
+  }
+  messages.value.push(pushedMsg)
   return `${msgKey}-hint`
 }
 
@@ -1721,7 +1746,7 @@ async function runHintStream(
   streamingHintStage.value = 'retrieving'
   const entities = focusEntities.value.length ? focusEntities.value : []
   try {
-    return await learningApi.streamTutorHint(
+    const result = await learningApi.streamTutorHint(
       prompt,
       level,
       (name, payload) => {
@@ -1736,7 +1761,9 @@ async function runHintStream(
           streamingHintEvidenceCount.value = Array.isArray(payload.evidence) ? payload.evidence.length : 0
         } else if (name === 'delta' && typeof payload?.content === 'string') {
           streamingHintStage.value = 'generating'
-          streamingHintText.value += payload.content
+          hintStreamBuffer.push(payload.content)
+        } else if (name === 'done') {
+          hintStreamBuffer.flush()
         }
       },
       controller.signal,
@@ -1744,12 +1771,11 @@ async function runHintStream(
       historyEntities,
       entities,
     )
+    hintStreamBuffer.flush()
+    return result
   } finally {
     if (hintAbortController === controller) {
       hintAbortController = null
-    }
-    if (epoch === sessionEpoch) {
-      resetStreamingHintState()
     }
   }
 }
@@ -1775,13 +1801,16 @@ async function requestHint(promptOverride?: string, level = 1, sourceIndex?: num
     const { historyMessages, historyEntities } = buildHistoryContext()
     const data = await runHintStream(prompt, level, historyMessages, historyEntities, epoch)
     if (epoch !== sessionEpoch) return
+    const inheritAnalysisOpen = streamingHintAnalysisOpen.value
     const activeSessionId = await ensureActiveSession(prompt)
     if (epoch !== sessionEpoch) return
     if (!promptOverride && question.value.trim() === prompt) {
       await appendUserPrompt(activeSessionId, prompt, true)
     }
-    const hintMessageKey = await saveAndPushHintMessage(activeSessionId, data)
+    const hintMessageKey = await saveAndPushHintMessage(activeSessionId, data, inheritAnalysisOpen)
     if (epoch !== sessionEpoch) return
+    resetStreamingHintState()
+    hintLoading.value = false
     if (speech.autoSpeak.value) {
       const hintSpeechText =
         data.level === 2 && data.evidence?.length
@@ -1800,6 +1829,7 @@ async function requestHint(promptOverride?: string, level = 1, sourceIndex?: num
     error.value = apiError(cause, '提示暂时不可用，请检查图谱与模型服务')
   } finally {
     if (epoch === sessionEpoch) {
+      resetStreamingHintState()
       hintLoading.value = false
     }
   }
@@ -1822,8 +1852,11 @@ async function submitStepHint(prompt: string, retrying: boolean, fromExplicitPro
     const { historyMessages, historyEntities } = buildHistoryContext()
     const data = await runHintStream(prompt, 1, historyMessages, historyEntities, epoch)
     if (epoch !== sessionEpoch) return
-    const hintMessageKey = await saveAndPushHintMessage(activeSessionId, data)
+    const inheritAnalysisOpen = streamingHintAnalysisOpen.value
+    const hintMessageKey = await saveAndPushHintMessage(activeSessionId, data, inheritAnalysisOpen)
     if (epoch !== sessionEpoch) return
+    resetStreamingHintState()
+    hintLoading.value = false
     if (speech.autoSpeak.value && data.content?.trim()) {
       pendingHappyAfterSpeech.value = true
       speech.speakMessage(hintMessageKey, data.content)
@@ -1838,6 +1871,7 @@ async function submitStepHint(prompt: string, retrying: boolean, fromExplicitPro
     failedAsHint.value = true
   } finally {
     if (epoch === sessionEpoch) {
+      resetStreamingHintState()
       hintLoading.value = false
     }
   }
@@ -2008,7 +2042,7 @@ function handleRuntimeStreamEvent(name: string, payload: any, activeSessionId: n
   }
   if (name === 'delta') {
     const piece = payload.content || ''
-    streamingAnswer.value += piece
+    answerStreamBuffer.push(piece)
     streamingStage.value = 'streaming'
     speech.pushStreamDelta(piece)
   }
@@ -2023,6 +2057,7 @@ function handleRuntimeStreamEvent(name: string, payload: any, activeSessionId: n
     void loadWorkspaceFiles(activeSessionId)
   }
   if (name === 'done') {
+    answerStreamBuffer.flush()
     streamingStage.value = 'done'
     speech.finishStreamSession()
   }
@@ -2215,6 +2250,7 @@ async function handleResumeRun(payload: {
   resumingRunId.value = runId
   loading.value = true
   error.value = ''
+  answerStreamBuffer.reset()
   streamingAnswer.value = ''
   streamingEvidence.value = null
   streamingAgentTrace.value = []
@@ -2268,6 +2304,7 @@ async function handleResumeRun(payload: {
     loading.value = false
     resumingRunId.value = ''
     streamingStage.value = 'idle'
+    answerStreamBuffer.reset()
     streamingAnswer.value = ''
     streamingEvidence.value = null
     streamingAgentTrace.value = []
@@ -2325,6 +2362,7 @@ async function submit(
   failedAttachments.value = []
   failedLocalFiles.value = []
   failedAsHint.value = false
+  answerStreamBuffer.reset()
   streamingAnswer.value = ''
   streamingEvidence.value = null
   streamingAgentTrace.value = []
@@ -2427,6 +2465,7 @@ async function submit(
     pendingHappyAfterSpeech.value = false
     speech.stop()
     if (e instanceof DOMException && e.name === 'AbortError') {
+      answerStreamBuffer.flush()
       if (streamingAnswer.value.trim()) {
         messages.value.push({
           role: 'ASSISTANT',
@@ -2449,6 +2488,7 @@ async function submit(
     if (epoch === sessionEpoch) {
       loading.value = false
       streamingStage.value = 'idle'
+      answerStreamBuffer.reset()
       streamingAnswer.value = ''
       streamingEvidence.value = null
       streamingAgentTrace.value = []
@@ -2748,6 +2788,7 @@ function handleExpandSidebarClick() {
             :streaming-scaffold="streamingScaffold"
             :require-l3-self-check-gate="requireL3SelfCheckGate"
             :unlocked-l3-hint-keys="unlockedL3HintKeys"
+            :expanded-l3-analysis-keys="expandedL3AnalysisKeys"
             :streaming-hitl-proposals="streamingHitlProposals"
             :streaming-run-id="activeRunId"
             :streaming-loop-state="streamingLoopState"
@@ -2802,6 +2843,7 @@ function handleExpandSidebarClick() {
             @load-checkpoints="handleLoadCheckpoints"
             @resume-run="handleResumeRun"
             @unlock-hint-gate="handleUnlockHintGate"
+            @streaming-hint-analysis-toggle="streamingHintAnalysisOpen = $event"
             @bailout-explain="handleBailoutExplain"
             @prefill-reply="handlePrefillReply"
             @probe-missing-link="handleProbeMissingLink"

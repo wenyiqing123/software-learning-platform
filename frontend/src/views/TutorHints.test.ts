@@ -201,4 +201,125 @@ describe('tutor layered hints', () => {
     expect(learning.streamTutorHint).toHaveBeenCalledTimes(3)
     wrapper.unmount()
   })
+
+  it('keeps streaming L3 dual cards visible while saving and inherits live analysis open state', async () => {
+    let finishL3!: (value: any) => void
+    let l3OnEvent!: (name: string, payload: any) => void
+    let resolveSaveL3!: (value: any) => void
+
+    const level1 = {
+      question: '加工如何命名',
+      level: 1,
+      content: '思考方向：先定位处理对象和关系。',
+      hasEvidence: true,
+      evidence: [{ subject: '加工', predicate: '命名', object: '动宾短语', score: 0.9 }],
+      nextLevelAvailable: true,
+      source: 'GRAPH_DIRECTION',
+    }
+    const level2 = {
+      question: '加工如何命名',
+      level: 2,
+      content: '相关课程证据：加工 — 命名 — 动宾短语',
+      hasEvidence: true,
+      evidence: [{ subject: '加工', predicate: '命名', object: '动宾短语', score: 0.9 }],
+      nextLevelAvailable: true,
+      source: 'GRAPH_EVIDENCE',
+    }
+    const level3 = {
+      question: '加工如何命名',
+      level: 3,
+      content: [
+        '### 核心结论',
+        '数据流图中的加工统一采用**动宾短语**命名。',
+        '',
+        '### 要点解析',
+        '- 动词明确表示处理或变换动作。',
+        '- 宾语准确指出被处理的数据对象。',
+      ].join('\n'),
+      hasEvidence: true,
+      evidence: [{ subject: '加工', predicate: '命名', object: '动宾短语', score: 0.9 }],
+      nextLevelAvailable: false,
+      source: 'GRAPH_GROUNDED_MODEL',
+    }
+
+    learning.streamTutorHint
+      .mockImplementationOnce(async (_q, _lvl, onEvent) => {
+        onEvent?.('done', level1)
+        return level1
+      })
+      .mockImplementationOnce(async (_q, _lvl, onEvent) => {
+        onEvent?.('done', level2)
+        return level2
+      })
+      .mockImplementationOnce((_q, _lvl, onEvent) => {
+        l3OnEvent = onEvent
+        return new Promise((resolve) => {
+          finishL3 = resolve
+        })
+      })
+
+    learning.saveMessage.mockImplementation(async (_id: number, payload: any) => {
+      if (payload?.mode === 'TUTOR_HINT_3') {
+        return new Promise((resolve) => {
+          resolveSaveL3 = resolve
+        })
+      }
+      return { id: Date.now() + Math.floor(Math.random() * 1000), ...payload }
+    })
+
+    const wrapper = await mountTutor()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="tutor-hint-toggle"]').trigger('click')
+    await wrapper.get('#question-input').setValue('加工如何命名')
+    await wrapper.get('[data-testid="tutor-send"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('.tutor-hint-next-row button').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('.tutor-hint-next-row button').trigger('click')
+    await flushPromises()
+
+    l3OnEvent('status', { stage: 'generating', level: 3 })
+    l3OnEvent('evidence', { level: 3, hasEvidence: true, evidence: level3.evidence })
+    l3OnEvent('delta', {
+      content: '### 核心结论\n数据流图中的加工统一采用**动宾短语**命名。\n\n### 要点解析\n- 动词明确表示处理或变换动作。',
+    })
+    await flushPromises()
+
+    const streamCard = wrapper.get('[data-testid="tutor-hint-stream-prose"]')
+    expect(streamCard.get('[data-testid="hint-l3-conclusion"]').text()).toContain('动宾短语')
+    const streamDetails = streamCard.get('[data-testid="hint-l3-analysis"]')
+    expect((streamDetails.element as HTMLDetailsElement).open).toBe(false)
+    expect(streamCard.get('[data-testid="hint-l3-analysis-live"]').text()).toContain('正在生成第 1 条解析…')
+
+    // 用户在流式阶段主动点开「要点解析」
+    await streamCard.get('[data-testid="hint-l3-analysis-toggle"]').trigger('click')
+    await flushPromises()
+    expect((streamDetails.element as HTMLDetailsElement).open).toBe(true)
+
+    // 流式结束但 saveMessage 尚未返回期间：双卡片必须保持可见，不得出现空白闪烁
+    l3OnEvent('done', level3)
+    finishL3(level3)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="tutor-hint-stream-prose"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="tutor-hint-stream-prose"] [data-testid="hint-l3-conclusion"]').text()).toContain('动宾短语')
+
+    // 落库完成后：流式容器移除，正式卡片挂载并无缝继承 open === true
+    resolveSaveL3({
+      id: 9003,
+      role: 'ASSISTANT',
+      content: `第3级学习提示：${level3.content}`,
+      mode: 'TUTOR_HINT_3',
+      metadata: { hint: level3 },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="tutor-hint-stream-prose"]').exists()).toBe(false)
+    const finalDetails = wrapper.get('[data-testid="hint-level-3-stack"] [data-testid="hint-l3-analysis"]')
+    expect((finalDetails.element as HTMLDetailsElement).open).toBe(true)
+    expect(wrapper.get('[data-testid="hint-l3-analysis-body"]').text()).toContain('动词明确表示处理或变换动作')
+    wrapper.unmount()
+  })
 })

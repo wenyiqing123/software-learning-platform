@@ -214,4 +214,25 @@ describe('MarkdownContent', () => {
     expect(wrapper.find('[data-testid="inline-citation-1"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="inline-citation-3"]').exists()).toBe(true)
   })
+
+  it('renders streaming cursor inline inside the last paragraph or list item without adding an extra block row', () => {
+    const idleWrapper = mount(MarkdownContent, {
+      props: { content: '第一段\n\n第二段', streaming: false },
+    })
+    expect(idleWrapper.find('.streaming-cursor').exists()).toBe(false)
+
+    const pWrapper = mount(MarkdownContent, {
+      props: { content: '第一段\n\n第二段内容', streaming: true },
+    })
+    expect(pWrapper.findAll('.streaming-cursor')).toHaveLength(1)
+    expect(pWrapper.findAll('p')[1].find('.streaming-cursor').exists()).toBe(true)
+    expect(pWrapper.find('.markdown-content > .streaming-cursor').exists()).toBe(false)
+
+    const listWrapper = mount(MarkdownContent, {
+      props: { content: '- 要点一\n- 要点二', streaming: true },
+    })
+    expect(listWrapper.findAll('.streaming-cursor')).toHaveLength(1)
+    expect(listWrapper.findAll('li')[1].find('.streaming-cursor').exists()).toBe(true)
+    expect(listWrapper.find('.markdown-content > .streaming-cursor').exists()).toBe(false)
+  })
 })
