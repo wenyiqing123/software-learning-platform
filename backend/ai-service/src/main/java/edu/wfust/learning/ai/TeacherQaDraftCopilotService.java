@@ -43,19 +43,57 @@ public class TeacherQaDraftCopilotService {
     private final AiModelClient modelClient;
     private final KnowledgeRetrievalEnhancer retrievalEnhancer;
     private final ObjectMapper objectMapper;
+    private final edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher;
+    private final edu.wfust.learning.ai.agent.AgentObservabilityStore observabilityStore;
 
-    @Autowired
     public TeacherQaDraftCopilotService(
             @Qualifier("aiModelClient") AiModelClient modelClient,
             KnowledgeRetrievalEnhancer retrievalEnhancer,
             ObjectMapper objectMapper
     ) {
+        this(modelClient, retrievalEnhancer, objectMapper,
+                (edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher) null,
+                (edu.wfust.learning.ai.agent.AgentObservabilityStore) null);
+    }
+
+    @Autowired
+    public TeacherQaDraftCopilotService(
+            @Qualifier("aiModelClient") AiModelClient modelClient,
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            ObjectMapper objectMapper,
+            org.springframework.beans.factory.ObjectProvider<edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher> bulkheadProvider,
+            org.springframework.beans.factory.ObjectProvider<edu.wfust.learning.ai.agent.AgentObservabilityStore> observabilityProvider
+    ) {
+        this(modelClient, retrievalEnhancer, objectMapper,
+                bulkheadProvider == null ? null : bulkheadProvider.getIfAvailable(),
+                observabilityProvider == null ? null : observabilityProvider.getIfAvailable());
+    }
+
+    public TeacherQaDraftCopilotService(
+            AiModelClient modelClient,
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            ObjectMapper objectMapper,
+            edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher
+    ) {
+        this(modelClient, retrievalEnhancer, objectMapper, bulkheadDispatcher, null);
+    }
+
+    public TeacherQaDraftCopilotService(
+            AiModelClient modelClient,
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            ObjectMapper objectMapper,
+            edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher,
+            edu.wfust.learning.ai.agent.AgentObservabilityStore observabilityStore
+    ) {
         this.modelClient = modelClient;
         this.retrievalEnhancer = retrievalEnhancer;
         this.objectMapper = objectMapper;
+        this.bulkheadDispatcher = bulkheadDispatcher;
+        this.observabilityStore = observabilityStore;
     }
 
     public TeacherQaDraftResponse draftReply(TeacherQaDraftRequest request) {
+        long startNanos = System.nanoTime();
         String strategy = normalizeStrategy(request.strategy());
         String strategyLabel = strategyLabelOf(strategy);
         String safeQuestion = sanitize(request.questionText());
@@ -75,6 +113,11 @@ public class TeacherQaDraftCopilotService {
                 if (llmDraft != null && llmDraft.draftReply().length() >= 8) {
                     boolean contradicted = hasGraphContradiction(safeQuestion, llmDraft.draftReply(), triples);
                     if (!contradicted) {
+                        if (observabilityStore != null) {
+                            observabilityStore.recordPedagogyLabRun(
+                                    "TEACHER_QA_COPILOT", "教师答疑副驾驶", 100, true, false,
+                                    (System.nanoTime() - startNanos) / 1_000_000L);
+                        }
                         return new TeacherQaDraftResponse(
                                 strategy,
                                 strategyLabel,
@@ -99,6 +142,11 @@ public class TeacherQaDraftCopilotService {
             fallbackReason = "MODEL_NOT_CONFIGURED";
         }
 
+        if (observabilityStore != null) {
+            observabilityStore.recordPedagogyLabRun(
+                    "TEACHER_QA_COPILOT", "教师答疑副驾驶", 80, true, true,
+                    (System.nanoTime() - startNanos) / 1_000_000L);
+        }
         return new TeacherQaDraftResponse(
                 strategy,
                 strategyLabel,
@@ -151,7 +199,11 @@ public class TeacherQaDraftCopilotService {
         }
         userPrompt.append("<untrusted_user_input>\n学生提问：").append(safeQuestion).append("\n</untrusted_user_input>");
 
-        var response = modelClient.call(userPrompt.toString(), sysPrompt, budget);
+        var response = bulkheadDispatcher != null
+                ? bulkheadDispatcher.executeBlocking(
+                edu.wfust.learning.ai.agent.runtime.BulkheadDomain.INTERACTIVE_QA,
+                () -> modelClient.call(userPrompt.toString(), sysPrompt, budget))
+                : modelClient.call(userPrompt.toString(), sysPrompt, budget);
         String raw = response == null || response.getResult() == null || response.getResult().getOutput() == null
                 ? "" : response.getResult().getOutput().getText();
         JsonNode root = AgentJsonHelper.parseModelJson(objectMapper, raw);
@@ -182,7 +234,11 @@ public class TeacherQaDraftCopilotService {
         try {
             List<String> explicit = hint.isBlank() ? List.of() : List.of(hint);
             String query = hint.isBlank() ? question : (hint + " " + question);
-            PythonKnowledgeResponse resp = retrievalEnhancer.retrieve(query, explicit, List.of(), List.of(), true);
+            PythonKnowledgeResponse resp = bulkheadDispatcher != null
+                    ? bulkheadDispatcher.executeBlocking(
+                    edu.wfust.learning.ai.agent.runtime.BulkheadDomain.INTERACTIVE_QA,
+                    () -> retrievalEnhancer.retrieve(query, explicit, List.of(), List.of(), true))
+                    : retrievalEnhancer.retrieve(query, explicit, List.of(), List.of(), true);
             if (resp == null || resp.triples().isEmpty()) {
                 return List.of();
             }

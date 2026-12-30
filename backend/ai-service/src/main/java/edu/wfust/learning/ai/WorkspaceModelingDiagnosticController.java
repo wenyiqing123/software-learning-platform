@@ -26,7 +26,11 @@ public class WorkspaceModelingDiagnosticController {
     }
 
     @PostMapping("/mmd-diagnose")
-    public MmdDiagnoseResponse diagnose(@Valid @RequestBody MmdDiagnoseRequest request) {
-        return service.diagnose(request);
+    public MmdDiagnoseResponse diagnose(
+            @Valid @RequestBody MmdDiagnoseRequest request,
+            org.springframework.security.core.Authentication auth
+    ) {
+        String userId = auth == null || auth.getName() == null ? "__anon__" : auth.getName().trim();
+        return service.diagnose(request, userId);
     }
 }

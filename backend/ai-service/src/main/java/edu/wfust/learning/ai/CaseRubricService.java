@@ -1,5 +1,10 @@
 package edu.wfust.learning.ai;
 
+import edu.wfust.learning.ai.agent.AgentObservabilityStore;
+import edu.wfust.learning.ai.agent.memory.AclSafeRedisDialogueTrajectoryStore;
+import edu.wfust.learning.ai.agent.memory.AclSafeRedisEpisodicMemoryStore;
+import edu.wfust.learning.ai.agent.memory.EpisodicMemoryModels.MisconceptionSource;
+import edu.wfust.learning.common.pedagogy.UnderstandingEvidenceAssessor;
 import edu.wfust.learning.ai.CaseRubricModels.CasePromptResponse;
 import edu.wfust.learning.ai.CaseRubricModels.EvaluateCaseRequest;
 import edu.wfust.learning.ai.CaseRubricModels.EvaluateCaseResponse;
@@ -44,14 +49,18 @@ public class CaseRubricService {
     private final AiModelClient modelClient;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
-    private final Map<String, StoredCasePrompt> memoryStore = new ConcurrentHashMap<>();
+    private final edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher;
+    private final AclSafeRedisEpisodicMemoryStore episodicMemoryStore;
+    private final AclSafeRedisDialogueTrajectoryStore trajectoryStore;
+    private final AgentObservabilityStore observabilityStore;
+    private final BoundedLruMap<String, StoredCasePrompt> memoryStore = new BoundedLruMap<>(512);
 
     public CaseRubricService(
             KnowledgeRetrievalEnhancer retrievalEnhancer,
             @Qualifier("aiModelClient") AiModelClient modelClient,
             ObjectMapper objectMapper
     ) {
-        this(retrievalEnhancer, modelClient, (StringRedisTemplate) null, objectMapper);
+        this(retrievalEnhancer, modelClient, (StringRedisTemplate) null, objectMapper, null, null, null, null);
     }
 
     @Autowired
@@ -59,10 +68,22 @@ public class CaseRubricService {
             KnowledgeRetrievalEnhancer retrievalEnhancer,
             @Qualifier("aiModelClient") AiModelClient modelClient,
             ObjectProvider<StringRedisTemplate> redisProvider,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            ObjectProvider<edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher> bulkheadProvider,
+            ObjectProvider<AclSafeRedisEpisodicMemoryStore> episodicProvider,
+            ObjectProvider<AclSafeRedisDialogueTrajectoryStore> trajectoryProvider,
+            ObjectProvider<AgentObservabilityStore> observabilityProvider
     ) {
-        this(retrievalEnhancer, modelClient,
-                redisProvider == null ? null : redisProvider.getIfAvailable(), objectMapper);
+        this(
+                retrievalEnhancer,
+                modelClient,
+                redisProvider == null ? null : redisProvider.getIfAvailable(),
+                objectMapper,
+                bulkheadProvider == null ? null : bulkheadProvider.getIfAvailable(),
+                episodicProvider == null ? null : episodicProvider.getIfAvailable(),
+                trajectoryProvider == null ? null : trajectoryProvider.getIfAvailable(),
+                observabilityProvider == null ? null : observabilityProvider.getIfAvailable()
+        );
     }
 
     public CaseRubricService(
@@ -71,17 +92,48 @@ public class CaseRubricService {
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper
     ) {
+        this(retrievalEnhancer, modelClient, redisTemplate, objectMapper, null, null, null, null);
+    }
+
+    public CaseRubricService(
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            AiModelClient modelClient,
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher
+    ) {
+        this(retrievalEnhancer, modelClient, redisTemplate, objectMapper, bulkheadDispatcher, null, null, null);
+    }
+
+    public CaseRubricService(
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            AiModelClient modelClient,
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher,
+            AclSafeRedisEpisodicMemoryStore episodicMemoryStore,
+            AclSafeRedisDialogueTrajectoryStore trajectoryStore,
+            AgentObservabilityStore observabilityStore
+    ) {
         this.retrievalEnhancer = retrievalEnhancer;
         this.modelClient = modelClient;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper == null ? new ObjectMapper() : objectMapper;
+        this.bulkheadDispatcher = bulkheadDispatcher;
+        this.episodicMemoryStore = episodicMemoryStore;
+        this.trajectoryStore = trajectoryStore;
+        this.observabilityStore = observabilityStore;
     }
 
     public CasePromptResponse generateCase(String userId, String rawTopic) {
         String topic = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(rawTopic == null ? "" : rawTopic).strip();
         List<RubricTriple> triples = new ArrayList<>();
         try {
-            PythonKnowledgeResponse resp = retrievalEnhancer.retrieve(topic, List.of(topic), List.of(), List.of(), true);
+            PythonKnowledgeResponse resp = bulkheadDispatcher != null
+                    ? bulkheadDispatcher.executeBlocking(
+                    edu.wfust.learning.ai.agent.runtime.BulkheadDomain.INTERACTIVE_QA,
+                    () -> retrievalEnhancer.retrieve(topic, List.of(topic), List.of(), List.of(), true))
+                    : retrievalEnhancer.retrieve(topic, List.of(topic), List.of(), List.of(), true);
             if (resp != null) {
                 for (PythonTriple t : resp.triples()) {
                     if (t != null && t.subject() != null && t.predicate() != null && t.object() != null
@@ -121,6 +173,7 @@ public class CaseRubricService {
     }
 
     public EvaluateCaseResponse evaluate(String userId, EvaluateCaseRequest request) {
+        long startNanos = System.nanoTime();
         StoredCasePrompt stored = loadPrompt(userId, request.promptId());
         if (stored == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "案例题会话已过期或不存在，请重新生成案例。");
@@ -131,6 +184,40 @@ public class CaseRubricService {
 
         String safeAnswer = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(request.answerText()).strip();
         RubricEvaluationReport report = KgRubricEvaluator.evaluate(safeAnswer, stored.criteria());
+        int scorePct = report.maxTotalScore() <= 0
+                ? 0
+                : (int) Math.round((report.totalScore() * 100.0) / report.maxTotalScore());
+
+        if (episodicMemoryStore != null) {
+            try {
+                for (var cr : report.criterionResults()) {
+                    RubricTriple matchedTriple = stored.criteria().stream()
+                            .filter(c -> c.criterionId().equals(cr.criterionId()))
+                            .map(RubricCriterion::evidenceTriple)
+                            .findFirst()
+                            .orElse(null);
+                    if (matchedTriple == null) continue;
+                    if ("FULL".equals(cr.status())) {
+                        episodicMemoryStore.recordVerification(userId,
+                                UnderstandingEvidenceAssessor.tripleKey(
+                                        matchedTriple.subject(), matchedTriple.predicate(), matchedTriple.object()));
+                    } else if ("CONTRADICTED".equals(cr.status()) || "MISSING".equals(cr.status())) {
+                        episodicMemoryStore.recordMisconception(userId,
+                                matchedTriple.subject(), matchedTriple.predicate(), matchedTriple.object(),
+                                stored.topic(), MisconceptionSource.CASE_RUBRIC_GAP);
+                    }
+                }
+            } catch (RuntimeException ex) {
+                log.debug("Case rubric episodic sync skipped: {}", ex.getMessage());
+            }
+        }
+        if (trajectoryStore != null) {
+            try {
+                trajectoryStore.recordObservation(userId, stored.topic(), scorePct / 100.0, "CASE_RUBRIC_GAP");
+            } catch (RuntimeException ex) {
+                log.debug("Case rubric trajectory sync skipped: {}", ex.getMessage());
+            }
+        }
 
         String coachingNote = buildRuleCoaching(report);
         String coachingSource = "RULE_FALLBACK";
@@ -140,7 +227,11 @@ public class CaseRubricService {
                 String usr = "案例主题：" + stored.topic() + "\n核验摘要：" + report.summaryFeedback()
                         + "\n断裂/缺失关系：" + String.join("；", report.brokenLinks())
                         + "\n请直接输出 2~3 句改进建议文本。";
-                var resp = modelClient.call(usr, sys, 256);
+                var resp = bulkheadDispatcher != null
+                        ? bulkheadDispatcher.executeBlocking(
+                        edu.wfust.learning.ai.agent.runtime.BulkheadDomain.INTERACTIVE_QA,
+                        () -> modelClient.call(usr, sys, 256))
+                        : modelClient.call(usr, sys, 256);
                 String raw = resp == null || resp.getResult() == null || resp.getResult().getOutput() == null
                         ? "" : resp.getResult().getOutput().getText();
                 String cleaned = EvidenceAndAntiCheatMiddleware.scrubModelOutput(raw).strip();
@@ -151,6 +242,12 @@ public class CaseRubricService {
             } catch (RuntimeException ex) {
                 log.debug("Case rubric coaching degraded to rules: {}", ex.getMessage());
             }
+        }
+        if (observabilityStore != null) {
+            long ms = (System.nanoTime() - startNanos) / 1_000_000L;
+            observabilityStore.recordPedagogyLabRun(
+                    "CASE_RUBRIC_GAP", "开放案例 KG-Rubric", scorePct, scorePct >= 60,
+                    "RULE_FALLBACK".equals(coachingSource), ms);
         }
         return new EvaluateCaseResponse(stored.promptId(), stored.topic(), report, coachingNote, coachingSource);
     }
@@ -165,9 +262,6 @@ public class CaseRubricService {
 
     private void savePrompt(StoredCasePrompt stored) {
         String key = KEY_PREFIX + stored.userId() + ":" + stored.promptId();
-        if (memoryStore.size() > 512) {
-            memoryStore.clear();
-        }
         memoryStore.put(key, stored);
         if (redisTemplate != null) {
             try {

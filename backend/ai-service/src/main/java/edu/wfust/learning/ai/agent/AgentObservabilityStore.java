@@ -15,6 +15,7 @@ import edu.wfust.learning.ai.agent.AgentObservabilityModels.FaithfulnessMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.HitlMetrics;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.IntentStat;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.OverviewResponse;
+import edu.wfust.learning.ai.agent.AgentObservabilityModels.PedagogyLabStat;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.RecentTraceItem;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.RuntimeHealth;
 import edu.wfust.learning.ai.agent.AgentObservabilityModels.RuntimeResilienceMetrics;
@@ -62,6 +63,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import jakarta.annotation.PreDestroy;
 
 /**
@@ -126,7 +129,8 @@ public class AgentObservabilityStore {
     private volatile long nextLoadRetryEpochMs = 0L;
     private final AtomicLong lastPersistEpochMs = new AtomicLong(0L);
     private final AtomicBoolean persistScheduled = new AtomicBoolean(false);
-    private volatile PersistedSnapshot pendingSnapshot = null;
+    private final AtomicReference<PersistedSnapshot> pendingSnapshot = new AtomicReference<>();
+    private final ReentrantLock redisWriteLock = new ReentrantLock();
     private final ScheduledExecutorService persistExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "obs-snapshot-flusher");
         t.setDaemon(true);
@@ -228,6 +232,8 @@ public class AgentObservabilityStore {
     private final Map<String, Long> intentDistribution = new LinkedHashMap<>();
     private final Map<String, Long> stopReasonDistribution = new LinkedHashMap<>();
     private final Map<String, ToolAccumulator> toolAccumulators = new LinkedHashMap<>();
+    private final Map<String, LabAccumulator> pedagogyLabAccumulators = new LinkedHashMap<>();
+    private final AtomicLong totalPedagogyLabCalls = new AtomicLong(0L);
     private final Deque<RecentTraceItem> recentTraces = new ArrayDeque<>();
 
     @Autowired(required = false)
@@ -1200,6 +1206,12 @@ public class AgentObservabilityStore {
                             roundFourDecimals(Math.min(1.0, (double) calibrationIllusionCount / calibrationTotalChecks))
                     );
 
+            List<PedagogyLabStat> labStats = pedagogyLabAccumulators.values().stream()
+                    .sorted(Comparator.comparingLong((LabAccumulator a) -> a.totalRuns).reversed()
+                            .thenComparing(a -> a.labKey))
+                    .map(LabAccumulator::toStat)
+                    .toList();
+
             return new OverviewResponse(
                     runtime,
                     summary,
@@ -1213,7 +1225,8 @@ public class AgentObservabilityStore {
                     runtimeResilience,
                     scaffolding,
                     faithfulness,
-                    calibration
+                    calibration,
+                    labStats
             );
         }
     }
@@ -1297,6 +1310,86 @@ public class AgentObservabilityStore {
         return prefix + "obs:overview";
     }
 
+    public void recordPedagogyLabRun(
+            String labKey,
+            String labLabel,
+            int score,
+            boolean passed,
+            boolean degraded,
+            long durationMs
+    ) {
+        if (labKey == null || labKey.isBlank()) {
+            return;
+        }
+        String cleanKey = SanitizedStudioBridge.scrubLine(labKey, 48).toUpperCase();
+        String cleanLabel = (labLabel == null || labLabel.isBlank()) ? cleanKey : SanitizedStudioBridge.scrubLine(labLabel, 48);
+        ensureSnapshotLoaded();
+        PersistedSnapshot snapshotToPersist;
+        synchronized (lock) {
+            LabAccumulator acc = pedagogyLabAccumulators.computeIfAbsent(cleanKey, k -> new LabAccumulator(k, cleanLabel));
+            acc.record(score, passed, degraded, durationMs);
+            totalPedagogyLabCalls.incrementAndGet();
+            snapshotToPersist = toPersistedSnapshotLocked();
+        }
+        persistSnapshotQuietly(snapshotToPersist);
+    }
+
+    private static final class LabAccumulator {
+        private final String labKey;
+        private String labLabel;
+        private long totalRuns;
+        private long passedRuns;
+        private long degradedRuns;
+        private long scoreSum;
+        private long durationSumMs;
+
+        LabAccumulator(String labKey, String labLabel) {
+            this.labKey = labKey;
+            this.labLabel = labLabel;
+        }
+
+        void record(int score, boolean passed, boolean degraded, long durationMs) {
+            totalRuns++;
+            if (passed) passedRuns++;
+            if (degraded) degradedRuns++;
+            scoreSum += Math.max(0, Math.min(100, score));
+            durationSumMs += Math.max(0L, durationMs);
+        }
+
+        void restore(PersistedLab saved) {
+            if (saved.labLabel() != null && !saved.labLabel().isBlank()) {
+                this.labLabel = saved.labLabel();
+            }
+            this.totalRuns = Math.max(0L, saved.totalRuns());
+            this.passedRuns = Math.max(0L, saved.passedRuns());
+            this.degradedRuns = Math.max(0L, saved.degradedRuns());
+            this.scoreSum = Math.max(0L, saved.scoreSum());
+            this.durationSumMs = Math.max(0L, saved.durationSumMs());
+        }
+
+        PedagogyLabStat toStat() {
+            double passRate = totalRuns == 0 ? 0.0 : roundOneDecimal((passedRuns * 100.0) / totalRuns);
+            double avgScore = totalRuns == 0 ? 0.0 : roundOneDecimal((double) scoreSum / totalRuns);
+            long avgDur = totalRuns == 0 ? 0L : Math.round((double) durationSumMs / totalRuns);
+            return new PedagogyLabStat(labKey, labLabel, totalRuns, passedRuns, degradedRuns, passRate, avgScore, avgDur);
+        }
+
+        PersistedLab toPersisted() {
+            return new PersistedLab(labKey, labLabel, totalRuns, passedRuns, degradedRuns, scoreSum, durationSumMs);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PersistedLab(
+            String labKey,
+            String labLabel,
+            long totalRuns,
+            long passedRuns,
+            long degradedRuns,
+            long scoreSum,
+            long durationSumMs
+    ) { }
+
     private void ensureSnapshotLoaded() {
         if (!useRedis() || snapshotLoaded.get()) {
             return;
@@ -1316,7 +1409,8 @@ public class AgentObservabilityStore {
             }
             synchronized (lock) {
                 if (this.totalRuns > 0 || this.totalProposals > 0
-                        || this.faithfulnessAuditedRuns > 0 || this.calibrationTotalChecks > 0) {
+                        || this.faithfulnessAuditedRuns > 0 || this.calibrationTotalChecks > 0
+                        || this.totalPedagogyLabCalls.get() > 0) {
                     return;
                 }
                 this.totalRuns = Math.max(0L, loaded.totalRuns());
@@ -1441,6 +1535,14 @@ public class AgentObservabilityStore {
                         }
                     }
                 }
+                if (loaded.pedagogyLabs() != null) {
+                    for (PersistedLab row : loaded.pedagogyLabs()) {
+                        if (row == null || row.labKey() == null || row.labKey().isBlank()) continue;
+                        LabAccumulator acc = pedagogyLabAccumulators.computeIfAbsent(
+                                row.labKey(), k -> new LabAccumulator(row.labKey(), row.labLabel()));
+                        acc.restore(row);
+                    }
+                }
             }
         } catch (Exception ex) {
             nextLoadRetryEpochMs = System.currentTimeMillis() + 10_000L;
@@ -1458,32 +1560,26 @@ public class AgentObservabilityStore {
             return;
         }
         long debounceMs = properties.getObservability().getPersistDebounceMs();
-        long now = System.currentTimeMillis();
-        long prev = lastPersistEpochMs.get();
-        if (debounceMs <= 0L || prev == 0L || (now - prev) >= debounceMs) {
-            if (prev == 0L && !lastPersistEpochMs.compareAndSet(0L, now)) {
-                scheduleDeferredPersist(snapshot, debounceMs);
-                return;
-            }
-            if (prev != 0L && !lastPersistEpochMs.compareAndSet(prev, now)) {
-                scheduleDeferredPersist(snapshot, debounceMs);
-                return;
-            }
-            writeSnapshotToRedis(snapshot);
+        if (debounceMs <= 0L) {
+            // 零防抖模式（如单测或强制同步场景）：在独立写锁内串行写入，避免并发乱序
+            pendingSnapshot.set(snapshot);
+            flushPendingSnapshotNow();
             return;
         }
-        scheduleDeferredPersist(snapshot, debounceMs);
+        pendingSnapshot.set(snapshot);
+        long now = System.currentTimeMillis();
+        long prev = lastPersistEpochMs.get();
+        long delay = (prev == 0L || (now - prev) >= debounceMs) ? 0L : Math.max(50L, debounceMs - (now - prev));
+        scheduleDeferredPersist(delay);
     }
 
-    private void scheduleDeferredPersist(PersistedSnapshot snapshot, long debounceMs) {
-        pendingSnapshot = snapshot;
+    private void scheduleDeferredPersist(long delayMs) {
         if (persistScheduled.compareAndSet(false, true)) {
-            long delay = Math.max(50L, debounceMs);
             try {
                 persistExecutor.schedule(() -> {
                     persistScheduled.set(false);
                     flushPendingSnapshotNow();
-                }, delay, TimeUnit.MILLISECONDS);
+                }, Math.max(0L, delayMs), TimeUnit.MILLISECONDS);
             } catch (Exception ex) {
                 persistScheduled.set(false);
             }
@@ -1491,13 +1587,20 @@ public class AgentObservabilityStore {
     }
 
     void flushPendingSnapshotNow() {
-        PersistedSnapshot toWrite = pendingSnapshot;
-        if (toWrite == null || !useRedis() || !snapshotLoaded.get()) {
+        if (!useRedis() || !snapshotLoaded.get()) {
             return;
         }
-        pendingSnapshot = null;
-        lastPersistEpochMs.set(System.currentTimeMillis());
-        writeSnapshotToRedis(toWrite);
+        redisWriteLock.lock();
+        try {
+            PersistedSnapshot toWrite = pendingSnapshot.getAndSet(null);
+            if (toWrite == null) {
+                return;
+            }
+            lastPersistEpochMs.set(System.currentTimeMillis());
+            writeSnapshotToRedis(toWrite);
+        } finally {
+            redisWriteLock.unlock();
+        }
     }
 
     private void writeSnapshotToRedis(PersistedSnapshot snapshot) {
@@ -1617,41 +1720,29 @@ public class AgentObservabilityStore {
                 compactionCharsAfterTotal,
                 compactionAsyncRuns,
                 compactionAsyncSuccesses,
-                compactionAsyncFallbacks
+                compactionAsyncFallbacks,
+                pedagogyLabAccumulators.values().stream().map(LabAccumulator::toPersisted).toList()
         );
     }
 
     private static void appendBoundedSample(Deque<Long> target, long value, int maxLen) {
-        target.addLast(Math.max(0L, value));
-        while (target.size() > maxLen) {
-            target.removeFirst();
-        }
+        ObservabilitySnapshotCodec.appendBoundedSample(target, value, maxLen);
     }
 
     private static long computeP95(Deque<Long> samples) {
-        if (samples == null || samples.isEmpty()) {
-            return 0L;
-        }
-        long[] sorted = new long[samples.size()];
-        int i = 0;
-        for (Long v : samples) {
-            sorted[i++] = v == null ? 0L : v;
-        }
-        Arrays.sort(sorted);
-        int idx = Math.max(0, Math.min(sorted.length - 1, (int) Math.ceil(0.95 * sorted.length) - 1));
-        return sorted[idx];
+        return ObservabilitySnapshotCodec.computeP95(samples);
     }
 
     private static double roundOneDecimal(double val) {
-        return Double.isFinite(val) ? Math.round(val * 10.0) / 10.0 : 0.0;
+        return ObservabilitySnapshotCodec.roundOneDecimal(val);
     }
 
     private static double roundFourDecimals(double val) {
-        return Double.isFinite(val) ? Math.round(val * 10_000.0) / 10_000.0 : 0.0;
+        return ObservabilitySnapshotCodec.roundFourDecimals(val);
     }
 
     private static double finiteOrZero(Double val) {
-        return (val == null || !Double.isFinite(val)) ? 0.0 : val;
+        return ObservabilitySnapshotCodec.finiteOrZero(val);
     }
 
     private static final class ToolAccumulator {
@@ -1831,8 +1922,129 @@ public class AgentObservabilityStore {
             long compactionCharsAfterTotal,
             long compactionAsyncRuns,
             long compactionAsyncSuccesses,
-            long compactionAsyncFallbacks
+            long compactionAsyncFallbacks,
+            List<PersistedLab> pedagogyLabs
     ) {
+        public PersistedSnapshot(
+                long totalRuns,
+                long successRuns,
+                long failedRuns,
+                long degradedRuns,
+                long durationSumMs,
+                long totalEstimatedTokens,
+                long socraticRuns,
+                long feynmanRuns,
+                long feynmanConvergedCount,
+                long parallelFanoutRuns,
+                long fanoutWallClockSumMs,
+                long workspaceFileOperations,
+                List<Long> durationSamples,
+                long totalProposals,
+                long pendingCount,
+                long approvedCount,
+                long rejectedCount,
+                long expiredCount,
+                long failedCount,
+                Map<String, Long> subAgentInvocations,
+                List<PersistedTool> tools,
+                List<RecentTraceItem> recentTraces,
+                long routedRuns,
+                long prunedToolCallsTotal,
+                long planRuns,
+                Map<String, Long> intentDistribution,
+                long preValidationRejects,
+                long transientErrors,
+                long validationErrors,
+                long fatalErrors,
+                long toolRetryAttempts,
+                long toolRetrySuccesses,
+                long loopDetections,
+                long circuitBreaks,
+                long offloadCount,
+                long offloadReadCount,
+                long totalOffloadedChars,
+                long checkpointSaves,
+                long steerAppendCount,
+                long steerRedirectCount,
+                long steerAbortCount,
+                long resumeAttempts,
+                long resumeSuccesses,
+                Map<String, Long> stopReasonDistribution,
+                long scaffoldPlanningTurns,
+                long scaffoldMonitoringTurns,
+                long scaffoldAdjustingTurns,
+                long scaffoldFadedTurns,
+                long automationBiasInterceptions,
+                long completedPmaLoops,
+                Map<String, Long> scaffoldStageTransitions,
+                long scaffoldLoadReducedTurns,
+                long scaffoldMisconceptionTargetedTurns,
+                long scaffoldExpertiseFastFadeTurns,
+                long faithfulnessAuditedRuns,
+                long faithfulnessVerifiedRuns,
+                long faithfulnessCautionRuns,
+                long faithfulnessContradictionAlertRuns,
+                double faithfulnessEntailmentSum,
+                double faithfulnessContradictionSum,
+                double faithfulnessNetFidelitySum,
+                double faithfulnessCoverageSum,
+                long faithfulnessDirectionInversionCount,
+                long faithfulnessNegationConflictCount,
+                long faithfulnessQualifierOmittedCount,
+                long faithfulnessUnsupportedNumberCount,
+                Map<String, Long> scaffoldPedagogicalMoves,
+                long scaffoldSelfBridgedLoops,
+                long scaffoldBudgetBailoutLoops,
+                long scaffoldUserDirectSkipLoops,
+                long scaffoldConvergedLoopTurnsSum,
+                long scaffoldConvergedLoopCount,
+                long cragCorrectCount,
+                long cragAmbiguousCount,
+                long cragIncorrectRewrittenCount,
+                long cragIncorrectFallbackCount,
+                long patchTriggeredCount,
+                long patchEmittedCount,
+                long calibrationTotalChecks,
+                long calibrationCorrectCount,
+                long calibrationIllusionCount,
+                long calibrationUnderconfidentCount,
+                double calibrationAbsErrorSum,
+                double calibrationBrierSum,
+                long compactionTriggeredCount,
+                long compactionDroppedMessagesTotal,
+                long compactionCharsBeforeTotal,
+                long compactionCharsAfterTotal,
+                long compactionAsyncRuns,
+                long compactionAsyncSuccesses,
+                long compactionAsyncFallbacks
+        ) {
+            this(
+                    totalRuns, successRuns, failedRuns, degradedRuns, durationSumMs, totalEstimatedTokens,
+                    socraticRuns, feynmanRuns, feynmanConvergedCount, parallelFanoutRuns, fanoutWallClockSumMs,
+                    workspaceFileOperations, durationSamples, totalProposals, pendingCount, approvedCount,
+                    rejectedCount, expiredCount, failedCount, subAgentInvocations, tools, recentTraces,
+                    routedRuns, prunedToolCallsTotal, planRuns, intentDistribution, preValidationRejects,
+                    transientErrors, validationErrors, fatalErrors, toolRetryAttempts, toolRetrySuccesses,
+                    loopDetections, circuitBreaks, offloadCount, offloadReadCount, totalOffloadedChars,
+                    checkpointSaves, steerAppendCount, steerRedirectCount, steerAbortCount, resumeAttempts,
+                    resumeSuccesses, stopReasonDistribution, scaffoldPlanningTurns, scaffoldMonitoringTurns,
+                    scaffoldAdjustingTurns, scaffoldFadedTurns, automationBiasInterceptions, completedPmaLoops,
+                    scaffoldStageTransitions, scaffoldLoadReducedTurns, scaffoldMisconceptionTargetedTurns,
+                    scaffoldExpertiseFastFadeTurns, faithfulnessAuditedRuns, faithfulnessVerifiedRuns,
+                    faithfulnessCautionRuns, faithfulnessContradictionAlertRuns, faithfulnessEntailmentSum,
+                    faithfulnessContradictionSum, faithfulnessNetFidelitySum, faithfulnessCoverageSum,
+                    faithfulnessDirectionInversionCount, faithfulnessNegationConflictCount,
+                    faithfulnessQualifierOmittedCount, faithfulnessUnsupportedNumberCount,
+                    scaffoldPedagogicalMoves, scaffoldSelfBridgedLoops, scaffoldBudgetBailoutLoops,
+                    scaffoldUserDirectSkipLoops, scaffoldConvergedLoopTurnsSum, scaffoldConvergedLoopCount,
+                    cragCorrectCount, cragAmbiguousCount, cragIncorrectRewrittenCount, cragIncorrectFallbackCount,
+                    patchTriggeredCount, patchEmittedCount, calibrationTotalChecks, calibrationCorrectCount,
+                    calibrationIllusionCount, calibrationUnderconfidentCount, calibrationAbsErrorSum,
+                    calibrationBrierSum, compactionTriggeredCount, compactionDroppedMessagesTotal,
+                    compactionCharsBeforeTotal, compactionCharsAfterTotal, compactionAsyncRuns,
+                    compactionAsyncSuccesses, compactionAsyncFallbacks, List.of()
+            );
+        }
         public PersistedSnapshot(
                 long totalRuns,
                 long successRuns,
@@ -2529,7 +2741,8 @@ public class AgentObservabilityStore {
                 @JsonProperty("compactionCharsAfterTotal") Long compactionCharsAfterTotal,
                 @JsonProperty("compactionAsyncRuns") Long compactionAsyncRuns,
                 @JsonProperty("compactionAsyncSuccesses") Long compactionAsyncSuccesses,
-                @JsonProperty("compactionAsyncFallbacks") Long compactionAsyncFallbacks
+                @JsonProperty("compactionAsyncFallbacks") Long compactionAsyncFallbacks,
+                @JsonProperty("pedagogyLabs") List<PersistedLab> pedagogyLabs
         ) {
             return new PersistedSnapshot(
                     zeroIfNull(totalRuns),
@@ -2622,7 +2835,8 @@ public class AgentObservabilityStore {
                     zeroIfNull(compactionCharsAfterTotal),
                     zeroIfNull(compactionAsyncRuns),
                     zeroIfNull(compactionAsyncSuccesses),
-                    zeroIfNull(compactionAsyncFallbacks)
+                    zeroIfNull(compactionAsyncFallbacks),
+                    pedagogyLabs == null ? List.of() : pedagogyLabs
             );
         }
 

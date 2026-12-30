@@ -60,13 +60,25 @@ class AiControllerTest {
         answerService.setRankedModelSettings(RankedModelSettings.forRanked(true, "http://127.0.0.1:8998/v1",
                 "ranked-test-secret", "qwen35-ranked-lora", 0, 512, Duration.ofSeconds(90)));
 
-        var result = mvc.perform(get("/api/ai/dependencies")).andExpect(status().isOk()).andReturn();
+        var adminAuth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                "1", "n/a", List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN")));
+        var result = mvc.perform(get("/api/ai/dependencies").principal(adminAuth)).andExpect(status().isOk()).andReturn();
         var body = json.readTree(result.getResponse().getContentAsString());
         assertThat(body.path("rankedModelEnabled").asBoolean()).isTrue();
         assertThat(body.path("rankedModelConfigured").asBoolean()).isTrue();
         assertThat(body.path("rankedModel").asText()).isEqualTo("qwen35-ranked-lora");
         assertThat(body.path("rankedModelStatus").asText()).isEqualTo("CONFIGURED");
         assertThat(result.getResponse().getContentAsString()).doesNotContain("ranked-test-secret", "8998", "127.0.0.1");
+
+        var studentAuth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                "9", "n/a", List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_STUDENT")));
+        var studentResult = mvc.perform(get("/api/ai/dependencies").principal(studentAuth)).andExpect(status().isOk()).andReturn();
+        var studentBody = json.readTree(studentResult.getResponse().getContentAsString());
+        assertThat(studentBody.path("rankedModelEnabled").asBoolean()).isTrue();
+        assertThat(studentBody.has("model")).isFalse();
+        assertThat(studentBody.has("rankedModel")).isFalse();
+        assertThat(studentBody.has("configurationError")).isFalse();
+        assertThat(studentBody.has("maxTokens")).isFalse();
     }
 
     @Test void matrixHealthIsPublicAndReportsOnlySafeQwenState() throws Exception {

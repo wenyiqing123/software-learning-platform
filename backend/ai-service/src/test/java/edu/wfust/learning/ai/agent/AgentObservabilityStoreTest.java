@@ -427,4 +427,39 @@ class AgentObservabilityStoreTest {
                 .set(eq("slp:as:obs:overview"), org.mockito.ArgumentMatchers.contains("\"totalRuns\":30"), any(Duration.class));
         store.flushAndShutdown();
     }
+
+    @Test
+    void persistsAndRestoresPedagogyLabStatsInsideSingleOverviewKey() {
+        AgentScopeProperties props = new AgentScopeProperties();
+        props.getSession().setStore("redis");
+        props.getObservability().setRetentionSeconds(3600);
+
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOps = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get("slp:as:obs:overview")).thenReturn(null);
+
+        org.mockito.ArgumentCaptor<String> jsonCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        AgentObservabilityStore writer = new AgentObservabilityStore(
+                props, redis, new SanitizedStudioBridge(props), Clock.systemUTC());
+        writer.recordPedagogyLabRun("CODE_REVIEW_CLINIC", "代码走查诊所", 85, true, false, 42L);
+        verify(valueOps).get("slp:as:obs:overview");
+        verify(valueOps).set(eq("slp:as:obs:overview"), jsonCaptor.capture(), eq(Duration.ofSeconds(3600)));
+        verifyNoMoreInteractions(valueOps);
+
+        StringRedisTemplate redis2 = mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOps2 = mock(ValueOperations.class);
+        when(redis2.opsForValue()).thenReturn(valueOps2);
+        when(valueOps2.get("slp:as:obs:overview")).thenReturn(jsonCaptor.getValue());
+
+        AgentObservabilityStore reader = new AgentObservabilityStore(
+                props, redis2, new SanitizedStudioBridge(props), Clock.systemUTC());
+        OverviewResponse overview = reader.getOverview(10);
+        assertThat(overview.pedagogyLabStats()).hasSize(1);
+        assertThat(overview.pedagogyLabStats().getFirst().labKey()).isEqualTo("CODE_REVIEW_CLINIC");
+        assertThat(overview.pedagogyLabStats().getFirst().avgScore()).isEqualTo(85.0);
+        assertThat(overview.pedagogyLabStats().getFirst().passRate()).isEqualTo(100.0);
+    }
 }

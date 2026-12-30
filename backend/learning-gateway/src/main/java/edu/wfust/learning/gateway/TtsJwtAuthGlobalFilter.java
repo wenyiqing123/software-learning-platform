@@ -118,12 +118,17 @@ public class TtsJwtAuthGlobalFilter implements GlobalFilter, Ordered {
         }
 
         if (revocationChecker == null) {
+            exchange.getAttributes().put("slp.auth.userId", claims.getSubject().trim());
             return chain.filter(exchange);
         }
         return revocationChecker.isRevoked(token, claims)
-                .flatMap(revoked -> Boolean.TRUE.equals(revoked)
-                        ? unauthorized(exchange)
-                        : chain.filter(exchange));
+                .flatMap(revoked -> {
+                    if (Boolean.TRUE.equals(revoked)) {
+                        return unauthorized(exchange);
+                    }
+                    exchange.getAttributes().put("slp.auth.userId", claims.getSubject().trim());
+                    return chain.filter(exchange);
+                });
     }
 
     private static Mono<Void> unauthorized(ServerWebExchange exchange) {

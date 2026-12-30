@@ -1,5 +1,10 @@
 package edu.wfust.learning.ai;
 
+import edu.wfust.learning.ai.agent.AgentObservabilityStore;
+import edu.wfust.learning.ai.agent.memory.AclSafeRedisDialogueTrajectoryStore;
+import edu.wfust.learning.ai.agent.memory.AclSafeRedisEpisodicMemoryStore;
+import edu.wfust.learning.ai.agent.memory.EpisodicMemoryModels.MisconceptionSource;
+import edu.wfust.learning.common.pedagogy.UnderstandingEvidenceAssessor;
 import edu.wfust.learning.ai.FadedExampleModels.FadedGenerateResponse;
 import edu.wfust.learning.ai.FadedExampleModels.FadedVerifyRequest;
 import edu.wfust.learning.ai.FadedExampleModels.FadedVerifyResponse;
@@ -39,19 +44,35 @@ public class FadedExampleService {
     private final KnowledgeRetrievalEnhancer retrievalEnhancer;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
-    private final Map<String, StoredFadedSession> memoryStore = new ConcurrentHashMap<>();
+    private final edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher;
+    private final AclSafeRedisEpisodicMemoryStore episodicMemoryStore;
+    private final AclSafeRedisDialogueTrajectoryStore trajectoryStore;
+    private final AgentObservabilityStore observabilityStore;
+    private final BoundedLruMap<String, StoredFadedSession> memoryStore = new BoundedLruMap<>(512);
 
     public FadedExampleService(KnowledgeRetrievalEnhancer retrievalEnhancer, ObjectMapper objectMapper) {
-        this(retrievalEnhancer, (StringRedisTemplate) null, objectMapper);
+        this(retrievalEnhancer, (StringRedisTemplate) null, objectMapper, null, null, null, null);
     }
 
     @Autowired
     public FadedExampleService(
             KnowledgeRetrievalEnhancer retrievalEnhancer,
             ObjectProvider<StringRedisTemplate> redisProvider,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            ObjectProvider<edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher> bulkheadProvider,
+            ObjectProvider<AclSafeRedisEpisodicMemoryStore> episodicProvider,
+            ObjectProvider<AclSafeRedisDialogueTrajectoryStore> trajectoryProvider,
+            ObjectProvider<AgentObservabilityStore> observabilityProvider
     ) {
-        this(retrievalEnhancer, redisProvider == null ? null : redisProvider.getIfAvailable(), objectMapper);
+        this(
+                retrievalEnhancer,
+                redisProvider == null ? null : redisProvider.getIfAvailable(),
+                objectMapper,
+                bulkheadProvider == null ? null : bulkheadProvider.getIfAvailable(),
+                episodicProvider == null ? null : episodicProvider.getIfAvailable(),
+                trajectoryProvider == null ? null : trajectoryProvider.getIfAvailable(),
+                observabilityProvider == null ? null : observabilityProvider.getIfAvailable()
+        );
     }
 
     public FadedExampleService(
@@ -59,9 +80,34 @@ public class FadedExampleService {
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper
     ) {
+        this(retrievalEnhancer, redisTemplate, objectMapper, null, null, null, null);
+    }
+
+    public FadedExampleService(
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher
+    ) {
+        this(retrievalEnhancer, redisTemplate, objectMapper, bulkheadDispatcher, null, null, null);
+    }
+
+    public FadedExampleService(
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher,
+            AclSafeRedisEpisodicMemoryStore episodicMemoryStore,
+            AclSafeRedisDialogueTrajectoryStore trajectoryStore,
+            AgentObservabilityStore observabilityStore
+    ) {
         this.retrievalEnhancer = retrievalEnhancer;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper == null ? new ObjectMapper() : objectMapper;
+        this.bulkheadDispatcher = bulkheadDispatcher;
+        this.episodicMemoryStore = episodicMemoryStore;
+        this.trajectoryStore = trajectoryStore;
+        this.observabilityStore = observabilityStore;
     }
 
     public FadedGenerateResponse generate(String userId, String topic) {
@@ -73,8 +119,11 @@ public class FadedExampleService {
         boolean graphAvailable = false;
         if (retrievalEnhancer != null) {
             try {
-                PythonKnowledgeResponse resp = retrievalEnhancer.retrieve(
-                        cleanTopic, List.of(cleanTopic), List.of(), List.of(), true);
+                PythonKnowledgeResponse resp = bulkheadDispatcher != null
+                        ? bulkheadDispatcher.executeBlocking(
+                        edu.wfust.learning.ai.agent.runtime.BulkheadDomain.INTERACTIVE_QA,
+                        () -> retrievalEnhancer.retrieve(cleanTopic, List.of(cleanTopic), List.of(), List.of(), true))
+                        : retrievalEnhancer.retrieve(cleanTopic, List.of(cleanTopic), List.of(), List.of(), true);
                 if (resp != null && !resp.triples().isEmpty()) {
                     graphAvailable = true;
                     for (PythonTriple t : resp.triples()) {
@@ -87,10 +136,15 @@ public class FadedExampleService {
             }
         }
 
-        SynthesizedFadedExample syn = FadedWorkedExampleSynthesizer.synthesize(cleanTopic, triples);
+        SynthesizedFadedExample syn = FadedWorkedExampleSynthesizer.synthesize(cleanTopic, triples, System.nanoTime());
         String sessionId = "fade_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        Triple anchor = triples.size() >= 2 ? triples.get(1) : (triples.isEmpty() ? null : triples.getFirst());
         StoredFadedSession state = new StoredFadedSession(
                 userId,
+                syn.topic(),
+                anchor == null ? "" : anchor.subject(),
+                anchor == null ? "" : anchor.predicate(),
+                anchor == null ? "" : anchor.object(),
                 syn.stage2AnswerKey(),
                 syn.stage2Hint(),
                 syn.stage3AnswerKey(),
@@ -112,6 +166,7 @@ public class FadedExampleService {
     }
 
     public FadedVerifyResponse verify(String userId, FadedVerifyRequest request) {
+        long startNanos = System.nanoTime();
         StoredFadedSession state = loadSession(request.sessionId());
         if (state == null || !userId.equals(state.ownerUserId())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "渐隐演练会话不存在或无权访问");
@@ -124,6 +179,34 @@ public class FadedExampleService {
                 ? "补全正确！已掌握该桥接推导步，可继续挑战第 3 阶段独立迁移。"
                 : "迁移验证通过！已完成「完整示范 → 渐隐挖空 → 独立迁移」三阶演练。")
                 : "本题尚未命中图谱关系，请结合提示再核对一次主宾方向与谓词语义（不直接剧透标准选项字母）。";
+        String topicName = (state.topic() == null || state.topic().isBlank()) ? "渐隐样例" : state.topic();
+        if (episodicMemoryStore != null && state.stage2AnchorSubject() != null && !state.stage2AnchorSubject().isBlank()) {
+            try {
+                if (correct && request.stage() == 3) {
+                    episodicMemoryStore.recordVerification(userId,
+                            UnderstandingEvidenceAssessor.tripleKey(
+                                    state.stage2AnchorSubject(), state.stage2AnchorPredicate(), state.stage2AnchorObject()));
+                } else if (!correct) {
+                    episodicMemoryStore.recordMisconception(userId,
+                            state.stage2AnchorSubject(), state.stage2AnchorPredicate(), state.stage2AnchorObject(),
+                            topicName, MisconceptionSource.FADED_EXAMPLE);
+                }
+            } catch (RuntimeException ex) {
+                log.debug("Faded example episodic sync skipped: {}", ex.getMessage());
+            }
+        }
+        if (trajectoryStore != null) {
+            try {
+                trajectoryStore.recordObservation(userId, topicName, correct ? 0.85 : 0.35, "FADED_EXAMPLE");
+            } catch (RuntimeException ex) {
+                log.debug("Faded example trajectory sync skipped: {}", ex.getMessage());
+            }
+        }
+        if (observabilityStore != null) {
+            long ms = (System.nanoTime() - startNanos) / 1_000_000L;
+            observabilityStore.recordPedagogyLabRun(
+                    "FADED_EXAMPLE", "渐隐式样例实训", correct ? 100 : 30, correct, false, ms);
+        }
         return new FadedVerifyResponse(request.sessionId(), request.stage(), correct, feedback, correct ? "" : hint);
     }
 

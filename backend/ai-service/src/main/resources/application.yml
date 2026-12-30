@@ -89,6 +89,7 @@ agentscope:
   observability:
     max-recent-traces: ${AGENTSCOPE_OBSERVABILITY_MAX_RECENT_TRACES:100}
     retention-seconds: ${AGENTSCOPE_OBSERVABILITY_RETENTION_SECONDS:86400}
+    persist-debounce-ms: ${AGENTSCOPE_OBSERVABILITY_PERSIST_DEBOUNCE_MS:1500}
   workspace:
     enabled: ${AGENTSCOPE_WORKSPACE_ENABLED:true}
     base-dir: ${AGENTSCOPE_WORKSPACE_BASE_DIR:./data/agent-workspace}

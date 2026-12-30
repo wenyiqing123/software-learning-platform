@@ -44,9 +44,23 @@ public final class FadedExampleModels {
 
     public record StoredFadedSession(
             String ownerUserId,
+            String topic,
+            String stage2AnchorSubject,
+            String stage2AnchorPredicate,
+            String stage2AnchorObject,
             String stage2AnswerKey,
             String stage2Hint,
             String stage3AnswerKey,
             String stage3Hint
-    ) { }
+    ) {
+        public StoredFadedSession(
+                String ownerUserId,
+                String stage2AnswerKey,
+                String stage2Hint,
+                String stage3AnswerKey,
+                String stage3Hint
+        ) {
+            this(ownerUserId, "", "", "", "", stage2AnswerKey, stage2Hint, stage3AnswerKey, stage3Hint);
+        }
+    }
 }

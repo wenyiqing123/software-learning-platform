@@ -32,7 +32,11 @@ public class CodeReviewClinicController {
     }
 
     @PostMapping("/evaluate")
-    public ClinicEvaluateResponse evaluate(@Valid @RequestBody ClinicEvaluateRequest request) {
-        return service.evaluate(request);
+    public ClinicEvaluateResponse evaluate(
+            @Valid @RequestBody ClinicEvaluateRequest request,
+            org.springframework.security.core.Authentication auth
+    ) {
+        String userId = auth == null || auth.getName() == null ? "__anon__" : auth.getName().trim();
+        return service.evaluate(request, userId);
     }
 }

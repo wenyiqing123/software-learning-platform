@@ -73,6 +73,18 @@ public final class AgentJsonHelper {
             return null;
         }
         String withoutThink = THINK_BLOCK_PATTERN.matcher(rawText).replaceAll("").trim();
+        // 兜底处理小模型在低 maxTokens 预算下输出未闭合 <think> 块导致的 JSON 解析全量失败
+        int unclosedThink = withoutThink.toLowerCase(java.util.Locale.ROOT).indexOf("<think>");
+        if (unclosedThink >= 0) {
+            String prefix = withoutThink.substring(0, unclosedThink).trim();
+            String tail = withoutThink.substring(unclosedThink + 7).trim();
+            String tailSliced = sliceBalancedJson(stripMarkdownFences(tail));
+            if (tailSliced != null) {
+                withoutThink = tailSliced;
+            } else {
+                withoutThink = prefix;
+            }
+        }
         String candidate = stripMarkdownFences(withoutThink);
         JsonNode direct = readTreeSafe(mapper, candidate);
         if (direct != null && (direct.isObject() || direct.isArray())) {

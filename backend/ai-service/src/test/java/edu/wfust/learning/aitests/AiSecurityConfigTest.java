@@ -190,6 +190,46 @@ class AiSecurityConfigTest {
                     .andExpect(status().isOk());
         }
     }
+    @Test void stage10And11EndpointsEnforceStrictRoleBoundaries() throws Exception {
+        for (String postEndpoint : java.util.List.of(
+                "/api/ai/concept-map/evaluate",
+                "/api/ai/case-rubric/generate",
+                "/api/ai/case-rubric/evaluate",
+                "/api/ai/debate/start",
+                "/api/ai/debate/verdict",
+                "/api/ai/code-clinic/evaluate",
+                "/api/ai/faded-example/generate",
+                "/api/ai/faded-example/verify",
+                "/api/ai/workspace/mmd-diagnose",
+                "/api/ai/tutor/counterfactual/generate",
+                "/api/ai/tutor/counterfactual/verify")) {
+            mvc.perform(post(postEndpoint)).andExpect(status().isUnauthorized());
+            mvc.perform(post(postEndpoint).header("Authorization", "Bearer admin-jwt"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post(postEndpoint).header("Authorization", "Bearer student-jwt"))
+                    .andExpect(status().isOk());
+        }
+        for (String getEndpoint : java.util.List.of(
+                "/api/ai/code-clinic/cases",
+                "/api/ai/debate/topics",
+                "/api/ai/memory/dialogue-trajectory")) {
+            mvc.perform(get(getEndpoint)).andExpect(status().isUnauthorized());
+            mvc.perform(get(getEndpoint).header("Authorization", "Bearer admin-jwt"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get(getEndpoint).header("Authorization", "Bearer student-jwt"))
+                    .andExpect(status().isOk());
+        }
+        for (String adminPost : java.util.List.of(
+                "/api/ai/admin/question-bank/generate-drafts",
+                "/api/ai/admin/teacher-qa-graph/draft-reply",
+                "/api/ai/admin/agent-observability/simulacra/run")) {
+            mvc.perform(post(adminPost)).andExpect(status().isUnauthorized());
+            mvc.perform(post(adminPost).header("Authorization", "Bearer student-jwt"))
+                    .andExpect(status().isForbidden());
+            mvc.perform(post(adminPost).header("Authorization", "Bearer admin-jwt"))
+                    .andExpect(status().isOk());
+        }
+    }
     @Test void revokedOrInvalidRoleOrNonNumericSubjectTokenGetsUnauthorized() throws Exception {
         mvc.perform(get("/api/ai/guarded").header("Authorization", "Bearer revoked-jwt"))
                 .andExpect(status().isUnauthorized());
@@ -251,5 +291,22 @@ class AiSecurityConfigTest {
         @PostMapping("/api/ai/runs/{runId}/steer") String runSteer(@PathVariable String runId) { return "{}"; }
         @GetMapping("/api/ai/runs/{runId}/checkpoints") String runCheckpoints(@PathVariable String runId) { return "{}"; }
         @PostMapping("/api/ai/runs/{runId}/resume") String runResume(@PathVariable String runId) { return "ok"; }
+        @PostMapping("/api/ai/concept-map/evaluate") String conceptMapEval() { return "{}"; }
+        @PostMapping("/api/ai/case-rubric/generate") String caseRubricGen() { return "{}"; }
+        @PostMapping("/api/ai/case-rubric/evaluate") String caseRubricEval() { return "{}"; }
+        @PostMapping("/api/ai/debate/start") String debateStart() { return "{}"; }
+        @PostMapping("/api/ai/debate/verdict") String debateVerdict() { return "{}"; }
+        @GetMapping("/api/ai/code-clinic/cases") String clinicCases() { return "[]"; }
+        @PostMapping("/api/ai/code-clinic/evaluate") String clinicEval() { return "{}"; }
+        @PostMapping("/api/ai/faded-example/generate") String fadedGen() { return "{}"; }
+        @PostMapping("/api/ai/faded-example/verify") String fadedVerify() { return "{}"; }
+        @PostMapping("/api/ai/workspace/mmd-diagnose") String mmdDiag() { return "{}"; }
+        @PostMapping("/api/ai/tutor/counterfactual/generate") String cfGen() { return "{}"; }
+        @PostMapping("/api/ai/tutor/counterfactual/verify") String cfVerify() { return "{}"; }
+        @GetMapping("/api/ai/debate/topics") String debateTopics() { return "[]"; }
+        @GetMapping("/api/ai/memory/dialogue-trajectory") String dialogueTrajectory() { return "{}"; }
+        @PostMapping("/api/ai/admin/question-bank/generate-drafts") String qbDrafts() { return "{}"; }
+        @PostMapping("/api/ai/admin/teacher-qa-graph/draft-reply") String qaDraftReply() { return "{}"; }
+        @PostMapping("/api/ai/admin/agent-observability/simulacra/run") String simulacraRun() { return "{}"; }
     }
 }

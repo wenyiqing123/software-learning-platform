@@ -108,7 +108,11 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
 
         cleanupIfOversized(currentWindow, nowMillis);
 
-        String bucketKey = resolveClientIp(exchange) + "|" + group.name();
+        String authUserId = exchange.getAttribute("slp.auth.userId");
+        String principalKey = (authUserId != null && !authUserId.isBlank())
+                ? ("user:" + authUserId)
+                : resolveClientIp(exchange);
+        String bucketKey = principalKey + "|" + group.name();
         WindowBucket bucket = buckets.compute(bucketKey, (key, existing) -> {
             if (existing == null || existing.windowIndex != currentWindow) {
                 return new WindowBucket(currentWindow);
@@ -184,6 +188,15 @@ public class GatewayRateLimitGlobalFilter implements GlobalFilter, Ordered {
         }
         if (path.startsWith("/api/tts")) {
             return RouteGroup.TTS;
+        }
+        // 零模型成本静态配置/个人只读列表不占用高成本 LLM 的 AI 限流桶
+        if ("/api/ai/code-clinic/cases".equals(path)
+                || "/api/ai/debate/topics".equals(path)
+                || "/api/ai/blackbox-lab/cases".equals(path)
+                || "/api/ai/srs-clinic/cases".equals(path)
+                || "/api/ai/memory".equals(path)
+                || "/api/ai/memory/dialogue-trajectory".equals(path)) {
+            return RouteGroup.API;
         }
         if (path.startsWith("/api/ai") || path.startsWith("/api/files")) {
             return RouteGroup.AI;

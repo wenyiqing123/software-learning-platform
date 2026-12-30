@@ -98,6 +98,42 @@ class GatewayFiltersTest {
     }
 
     @Test
+    void bucketsAuthenticatedUsersIndependentlyOnSameIpAndExemptsReadonlyConfigListsFromAiBucket() {
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-11-30T10:00:15Z"), ZoneOffset.UTC);
+        var rateLimitFilter = new GatewayRateLimitGlobalFilter(true, 10, 1, 10, fixedClock);
+        GatewayFilterChain okChain = ex -> Mono.empty();
+
+        var u1First = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/ai/ask")
+                        .remoteAddress(new InetSocketAddress("10.0.0.8", 12345)).build());
+        u1First.getAttributes().put("slp.auth.userId", "101");
+        rateLimitFilter.filter(u1First, okChain).block();
+        assertThat(u1First.getResponse().getStatusCode()).isNull();
+
+        var u2First = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/ai/ask")
+                        .remoteAddress(new InetSocketAddress("10.0.0.8", 12345)).build());
+        u2First.getAttributes().put("slp.auth.userId", "202");
+        rateLimitFilter.filter(u2First, okChain).block();
+        assertThat(u2First.getResponse().getStatusCode()).isNull();
+
+        var u1Second = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/ai/ask")
+                        .remoteAddress(new InetSocketAddress("10.0.0.8", 12345)).build());
+        u1Second.getAttributes().put("slp.auth.userId", "101");
+        rateLimitFilter.filter(u1Second, okChain).block();
+        assertThat(u1Second.getResponse().getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+
+        // 零成本只读列表走 API 桶（limit=10），即使 u1 的 AI 桶已满依然放行
+        var readonlyList = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/ai/code-clinic/cases")
+                        .remoteAddress(new InetSocketAddress("10.0.0.8", 12345)).build());
+        readonlyList.getAttributes().put("slp.auth.userId", "101");
+        rateLimitFilter.filter(readonlyList, okChain).block();
+        assertThat(readonlyList.getResponse().getStatusCode()).isNull();
+    }
+
+    @Test
     void enforcesTtsAuthenticationWithSameJwtContractAndAllowsPublicOrNonTtsRoutes() {
         String secret = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
         var key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));

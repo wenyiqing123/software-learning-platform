@@ -210,20 +210,28 @@ public class AiController {
     }
 
     @GetMapping("/dependencies")
-    public Map<String, Object> dependencies() {
+    public Map<String, Object> dependencies(org.springframework.security.core.Authentication authentication) {
+        boolean isAdmin = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
         ModelSettings settings = answerService.settings();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("configured", settings.configured());
-        result.put("model", settings.model());
-        result.put("temperature", settings.temperature());
-        result.put("maxTokens", settings.maxTokens());
-        result.put("topK", 20);
-        result.put("agentScopeEnabled", answerService.isAgentScopeEnabled());
-        result.put("configurationError", settings.configurationError());
-        result.putAll(answerService.rankedModelInfo());
         Boolean pythonAvailable = settings.configured() ? knowledgeClient.isAvailable() : null;
         result.put("pythonKnowledgeService", pythonAvailable);
         result.put("pythonKnowledgeStatus", pythonAvailable == null ? "NOT_CHECKED" : pythonAvailable ? "UP" : "DOWN");
+        Map<String, Object> rankedInfo = answerService.rankedModelInfo();
+        result.put("rankedModelEnabled", rankedInfo.get("rankedModelEnabled"));
+        result.put("rankedModelConfigured", rankedInfo.get("rankedModelConfigured"));
+        result.put("rankedModelStatus", rankedInfo.get("rankedModelStatus"));
+        if (isAdmin) {
+            result.put("model", settings.model());
+            result.put("temperature", settings.temperature());
+            result.put("maxTokens", settings.maxTokens());
+            result.put("topK", 20);
+            result.put("agentScopeEnabled", answerService.isAgentScopeEnabled());
+            result.put("configurationError", settings.configurationError());
+            result.putAll(rankedInfo);
+        }
         return result;
     }
 

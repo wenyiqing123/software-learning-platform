@@ -1,5 +1,10 @@
 package edu.wfust.learning.ai;
 
+import edu.wfust.learning.ai.agent.AgentObservabilityStore;
+import edu.wfust.learning.ai.agent.memory.AclSafeRedisDialogueTrajectoryStore;
+import edu.wfust.learning.ai.agent.memory.AclSafeRedisEpisodicMemoryStore;
+import edu.wfust.learning.ai.agent.memory.EpisodicMemoryModels.MisconceptionSource;
+import edu.wfust.learning.common.pedagogy.UnderstandingEvidenceAssessor;
 import edu.wfust.learning.ai.ConceptMapAssessmentModels.ConceptMapChallengeResponse;
 import edu.wfust.learning.ai.ConceptMapAssessmentModels.EvaluateConceptMapRequest;
 import edu.wfust.learning.ai.ConceptMapAssessmentModels.EvaluateConceptMapResponse;
@@ -43,19 +48,35 @@ public class ConceptMapAssessmentService {
     private final KnowledgeRetrievalEnhancer retrievalEnhancer;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
-    private final Map<String, StoredChallenge> memoryStore = new ConcurrentHashMap<>();
+    private final edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher;
+    private final AclSafeRedisEpisodicMemoryStore episodicMemoryStore;
+    private final AclSafeRedisDialogueTrajectoryStore trajectoryStore;
+    private final AgentObservabilityStore observabilityStore;
+    private final BoundedLruMap<String, StoredChallenge> memoryStore = new BoundedLruMap<>(512);
 
     public ConceptMapAssessmentService(KnowledgeRetrievalEnhancer retrievalEnhancer, ObjectMapper objectMapper) {
-        this(retrievalEnhancer, (StringRedisTemplate) null, objectMapper);
+        this(retrievalEnhancer, (StringRedisTemplate) null, objectMapper, null, null, null, null);
     }
 
     @Autowired
     public ConceptMapAssessmentService(
             KnowledgeRetrievalEnhancer retrievalEnhancer,
             ObjectProvider<StringRedisTemplate> redisProvider,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            ObjectProvider<edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher> bulkheadProvider,
+            ObjectProvider<AclSafeRedisEpisodicMemoryStore> episodicProvider,
+            ObjectProvider<AclSafeRedisDialogueTrajectoryStore> trajectoryProvider,
+            ObjectProvider<AgentObservabilityStore> observabilityProvider
     ) {
-        this(retrievalEnhancer, redisProvider == null ? null : redisProvider.getIfAvailable(), objectMapper);
+        this(
+                retrievalEnhancer,
+                redisProvider == null ? null : redisProvider.getIfAvailable(),
+                objectMapper,
+                bulkheadProvider == null ? null : bulkheadProvider.getIfAvailable(),
+                episodicProvider == null ? null : episodicProvider.getIfAvailable(),
+                trajectoryProvider == null ? null : trajectoryProvider.getIfAvailable(),
+                observabilityProvider == null ? null : observabilityProvider.getIfAvailable()
+        );
     }
 
     public ConceptMapAssessmentService(
@@ -63,9 +84,34 @@ public class ConceptMapAssessmentService {
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper
     ) {
+        this(retrievalEnhancer, redisTemplate, objectMapper, null, null, null, null);
+    }
+
+    public ConceptMapAssessmentService(
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher
+    ) {
+        this(retrievalEnhancer, redisTemplate, objectMapper, bulkheadDispatcher, null, null, null);
+    }
+
+    public ConceptMapAssessmentService(
+            KnowledgeRetrievalEnhancer retrievalEnhancer,
+            StringRedisTemplate redisTemplate,
+            ObjectMapper objectMapper,
+            edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher,
+            AclSafeRedisEpisodicMemoryStore episodicMemoryStore,
+            AclSafeRedisDialogueTrajectoryStore trajectoryStore,
+            AgentObservabilityStore observabilityStore
+    ) {
         this.retrievalEnhancer = retrievalEnhancer;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper == null ? new ObjectMapper() : objectMapper;
+        this.bulkheadDispatcher = bulkheadDispatcher;
+        this.episodicMemoryStore = episodicMemoryStore;
+        this.trajectoryStore = trajectoryStore;
+        this.observabilityStore = observabilityStore;
     }
 
     public ConceptMapChallengeResponse createChallenge(String userId, String topic, int maxNodes) {
@@ -79,8 +125,11 @@ public class ConceptMapAssessmentService {
         Set<String> nodes = new LinkedHashSet<>();
         Set<String> relations = new LinkedHashSet<>(DEFAULT_RELATIONS);
         try {
-            PythonKnowledgeResponse resp = retrievalEnhancer.retrieve(
-                    cleanTopic, List.of(cleanTopic), List.of(), List.of(), true);
+            PythonKnowledgeResponse resp = bulkheadDispatcher != null
+                    ? bulkheadDispatcher.executeBlocking(
+                    edu.wfust.learning.ai.agent.runtime.BulkheadDomain.INTERACTIVE_QA,
+                    () -> retrievalEnhancer.retrieve(cleanTopic, List.of(cleanTopic), List.of(), List.of(), true))
+                    : retrievalEnhancer.retrieve(cleanTopic, List.of(cleanTopic), List.of(), List.of(), true);
             if (resp != null && !resp.triples().isEmpty()) {
                 for (PythonTriple t : resp.triples()) {
                     if (t == null || t.subject() == null || t.predicate() == null || t.object() == null) {
@@ -143,6 +192,7 @@ public class ConceptMapAssessmentService {
     }
 
     public EvaluateConceptMapResponse evaluate(String userId, EvaluateConceptMapRequest request) {
+        long startNanos = System.nanoTime();
         StoredChallenge stored = loadChallenge(userId, request.challengeId());
         if (stored == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "概念图挑战已过期或不存在，请重新发起。");
@@ -156,6 +206,34 @@ public class ConceptMapAssessmentService {
                 request.edges() == null ? List.of() : request.edges(),
                 stored.referenceEdges()
         );
+        int scorePct = Math.max(0, Math.min(100, evaluation.alignmentScore()));
+        if (episodicMemoryStore != null) {
+            try {
+                for (var verdict : evaluation.edgeVerdicts()) {
+                    if ("MATCHED".equals(verdict.status())) {
+                        episodicMemoryStore.recordVerification(userId,
+                                UnderstandingEvidenceAssessor.tripleKey(verdict.source(), verdict.relation(), verdict.target()));
+                    } else if ("REVERSED_DIRECTION".equals(verdict.status()) || "EXTRANEOUS_OR_WRONG".equals(verdict.status())) {
+                        episodicMemoryStore.recordMisconception(
+                                userId, verdict.source(), verdict.relation(), verdict.target(),
+                                stored.topic(), MisconceptionSource.CONCEPT_MAP_ALIGNMENT);
+                    }
+                }
+            } catch (RuntimeException ex) {
+                log.debug("Concept map episodic sync skipped: {}", ex.getMessage());
+            }
+        }
+        if (trajectoryStore != null) {
+            try {
+                trajectoryStore.recordObservation(userId, stored.topic(), scorePct / 100.0, "CONCEPT_MAP_ALIGNMENT");
+            } catch (RuntimeException ex) {
+                log.debug("Concept map trajectory sync skipped: {}", ex.getMessage());
+            }
+        }
+        if (observabilityStore != null) {
+            long ms = (System.nanoTime() - startNanos) / 1_000_000L;
+            observabilityStore.recordPedagogyLabRun("CONCEPT_MAP_ALIGNMENT", "概念图自建对齐", scorePct, scorePct >= 60, false, ms);
+        }
         return new EvaluateConceptMapResponse(
                 stored.challengeId(),
                 stored.topic(),
@@ -168,9 +246,6 @@ public class ConceptMapAssessmentService {
 
     private void saveChallenge(StoredChallenge stored) {
         String key = buildKey(stored.userId(), stored.challengeId());
-        if (memoryStore.size() > 512) {
-            memoryStore.clear();
-        }
         memoryStore.put(key, stored);
         if (redisTemplate != null) {
             try {

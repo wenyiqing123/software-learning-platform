@@ -2346,41 +2346,7 @@ public class TutorAgentOrchestrator {
             StudentRequestContext reqCtx,
             String verifiedAnswer
     ) {
-        if (properties == null || !properties.getFaithfulness().isEnabled()
-                || reqCtx == null || !reqCtx.hasEvidence() || reqCtx.allowedTriples().isEmpty()
-                || verifiedAnswer == null || verifiedAnswer.isBlank()) {
-            return null;
-        }
-        try {
-            List<PythonTriple> triples = reqCtx.allowedTriples();
-            List<FaithfulnessModels.EvidenceTripleInput> inputs = new java.util.ArrayList<>(triples.size());
-            for (int i = 0; i < triples.size(); i++) {
-                PythonTriple t = triples.get(i);
-                if (t == null) {
-                    continue;
-                }
-                String quote = "";
-                List<FaithfulnessModels.QualifierInput> qualifiers = List.of();
-                if (t.provenance() != null) {
-                    quote = t.provenance().evidenceQuote() == null ? "" : t.provenance().evidenceQuote();
-                    if (t.provenance().qualifiers() != null && !t.provenance().qualifiers().isEmpty()) {
-                        qualifiers = t.provenance().qualifiers().stream()
-                                .filter(q -> q != null && q.text() != null && !q.text().isBlank())
-                                .map(q -> new FaithfulnessModels.QualifierInput(q.kind(), q.text()))
-                                .toList();
-                    }
-                }
-                inputs.add(new FaithfulnessModels.EvidenceTripleInput(
-                        i + 1, t.subject(), t.predicate(), t.object(), quote, qualifiers));
-            }
-            return KnowledgeFaithfulnessAuditor.audit(
-                    request == null ? "" : request.effectiveQuestion(),
-                    verifiedAnswer,
-                    inputs
-            ).orElse(null);
-        } catch (RuntimeException ignored) {
-            return null;
-        }
+        return TutorPostAuditCoordinator.auditFaithfulness(properties, request, reqCtx, verifiedAnswer);
     }
 
     private boolean shouldAutoRepairFaithfulnessSync(

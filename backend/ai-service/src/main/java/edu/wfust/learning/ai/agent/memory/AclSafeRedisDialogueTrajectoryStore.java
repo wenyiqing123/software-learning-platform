@@ -1,5 +1,6 @@
 package edu.wfust.learning.ai.agent.memory;
 
+import edu.wfust.learning.ai.BoundedLruMap;
 import edu.wfust.learning.ai.agent.memory.DialogueMasteryTrajectoryModels.ConceptTrajectoryEntry;
 import edu.wfust.learning.ai.agent.memory.DialogueMasteryTrajectoryModels.DialogueTrajectorySnapshot;
 import org.slf4j.Logger;
@@ -19,7 +20,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 严格遵循 Redis 6/7 单键 ACL（仅 GET / SET EX / DEL）的 Dialogue-KT 对话理解证据轨迹存储。
@@ -36,7 +36,7 @@ public class AclSafeRedisDialogueTrajectoryStore {
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
-    private final Map<String, String> memoryFallback = new ConcurrentHashMap<>();
+    private final BoundedLruMap<String, String> memoryFallback = new BoundedLruMap<>(512);
 
     public AclSafeRedisDialogueTrajectoryStore(StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
         this(redisTemplate, objectMapper, Clock.systemUTC());
@@ -201,9 +201,6 @@ public class AclSafeRedisDialogueTrajectoryStore {
                 } catch (RuntimeException ex) {
                     log.debug("Redis set failed for dialogue trajectory {}: {}", key, ex.getMessage());
                 }
-            }
-            if (memoryFallback.size() > 512 && !memoryFallback.containsKey(key)) {
-                memoryFallback.clear();
             }
             memoryFallback.put(key, json);
         } catch (RuntimeException ex) {

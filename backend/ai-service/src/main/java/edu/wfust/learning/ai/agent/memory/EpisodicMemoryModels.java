@@ -18,7 +18,17 @@ public final class EpisodicMemoryModels {
         JOL_GAP("脱辅微测缺口"),
         TUTEE_BLIND_SPOT("学伴挑错盲区"),
         WRONG_QUESTION_MICRO_CHECK("错题关系辨析"),
-        EAPD_MISCONCEPTION("对话关系偏差");
+        EAPD_MISCONCEPTION("对话关系偏差"),
+        CONCEPT_MAP_ALIGNMENT("概念图对齐"),
+        CASE_RUBRIC_GAP("案例采分缺口"),
+        ARCHITECTURE_DEBATE("架构微研讨"),
+        MERMAID_MODELING("建模语义诊断"),
+        CODE_REVIEW_CLINIC("代码走查诊所"),
+        FADED_EXAMPLE("渐隐式样例"),
+        COUNTERFACTUAL_CHALLENGE("反事实边界追问"),
+        BLACKBOX_TEST_LAB("黑盒测试工作台"),
+        SRS_AMBIGUITY_CLINIC("需求歧义诊所"),
+        KG_PARSONS_PUZZLE("图谱拼装演练");
 
         private final String label;
 

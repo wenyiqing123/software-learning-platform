@@ -34,7 +34,8 @@ class FadedExampleServiceTest {
         FadedExampleService service = new FadedExampleService(enhancer, new ObjectMapper());
         var generated = service.generate("student-1", "需求分析");
         assertThat(generated.graphAvailable()).isTrue();
-        assertThat(generated.stage1Chain()).hasSize(3);
+        // Stage 1 仅保留前驱锚点，防止剧透 Stage 2/3 挖空与迁移步骤
+        assertThat(generated.stage1Chain()).hasSize(1);
 
         // 跨学生访问返回 404
         assertThatThrownBy(() -> service.verify("student-2", new FadedVerifyRequest(generated.sessionId(), 2, "A")))

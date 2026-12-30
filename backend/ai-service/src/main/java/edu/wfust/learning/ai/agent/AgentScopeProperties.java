@@ -477,7 +477,8 @@ public class AgentScopeProperties {
     public static class Observability {
         private int maxRecentTraces = 100;
         private int retentionSeconds = 86400;
-        private long persistDebounceMs = 1500L;
+        // POJO 默认 0ms 同步刷盘以便单测确定性校验；application.yml 默认 1500ms 合并突发写
+        private long persistDebounceMs = 0L;
 
         public int getMaxRecentTraces() {
             return maxRecentTraces;

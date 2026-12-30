@@ -1,8 +1,8 @@
 package edu.wfust.learning.ai;
 
 import edu.wfust.learning.ai.CounterfactualChallengeController.GenerateRequest;
+import edu.wfust.learning.ai.CounterfactualChallengeController.ValidatedEdge;
 import edu.wfust.learning.ai.CounterfactualChallengeController.VerifyRequest;
-import edu.wfust.learning.common.pedagogy.CounterfactualChallengeBuilder.Edge;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.web.server.ResponseStatusException;
@@ -20,7 +20,7 @@ class CounterfactualChallengeControllerTest {
         var s1 = new UsernamePasswordAuthenticationToken("u-1", "n/a");
         var s2 = new UsernamePasswordAuthenticationToken("u-2", "n/a");
 
-        var gen = ctrl.generate(new GenerateRequest(List.of(new Edge("集成测试", "依赖", "单元测试"))), s1);
+        var gen = ctrl.generate(new GenerateRequest(List.of(new ValidatedEdge("集成测试", "依赖", "单元测试"))), s1);
         assertThat(gen.challengeId()).startsWith("cf_");
 
         assertThatThrownBy(() -> ctrl.verify(new VerifyRequest(gen.challengeId(), "会导致风险并需要隔离测试"), s2))
