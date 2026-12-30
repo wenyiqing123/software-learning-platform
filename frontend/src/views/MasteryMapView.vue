@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight, ChevronLeft, ChevronRight, CircleAlert, Clock3, Download, GitFork, ListTree, Network, RotateCcw, RotateCw } from '@lucide/vue'
+import { ArrowRight, ChevronLeft, ChevronRight, CircleAlert, Clock3, Download, GitFork, ListTree, Network, RotateCcw } from '@lucide/vue'
 import { api, apiError, learningApi, type MasteryMap, type MasteryMapNode } from '../api/client'
 import { useTheme } from '../composables/useTheme'
 import { buildPrerequisiteRoadmapStages } from '../domain/graphAlgorithms'
@@ -21,11 +21,11 @@ const ThreeGraphCanvas = defineAsyncComponent(() => import('../components/ThreeG
 import LearningContextActions from '../components/LearningContextActions.vue'
 import ConceptMapBuilderPanel from '../components/ConceptMapBuilderPanel.vue'
 import FadedWorkedExampleModal from '../components/FadedWorkedExampleModal.vue'
+import MasteryRoadmapBoard from '../components/MasteryRoadmapBoard.vue'
 import BlurReveal from '../components/BlurReveal.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
-import FlipCard3D from '../components/FlipCard3D.vue'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { vReveal } from '../directives/vReveal'
 import { vSquashTrack } from '../directives/vSquashTrack'
@@ -53,7 +53,6 @@ const mapViewMode = ref<'graph' | 'roadmap' | 'builder'>('graph')
 const isFullscreen = ref(false)
 const selectedNodeId = ref<number | undefined>()
 const evidenceOpen = ref(false)
-const roadmapFlippedIds = ref<Record<number, boolean>>({})
 const roadmapResetEpoch = ref(0)
 const masteryListRef = ref<HTMLElement | null>(null)
 const pageSize = ref<6 | 10 | 20>(6)
@@ -61,24 +60,7 @@ const currentPage = ref(1)
 const isPrinting = ref(false)
 const exportNotice = ref('')
 
-function isRoadmapFlipped(nodeId: number) {
-  return Boolean(roadmapFlippedIds.value[nodeId])
-}
-
-function setRoadmapFlipped(nodeId: number, value: boolean) {
-  if (value) {
-    roadmapFlippedIds.value = { ...roadmapFlippedIds.value, [nodeId]: true }
-    return
-  }
-  if (roadmapFlippedIds.value[nodeId]) {
-    const next = { ...roadmapFlippedIds.value }
-    delete next[nodeId]
-    roadmapFlippedIds.value = next
-  }
-}
-
-function resetRoadmapFlips() {
-  roadmapFlippedIds.value = {}
+function resetRoadmapState() {
   roadmapResetEpoch.value += 1
 }
 
@@ -242,7 +224,7 @@ async function draw() {
 }
 async function load() {
   loading.value = true; error.value = ''
-  resetRoadmapFlips()
+  resetRoadmapState()
   try { map.value = await learningApi.masteryMap(courseId.value) }
   catch (cause) { map.value = null; destroyGraph(); error.value = apiError(cause, '个人掌握图谱暂时无法加载。') }
   finally {
@@ -268,7 +250,7 @@ function switchMapViewMode(next: 'graph' | 'roadmap' | 'builder') {
   mapViewMode.value = next
   if (next === 'roadmap' || next === 'builder') {
     destroyGraph()
-    if (next === 'roadmap') resetRoadmapFlips()
+    if (next === 'roadmap') resetRoadmapState()
     if (map.value) mapRenderSeq.value++
   } else if (renderMode.value === '2d' && map.value) {
     void draw()
@@ -277,7 +259,7 @@ function switchMapViewMode(next: 'graph' | 'roadmap' | 'builder') {
 }
 watch(statusFilter, () => {
   currentPage.value = 1
-  resetRoadmapFlips()
+  resetRoadmapState()
 })
 watch(pageSize, () => {
   currentPage.value = 1
@@ -400,84 +382,18 @@ onBeforeUnmount(() => {
       <div v-if="map" class="page-stack">
         <ConceptMapBuilderPanel v-if="mapViewMode === 'builder'" :course-id="courseId" :default-topic="map.nodes[0]?.name || '需求分析'" />
         <BlurReveal v-else-if="mapViewMode === 'roadmap'" :active="Boolean(map) && !loading" :reveal-key="mapRenderSeq" :blur-px="14" :duration-ms="700">
-          <section class="roadmap-board" data-testid="mastery-roadmap-board" aria-label="先修分层能力路线图">
-            <div v-if="!roadmapStages.length" class="empty-state"><strong>当前筛选条件下暂无路线图节点</strong></div>
-            <div v-for="stage in roadmapStages" :key="stage.stageIndex" class="roadmap-stage">
-              <div class="roadmap-stage-rail">
-                <span class="roadmap-stage-badge">{{ stage.stageIndex }}</span>
-                <h3>{{ stage.title }}</h3>
-                <small>{{ stage.nodes.length }} 个知识点</small>
-              </div>
-              <div class="roadmap-stage-cards">
-                <FlipCard3D
-                  v-for="node in stage.nodes"
-                  :key="node.id"
-                  :flipped="isRoadmapFlipped(node.id)"
-                  :instant-reset-key="roadmapResetEpoch"
-                  class="roadmap-card"
-                  :class="[statusClass(node.status), { selected: selectedNodeId === node.id }]"
-                  :aria-label-front="`${node.name}：点击翻面查看先修依赖与学习入口`"
-                  :aria-label-back="`${node.name} 详情：点击空白处翻回正面`"
-                  :surface-test-id="`roadmap-flip-card-${node.id}`"
-                  :front-test-id="`roadmap-flip-front-${node.id}`"
-                  :back-test-id="`roadmap-flip-back-${node.id}`"
-                  @update:flipped="setRoadmapFlipped(node.id, $event)"
-                >
-                  <template #front>
-                    <div class="roadmap-card-face-body">
-                      <div class="roadmap-card-head">
-                        <strong>{{ node.name }}</strong>
-                        <span class="roadmap-status-pill">{{ statusLabel(node.status) }}</span>
-                      </div>
-                      <div class="mastery-progress">
-                        <span class="mastery-progress-peak" :style="{ width: peakMasteryPercent(node) + '%' }"></span>
-                        <i :style="{ width: effectiveMasteryPercent(node) + '%' }"></i>
-                      </div>
-                      <p class="roadmap-card-meta">保持度 {{ effectiveMasteryPercent(node) }}% · 峰值 {{ peakMasteryPercent(node) }}%</p>
-                      <p v-if="retentionAlertLabel(node)" class="roadmap-alert-row">
-                        <span class="retention-alert-badge" :class="'urgency-' + normalizeReviewUrgency(node).toLowerCase()">
-                          <Clock3 :size="12" aria-hidden="true" />{{ retentionAlertLabel(node) }}
-                        </span>
-                      </p>
-                      <span class="roadmap-flip-hint">点击翻面查看先修与入口</span>
-                    </div>
-                  </template>
-                  <template #back="{ toggle }">
-                    <div class="roadmap-card-face-body">
-                      <div class="roadmap-back-head">
-                        <div>
-                          <small class="roadmap-entity-label">{{ node.graphEntity || node.name }}</small>
-                          <strong>{{ node.name }}</strong>
-                        </div>
-                        <button
-                          type="button"
-                          class="text-button roadmap-back-close"
-                          :data-testid="`roadmap-flip-back-btn-${node.id}`"
-                          @click="toggle"
-                        >
-                          <RotateCw :size="13" aria-hidden="true" />翻回
-                        </button>
-                      </div>
-                      <p class="roadmap-card-meta">
-                        答对 {{ node.correctCount }} / {{ node.attemptCount }} 次
-                        <template v-if="typeof node.feynmanScore === 'number'"> · 费曼复述 {{ Math.round(node.feynmanScore) }}%</template>
-                        <template v-if="node.dueReviewCount"> · 待复习 {{ node.dueReviewCount }}</template>
-                      </p>
-                      <p v-if="node.prerequisiteIds.length" class="roadmap-prereq-line">
-                        先修: {{ node.prerequisiteIds.map(pid => nodeNameById.get(pid) || `#${pid}`).join('、') }}
-                      </p>
-                      <div class="roadmap-card-actions">
-                        <button type="button" class="text-button" :data-testid="`roadmap-evidence-${node.id}`" @click="openNodeEvidence(node.id)">图谱证据<ArrowRight :size="13" aria-hidden="true" /></button>
-                        <button type="button" class="text-button" :data-testid="`roadmap-study-${node.id}`" @click="study(node)">课程阅读<ArrowRight :size="13" aria-hidden="true" /></button>
-                        <button type="button" class="text-button" :data-testid="`roadmap-practice-${node.id}`" @click="practice(node)">专项练习<ArrowRight :size="13" aria-hidden="true" /></button>
-                        <button v-if="retentionAlertLabel(node) || node.dueReviewCount > 0" type="button" class="text-button mastery-review-btn" :data-testid="`roadmap-review-${node.id}`" @click="review()">间隔复习<ArrowRight :size="13" aria-hidden="true" /></button>
-                      </div>
-                    </div>
-                  </template>
-                </FlipCard3D>
-              </div>
-            </div>
-          </section>
+          <MasteryRoadmapBoard
+            :stages="roadmapStages"
+            :edges="map.edges"
+            :node-name-by-id="nodeNameById"
+            :selected-node-id="selectedNodeId"
+            :is-printing="isPrinting"
+            :reset-epoch="roadmapResetEpoch"
+            @open-evidence="openNodeEvidence"
+            @study="study"
+            @practice="practice"
+            @review="review"
+          />
         </BlurReveal>
         <VisualizationViewport
           v-else
@@ -686,34 +602,8 @@ onBeforeUnmount(() => {
 .mastery-view-switch{display:inline-flex;gap:4px;padding:3px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm)}
 .mastery-view-btn{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:4px 12px;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--text-muted);font-size:12px;font-weight:600;cursor:pointer}
 .mastery-view-btn.active{color:var(--accent-strong);background:var(--accent-soft)}
-.roadmap-board{display:grid;gap:16px;min-width:0;font-variant-numeric:tabular-nums}
-.roadmap-stage{display:grid;grid-template-columns:210px minmax(0,1fr);gap:16px;min-width:0;padding:16px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-xs)}
-.roadmap-stage-rail{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;padding-right:12px;border-right:1px solid var(--border-soft)}
-.roadmap-stage-rail h3{margin:2px 0 0;font-size:14px;color:var(--text)}
-.roadmap-stage-rail small{color:var(--text-subtle);font-size:12px}
-.roadmap-stage-badge{width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--accent-soft);color:var(--accent-strong);font-size:12px;font-weight:700}
-.roadmap-stage-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:12px;min-width:0}
-.roadmap-board .mastery-progress-peak,.roadmap-board .mastery-progress i{transform:scaleX(1)}
-.roadmap-card{--flip-padding:14px;--flip-surface:var(--surface-soft);--flip-back-surface:var(--surface);--flip-border:var(--border-soft);--flip-radius:var(--radius-sm);--flip-shadow:none}
-.roadmap-card.selected{--flip-border:var(--border-focus);--flip-surface:var(--accent-soft)}
-.roadmap-card-face-body{flex:1;display:flex;flex-direction:column;gap:8px;min-width:0}
-.roadmap-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-.roadmap-card-head strong{font-size:14px;color:var(--text);overflow-wrap:anywhere}
-.roadmap-status-pill{padding:2px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;background:var(--warning-soft);color:var(--warning);white-space:nowrap}
-.roadmap-card.mastery-mastered .roadmap-status-pill{color:var(--accent-strong);background:var(--accent-soft)}
-.roadmap-card.mastery-blocked .roadmap-status-pill{color:var(--danger);background:var(--danger-soft)}
-.roadmap-card-meta,.roadmap-prereq-line{margin:0;color:var(--text-muted);font-size:12px;line-height:1.45;overflow-wrap:anywhere}
-.roadmap-alert-row{margin:0}
-.roadmap-flip-hint{margin-top:auto;font-size:12px;color:var(--text-subtle);font-weight:500}
-.roadmap-back-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
-.roadmap-back-head>div{display:grid;gap:2px;min-width:0}
-.roadmap-entity-label{font-size:12px;color:var(--accent-strong);font-weight:600;overflow-wrap:anywhere}
-.roadmap-back-head strong{font-size:14px;color:var(--text);overflow-wrap:anywhere}
-.roadmap-back-close{flex-shrink:0;min-height:28px;font-size:12px}
-.roadmap-card-actions{margin-top:auto;display:flex;flex-wrap:wrap;gap:6px 10px;padding-top:6px;border-top:1px solid var(--border-soft)}
-.roadmap-card-actions .text-button{min-height:32px}
-@media(max-width:700px){.mastery-summary{width:100%;margin-left:0}.mastery-node{grid-template-columns:minmax(0,1fr)}.mastery-canvas{min-height:320px}.roadmap-stage{grid-template-columns:1fr}.roadmap-stage-rail{padding-right:0;padding-bottom:12px;border-right:0;border-bottom:1px solid var(--border-soft)}.mastery-pagination{justify-content:center}.mastery-pagination-meta{margin-left:0;justify-content:center}}
-@media(max-width:620px){.mastery-node,.roadmap-stage{padding:var(--card-padding)}.roadmap-card{--flip-padding:14px}}
+@media(max-width:700px){.mastery-summary{width:100%;margin-left:0}.mastery-node{grid-template-columns:minmax(0,1fr)}.mastery-canvas{min-height:320px}.mastery-pagination{justify-content:center}.mastery-pagination-meta{margin-left:0;justify-content:center}}
+@media(max-width:620px){.mastery-node{padding:var(--card-padding)}}
 @media print{.mastery-pagination{display:none}}
 @media(prefers-reduced-motion:reduce){.mastery-progress-peak,.mastery-progress i{transform:none;transition:none}}
 </style>

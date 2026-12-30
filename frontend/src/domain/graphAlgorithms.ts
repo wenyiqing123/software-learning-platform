@@ -1,4 +1,5 @@
 import type { GraphEdge, GraphNode, GraphResponse, MasteryMapEdge, MasteryMapNode, SpacedReviewCard } from '../api/types'
+import { effectiveMasteryPercent, peakMasteryPercent, retentionAlertLabel } from './masteryRetention'
 
 export function mergeGraphResponses(base: GraphResponse, incoming: GraphResponse): GraphResponse {
   const nodeMap = new Map<string, GraphNode>()
@@ -337,6 +338,206 @@ export function buildPrerequisiteRoadmapStages(
   }
 
   return stages
+}
+
+export interface RoadmapStageProgressStats {
+  totalCount: number
+  masteredCount: number
+  inProgressCount: number
+  blockedCount: number
+  upNextCount: number
+  alertCount: number
+  masteredPercent: number
+  inProgressPercent: number
+  avgEffectiveMastery: number
+  avgPeakMastery: number
+  state: 'completed' | 'active' | 'pending'
+}
+
+export function computeRoadmapStageStats(stage: RoadmapStage): RoadmapStageProgressStats {
+  const nodes = stage.nodes || []
+  const totalCount = nodes.length
+  let masteredCount = 0
+  let inProgressCount = 0
+  let blockedCount = 0
+  let upNextCount = 0
+  let alertCount = 0
+  let effectiveSum = 0
+  let peakSum = 0
+
+  for (const node of nodes) {
+    if (node.status === 'MASTERED') masteredCount += 1
+    else if (node.status === 'IN_PROGRESS') inProgressCount += 1
+    else if (node.status === 'BLOCKED') blockedCount += 1
+    else upNextCount += 1
+
+    if (Boolean(retentionAlertLabel(node)) || node.dueReviewCount > 0) {
+      alertCount += 1
+    }
+    effectiveSum += effectiveMasteryPercent(node)
+    peakSum += peakMasteryPercent(node)
+  }
+
+  const masteredPercent = totalCount ? Math.round((masteredCount / totalCount) * 100) : 0
+  const rawInProgress = totalCount ? Math.round((inProgressCount / totalCount) * 100) : 0
+  const inProgressPercent = Math.min(100 - masteredPercent, rawInProgress)
+  const avgEffectiveMastery = totalCount ? Math.round(effectiveSum / totalCount) : 0
+  const avgPeakMastery = totalCount ? Math.round(peakSum / totalCount) : 0
+
+  let state: RoadmapStageProgressStats['state'] = 'pending'
+  if (totalCount > 0 && masteredCount === totalCount) {
+    state = 'completed'
+  } else if (masteredCount > 0 || inProgressCount > 0 || avgEffectiveMastery > 0) {
+    state = 'active'
+  }
+
+  return {
+    totalCount,
+    masteredCount,
+    inProgressCount,
+    blockedCount,
+    upNextCount,
+    alertCount,
+    masteredPercent,
+    inProgressPercent,
+    avgEffectiveMastery,
+    avgPeakMastery,
+    state,
+  }
+}
+
+export interface RoadmapStageTransition {
+  fromStageIndex: number
+  toStageIndex: number
+  fromMasteredPercent: number
+  fromAvgEffectiveMastery: number
+  crossEdgeCount: number
+  unlockedNextCount: number
+  nextTotalCount: number
+  unlockedPercent: number
+  status: 'complete' | 'progress' | 'locked'
+  summaryLabel: string
+}
+
+export function computeRoadmapStageTransition(
+  fromStage: RoadmapStage,
+  toStage: RoadmapStage,
+  allEdges: ReadonlyArray<MasteryMapEdge>,
+): RoadmapStageTransition {
+  const fromStats = computeRoadmapStageStats(fromStage)
+  const fromIds = new Set(fromStage.nodes.map((n) => n.id))
+  const toIds = new Set(toStage.nodes.map((n) => n.id))
+
+  const seenCrossEdges = new Set<string>()
+  const addCross = (sourceId: number, targetId: number) => {
+    if (!fromIds.has(sourceId) || !toIds.has(targetId)) return
+    seenCrossEdges.add(`${sourceId}->${targetId}`)
+  }
+
+  for (const node of toStage.nodes) {
+    for (const preId of node.prerequisiteIds || []) {
+      addCross(preId, node.id)
+    }
+  }
+  for (const edge of allEdges) {
+    addCross(edge.source, edge.target)
+  }
+
+  const crossEdgeCount = seenCrossEdges.size
+  const nextTotalCount = toStage.nodes.length
+  const unlockedNextCount = toStage.nodes.filter((n) => n.status !== 'BLOCKED').length
+  const unlockedPercent = nextTotalCount ? Math.round((unlockedNextCount / nextTotalCount) * 100) : 0
+
+  let status: RoadmapStageTransition['status'] = 'locked'
+  if (fromStats.masteredPercent === 100) {
+    status = 'complete'
+  } else if (fromStats.masteredPercent > 0 || unlockedNextCount > 0) {
+    status = 'progress'
+  }
+
+  let summaryLabel: string
+  if (crossEdgeCount > 0) {
+    if (nextTotalCount > 0 && unlockedNextCount === nextTotalCount) {
+      summaryLabel = `跨阶先修 ${crossEdgeCount} 条 · 下一阶已全部解锁`
+    } else {
+      summaryLabel = `跨阶先修 ${crossEdgeCount} 条 · 下阶已解锁 ${unlockedNextCount}/${nextTotalCount}`
+    }
+  } else {
+    summaryLabel = `第 ${fromStage.stageIndex} 阶段达成 ${fromStats.masteredPercent}% · 推进至第 ${toStage.stageIndex} 阶段`
+  }
+
+  return {
+    fromStageIndex: fromStage.stageIndex,
+    toStageIndex: toStage.stageIndex,
+    fromMasteredPercent: fromStats.masteredPercent,
+    fromAvgEffectiveMastery: fromStats.avgEffectiveMastery,
+    crossEdgeCount,
+    unlockedNextCount,
+    nextTotalCount,
+    unlockedPercent,
+    status,
+    summaryLabel,
+  }
+}
+
+export function computeRoadmapColumns(containerWidthPx: number): 1 | 2 | 3 {
+  if (!Number.isFinite(containerWidthPx) || containerWidthPx <= 0) return 3
+  if (containerWidthPx >= 684) return 3
+  if (containerWidthPx >= 452) return 2
+  return 1
+}
+
+export interface RoadmapStagePageSlice<T> {
+  items: T[]
+  page: number
+  totalPages: number
+  startIndex: number
+  endIndex: number
+  pageSize: number
+}
+
+export function paginateRoadmapStageNodes<T>(
+  nodes: ReadonlyArray<T>,
+  page: number,
+  pageSize: number,
+  disablePagination = false,
+): RoadmapStagePageSlice<T> {
+  if (disablePagination) {
+    return {
+      items: Array.from(nodes),
+      page: 1,
+      totalPages: 1,
+      startIndex: nodes.length ? 1 : 0,
+      endIndex: nodes.length,
+      pageSize: Math.max(1, nodes.length),
+    }
+  }
+
+  const safePageSize = Math.max(1, Math.floor(pageSize))
+  if (!nodes.length) {
+    return {
+      items: [],
+      page: 1,
+      totalPages: 1,
+      startIndex: 0,
+      endIndex: 0,
+      pageSize: safePageSize,
+    }
+  }
+
+  const totalPages = Math.max(1, Math.ceil(nodes.length / safePageSize))
+  const safePage = Math.min(Math.max(1, Math.floor(page || 1)), totalPages)
+  const startOffset = (safePage - 1) * safePageSize
+  const items = nodes.slice(startOffset, startOffset + safePageSize)
+
+  return {
+    items,
+    page: safePage,
+    totalPages,
+    startIndex: startOffset + 1,
+    endIndex: startOffset + items.length,
+    pageSize: safePageSize,
+  }
 }
 
 export interface RatingIntervalPreview {

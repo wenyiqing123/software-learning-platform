@@ -3,9 +3,13 @@ import {
   buildPrerequisiteRoadmapStages,
   buildSevenDayReviewForecast,
   computeNodeDegrees,
+  computeRoadmapColumns,
+  computeRoadmapStageStats,
+  computeRoadmapStageTransition,
   findEntityBridgePath,
   getSpacedRatingPreviews,
   mergeGraphResponses,
+  paginateRoadmapStageNodes,
   selectSpecificNeighborsForExpansion,
 } from './graphAlgorithms'
 
@@ -158,5 +162,138 @@ describe('graphAlgorithms', () => {
       1,
     )
     expect(picked.map(n => n.id)).toEqual(['输入域分割'])
+  })
+
+  it('computes stage progress stats with clamped three-state percentages and alert counts', () => {
+    const emptyStats = computeRoadmapStageStats({ stageIndex: 1, title: '第 1 阶段 · 基础起点', nodes: [] })
+    expect(emptyStats).toMatchObject({
+      totalCount: 0,
+      masteredCount: 0,
+      inProgressCount: 0,
+      blockedCount: 0,
+      upNextCount: 0,
+      alertCount: 0,
+      masteredPercent: 0,
+      inProgressPercent: 0,
+      avgEffectiveMastery: 0,
+      avgPeakMastery: 0,
+      state: 'pending',
+    })
+
+    // 1 mastered (33%), 2 in progress (67% -> total 100%)
+    const activeStats = computeRoadmapStageStats({
+      stageIndex: 1,
+      title: '第 1 阶段 · 基础起点',
+      nodes: [
+        { id: 1, courseId: 1, chapterId: 1, name: 'MySQL', graphEntity: 'MySQL', mastery: 100, peakMastery: 100, effectiveMastery: 58, daysSinceLastPractice: 11, reviewUrgency: 'FADING', attemptCount: 4, correctCount: 4, dueReviewCount: 0, status: 'MASTERED', prerequisiteIds: [] },
+        { id: 2, courseId: 1, chapterId: 1, name: '软件测试', graphEntity: '软件测试', mastery: 50, peakMastery: 50, effectiveMastery: 25, attemptCount: 2, correctCount: 1, dueReviewCount: 1, status: 'IN_PROGRESS', prerequisiteIds: [] },
+        { id: 3, courseId: 1, chapterId: 1, name: 'HTTP协议', graphEntity: 'HTTP协议', mastery: 10, attemptCount: 1, correctCount: 0, dueReviewCount: 0, status: 'IN_PROGRESS', prerequisiteIds: [] },
+      ],
+    })
+    expect(activeStats.masteredCount).toBe(1)
+    expect(activeStats.inProgressCount).toBe(2)
+    expect(activeStats.alertCount).toBe(2)
+    expect(activeStats.masteredPercent).toBe(33)
+    expect(activeStats.inProgressPercent).toBe(67)
+    expect(activeStats.masteredPercent + activeStats.inProgressPercent).toBeLessThanOrEqual(100)
+    expect(activeStats.avgEffectiveMastery).toBe(Math.round((58 + 25 + 10) / 3))
+    expect(activeStats.avgPeakMastery).toBe(Math.round((100 + 50 + 10) / 3))
+    expect(activeStats.state).toBe('active')
+
+    // Rounding clamp guard: 2 mastered (67%) + 1 inProgress (33%) -> 100%; 1 mastered (20%) + 4 inProgress (80%)
+    const clampedStats = computeRoadmapStageStats({
+      stageIndex: 2,
+      title: '第 2 阶段 · 进阶路径',
+      nodes: [
+        { id: 10, courseId: 1, chapterId: 1, name: 'A', graphEntity: 'A', mastery: 90, attemptCount: 2, correctCount: 2, dueReviewCount: 0, status: 'MASTERED', prerequisiteIds: [] },
+        { id: 11, courseId: 1, chapterId: 1, name: 'B', graphEntity: 'B', mastery: 90, attemptCount: 2, correctCount: 2, dueReviewCount: 0, status: 'MASTERED', prerequisiteIds: [] },
+      ],
+    })
+    expect(clampedStats.state).toBe('completed')
+    expect(clampedStats.masteredPercent).toBe(100)
+    expect(clampedStats.inProgressPercent).toBe(0)
+
+    const pendingStats = computeRoadmapStageStats({
+      stageIndex: 3,
+      title: '第 3 阶段 · 进阶路径',
+      nodes: [
+        { id: 20, courseId: 1, chapterId: 1, name: 'C', graphEntity: 'C', mastery: 0, attemptCount: 0, correctCount: 0, dueReviewCount: 0, status: 'BLOCKED', prerequisiteIds: [10] },
+      ],
+    })
+    expect(pendingStats.state).toBe('pending')
+    expect(pendingStats.blockedCount).toBe(1)
+  })
+
+  it('computes cross-stage transitions with deduplicated prerequisite edges and fallbacks', () => {
+    const stage1 = {
+      stageIndex: 1,
+      title: '第 1 阶段 · 基础起点',
+      nodes: [
+        { id: 1, courseId: 1, chapterId: 1, name: 'A', graphEntity: 'A', mastery: 100, attemptCount: 3, correctCount: 3, dueReviewCount: 0, status: 'MASTERED' as const, prerequisiteIds: [] },
+        { id: 2, courseId: 1, chapterId: 1, name: 'B', graphEntity: 'B', mastery: 0, attemptCount: 0, correctCount: 0, dueReviewCount: 0, status: 'UP_NEXT' as const, prerequisiteIds: [] },
+      ],
+    }
+    const stage2 = {
+      stageIndex: 2,
+      title: '第 2 阶段 · 进阶路径',
+      nodes: [
+        { id: 3, courseId: 1, chapterId: 1, name: 'C', graphEntity: 'C', mastery: 0, attemptCount: 0, correctCount: 0, dueReviewCount: 0, status: 'UP_NEXT' as const, prerequisiteIds: [1] },
+        { id: 4, courseId: 1, chapterId: 1, name: 'D', graphEntity: 'D', mastery: 0, attemptCount: 0, correctCount: 0, dueReviewCount: 0, status: 'BLOCKED' as const, prerequisiteIds: [2] },
+      ],
+    }
+    // 1->3 appears in both prerequisiteIds and allEdges, should deduplicate to 2 unique cross-stage edges
+    const transition = computeRoadmapStageTransition(stage1, stage2, [
+      { source: 1, target: 3, relation: '先修' },
+      { source: 2, target: 4, relation: '先修' },
+      { source: 3, target: 4, relation: '同阶边忽略' },
+    ])
+    expect(transition.crossEdgeCount).toBe(2)
+    expect(transition.unlockedNextCount).toBe(1)
+    expect(transition.nextTotalCount).toBe(2)
+    expect(transition.unlockedPercent).toBe(50)
+    expect(transition.fromMasteredPercent).toBe(50)
+    expect(transition.status).toBe('progress')
+    expect(transition.summaryLabel).toBe('跨阶先修 2 条 · 下阶已解锁 1/2')
+
+    const unlockedAll = computeRoadmapStageTransition(
+      { ...stage1, nodes: [stage1.nodes[0]] },
+      { ...stage2, nodes: [stage2.nodes[0]] },
+      [{ source: 1, target: 3, relation: '先修' }],
+    )
+    expect(unlockedAll.status).toBe('complete')
+    expect(unlockedAll.summaryLabel).toBe('跨阶先修 1 条 · 下一阶已全部解锁')
+
+    const noEdges = computeRoadmapStageTransition(
+      { ...stage1, nodes: [stage1.nodes[1]] },
+      { ...stage2, nodes: [{ ...stage2.nodes[1], prerequisiteIds: [] }] },
+      [],
+    )
+    expect(noEdges.crossEdgeCount).toBe(0)
+    expect(noEdges.status).toBe('locked')
+    expect(noEdges.summaryLabel).toBe('第 1 阶段达成 0% · 推进至第 2 阶段')
+  })
+
+  it('computes responsive roadmap columns and paginates stage nodes with print bypass', () => {
+    expect(computeRoadmapColumns(0)).toBe(3)
+    expect(computeRoadmapColumns(Number.NaN)).toBe(3)
+    expect(computeRoadmapColumns(900)).toBe(3)
+    expect(computeRoadmapColumns(684)).toBe(3)
+    expect(computeRoadmapColumns(683)).toBe(2)
+    expect(computeRoadmapColumns(452)).toBe(2)
+    expect(computeRoadmapColumns(451)).toBe(1)
+    expect(computeRoadmapColumns(320)).toBe(1)
+
+    const items = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    const p1 = paginateRoadmapStageNodes(items, 1, 6)
+    expect(p1).toEqual({ items: [1, 2, 3, 4, 5, 6], page: 1, totalPages: 2, startIndex: 1, endIndex: 6, pageSize: 6 })
+
+    const p2Clamped = paginateRoadmapStageNodes(items, 99, 6)
+    expect(p2Clamped).toEqual({ items: [7, 8, 9], page: 2, totalPages: 2, startIndex: 7, endIndex: 9, pageSize: 6 })
+
+    const pPrint = paginateRoadmapStageNodes(items, 2, 3, true)
+    expect(pPrint).toEqual({ items, page: 1, totalPages: 1, startIndex: 1, endIndex: 9, pageSize: 9 })
+
+    const pEmpty = paginateRoadmapStageNodes([], 1, 6)
+    expect(pEmpty).toEqual({ items: [], page: 1, totalPages: 1, startIndex: 0, endIndex: 0, pageSize: 6 })
   })
 })

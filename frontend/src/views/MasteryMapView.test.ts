@@ -231,4 +231,90 @@ describe('personal mastery map', () => {
 
     wrapper.unmount()
   })
+
+  it('paginates each roadmap stage by 1 or 2 rows, shows stage progress bars, and renders cross-stage arrow connectors', async () => {
+    const stage1Nodes = [
+      { id: 1, courseId: 1, chapterId: 1, name: 'MySQL', graphEntity: 'MySQL', mastery: 100, peakMastery: 100, effectiveMastery: 58, daysSinceLastPractice: 11, reviewUrgency: 'FADING', attemptCount: 4, correctCount: 4, dueReviewCount: 0, status: 'MASTERED' as const, prerequisiteIds: [] },
+      { id: 2, courseId: 1, chapterId: 1, name: '软件测试', graphEntity: '软件测试', mastery: 50, peakMastery: 50, effectiveMastery: 25, attemptCount: 2, correctCount: 1, dueReviewCount: 0, status: 'IN_PROGRESS' as const, prerequisiteIds: [] },
+      ...Array.from({ length: 7 }, (_, i) => ({
+        id: i + 3,
+        courseId: 1,
+        chapterId: 1,
+        name: `基础章节-${i + 3}`,
+        graphEntity: `基础-${i + 3}`,
+        mastery: 0,
+        attemptCount: 0,
+        correctCount: 0,
+        dueReviewCount: 0,
+        status: 'UP_NEXT' as const,
+        prerequisiteIds: [],
+      })),
+    ]
+    const stage2Nodes = [
+      { id: 10, courseId: 1, chapterId: 2, name: 'SQL进阶', graphEntity: 'SQL', mastery: 0, attemptCount: 0, correctCount: 0, dueReviewCount: 0, status: 'UP_NEXT' as const, prerequisiteIds: [1] },
+      { id: 11, courseId: 1, chapterId: 2, name: '测试原则', graphEntity: '测试原则', mastery: 0, attemptCount: 0, correctCount: 0, dueReviewCount: 0, status: 'BLOCKED' as const, prerequisiteIds: [2] },
+      { id: 12, courseId: 1, chapterId: 2, name: 'Tomcat调优', graphEntity: 'Tomcat', mastery: 0, attemptCount: 0, correctCount: 0, dueReviewCount: 0, status: 'UP_NEXT' as const, prerequisiteIds: [3] },
+      { id: 13, courseId: 1, chapterId: 2, name: '接口安全', graphEntity: '接口安全', mastery: 0, attemptCount: 0, correctCount: 0, dueReviewCount: 0, status: 'BLOCKED' as const, prerequisiteIds: [4] },
+    ]
+    learning.masteryMap.mockResolvedValueOnce({
+      courseId: 1,
+      courseName: '全部启用课程',
+      nodes: [...stage1Nodes, ...stage2Nodes],
+      edges: [
+        { source: 1, target: 10, relation: '先修' },
+        { source: 2, target: 11, relation: '先修' },
+        { source: 3, target: 12, relation: '先修' },
+        { source: 4, target: 13, relation: '先修' },
+      ],
+    })
+
+    const { wrapper } = await mountPage()
+    await flushPromises()
+    await wrapper.get('[data-testid="mastery-view-roadmap"]').trigger('click')
+
+    // 左侧阶段内进度条
+    const s1Progress = wrapper.get('[data-testid="roadmap-stage-progress-1"]')
+    expect(s1Progress.text()).toContain('11%')
+    expect(s1Progress.text()).toContain('已掌握 1/9')
+    expect(s1Progress.text()).toContain('学习中 1')
+    expect(s1Progress.text()).toContain('平均保持度 9%')
+    expect(s1Progress.text()).toContain('1 项待巩固')
+
+    // 阶段间竖向进度箭头连接器
+    const connector = wrapper.get('[data-testid="roadmap-connector-1-2"]')
+    expect(connector.text()).toContain('第 1 → 2 阶段')
+    expect(connector.text()).toContain('11%')
+    expect(connector.text()).toContain('跨阶先修 4 条 · 下阶已解锁 2/4')
+
+    // 默认 2 行/页（jsdom 默认 3 列 -> 6 项/页）
+    const stage1 = wrapper.get('[data-testid="roadmap-stage-1"]')
+    const stage2 = wrapper.get('[data-testid="roadmap-stage-2"]')
+    expect(stage1.findAll('.roadmap-card')).toHaveLength(6)
+    expect(wrapper.get('[data-testid="roadmap-stage-pagination-1"]').text()).toContain('第 1 / 2 页 · 显示 1–6 / 共 9 个')
+    expect(stage2.findAll('.roadmap-card')).toHaveLength(4)
+    expect(wrapper.find('[data-testid="roadmap-stage-pagination-2"]').exists()).toBe(false)
+
+    // 翻面卡片 1 后翻到第 2 页，再翻回第 1 页应自动重置翻面状态
+    await wrapper.get('[data-testid="roadmap-flip-card-1"]').trigger('click')
+    expect(wrapper.get('[data-testid="roadmap-flip-card-1"]').attributes('aria-pressed')).toBe('true')
+    await wrapper.get('[data-testid="roadmap-stage-1-next"]').trigger('click')
+    expect(wrapper.get('[data-testid="roadmap-stage-1"]').findAll('.roadmap-card')).toHaveLength(3)
+    expect(wrapper.get('[data-testid="roadmap-stage-pagination-1"]').text()).toContain('第 2 / 2 页 · 显示 7–9 / 共 9 个')
+    await wrapper.get('[data-testid="roadmap-stage-1-prev"]').trigger('click')
+    expect(wrapper.get('[data-testid="roadmap-flip-card-1"]').attributes('aria-pressed')).toBe('false')
+
+    // 切换为 1 行/页（3 项/页）-> 第 1 阶段分 3 页，第 2 阶段分 2 页
+    await wrapper.get('[data-testid="roadmap-rows-1"]').trigger('click')
+    expect(wrapper.get('[data-testid="roadmap-stage-1"]').findAll('.roadmap-card')).toHaveLength(3)
+    expect(wrapper.get('[data-testid="roadmap-stage-pagination-1"]').text()).toContain('第 1 / 3 页')
+    expect(wrapper.get('[data-testid="roadmap-stage-2"]').findAll('.roadmap-card')).toHaveLength(3)
+    expect(wrapper.get('[data-testid="roadmap-stage-pagination-2"]').text()).toContain('第 1 / 2 页')
+
+    // 筛选「已掌握」后重置并隐藏冗余分页，阶段达成 100%
+    await wrapper.get('[data-testid="mastery-filter-MASTERED"]').trigger('click')
+    expect(wrapper.find('[data-testid="roadmap-stage-pagination-1"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="roadmap-stage-progress-1"]').text()).toContain('100%')
+
+    wrapper.unmount()
+  })
 })
