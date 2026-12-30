@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch 
 import { Database, Download, FolderKanban, GraduationCap, MessageCircleQuestion, MessageSquare, MessageSquareText, Network, PanelLeftOpen, Plus, Settings, Sparkles, Volume2, VolumeX, X } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiError, learningApi } from '../api/client'
+import { clearTutorUserScopedStorage } from '../composables/useTutorSessionLifecycle'
 import type { TutorSession, StreamAskAttachmentPayload } from '../api/tutor'
 import type { TutorUploadedAttachment, TutorAttachmentCategory } from '../api/files'
 import type {
@@ -1309,6 +1310,9 @@ function resetAllTutorState() {
 }
 
 function handleSessionChanged() {
+  if (typeof window !== 'undefined') {
+    clearTutorUserScopedStorage(window.sessionStorage)
+  }
   resetAllTutorState()
   sessionStepHints.value = loadStepHintSessions(currentUserId.value)
 }

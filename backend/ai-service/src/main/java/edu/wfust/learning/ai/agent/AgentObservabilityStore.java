@@ -123,8 +123,9 @@ public class AgentObservabilityStore {
     private final StringRedisTemplate redisTemplate;
     private final SanitizedStudioBridge studioBridge;
     private final Clock clock;
-    private final ObjectMapper jsonMapper = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES, false);
+    private final AgentObservabilitySnapshotCodec snapshotCodec = new AgentObservabilitySnapshotCodec(
+            new ObjectMapper().configure(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES, false)
+    );
     private final Object lock = new Object();
     private final AtomicBoolean snapshotLoaded = new AtomicBoolean(false);
     private volatile long nextLoadRetryEpochMs = 0L;
@@ -1442,7 +1443,7 @@ public class AgentObservabilityStore {
             if (raw == null || raw.isBlank()) {
                 return;
             }
-            PersistedSnapshot loaded = jsonMapper.readValue(raw, PersistedSnapshot.class);
+            PersistedSnapshot loaded = snapshotCodec.decode(raw, PersistedSnapshot.class);
             if (loaded == null) {
                 return;
             }
@@ -1644,7 +1645,7 @@ public class AgentObservabilityStore {
 
     private void writeSnapshotToRedis(PersistedSnapshot snapshot) {
         try {
-            String json = jsonMapper.writeValueAsString(snapshot);
+            String json = snapshotCodec.encode(snapshot);
             redisTemplate.opsForValue().set(
                     redisOverviewKey(),
                     json,

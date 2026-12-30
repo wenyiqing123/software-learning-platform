@@ -1,5 +1,6 @@
 package edu.wfust.learning.platform.config;
 
+import edu.wfust.learning.common.DeadlineHeaders;
 import edu.wfust.learning.common.TraceHeaders;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -24,12 +25,17 @@ public class TraceIdFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String traceId = TraceHeaders.sanitizeOrGenerate(request.getHeader(TraceHeaders.REQUEST_ID));
+        String deadlineHeader = DeadlineHeaders.sanitizeHeader(request.getHeader(DeadlineHeaders.HEADER));
         MDC.put(TraceHeaders.MDC_KEY, traceId);
+        if (deadlineHeader != null) {
+            MDC.put(DeadlineHeaders.MDC_KEY, deadlineHeader);
+        }
         response.setHeader(TraceHeaders.REQUEST_ID, traceId);
         try {
             chain.doFilter(request, response);
         } finally {
             MDC.remove(TraceHeaders.MDC_KEY);
+            MDC.remove(DeadlineHeaders.MDC_KEY);
         }
     }
 
@@ -42,6 +48,12 @@ public class TraceIdFilter extends OncePerRequestFilter {
                 String traceId = MDC.get(TraceHeaders.MDC_KEY);
                 if (traceId != null && !traceId.isBlank()) {
                     request.getHeaders().set(TraceHeaders.REQUEST_ID, traceId);
+                }
+            }
+            if (request.getHeaders().getFirst(DeadlineHeaders.HEADER) == null) {
+                String deadline = MDC.get(DeadlineHeaders.MDC_KEY);
+                if (deadline != null && !deadline.isBlank()) {
+                    request.getHeaders().set(DeadlineHeaders.HEADER, deadline);
                 }
             }
             return execution.execute(request, body);

@@ -1343,6 +1343,8 @@ export interface AgentObservabilitySummary {
   routedRuns?: number
   prunedToolCallsTotal?: number
   planRuns?: number
+  ttftP50Ms?: number
+  ttftP95Ms?: number
 }
 
 export interface AgentIntentStat {

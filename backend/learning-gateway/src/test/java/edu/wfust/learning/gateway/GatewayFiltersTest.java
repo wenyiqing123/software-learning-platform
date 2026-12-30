@@ -1,6 +1,7 @@
 package edu.wfust.learning.gateway;
 
 import edu.wfust.learning.common.AuthRevocationKeys;
+import edu.wfust.learning.common.DeadlineHeaders;
 import edu.wfust.learning.common.ErrorCodes;
 import edu.wfust.learning.common.TraceHeaders;
 import io.jsonwebtoken.Jwts;
@@ -58,6 +59,35 @@ class GatewayFiltersTest {
         assertThat(exchange.getResponse().getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
         assertThat(exchange.getResponse().getHeaders().getFirst("X-Frame-Options")).isEqualTo("DENY");
         assertThat(exchange.getResponse().getHeaders().getFirst("Referrer-Policy")).isEqualTo("strict-origin-when-cross-origin");
+    }
+
+    @Test
+    void stripsForgedDeadlineHeaderAndIssuesAuthoritativeBudgetPerRoute() {
+        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-30T13:00:00Z"), ZoneOffset.UTC);
+        var filter = new TraceAndSecurityGlobalFilter(fixedClock);
+        AtomicReference<String> aiDeadline = new AtomicReference<>();
+        AtomicReference<String> apiDeadline = new AtomicReference<>();
+
+        var aiExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/ai/ask/stream")
+                        .header(DeadlineHeaders.HEADER, "99999999999999")
+                        .build());
+        filter.filter(aiExchange, ex -> {
+            aiDeadline.set(ex.getRequest().getHeaders().getFirst(DeadlineHeaders.HEADER));
+            return Mono.empty();
+        }).block();
+
+        var apiExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/courses")
+                        .header(DeadlineHeaders.HEADER, "1")
+                        .build());
+        filter.filter(apiExchange, ex -> {
+            apiDeadline.set(ex.getRequest().getHeaders().getFirst(DeadlineHeaders.HEADER));
+            return Mono.empty();
+        }).block();
+
+        assertThat(Long.parseLong(aiDeadline.get())).isEqualTo(fixedClock.millis() + 180_000L);
+        assertThat(Long.parseLong(apiDeadline.get())).isEqualTo(fixedClock.millis() + 30_000L);
     }
 
     @Test

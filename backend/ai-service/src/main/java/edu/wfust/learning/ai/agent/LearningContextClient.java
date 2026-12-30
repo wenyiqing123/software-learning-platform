@@ -118,6 +118,11 @@ public class LearningContextClient {
             if (traceId != null && !traceId.isBlank()) {
                 spec = spec.header(TraceHeaders.REQUEST_ID, traceId);
             }
+            String deadlineHeader = edu.wfust.learning.common.DeadlineHeaders.sanitizeHeader(
+                    org.slf4j.MDC.get(edu.wfust.learning.common.DeadlineHeaders.MDC_KEY));
+            if (deadlineHeader != null) {
+                spec = spec.header(edu.wfust.learning.common.DeadlineHeaders.HEADER, deadlineHeader);
+            }
             String body = spec.retrieve().body(String.class);
             if (body == null || body.isBlank()) {
                 return List.of();
@@ -390,6 +395,11 @@ public class LearningContextClient {
             if (finalTraceId != null && !finalTraceId.isBlank()) {
                 spec = spec.header(TraceHeaders.REQUEST_ID, finalTraceId);
             }
+            String deadlineHeader = edu.wfust.learning.common.DeadlineHeaders.sanitizeHeader(
+                    org.slf4j.MDC.get(edu.wfust.learning.common.DeadlineHeaders.MDC_KEY));
+            if (deadlineHeader != null) {
+                spec = spec.header(edu.wfust.learning.common.DeadlineHeaders.HEADER, deadlineHeader);
+            }
             String body = spec.retrieve().body(String.class);
             if (body == null || body.isBlank()) {
                 return null;
@@ -470,6 +480,11 @@ public class LearningContextClient {
                     .header("Authorization", auth);
             if (traceId != null && !traceId.isBlank()) {
                 spec = spec.header(TraceHeaders.REQUEST_ID, traceId);
+            }
+            String deadlineHeader = edu.wfust.learning.common.DeadlineHeaders.sanitizeHeader(
+                    org.slf4j.MDC.get(edu.wfust.learning.common.DeadlineHeaders.MDC_KEY));
+            if (deadlineHeader != null) {
+                spec = spec.header(edu.wfust.learning.common.DeadlineHeaders.HEADER, deadlineHeader);
             }
             String body = spec.retrieve().body(String.class);
             if (body == null || body.isBlank()) {

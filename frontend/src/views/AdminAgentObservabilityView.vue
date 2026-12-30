@@ -770,7 +770,9 @@ onBeforeUnmount(() => {
         <article class="obs-kpi-card">
           <span class="obs-kpi-label">P95 响应耗时</span>
           <strong class="obs-kpi-value">{{ overview.summary.p95DurationMs }} ms</strong>
-          <small class="obs-kpi-sub">平均 {{ overview.summary.avgDurationMs }} ms · 苏格拉底占比 {{ overview.summary.socraticRatio }}%</small>
+          <small class="obs-kpi-sub">
+            平均 {{ overview.summary.avgDurationMs }} ms · 苏格拉底占比 {{ overview.summary.socraticRatio }}%<template v-if="overview.summary.ttftP50Ms || overview.summary.ttftP95Ms"> · TTFT P50/P95 {{ overview.summary.ttftP50Ms ?? 0 }}/{{ overview.summary.ttftP95Ms ?? 0 }} ms</template>
+          </small>
         </article>
         <article class="obs-kpi-card">
           <span class="obs-kpi-label">HITL 审批通过率</span>

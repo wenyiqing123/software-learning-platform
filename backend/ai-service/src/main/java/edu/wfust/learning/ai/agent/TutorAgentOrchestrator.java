@@ -1599,159 +1599,21 @@ public class TutorAgentOrchestrator {
             AnswerRequest request,
             StudentRequestContext reqCtx
     ) {
-        if (agentStateStore == null || scopedSessionId == null || userId == null || userId.isBlank()
-                || "anonymous".equalsIgnoreCase(userId.trim()) || request == null) {
-            return false;
-        }
-        List<Msg> hydratedMessages = new ArrayList<>();
-        List<LearningContextClient.HydratedHistoryEntry> remote = List.of();
-        String rawSession = request.sessionId();
-        if (learningContextClient != null && rawSession != null && !rawSession.isBlank()) {
-            remote = learningContextClient.fetchSessionHistoryForHydration(reqCtx, rawSession, 40);
-            for (LearningContextClient.HydratedHistoryEntry entry : remote) {
-                String clean = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(entry.content());
-                if (clean.isBlank()) {
-                    continue;
-                }
-                if ("ASSISTANT".equals(entry.role())) {
-                    hydratedMessages.add(new AssistantMessage(clean));
-                } else {
-                    hydratedMessages.add(new UserMessage(clean));
-                }
-            }
-        }
-        if (!remote.isEmpty() && remote.size() > 4) {
-            applyHistoryTurnRecall(request, reqCtx, remote);
-        }
-        if (hydratedMessages.isEmpty() && !request.historyMessages().isEmpty()) {
-            for (String raw : request.historyMessages()) {
-                String clean = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(raw);
-                if (!clean.isBlank()) {
-                    hydratedMessages.add(new UserMessage(truncate(clean, 400)));
-                }
-            }
-        }
-        if (hydratedMessages.isEmpty()) {
-            return false;
-        }
-        int keepRecent = Math.min(4, hydratedMessages.size());
-        int splitIdx = hydratedMessages.size() - keepRecent;
-        List<Msg> older = splitIdx > 0 ? hydratedMessages.subList(0, splitIdx) : List.of();
-        List<Msg> tail = new ArrayList<>(hydratedMessages.subList(splitIdx, hydratedMessages.size()));
-        int maxSummaryChars = properties == null ? 1800 : properties.getCompaction().getMaxSummaryChars();
-        String hydratedSummary = older.isEmpty()
-                ? ""
-                : ContextCompactionMiddleware.buildHydratedSummary(older, reqCtx, maxSummaryChars);
-        AgentState state = AgentState.builder()
-                .userId(userId)
-                .sessionId(scopedSessionId)
-                .summary(hydratedSummary)
-                .context(tail)
-                .build();
-        try {
-            agentStateStore.save(userId, scopedSessionId, HitlProposalService.AGENT_STATE_KEY, state);
-            if (!older.isEmpty() && properties != null && properties.getCompaction().isAsyncLlmSummaryEnabled()
-                    && contextSummaryRefiner != null) {
-                StringBuilder transcript = new StringBuilder();
-                for (Msg m : older) {
-                    String prefix = m.getRole() == MsgRole.ASSISTANT ? "助教：" : "学生：";
-                    transcript.append(prefix).append(truncate(m.getTextContent(), 200)).append('\n');
-                }
-                contextSummaryRefiner.refineAsync(
-                        userId,
-                        scopedSessionId,
-                        hydratedSummary,
-                        transcript.toString().trim(),
-                        properties.getCompaction().getLlmSummaryMaxTokens(),
-                        properties.getCompaction().getLlmSummaryTimeoutMs(),
-                        maxSummaryChars,
-                        agentStateStore,
-                        observabilityStore
-                );
-            }
-            return true;
-        } catch (RuntimeException ex) {
-            org.slf4j.LoggerFactory.getLogger(TutorAgentOrchestrator.class)
-                    .debug("Session hydration persistence skipped (session={}): {}", scopedSessionId, ex.getMessage());
-            return false;
-        }
+        return TutorSessionHydrationCoordinator.hydrateSessionStateIfMissing(
+                userId, scopedSessionId, request, reqCtx,
+                agentStateStore, learningContextClient, properties, contextSummaryRefiner, observabilityStore
+        );
     }
 
     /**
      * 在 Redis 热会话存在且提问包含明确回顾/延续线索时，从 learning-service 早期历史中混合召回 top-2 相关轮次。
      */
     void recallRemoteHistoryIfNeeded(AnswerRequest request, StudentRequestContext reqCtx) {
-        if (learningContextClient == null || request == null || reqCtx == null) {
-            return;
-        }
-        if ("anonymous".equalsIgnoreCase(String.valueOf(reqCtx.userId()).trim())) {
-            return;
-        }
-        String rawSession = request.sessionId();
-        if (rawSession == null || rawSession.isBlank() || !SessionHistoryRecallScorer.shouldRecallRemote(request.effectiveQuestion())) {
-            return;
-        }
-        List<LearningContextClient.HydratedHistoryEntry> remote =
-                learningContextClient.fetchSessionHistoryForHydration(reqCtx, rawSession, 40);
-        if (remote.size() > 4) {
-            applyHistoryTurnRecall(request, reqCtx, remote);
-        }
+        TutorSessionHydrationCoordinator.recallRemoteHistoryIfNeeded(request, reqCtx, learningContextClient);
     }
 
-    private void applyHistoryTurnRecall(
-            AnswerRequest request,
-            StudentRequestContext reqCtx,
-            List<LearningContextClient.HydratedHistoryEntry> remote
-    ) {
-        List<SessionHistoryRecallScorer.HistoryTurn> olderTurns = SessionHistoryRecallScorer.groupOlderTurns(remote, 4);
-        if (olderTurns.isEmpty()) {
-            return;
-        }
-        List<String> focusEntities = new ArrayList<>();
-        if (request.entities() != null) {
-            focusEntities.addAll(request.entities());
-        }
-        if (reqCtx.entities() != null) {
-            for (var entity : reqCtx.entities()) {
-                if (entity != null && entity.canonicalName() != null && !entity.canonicalName().isBlank()) {
-                    focusEntities.add(entity.canonicalName());
-                }
-            }
-        }
-        List<SessionHistoryRecallScorer.HistoryTurn> recalled = SessionHistoryRecallScorer.recallTopTurns(
-                request.effectiveQuestion(), focusEntities, olderTurns, 2, 0.25);
-        String block = SessionHistoryRecallScorer.formatRecallBlock(recalled);
-        if (!block.isBlank()) {
-            reqCtx.setRecalledHistoryBlock(block);
-            AgentTraceStep step = new AgentTraceStep(
-                    "history-recall", "agent", "TutorCoordinator", null,
-                    "recalled", "success", "已从早期对话召回 " + recalled.size() + " 轮相关上下文", null);
-            reqCtx.addOrUpdateStep(step);
-            reqCtx.emitTrace("agent_step", TraceAndMetricsMiddleware.stepPayload(step, reqCtx.traceId()));
-        }
-    }
-
-    /**
-     * ReActAgent 在调用链入口读取 AgentState 时会检查 ASKING 工具调用；
-     * 因此需在 streamEvents / prepareRun 前把跨轮未决 ASKING 提前结案写回存储。
-     */
     private void settleStalePendingConfirmationsIfPresent(String userId, String scopedSessionId) {
-        if (agentStateStore == null || scopedSessionId == null || userId == null || userId.isBlank()) {
-            return;
-        }
-        try {
-            var existingOpt = agentStateStore.get(
-                    userId, scopedSessionId, HitlProposalService.AGENT_STATE_KEY, io.agentscope.core.state.AgentState.class);
-            if (existingOpt.isEmpty()) {
-                return;
-            }
-            io.agentscope.core.state.AgentState state = existingOpt.get();
-            if (InputGuardAndBudgetMiddleware.resolveStalePendingConfirmations(state) > 0) {
-                agentStateStore.save(userId, scopedSessionId, HitlProposalService.AGENT_STATE_KEY, state);
-            }
-        } catch (RuntimeException ignored) {
-            // 持久化存储异常不阻断主问答链路，Middleware 内仍保留二次兜底
-        }
+        TutorSessionHydrationCoordinator.settleStalePendingConfirmationsIfPresent(userId, scopedSessionId, agentStateStore);
     }
 
     private static String resolveRuntimeSessionId(AnswerRequest request, String scopedSessionId) {
@@ -2448,29 +2310,7 @@ public class TutorAgentOrchestrator {
             StudentRequestContext reqCtx,
             FaithfulnessModels.FaithfulnessAuditReport report
     ) {
-        if (properties == null || !properties.getFaithfulness().isStreamPatchEnabled()
-                || report == null || reqCtx == null) {
-            return false;
-        }
-        boolean lowSupportOrContradiction = report.contradictedClaims() > 0
-                || FaithfulnessModels.RISK_CONTRADICTION_ALERT.equals(report.riskLevel())
-                || (report.unsupportedClaims() > 0 && report.netFidelity() < 0.75);
-        if (!lowSupportOrContradiction) {
-            return false;
-        }
-        if (reqCtx.remainingTimeout().toMillis() <= properties.getFaithfulness().getStreamPatchMinRemainingMs()) {
-            return false;
-        }
-        edu.wfust.learning.ai.agent.routing.TutorIntentModels.IntentRouteView routeView = reqCtx.intentRouteView();
-        if (routeView != null) {
-            String intentCode = routeView.intent();
-            if ("DOC_AUTHORING".equals(intentCode)
-                    || "LOCAL_FILE_INSPECT".equals(intentCode)
-                    || "STUDY_ACTION_HITL".equals(intentCode)) {
-                return false;
-            }
-        }
-        return true;
+        return TutorFaithfulnessPatchCoordinator.shouldEmitStreamFaithfulnessPatch(properties, reqCtx, report);
     }
 
     private AnswerResponse.FaithfulnessPatchView generateStreamFaithfulnessPatch(
@@ -2479,111 +2319,8 @@ public class TutorAgentOrchestrator {
             String verifiedAnswer,
             FaithfulnessModels.FaithfulnessAuditReport report
     ) {
-        long startNanos = System.nanoTime();
-        String triggerReason = report.contradictedClaims() > 0
-                ? "CONTRADICTED_CLAIM"
-                : "LOW_SUPPORT_CLAIM";
-        List<Integer> citedIndices = report.claimVerdicts().stream()
-                .filter(v -> v != null && (FaithfulnessModels.STATUS_CONTRADICTED.equals(v.status())
-                        || FaithfulnessModels.STATUS_UNSUPPORTED.equals(v.status())))
-                .map(FaithfulnessModels.ClaimVerdict::matchedTripleIndex)
-                .filter(idx -> idx != null && idx > 0)
-                .distinct()
-                .limit(6)
-                .toList();
-        try {
-            if (modelSettings != null && modelSettings.configured() && modelFactory != null) {
-                long remainingMs = reqCtx.remainingTimeout().toMillis();
-                long timeoutMs = Math.max(1000L, Math.min(remainingMs - 500L,
-                        properties.getFaithfulness().getStreamPatchTimeoutMs()));
-                String sysPrompt = "你是课程知识图谱证据核校助手。请严格根据给定三元组证据，针对原回答中的冲突或证据不足陈述输出 JSON 修订建议（不要输出 Markdown 代码围栏，不要编造未提供事实）："
-                        + "{\"summary\":\"一句话核校摘要\",\"suggestedRevision\":\"修订后的精简正确表述（保留[序号]）\",\"correctedClaims\":[\"逐条修正说明\"]}。";
-                StringBuilder userPrompt = new StringBuilder();
-                userPrompt.append("【问题】").append(sanitizePatchText(request == null ? "" : request.effectiveQuestion(), 240)).append('\n');
-                userPrompt.append("【问题声明摘要】\n");
-                for (String w : report.warningSummaries()) {
-                    userPrompt.append("- ").append(sanitizePatchText(w, 160)).append('\n');
-                }
-                userPrompt.append("【可用图谱三元组证据】\n");
-                List<PythonTriple> triples = reqCtx.allowedTriples();
-                for (int i = 0; i < Math.min(8, triples.size()); i++) {
-                    PythonTriple t = triples.get(i);
-                    userPrompt.append('[').append(i + 1).append("] ")
-                            .append(sanitizePatchText(t.subject(), 60)).append(" — ")
-                            .append(sanitizePatchText(t.predicate(), 40)).append(" — ")
-                            .append(sanitizePatchText(t.object(), 60)).append('\n');
-                }
-                userPrompt.append("【原回答节选】").append(sanitizePatchText(verifiedAnswer, 500));
-                String raw = AgentJsonHelper.invokeSingleTurnText(
-                        modelFactory,
-                        modelSettings,
-                        512,
-                        1,
-                        "FaithfulnessPatchAdvisor",
-                        sysPrompt,
-                        userPrompt.toString(),
-                        reqCtx.userId(),
-                        reqCtx.rawSessionId(),
-                        Duration.ofMillis(timeoutMs)
-                );
-                tools.jackson.databind.JsonNode node = AgentJsonHelper.parseModelJson(
-                        tools.jackson.databind.json.JsonMapper.builder().build(), raw);
-                if (node != null && node.isObject()) {
-                    String summary = sanitizePatchText(node.path("summary").asText(""), 160);
-                    String suggested = sanitizePatchText(node.path("suggestedRevision").asText(""), 420);
-                    List<String> corrected = new java.util.ArrayList<>();
-                    if (node.path("correctedClaims").isArray()) {
-                        for (tools.jackson.databind.JsonNode item : node.path("correctedClaims")) {
-                            String line = sanitizePatchText(item.asText(""), 180);
-                            if (!line.isBlank() && corrected.size() < 4) {
-                                corrected.add(line);
-                            }
-                        }
-                    }
-                    if (!summary.isBlank() || !suggested.isBlank()) {
-                        return new AnswerResponse.FaithfulnessPatchView(
-                                "READY",
-                                triggerReason,
-                                summary.isBlank() ? "已生成图谱证据核校建议" : summary,
-                                suggested,
-                                corrected,
-                                citedIndices,
-                                elapsedMs(startNanos),
-                                true
-                        );
-                    }
-                }
-            }
-        } catch (RuntimeException ignored) {
-            // 模型核校建议失败或超时时安全回退为确定性规则建议，绝不阻塞主 SSE 终态
-        }
-        List<String> ruleWarnings = report.warningSummaries().stream()
-                .map(w -> sanitizePatchText(w, 160))
-                .filter(w -> !w.isBlank())
-                .limit(4)
-                .toList();
-        return new AnswerResponse.FaithfulnessPatchView(
-                "RULE_FALLBACK",
-                triggerReason,
-                report.contradictedClaims() > 0
-                        ? "检测到与图谱三元组冲突的陈述，建议对照对应引文核查方向与否定条件。"
-                        : "部分陈述缺少充分图谱支撑，建议点击「按图谱证据修订」重新作答。",
-                "",
-                ruleWarnings,
-                citedIndices,
-                elapsedMs(startNanos),
-                false
-        );
-    }
-
-    private static String sanitizePatchText(String raw, int maxLen) {
-        if (raw == null || raw.isBlank()) {
-            return "";
-        }
-        String scrubbed = EvidenceAndAntiCheatMiddleware.scrubToolAnswers(
-                EvidenceAndAntiCheatMiddleware.scrubAssistantOutput(raw));
-        String cleaned = scrubbed == null ? "" : scrubbed.strip().replaceAll("\\s+", " ");
-        return cleaned.length() <= maxLen ? cleaned : cleaned.substring(0, maxLen).strip();
+        return TutorFaithfulnessPatchCoordinator.generateStreamFaithfulnessPatch(
+                properties, modelFactory, modelSettings, request, reqCtx, verifiedAnswer, report);
     }
 
     private static boolean isRepairImproved(
@@ -3265,12 +3002,19 @@ public class TutorAgentOrchestrator {
     }
 
     private Duration resolveBudget(Duration override) {
-        if (override != null && override.toMillis() >= 1_000L) {
-            return override;
-        }
-        return modelSettings != null && modelSettings.httpTimeout() != null
-                ? modelSettings.httpTimeout().multipliedBy(2)
-                : Duration.ofSeconds(115);
+        Duration base = (override != null && override.toMillis() >= 1_000L)
+                ? override
+                : (modelSettings != null && modelSettings.httpTimeout() != null
+                        ? modelSettings.httpTimeout().multipliedBy(2)
+                        : Duration.ofSeconds(115));
+        String deadlineHeader = MDC.get(edu.wfust.learning.common.DeadlineHeaders.MDC_KEY);
+        return edu.wfust.learning.common.DeadlineHeaders.parseRemaining(
+                deadlineHeader,
+                java.time.Clock.systemUTC(),
+                base,
+                Duration.ofSeconds(1),
+                base
+        );
     }
 
     private static String currentTraceId() {

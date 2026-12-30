@@ -1,7 +1,10 @@
 package edu.wfust.learning.gateway;
 
 import edu.wfust.learning.common.AuthRevocationKeys;
+import edu.wfust.learning.common.DeadlineHeaders;
 import edu.wfust.learning.common.TraceHeaders;
+import java.time.Clock;
+import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
@@ -24,17 +27,33 @@ import reactor.core.publisher.Mono;
 public class TraceAndSecurityGlobalFilter implements GlobalFilter, Ordered {
     public static final String ATTR_TRACE_ID = "slp.traceId";
     private static final long SLOW_REQUEST_THRESHOLD_MS = 3000L;
+    private static final Duration AI_DEADLINE_BUDGET = Duration.ofSeconds(180);
+    private static final Duration API_DEADLINE_BUDGET = Duration.ofSeconds(30);
     private static final Logger log = LoggerFactory.getLogger(TraceAndSecurityGlobalFilter.class);
+    private final Clock clock;
+
+    public TraceAndSecurityGlobalFilter() {
+        this(Clock.systemUTC());
+    }
+
+    TraceAndSecurityGlobalFilter(Clock clock) {
+        this.clock = clock == null ? Clock.systemUTC() : clock;
+    }
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         long startedNanos = System.nanoTime();
         String traceId = TraceHeaders.sanitizeOrGenerate(exchange.getRequest().getHeaders().getFirst(TraceHeaders.REQUEST_ID));
         exchange.getAttributes().put(ATTR_TRACE_ID, traceId);
+        String path = exchange.getRequest().getURI().getPath();
+        Duration budget = (path != null && path.startsWith("/api/ai/")) ? AI_DEADLINE_BUDGET : API_DEADLINE_BUDGET;
+        String deadlineEpochMs = DeadlineHeaders.issueDeadline(clock, budget);
 
         ServerHttpRequest mutatedRequest = exchange.getRequest().mutate()
                 .headers(headers -> {
                     headers.set(TraceHeaders.REQUEST_ID, traceId);
+                    headers.remove(DeadlineHeaders.HEADER);
+                    headers.set(DeadlineHeaders.HEADER, deadlineEpochMs);
                     headers.remove(AuthRevocationKeys.INTERNAL_SERVICE_TOKEN_HEADER);
                     headers.remove("X-Internal-Token");
                 })
