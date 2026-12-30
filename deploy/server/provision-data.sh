@@ -102,7 +102,7 @@ if [[ -n "$existing_redis_user" ]] && ! printf '%s\n' "$existing_redis_user" | g
     fail 'The Redis username already exists without the slp:* key restriction; refusing to change it.'
 fi
 redis_args=(ACL SETUSER "$REDIS_USERNAME" reset on ">${REDIS_PASSWORD}" '~slp:*' \
-    +get +set +del +ping +hello +info)
+    +get +set +del +ping +hello +info +select)
 redis_result=$(redis_cli "${redis_args[@]}" 2>&1) || fail 'Could not configure the dedicated Redis ACL user.'
 [[ "$redis_result" == OK ]] || fail 'Redis did not confirm the dedicated ACL configuration.'
 

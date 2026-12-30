@@ -118,6 +118,7 @@ upsert_kv "MECHA_QA_ROOT" "__REMOTE_GRAPH_ROOT__"
 upsert_kv "NEBULA_SPACE_ID" "__SPACE_ID__"
 upsert_kv "PYTHON_KNOWLEDGE_SPACE_ID" "__SPACE_ID__"
 upsert_kv "LEARNING_SERVICE_URL" "http://learning-service:8081"
+upsert_kv "REDIS_DATABASE" "2"
 upsert_kv "AGENTSCOPE_ENABLED" "true"
 upsert_kv "AGENTSCOPE_SESSION_STORE" "redis"
 upsert_kv "AGENTSCOPE_STUDIO_ENABLED" "false"
@@ -152,6 +153,7 @@ $variables = [ordered]@{
     RABBITMQ_PASSWORD = New-HexSecret 32
     REDIS_HOST = 'redis'
     REDIS_PORT = '6379'
+    REDIS_DATABASE = '2'
     REDIS_USERNAME = New-ScopedUsername 'slp_redis_'
     REDIS_PASSWORD = New-HexSecret 32
     JWT_SECRET = $jwtSecret

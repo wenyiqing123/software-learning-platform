@@ -59,7 +59,7 @@ function Clear-UserSingleRedisKeys([long]$Uid) {
     $redisCli = (Get-Command redis-cli.exe -ErrorAction SilentlyContinue).Source
     if (-not $redisCli) { return }
     $redisPort = if ($envMap['REDIS_PORT']) { $envMap['REDIS_PORT'] } else { '6379' }
-    $redisDb = if ($envMap['REDIS_DATABASE']) { $envMap['REDIS_DATABASE'] } else { '0' }
+    $redisDb = if ($envMap['REDIS_DATABASE']) { $envMap['REDIS_DATABASE'] } else { '2' }
     $catVer = ''
     try {
         $rawVer = (& $redisCli -h 127.0.0.1 -p $redisPort -n $redisDb GET 'slp:ver:catalog' 2>$null | Out-String).Trim()

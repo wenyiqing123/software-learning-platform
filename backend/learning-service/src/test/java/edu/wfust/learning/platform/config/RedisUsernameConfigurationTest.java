@@ -23,11 +23,21 @@ class RedisUsernameConfigurationTest {
         assertThat(redisUsername(Map.of())).isEmpty();
     }
 
+    @Test
+    void redisDatabaseDefaultsToTwoAndCanBeOverridden() throws IOException {
+        assertThat(redisProperty("spring.data.redis.database", Map.of())).isEqualTo("2");
+        assertThat(redisProperty("spring.data.redis.database", Map.of("REDIS_DATABASE", "5"))).isEqualTo("5");
+    }
+
     private String redisUsername(Map<String, Object> variables) throws IOException {
+        return redisProperty("spring.data.redis.username", variables);
+    }
+
+    private String redisProperty(String propertyName, Map<String, Object> variables) throws IOException {
         var environment = new MockEnvironment();
         environment.getPropertySources().addFirst(new MapPropertySource("test", variables));
         var yaml = new YamlPropertySourceLoader();
         environment.getPropertySources().addLast(yaml.load("application", new ClassPathResource("application.yml")).getFirst());
-        return environment.getProperty("spring.data.redis.username");
+        return environment.getProperty(propertyName);
     }
 }
