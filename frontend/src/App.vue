@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter, RouterLink, RouterView } from 'vue-router'
-import ElConfigProvider from 'element-plus/es/components/config-provider/index.mjs'
-import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { Activity, BarChart3, Bell, BookOpen, CalendarCheck, Check, ChevronDown, ChevronRight, CircleHelp, Download, FlaskConical, GraduationCap, Keyboard, KeyRound, LayoutDashboard, LogOut, Moon, Network, PanelLeftClose, PanelLeftOpen, RefreshCw, BookOpenCheck, Search, Sun, X } from '@lucide/vue'
 import { learningApi } from './api/client'
 import { resetAdminUnresolvedCount, useAdminUnresolvedCount } from './composables/useAdminUnresolvedCount'
@@ -536,7 +534,6 @@ const currentYear = new Date().getFullYear()
 </script>
 
 <template>
-  <ElConfigProvider :locale="zhCn">
   <div v-if="activePath !== '/login'" class="app-shell" :class="{ 'is-sidebar-collapsed': isSidebarCollapsed }">
     <a class="skip-to-main" href="#main-content">跳转到主内容</a>
     <aside class="sidebar">
@@ -1009,7 +1006,6 @@ const currentYear = new Date().getFullYear()
       </div>
     </aside>
   </Teleport>
-  </ElConfigProvider>
 </template>
 
 <style scoped>

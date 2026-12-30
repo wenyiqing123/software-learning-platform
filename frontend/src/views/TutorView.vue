@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Database, Download, FolderKanban, GraduationCap, MessageCircleQuestion, MessageSquare, MessageSquareText, Network, PanelLeftOpen, Plus, Settings, Sparkles, Volume2, VolumeX, X } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiError, learningApi } from '../api/client'
@@ -66,11 +66,11 @@ import TutorComposer from '../components/TutorComposer.vue'
 import TutorAvatarStage, { type AvatarSkinEntry, type AvatarState } from '../components/TutorAvatarStage.vue'
 import { DEFAULT_AVATAR_SKINS } from '../domain/avatarRig'
 import { vSquashTrack } from '../directives/vSquashTrack'
-import TutorAvatarSettingsModal from '../components/TutorAvatarSettingsModal.vue'
-import FeynmanTeachBackPanel from '../components/FeynmanTeachBackPanel.vue'
-import TutorDebateSandboxPanel from '../components/TutorDebateSandboxPanel.vue'
-import TutorTeacherQaPanel from '../components/TutorTeacherQaPanel.vue'
-import TutorWorkspaceDrawer from '../components/TutorWorkspaceDrawer.vue'
+const TutorAvatarSettingsModal = defineAsyncComponent(() => import('../components/TutorAvatarSettingsModal.vue'))
+const FeynmanTeachBackPanel = defineAsyncComponent(() => import('../components/FeynmanTeachBackPanel.vue'))
+const TutorDebateSandboxPanel = defineAsyncComponent(() => import('../components/TutorDebateSandboxPanel.vue'))
+const TutorTeacherQaPanel = defineAsyncComponent(() => import('../components/TutorTeacherQaPanel.vue'))
+const TutorWorkspaceDrawer = defineAsyncComponent(() => import('../components/TutorWorkspaceDrawer.vue'))
 import TutorEpisodicMemoryPopover from '../components/TutorEpisodicMemoryPopover.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
@@ -2857,7 +2857,9 @@ function handleExpandSidebarClick() {
           @mark-read="markQuestionAsRead"
           @ask-followup="askFollowupFromTeacherQa"
         />
-        <TutorDebateSandboxPanel v-if="activeActivity === 'debate'" />
+        <KeepAlive>
+          <TutorDebateSandboxPanel v-if="activeActivity === 'debate'" />
+        </KeepAlive>
         <div
           v-if="copyFeedback"
           class="tutor-copy-toast"
@@ -3212,11 +3214,18 @@ function handleExpandSidebarClick() {
 .tutor-topbar-right {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-wrap: nowrap;
+  gap: 6px;
   flex: 0 1 auto;
+  min-width: 0;
   max-width: 100%;
   margin-left: auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tutor-topbar-right::-webkit-scrollbar {
+  display: none;
 }
 
 .tutor-topbar-context-wrap {

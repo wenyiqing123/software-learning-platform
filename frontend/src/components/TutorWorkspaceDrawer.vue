@@ -731,25 +731,51 @@ watch(chosenCourseId, (nextCourseId) => {
 const mmdDiagBusy = ref(false)
 const mmdDiagError = ref('')
 const mmdDiagResult = ref<MmdDiagnoseResponse | null>(null)
+let mmdDiagSeq = 0
 
-async function runMmdDiagnose() {
-  if (!activeFile.value || activeFile.value.extension !== '.mmd' || mmdDiagBusy.value) return
-  if (typeof learningApi.diagnoseWorkspaceMermaid !== 'function') return
+const QUICK_MMD_TEMPLATES = [
+  {
+    key: 'class',
+    label: '试诊：订单系统类图',
+    filename: 'template-order-class.mmd',
+    code: 'classDiagram\n  class Order {\n    +create()\n  }\n  class Payment {\n    +pay()\n  }\n  Order --> Payment : 关联\n  OnlineOrder --|> Order : 继承',
+  },
+  {
+    key: 'seq',
+    label: '试诊：登录校验时序图',
+    filename: 'template-login-seq.mmd',
+    code: 'sequenceDiagram\n  actor User\n  participant Gateway\n  participant AuthService\n  User->>Gateway: 提交凭据\n  Gateway->>AuthService: 校验签名\n  AuthService-->>Gateway: 返回令牌',
+  },
+]
+
+async function runMmdDiagnose(customTemplate?: { filename: string; code: string }) {
+  const filename = customTemplate?.filename ?? activeFile.value?.filename ?? ''
+  const mermaidCode = customTemplate?.code ?? activeFile.value?.content ?? ''
+  if (!customTemplate && (!activeFile.value || activeFile.value.extension !== '.mmd')) return
+  if (mmdDiagBusy.value || typeof learningApi.diagnoseWorkspaceMermaid !== 'function') return
+  const seq = ++mmdDiagSeq
+  const startedFilename = filename
   mmdDiagBusy.value = true
   mmdDiagError.value = ''
   try {
-    mmdDiagResult.value = await learningApi.diagnoseWorkspaceMermaid({
-      mermaidCode: activeFile.value.content,
-      filename: activeFile.value.filename,
+    const res = await learningApi.diagnoseWorkspaceMermaid({
+      mermaidCode,
+      filename,
     })
+    if (seq !== mmdDiagSeq) return
+    if (!customTemplate && activeFile.value?.filename !== startedFilename) return
+    mmdDiagResult.value = res
   } catch (cause) {
+    if (seq !== mmdDiagSeq) return
     mmdDiagError.value = apiError(cause, '建模语义诊断暂不可用，请稍后重试。')
   } finally {
-    mmdDiagBusy.value = false
+    if (seq === mmdDiagSeq) mmdDiagBusy.value = false
   }
 }
 
 watch(activeFile, () => {
+  mmdDiagSeq++
+  mmdDiagBusy.value = false
   mmdDiagResult.value = null
   mmdDiagError.value = ''
 })
@@ -1271,6 +1297,21 @@ onBeforeUnmount(() => {
         <FileText :size="20" aria-hidden="true" />
         <strong>当前会话尚无工作区产物</strong>
         <p>可让助教为您「整理 Markdown 复习讲义」「绘制 Mermaid 架构图」或「生成错题复习清单 CSV」，产出后可在此预览渲染、对比修订 Diff 与转存笔记。</p>
+        <div class="ws-empty-quick-diag">
+          <button
+            v-for="tpl in QUICK_MMD_TEMPLATES"
+            :key="tpl.key"
+            type="button"
+            class="button button-outline button-small"
+            :disabled="mmdDiagBusy"
+            :data-testid="`ws-empty-diag-${tpl.key}`"
+            @click="runMmdDiagnose(tpl)"
+          >
+            {{ tpl.label }}
+          </button>
+        </div>
+        <p v-if="mmdDiagError" class="ws-empty-diag-error" role="alert">{{ mmdDiagError }}</p>
+        <MermaidModelingDiagnosticPanel v-if="mmdDiagResult" :result="mmdDiagResult" />
       </div>
 
       <div v-else-if="activeFile" class="ws-ide-split" data-testid="tutor-workspace-split">
@@ -1426,7 +1467,7 @@ onBeforeUnmount(() => {
                     class="button button-outline button-small"
                     :disabled="mmdDiagBusy"
                     data-testid="ws-mmd-diagnose-btn"
-                    @click="runMmdDiagnose"
+                    @click="runMmdDiagnose()"
                   >
                     <span>{{ mmdDiagBusy ? '诊断中...' : '图谱建模诊断' }}</span>
                   </button>
@@ -2276,6 +2317,18 @@ onBeforeUnmount(() => {
   max-width: 46ch;
   font-size: 12px;
   line-height: 1.65;
+}
+.ws-empty-quick-diag {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.ws-empty-diag-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
 }
 
 .ws-ide-split {

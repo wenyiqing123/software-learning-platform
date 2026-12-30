@@ -400,6 +400,45 @@ const allItems = computed<PaletteItem[]>(() => {
       },
     })
 
+    items.push(
+      {
+        id: 'admin-action:variant-factory',
+        group: '教研与观测快捷',
+        label: '变式题与迷思干扰项草稿工厂',
+        hint: '基于课程知识图谱合成 V12 草稿题（需人工审校导入）',
+        keywords: '变式题 迷思 干扰项 草稿 工厂 variant question bank',
+        kind: 'action',
+        run: () => navigateTo('/admin/content', { tab: 'question-bank' }),
+      },
+      {
+        id: 'admin-action:misconception-overlay',
+        group: '教研与观测快捷',
+        label: '班级共性迷思图谱热力叠加',
+        hint: '匿名聚合薄弱节点并直达微课/变式题定向干预',
+        keywords: '迷思 热力 叠加 班级 薄弱 misconception overlay dashboard',
+        kind: 'action',
+        run: () => navigateTo('/teaching-dashboard'),
+      },
+      {
+        id: 'admin-action:simulacra',
+        group: '教研与观测快捷',
+        label: '多画像模拟学生策略压测（Simulacra）',
+        hint: '零 Token 复现 4 画像 × 3 策略臂教学仿真并导出 LaTeX',
+        keywords: '模拟 学生 策略 压测 仿真 simulacra observability',
+        kind: 'action',
+        run: () => navigateTo('/admin/experiments', { tab: 'agent-observability' }),
+      },
+      {
+        id: 'admin-action:golden-eval',
+        group: '教研与观测快捷',
+        label: '黄金回归基准（96 例零 Token）',
+        hint: '在智能体观测台查看 13 套件工程实训与核心规则回归',
+        keywords: '黄金 回归 基准 golden eval observability 96',
+        kind: 'action',
+        run: () => navigateTo('/admin/experiments', { tab: 'agent-observability' }),
+      },
+    )
+
     for (const ticket of pendingTicketItems.value) {
       const studentName = ticket.studentDisplayName || ticket.studentUsername || `学生 #${ticket.studentId}`
       const kpHint = ticket.knowledgePointHint ? ` · ${ticket.knowledgePointHint}` : ''
@@ -592,6 +631,63 @@ const allItems = computed<PaletteItem[]>(() => {
     kind: 'action',
     run: () => navigateTo('/guide'),
   })
+
+  items.push(
+    {
+      id: 'action:code-clinic',
+      group: '工程实训工坊',
+      label: '代码坏味道与设计原则走查诊所',
+      hint: '纯静态审查反模式代码行并输出最小重构 Diff',
+      keywords: '代码 走查 坏味道 重构 设计原则 clinic practice',
+      kind: 'action',
+      run: () => navigateTo('/practice', { mode: 'code-clinic' }),
+    },
+    {
+      id: 'action:case-rubric',
+      group: '工程实训工坊',
+      label: '开放案例 KG-Rubric 透明采分自测',
+      hint: '基于课程知识图谱推导采分细则并核验逻辑断裂边',
+      keywords: '开放 案例 简答 采分 rubric practice',
+      kind: 'action',
+      run: () => navigateTo('/practice', { mode: 'case-rubric' }),
+    },
+    {
+      id: 'action:concept-map-builder',
+      group: '工程实训工坊',
+      label: '交互式概念图自建与双对齐诊断',
+      hint: '在掌握图谱中亲手连线构建概念网络检验方向与拓扑',
+      keywords: '概念图 自建 连线 双对齐 mastery builder',
+      kind: 'action',
+      run: () => navigateTo('/mastery-map'),
+    },
+    {
+      id: 'action:architecture-debate',
+      group: '工程实训工坊',
+      label: '双视角工程架构微研讨沙盒',
+      hint: '倡导者与审查官循证立论，由你完成工程权衡裁决',
+      keywords: '辩论 研讨 架构 权衡 debate openmaic tutor',
+      kind: 'action',
+      run: () => navigateTo('/tutor', { activity: 'debate' }),
+    },
+    {
+      id: 'action:goal-skill-gap',
+      group: '工程实训工坊',
+      label: '目标导向技能缺口与冲刺规划',
+      hint: '输入目标与时间预算，跳过已掌握先修生成冲刺路径',
+      keywords: '目标 冲刺 技能缺口 规划 genmentor study plan',
+      kind: 'action',
+      run: () => navigateTo('/study-plan'),
+    },
+    {
+      id: 'action:se-vmodel-studio',
+      group: '工程实训工坊',
+      label: '软件工程 V 模型综合工坊',
+      hint: '一站式演练等价类/边界值测试、SRS 歧义诊所与图谱 Parsons 拼装',
+      keywords: 'V模型 软件工程 黑盒 EP BVA 需求歧义 SRS Parsons 拼装 practice se-studio',
+      kind: 'action',
+      run: () => navigateTo('/practice', { mode: 'se-studio' }),
+    },
+  )
 
   // 2. 学生端页面导航
   for (const [groupId, entries] of Object.entries(STUDENT_SECTIONS)) {

@@ -1,3 +1,8 @@
+<script lang="ts">
+// 模块级单例：所有消息气泡共享同一次 mermaid 动态加载 Promise
+let mermaidModulePromise: Promise<typeof import('mermaid')['default']> | null = null
+</script>
+
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, CircleAlert, Code2, Copy, Download, GitBranch, Maximize2, RotateCcw, X, ZoomIn, ZoomOut } from '@lucide/vue'
@@ -30,7 +35,6 @@ const zoomContainer = ref<HTMLElement | null>(null)
 const { isDark } = useTheme()
 let renderSequence = 0
 let copyResetTimer: ReturnType<typeof setTimeout> | null = null
-let mermaidModulePromise: Promise<typeof import('mermaid')['default']> | null = null
 
 function buildMermaidConfig(dark: boolean) {
   return {

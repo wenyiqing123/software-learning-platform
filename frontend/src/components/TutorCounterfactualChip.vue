@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { AlertCircle, CheckCircle2, Flame, Send } from '@lucide/vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { AlertCircle, CheckCircle2, Flame, RotateCcw, Send } from '@lucide/vue'
 import { apiError, learningApi } from '../api/client'
 import type { CounterfactualChallengeResponse, CounterfactualVerifyResponse } from '../api/types'
 
@@ -16,6 +16,46 @@ const error = ref('')
 const challenge = ref<CounterfactualChallengeResponse | null>(null)
 const reasoning = ref('')
 const verdict = ref<CounterfactualVerifyResponse | null>(null)
+let genSeq = 0
+let verifySeq = 0
+
+function resetChallenge() {
+  genSeq++
+  verifySeq++
+  loading.value = false
+  verifying.value = false
+  error.value = ''
+  challenge.value = null
+  reasoning.value = ''
+  verdict.value = null
+}
+
+watch(
+  () => props.triples.map((t) => `${t.subject}|${t.predicate}|${t.object}`).join(';;'),
+  () => {
+    resetChallenge()
+    expanded.value = false
+  },
+)
+
+async function loadChallenge() {
+  if (typeof learningApi.generateCounterfactualChallenge !== 'function') return
+  const seq = ++genSeq
+  loading.value = true
+  error.value = ''
+  try {
+    const res = await learningApi.generateCounterfactualChallenge({
+      triples: props.triples.slice(0, 6),
+    })
+    if (seq !== genSeq) return
+    challenge.value = res
+  } catch (cause) {
+    if (seq !== genSeq) return
+    error.value = apiError(cause, '生成边界反转追问失败。')
+  } finally {
+    if (seq === genSeq) loading.value = false
+  }
+}
 
 async function toggleOpen() {
   if (expanded.value) {
@@ -23,35 +63,44 @@ async function toggleOpen() {
     return
   }
   expanded.value = true
-  if (challenge.value || typeof learningApi.generateCounterfactualChallenge !== 'function') return
-  loading.value = true
-  error.value = ''
-  try {
-    challenge.value = await learningApi.generateCounterfactualChallenge({
-      triples: props.triples.slice(0, 6),
-    })
-  } catch (cause) {
-    error.value = apiError(cause, '生成边界反转追问失败。')
-  } finally {
-    loading.value = false
-  }
+  if (challenge.value) return
+  await loadChallenge()
 }
 
 async function submitReasoning() {
   if (!challenge.value || reasoning.value.trim().length < 4 || verifying.value) return
+  const seq = ++verifySeq
   verifying.value = true
   error.value = ''
   try {
-    verdict.value = await learningApi.verifyCounterfactualChallenge({
+    const res = await learningApi.verifyCounterfactualChallenge({
       challengeId: challenge.value.challengeId,
       studentReasoning: reasoning.value.trim(),
     })
+    if (seq !== verifySeq) return
+    verdict.value = res
   } catch (cause) {
+    if (seq !== verifySeq) return
     error.value = apiError(cause, '核验边界推理失败。')
   } finally {
-    verifying.value = false
+    if (seq === verifySeq) verifying.value = false
   }
 }
+
+function onSessionChanged() {
+  resetChallenge()
+  expanded.value = false
+}
+
+onMounted(() => {
+  window.addEventListener('session:changed', onSessionChanged)
+})
+
+onBeforeUnmount(() => {
+  genSeq++
+  verifySeq++
+  window.removeEventListener('session:changed', onSessionChanged)
+})
 </script>
 
 <template>
@@ -69,10 +118,14 @@ async function submitReasoning() {
     </button>
 
     <section v-if="expanded" class="cf-card" data-testid="cf-challenge-card">
-      <p v-if="error" class="cf-error" role="alert">
+      <div v-if="error" class="cf-error" role="alert">
         <AlertCircle :size="13" aria-hidden="true" />
         <span>{{ error }}</span>
-      </p>
+        <button v-if="!challenge" type="button" class="cf-retry-btn" @click="loadChallenge">
+          <RotateCcw :size="12" aria-hidden="true" />
+          <span>重试</span>
+        </button>
+      </div>
       <p v-if="loading" class="cf-muted">正在提取约束关系并构造边界反转假设…</p>
       <template v-else-if="challenge">
         <p class="cf-scenario">{{ challenge.scenarioPrompt }}</p>
@@ -154,11 +207,25 @@ async function submitReasoning() {
 }
 .cf-error {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin: 0;
   color: var(--danger);
   font-size: 12px;
+}
+.cf-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
 }
 .cf-form {
   display: grid;

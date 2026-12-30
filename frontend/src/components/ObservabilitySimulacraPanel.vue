@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { Play, Copy, Check, AlertCircle } from '@lucide/vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { Play, Copy, Check, AlertCircle, RotateCcw } from '@lucide/vue'
 import { apiError, learningApi } from '../api/client'
 import type { SimulacraReport } from '../api/types'
 
@@ -8,11 +8,14 @@ const loading = ref(false)
 const error = ref('')
 const report = ref<SimulacraReport | null>(null)
 const copied = ref(false)
+let runSeq = 0
 
 async function loadLatest() {
   if (typeof learningApi.fetchLatestSimulacra !== 'function') return
+  const seq = ++runSeq
   try {
     const res = await learningApi.fetchLatestSimulacra()
+    if (seq !== runSeq) return
     if (res?.available && res.report) {
       report.value = res.report
     }
@@ -23,16 +26,19 @@ async function loadLatest() {
 
 async function runSimulacra() {
   if (loading.value || typeof learningApi.runSimulacraSimulation !== 'function') return
+  const seq = ++runSeq
   loading.value = true
   error.value = ''
   copied.value = false
   try {
     const res = await learningApi.runSimulacraSimulation()
+    if (seq !== runSeq) return
     report.value = res?.report ?? null
   } catch (cause) {
+    if (seq !== runSeq) return
     error.value = apiError(cause, '模拟学生多轮策略仿真执行失败。')
   } finally {
-    loading.value = false
+    if (seq === runSeq) loading.value = false
   }
 }
 
@@ -46,7 +52,23 @@ async function copyLatex() {
   }
 }
 
-void loadLatest()
+function onSessionChanged() {
+  runSeq++
+  loading.value = false
+  error.value = ''
+  copied.value = false
+  report.value = null
+}
+
+onMounted(() => {
+  window.addEventListener('session:changed', onSessionChanged)
+  void loadLatest()
+})
+
+onBeforeUnmount(() => {
+  runSeq++
+  window.removeEventListener('session:changed', onSessionChanged)
+})
 </script>
 
 <template>

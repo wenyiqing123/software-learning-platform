@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Target, CalendarPlus, ArrowRight, CheckCircle2, AlertCircle } from '@lucide/vue'
 import { apiError, learningApi } from '../api/client'
@@ -16,7 +16,9 @@ const loading = ref(false)
 const error = ref('')
 const plan = ref<GoalSkillGapResponse | null>(null)
 const importing = ref(false)
+const importedDone = ref(false)
 const importNotice = ref('')
+let planSeq = 0
 
 const QUICK_GOALS = [
   '掌握软件测试等价类划分与边界值分析',
@@ -24,51 +26,92 @@ const QUICK_GOALS = [
   '突破软件工程核心薄弱知识点',
 ]
 
+function isSafeInternalRoute(routePath: string): boolean {
+  return typeof routePath === 'string' && routePath.startsWith('/') && !routePath.startsWith('//')
+}
+
 async function runPlan(preset?: string) {
   if (preset) goalText.value = preset
   if (loading.value) return
+  const seq = ++planSeq
   loading.value = true
   error.value = ''
   importNotice.value = ''
+  importedDone.value = false
   try {
-    plan.value = await learningApi.planGoalSkillGap({
+    const res = await learningApi.planGoalSkillGap({
       ...(props.courseId ? { courseId: props.courseId } : {}),
       goalText: goalText.value.trim(),
       budgetMinutes: budgetMinutes.value,
     })
+    if (seq !== planSeq) return
+    plan.value = res
   } catch (cause) {
+    if (seq !== planSeq) return
     error.value = apiError(cause, '生成目标冲刺路径失败，请稍后重试。')
   } finally {
-    loading.value = false
+    if (seq === planSeq) loading.value = false
   }
 }
 
 async function importToTodayPlan() {
-  if (!plan.value?.sprintSteps?.length || importing.value) return
+  if (!plan.value?.sprintSteps?.length || importing.value || importedDone.value) return
   importing.value = true
   importNotice.value = ''
+  error.value = ''
+  const batch = plan.value.sprintSteps.slice(0, 3)
   let added = 0
+  let failed = 0
   try {
-    for (const step of plan.value.sprintSteps.slice(0, 3)) {
-      await learningApi.addStudyPlanTodayItem({
-        type: step.planType === 'REVIEW' ? 'REVIEW' : (step.planType === 'READING' ? 'READING' : 'PRACTICE'),
-        knowledgePointId: step.knowledgePointId,
-        minutes: Math.max(5, Math.min(60, step.estimatedMinutes)),
-        reason: `目标冲刺：${step.name}（${step.roleLabel}）`,
-      })
-      added++
+    for (const step of batch) {
+      try {
+        await learningApi.addStudyPlanTodayItem({
+          type: step.planType === 'REVIEW' ? 'REVIEW' : (step.planType === 'READING' ? 'READING' : 'PRACTICE'),
+          knowledgePointId: step.knowledgePointId,
+          minutes: Math.max(5, Math.min(60, step.estimatedMinutes)),
+          reason: `目标冲刺：${step.name}（${step.roleLabel}）`,
+        })
+        added++
+      } catch {
+        failed++
+      }
     }
-    importNotice.value = `已将 ${added} 项冲刺任务导入今日学习计划。`
-  } catch (cause) {
-    error.value = apiError(cause, '部分冲刺任务导入今日计划失败。')
+    if (added > 0) {
+      importedDone.value = failed === 0
+      importNotice.value = failed > 0
+        ? `已成功导入 ${added} 项冲刺任务，另有 ${failed} 项导入失败（请稍后在学习计划中核对）。`
+        : `已将 ${added} 项冲刺任务导入今日学习计划。`
+    } else if (failed > 0) {
+      error.value = '冲刺任务导入今日计划失败，请稍后重试。'
+    }
   } finally {
     importing.value = false
   }
 }
 
 function goStep(step: SkillGapStep) {
+  if (!isSafeInternalRoute(step.actionRoute)) return
   void router?.push(step.actionRoute)
 }
+
+function onSessionChanged() {
+  planSeq++
+  loading.value = false
+  importing.value = false
+  importedDone.value = false
+  plan.value = null
+  importNotice.value = ''
+  error.value = ''
+}
+
+onMounted(() => {
+  window.addEventListener('session:changed', onSessionChanged)
+})
+
+onBeforeUnmount(() => {
+  planSeq++
+  window.removeEventListener('session:changed', onSessionChanged)
+})
 </script>
 
 <template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Network, Plus, Trash2, CheckCircle2, AlertCircle, Send } from '@lucide/vue'
 import { apiError, learningApi } from '../api/client'
 import type { ConceptMapChallengeResponse, ConceptMapEvaluationResponse, ConceptMapStudentEdge } from '../api/types'
@@ -18,6 +18,10 @@ const error = ref('')
 const challenge = ref<ConceptMapChallengeResponse | null>(null)
 const edges = ref<ConceptMapStudentEdge[]>([])
 const evaluation = ref<ConceptMapEvaluationResponse | null>(null)
+const pendingLinkSource = ref<string | null>(null)
+const markerId = `cm-arrow-${Math.random().toString(36).slice(2, 8)}`
+let challengeSeq = 0
+let evalSeq = 0
 
 const draftSource = ref('')
 const draftRelation = ref('前置于')
@@ -60,13 +64,18 @@ function edgeStrokeClass(edge: ConceptMapStudentEdge): string {
 async function startChallenge() {
   const topic = topicInput.value.trim()
   if (!topic || loadingChallenge.value) return
+  const seq = ++challengeSeq
+  evalSeq++
   loadingChallenge.value = true
+  evaluating.value = false
   error.value = ''
   evaluation.value = null
   edges.value = []
   syncDone.value = false
+  pendingLinkSource.value = null
   try {
     const res = await learningApi.getConceptMapChallenge(topic, 6)
+    if (seq !== challengeSeq) return
     challenge.value = res
     if (res.conceptNodes.length >= 2) {
       draftSource.value = res.conceptNodes[0]
@@ -76,20 +85,57 @@ async function startChallenge() {
       draftRelation.value = res.suggestedRelations[0]
     }
   } catch (cause) {
+    if (seq !== challengeSeq) return
     error.value = apiError(cause, '加载概念图挑战失败，请检查知识图谱服务。')
   } finally {
-    loadingChallenge.value = false
+    if (seq === challengeSeq) loadingChallenge.value = false
+  }
+}
+
+function appendEdge(source: string, target: string) {
+  if (!source || !target || source === target) return
+  const rel = draftRelation.value.trim() || '相关'
+  const exists = edges.value.some(e => e.source === source && e.target === target && e.relation === rel)
+  if (!exists && edges.value.length < 24) {
+    edges.value.push({ source, relation: rel, target })
+    evaluation.value = null
+    syncDone.value = false
   }
 }
 
 function addEdge() {
-  if (!draftSource.value || !draftTarget.value || draftSource.value === draftTarget.value) return
-  const rel = draftRelation.value.trim() || '相关'
-  const exists = edges.value.some(e => e.source === draftSource.value && e.target === draftTarget.value && e.relation === rel)
-  if (!exists && edges.value.length < 24) {
-    edges.value.push({ source: draftSource.value, relation: rel, target: draftTarget.value })
-    evaluation.value = null
-    syncDone.value = false
+  appendEdge(draftSource.value, draftTarget.value)
+}
+
+function onCanvasNodeClick(nodeName: string) {
+  if (!pendingLinkSource.value) {
+    pendingLinkSource.value = nodeName
+    draftSource.value = nodeName
+    return
+  }
+  if (pendingLinkSource.value === nodeName) {
+    pendingLinkSource.value = null
+    return
+  }
+  draftSource.value = pendingLinkSource.value
+  draftTarget.value = nodeName
+  appendEdge(pendingLinkSource.value, nodeName)
+  pendingLinkSource.value = null
+}
+
+function onCanvasNodeKeydown(event: KeyboardEvent, nodeName: string) {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    onCanvasNodeClick(nodeName)
+  } else if (event.key === 'Escape' && pendingLinkSource.value) {
+    event.preventDefault()
+    pendingLinkSource.value = null
+  }
+}
+
+function onGlobalEsc(event: KeyboardEvent) {
+  if (event.key === 'Escape' && pendingLinkSource.value) {
+    pendingLinkSource.value = null
   }
 }
 
@@ -101,19 +147,48 @@ function removeEdge(idx: number) {
 
 async function submitEvaluation() {
   if (!challenge.value?.challengeId || evaluating.value) return
+  const seq = ++evalSeq
   evaluating.value = true
   error.value = ''
   try {
-    evaluation.value = await learningApi.evaluateConceptMap({
+    const res = await learningApi.evaluateConceptMap({
       challengeId: challenge.value.challengeId,
       edges: edges.value,
     })
+    if (seq !== evalSeq) return
+    evaluation.value = res
   } catch (cause) {
+    if (seq !== evalSeq) return
     error.value = apiError(cause, '概念图对齐评估失败，请稍后重试。')
   } finally {
-    evaluating.value = false
+    if (seq === evalSeq) evaluating.value = false
   }
 }
+
+function onSessionChanged() {
+  challengeSeq++
+  evalSeq++
+  loadingChallenge.value = false
+  evaluating.value = false
+  challenge.value = null
+  edges.value = []
+  evaluation.value = null
+  syncDone.value = false
+  pendingLinkSource.value = null
+  error.value = ''
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onGlobalEsc)
+  window.addEventListener('session:changed', onSessionChanged)
+})
+
+onBeforeUnmount(() => {
+  challengeSeq++
+  evalSeq++
+  window.removeEventListener('keydown', onGlobalEsc)
+  window.removeEventListener('session:changed', onSessionChanged)
+})
 
 async function syncToDiagnosis() {
   if (!evaluation.value || syncingDiagnosis.value || syncDone.value) return
@@ -174,7 +249,7 @@ async function syncToDiagnosis() {
         <div class="cm-canvas-wrap">
           <svg viewBox="0 0 520 280" class="cm-svg" role="img" aria-label="学生自建概念图画布">
             <defs>
-              <marker id="cm-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+              <marker :id="markerId" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
                 <path d="M0,1 L7,4 L0,7 Z" class="cm-arrow-fill" />
               </marker>
             </defs>
@@ -186,7 +261,7 @@ async function syncToDiagnosis() {
                 :x2="nodePositions[edge.target].x"
                 :y2="nodePositions[edge.target].y"
                 :class="['cm-edge-line', edgeStrokeClass(edge)]"
-                marker-end="url(#cm-arrow)"
+                :marker-end="`url(#${markerId})`"
               />
               <text
                 v-if="nodePositions[edge.source] && nodePositions[edge.target]"
@@ -195,7 +270,19 @@ async function syncToDiagnosis() {
                 class="cm-edge-label"
               >{{ edge.relation }}</text>
             </g>
-            <g v-for="node in challenge.conceptNodes" :key="node">
+            <g
+              v-for="node in challenge.conceptNodes"
+              :key="node"
+              class="cm-node-group"
+              :class="{ 'is-link-source': pendingLinkSource === node }"
+              tabindex="0"
+              role="button"
+              :aria-pressed="pendingLinkSource === node"
+              :aria-label="pendingLinkSource ? `将 ${pendingLinkSource} 连接到 ${node}` : `选择起点概念 ${node}`"
+              @click="onCanvasNodeClick(node)"
+              @keydown="onCanvasNodeKeydown($event, node)"
+            >
+              <title>{{ node }}（点击一次选起点，再点另一节点直连；Esc 取消）</title>
               <rect
                 v-if="nodePositions[node]"
                 :x="nodePositions[node].x - 58"
@@ -213,6 +300,10 @@ async function syncToDiagnosis() {
               >{{ node.length > 8 ? node.slice(0, 8) + '…' : node }}</text>
             </g>
           </svg>
+          <p class="cm-canvas-tip" role="status">
+            <template v-if="pendingLinkSource">已选起点「{{ pendingLinkSource }}」：请再点击终点节点完成「{{ draftRelation }}」直连（Esc 取消）。</template>
+            <template v-else>提示：点击画布节点可两步直连创建关系边，或使用右侧下拉框添加。</template>
+          </p>
         </div>
 
         <div class="cm-side">
@@ -287,6 +378,27 @@ async function syncToDiagnosis() {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
+}
+
+.cm-node-group {
+  cursor: pointer;
+}
+
+.cm-node-group:focus-visible {
+  outline: none;
+}
+
+.cm-node-group:focus-visible .cm-node-rect,
+.cm-node-group.is-link-source .cm-node-rect {
+  stroke: var(--accent-strong);
+  stroke-width: 2.5;
+  fill: var(--accent-soft);
+}
+
+.cm-canvas-tip {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .cm-head {

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { Check, Copy, GitBranch } from '@lucide/vue'
 import { alignSentenceCitations, splitMarkdownLineIntoSentences, type NormalizedCitationTriple } from '../domain/citationAlignment'
 import { parseInlineMarkdown, parseSimpleMarkdown, type InlineSpan } from '../domain/markdown'
 import CitationInlinePopover from './CitationInlinePopover.vue'
-import MermaidDiagram from './MermaidDiagram.vue'
+const MermaidDiagram = defineAsyncComponent(() => import('./MermaidDiagram.vue'))
 
 const props = withDefaults(defineProps<{
   content?: string

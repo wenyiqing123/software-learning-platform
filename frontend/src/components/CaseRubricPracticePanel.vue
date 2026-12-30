@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { FileCheck2, Send, AlertCircle } from '@lucide/vue'
+import ContentSkeleton from './ContentSkeleton.vue'
 import { apiError, learningApi } from '../api/client'
 import type { CasePromptResponse, EvaluateCaseResponse } from '../api/types'
 
@@ -15,6 +16,14 @@ const error = ref('')
 const casePrompt = ref<CasePromptResponse | null>(null)
 const answerText = ref('')
 const result = ref<EvaluateCaseResponse | null>(null)
+let genSeq = 0
+let evalSeq = 0
+
+watch(() => props.defaultTopic, (next) => {
+  if (next && next.trim()) {
+    topicInput.value = next.trim()
+  }
+})
 
 const STATUS_LABELS: Record<string, string> = {
   FULL: '完整命中',
@@ -26,34 +35,65 @@ const STATUS_LABELS: Record<string, string> = {
 async function generateCase() {
   const topic = topicInput.value.trim()
   if (!topic || generating.value) return
+  const seq = ++genSeq
+  evalSeq++
   generating.value = true
+  evaluating.value = false
   error.value = ''
   result.value = null
   answerText.value = ''
   try {
-    casePrompt.value = await learningApi.generateCaseRubricPrompt(topic)
+    const res = await learningApi.generateCaseRubricPrompt(topic)
+    if (seq !== genSeq) return
+    casePrompt.value = res
   } catch (cause) {
+    if (seq !== genSeq) return
     error.value = apiError(cause, '生成开放案例简答题失败，请检查图谱服务。')
   } finally {
-    generating.value = false
+    if (seq === genSeq) generating.value = false
   }
 }
 
 async function submitAnswer() {
   if (!casePrompt.value?.promptId || answerText.value.trim().length < 5 || evaluating.value) return
+  const seq = ++evalSeq
   evaluating.value = true
   error.value = ''
   try {
-    result.value = await learningApi.evaluateCaseRubricAnswer({
+    const res = await learningApi.evaluateCaseRubricAnswer({
       promptId: casePrompt.value.promptId,
       answerText: answerText.value.trim(),
     })
+    if (seq !== evalSeq) return
+    result.value = res
   } catch (cause) {
+    if (seq !== evalSeq) return
     error.value = apiError(cause, 'Rubric 采分核验失败，请稍后重试。')
   } finally {
-    evaluating.value = false
+    if (seq === evalSeq) evaluating.value = false
   }
 }
+
+function onSessionChanged() {
+  genSeq++
+  evalSeq++
+  generating.value = false
+  evaluating.value = false
+  casePrompt.value = null
+  answerText.value = ''
+  result.value = null
+  error.value = ''
+}
+
+onMounted(() => {
+  window.addEventListener('session:changed', onSessionChanged)
+})
+
+onBeforeUnmount(() => {
+  genSeq++
+  evalSeq++
+  window.removeEventListener('session:changed', onSessionChanged)
+})
 </script>
 
 <template>
@@ -84,7 +124,8 @@ async function submitAnswer() {
       <span>{{ error }}</span>
     </p>
 
-    <div v-if="!casePrompt" class="cr-empty">
+    <ContentSkeleton v-if="generating && !casePrompt" variant="cards" :delay-ms="0" label="正在基于图谱推导开放案例与采分细则…" />
+    <div v-else-if="!casePrompt" class="cr-empty">
       输入核心知识点即可生成开放式工程案例简答题，作答后可查看逐条采分点覆盖度与逻辑断裂提示。
     </div>
     <div v-else-if="!casePrompt.available" class="cr-empty">

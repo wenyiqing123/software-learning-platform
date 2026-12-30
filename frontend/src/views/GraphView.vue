@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Graph } from '@antv/g6'
 import { ArrowUpRight, BookOpen, CheckSquare, CircleHelp, Clock3, GitCommitHorizontal, GraduationCap, Network, Plus, Sparkles, Wrench } from '@lucide/vue'
 import { learningApi, type GraphEdge, type GraphNode, type GraphResponse, type KnowledgePoint, type WeakKnowledgeEdgeItem } from '../api/client'
 import { useTheme } from '../composables/useTheme'
@@ -150,6 +149,9 @@ async function drawGraph() {
   if (!graphHost.value) return
   destroyGraph()
   if (!displayGraphNodes.value.length || !visibleEdges.value.length) return
+
+  const { Graph } = await import('@antv/g6')
+  if (!graphHost.value || !displayGraphNodes.value.length || !visibleEdges.value.length) return
 
   const dark = isDark.value
   const palette = graph2d(dark)

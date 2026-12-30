@@ -617,7 +617,7 @@ onBeforeUnmount(() => {
       preset-title="错题专测"
     />
     <PracticeMockExamPanel v-else-if="showFilterToolbar && practiceMode === 'exam'" />
-    <CaseRubricPracticePanel v-else-if="showFilterToolbar && practiceMode === 'case-rubric'" />
+    <CaseRubricPracticePanel v-else-if="showFilterToolbar && practiceMode === 'case-rubric'" :default-topic="kpFilterOptions[0] || undefined" />
     <CodeReviewClinicPanel v-else-if="showFilterToolbar && practiceMode === 'code-clinic'" />
     <template v-else>
     <section

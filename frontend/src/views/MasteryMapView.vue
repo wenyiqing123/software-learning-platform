@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Graph } from '@antv/g6'
 import { ArrowRight, ChevronLeft, ChevronRight, CircleAlert, Clock3, Download, GitFork, ListTree, Network, RotateCcw, RotateCw } from '@lucide/vue'
 import { api, apiError, learningApi, type MasteryMap, type MasteryMapNode } from '../api/client'
 import { useTheme } from '../composables/useTheme'
@@ -180,6 +179,8 @@ async function draw() {
   await nextTick()
   if (!host.value || !map.value) return
   destroyGraph()
+  const { Graph } = await import('@antv/g6')
+  if (!host.value || !map.value) return
   const dark = isDark.value
   const palette = mastery(dark)
   const instance = new Graph({
@@ -263,11 +264,11 @@ const nodeNameById = computed(() => {
   for (const n of map.value?.nodes ?? []) dict.set(n.id, n.name)
   return dict
 })
-function switchMapViewMode(next: 'graph' | 'roadmap') {
+function switchMapViewMode(next: 'graph' | 'roadmap' | 'builder') {
   mapViewMode.value = next
-  if (next === 'roadmap') {
+  if (next === 'roadmap' || next === 'builder') {
     destroyGraph()
-    resetRoadmapFlips()
+    if (next === 'roadmap') resetRoadmapFlips()
     if (map.value) mapRenderSeq.value++
   } else if (renderMode.value === '2d' && map.value) {
     void draw()
@@ -384,7 +385,7 @@ onBeforeUnmount(() => {
     </SectionHeading>
     <div v-if="exportNotice" class="inline-notice no-print" role="status" data-testid="mastery-export-notice">{{ exportNotice }}</div>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16" />{{ error }}<button class="text-button" @click="load">重试</button></div>
-    <section class="mastery-controls workspace-toolbar"><label><Network :size="15" />课程<select v-model.number="courseId" @change="onCourseChange"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><div v-squash-track="{ itemSelector: '.mastery-view-btn', variant: 'accent-soft' }" class="mastery-view-switch" role="tablist" aria-label="掌握视图形态"><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'graph' }" :aria-selected="mapViewMode === 'graph'" data-testid="mastery-view-graph" @click="switchMapViewMode('graph')"><GitFork :size="14" />关系画布</button><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'roadmap' }" :aria-selected="mapViewMode === 'roadmap'" data-testid="mastery-view-roadmap" @click="switchMapViewMode('roadmap')"><ListTree :size="14" />能力路线图</button><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'builder' }" :aria-selected="mapViewMode === 'builder'" data-testid="mastery-view-builder" @click="mapViewMode = 'builder'"><Network :size="14" />概念图自建</button></div><span v-if="map" class="mastery-summary">{{ map.courseName }} · {{ map.nodes.length }} 个知识点 · {{ map.edges.length }} 条先修关系</span></section>
+    <section class="mastery-controls workspace-toolbar"><label><Network :size="15" />课程<select v-model.number="courseId" @change="onCourseChange"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><div v-squash-track="{ itemSelector: '.mastery-view-btn', variant: 'accent-soft' }" class="mastery-view-switch" role="tablist" aria-label="掌握视图形态"><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'graph' }" :aria-selected="mapViewMode === 'graph'" data-testid="mastery-view-graph" @click="switchMapViewMode('graph')"><GitFork :size="14" />关系画布</button><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'roadmap' }" :aria-selected="mapViewMode === 'roadmap'" data-testid="mastery-view-roadmap" @click="switchMapViewMode('roadmap')"><ListTree :size="14" />能力路线图</button><button type="button" role="tab" class="mastery-view-btn" :class="{ active: mapViewMode === 'builder' }" :aria-selected="mapViewMode === 'builder'" data-testid="mastery-view-builder" @click="switchMapViewMode('builder')"><Network :size="14" />概念图自建</button></div><span v-if="map" class="mastery-summary">{{ map.courseName }} · {{ map.nodes.length }} 个知识点 · {{ map.edges.length }} 条先修关系</span></section>
     <SkeletonCrossfade
       :loading="loading && !map"
       :has-content="Boolean(map) || Boolean(error)"

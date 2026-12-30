@@ -699,6 +699,7 @@ onBeforeUnmount(() => {
 
         <form class="unresolved-reply-form form-section" @submit.prevent="submitReply">
           <TeacherQaCopilotBar
+            :key="selectedItem.id"
             :question-id="selectedItem.id"
             :question-text="selectedItem.questionText"
             :knowledge-point-hint="selectedItem.knowledgePointHint"

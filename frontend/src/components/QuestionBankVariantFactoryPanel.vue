@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { Sparkles, FileDown, AlertCircle } from '@lucide/vue'
 import { apiError, learningApi } from '../api/client'
 import type { KnowledgePoint, VariantBloomLevel, VariantQuestionDraftResponse } from '../api/types'
@@ -7,6 +7,7 @@ import type { KnowledgePoint, VariantBloomLevel, VariantQuestionDraftResponse } 
 const props = defineProps<{
   courseId?: number
   disabled?: boolean
+  initialKnowledgePointId?: number
   initialTopic?: string
 }>()
 
@@ -24,36 +25,80 @@ const BLOOM_OPTIONS: Array<{ value: VariantBloomLevel; label: string }> = [
 const points = ref<KnowledgePoint[]>([])
 const selectedKpId = ref<number | undefined>()
 const customKpName = ref(props.initialTopic || '')
-watch(() => props.initialTopic, (next) => {
-  if (next && next.trim()) customKpName.value = next.trim()
-})
 const bloomLevel = ref<VariantBloomLevel>('UNDERSTAND')
 const count = ref(3)
 const loading = ref(false)
 const pointsLoading = ref(false)
 const error = ref('')
 const result = ref<VariantQuestionDraftResponse | null>(null)
+let loadSeq = 0
+let generateSeq = 0
+
+function applyPreferredSelection() {
+  if (!points.value.length) {
+    selectedKpId.value = undefined
+    return
+  }
+  // 优先级：显式 knowledgePointId > initialTopic 名称匹配 > 首项
+  if (props.initialKnowledgePointId) {
+    const byId = points.value.find(p => p.id === props.initialKnowledgePointId)
+    if (byId) {
+      selectedKpId.value = byId.id
+      return
+    }
+  }
+  const normalizedTopic = props.initialTopic?.trim().toLowerCase()
+  if (normalizedTopic) {
+    const byName = points.value.find(
+      p => p.name.trim().toLowerCase() === normalizedTopic
+        || p.name.trim().toLowerCase().includes(normalizedTopic)
+        || normalizedTopic.includes(p.name.trim().toLowerCase()),
+    )
+    if (byName) {
+      selectedKpId.value = byName.id
+      return
+    }
+  }
+  if (!selectedKpId.value || !points.value.some(p => p.id === selectedKpId.value)) {
+    selectedKpId.value = points.value[0]?.id
+  }
+}
+
+watch(
+  () => [props.initialKnowledgePointId, props.initialTopic] as const,
+  ([, nextTopic]) => {
+    if (nextTopic && nextTopic.trim()) customKpName.value = nextTopic.trim()
+    applyPreferredSelection()
+  },
+)
 
 async function loadPoints(courseId?: number) {
+  const seq = ++loadSeq
   if (!courseId) {
     points.value = []
     selectedKpId.value = undefined
+    pointsLoading.value = false
     return
   }
   pointsLoading.value = true
   try {
     const data = await learningApi.knowledgePoints(courseId)
+    if (seq !== loadSeq) return
     points.value = Array.isArray(data) ? data : []
-    selectedKpId.value = points.value[0]?.id
+    applyPreferredSelection()
   } catch {
+    if (seq !== loadSeq) return
     points.value = []
+    selectedKpId.value = undefined
   } finally {
-    pointsLoading.value = false
+    if (seq === loadSeq) pointsLoading.value = false
   }
 }
 
 watch(() => props.courseId, (id) => {
+  generateSeq++
   result.value = null
+  error.value = ''
   void loadPoints(id)
 }, { immediate: true })
 
@@ -66,22 +111,31 @@ async function generate() {
     error.value = '请先选择课程知识点后再生成变式题草稿。'
     return
   }
+  const seq = ++generateSeq
   loading.value = true
   error.value = ''
   try {
-    result.value = await learningApi.generateVariantQuestionDrafts({
+    const res = await learningApi.generateVariantQuestionDrafts({
       courseId: props.courseId,
       knowledgePointId: kpId,
       knowledgePointName: kpName,
       bloomLevel: bloomLevel.value,
       count: count.value,
     })
+    if (seq !== generateSeq) return
+    result.value = res
   } catch (cause) {
+    if (seq !== generateSeq) return
     error.value = apiError(cause, '变式题草稿生成失败，请检查知识图谱与 AI 服务。')
   } finally {
-    loading.value = false
+    if (seq === generateSeq) loading.value = false
   }
 }
+
+onBeforeUnmount(() => {
+  loadSeq++
+  generateSeq++
+})
 
 function pushToImportArea() {
   if (!result.value?.importJsonPreview?.length) return

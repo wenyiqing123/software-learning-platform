@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { Download, Flame, Sparkles } from '@lucide/vue'
 import type { MisconceptionOverlayNode, MisconceptionOverlayResponse } from '../api/types'
 import { triggerMarkdownDownload } from '../domain/studyExport'
+import { buildTeachingFeedbackRoute } from '../domain/teachingFeedback'
 
 const props = defineProps<{
   overlay: MisconceptionOverlayResponse
@@ -11,6 +12,7 @@ const props = defineProps<{
 
 const router = useRouter()
 const selectedId = ref<number | null>(null)
+const markerId = `overlay-arrow-${Math.random().toString(36).slice(2, 8)}`
 
 const topNodes = computed(() => props.overlay.nodes.slice(0, 8))
 const selectedNode = computed<MisconceptionOverlayNode | null>(() => {
@@ -35,25 +37,38 @@ function heatClass(heat: number): string {
 }
 
 function jumpMicroLesson(node: MisconceptionOverlayNode) {
+  const routeTarget = buildTeachingFeedbackRoute('micro-lessons', {
+    source: 'teaching-weak',
+    ...(props.overlay.courseId ? { courseId: props.overlay.courseId } : {}),
+    knowledgePointId: node.knowledgePointId,
+    knowledgePointName: node.knowledgePointName,
+    mistakeHint: node.commonErrorType,
+  })
+  void router.push(routeTarget)
+}
+
+function jumpVariantFactory(node: MisconceptionOverlayNode) {
+  const routeTarget = buildTeachingFeedbackRoute('question-bank', {
+    source: 'teaching-weak',
+    ...(props.overlay.courseId ? { courseId: props.overlay.courseId } : {}),
+    knowledgePointId: node.knowledgePointId,
+    knowledgePointName: node.knowledgePointName,
+    mistakeHint: node.commonErrorType,
+  })
   void router.push({
-    path: '/admin/content',
+    path: routeTarget.path,
     query: {
-      tab: 'micro-lessons',
-      ...(props.overlay.courseId ? { courseId: String(props.overlay.courseId) } : {}),
-      knowledgePointId: String(node.knowledgePointId),
+      ...routeTarget.query,
+      variantTopic: node.knowledgePointName,
     },
   })
 }
 
-function jumpVariantFactory(node: MisconceptionOverlayNode) {
-  void router.push({
-    path: '/admin/content',
-    query: {
-      tab: 'question-bank',
-      ...(props.overlay.courseId ? { courseId: String(props.overlay.courseId) } : {}),
-      variantTopic: node.knowledgePointName,
-    },
-  })
+function onNodeKeydown(event: KeyboardEvent, knowledgePointId: number) {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    selectedId.value = knowledgePointId
+  }
 }
 
 function exportBrief() {
@@ -93,6 +108,19 @@ function exportBrief() {
 
     <div class="overlay-grid">
       <svg class="overlay-svg" viewBox="0 0 600 180" role="img" aria-label="班级薄弱知识点热力拓扑">
+        <defs>
+          <marker
+            :id="markerId"
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="6"
+            markerHeight="6"
+            orient="auto-start-reverse"
+          >
+            <path d="M 0 1 L 10 5 L 0 9 z" class="overlay-arrow-fill" />
+          </marker>
+        </defs>
         <g v-for="(edge, idx) in overlay.edges" :key="`e-${idx}`">
           <line
             v-if="topNodes.findIndex(n => n.knowledgePointId === edge.sourcePointId) >= 0 && topNodes.findIndex(n => n.knowledgePointId === edge.targetPointId) >= 0"
@@ -100,6 +128,7 @@ function exportBrief() {
             :y1="nodePosition(topNodes.findIndex(n => n.knowledgePointId === edge.sourcePointId), topNodes.length).y"
             :x2="nodePosition(topNodes.findIndex(n => n.knowledgePointId === edge.targetPointId), topNodes.length).x"
             :y2="nodePosition(topNodes.findIndex(n => n.knowledgePointId === edge.targetPointId), topNodes.length).y"
+            :marker-end="`url(#${markerId})`"
             class="overlay-edge"
           />
         </g>
@@ -109,8 +138,14 @@ function exportBrief() {
           class="overlay-node"
           :class="[heatClass(node.heatScore), { 'is-selected': selectedNode?.knowledgePointId === node.knowledgePointId }]"
           :transform="`translate(${nodePosition(idx, topNodes.length).x}, ${nodePosition(idx, topNodes.length).y})`"
+          tabindex="0"
+          role="button"
+          :aria-pressed="selectedNode?.knowledgePointId === node.knowledgePointId"
+          :aria-label="`${node.knowledgePointName}，风险热度 ${node.heatScore}`"
           @click="selectedId = node.knowledgePointId"
+          @keydown="onNodeKeydown($event, node.knowledgePointId)"
         >
+          <title>{{ node.knowledgePointName }}（热度 {{ node.heatScore }}，错答 {{ node.wrongCount }} 人次）</title>
           <rect x="-58" y="-22" width="116" height="44" rx="10" />
           <text text-anchor="middle" y="-2" class="overlay-node-name">{{ node.knowledgePointName.slice(0, 7) }}</text>
           <text text-anchor="middle" y="14" class="overlay-node-score">热度 {{ node.heatScore }}</text>
@@ -138,6 +173,7 @@ function exportBrief() {
       </article>
     </div>
 
+    <p v-if="!overlay.edges.length" class="overlay-edge-hint">当前高频薄弱知识点间暂无直接先修传导边（仅展示真实先修拓扑关系）。</p>
     <p class="overlay-notice">{{ overlay.briefNotice }}</p>
   </section>
 </template>
@@ -213,12 +249,27 @@ function exportBrief() {
   background: var(--surface-soft);
 }
 .overlay-edge {
-  stroke: var(--border-default);
+  stroke: var(--border-strong);
   stroke-width: 1.5;
   stroke-dasharray: 4 3;
 }
+.overlay-arrow-fill {
+  fill: var(--border-strong);
+}
 .overlay-node {
   cursor: pointer;
+}
+.overlay-node:focus-visible {
+  outline: none;
+}
+.overlay-node:focus-visible rect {
+  stroke: var(--accent-strong);
+  stroke-width: 2.5;
+}
+.overlay-edge-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-subtle);
 }
 .overlay-node rect {
   fill: var(--surface);

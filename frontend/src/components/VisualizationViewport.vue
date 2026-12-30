@@ -1,9 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Box, Expand, LocateFixed, Minimize2, Network, RotateCcw, Search } from '@lucide/vue'
-import ElButton from 'element-plus/es/components/button/index.mjs'
-import ElTag from 'element-plus/es/components/tag/index.mjs'
-import ElTooltip from 'element-plus/es/components/tooltip/index.mjs'
 import { useDelayedLoading } from '../composables/useDelayedLoading'
 import BlurReveal from './BlurReveal.vue'
 import ContentSkeleton, { type SkeletonVariant } from './ContentSkeleton.vue'
@@ -172,27 +169,17 @@ onBeforeUnmount(() => {
       <div class="visualization-heading">
         <span class="visualization-mark"><Network :size="17" /></span>
         <div>
-          <div class="visualization-title-row"><strong>{{ title }}</strong><ElTag size="small" effect="plain">{{ status }}</ElTag></div>
+          <div class="visualization-title-row"><strong>{{ title }}</strong><span class="viz-status-pill">{{ status }}</span></div>
           <p v-if="description">{{ description }}</p>
         </div>
       </div>
       <div v-if="searchable" class="visualization-search"><Search :size="14" /><input :value="searchValue" :placeholder="searchPlaceholder" aria-label="搜索图谱节点" @input="emit('search', ($event.target as HTMLInputElement).value)" @keydown.enter.prevent="emit('search', ($event.target as HTMLInputElement).value)" /></div>
-      <div v-floating-dock="{ itemSelector: '.el-button', variant: 'icon', expandContainer: false, maxScale: 1.18, maxLiftPx: 4, radiusPx: 92, maxMarginBonusPx: 2.5, maxTotalExpandPx: 14, selectionMode: 'reactive', singleRowScroll: false }" class="visualization-actions" aria-label="图谱工具">
-        <ElTooltip content="2D 图谱" :placement="isFullscreen ? 'bottom' : 'top'" :teleported="!isFullscreen">
-          <ElButton text :type="mode === '2d' ? 'primary' : 'info'" aria-label="2D 图谱" :aria-pressed="mode === '2d'" @click="emit('mode-change', '2d')"><Network :size="15" /></ElButton>
-        </ElTooltip>
-        <ElTooltip content="Three.js 3D 图谱" :placement="isFullscreen ? 'bottom' : 'top'" :teleported="!isFullscreen">
-          <ElButton text :type="mode === '3d' ? 'primary' : 'info'" aria-label="3D 图谱" :aria-pressed="mode === '3d'" @click="emit('mode-change', '3d')"><Box :size="15" /></ElButton>
-        </ElTooltip>
-        <ElTooltip content="重置视图" :placement="isFullscreen ? 'bottom' : 'top'" :teleported="!isFullscreen">
-          <ElButton text aria-label="重置视图" @click="emit('reset')"><RotateCcw :size="15" /></ElButton>
-        </ElTooltip>
-        <ElTooltip content="居中当前节点" :placement="isFullscreen ? 'bottom' : 'top'" :teleported="!isFullscreen">
-          <ElButton text aria-label="居中当前节点" @click="emit('focus')"><LocateFixed :size="15" /></ElButton>
-        </ElTooltip>
-        <ElTooltip :content="isFullscreen ? '退出全屏' : '全屏图谱'" :placement="isFullscreen ? 'bottom' : 'top'" :teleported="!isFullscreen">
-          <ElButton text :type="isFullscreen ? 'primary' : 'info'" :aria-label="isFullscreen ? '退出全屏' : '全屏图谱'" :aria-pressed="isFullscreen" @click="toggleFullscreen"><Minimize2 v-if="isFullscreen" :size="15" /><Expand v-else :size="15" /></ElButton>
-        </ElTooltip>
+      <div v-floating-dock="{ itemSelector: '.viz-tool-btn', variant: 'icon', expandContainer: false, maxScale: 1.18, maxLiftPx: 4, radiusPx: 92, maxMarginBonusPx: 2.5, maxTotalExpandPx: 14, selectionMode: 'reactive', singleRowScroll: false }" class="visualization-actions" aria-label="图谱工具">
+        <button type="button" class="viz-tool-btn" :class="{ active: mode === '2d' }" title="2D 图谱" aria-label="2D 图谱" :aria-pressed="mode === '2d'" @click="emit('mode-change', '2d')"><Network :size="15" /></button>
+        <button type="button" class="viz-tool-btn" :class="{ active: mode === '3d' }" title="Three.js 3D 图谱" aria-label="3D 图谱" :aria-pressed="mode === '3d'" @click="emit('mode-change', '3d')"><Box :size="15" /></button>
+        <button type="button" class="viz-tool-btn" title="重置视图" aria-label="重置视图" @click="emit('reset')"><RotateCcw :size="15" /></button>
+        <button type="button" class="viz-tool-btn" title="居中当前节点" aria-label="居中当前节点" @click="emit('focus')"><LocateFixed :size="15" /></button>
+        <button type="button" class="viz-tool-btn" :class="{ active: isFullscreen }" :title="isFullscreen ? '退出全屏' : '全屏图谱'" :aria-label="isFullscreen ? '退出全屏' : '全屏图谱'" :aria-pressed="isFullscreen" @click="toggleFullscreen"><Minimize2 v-if="isFullscreen" :size="15" /><Expand v-else :size="15" /></button>
       </div>
     </header>
     <div class="visualization-stage" :class="{ 'has-feedback': hasFeedbackState }">
@@ -214,8 +201,8 @@ onBeforeUnmount(() => {
       >
         <ContentSkeleton :variant="skeletonVariant" :delay-ms="0" :exiting="skeletonExiting" :label="loadingLabel" />
       </div>
-      <div v-else-if="error && !loading" class="visualization-state visualization-error" role="alert"><Network :size="26" /><strong>可视化数据暂时不可用</strong><span>{{ error }}</span><ElButton type="primary" plain size="small" aria-label="重试图谱" @click="emit('retry')">重新连接</ElButton></div>
-      <div v-else-if="unavailable && !loading" class="visualization-state visualization-error" role="status"><Network :size="26" /><strong>等待知识服务连接</strong><span>图谱暂未返回数据，恢复连接后才能查看真实知识关系。</span><ElButton plain size="small" aria-label="重试图谱" @click="emit('retry')">检查连接</ElButton></div>
+      <div v-else-if="error && !loading" class="visualization-state visualization-error" role="alert"><Network :size="26" /><strong>可视化数据暂时不可用</strong><span>{{ error }}</span><button type="button" class="viz-retry-btn is-primary" aria-label="重试图谱" @click="emit('retry')">重新连接</button></div>
+      <div v-else-if="unavailable && !loading" class="visualization-state visualization-error" role="status"><Network :size="26" /><strong>等待知识服务连接</strong><span>图谱暂未返回数据，恢复连接后才能查看真实知识关系。</span><button type="button" class="viz-retry-btn" aria-label="重试图谱" @click="emit('retry')">检查连接</button></div>
       <div v-else-if="empty && !loading" class="visualization-state" role="status"><Network :size="26" /><strong>暂无可显示的知识关系</strong><span>尝试搜索其他课程概念或调整筛选条件。</span></div>
     </div>
     <footer v-if="$slots.footer" class="visualization-footer"><slot name="footer" :fullscreen="isFullscreen" /></footer>
@@ -246,9 +233,14 @@ onBeforeUnmount(() => {
 .visualization-viewport.is-fullscreen .visualization-search input:is(:autofill,:-webkit-autofill,:-webkit-autofill:hover,:-webkit-autofill:focus),.visualization-viewport:fullscreen .visualization-search input:is(:autofill,:-webkit-autofill,:-webkit-autofill:hover,:-webkit-autofill:focus){-webkit-box-shadow:0 0 0 1000px var(--surface) inset;box-shadow:0 0 0 1000px var(--surface) inset}
 .visualization-actions{flex:none;justify-content:center;flex-wrap:nowrap;gap:5px;padding:4px 10px;background:var(--surface-tint);border-radius:var(--radius-sm)}
 .visualization-viewport.is-fullscreen .visualization-actions,.visualization-viewport:fullscreen .visualization-actions{margin-left:auto;background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:blur(12px);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-sm);pointer-events:auto}
-.visualization-actions :deep(.el-button){width:36px;height:36px;padding:0;margin:0;color:var(--text-muted);border:1px solid transparent;border-radius:var(--radius-sm)}
-.visualization-actions :deep(.el-button:hover){color:var(--dock-selected-text);background:var(--surface);box-shadow:var(--shadow-xs)}
-.visualization-actions :deep(.el-button[aria-pressed=true]){color:var(--dock-selected-text);background:var(--dock-selected-bg);border-color:var(--dock-selected-border);box-shadow:var(--dock-selected-ring)}
+.viz-status-pill{display:inline-flex;align-items:center;padding:2px 8px;border:1px solid var(--border-default);border-radius:var(--radius-xs);background:var(--surface-soft);color:var(--text-muted);font-size:12px;line-height:1.4;font-weight:500}
+.viz-retry-btn{display:inline-flex;align-items:center;justify-content:center;min-height:30px;padding:0 12px;border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font-size:12px;font-weight:600;cursor:pointer;transition:border-color var(--motion),background-color var(--motion),color var(--motion)}
+.viz-retry-btn:hover{border-color:var(--border-focus);color:var(--accent-strong)}
+.viz-retry-btn.is-primary{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-strong)}
+.visualization-actions .viz-tool-btn{display:grid;place-items:center;width:36px;height:36px;padding:0;margin:0;color:var(--text-muted);background:transparent;border:1px solid transparent;border-radius:var(--radius-sm);cursor:pointer;transition:color var(--motion),background-color var(--motion),border-color var(--motion),box-shadow var(--motion)}
+.visualization-actions .viz-tool-btn:hover{color:var(--dock-selected-text);background:var(--surface);box-shadow:var(--shadow-xs)}
+.visualization-actions .viz-tool-btn[aria-pressed=true],.visualization-actions .viz-tool-btn.active{color:var(--dock-selected-text);background:var(--dock-selected-bg);border-color:var(--dock-selected-border);box-shadow:var(--dock-selected-ring)}
+.visualization-actions .viz-tool-btn:focus-visible{outline:none;box-shadow:var(--focus-ring)}
 .visualization-stage{position:relative;display:grid;grid-template-rows:minmax(0,1fr);isolation:isolate;min-height:390px;background:var(--surface-soft) radial-gradient(var(--border-default) 1px,transparent 1px) 0 0 / 20px 20px}
 .visualization-viewport.is-fullscreen .visualization-stage,.visualization-viewport:fullscreen .visualization-stage{position:absolute;inset:0;width:100%;height:100%;min-height:100%;z-index:0}
 .visualization-stage > :slotted(*){width:100%;height:100%;min-width:0}

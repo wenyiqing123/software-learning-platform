@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { AlertCircle, CheckCircle2, Code2, GitCompare, Send } from '@lucide/vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { AlertCircle, CheckCircle2, Code2, GitCompare, RotateCcw, Send } from '@lucide/vue'
+import ContentSkeleton from './ContentSkeleton.vue'
 import { apiError, learningApi } from '../api/client'
 import type { ClinicCasePublicView, ClinicEvaluateResponse } from '../api/types'
 
@@ -13,27 +14,33 @@ const pickedLines = ref<number[]>([])
 const selectedPrinciple = ref('')
 const refactorIdea = ref('')
 const result = ref<ClinicEvaluateResponse | null>(null)
-
 const activeCase = computed(() => cases.value.find((c) => c.caseId === activeCaseId.value) ?? null)
+let loadSeq = 0
+let submitSeq = 0
 
 async function loadCases() {
   if (typeof learningApi.listCodeClinicCases !== 'function') return
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
     const list = await learningApi.listCodeClinicCases()
+    if (seq !== loadSeq) return
     cases.value = Array.isArray(list) ? list : []
-    if (cases.value.length && !activeCaseId.value) {
+    if (cases.value.length && !cases.value.some((c) => c.caseId === activeCaseId.value)) {
       selectCase(cases.value[0].caseId)
     }
   } catch (cause) {
+    if (seq !== loadSeq) return
     error.value = apiError(cause, '加载代码走查诊所案例失败，请稍后重试。')
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
 function selectCase(caseId: string) {
+  submitSeq++
+  submitting.value = false
   activeCaseId.value = caseId
   pickedLines.value = []
   selectedPrinciple.value = ''
@@ -52,24 +59,45 @@ function toggleLine(lineNo: number) {
 
 async function submitReview() {
   if (!activeCase.value || !selectedPrinciple.value || submitting.value) return
+  const seq = ++submitSeq
   submitting.value = true
   error.value = ''
   try {
-    result.value = await learningApi.evaluateCodeClinic({
+    const res = await learningApi.evaluateCodeClinic({
       caseId: activeCase.value.caseId,
       identifiedLines: pickedLines.value,
       selectedPrinciple: selectedPrinciple.value,
       refactorIdea: refactorIdea.value.trim(),
     })
+    if (seq !== submitSeq) return
+    result.value = res
   } catch (cause) {
+    if (seq !== submitSeq) return
     error.value = apiError(cause, '提交代码走查诊断失败。')
   } finally {
-    submitting.value = false
+    if (seq === submitSeq) submitting.value = false
   }
 }
 
-onMounted(() => {
+function onSessionChanged() {
+  submitSeq++
+  pickedLines.value = []
+  selectedPrinciple.value = ''
+  refactorIdea.value = ''
+  result.value = null
+  error.value = ''
   void loadCases()
+}
+
+onMounted(() => {
+  window.addEventListener('session:changed', onSessionChanged)
+  void loadCases()
+})
+
+onBeforeUnmount(() => {
+  loadSeq++
+  submitSeq++
+  window.removeEventListener('session:changed', onSessionChanged)
 })
 </script>
 
@@ -90,6 +118,7 @@ onMounted(() => {
           type="button"
           class="clinic-chip"
           :class="{ active: item.caseId === activeCaseId }"
+          :aria-pressed="item.caseId === activeCaseId"
           :data-testid="`clinic-case-${item.caseId}`"
           @click="selectCase(item.caseId)"
         >
@@ -98,11 +127,15 @@ onMounted(() => {
       </div>
     </header>
 
-    <p v-if="error" class="clinic-error" role="alert">
+    <div v-if="error" class="clinic-error" role="alert">
       <AlertCircle :size="14" aria-hidden="true" />
       <span>{{ error }}</span>
-    </p>
-    <p v-if="loading && !cases.length" class="clinic-empty">正在加载软件工程代码走查案例…</p>
+      <button v-if="!cases.length" type="button" class="clinic-retry-btn" @click="loadCases">
+        <RotateCcw :size="12" aria-hidden="true" />
+        <span>重试加载</span>
+      </button>
+    </div>
+    <ContentSkeleton v-if="loading && !cases.length" variant="cards" :delay-ms="0" label="正在加载软件工程代码走查案例…" />
 
     <template v-else-if="activeCase">
       <div class="clinic-scenario">
@@ -116,6 +149,7 @@ onMounted(() => {
           :key="line.lineNo"
           type="button"
           class="clinic-code-line"
+          :aria-pressed="pickedLines.includes(line.lineNo)"
           :class="{
             'is-picked': pickedLines.includes(line.lineNo),
             'is-matched': result?.evaluation.matchedLines.includes(line.lineNo),
@@ -252,11 +286,25 @@ onMounted(() => {
 }
 .clinic-error {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   color: var(--danger);
   font-size: 12px;
+}
+.clinic-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
 }
 .clinic-empty {
   margin: 0;

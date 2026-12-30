@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import { useRoute } from 'vue-router'
 import SectionHeading from '../components/SectionHeading.vue'
 import { setAdminUnresolvedCount } from '../composables/useAdminUnresolvedCount'
-import AdminView from './AdminView.vue'
-import QuestionBankView from './QuestionBankView.vue'
-import AdminDiagnosisView from './AdminDiagnosisView.vue'
-import MicroLessonAdminView from './MicroLessonAdminView.vue'
-import AdminCoverageAuditView from './AdminCoverageAuditView.vue'
-import AdminUnresolvedQuestionsView from './AdminUnresolvedQuestionsView.vue'
-import AdminPptPipelineView from './AdminPptPipelineView.vue'
+
+const AdminView = defineAsyncComponent(() => import('./AdminView.vue'))
+const QuestionBankView = defineAsyncComponent(() => import('./QuestionBankView.vue'))
+const AdminDiagnosisView = defineAsyncComponent(() => import('./AdminDiagnosisView.vue'))
+const MicroLessonAdminView = defineAsyncComponent(() => import('./MicroLessonAdminView.vue'))
+const AdminCoverageAuditView = defineAsyncComponent(() => import('./AdminCoverageAuditView.vue'))
+const AdminUnresolvedQuestionsView = defineAsyncComponent(() => import('./AdminUnresolvedQuestionsView.vue'))
+const AdminPptPipelineView = defineAsyncComponent(() => import('./AdminPptPipelineView.vue'))
 
 const route = useRoute()
 const tabs = [

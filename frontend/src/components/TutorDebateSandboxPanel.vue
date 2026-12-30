@@ -1,63 +1,108 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { MessageSquareText, Send, AlertCircle } from '@lucide/vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { MessageSquareText, Send, AlertCircle, RotateCcw } from '@lucide/vue'
+import ContentSkeleton from './ContentSkeleton.vue'
 import { apiError, learningApi } from '../api/client'
 import type { DebateTopicOption, DebateVerdictResponse, StartDebateResponse } from '../api/types'
 
 const topics = ref<DebateTopicOption[]>([])
+const loadingTopics = ref(false)
+const topicsError = ref('')
 const loading = ref(false)
 const submitting = ref(false)
 const error = ref('')
 const session = ref<StartDebateResponse | null>(null)
 const verdictText = ref('')
 const verdict = ref<DebateVerdictResponse | null>(null)
+let topicsSeq = 0
+let startSeq = 0
+let verdictSeq = 0
 
 async function loadTopics() {
   if (typeof learningApi.listDebateTopics !== 'function') return
+  const seq = ++topicsSeq
+  loadingTopics.value = true
+  topicsError.value = ''
   try {
-    topics.value = await learningApi.listDebateTopics()
-  } catch {
+    const res = await learningApi.listDebateTopics()
+    if (seq !== topicsSeq) return
+    topics.value = Array.isArray(res) ? res : []
+  } catch (cause) {
+    if (seq !== topicsSeq) return
     topics.value = []
+    topicsError.value = apiError(cause, '加载研讨议题失败，请重试。')
+  } finally {
+    if (seq === topicsSeq) loadingTopics.value = false
   }
 }
 
 async function startTopic(topic: DebateTopicOption) {
   if (loading.value) return
+  const seq = ++startSeq
+  verdictSeq++
   loading.value = true
+  submitting.value = false
   error.value = ''
   verdict.value = null
   verdictText.value = ''
   try {
-    session.value = await learningApi.startArchitectureDebate({
+    const res = await learningApi.startArchitectureDebate({
       proConcept: topic.proConcept,
       conConcept: topic.conConcept,
       title: topic.title,
     })
+    if (seq !== startSeq) return
+    session.value = res
   } catch (cause) {
+    if (seq !== startSeq) return
     error.value = apiError(cause, '发起工程微研讨失败，请稍后重试。')
   } finally {
-    loading.value = false
+    if (seq === startSeq) loading.value = false
   }
 }
 
 async function submitVerdict() {
   if (!session.value?.debateId || verdictText.value.trim().length < 10 || submitting.value) return
+  const seq = ++verdictSeq
   submitting.value = true
   error.value = ''
   try {
-    verdict.value = await learningApi.submitDebateVerdict({
+    const res = await learningApi.submitDebateVerdict({
       debateId: session.value.debateId,
       verdictText: verdictText.value.trim(),
     })
+    if (seq !== verdictSeq) return
+    verdict.value = res
   } catch (cause) {
+    if (seq !== verdictSeq) return
     error.value = apiError(cause, '提交工程权衡裁决失败。')
   } finally {
-    submitting.value = false
+    if (seq === verdictSeq) submitting.value = false
   }
 }
 
-onMounted(() => {
+function onSessionChanged() {
+  startSeq++
+  verdictSeq++
+  loading.value = false
+  submitting.value = false
+  session.value = null
+  verdictText.value = ''
+  verdict.value = null
+  error.value = ''
   void loadTopics()
+}
+
+onMounted(() => {
+  window.addEventListener('session:changed', onSessionChanged)
+  void loadTopics()
+})
+
+onBeforeUnmount(() => {
+  topicsSeq++
+  startSeq++
+  verdictSeq++
+  window.removeEventListener('session:changed', onSessionChanged)
 })
 </script>
 
@@ -66,7 +111,7 @@ onMounted(() => {
     <header class="db-head">
       <div class="db-title">
         <MessageSquareText :size="16" aria-hidden="true" />
-        <h1>双视角工程架构微研讨沙盒（OpenMAIC）</h1>
+        <h2>双视角工程架构微研讨沙盒（OpenMAIC）</h2>
         <p class="section-description db-sub">方案倡导者与架构审查官基于课程图谱证据立论，由你完成工程权衡裁决</p>
       </div>
       <div class="db-topic-chips">
@@ -76,6 +121,7 @@ onMounted(() => {
           type="button"
           class="db-topic-chip"
           :class="{ active: session?.title === t.title }"
+          :aria-pressed="session?.title === t.title"
           :disabled="loading"
           :data-testid="`debate-topic-${t.topicId}`"
           @click="startTopic(t)"
@@ -85,12 +131,21 @@ onMounted(() => {
       </div>
     </header>
 
+    <div v-if="topicsError" class="db-error" role="alert">
+      <AlertCircle :size="13" aria-hidden="true" />
+      <span>{{ topicsError }}</span>
+      <button type="button" class="db-retry-btn" @click="loadTopics">
+        <RotateCcw :size="12" aria-hidden="true" />
+        <span>重试加载</span>
+      </button>
+    </div>
     <p v-if="error" class="db-error" role="alert">
       <AlertCircle :size="13" aria-hidden="true" />
       <span>{{ error }}</span>
     </p>
 
-    <div v-if="!session" class="db-empty">
+    <ContentSkeleton v-if="loadingTopics || (loading && !session)" variant="cards" :delay-ms="0" label="正在准备双视角工程研讨立论…" />
+    <div v-else-if="!session" class="db-empty">
       请选择上方任一经典软件工程权衡议题，开启双角色循证微研讨。
     </div>
     <template v-else>
@@ -212,11 +267,25 @@ onMounted(() => {
 
 .db-error {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   color: var(--danger);
   font-size: 12px;
+}
+.db-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
 }
 
 .db-empty {

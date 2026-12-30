@@ -558,8 +558,9 @@ describe('TutorView', () => {
   it('switches between free chat and feynman teach-back panel and prefills entity from query without auto-submitting', async () => {
     const wrapper = await mountPage('/tutor?activity=feynman&courseId=3&entity=数据流图')
     await flushPromises()
-
-    expect(wrapper.find('[data-testid="feynman-panel"]').exists()).toBe(true)
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="feynman-panel"]').exists()).toBe(true)
+    })
     expect(learning.evaluateFeynmanExplanation).not.toHaveBeenCalled()
     expect((wrapper.get('[data-testid="feynman-topic-input"]').element as HTMLInputElement).value).toBe('数据流图')
     expect(wrapper.find('.tutor-mode-selector').exists()).toBe(false)
@@ -582,7 +583,9 @@ describe('TutorView', () => {
 
     const wrapper = await mountPage('/tutor?activity=feynman&entity=数据流图')
     await flushPromises()
-    expect(wrapper.find('[data-testid="feynman-panel"]').exists()).toBe(true)
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="feynman-panel"]').exists()).toBe(true)
+    })
 
     await wrapper.get('.tutor-session-select').trigger('click')
     await flushPromises()
@@ -786,6 +789,9 @@ describe('TutorView', () => {
     expect(wrapper.get('[data-testid="tutor-teacher-unread-badge"]').text()).toBe('1')
     await wrapper.get('[data-testid="tutor-activity-teacher"]').trigger('click')
     await flushPromises()
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="tutor-teacher-qa-panel"]').exists()).toBe(true)
+    })
 
     expect(wrapper.get('[data-testid="tutor-teacher-qa-panel"]').text()).toContain('领域事件用于限界上下文内解耦')
     expect(wrapper.get('[data-testid="tutor-teacher-qa-panel"]').text()).not.toContain('AI 助教当时的保守说明')
@@ -1222,6 +1228,9 @@ describe('TutorView', () => {
 
     await wrapper.get('[data-testid="tutor-workspace-toggle"]').trigger('click')
     await flushPromises()
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="tutor-workspace-drawer"]').exists()).toBe(true)
+    })
     expect(wrapper.get('[data-testid="tutor-workspace-drawer"]').isVisible()).toBe(true)
     expect(wrapper.get('[data-testid="tutor-workspace-backdrop"]').isVisible()).toBe(true)
     expect(wrapper.get('.tutor-workspace').classes()).not.toContain('is-workspace-open')
@@ -1246,6 +1255,9 @@ describe('TutorView', () => {
 
     await wrapper.get('[data-testid="tutor-workspace-toggle"]').trigger('click')
     await flushPromises()
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="tutor-workspace-drawer"]').exists()).toBe(true)
+    })
     expect(wrapper.get('[data-testid="tutor-workspace-drawer"]').isVisible()).toBe(true)
 
     window.dispatchEvent(new Event('session:changed'))
@@ -1414,6 +1426,9 @@ describe('TutorView', () => {
     // 打开产物工作区挂载本机目录并引用文件到提问
     await wrapper.get('[data-testid="tutor-workspace-toggle"]').trigger('click')
     await flushPromises()
+    await vi.waitFor(() => {
+      expect(wrapper.find('[data-testid="tutor-local-dir-mount"]').exists()).toBe(true)
+    })
     await wrapper.get('[data-testid="tutor-local-dir-mount"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="tutor-local-dir-name"]').text()).toBe('软工复习目录')

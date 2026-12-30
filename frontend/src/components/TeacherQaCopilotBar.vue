@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { Sparkles, Check, AlertCircle } from '@lucide/vue'
 import { apiError, learningApi } from '../api/client'
 import type { TeacherQaDraftResponse, TeacherQaDraftStrategy } from '../api/types'
@@ -27,24 +27,49 @@ const loading = ref(false)
 const error = ref('')
 const draftResult = ref<TeacherQaDraftResponse | null>(null)
 const applied = ref(false)
+let draftSeq = 0
+
+function resetDraftState() {
+  draftSeq++
+  loading.value = false
+  error.value = ''
+  draftResult.value = null
+  applied.value = false
+  learnerWeakContext.value = ''
+}
+
+watch(
+  () => [props.questionId, props.questionText] as const,
+  () => {
+    resetDraftState()
+  },
+)
+
+onBeforeUnmount(() => {
+  draftSeq++
+})
 
 async function generateDraft() {
   if (props.disabled || loading.value || !props.questionText.trim()) return
+  const seq = ++draftSeq
   loading.value = true
   error.value = ''
   applied.value = false
   try {
-    draftResult.value = await learningApi.draftTeacherQaReply({
+    const res = await learningApi.draftTeacherQaReply({
       ...(props.questionId ? { questionId: props.questionId } : {}),
       questionText: props.questionText.trim(),
       ...(props.knowledgePointHint?.trim() ? { knowledgePointHint: props.knowledgePointHint.trim() } : {}),
       strategy: selectedStrategy.value,
       ...(learnerWeakContext.value.trim() ? { learnerWeakContext: learnerWeakContext.value.trim() } : {}),
     })
+    if (seq !== draftSeq) return
+    draftResult.value = res
   } catch (cause) {
+    if (seq !== draftSeq) return
     error.value = apiError(cause, 'AI 副驾驶起草失败，请稍后重试或直接人工撰写。')
   } finally {
-    loading.value = false
+    if (seq === draftSeq) loading.value = false
   }
 }
 
@@ -70,6 +95,7 @@ function applyDraft() {
           type="button"
           class="qa-copilot-chip"
           :class="{ active: selectedStrategy === s.key }"
+          :aria-pressed="selectedStrategy === s.key"
           :title="s.desc"
           :disabled="disabled || loading"
           :data-testid="`copilot-strategy-${s.key}`"

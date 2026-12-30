@@ -26,7 +26,8 @@ import {
 } from '../domain/masteryRetention'
 
 const emit = defineEmits<{ navigate: [view: string, entity?: string] }>()
-const { points, overview, loading, refreshing, error, reload } = useLearningMetrics()
+const { points, overview, dueReviewCount, dueFlashcardCount, loading, refreshing, error, reload } = useLearningMetrics()
+const loopPendingReviewCount = computed(() => Math.max(0, Number(overview.value?.wrongCount || 0)) + Math.max(0, Number(dueReviewCount?.value || 0)) + Math.max(0, Number(dueFlashcardCount?.value || 0)))
 const now = ref(new Date())
 let clock: ReturnType<typeof setInterval> | undefined
 onMounted(() => { clock = setInterval(() => { now.value = new Date() }, 60_000) })
@@ -205,10 +206,11 @@ onBeforeUnmount(() => {
     />
     <RevealSection tag="section" class="dashboard-hero" :delay="45" aria-label="课程学习概览">
       <div class="section-title-row"><h2>快捷继续学习</h2><button class="text-button" @click="emit('navigate', 'knowledge')">探索知识 <ArrowUpRight :size="16" /></button></div>
-      <section class="learning-next-strip" aria-label="继续学习入口">
-        <RouterLink class="learning-next-card next-primary" :to="lastLearningHref"><span class="next-icon"><BookOpen :size="17" /></span><span><small>继续上次学习</small><strong>{{ lastContext ? '回到上次阅读的小节' : '选择课程开始阅读' }}</strong></span><ArrowUpRight :size="16" /></RouterLink>
-        <RouterLink class="learning-next-card" to="/review"><span class="next-icon next-warm"><RotateCcw :size="17" /></span><span><small>今日待复习</small><strong>{{ overview?.wrongCount ? '有 ' + overview.wrongCount + ' 道错题待处理' : '查看到期复习队列' }}</strong></span><ArrowUpRight :size="16" /></RouterLink>
-        <RouterLink class="learning-next-card" :to="nextPracticeHref"><span class="next-icon next-blue"><CalendarCheck :size="17" /></span><span><small>推荐下一步</small><strong>{{ nextPoint ? '练习“' + nextPoint.name + '”' : '打开专项练习' }}</strong></span><ArrowUpRight :size="16" /></RouterLink>
+      <section class="learning-next-strip dash-loop-strip" data-testid="dashboard-loop-strip" aria-label="四步学习闭环导览">
+        <RouterLink class="learning-next-card next-primary" :to="lastLearningHref"><span class="next-icon"><BookOpen :size="17" /></span><span><small>01 · 学读与图谱</small><strong>{{ lastContext ? '回到上次阅读的小节' : '选择课程开始阅读' }}</strong></span><ArrowUpRight :size="16" /></RouterLink>
+        <RouterLink class="learning-next-card" to="/tutor"><span class="next-icon next-blue"><BrainCircuit :size="17" /></span><span><small>02 · 助教与费曼</small><strong>图谱答疑或架构微研讨</strong></span><ArrowUpRight :size="16" /></RouterLink>
+        <RouterLink class="learning-next-card" :to="nextPracticeHref"><span class="next-icon"><CalendarCheck :size="17" /></span><span><small>03 · 练习与 V 模型</small><strong>{{ nextPoint ? '攻克“' + nextPoint.name + '”与实训' : '打开综合实训工坊' }}</strong></span><ArrowUpRight :size="16" /></RouterLink>
+        <RouterLink class="learning-next-card" to="/review"><span class="next-icon next-warm"><RotateCcw :size="17" /></span><span><small>04 · 错题与复习</small><strong>{{ overview?.wrongCount ? '有 ' + overview.wrongCount + ' 道错题待处理' : (loopPendingReviewCount > 0 ? loopPendingReviewCount + ' 项待复习闭环' : '队列清爽，保持节奏') }}</strong></span><ArrowUpRight :size="16" /></RouterLink>
       </section>
     </RevealSection>
     <RevealSection v-if="focusPoints.length" tag="section" class="content-section dash-focus-section" :delay="65" aria-label="知识点掌握聚焦轮巡">
@@ -332,6 +334,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.dash-loop-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:1180px){.dash-loop-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:620px){.dash-loop-strip{grid-template-columns:1fr}}
 .dash-focus-section{display:grid;gap:14px}
 .dash-focus-wrap{display:grid;gap:14px;min-width:0}
 .dash-focus-head{display:flex;align-items:center;gap:10px;width:100%;min-width:0}

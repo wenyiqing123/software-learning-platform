@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { TrendingUp, Trash2 } from '@lucide/vue'
-import { learningApi } from '../api/client'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { AlertCircle, RotateCcw, TrendingUp, Trash2 } from '@lucide/vue'
+import { apiError, learningApi } from '../api/client'
 import type { DialogueTrajectorySnapshot } from '../api/types'
 
 const loading = ref(false)
+const error = ref('')
 const snapshot = ref<DialogueTrajectorySnapshot | null>(null)
 const clearing = ref(false)
+let loadSeq = 0
 
 function trendLabel(trend: string): string {
   if (trend === 'IMPROVING') return '稳步上升'
@@ -16,28 +18,48 @@ function trendLabel(trend: string): string {
 
 async function load() {
   if (typeof learningApi.getDialogueTrajectory !== 'function') return
+  const seq = ++loadSeq
   loading.value = true
+  error.value = ''
   try {
-    snapshot.value = await learningApi.getDialogueTrajectory()
-  } catch {
+    const res = await learningApi.getDialogueTrajectory()
+    if (seq !== loadSeq) return
+    snapshot.value = res
+  } catch (cause) {
+    if (seq !== loadSeq) return
     snapshot.value = null
+    error.value = apiError(cause, '读取对话理解证据轨迹失败，请重试。')
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
 async function clearTrajectory() {
   if (clearing.value || typeof learningApi.clearDialogueTrajectory !== 'function') return
   clearing.value = true
+  error.value = ''
   try {
     snapshot.value = await learningApi.clearDialogueTrajectory()
+  } catch (cause) {
+    error.value = apiError(cause, '清空轨迹失败，请稍后重试。')
   } finally {
     clearing.value = false
   }
 }
 
-onMounted(() => {
+function onSessionChanged() {
+  snapshot.value = null
   void load()
+}
+
+onMounted(() => {
+  window.addEventListener('session:changed', onSessionChanged)
+  void load()
+})
+
+onBeforeUnmount(() => {
+  loadSeq++
+  window.removeEventListener('session:changed', onSessionChanged)
 })
 </script>
 
@@ -62,6 +84,14 @@ onMounted(() => {
       </button>
     </div>
 
+    <div v-if="error" class="dt-error" role="alert">
+      <AlertCircle :size="13" aria-hidden="true" />
+      <span>{{ error }}</span>
+      <button type="button" class="dt-clear-btn" @click="load">
+        <RotateCcw :size="12" aria-hidden="true" />
+        <span>重试</span>
+      </button>
+    </div>
     <p v-if="loading" class="dt-empty">正在读取对话理解证据轨迹…</p>
     <p v-else-if="!snapshot?.entries?.length" class="dt-empty">
       暂无自由问答轨迹记录。前往「AI 学习助教」进行概念讨论后，系统将按概念聚合你的理解证据变化趋势（不保留对话原文）。
@@ -135,6 +165,15 @@ onMounted(() => {
   color: var(--text-muted);
   font-size: 12px;
   cursor: pointer;
+}
+
+.dt-error {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--danger);
+  font-size: 12px;
 }
 
 .dt-empty {

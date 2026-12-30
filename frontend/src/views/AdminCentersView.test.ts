@@ -6,22 +6,26 @@ import AdminContentCenterView from './AdminContentCenterView.vue'
 import AdminExperimentCenterView from './AdminExperimentCenterView.vue'
 import { resetAdminUnresolvedCount, sharedAdminUnresolvedCount, useAdminUnresolvedCount } from '../composables/useAdminUnresolvedCount'
 
-vi.mock('./AdminView.vue', () => ({ default: { template: '<div data-testid="course-center" />' } }))
-vi.mock('./QuestionBankView.vue', () => ({ default: { template: '<div data-testid="question-center" />' } }))
-vi.mock('./AdminDiagnosisView.vue', () => ({ default: { template: '<div data-testid="diagnosis-center" />' } }))
-vi.mock('./MicroLessonAdminView.vue', () => ({ default: { template: '<div data-testid="micro-center" />' } }))
-vi.mock('./AdminCoverageAuditView.vue', () => ({ default: { template: '<div data-testid="coverage-center" />' } }))
+vi.mock('./AdminView.vue', () => ({ __esModule: true, __isTeleport: false, __isKeepAlive: false, __isSuspense: false, default: { template: '<div data-testid="course-center" />' } }))
+vi.mock('./QuestionBankView.vue', () => ({ __esModule: true, __isTeleport: false, __isKeepAlive: false, __isSuspense: false, default: { template: '<div data-testid="question-center" />' } }))
+vi.mock('./AdminDiagnosisView.vue', () => ({ __esModule: true, __isTeleport: false, __isKeepAlive: false, __isSuspense: false, default: { template: '<div data-testid="diagnosis-center" />' } }))
+vi.mock('./MicroLessonAdminView.vue', () => ({ __esModule: true, __isTeleport: false, __isKeepAlive: false, __isSuspense: false, default: { template: '<div data-testid="micro-center" />' } }))
+vi.mock('./AdminCoverageAuditView.vue', () => ({ __esModule: true, __isTeleport: false, __isKeepAlive: false, __isSuspense: false, default: { template: '<div data-testid="coverage-center" />' } }))
 vi.mock('./AdminUnresolvedQuestionsView.vue', () => ({
+  __esModule: true,
+  __isTeleport: false,
+  __isKeepAlive: false,
+  __isSuspense: false,
   default: defineComponent({
     emits: ['pending-change'],
     template: '<div data-testid="unresolved-center"><button type="button" data-testid="emit-pending-change" @click="$emit(\'pending-change\', 4)" /></div>',
   }),
 }))
-vi.mock('./AdminPptPipelineView.vue', () => ({ default: { template: '<div data-testid="ppt-pipeline-center" />' } }))
-vi.mock('./ExperimentsView.vue', () => ({ default: { template: '<div data-testid="experiment-center" />' } }))
-vi.mock('./ExperimentTaskAdminView.vue', () => ({ default: { template: '<div data-testid="task-center" />' } }))
-vi.mock('./EvaluationAdminView.vue', () => ({ default: { template: '<div data-testid="evaluation-center" />' } }))
-vi.mock('./AdminAgentObservabilityView.vue', () => ({ default: { template: '<div data-testid="observability-center" />' } }))
+vi.mock('./AdminPptPipelineView.vue', () => ({ __esModule: true, __isTeleport: false, __isKeepAlive: false, __isSuspense: false, default: { template: '<div data-testid="ppt-pipeline-center" />' } }))
+vi.mock('./ExperimentsView.vue', () => ({ __esModule: true, __isTeleport: false, __isKeepAlive: false, __isSuspense: false, default: { template: '<div data-testid="experiment-center" />' } }))
+vi.mock('./ExperimentTaskAdminView.vue', () => ({ __esModule: true, __isTeleport: false, __isKeepAlive: false, __isSuspense: false, default: { template: '<div data-testid="task-center" />' } }))
+vi.mock('./EvaluationAdminView.vue', () => ({ __esModule: true, __isTeleport: false, __isKeepAlive: false, __isSuspense: false, default: { template: '<div data-testid="evaluation-center" />' } }))
+vi.mock('./AdminAgentObservabilityView.vue', () => ({ __esModule: true, __isTeleport: false, __isKeepAlive: false, __isSuspense: false, default: { template: '<div data-testid="observability-center" />' } }))
 
 async function mountWith(component: any, path: string) {
   const router = createRouter({

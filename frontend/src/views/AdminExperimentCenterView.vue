@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import { useRoute } from 'vue-router'
 import SectionHeading from '../components/SectionHeading.vue'
-import ExperimentsView from './ExperimentsView.vue'
-import ExperimentTaskAdminView from './ExperimentTaskAdminView.vue'
-import EvaluationAdminView from './EvaluationAdminView.vue'
-import AdminAgentObservabilityView from './AdminAgentObservabilityView.vue'
+
+const ExperimentsView = defineAsyncComponent(() => import('./ExperimentsView.vue'))
+const ExperimentTaskAdminView = defineAsyncComponent(() => import('./ExperimentTaskAdminView.vue'))
+const EvaluationAdminView = defineAsyncComponent(() => import('./EvaluationAdminView.vue'))
+const AdminAgentObservabilityView = defineAsyncComponent(() => import('./AdminAgentObservabilityView.vue'))
 
 const route = useRoute()
 const tabs = [
