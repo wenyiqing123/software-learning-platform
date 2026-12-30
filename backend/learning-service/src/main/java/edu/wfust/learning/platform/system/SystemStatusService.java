@@ -1,7 +1,9 @@
 package edu.wfust.learning.platform.system;
 
 import edu.wfust.learning.platform.knowledge.PythonGraphClient;
+import edu.wfust.learning.platform.search.ElasticsearchRestClient;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.datasource.DataSourceUtils;
@@ -26,8 +28,20 @@ public class SystemStatusService {
             new Descriptor("ai", "大模型服务", "AI 助教和问答实验暂不可用，课程和题库仍可使用")
     );
 
+    private static final Descriptor ELASTICSEARCH_DESCRIPTOR = new Descriptor(
+            "elasticsearch",
+            "Elasticsearch 全文检索",
+            "全文高亮检索已自动降级为 MySQL 查询，课程和笔记仍可使用"
+    );
+
     private final Map<String, Supplier<Boolean>> probes;
     private final Clock clock;
+    private ElasticsearchRestClient elasticsearchClient;
+
+    @Autowired(required = false)
+    void setElasticsearchClient(ElasticsearchRestClient elasticsearchClient) {
+        this.elasticsearchClient = elasticsearchClient;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     public SystemStatusService(DataSource dataSource, StringRedisTemplate redis, RabbitTemplate rabbit,
@@ -56,9 +70,25 @@ public class SystemStatusService {
     }
 
     public Status current() {
-        List<Dependency> dependencies = DESCRIPTORS.stream()
-                .map(descriptor -> new Dependency(descriptor.key(), descriptor.label(), safeProbe(descriptor.key()), descriptor.impact()))
-                .toList();
+        var list = new java.util.ArrayList<Dependency>(DESCRIPTORS.size() + 1);
+        for (Descriptor descriptor : DESCRIPTORS) {
+            list.add(new Dependency(descriptor.key(), descriptor.label(), safeProbe(descriptor.key()), descriptor.impact()));
+        }
+        if (elasticsearchClient != null && elasticsearchClient.isEnabled()) {
+            boolean esUp = false;
+            try {
+                esUp = elasticsearchClient.isHealthy();
+            } catch (RuntimeException ignored) {
+                esUp = false;
+            }
+            list.add(new Dependency(
+                    ELASTICSEARCH_DESCRIPTOR.key(),
+                    ELASTICSEARCH_DESCRIPTOR.label(),
+                    esUp ? "UP" : "DOWN",
+                    ELASTICSEARCH_DESCRIPTOR.impact()
+            ));
+        }
+        List<Dependency> dependencies = List.copyOf(list);
         String overall = dependencies.stream().anyMatch(dependency -> dependency.key().equals("mysql") && dependency.isDown())
                 ? "DOWN"
                 : dependencies.stream().anyMatch(Dependency::isDown) ? "DEGRADED" : "UP";

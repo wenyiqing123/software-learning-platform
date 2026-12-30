@@ -17,6 +17,8 @@ import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
 import edu.wfust.learning.platform.mapper.MicroLessonMapper;
 import edu.wfust.learning.platform.mapper.QuizQuestionMapper;
+import edu.wfust.learning.platform.search.LongTextChangedEvent;
+import edu.wfust.learning.platform.search.SearchModels;
 import edu.wfust.learning.platform.seed.Space3TeachingAssetBootstrap;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -25,6 +27,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -53,6 +56,12 @@ public class MicroLessonService {
     private final CognitiveDiagnosisCycleMapper cycleMapper;
     private final RedisCacheClient cache;
     private final Space3TeachingAssetBootstrap assetBootstrap;
+    private ApplicationEventPublisher eventPublisher;
+
+    @Autowired(required = false)
+    void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
 
     public MicroLessonService(CourseMapper courses, CourseStudyMapper study, KnowledgePointMapper points,
                               QuizQuestionMapper questions, MicroLessonMapper drafts, PythonGraphClient graph,
@@ -190,6 +199,9 @@ public class MicroLessonService {
                     cache.bumpVersion(RedisKeys.teachingDashboardVersion(courseId));
                 }
             });
+        }
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(LongTextChangedEvent.upsert(SearchModels.DocType.MICRO_LESSON, id));
         }
         return view(current, sectionTitle(current));
     }

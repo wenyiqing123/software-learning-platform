@@ -10,6 +10,8 @@ import edu.wfust.learning.platform.mapper.FlashcardMapper;
 import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
 import edu.wfust.learning.platform.notes.LearningNotesMapper;
 import edu.wfust.learning.platform.notes.LearningNotesService;
+import edu.wfust.learning.platform.search.LongTextChangedEvent;
+import edu.wfust.learning.platform.search.SearchModels;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -17,6 +19,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -70,6 +73,12 @@ public class TutorUnresolvedQuestionService {
     private final RedisCacheClient cache;
     private final TransactionTemplate txTemplate;
     private final PythonGraphClient graphClient;
+    private ApplicationEventPublisher eventPublisher;
+
+    @Autowired(required = false)
+    void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
 
     public TutorUnresolvedQuestionService(JdbcTemplate db, UnresolvedQuestionNotificationBroker broker) {
         this(db, broker, (LearningNotesService) null, (LearningNotesMapper) null,
@@ -453,6 +462,9 @@ public class TutorUnresolvedQuestionService {
                 }, keyHolder);
 
                 long createdId = Objects.requireNonNull(keyHolder.getKey()).longValue();
+                if (eventPublisher != null) {
+                    eventPublisher.publishEvent(LongTextChangedEvent.upsert(SearchModels.DocType.TEACHER_QA, createdId));
+                }
                 return findStudentQuestion("WHERE q.id = ? AND q.student_id = ?", false, createdId, studentId).getFirst();
             });
         } catch (DuplicateKeyException ex) {
@@ -590,6 +602,9 @@ public class TutorUnresolvedQuestionService {
                 view.repliedAt(),
                 unread);
         publishAfterCommit(view.studentId(), notification);
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(LongTextChangedEvent.upsert(SearchModels.DocType.TEACHER_QA, questionId));
+        }
         return view;
     }
 

@@ -1,5 +1,9 @@
 package edu.wfust.learning.platform.notes;
 
+import edu.wfust.learning.platform.search.LongTextChangedEvent;
+import edu.wfust.learning.platform.search.SearchModels;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -16,7 +20,9 @@ import java.util.List;
 public class LearningNotesService {
     private final LearningNotesMapper mapper;
     private final ObjectMapper json;
+    private ApplicationEventPublisher eventPublisher;
     public LearningNotesService(LearningNotesMapper mapper, ObjectMapper json){this.mapper=mapper;this.json=json;}
+    @Autowired(required = false) void setEventPublisher(ApplicationEventPublisher eventPublisher){this.eventPublisher=eventPublisher;}
 
     public List<NoteView> list(long userId, Long sectionId, Long knowledgePointId) {
         if (sectionId != null) requireSection(sectionId);
@@ -31,7 +37,11 @@ public class LearningNotesService {
     public NoteView update(long userId, long id, NoteRequest request) { owned(userId,id); return save(userId,id,request); }
 
     @Transactional
-    public void delete(long userId, long id) { owned(userId,id); mapper.delete(id,userId); }
+    public void delete(long userId, long id) {
+        owned(userId,id);
+        mapper.delete(id,userId);
+        if (eventPublisher != null) eventPublisher.publishEvent(LongTextChangedEvent.delete(SearchModels.DocType.NOTE, id));
+    }
 
     public BookmarkView bookmark(long userId, Long sectionId, Long knowledgePointId) {
         Target target=target(sectionId,knowledgePointId);
@@ -60,7 +70,9 @@ public class LearningNotesService {
         List<String> tags=normalizeTags(request.tags());
         LearningNotesMapper.NoteRow row=new LearningNotesMapper.NoteRow(); row.setId(id);row.setUserId(userId);row.setSectionId(target.sectionId());row.setKnowledgePointId(target.knowledgePointId());row.setTitle(title);row.setContent(content);row.setTagsJson(write(tags));
         if(id==null) mapper.insert(row); else mapper.update(row);
-        return view(id==null?mapper.owned(row.getId(),userId):mapper.owned(id,userId));
+        long savedId = id == null ? row.getId() : id;
+        if (eventPublisher != null) eventPublisher.publishEvent(LongTextChangedEvent.upsert(SearchModels.DocType.NOTE, savedId));
+        return view(mapper.owned(savedId,userId));
     }
     private LearningNotesMapper.NoteRow owned(long userId,long id){LearningNotesMapper.NoteRow row=mapper.owned(id,userId);if(row==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"笔记不存在或不属于当前用户");return row;}
     private void requireSection(Long id){if(id==null||mapper.sectionExists(id)==0)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"学习小节不存在");}

@@ -77,3 +77,16 @@ ai:
 logging:
   pattern:
     level: "%5p [%X{traceId:-}]"
+
+slp:
+  elasticsearch:
+    enabled: ${ELASTICSEARCH_ENABLED:false}
+    uris: ${ELASTICSEARCH_URIS:http://127.0.0.1:9200}
+    username: ${ELASTICSEARCH_USERNAME:}
+    password: ${ELASTICSEARCH_PASSWORD:}
+    api-key: ${ELASTICSEARCH_API_KEY:}
+    ca-cert-path: ${ELASTICSEARCH_CA_CERT_PATH:}
+    index-name: ${ELASTICSEARCH_INDEX:slp_longtext_v1}
+    analyzer: ${ELASTICSEARCH_ANALYZER:slp_cn_analyzer}
+    connect-timeout: ${ELASTICSEARCH_CONNECT_TIMEOUT:2s}
+    read-timeout: ${ELASTICSEARCH_READ_TIMEOUT:5s}

@@ -1,6 +1,10 @@
 package edu.wfust.learning.platform.tutor;
 
+import edu.wfust.learning.platform.search.LongTextChangedEvent;
+import edu.wfust.learning.platform.search.SearchModels;
 import jakarta.validation.constraints.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -16,7 +20,9 @@ import java.util.*;
 public class TutorSessionService {
     private final JdbcTemplate db;
     private final ObjectMapper json;
+    private ApplicationEventPublisher eventPublisher;
     public TutorSessionService(JdbcTemplate db, ObjectMapper json) { this.db = db; this.json = json; }
+    @Autowired(required = false) void setEventPublisher(ApplicationEventPublisher eventPublisher) { this.eventPublisher = eventPublisher; }
     public record SessionView(long id, String title, LocalDateTime createdAt, LocalDateTime updatedAt) { }
     public record MessageView(long id, String role, String content, String mode, Map<String,Object> metadata, LocalDateTime createdAt) { }
     public record MessageInput(@NotBlank @Pattern(regexp="USER|ASSISTANT") String role,
@@ -57,9 +63,19 @@ public class TutorSessionService {
         GeneratedKeyHolder key=new GeneratedKeyHolder();
         db.update(connection->{var ps=connection.prepareStatement("INSERT INTO ai_message(session_id,role,content,mode,metadata_json) VALUES(?,?,?,?,?)",new String[]{"id"});ps.setLong(1,id);ps.setString(2,input.role());ps.setString(3,input.content());ps.setString(4,input.mode());ps.setString(5,metadata);return ps;},key);
         db.update("UPDATE ai_session SET updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?",id,userId);
-        return new MessageView(Objects.requireNonNull(key.getKey()).longValue(),input.role(),input.content(),input.mode(),read(metadata),LocalDateTime.now());
+        long messageId = Objects.requireNonNull(key.getKey()).longValue();
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(LongTextChangedEvent.upsert(SearchModels.DocType.TUTOR_MESSAGE, messageId));
+        }
+        return new MessageView(messageId,input.role(),input.content(),input.mode(),read(metadata),LocalDateTime.now());
     }
-    @Transactional public void delete(long userId,long id) { owned(userId,id);db.update("DELETE FROM ai_session WHERE id=? AND user_id=?",id,userId); }
+    @Transactional public void delete(long userId,long id) {
+        owned(userId,id);
+        db.update("DELETE FROM ai_session WHERE id=? AND user_id=?",id,userId);
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(LongTextChangedEvent.deleteSessionMessages(id));
+        }
+    }
     private SessionView owned(long userId,long id) {
         var rows=db.query("SELECT * FROM ai_session WHERE id=? AND user_id=?",(rs,n)->new SessionView(rs.getLong("id"),rs.getString("title"),rs.getTimestamp("created_at").toLocalDateTime(),rs.getTimestamp("updated_at").toLocalDateTime()),id,userId);
         if(rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"会话不存在");
