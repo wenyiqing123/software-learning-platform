@@ -42,6 +42,41 @@ public final class RedisKeys {
         return PREFIX + "catalog:courses";
     }
 
+    public static String courseOutline(String catalogVersion, long courseId) {
+        String safeVersion = (catalogVersion == null || catalogVersion.isBlank()) ? "v0" : catalogVersion.trim();
+        return PREFIX + "course:outline:" + safeVersion + ":" + courseId;
+    }
+
+    public static String knowledgePointCatalog(String catalogVersion, Long courseId) {
+        String safeVersion = (catalogVersion == null || catalogVersion.isBlank()) ? "v0" : catalogVersion.trim();
+        return PREFIX + "catalog:kp:" + safeVersion + ":" + (courseId == null ? "all" : courseId);
+    }
+
+    public static String publishedMicroLesson(String catalogVersion, long courseId, long sectionId) {
+        String safeVersion = (catalogVersion == null || catalogVersion.isBlank()) ? "v0" : catalogVersion.trim();
+        return PREFIX + "micro:pub:" + safeVersion + ":" + courseId + ":" + sectionId;
+    }
+
+    public static String userReportVersion(long userId) {
+        return PREFIX + "ver:report:" + userId;
+    }
+
+    public static String learningReport(long userId, String userVer, String catalogVer, Long courseId, int days) {
+        String safeUserVer = (userVer == null || userVer.isBlank()) ? "v0" : userVer.trim();
+        String safeCatalogVer = (catalogVer == null || catalogVer.isBlank()) ? "v0" : catalogVer.trim();
+        return PREFIX + "report:" + userId + ":" + safeUserVer + ":" + safeCatalogVer + ":" + (courseId == null ? "all" : courseId) + ":" + days;
+    }
+
+    public static String learningPortfolio(long userId, String userVer, String catalogVer, Long courseId, int days) {
+        String safeUserVer = (userVer == null || userVer.isBlank()) ? "v0" : userVer.trim();
+        String safeCatalogVer = (catalogVer == null || catalogVer.isBlank()) ? "v0" : catalogVer.trim();
+        return PREFIX + "portfolio:" + userId + ":" + safeUserVer + ":" + safeCatalogVer + ":" + (courseId == null ? "all" : courseId) + ":" + days;
+    }
+
+    public static String esReconcileLock() {
+        return PREFIX + "lock:es-reconcile";
+    }
+
     public static String graphEntity(String normalizedEntity) {
         return PREFIX + "graph:entity:" + sha256Hex(normalizedEntity == null ? "" : normalizedEntity);
     }

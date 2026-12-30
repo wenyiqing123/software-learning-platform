@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 @Validated
 public class CourseController {
     private static final Duration COURSE_CACHE_TTL = Duration.ofMinutes(10);
+    private static final Duration KP_CATALOG_CACHE_TTL = Duration.ofMinutes(15);
 
     private final CourseMapper courseMapper;
     private final KnowledgePointMapper knowledgePointMapper;
@@ -86,9 +87,6 @@ public class CourseController {
     @org.springframework.security.access.prepost.PreAuthorize("hasRole('STUDENT')")
     @GetMapping("/knowledge/points")
     public List<KnowledgePointView> knowledgePoints(@RequestParam(required = false) Long courseId, Authentication authentication) {
-        QueryWrapper<KnowledgePointEntity> query = new QueryWrapper<KnowledgePointEntity>().eq("enabled", true)
-                .inSql("course_id", "SELECT id FROM course WHERE enabled = 1").orderByAsc("sort_order");
-        if (courseId != null) query.eq("course_id", courseId);
         long userId = Long.parseLong(authentication.getName());
         Map<Long, MasteryRetentionPolicy.RetentionSnapshot> retentionByPoint = masteryMapper
                 .selectList(new QueryWrapper<KnowledgeMasteryEntity>().eq("user_id", userId))
@@ -98,18 +96,19 @@ public class CourseController {
                         row -> retentionPolicy.evaluate(row, clock),
                         (first, second) -> second
                 ));
-        return knowledgePointMapper.selectList(query).stream()
+        List<CachedKnowledgePoint> catalogPoints = loadEnabledKnowledgePoints(courseId);
+        return catalogPoints.stream()
                 .map(point -> {
                     MasteryRetentionPolicy.RetentionSnapshot snapshot =
-                            retentionByPoint.getOrDefault(point.getId(), MasteryRetentionPolicy.RetentionSnapshot.EMPTY);
+                            retentionByPoint.getOrDefault(point.id(), MasteryRetentionPolicy.RetentionSnapshot.EMPTY);
                     return new KnowledgePointView(
-                            point.getId(),
-                            point.getCourseId(),
-                            point.getChapterId(),
-                            point.getName(),
-                            point.getGraphEntity(),
-                            point.getDescription(),
-                            point.getSortOrder(),
+                            point.id(),
+                            point.courseId(),
+                            point.chapterId(),
+                            point.name(),
+                            point.graphEntity(),
+                            point.description(),
+                            point.sortOrder(),
                             snapshot.currentMastery(),
                             snapshot.peakMastery(),
                             snapshot.effectiveMastery(),
@@ -119,6 +118,37 @@ public class CourseController {
                 })
                 .toList();
     }
+
+    private List<CachedKnowledgePoint> loadEnabledKnowledgePoints(Long courseId) {
+        if (cache != null) {
+            String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
+            String key = RedisKeys.knowledgePointCatalog(catalogVer, courseId);
+            var cached = cache.get(key, new TypeReference<List<CachedKnowledgePoint>>() { });
+            if (cached.isPresent()) {
+                return cached.get();
+            }
+            List<CachedKnowledgePoint> loaded = queryEnabledKnowledgePoints(courseId);
+            cache.set(key, loaded, KP_CATALOG_CACHE_TTL);
+            return loaded;
+        }
+        return queryEnabledKnowledgePoints(courseId);
+    }
+
+    private List<CachedKnowledgePoint> queryEnabledKnowledgePoints(Long courseId) {
+        QueryWrapper<KnowledgePointEntity> query = new QueryWrapper<KnowledgePointEntity>().eq("enabled", true)
+                .inSql("course_id", "SELECT id FROM course WHERE enabled = 1").orderByAsc("sort_order");
+        if (courseId != null) query.eq("course_id", courseId);
+        return knowledgePointMapper.selectList(query).stream()
+                .map(point -> new CachedKnowledgePoint(
+                        point.getId(), point.getCourseId(), point.getChapterId(),
+                        point.getName(), point.getGraphEntity(), point.getDescription(),
+                        point.getSortOrder(), point.getPrerequisitesJson()
+                ))
+                .toList();
+    }
+
+    public record CachedKnowledgePoint(Long id, Long courseId, Long chapterId, String name, String graphEntity,
+                                       String description, Integer sortOrder, String prerequisitesJson) { }
 
     public record CourseView(Long id, String code, String name, String term, String description, Integer graphSpaceId) { }
 

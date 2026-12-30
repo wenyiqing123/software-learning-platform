@@ -612,6 +612,7 @@ public class WrongQuestionClosedLoopService {
             cache.runAfterCommit(() -> {
                 cache.delete(RedisKeys.dashboardOverview(userId), RedisKeys.recommendation(userId));
                 cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+                cache.bumpVersion(RedisKeys.userReportVersion(userId));
             });
         }
 

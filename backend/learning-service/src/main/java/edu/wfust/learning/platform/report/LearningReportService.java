@@ -1,6 +1,8 @@
 package edu.wfust.learning.platform.report;
 
 import edu.wfust.learning.common.CsvSanitizer;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.diagnosis.DiagnosisModels;
 import edu.wfust.learning.platform.entity.CourseEntity;
 import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
@@ -17,6 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -29,6 +32,7 @@ import java.util.Objects;
 @Service
 public class LearningReportService {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Duration REPORT_CACHE_TTL = Duration.ofMinutes(3);
     private static final Comparator<RetentionWarningView> RETENTION_RISK_ORDER = Comparator
             .comparingInt((RetentionWarningView v) -> retentionUrgencyRank(v.reviewUrgency(), v.effectiveMastery(), v.dueReviewCount()))
             .thenComparingDouble(RetentionWarningView::effectiveMastery)
@@ -40,6 +44,12 @@ public class LearningReportService {
     private final CognitiveDiagnosisMapper diagnosisMapper;
     private final Clock clock;
     private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
+    private RedisCacheClient cache;
+
+    @Autowired(required = false)
+    void setCache(RedisCacheClient cache) {
+        this.cache = cache;
+    }
 
     public LearningReportService(LearningReportMapper mapper, CourseMapper courses, Clock clock) {
         this(mapper, courses, clock, null);
@@ -55,6 +65,19 @@ public class LearningReportService {
     }
 
     public ReportView report(long userId, int days, Long courseId) {
+        if (cache != null && days >= 1 && days <= 30) {
+            String userVer = cache.currentVersion(RedisKeys.userReportVersion(userId));
+            String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
+            String key = RedisKeys.learningReport(userId, userVer, catalogVer, courseId, days);
+            var cached = cache.get(key, ReportView.class);
+            if (cached.isPresent()) {
+                return cached.get();
+            }
+            List<LearningReportMapper.KnowledgeSummary> rawKnowledge = safeList(mapper.knowledge(userId, courseId));
+            ReportView computed = buildReportView(userId, days, courseId, rawKnowledge);
+            cache.set(key, computed, REPORT_CACHE_TTL);
+            return computed;
+        }
         List<LearningReportMapper.KnowledgeSummary> rawKnowledge = safeList(mapper.knowledge(userId, courseId));
         return buildReportView(userId, days, courseId, rawKnowledge);
     }
@@ -63,6 +86,22 @@ public class LearningReportService {
      * 按当前登录学生实时聚合个人学习成长档案 / 考前复习讲义数据（只读、零迁移、仅返回学生个人可见信息）。
      */
     public StudyPortfolioView portfolio(long userId, int days, Long courseId) {
+        if (cache != null && days >= 1 && days <= 30) {
+            String userVer = cache.currentVersion(RedisKeys.userReportVersion(userId));
+            String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
+            String key = RedisKeys.learningPortfolio(userId, userVer, catalogVer, courseId, days);
+            var cached = cache.get(key, StudyPortfolioView.class);
+            if (cached.isPresent()) {
+                return cached.get();
+            }
+            StudyPortfolioView computed = buildPortfolioView(userId, days, courseId);
+            cache.set(key, computed, REPORT_CACHE_TTL);
+            return computed;
+        }
+        return buildPortfolioView(userId, days, courseId);
+    }
+
+    private StudyPortfolioView buildPortfolioView(long userId, int days, Long courseId) {
         List<LearningReportMapper.KnowledgeSummary> rawKnowledge = safeList(mapper.knowledge(userId, courseId));
         ReportView base = buildReportView(userId, days, courseId, rawKnowledge);
         return new StudyPortfolioView(

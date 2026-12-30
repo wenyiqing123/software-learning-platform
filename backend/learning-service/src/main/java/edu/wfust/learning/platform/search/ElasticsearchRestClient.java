@@ -28,6 +28,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 
 /**
@@ -41,16 +42,36 @@ public class ElasticsearchRestClient {
 
     private final ElasticsearchProperties properties;
     private final ObjectMapper json;
+    private final ElasticsearchCircuitBreaker circuitBreaker;
+    private final ReentrantLock clientLock = new ReentrantLock();
     private volatile RestClient cachedClient;
 
     @Autowired
     public ElasticsearchRestClient(ElasticsearchProperties properties, ObjectMapper json) {
+        this(properties, json, new ElasticsearchCircuitBreaker(
+                properties == null ? 3 : properties.getCircuitFailureThreshold(),
+                Duration.ofSeconds(properties == null ? 30 : Math.max(1, properties.getCircuitOpenSeconds()))
+        ));
+    }
+
+    ElasticsearchRestClient(ElasticsearchProperties properties, ObjectMapper json, ElasticsearchCircuitBreaker circuitBreaker) {
         this.properties = properties;
         this.json = json;
+        this.circuitBreaker = circuitBreaker == null
+                ? new ElasticsearchCircuitBreaker(3, Duration.ofSeconds(30))
+                : circuitBreaker;
     }
 
     public boolean isEnabled() {
         return properties != null && properties.isEnabled();
+    }
+
+    public String circuitState() {
+        return circuitBreaker.stateName();
+    }
+
+    public boolean isCircuitOpen() {
+        return circuitBreaker.state() == ElasticsearchCircuitBreaker.State.OPEN;
     }
 
     public String indexName() {
@@ -141,23 +162,39 @@ public class ElasticsearchRestClient {
 
     public void upsert(SearchModels.LongTextDocument doc) {
         if (doc == null) return;
-        String encodedId = encodePathSegment(doc.docId());
-        client().put()
-                .uri("/" + indexName() + "/_doc/" + encodedId)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(json.writeValueAsString(toSourceMap(doc)))
-                .retrieve()
-                .toBodilessEntity();
+        ensureCircuitAllows();
+        try {
+            String encodedId = encodePathSegment(doc.docId());
+            client().put()
+                    .uri("/" + indexName() + "/_doc/" + encodedId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(json.writeValueAsString(toSourceMap(doc)))
+                    .retrieve()
+                    .toBodilessEntity();
+            circuitBreaker.recordSuccess();
+        } catch (RuntimeException ex) {
+            recordCircuitFailureIfTransient(ex);
+            throw ex;
+        }
     }
 
     public void deleteById(String docId) {
         if (docId == null || docId.isBlank()) return;
+        ensureCircuitAllows();
         try {
             client().delete()
                     .uri("/" + indexName() + "/_doc/" + encodePathSegment(docId))
                     .exchange((req, resp) -> null);
+            circuitBreaker.recordSuccess();
         } catch (RestClientResponseException ex) {
-            if (ex.getStatusCode().value() == 404) return;
+            if (ex.getStatusCode().value() == 404) {
+                circuitBreaker.recordSuccess();
+                return;
+            }
+            recordCircuitFailureIfTransient(ex);
+            throw ex;
+        } catch (RuntimeException ex) {
+            recordCircuitFailureIfTransient(ex);
             throw ex;
         }
     }
@@ -183,6 +220,7 @@ public class ElasticsearchRestClient {
 
     public int bulkUpsert(List<SearchModels.LongTextDocument> docs) {
         if (docs == null || docs.isEmpty()) return 0;
+        ensureCircuitAllows();
         String idx = indexName();
         StringBuilder ndjson = new StringBuilder(docs.size() * 256);
         for (SearchModels.LongTextDocument doc : docs) {
@@ -191,19 +229,25 @@ public class ElasticsearchRestClient {
                     .append(json.writeValueAsString(toSourceMap(doc)))
                     .append('\n');
         }
-        String respBody = client().post()
-                .uri("/_bulk?refresh=wait_for")
-                .contentType(MediaType.parseMediaType("application/x-ndjson"))
-                .body(ndjson.toString())
-                .retrieve()
-                .body(String.class);
-        if (respBody != null && !respBody.isBlank()) {
-            JsonNode root = json.readTree(respBody);
-            if (root.path("errors").asBoolean(false)) {
-                log.warn("Elasticsearch bulk upsert completed with partial errors for index {}", idx);
+        try {
+            String respBody = client().post()
+                    .uri("/_bulk?refresh=wait_for")
+                    .contentType(MediaType.parseMediaType("application/x-ndjson"))
+                    .body(ndjson.toString())
+                    .retrieve()
+                    .body(String.class);
+            if (respBody != null && !respBody.isBlank()) {
+                JsonNode root = json.readTree(respBody);
+                if (root.path("errors").asBoolean(false)) {
+                    log.warn("Elasticsearch bulk upsert completed with partial errors for index {}", idx);
+                }
             }
+            circuitBreaker.recordSuccess();
+            return docs.size();
+        } catch (RuntimeException ex) {
+            recordCircuitFailureIfTransient(ex);
+            throw ex;
         }
-        return docs.size();
     }
 
     public long countDocuments() {
@@ -227,6 +271,7 @@ public class ElasticsearchRestClient {
             SearchModels.DocType typeFilter,
             int limit
     ) {
+        ensureCircuitAllows();
         long startNs = System.nanoTime();
         List<Map<String, Object>> visibilityClauses = new ArrayList<>();
         visibilityClauses.add(Map.of("term", Map.of("visibility", SearchModels.VISIBILITY_PUBLIC)));
@@ -266,12 +311,19 @@ public class ElasticsearchRestClient {
                 )
         ));
 
-        String raw = client().post()
-                .uri("/" + indexName() + "/_search")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(json.writeValueAsString(body))
-                .retrieve()
-                .body(String.class);
+        String raw;
+        try {
+            raw = client().post()
+                    .uri("/" + indexName() + "/_search")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(json.writeValueAsString(body))
+                    .retrieve()
+                    .body(String.class);
+            circuitBreaker.recordSuccess();
+        } catch (RuntimeException ex) {
+            recordCircuitFailureIfTransient(ex);
+            throw ex;
+        }
 
         long tookMs = (System.nanoTime() - startNs) / 1_000_000L;
         if (raw == null || raw.isBlank()) {
@@ -327,13 +379,29 @@ public class ElasticsearchRestClient {
         return new SearchModels.FullTextSearchResponse(query, SearchModels.ENGINE_ELASTICSEARCH, total, tookMs, List.copyOf(hits));
     }
 
+    private void ensureCircuitAllows() {
+        if (!circuitBreaker.allowRequest()) {
+            throw new IllegalStateException("Elasticsearch circuit OPEN");
+        }
+    }
+
+    private void recordCircuitFailureIfTransient(RuntimeException ex) {
+        if (ex instanceof RestClientResponseException httpEx && httpEx.getStatusCode().is4xxClientError()) {
+            return;
+        }
+        circuitBreaker.recordFailure();
+    }
+
     private RestClient client() {
         RestClient existing = cachedClient;
         if (existing != null) return existing;
-        synchronized (this) {
+        clientLock.lock();
+        try {
             if (cachedClient != null) return cachedClient;
             cachedClient = buildClient();
             return cachedClient;
+        } finally {
+            clientLock.unlock();
         }
     }
 

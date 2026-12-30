@@ -95,6 +95,7 @@ public class FlashcardService {
             cache.runAfterCommit(() -> {
                 cache.delete(RedisKeys.dashboardOverview(userId), RedisKeys.recommendation(userId));
                 cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+                cache.bumpVersion(RedisKeys.userReportVersion(userId));
             });
         }
         List<FlashcardMapper.FlashcardRow> rows = mapper.findCards(userId, null, knowledgePointId, now);
@@ -121,7 +122,10 @@ public class FlashcardService {
             mapper.markDueNow(userId, knowledgePointId, now);
         }
         if (cache != null) {
-            cache.runAfterCommit(() -> cache.delete(RedisKeys.dashboardOverview(userId), RedisKeys.recommendation(userId)));
+            cache.runAfterCommit(() -> {
+                cache.delete(RedisKeys.dashboardOverview(userId), RedisKeys.recommendation(userId));
+                cache.bumpVersion(RedisKeys.userReportVersion(userId));
+            });
         }
         List<FlashcardMapper.FlashcardRow> rows = mapper.findCards(userId, null, knowledgePointId, now);
         if (rows.isEmpty()) {

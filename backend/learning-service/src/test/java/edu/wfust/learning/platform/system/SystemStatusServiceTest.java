@@ -44,4 +44,33 @@ class SystemStatusServiceTest {
 
         assertThat(service.current().overallStatus()).isEqualTo("DOWN");
     }
+
+    @Test
+    void reusesInMemorySnapshotWithinTtlAndRefreshesAfterExpiration() {
+        var current = new java.util.concurrent.atomic.AtomicReference<>(Instant.parse("2026-12-30T12:00:00Z"));
+        Clock mutableClock = new Clock() {
+            @Override public ZoneOffset getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return current.get(); }
+        };
+        var probeCount = new java.util.concurrent.atomic.AtomicInteger(0);
+        var service = new SystemStatusService(Map.of(
+                "mysql", () -> { probeCount.incrementAndGet(); return true; },
+                "redis", () -> true,
+                "rabbitmq", () -> true,
+                "knowledge", () -> true,
+                "ai", () -> true
+        ), mutableClock, java.time.Duration.ofSeconds(5));
+
+        var first = service.current();
+        current.set(current.get().plusSeconds(4));
+        var second = service.current();
+        assertThat(probeCount.get()).isEqualTo(1);
+        assertThat(second.checkedAt()).isEqualTo(first.checkedAt());
+
+        current.set(current.get().plusSeconds(2));
+        var third = service.current();
+        assertThat(probeCount.get()).isEqualTo(2);
+        assertThat(third.checkedAt()).isAfter(first.checkedAt());
+    }
 }

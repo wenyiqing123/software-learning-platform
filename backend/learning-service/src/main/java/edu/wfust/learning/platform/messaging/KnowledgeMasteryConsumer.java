@@ -118,6 +118,7 @@ public class KnowledgeMasteryConsumer {
                         RedisKeys.learnerScaffoldSignal(event.userId())
                 );
                 cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+                cache.bumpVersion(RedisKeys.userReportVersion(event.userId()));
             });
         } finally {
             if (previousTraceId == null || previousTraceId.isBlank()) {

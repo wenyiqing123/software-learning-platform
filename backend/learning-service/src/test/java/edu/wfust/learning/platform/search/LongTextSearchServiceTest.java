@@ -103,4 +103,32 @@ class LongTextSearchServiceTest {
                 .containsEntry("TEACHER_QA", 1L);
         verify(esClient).ensureIndex();
     }
+
+    @Test
+    void statusReportsOpenCircuitAndReconcileBulkSyncsRecentChanges() {
+        var props = new ElasticsearchProperties();
+        props.setEnabled(true);
+        props.setReconcileEnabled(true);
+        var esClient = mock(ElasticsearchRestClient.class);
+        var mapper = mock(LongTextSearchMapper.class);
+
+        when(esClient.isCircuitOpen()).thenReturn(true);
+        when(esClient.circuitState()).thenReturn("OPEN");
+        var service = new LongTextSearchService(props, esClient, mapper, json);
+        var openStatus = service.status();
+        assertThat(openStatus.healthy()).isFalse();
+        assertThat(openStatus.engine()).isEqualTo(SearchModels.ENGINE_MYSQL_FALLBACK);
+        assertThat(openStatus.message()).contains("OPEN");
+        assertThat(service.reconcileRecentChanges()).isZero();
+
+        // 熔断恢复后定时增量对账同步 4 类最近变更记录
+        when(esClient.isCircuitOpen()).thenReturn(false);
+        var note = new LongTextSearchMapper.NoteDocRow();
+        note.id = 12L; note.userId = 8L; note.title = "增量笔记"; note.content = "内容"; note.tagsJson = "[]";
+        when(mapper.findNotesUpdatedSince(any())).thenReturn(List.of(note));
+        when(esClient.bulkUpsert(any())).thenAnswer(inv -> ((List<?>) inv.getArgument(0)).size());
+
+        assertThat(service.reconcileRecentChanges()).isEqualTo(1);
+        verify(esClient).bulkUpsert(any());
+    }
 }

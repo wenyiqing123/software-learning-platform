@@ -1069,6 +1069,7 @@ public class CognitiveDiagnosisService {
                     RedisKeys.learnerScaffoldSignal(userId)
             );
             cacheClient.bumpVersion(RedisKeys.teachingDashboardVersion());
+            cacheClient.bumpVersion(RedisKeys.userReportVersion(userId));
         });
     }
 

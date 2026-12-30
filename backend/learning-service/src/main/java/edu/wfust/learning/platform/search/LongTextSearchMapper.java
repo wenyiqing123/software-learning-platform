@@ -165,6 +165,53 @@ public interface LongTextSearchMapper {
             """)
     TeacherQaDocRow findTeacherQaById(@Param("id") long id);
 
+    // ==================== 定时增量对账查询（按更新时间游标限量扫描，零 DDL） ====================
+
+    @Select("""
+            SELECT m.id, m.course_id AS courseId, m.section_id AS sectionId,
+                   s.knowledge_point_id AS knowledgePointId, m.title, m.summary,
+                   m.generated_text AS generatedText, c.name AS courseName, m.updated_at AS updatedAt
+            FROM micro_lesson_draft m
+            JOIN course c ON c.id = m.course_id AND c.enabled = TRUE
+            LEFT JOIN course_study_section s ON s.id = m.section_id
+            WHERE m.status = 'PUBLISHED' AND m.updated_at >= #{since}
+            ORDER BY m.updated_at ASC, m.id ASC
+            LIMIT 200
+            """)
+    List<MicroLessonDocRow> findPublishedMicroLessonsUpdatedSince(@Param("since") LocalDateTime since);
+
+    @Select("""
+            SELECT id, user_id AS userId, section_id AS sectionId, knowledge_point_id AS knowledgePointId,
+                   title, content, tags_json AS tagsJson, updated_at AS updatedAt
+            FROM learning_note
+            WHERE updated_at >= #{since}
+            ORDER BY updated_at ASC, id ASC
+            LIMIT 200
+            """)
+    List<NoteDocRow> findNotesUpdatedSince(@Param("since") LocalDateTime since);
+
+    @Select("""
+            SELECT m.id, m.session_id AS sessionId, s.user_id AS userId,
+                   s.title AS sessionTitle, m.role, m.content, m.created_at AS createdAt
+            FROM ai_message m
+            JOIN ai_session s ON s.id = m.session_id
+            WHERE m.created_at >= #{since}
+            ORDER BY m.created_at ASC, m.id ASC
+            LIMIT 200
+            """)
+    List<TutorMessageDocRow> findTutorMessagesCreatedSince(@Param("since") LocalDateTime since);
+
+    @Select("""
+            SELECT id, student_id AS studentId, tutor_session_id AS sessionId,
+                   question_text AS questionText, teacher_reply AS teacherReply,
+                   knowledge_point_hint AS knowledgePointHint, status, updated_at AS updatedAt
+            FROM tutor_unresolved_question
+            WHERE updated_at >= #{since}
+            ORDER BY updated_at ASC, id ASC
+            LIMIT 200
+            """)
+    List<TeacherQaDocRow> findTeacherQaUpdatedSince(@Param("since") LocalDateTime since);
+
     // ==================== MySQL 兜底检索（严格参数化与账号隔离） ====================
 
     @Select("""

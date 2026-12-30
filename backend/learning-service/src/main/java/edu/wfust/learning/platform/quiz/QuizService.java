@@ -263,6 +263,7 @@ public class QuizService {
                     RedisKeys.learnerScaffoldSignal(userId)
             );
             cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+            cache.bumpVersion(RedisKeys.userReportVersion(userId));
         });
     }
 

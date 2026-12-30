@@ -26,6 +26,7 @@ import java.util.List;
 @PreAuthorize("isAuthenticated()")
 public class CourseStudyService {
     private static final Logger log = LoggerFactory.getLogger(CourseStudyService.class);
+    private static final java.time.Duration OUTLINE_CACHE_TTL = java.time.Duration.ofMinutes(20);
     private final CourseMapper courses;
     private final CourseStudyMapper content;
     private final ObjectMapper json;
@@ -66,17 +67,59 @@ public class CourseStudyService {
                 cacheProvider == null ? null : cacheProvider.getIfAvailable());
     }
     public StudyView study(Long courseId, Long userId) {
-        var course = enabledCourse(courseId);
+        CachedCourseOutline outline = loadCourseOutline(courseId);
         var completed = new HashSet<>(content.completed(userId, courseId));
+        int completedCount = 0;
+        List<ChapterView> chapterViews = new java.util.ArrayList<>(outline.chapters().size());
+        for (CachedChapter ch : outline.chapters()) {
+            List<SectionView> sectionViews = new java.util.ArrayList<>(ch.sections().size());
+            for (CachedSection s : ch.sections()) {
+                boolean done = completed.contains(s.id());
+                if (done) completedCount++;
+                sectionViews.add(new SectionView(
+                        s.id(), s.knowledgePointId(), s.knowledgePointName(), s.graphEntity(),
+                        s.title(), s.objectives(), s.content(), s.resources(), done
+                ));
+            }
+            chapterViews.add(new ChapterView(ch.id(), ch.name(), ch.description(), sectionViews));
+        }
+        return new StudyView(outline.courseId(), outline.name(), outline.code(), outline.term(), outline.description(),
+                outline.totalSections(), completedCount, chapterViews);
+    }
+
+    private CachedCourseOutline loadCourseOutline(Long courseId) {
+        if (cache != null && courseId != null) {
+            String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
+            String key = RedisKeys.courseOutline(catalogVer, courseId);
+            var cached = cache.get(key, CachedCourseOutline.class);
+            if (cached.isPresent()) {
+                return cached.get();
+            }
+            CachedCourseOutline loaded = buildCourseOutline(courseId);
+            cache.set(key, loaded, OUTLINE_CACHE_TTL);
+            return loaded;
+        }
+        return buildCourseOutline(courseId);
+    }
+
+    private CachedCourseOutline buildCourseOutline(Long courseId) {
+        var course = enabledCourse(courseId);
         var rows = content.sections(courseId);
-        var sections = rows.stream().map(s -> new SectionView(s.id(), s.knowledgePointId(), s.knowledgePointName(),
-            s.graphEntity(), s.title(), read(s.objectivesJson(), new TypeReference<List<String>>() { }),
-            read(s.contentJson(), new TypeReference<List<ContentBlock>>() { }),
-            read(s.resourcesJson(), new TypeReference<List<Resource>>() { }), completed.contains(s.id()))).toList();
-        var chapterViews = content.chapters(courseId).stream().map(ch -> new ChapterView(ch.id(), ch.name(), ch.description(),
-            java.util.stream.IntStream.range(0, rows.size()).filter(i -> ch.id().equals(rows.get(i).chapterId())).mapToObj(sections::get).toList())).toList();
-        return new StudyView(course.getId(), course.getName(), course.getCode(), course.getTerm(), course.getDescription(),
-            sections.size(), (int) sections.stream().filter(SectionView::completed).count(), chapterViews);
+        var cachedSections = rows.stream().map(s -> new CachedSection(
+                s.id(), s.knowledgePointId(), s.knowledgePointName(), s.graphEntity(), s.title(),
+                read(s.objectivesJson(), new TypeReference<List<String>>() { }),
+                read(s.contentJson(), new TypeReference<List<ContentBlock>>() { }),
+                read(s.resourcesJson(), new TypeReference<List<Resource>>() { })
+        )).toList();
+        var chapterViews = content.chapters(courseId).stream().map(ch -> new CachedChapter(
+                ch.id(), ch.name(), ch.description(),
+                java.util.stream.IntStream.range(0, rows.size())
+                        .filter(i -> ch.id().equals(rows.get(i).chapterId()))
+                        .mapToObj(cachedSections::get)
+                        .toList()
+        )).toList();
+        return new CachedCourseOutline(course.getId(), course.getName(), course.getCode(), course.getTerm(),
+                course.getDescription(), cachedSections.size(), chapterViews);
     }
     @Transactional
     public ProgressView saveProgress(Long courseId, Long sectionId, Long userId, boolean completed) {
@@ -102,6 +145,7 @@ public class CourseStudyService {
             cache.runAfterCommit(() -> {
                 cache.delete(RedisKeys.dashboardOverview(userId), RedisKeys.recommendation(userId));
                 cache.bumpVersion(RedisKeys.teachingDashboardVersion());
+                cache.bumpVersion(RedisKeys.userReportVersion(userId));
             });
         }
         return new ProgressView(sectionId, completed);
@@ -114,6 +158,11 @@ public class CourseStudyService {
     private <T> T read(String value, TypeReference<T> type) { return json.readValue(value, type); }
     public record Resource(String title, String url, String description) { }
     public record ContentBlock(String heading, List<String> paragraphs) { }
+    record CachedSection(Long id, Long knowledgePointId, String knowledgePointName, String graphEntity, String title,
+                         List<String> objectives, List<ContentBlock> content, List<Resource> resources) { }
+    record CachedChapter(Long id, String name, String description, List<CachedSection> sections) { }
+    record CachedCourseOutline(Long courseId, String name, String code, String term, String description,
+                               int totalSections, List<CachedChapter> chapters) { }
     public record SectionView(Long id, Long knowledgePointId, String knowledgePointName, String graphEntity, String title,
         List<String> objectives, List<ContentBlock> content, List<Resource> resources, boolean completed) { }
     public record ChapterView(Long id, String name, String description, List<SectionView> sections) { }

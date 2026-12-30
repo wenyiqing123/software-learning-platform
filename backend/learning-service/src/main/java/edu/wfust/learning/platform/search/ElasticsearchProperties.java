@@ -19,6 +19,10 @@ public class ElasticsearchProperties {
     private String analyzer = "slp_cn_analyzer";
     private Duration connectTimeout = Duration.ofSeconds(2);
     private Duration readTimeout = Duration.ofSeconds(5);
+    private int circuitFailureThreshold = 3;
+    private int circuitOpenSeconds = 30;
+    private boolean reconcileEnabled = true;
+    private long reconcileIntervalMs = 300_000L;
 
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -49,4 +53,16 @@ public class ElasticsearchProperties {
 
     public Duration getReadTimeout() { return readTimeout; }
     public void setReadTimeout(Duration readTimeout) { this.readTimeout = readTimeout; }
+
+    public int getCircuitFailureThreshold() { return circuitFailureThreshold; }
+    public void setCircuitFailureThreshold(int circuitFailureThreshold) { this.circuitFailureThreshold = circuitFailureThreshold; }
+
+    public int getCircuitOpenSeconds() { return circuitOpenSeconds; }
+    public void setCircuitOpenSeconds(int circuitOpenSeconds) { this.circuitOpenSeconds = circuitOpenSeconds; }
+
+    public boolean isReconcileEnabled() { return reconcileEnabled; }
+    public void setReconcileEnabled(boolean reconcileEnabled) { this.reconcileEnabled = reconcileEnabled; }
+
+    public long getReconcileIntervalMs() { return reconcileIntervalMs; }
+    public void setReconcileIntervalMs(long reconcileIntervalMs) { this.reconcileIntervalMs = reconcileIntervalMs; }
 }

@@ -1,6 +1,9 @@
 package edu.wfust.learning.platform.knowledge;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
+import edu.wfust.learning.platform.course.CourseController.CachedKnowledgePoint;
 import edu.wfust.learning.platform.entity.CourseEntity;
 import edu.wfust.learning.platform.entity.KnowledgeMasteryEntity;
 import edu.wfust.learning.platform.entity.KnowledgePointEntity;
@@ -13,10 +16,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -29,6 +34,7 @@ import java.util.Set;
 @Service
 public class MasteryMapService {
     private static final double THRESHOLD = MasteryRetentionPolicy.MASTERED_THRESHOLD;
+    private static final Duration KP_CATALOG_CACHE_TTL = Duration.ofMinutes(15);
     private final CourseMapper courses;
     private final KnowledgePointMapper points;
     private final KnowledgeMasteryMapper mastery;
@@ -37,6 +43,12 @@ public class MasteryMapService {
     private final ObjectMapper json;
     private final Clock clock;
     private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
+    private RedisCacheClient cache;
+
+    @Autowired(required = false)
+    void setCache(RedisCacheClient cache) {
+        this.cache = cache;
+    }
 
     public MasteryMapService(CourseMapper courses, KnowledgePointMapper points, KnowledgeMasteryMapper mastery,
                              MasteryMapMapper due, ObjectMapper json) {
@@ -75,8 +87,7 @@ public class MasteryMapService {
             courseName = course.getName();
         }
         List<Long> courseIds = selectedCourses.stream().map(CourseEntity::getId).toList();
-        QueryWrapper<KnowledgePointEntity> pointQuery = new QueryWrapper<KnowledgePointEntity>().in("course_id", courseIds).eq("enabled", true).orderByAsc("course_id", "sort_order", "id");
-        List<KnowledgePointEntity> rows = points.selectList(pointQuery);
+        List<KnowledgePointEntity> rows = loadPointsForCourses(courseId, courseIds);
         Map<Long, KnowledgePointEntity> byId = new LinkedHashMap<>(); rows.forEach(row -> byId.put(row.getId(), row));
         Map<Long, Score> scoreByPoint = new HashMap<>();
         for (KnowledgeMasteryEntity row : mastery.selectList(new QueryWrapper<KnowledgeMasteryEntity>().eq("user_id", userId))) {
@@ -115,6 +126,47 @@ public class MasteryMapService {
         }).toList();
         List<Edge> edges = prerequisites.entrySet().stream().flatMap(entry -> entry.getValue().stream().map(source -> new Edge(source, entry.getKey(), "先修"))).toList();
         return new MapView(courseId, courseName, nodes, edges);
+    }
+
+    private List<KnowledgePointEntity> loadPointsForCourses(Long courseId, List<Long> courseIds) {
+        if (cache != null) {
+            String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
+            String key = RedisKeys.knowledgePointCatalog(catalogVer, courseId);
+            var cached = cache.get(key, new TypeReference<List<CachedKnowledgePoint>>() { });
+            if (cached.isPresent()) {
+                return cached.get().stream()
+                        .sorted(Comparator.comparing(CachedKnowledgePoint::courseId, Comparator.nullsLast(Long::compareTo))
+                                .thenComparing(CachedKnowledgePoint::sortOrder, Comparator.nullsLast(Integer::compareTo))
+                                .thenComparing(CachedKnowledgePoint::id, Comparator.nullsLast(Long::compareTo)))
+                        .map(MasteryMapService::toEntity)
+                        .toList();
+            }
+            List<KnowledgePointEntity> fresh = points.selectList(
+                    new QueryWrapper<KnowledgePointEntity>().in("course_id", courseIds).eq("enabled", true)
+                            .orderByAsc("course_id", "sort_order", "id"));
+            List<CachedKnowledgePoint> snapshot = fresh.stream()
+                    .map(p -> new CachedKnowledgePoint(p.getId(), p.getCourseId(), p.getChapterId(),
+                            p.getName(), p.getGraphEntity(), p.getDescription(), p.getSortOrder(), p.getPrerequisitesJson()))
+                    .toList();
+            cache.set(key, snapshot, KP_CATALOG_CACHE_TTL);
+            return fresh;
+        }
+        return points.selectList(new QueryWrapper<KnowledgePointEntity>().in("course_id", courseIds).eq("enabled", true)
+                .orderByAsc("course_id", "sort_order", "id"));
+    }
+
+    private static KnowledgePointEntity toEntity(CachedKnowledgePoint c) {
+        KnowledgePointEntity e = new KnowledgePointEntity();
+        e.setId(c.id());
+        e.setCourseId(c.courseId());
+        e.setChapterId(c.chapterId());
+        e.setName(c.name());
+        e.setGraphEntity(c.graphEntity());
+        e.setDescription(c.description());
+        e.setSortOrder(c.sortOrder());
+        e.setPrerequisitesJson(c.prerequisitesJson());
+        e.setEnabled(true);
+        return e;
     }
 
     private List<Long> prerequisiteIds(KnowledgePointEntity point, Map<Long, KnowledgePointEntity> byId) {

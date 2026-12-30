@@ -206,10 +206,26 @@ public class MicroLessonService {
         return view(current, sectionTitle(current));
     }
 
+    private static final java.time.Duration PUBLISHED_CACHE_TTL = java.time.Duration.ofMinutes(15);
+
     @PreAuthorize("isAuthenticated()")
     public DraftView published(Long courseId, Long sectionId) {
         if (assetBootstrap != null && !assetBootstrap.isFullyCompleted()) {
             assetBootstrap.seedIfNeeded();
+        }
+        if (cache != null && courseId != null && sectionId != null) {
+            String catalogVer = cache.currentVersion(RedisKeys.catalogVersion());
+            String key = RedisKeys.publishedMicroLesson(catalogVer, courseId, sectionId);
+            var cached = cache.get(key, DraftView.class);
+            if (cached.isPresent()) {
+                return cached.get();
+            }
+            enabledCourse(courseId);
+            MicroLessonDraftEntity row = drafts.published(courseId, sectionId);
+            if (row == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "本小节暂未发布微课");
+            DraftView view = view(row, sectionTitle(row));
+            cache.set(key, view, PUBLISHED_CACHE_TTL);
+            return view;
         }
         enabledCourse(courseId);
         MicroLessonDraftEntity row = drafts.published(courseId, sectionId);

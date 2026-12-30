@@ -1,12 +1,18 @@
 package edu.wfust.learning.platform.search;
 
+import edu.wfust.learning.platform.cache.RedisCacheClient;
+import edu.wfust.learning.platform.cache.RedisKeys;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -14,6 +20,8 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 长文本全文检索核心服务：MySQL 主存为真源，优先查询 Elasticsearch，离线或未启用时自动降级回 MySQL。
@@ -23,11 +31,17 @@ public class LongTextSearchService {
     private static final Logger log = LoggerFactory.getLogger(LongTextSearchService.class);
     private static final int MAX_QUERY_LENGTH = 120;
     private static final int BULK_BATCH_SIZE = 200;
+    private static final Duration RECONCILE_LOCK_TTL = Duration.ofSeconds(60);
+    private static final long RECONCILE_INITIAL_LOOKBACK_MINUTES = 15L;
+    private static final long RECONCILE_OVERLAP_SECONDS = 5L;
 
     private final ElasticsearchProperties properties;
     private final ElasticsearchRestClient esClient;
     private final LongTextSearchMapper mapper;
     private final ObjectMapper json;
+    private RedisCacheClient cache;
+    private Clock clock = Clock.systemDefaultZone();
+    private final AtomicReference<LocalDateTime> lastReconciledAt = new AtomicReference<>(null);
 
     public LongTextSearchService(
             ElasticsearchProperties properties,
@@ -39,6 +53,15 @@ public class LongTextSearchService {
         this.esClient = esClient;
         this.mapper = mapper;
         this.json = json;
+    }
+
+    @Autowired(required = false)
+    void setCache(RedisCacheClient cache) {
+        this.cache = cache;
+    }
+
+    void setClock(Clock clock) {
+        this.clock = clock == null ? Clock.systemDefaultZone() : clock;
     }
 
     public SearchModels.FullTextSearchResponse search(long userId, boolean isAdmin, String rawQuery, String typeFilterRaw, int rawLimit) {
@@ -71,14 +94,23 @@ public class LongTextSearchService {
                     Instant.now()
             );
         }
+        String circuit = esClient.circuitState();
         try {
+            if (esClient.isCircuitOpen()) {
+                return new SearchModels.SearchIndexStatus(
+                        true, false, SearchModels.ENGINE_MYSQL_FALLBACK,
+                        idx, analyzer, "", "", 0L,
+                        "Elasticsearch 熔断保护已开启（状态：" + circuit + "），全文检索正快速降级至 MySQL 兜底。",
+                        Instant.now(clock)
+                );
+            }
             boolean healthy = esClient.isHealthy();
             if (!healthy) {
                 return new SearchModels.SearchIndexStatus(
                         true, false, SearchModels.ENGINE_MYSQL_FALLBACK,
                         idx, analyzer, "", "", 0L,
-                        "Elasticsearch 服务暂不可达，已自动降级至 MySQL 兜底检索。",
-                        Instant.now()
+                        "Elasticsearch 服务暂不可达（熔断状态：" + circuit + "），已自动降级至 MySQL 兜底检索。",
+                        Instant.now(clock)
                 );
             }
             SearchModels.ClusterInfo info = esClient.fetchClusterInfo();
@@ -86,15 +118,15 @@ public class LongTextSearchService {
             return new SearchModels.SearchIndexStatus(
                     true, true, SearchModels.ENGINE_ELASTICSEARCH,
                     idx, analyzer, info.clusterName(), info.version(), count,
-                    "Elasticsearch 运行正常，当前已索引 " + count + " 篇长文本。",
-                    Instant.now()
+                    "Elasticsearch 运行正常（熔断状态：" + circuit + "），当前已索引 " + count + " 篇长文本。",
+                    Instant.now(clock)
             );
         } catch (RuntimeException ex) {
             return new SearchModels.SearchIndexStatus(
                     true, false, SearchModels.ENGINE_MYSQL_FALLBACK,
                     idx, analyzer, "", "", 0L,
-                    "连接 Elasticsearch 失败（已降级 MySQL）：" + ex.getMessage(),
-                    Instant.now()
+                    "连接 Elasticsearch 失败（熔断状态：" + circuit + "，已降级 MySQL）：" + ex.getMessage(),
+                    Instant.now(clock)
             );
         }
     }
@@ -150,6 +182,58 @@ public class LongTextSearchService {
     public void onLongTextChanged(LongTextChangedEvent event) {
         if (!properties.isEnabled() || event == null) return;
         Thread.startVirtualThread(() -> syncEventSafely(event));
+    }
+
+    /**
+     * 基于 updated_at / created_at 游标的轻量定时增量对账任务（零 DDL，配合 Redis 单键互斥锁防多实例重复执行）。
+     */
+    @Scheduled(fixedDelayString = "${slp.elasticsearch.reconcile-interval-ms:300000}", initialDelayString = "60000")
+    public int reconcileRecentChanges() {
+        if (!properties.isEnabled() || !properties.isReconcileEnabled() || esClient.isCircuitOpen()) {
+            return 0;
+        }
+        String lockOwner = UUID.randomUUID().toString();
+        boolean locked = cache == null || cache.tryLock(RedisKeys.esReconcileLock(), lockOwner, RECONCILE_LOCK_TTL);
+        if (!locked) {
+            return 0;
+        }
+        try {
+            LocalDateTime cycleStart = LocalDateTime.now(clock);
+            LocalDateTime since = lastReconciledAt.get();
+            if (since == null) {
+                since = cycleStart.minusMinutes(RECONCILE_INITIAL_LOOKBACK_MINUTES);
+            }
+            List<SearchModels.LongTextDocument> batch = new ArrayList<>();
+            for (var row : safeList(mapper.findPublishedMicroLessonsUpdatedSince(since))) {
+                batch.add(toDoc(row));
+            }
+            for (var row : safeList(mapper.findNotesUpdatedSince(since))) {
+                batch.add(toDoc(row));
+            }
+            for (var row : safeList(mapper.findTutorMessagesCreatedSince(since))) {
+                batch.add(toDoc(row));
+            }
+            for (var row : safeList(mapper.findTeacherQaUpdatedSince(since))) {
+                batch.add(toDoc(row));
+            }
+            int synced = 0;
+            if (!batch.isEmpty()) {
+                for (int i = 0; i < batch.size(); i += BULK_BATCH_SIZE) {
+                    int end = Math.min(batch.size(), i + BULK_BATCH_SIZE);
+                    synced += esClient.bulkUpsert(batch.subList(i, end));
+                }
+                log.info("Elasticsearch reconciliation synced {} recently changed documents (since={})", synced, since);
+            }
+            lastReconciledAt.set(cycleStart.minusSeconds(RECONCILE_OVERLAP_SECONDS));
+            return synced;
+        } catch (RuntimeException ex) {
+            log.warn("Elasticsearch reconciliation skipped due to error: {}", ex.getMessage());
+            return 0;
+        } finally {
+            if (cache != null) {
+                cache.unlock(RedisKeys.esReconcileLock(), lockOwner);
+            }
+        }
     }
 
     void syncEventSafely(LongTextChangedEvent event) {

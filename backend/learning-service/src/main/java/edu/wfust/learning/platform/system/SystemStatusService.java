@@ -13,9 +13,11 @@ import org.springframework.web.client.RestClient;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 @Service
@@ -34,8 +36,15 @@ public class SystemStatusService {
             "全文高亮检索已自动降级为 MySQL 查询，课程和笔记仍可使用"
     );
 
+    private static final Duration DEFAULT_SNAPSHOT_TTL = Duration.ofSeconds(5);
+
+    private record CachedSnapshot(Instant expiresAt, Status status) { }
+
     private final Map<String, Supplier<Boolean>> probes;
     private final Clock clock;
+    private final Duration snapshotTtl;
+    private final ReentrantLock refreshLock = new ReentrantLock();
+    private volatile CachedSnapshot cachedSnapshot;
     private ElasticsearchRestClient elasticsearchClient;
 
     @Autowired(required = false)
@@ -62,14 +71,44 @@ public class SystemStatusService {
                 "ai", () -> httpUp(aiClient)
         );
         this.clock = Clock.systemUTC();
+        this.snapshotTtl = DEFAULT_SNAPSHOT_TTL;
     }
 
     SystemStatusService(Map<String, Supplier<Boolean>> probes, Clock clock) {
+        this(probes, clock, Duration.ZERO);
+    }
+
+    SystemStatusService(Map<String, Supplier<Boolean>> probes, Clock clock, Duration snapshotTtl) {
         this.probes = Map.copyOf(probes);
         this.clock = clock;
+        this.snapshotTtl = snapshotTtl == null ? Duration.ZERO : snapshotTtl;
     }
 
     public Status current() {
+        if (!snapshotTtl.isZero() && !snapshotTtl.isNegative()) {
+            Instant now = Instant.now(clock);
+            CachedSnapshot snap = cachedSnapshot;
+            if (snap != null && now.isBefore(snap.expiresAt())) {
+                return snap.status();
+            }
+            refreshLock.lock();
+            try {
+                now = Instant.now(clock);
+                snap = cachedSnapshot;
+                if (snap != null && now.isBefore(snap.expiresAt())) {
+                    return snap.status();
+                }
+                Status fresh = computeCurrent();
+                cachedSnapshot = new CachedSnapshot(now.plus(snapshotTtl), fresh);
+                return fresh;
+            } finally {
+                refreshLock.unlock();
+            }
+        }
+        return computeCurrent();
+    }
+
+    private Status computeCurrent() {
         var list = new java.util.ArrayList<Dependency>(DESCRIPTORS.size() + 1);
         for (Descriptor descriptor : DESCRIPTORS) {
             list.add(new Dependency(descriptor.key(), descriptor.label(), safeProbe(descriptor.key()), descriptor.impact()));

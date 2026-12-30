@@ -1,5 +1,9 @@
 server:
   port: 8081
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json,application/xml,text/html,text/xml,text/plain,text/css,text/csv
 
 spring:
   application:
@@ -90,3 +94,7 @@ slp:
     analyzer: ${ELASTICSEARCH_ANALYZER:slp_cn_analyzer}
     connect-timeout: ${ELASTICSEARCH_CONNECT_TIMEOUT:2s}
     read-timeout: ${ELASTICSEARCH_READ_TIMEOUT:5s}
+    circuit-failure-threshold: ${ELASTICSEARCH_CIRCUIT_FAILURE_THRESHOLD:3}
+    circuit-open-seconds: ${ELASTICSEARCH_CIRCUIT_OPEN_SECONDS:30}
+    reconcile-enabled: ${ELASTICSEARCH_RECONCILE_ENABLED:true}
+    reconcile-interval-ms: ${ELASTICSEARCH_RECONCILE_INTERVAL_MS:300000}

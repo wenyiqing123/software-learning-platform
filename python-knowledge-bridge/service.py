@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from collections import OrderedDict
+import copy
 import logging
 import re
 import threading
 import time
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 LOG = logging.getLogger("knowledge_service")
 
@@ -65,11 +67,63 @@ class KnowledgeService:
         self._triple_cache: Dict[int, Tuple[float, List[List[str]]]] = {}
         self._ppr_index_cache: Dict[int, Tuple[float, PprHybridIndex]] = {}
         self._community_index_cache: Dict[int, Tuple[float, TopicCommunityIndex]] = {}
+        self._retrieve_cache: OrderedDict[tuple, Tuple[float, RetrieveResponse]] = OrderedDict()
+        self._retrieve_cache_max_size = max(16, int(getattr(settings, "retrieve_cache_max_size", 256) or 256))
+        self._retrieve_cache_ttl_seconds = float(getattr(settings, "retrieve_cache_ttl_seconds", 90.0) or 90.0)
         self._cache_lock = threading.RLock()
         self._space_locks: Dict[int, threading.Lock] = {}
 
+    def _retrieve_cache_key(self, request: RetrieveRequest, space_id: int) -> tuple:
+        norm_q = re.sub(r"\s+", " ", (request.question or "").strip().lower())
+        return (
+            int(space_id),
+            norm_q,
+            tuple(str(x).strip() for x in (request.entities or []) if x),
+            tuple(str(x).strip() for x in (request.history_entities or []) if x),
+            tuple(str(x).strip() for x in (request.history_messages or []) if x),
+            (request.relation or "").strip() or None,
+            int(request.top_k) if request.top_k is not None else None,
+        )
+
+    def _get_cached_retrieve(self, key: tuple) -> Optional[RetrieveResponse]:
+        if self._retrieve_cache_ttl_seconds <= 0:
+            return None
+        now = time.monotonic()
+        with self._cache_lock:
+            entry = self._retrieve_cache.get(key)
+            if entry is None:
+                return None
+            expires_at, response = entry
+            if now >= expires_at:
+                self._retrieve_cache.pop(key, None)
+                return None
+            self._retrieve_cache.move_to_end(key)
+            return copy.deepcopy(response)
+
+    def _put_cached_retrieve(self, key: tuple, response: RetrieveResponse) -> None:
+        if self._retrieve_cache_ttl_seconds <= 0:
+            return
+        expires_at = time.monotonic() + self._retrieve_cache_ttl_seconds
+        snapshot = copy.deepcopy(response)
+        with self._cache_lock:
+            self._retrieve_cache[key] = (expires_at, snapshot)
+            self._retrieve_cache.move_to_end(key)
+            while len(self._retrieve_cache) > self._retrieve_cache_max_size:
+                self._retrieve_cache.popitem(last=False)
+
+    def _invalidate_retrieve_cache_for_space(self, space_id: int) -> None:
+        sid = int(space_id)
+        with self._cache_lock:
+            stale_keys = [k for k in self._retrieve_cache.keys() if k and k[0] == sid]
+            for k in stale_keys:
+                self._retrieve_cache.pop(k, None)
+
     def retrieve(self, request: RetrieveRequest) -> RetrieveResponse:
         space_id = request.space_id or self.settings.default_space_id
+        cache_key = self._retrieve_cache_key(request, space_id)
+        cached_resp = self._get_cached_retrieve(cache_key)
+        if cached_resp is not None:
+            return cached_resp
         entities = self.resolver.resolve(
             question=request.question,
             supplied_entities=request.entities,
@@ -200,7 +254,7 @@ class KnowledgeService:
             for triple, score in zip(triples, scores)
         ]
 
-        return RetrieveResponse(
+        response = RetrieveResponse(
             question=request.question,
             entities=entities,
             triples=triple_hits,
@@ -209,6 +263,8 @@ class KnowledgeService:
             community_summaries=community_hits,
             retrieval_level=retrieval_level,
         )
+        self._put_cached_retrieve(cache_key, response)
+        return response
 
     def _space_lock(self, space_id: int) -> threading.Lock:
         with self._cache_lock:
@@ -464,6 +520,7 @@ class KnowledgeService:
             self._triple_cache.pop(space_id, None)
             self._ppr_index_cache.pop(space_id, None)
             self._community_index_cache.pop(space_id, None)
+        self._invalidate_retrieve_cache_for_space(space_id)
         if hasattr(self.scorer, "invalidate_space"):
             self.scorer.invalidate_space(space_id)
 
