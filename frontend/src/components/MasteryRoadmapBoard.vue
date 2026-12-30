@@ -778,11 +778,14 @@ onBeforeUnmount(() => {
 .roadmap-stage-cards {
   display: grid;
   grid-template-columns: repeat(var(--roadmap-cols, 3), minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  align-items: stretch;
   gap: 12px;
   min-width: 0;
 }
 
 .roadmap-card {
+  height: 100%;
   --flip-padding: 14px;
   --flip-surface: var(--surface-soft);
   --flip-back-surface: var(--surface);
@@ -1148,6 +1151,10 @@ onBeforeUnmount(() => {
     grid-template-columns: 1fr;
   }
 
+  .roadmap-stage-cards {
+    grid-auto-rows: auto;
+  }
+
   .roadmap-stage-rail {
     padding-right: 0;
     padding-bottom: 12px;
@@ -1182,6 +1189,10 @@ onBeforeUnmount(() => {
 }
 
 @media print {
+  .roadmap-stage-cards {
+    grid-auto-rows: auto;
+  }
+
   .roadmap-stage-pagination,
   .roadmap-board-toolbar {
     display: none;

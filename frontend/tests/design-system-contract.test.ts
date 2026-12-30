@@ -267,4 +267,13 @@ describe('design system source contracts', () => {
       expect(compact, `${file} inner ${control} must cover :-moz-ui-invalid`).toContain(':-moz-ui-invalid')
     }
   })
+
+  it('keeps topbar breadcrumb containers unclipped so the HoverMenu dropdown remains visible', () => {
+    const styles = style('styles.css')
+    const topbarLeft = extractCssBlock(styles, /\.topbar-left\s*\{/).replace(/\s+/g, '')
+    const breadcrumb = extractCssBlock(styles, /\.breadcrumb\s*\{/).replace(/\s+/g, '')
+
+    expect(topbarLeft).not.toMatch(/overflow\s*:\s*(?:hidden|clip)/)
+    expect(breadcrumb).not.toMatch(/overflow\s*:\s*(?:hidden|clip)/)
+  })
 })

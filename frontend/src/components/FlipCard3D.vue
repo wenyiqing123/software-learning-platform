@@ -298,8 +298,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .flip-card-stage {
-  display: block;
+  display: flex;
+  flex-direction: column;
   width: 100%;
+  height: 100%;
   min-width: 0;
   perspective: var(--flip-perspective, 1100px);
   touch-action: manipulation;
@@ -318,8 +320,10 @@ onBeforeUnmount(() => {
 }
 
 .flip-card-inner {
+  flex: 1 1 auto;
   display: grid;
   width: 100%;
+  height: 100%;
   min-width: 0;
   transform-style: preserve-3d;
   -webkit-transform-style: preserve-3d;
