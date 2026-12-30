@@ -202,7 +202,11 @@ class AiSecurityConfigTest {
                 "/api/ai/faded-example/verify",
                 "/api/ai/workspace/mmd-diagnose",
                 "/api/ai/tutor/counterfactual/generate",
-                "/api/ai/tutor/counterfactual/verify")) {
+                "/api/ai/tutor/counterfactual/verify",
+                "/api/ai/blackbox-lab/evaluate",
+                "/api/ai/srs-clinic/evaluate",
+                "/api/ai/parsons/generate",
+                "/api/ai/parsons/verify")) {
             mvc.perform(post(postEndpoint)).andExpect(status().isUnauthorized());
             mvc.perform(post(postEndpoint).header("Authorization", "Bearer admin-jwt"))
                     .andExpect(status().isForbidden());
@@ -212,6 +216,8 @@ class AiSecurityConfigTest {
         for (String getEndpoint : java.util.List.of(
                 "/api/ai/code-clinic/cases",
                 "/api/ai/debate/topics",
+                "/api/ai/blackbox-lab/cases",
+                "/api/ai/srs-clinic/cases",
                 "/api/ai/memory/dialogue-trajectory")) {
             mvc.perform(get(getEndpoint)).andExpect(status().isUnauthorized());
             mvc.perform(get(getEndpoint).header("Authorization", "Bearer admin-jwt"))
@@ -303,6 +309,12 @@ class AiSecurityConfigTest {
         @PostMapping("/api/ai/workspace/mmd-diagnose") String mmdDiag() { return "{}"; }
         @PostMapping("/api/ai/tutor/counterfactual/generate") String cfGen() { return "{}"; }
         @PostMapping("/api/ai/tutor/counterfactual/verify") String cfVerify() { return "{}"; }
+        @GetMapping("/api/ai/blackbox-lab/cases") String bbCases() { return "[]"; }
+        @PostMapping("/api/ai/blackbox-lab/evaluate") String bbEval() { return "{}"; }
+        @GetMapping("/api/ai/srs-clinic/cases") String srsCases() { return "[]"; }
+        @PostMapping("/api/ai/srs-clinic/evaluate") String srsEval() { return "{}"; }
+        @PostMapping("/api/ai/parsons/generate") String parsonsGen() { return "{}"; }
+        @PostMapping("/api/ai/parsons/verify") String parsonsVerify() { return "{}"; }
         @GetMapping("/api/ai/debate/topics") String debateTopics() { return "[]"; }
         @GetMapping("/api/ai/memory/dialogue-trajectory") String dialogueTrajectory() { return "{}"; }
         @PostMapping("/api/ai/admin/question-bank/generate-drafts") String qbDrafts() { return "{}"; }

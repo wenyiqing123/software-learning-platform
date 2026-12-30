@@ -31,7 +31,10 @@ import edu.wfust.learning.common.faithfulness.FaithfulnessModels.EvidenceTripleI
 import edu.wfust.learning.common.faithfulness.FaithfulnessModels.FaithfulnessAuditReport;
 import edu.wfust.learning.common.faithfulness.FaithfulnessModels.QualifierInput;
 import edu.wfust.learning.common.faithfulness.KnowledgeFaithfulnessAuditor;
+import edu.wfust.learning.common.pedagogy.BlackBoxTestLabEvaluator;
 import edu.wfust.learning.common.pedagogy.CodeReviewClinicEvaluator;
+import edu.wfust.learning.common.pedagogy.KgParsonsPuzzleEngine;
+import edu.wfust.learning.common.pedagogy.SrsAmbiguityClinicEvaluator;
 import edu.wfust.learning.common.pedagogy.ConceptMapAlignmentEvaluator;
 import edu.wfust.learning.common.pedagogy.ConceptMapAlignmentEvaluator.ReferenceEdge;
 import edu.wfust.learning.common.pedagogy.ConceptMapAlignmentEvaluator.StudentEdge;
@@ -69,7 +72,7 @@ import java.util.function.Supplier;
 @Service
 public class GoldenEvalHarnessService {
     private static final Logger log = LoggerFactory.getLogger(GoldenEvalHarnessService.class);
-    static final String BENCHMARK_VERSION = "2026.5-Golden-78";
+    static final String BENCHMARK_VERSION = "2026.6-Golden-96";
     static final Duration CACHE_TTL = Duration.ofHours(24);
 
     private final AgentScopeProperties properties;
@@ -134,7 +137,7 @@ public class GoldenEvalHarnessService {
         try {
             long t0 = System.nanoTime();
             List<CaseFailureDetail> failures = new ArrayList<>();
-            List<SuiteEvalMetrics> suites = new ArrayList<>(10);
+            List<SuiteEvalMetrics> suites = new ArrayList<>(13);
 
             suites.add(runIntentRoutingSuite(failures));
             suites.add(runCragGateSuite(failures));
@@ -146,6 +149,9 @@ public class GoldenEvalHarnessService {
             suites.add(runKgRubricSuite(failures));
             suites.add(runVariantAndMermaidSuite(failures));
             suites.add(runSeClinicAndFadedSuite(failures));
+            suites.add(runBlackBoxTestLabSuite(failures));
+            suites.add(runSrsAmbiguityClinicSuite(failures));
+            suites.add(runKgParsonsPuzzleSuite(failures));
 
             int total = suites.stream().mapToInt(SuiteEvalMetrics::totalCases).sum();
             int passed = suites.stream().mapToInt(SuiteEvalMetrics::passedCases).sum();
@@ -833,6 +839,128 @@ public class GoldenEvalHarnessService {
             else { fn++; failures.add(new CaseFailureDetail("SE_CLINIC_FADED", "SC-0" + (i + 1), "代码诊所与渐隐反事实闭环", "passed", "failed")); }
         }
         return buildBinaryDetectionMetrics("SE_CLINIC_FADED", "代码诊所 / 渐隐样例 / 反事实追问", "Clinic F1", checks.size(), passed, tp, 0, fn, t0);
+    }
+
+    private SuiteEvalMetrics runBlackBoxTestLabSuite(List<CaseFailureDetail> failures) {
+        long t0 = System.nanoTime();
+        var gradePass = BlackBoxTestLabEvaluator.evaluate("exam-grade-tier", List.of(
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("-1", "非法"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("0", "下界"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("59", "离点"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("60", "及格"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("85", "良好"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("90", "优秀"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("100", "上界"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("101", "越界"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("85.5", "小数")
+        ));
+        var gradeDup = BlackBoxTestLabEvaluator.evaluate("exam-grade-tier", List.of(
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("85", ""),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("85", "")
+        ));
+        var triPass = BlackBoxTestLabEvaluator.evaluate("triangle-classification", List.of(
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("3,3,3", "等边"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("3,3,5", "等腰"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("3,4,5", "一般"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("1,2,3", "不等式非法"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("0,4,5", "下界离点"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("200,200,200", "上界上点"),
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("201,4,5", "上界离点")
+        ));
+        var leapMissing = BlackBoxTestLabEvaluator.evaluate("leap-year-check", List.of(
+                new BlackBoxTestLabEvaluator.TestCaseSubmission("2024", "闰年")
+        ));
+        List<Boolean> checks = List.of(
+                BlackBoxTestLabEvaluator.listPublicCases().size() == 6,
+                gradePass.passed() && gradePass.validEpCoverage() == 1.0,
+                gradePass.bvaCoverage() == 1.0 && gradePass.invalidEpCoverage() == 1.0,
+                !gradeDup.passed() && gradeDup.redundantCaseCount() >= 1,
+                triPass.passed() && triPass.bvaCoverage() == 1.0,
+                !leapMissing.passed() && leapMissing.missedHints().size() >= 2
+        );
+        int passed = 0, tp = 0, fn = 0;
+        for (int i = 0; i < checks.size(); i++) {
+            if (checks.get(i)) { passed++; tp++; }
+            else { fn++; failures.add(new CaseFailureDetail("BB-0" + (i + 1), "BLACKBOX_EP_BVA", "黑盒等价类与边界值判定", "passed", "failed")); }
+        }
+        return buildBinaryDetectionMetrics("BLACKBOX_EP_BVA", "黑盒 EP/BVA 测试设计实验台", "Coverage F1", checks.size(), passed, tp, 0, fn, t0);
+    }
+
+    private SuiteEvalMetrics runSrsAmbiguityClinicSuite(List<CaseFailureDetail> failures) {
+        long t0 = System.nanoTime();
+        var loginPass = SrsAmbiguityClinicEvaluator.evaluate(
+                "login-fast-response",
+                List.of("VAGUE_ADJECTIVE", "UNQUANTIFIED_NFR", "MISSING_EXCEPTION"),
+                "当 500 并发用户登录时 P95 响应时间应 <= 1.5s，若密码错误 5 次则锁定 15 分钟返回 HTTP 429。"
+        );
+        var loginFail = SrsAmbiguityClinicEvaluator.evaluate(
+                "login-fast-response",
+                List.of("PRONOUN_AMBIGUITY"),
+                "登录尽量快速友好一点。"
+        );
+        var backupPass = SrsAmbiguityClinicEvaluator.evaluate(
+                "backup-periodic-unbounded",
+                List.of("VAGUE_ADJECTIVE", "UNQUANTIFIED_NFR"),
+                "当发生故障时 RPO <= 15 分钟且 RTO <= 30 分钟，每日备份保留 30 天。"
+        );
+        var pronounCheck = SrsAmbiguityClinicEvaluator.evaluate(
+                "report-pronoun-ambiguity",
+                List.of("PRONOUN_AMBIGUITY", "MISSING_ACCEPTANCE"),
+                "若教务管理员驳回，应在 10s 内撤回状态并通知提交教师。"
+        );
+        List<Boolean> checks = List.of(
+                SrsAmbiguityClinicEvaluator.listPublicCases().size() == 6,
+                loginPass.passed() && loginPass.tagF1() == 1.0,
+                loginPass.quantifiedMetricsFound() >= 2 && loginPass.remainingVagueTerms().isEmpty(),
+                !loginFail.passed() && !loginFail.remainingVagueTerms().isEmpty(),
+                backupPass.passed() && backupPass.hasTestableCondition(),
+                pronounCheck.passed() && pronounCheck.matchedTags().contains("PRONOUN_AMBIGUITY")
+        );
+        int passed = 0, tp = 0, fn = 0;
+        for (int i = 0; i < checks.size(); i++) {
+            if (checks.get(i)) { passed++; tp++; }
+            else { fn++; failures.add(new CaseFailureDetail("SRS-0" + (i + 1), "SRS_AMBIGUITY", "SRS 歧义识别与量化改写", "passed", "failed")); }
+        }
+        return buildBinaryDetectionMetrics("SRS_AMBIGUITY", "SRS / User Story 需求歧义诊所", "Audit F1", checks.size(), passed, tp, 0, fn, t0);
+    }
+
+    private SuiteEvalMetrics runKgParsonsPuzzleSuite(List<CaseFailureDetail> failures) {
+        long t0 = System.nanoTime();
+        var guided = KgParsonsPuzzleEngine.generate("黑盒测试设计", KgParsonsPuzzleEngine.Difficulty.GUIDED, List.of(), 11L);
+        var challenge = KgParsonsPuzzleEngine.generate("软件开发 V 模型", KgParsonsPuzzleEngine.Difficulty.CHALLENGE, List.of(), 22L);
+        var exact = KgParsonsPuzzleEngine.verify(
+                challenge.expectedStepIds(), challenge.distractorStepIds(),
+                challenge.stepLabelById(), challenge.expectedStepIds());
+        List<String> rev = new ArrayList<>(challenge.expectedStepIds());
+        java.util.Collections.reverse(rev);
+        var inv = KgParsonsPuzzleEngine.verify(
+                challenge.expectedStepIds(), challenge.distractorStepIds(),
+                challenge.stepLabelById(), rev);
+        List<String> withDist = new ArrayList<>(challenge.expectedStepIds());
+        withDist.add(challenge.distractorStepIds().iterator().next());
+        var distRes = KgParsonsPuzzleEngine.verify(
+                challenge.expectedStepIds(), challenge.distractorStepIds(),
+                challenge.stepLabelById(), withDist);
+        var kgPuzzle = KgParsonsPuzzleEngine.generate("需求分析", KgParsonsPuzzleEngine.Difficulty.STANDARD, List.of(
+                new KgParsonsPuzzleEngine.GraphEdgeInput("获取", "输入", "分析"),
+                new KgParsonsPuzzleEngine.GraphEdgeInput("分析", "输出", "SRS"),
+                new KgParsonsPuzzleEngine.GraphEdgeInput("SRS", "指导", "设计"),
+                new KgParsonsPuzzleEngine.GraphEdgeInput("设计", "细化", "编码")
+        ), 33L);
+        List<Boolean> checks = List.of(
+                guided.distractorStepIds().isEmpty() && guided.shuffledBlocks().getFirst().locked(),
+                challenge.distractorStepIds().size() == 2,
+                exact.exactMatch() && exact.score() == 100,
+                !inv.passed() && inv.kendallConsistency() == 0.0,
+                !distRes.passed() && !distRes.includedDistractors().isEmpty(),
+                "KG_CHAIN".equals(kgPuzzle.source()) && kgPuzzle.expectedStepIds().size() == 4
+        );
+        int passed = 0, tp = 0, fn = 0;
+        for (int i = 0; i < checks.size(); i++) {
+            if (checks.get(i)) { passed++; tp++; }
+            else { fn++; failures.add(new CaseFailureDetail("PRS-0" + (i + 1), "KG_PARSONS", "图谱驱动 Parsons 拼装与逆序核验", "passed", "failed")); }
+        }
+        return buildBinaryDetectionMetrics("KG_PARSONS", "图谱驱动分层 Parsons 流程拼装", "Order F1", checks.size(), passed, tp, 0, fn, t0);
     }
 
     private static SuiteEvalMetrics buildBinaryDetectionMetrics(
