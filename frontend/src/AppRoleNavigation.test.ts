@@ -985,6 +985,27 @@ describe('App role navigation', () => {
       expect(document.body.querySelector('[data-testid="checkin-calendar-dialog"]')).toBeNull()
       expect(document.activeElement).toBe(trigger.element)
 
+      // 再次打开并翻到历史月份 2026-11，按 Ctrl+K 关闭后应清空历史月状态，重开显示当月 2026-12
+      await trigger.trigger('click')
+      await flushPromises()
+      const prevBtnAgain = document.body.querySelector('[data-testid="checkin-prev-month"]') as HTMLButtonElement
+      prevBtnAgain.click()
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="checkin-calendar-dialog"]')?.textContent).toContain('2026年11月')
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="checkin-calendar-dialog"]')).toBeNull()
+      expect(document.body.querySelector('[data-testid="command-palette-dialog"]')).not.toBeNull()
+
+      // 关闭命令面板后重新打开签到弹窗，应回到当月 2026-12
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      await trigger.trigger('click')
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="checkin-calendar-dialog"]')?.textContent).toContain('2026年12月')
+      expect(document.body.querySelector('[data-testid="checkin-calendar-dialog"]')?.textContent).not.toContain('2026年11月')
+
       // 退出登录后全局签到状态立即清空
       await wrapper.get('.user-menu').trigger('click')
       await flushPromises()

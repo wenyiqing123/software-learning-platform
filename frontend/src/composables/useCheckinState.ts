@@ -69,11 +69,7 @@ async function refresh(month?: string): Promise<CheckinSummary | null> {
     return null
   }
   const hasExplicitMonth = month !== undefined
-  const normalizedMonth = hasExplicitMonth ? month.trim() : activeMonth.value
-  if (hasExplicitMonth) {
-    activeMonth.value = normalizedMonth
-  }
-  const targetMonth = normalizedMonth || undefined
+  const targetMonth = hasExplicitMonth ? (month.trim() || undefined) : undefined
   const seq = ++requestSeq
   loading.value = true
   error.value = ''
@@ -83,8 +79,8 @@ async function refresh(month?: string): Promise<CheckinSummary | null> {
       return null
     }
     summary.value = data
-    if (!activeMonth.value && data?.month) {
-      activeMonth.value = data.month
+    if (hasExplicitMonth) {
+      activeMonth.value = targetMonth ?? ''
     }
     return data
   } catch (cause) {
@@ -117,6 +113,7 @@ async function checkInToday(): Promise<CheckinActionResult | null> {
     // 签到提交返回最新汇总时递增 requestSeq，避免更早在飞的 refresh() 覆盖签到后状态
     requestSeq++
     loading.value = false
+    error.value = ''
     summary.value = res.summary
     lastReward.value = res
     if (res.summary?.month) {
@@ -152,7 +149,7 @@ function handleLearningChanged(): void {
     if (submitting.value || !canFetchStudentCheckin()) {
       return
     }
-    void refresh(activeMonth.value || undefined)
+    void refresh()
   }, LEARNING_CHANGED_DEBOUNCE_MS)
 }
 

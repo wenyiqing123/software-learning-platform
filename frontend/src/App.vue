@@ -571,6 +571,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
     commandPaletteOpen.value = !commandPaletteOpen.value
     if (commandPaletteOpen.value) {
       checkinModalOpen.value = false
+      clearCheckinModalMonthState()
       hoveredGroupId.value = null
       breadcrumbMenuOpen.value = false
       userMenuOpen.value = false
@@ -584,6 +585,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
     shortcutsHelpOpen.value = !shortcutsHelpOpen.value
     if (shortcutsHelpOpen.value) {
       checkinModalOpen.value = false
+      clearCheckinModalMonthState()
       hoveredGroupId.value = null
       breadcrumbMenuOpen.value = false
       userMenuOpen.value = false

@@ -96,7 +96,7 @@ describe('useCheckinState', () => {
     expect(clientMocks.checkinSummary).toHaveBeenNthCalledWith(1, undefined)
     expect(first).toEqual(december)
     expect(state.summary.value).toEqual(december)
-    expect(state.activeMonth.value).toBe('2026-12')
+    expect(state.activeMonth.value).toBe('')
     expect(state.loading.value).toBe(false)
     expect(state.error.value).toBe('')
 
@@ -218,7 +218,7 @@ describe('useCheckinState', () => {
     await vi.advanceTimersByTimeAsync(1)
     await flushPromises()
     expect(clientMocks.checkinSummary).toHaveBeenCalledTimes(2)
-    expect(clientMocks.checkinSummary).toHaveBeenNthCalledWith(2, '2026-11')
+    expect(clientMocks.checkinSummary).toHaveBeenNthCalledWith(2, undefined)
     expect(state.summary.value).toEqual(updated)
   })
 
@@ -361,14 +361,14 @@ describe('useCheckinState', () => {
     const state = useCheckinState()
     await state.refresh()
     expect(state.summary.value).toEqual(december)
-    expect(state.activeMonth.value).toBe('2026-12')
+    expect(state.activeMonth.value).toBe('')
 
     const hist = await state.fetchMonthSummary('2026-11')
     expect(clientMocks.checkinSummary).toHaveBeenNthCalledWith(2, '2026-11')
     expect(hist).toEqual(november)
     // 全局单例仍停留在当月，未被历史月份查询污染
     expect(state.summary.value).toEqual(december)
-    expect(state.activeMonth.value).toBe('2026-12')
+    expect(state.activeMonth.value).toBe('')
 
     // 切号或退出后，在飞的 fetchMonthSummary 响应应被丢弃
     let resolveStale!: (value: CheckinSummary) => void
@@ -396,5 +396,75 @@ describe('useCheckinState', () => {
     expect(await state.checkInToday()).toBeNull()
     expect(state.submitting.value).toBe(false)
     expect(state.error.value).toBe('签到未完成，请稍后重试')
+  })
+
+  it('does not lock activeMonth on parameterless refresh so subsequent refresh and learning:changed omit month', async () => {
+    vi.useFakeTimers()
+    const december = buildSummary({ month: '2026-12', totalPoints: 20 })
+    const january = buildSummary({ month: '2027-01', today: '2027-01-01', totalPoints: 25 })
+    clientMocks.checkinSummary
+      .mockResolvedValueOnce(december)
+      .mockResolvedValueOnce(january)
+      .mockResolvedValueOnce(january)
+
+    const state = useCheckinState()
+    await state.refresh()
+    expect(clientMocks.checkinSummary).toHaveBeenNthCalledWith(1, undefined)
+    expect(state.activeMonth.value).toBe('')
+
+    // 跨午夜后无参刷新仍应传 undefined，让后端返回最新月份
+    await state.refresh()
+    expect(clientMocks.checkinSummary).toHaveBeenNthCalledWith(2, undefined)
+    expect(state.summary.value?.month).toBe('2027-01')
+    expect(state.activeMonth.value).toBe('')
+
+    window.dispatchEvent(new Event('learning:changed'))
+    await vi.advanceTimersByTimeAsync(1500)
+    await flushPromises()
+    expect(clientMocks.checkinSummary).toHaveBeenNthCalledWith(3, undefined)
+  })
+
+  it('leaves activeMonth unchanged when explicit refresh(month) rejects', async () => {
+    clientMocks.checkinSummary
+      .mockResolvedValueOnce(buildSummary({ month: '2026-12', totalPoints: 20 }))
+      .mockRejectedValueOnce(new Error('network error'))
+
+    const state = useCheckinState()
+    await state.refresh('2026-12')
+    expect(state.activeMonth.value).toBe('2026-12')
+
+    const failed = await state.refresh('2026-11')
+    expect(failed).toBeNull()
+    expect(state.activeMonth.value).toBe('2026-12')
+    expect(state.error.value).toBe('签到状态加载失败，请稍后重试')
+  })
+
+  it('clears error set by an earlier failed refresh when checkInToday succeeds', async () => {
+    let rejectRefresh!: (reason?: unknown) => void
+    let resolveCheckin!: (value: CheckinActionResult) => void
+    clientMocks.checkinSummary.mockReturnValueOnce(new Promise((_, reject) => {
+      rejectRefresh = reject
+    }))
+    clientMocks.checkinToday.mockReturnValueOnce(new Promise((resolve) => {
+      resolveCheckin = resolve
+    }))
+
+    const state = useCheckinState()
+    const refreshPromise = state.refresh()
+    const checkinPromise = state.checkInToday()
+
+    // 在飞 refresh 先失败写入 error，随后签到提交成功必须清空该过期错误并保留奖励
+    rejectRefresh(new Error('temporary error'))
+    await refreshPromise
+    expect(state.error.value).toBe('签到状态加载失败，请稍后重试')
+
+    const actionResult = buildActionResult()
+    resolveCheckin(actionResult)
+    const returned = await checkinPromise
+
+    expect(returned).toEqual(actionResult)
+    expect(state.error.value).toBe('')
+    expect(state.lastReward.value).toEqual(actionResult)
+    expect(state.summary.value).toEqual(actionResult.summary)
   })
 })
