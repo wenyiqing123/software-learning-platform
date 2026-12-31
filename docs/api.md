@@ -141,7 +141,7 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 
 - `GET /admin/experiments/fixed-suite` 为管理员提供只读的固定实验套件 manifest，包含 8 个由系统预置的典型案例（仅含 `caseId`、`question`、`sourceSection` 与 `knowledgePoint`），不含答案 key，也不构成教师审核过的参考答案 corpus。
 - 批次实验队列仅驻留浏览器内存（browser-only batch queue），逐项调用真实 `POST /experiments/run` 并独立保存，失败继续推进；队列与进度不声称服务端持久队列或刷新恢复；现有 compare endpoint 超时时间最长支持 600s。
-- 数据库 Flyway 迁移已应用至 **V24**（在 V20 `V20__cognitive_diagnosis_closed_loop.sql` 基础上包含 `V21__wrong_question_closed_loop.sql`、`V22__wrong_question_indexes.sql`、`V23__batch2_reliability_indexes.sql` 与 `V24__multi_subject_space3_switch.sql` 共 24 个不可变迁移脚本）。
+- 数据库 Flyway 迁移已应用至 **V25**（在 V20 `V20__cognitive_diagnosis_closed_loop.sql` 基础上包含 `V21__wrong_question_closed_loop.sql`、`V22__wrong_question_indexes.sql`、`V23__batch2_reliability_indexes.sql`、`V24__multi_subject_space3_switch.sql` 与 `V25__user_checkin_and_badges.sql` 共 25 个不可变迁移脚本）。
 
 ## 最终合规守卫
 
@@ -419,3 +419,10 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 - **SRS / User Story 需求歧义诊所（`ROLE_STUDENT`）**：`GET /api/ai/srs-clinic/cases`（6 套 IEEE 830 / INVEST 病例）与 `POST /api/ai/srs-clinic/evaluate`（评测缺陷标签 F1、量化指标阈值、可测试条件句与残留模糊词，提交后返回参考改写对照）。
 - **图谱驱动分层 Parsons 流程/拓扑拼装题（`ROLE_STUDENT`）**：`POST /api/ai/parsons/generate`（`GUIDED`/`STANDARD`/`CHALLENGE` 三档，单键 Redis `slp:as:parsons:` + 有界 LRU 兜底，图谱稀疏/离线平滑降级 4 套生命周期模板）与 `POST /api/ai/parsons/verify`（按 `userId` 归属隔离，跨生返回 `404`；评测 Kendall 一致率与干扰项排除率）。
 - **观测单键收口、黄金基准与网关限流**：`AgentObservabilityStore` 将 `pedagogyLabs` 合入单键 `slp:as:obs:overview` 兼容快照（POJO 默认 `persistDebounceMs=0`，`application.yml` 默认 `1500`）；`GoldenEvalHarnessService` 升级为 **`2026.6-Golden-96`（13 套件 96 例，0 Token）**；网关 `GatewayRateLimitGlobalFilter` 优先按已鉴权 `userId` 分桶并对零成本只读配置列表豁免 AI 写桶；`GET /api/ai/dependencies` 对学生隐藏模型与调试配置细节。
+
+## 2026-12-31 V25 每日双轨签到与学习徽章接口契约（`feat/v25-daily-checkin`，Flyway V25 / 25 脚本）
+
+- **数据库与权限边界**：新增 [V25__user_checkin_and_badges.sql](file:///d:/develop/PythonProject/pythonallwork/毕设/software-learning-platform/backend/learning-service/src/main/resources/db/migration/V25__user_checkin_and_badges.sql)（`user_checkin_profile`、`user_checkin_log`、`user_checkin_badge` 三张专表，兼容 MySQL 8 与 H2 MySQL 模式，以 `UNIQUE KEY uk_user_checkin_date (user_id, checkin_date)` 兜底并发防双签）；全部 `/api/checkin/**` 端点仅限 `@PreAuthorize("hasRole('STUDENT')")` 且严格绑定 `authentication.getName()`（管理员返回 `403`，未登录返回 `401`）；**不提供补签接口、不做历史数据回填**。
+- **`GET /api/checkin/summary?month=YYYY-MM`**（`learning-service`）：`month` 可选（默认 `Asia/Shanghai` 当月，格式非法返回 `400`）。返回 `today`、`month`、`checkedInToday`、`qualifiedToday`、`qualifiedReason`、`todayPointsEarned`、`totalPoints`、`totalCheckinDays`、`totalQualifiedDays`、`currentStreak`、`longestStreak`、`streakAtRisk`、`dailyTip`（30 条原创内联微贴士）、`days[]`、`weekDays[]`、`badges[]`（6 枚里程碑徽章与进度）与 `nextBadge`。
+- **`POST /api/checkin/today`**（`learning-service`，无请求体）：幂等执行当日主动基础签到（`source=MANUAL`，首次 `+5` 分；重复点击返回 `alreadyCheckedIn=true` 且不双加分），响应 `{ alreadyCheckedIn, pointsAwarded, newlyUnlockedBadges, summary }`。
+- **实质学习金星升级钩子与缓存策略**：经 `TransactionSynchronizationManager.afterCommit` 独立短事务触发（异常兜底不回滚主学习事务，避开 Hikari 连接池嵌套占用）：课程精读「未读 → 已读」（`READING`）、当日累计启用课程/题目作答满 3 题（`QUIZ`）、到期复习 1 次（`REVIEW`）、概念闪卡复习 1 次（`FLASHCARD`）。已手动签者补 `+10` 奖励分；未签者自动记为 `AUTO_STUDY`（`+15` 分）。Redis `db2` 采用版本化单键 `slp:ver:checkin:{userId}` 与 `slp:checkin:summary:{userId}:{ver}:{YYYY-MM}`（TTL 10 分钟），严格仅用 `+get / +set / +del`。

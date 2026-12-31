@@ -94,7 +94,6 @@ CREATE TABLE user_checkin_log (
     updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
     UNIQUE KEY uk_user_checkin_date (user_id, checkin_date),
-    KEY idx_user_checkin_user_date (user_id, checkin_date),
     CONSTRAINT fk_checkin_log_user FOREIGN KEY (user_id) REFERENCES sys_user(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -161,7 +160,7 @@ CREATE TABLE user_checkin_badge (
 为防止用户翻看历史月份（如 `month=2026-11`）时读到旧的累计积分/连签天数/徽章：
 - 在 [RedisKeys.java](file:///d:/develop/PythonProject/pythonallwork/毕设/software-learning-platform/backend/learning-service/src/main/java/edu/wfust/learning/platform/cache/RedisKeys.java) 新增：
   - `userCheckinVersion(long userId)` → `slp:ver:checkin:{userId}`
-  - `checkinSummary(long userId, String userCheckinVer, String yearMonth)` → `slp:checkin:summary:{userId}:{userCheckinVer}:{yyyyMM}`（TTL 10 分钟，JSON 序列化）
+  - `checkinSummary(long userId, String userCheckinVer, String yearMonth)` → `slp:checkin:summary:{userId}:{userCheckinVer}:{YYYY-MM}`（TTL 10 分钟，JSON 序列化）
 - 每次签到或金星升级事务提交后，在 `runAfterCommit` 调用 `cache.bumpVersion(RedisKeys.userCheckinVersion(userId))`，O(1) 让该用户所有月份摘要缓存同时失效，严格仅依赖 `+get / +set / +del`。
 
 ### 5.4 每日小贴士池

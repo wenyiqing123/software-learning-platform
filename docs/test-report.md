@@ -757,3 +757,13 @@ git diff --check:  pass
   - **样式扫描、减包与生产构建**：`scan-vue-classes` **`122` Vue 文件 / `6,344` 用法 / `429` 全局类 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；`npm run build` **`0 error / 0 chunk warning`**（`2.97s`，`element-plus` chunk 归零、`SeLifecycleStudioPanel` `24.78 kB` / gzip `7.91 kB`、`charts` `667.60 kB`、`graph-three` `565.99 kB`）；
   - **Playwright 双视口 UI 冒烟**：修复 `TutorDebateSandboxPanel.vue` 语义化 `<h1>` 后全量重跑 `node scripts/authenticated-ui-smoke.mjs` **`258/258 passed`**（`1440×900` & `1280×800`，`0` 横向溢出 / `0 pageerror`），目视抽检 `se-vmodel-blackbox`、`se-vmodel-parsons`、`faded-modal`、`admin-agent-observability`、`tutor-debate-sandbox` 截图后已彻底删除 `.ui-visual-review`；
   - **部署与合规**：`compose.server.yml` 与 `compose.intranet.yml` `config --quiet` 均退出码 **`0`**；Flyway（排除 `\target\`）严格 **`24`** 脚本（V24）；5 篇 arXiv PDF（`2505.09830`、`2510.03641`、`2507.15157`、`2509.05995`、`2401.12125`）已校验 `%PDF-` 且 `> 50 KB`；`git diff --check master..HEAD` 退出码 **`0`**；8 份核心文档违规禁用词 **`0` 命中**。
+
+## 追加验收：2026-12-31 V25 每日双轨签到与学习徽章全量门禁（`feat/v25-daily-checkin`）
+
+- **范围**：基于 `108bd01`（spec + plan `f972891`）完成 `V25__user_checkin_and_badges.sql`（移除冗余 `idx_user_checkin_user_date`，仅保留唯一键 `uk_user_checkin_date`）、后端 `checkin` 域服务与 4 项 `afterCommit` 实质学习金星钩子、前端 `useCheckinState` / `CheckinCalendarModal` / `CheckinBadgeGrid` / 顶栏与概览及报告页集成、以及 8 份核心活跃文档基线刷新。
+- **精确自动化门禁数字**：
+  - **Flyway 迁移脚本**：`backend/learning-service/src/main/resources/db/migration/` 严格 **`25`** 个 `.sql` 脚本（**V25**，递归去重 basename 亦为 **`25`**）；
+  - **后端 Maven 四模块（Temurin JDK `21.0.13+9`）**：**`863/863 passed`**（`learning-common` **`62`** / `learning-service` **`410`** / `ai-service` **`375`** / `learning-gateway` **`16`**；0 失败 / 0 错误 / 0 跳过；含 `UserCheckinMigrationTest` **`2/2`**、`CheckinControllerTest` **`3/3`**、`CheckinLearningHooksTest` **`6/6`**、`CheckinServiceTest` **`17/17`**、`platform.compliance.ComplianceGuardTest` **`5/5`**、`ai.ComplianceGuardTest` **`7/7`**）；
+  - **前端全量 Vitest（`--maxWorkers=2`）**：**`155` 文件 / `776` 用例 passed**（0 失败，`157.97s`；含 `design-system-contract.test.ts` **`13/13`**、`compliance-guard.test.ts` **`6/6`**、`AppRoleNavigation.test.ts` **`19/19`**、`DashboardView.test.ts` **`6/6`**、`useCheckinState.test.ts` **`12/12`**、`CheckinCalendarModal.test.ts` 等全绿）；
+  - **样式扫描与生产构建**：`scan-vue-classes.mjs --check` **`125` Vue 文件 / `6,585` 用法 / `434` 全局类 / `0 missing classes`**；`git grep -n "!important" frontend/src/` **`0` 命中**；新增 `.vue <style>` **`0 #hex` / `0 transition: all`**；`npm run build` **`0 error / 0 chunk warning`**（`3.50s`，`charts` chunk **`667.60 kB`**、`graph-three` **`565.99 kB`**）；
+  - **学术合规与仓库卫生**：8 份核心文档遗忘算法禁用词 **`0` 命中**。

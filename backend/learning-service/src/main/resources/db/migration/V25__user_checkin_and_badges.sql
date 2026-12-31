@@ -26,7 +26,6 @@ CREATE TABLE user_checkin_log (
     updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
     UNIQUE KEY uk_user_checkin_date (user_id, checkin_date),
-    KEY idx_user_checkin_user_date (user_id, checkin_date),
     CONSTRAINT fk_checkin_log_user FOREIGN KEY (user_id) REFERENCES sys_user(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
