@@ -13,19 +13,19 @@ import {
   Star,
   X,
 } from '@lucide/vue'
-import type { CheckinActionResult, CheckinDayItem, CheckinSummary } from '../api/types'
+import type { CheckinActionResult, CheckinSummary } from '../api/types'
+import {
+  WEEKDAY_HEADERS,
+  buildCalendarWeeks,
+  formatMonthKey,
+  formatMonthLabel,
+  getQualifiedReasonLabel,
+  parseMonthKey,
+  resolveTodayMonthKey,
+  shiftMonthKey,
+} from '../domain/checkinCalendar'
 import CheckinBadgeGrid from './CheckinBadgeGrid.vue'
 import SpringModal from './SpringModal.vue'
-
-interface CalendarDayCell {
-  date: string
-  day: number
-  state: 'golden' | 'manual' | 'unchecked'
-  isToday: boolean
-  isFuture: boolean
-  item: CheckinDayItem | null
-  ariaLabel: string
-}
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -48,163 +48,19 @@ const emit = defineEmits<{
 }>()
 
 const closeBtnRef = ref<HTMLButtonElement | null>(null)
-const WEEKDAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日']
-
-const QUALIFIED_REASON_LABELS: Record<string, string> = {
-  READING: '课程阅读',
-  QUIZ: '练习答题',
-  REVIEW: '到期复习',
-  FLASHCARD: '概念闪卡',
-}
-
-function parseMonthKey(raw: string | undefined, fallbackDate: string | undefined): { year: number; month: number } {
-  const candidate = raw && /^\d{4}-\d{2}$/.test(raw)
-    ? raw
-    : fallbackDate && /^\d{4}-\d{2}/.test(fallbackDate)
-      ? fallbackDate.slice(0, 7)
-      : '2026-01'
-  const [yStr, mStr] = candidate.split('-')
-  const year = Number(yStr)
-  const month = Number(mStr)
-  if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) {
-    return { year: 2026, month: 1 }
-  }
-  return { year, month }
-}
-
-function formatMonthKey(year: number, month: number): string {
-  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`
-}
-
-function shiftMonthKey(raw: string, delta: number, fallbackDate?: string): string {
-  const { year, month } = parseMonthKey(raw, fallbackDate)
-  const totalMonths = year * 12 + (month - 1) + delta
-  const nextYear = Math.floor(totalMonths / 12)
-  const nextMonth = (totalMonths % 12 + 12) % 12 + 1
-  return formatMonthKey(nextYear, nextMonth)
-}
-
-function getQualifiedReasonLabel(reason?: string | null): string {
-  if (!reason) return ''
-  return QUALIFIED_REASON_LABELS[reason] ?? ''
-}
 
 const currentMonthParts = computed(() => parseMonthKey(props.summary?.month, props.summary?.today))
 
-const displayMonthLabel = computed(() => {
-  const { year, month } = currentMonthParts.value
-  return `${year}年${String(month).padStart(2, '0')}月`
-})
+const displayMonthLabel = computed(() => formatMonthLabel(currentMonthParts.value.year, currentMonthParts.value.month))
 
-const todayMonthKey = computed(() => {
-  const today = props.summary?.today
-  if (today && /^\d{4}-\d{2}/.test(today)) {
-    return today.slice(0, 7)
-  }
-  return formatMonthKey(currentMonthParts.value.year, currentMonthParts.value.month)
-})
+const todayMonthKey = computed(() => resolveTodayMonthKey(props.summary))
 
 const currentMonthKey = computed(() => formatMonthKey(currentMonthParts.value.year, currentMonthParts.value.month))
 
 const isCurrentOrFutureMonth = computed(() => currentMonthKey.value >= todayMonthKey.value)
 
-interface CalendarSpacerCell {
-  kind: 'spacer'
-  key: string
-  position: 'leading' | 'trailing'
-}
-
-type CalendarGridSlot = ({ kind: 'day' } & CalendarDayCell) | CalendarSpacerCell
-
-// 计算当月 1 号在周一起始日历中的前置空白格数（周一=0，周日=6）
-const leadingSpacerCount = computed(() => {
-  const { year, month } = currentMonthParts.value
-  const utcDay = new Date(Date.UTC(year, month - 1, 1)).getUTCDay()
-  return (utcDay + 6) % 7
-})
-
-const calendarDays = computed<CalendarDayCell[]>(() => {
-  const summary = props.summary
-  if (!summary) return []
-
-  const todayKey = summary.today.slice(0, 10)
-  const { year, month } = currentMonthParts.value
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  const monthPrefix = formatMonthKey(year, month)
-  const dayMap = new Map<string, CheckinDayItem>()
-  for (const entry of summary.days || []) {
-    if (entry?.date) {
-      dayMap.set(entry.date.slice(0, 10), entry)
-    }
-  }
-
-  const cells: CalendarDayCell[] = []
-  for (let day = 1; day <= daysInMonth; day++) {
-    const date = `${monthPrefix}-${String(day).padStart(2, '0')}`
-    const item = dayMap.get(date) ?? null
-    const isToday = date === todayKey
-    const isFuture = date > todayKey
-    const state: CalendarDayCell['state'] = item
-      ? item.studyQualified
-        ? 'golden'
-        : 'manual'
-      : 'unchecked'
-
-    const labelParts = [`${year}年${month}月${day}日`]
-    if (isToday) labelParts.push('今天')
-    if (state === 'golden') {
-      labelParts.push('金星学习日')
-      const reasonLabel = getQualifiedReasonLabel(item?.qualifiedReason)
-      if (reasonLabel) labelParts.push(reasonLabel)
-      if (item && item.pointsEarned > 0) labelParts.push(`+${item.pointsEarned} 分`)
-    } else if (state === 'manual') {
-      labelParts.push('基础签到日')
-      if (item && item.pointsEarned > 0) labelParts.push(`+${item.pointsEarned} 分`)
-    } else if (isFuture) {
-      labelParts.push('未到日期')
-    } else {
-      labelParts.push('未签到')
-    }
-
-    cells.push({
-      date,
-      day,
-      state,
-      isToday,
-      isFuture,
-      item,
-      ariaLabel: labelParts.join('，'),
-    })
-  }
-  return cells
-})
-
 // 按每周 7 格分组成 row，补齐首尾占位格以严格满足 WAI-ARIA grid -> row -> gridcell 层级
-const calendarWeeks = computed<CalendarGridSlot[][]>(() => {
-  const days = calendarDays.value
-  if (!days.length) return []
-
-  const slots: CalendarGridSlot[] = []
-  for (let i = 0; i < leadingSpacerCount.value; i++) {
-    slots.push({ kind: 'spacer', key: `leading-${i}`, position: 'leading' })
-  }
-  for (const cell of days) {
-    slots.push({ kind: 'day', ...cell })
-  }
-  const remainder = slots.length % 7
-  if (remainder !== 0) {
-    const trailingCount = 7 - remainder
-    for (let i = 0; i < trailingCount; i++) {
-      slots.push({ kind: 'spacer', key: `trailing-${i}`, position: 'trailing' })
-    }
-  }
-
-  const weeks: CalendarGridSlot[][] = []
-  for (let i = 0; i < slots.length; i += 7) {
-    weeks.push(slots.slice(i, i + 7))
-  }
-  return weeks
-})
+const calendarWeeks = computed(() => buildCalendarWeeks(props.summary))
 
 const showRewardBanner = computed(() => Boolean(props.lastReward && !props.lastReward.alreadyCheckedIn))
 

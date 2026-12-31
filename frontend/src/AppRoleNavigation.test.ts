@@ -39,11 +39,12 @@ vi.mock('./composables/useSystemStatus', () => ({
 const checkinApi = vi.hoisted(() => ({
   checkinSummary: vi.fn(),
   checkinToday: vi.fn(),
+  logout: vi.fn(),
 }))
 vi.mock('./api/client', () => ({
   apiError: (cause: unknown, fallback = '请求失败') => (cause instanceof Error ? cause.message : fallback),
   learningApi: {
-    logout: vi.fn(),
+    logout: (...args: unknown[]) => checkinApi.logout(...args),
     checkinSummary: (...args: unknown[]) => checkinApi.checkinSummary(...args),
     checkinToday: (...args: unknown[]) => checkinApi.checkinToday(...args),
   },
@@ -70,6 +71,7 @@ const BASE_NAV_ROUTES = [
   '/learning-report',
   '/guide',
   '/teaching-dashboard',
+  '/login',
   '/admin/users',
   '/admin/content',
   '/admin/experiments',
@@ -95,6 +97,8 @@ describe('App role navigation', () => {
     metricsState.dueFlashcardCount.value = 0
     checkinApi.checkinSummary.mockReset()
     checkinApi.checkinToday.mockReset()
+    checkinApi.logout.mockReset()
+    checkinApi.logout.mockResolvedValue(undefined)
     checkinApi.checkinSummary.mockResolvedValue({
       today: '2026-12-31',
       month: '2026-12',
@@ -873,6 +877,123 @@ describe('App role navigation', () => {
       expect(goldenTrigger.text()).toContain('4天')
       expect(goldenTrigger.classes()).toContain('is-qualified')
       expect(goldenTrigger.attributes('aria-label')).toContain('金星')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('never fetches checkinSummary when mounted directly on /experiment-run or /experiment-run/', async () => {
+    const { resetCheckinState } = await import('./composables/useCheckinState')
+    resetCheckinState()
+    checkinApi.checkinSummary.mockClear()
+    localStorage.setItem('slp-access-token', 'stu-token')
+    localStorage.setItem('slp-user-role', 'STUDENT')
+    session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
+
+    for (const path of ['/experiment-run', '/experiment-run/']) {
+      window.history.pushState({}, '', path)
+      const router = createNavRouter()
+      await router.push(path)
+      await router.isReady()
+      const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+      await flushPromises()
+      try {
+        expect(wrapper.find('[data-testid="topbar-checkin-trigger"]').exists()).toBe(false)
+        expect(checkinApi.checkinSummary).toHaveBeenCalledTimes(0)
+      } finally {
+        wrapper.unmount()
+      }
+    }
+    window.history.pushState({}, '', '/')
+  })
+
+  it('restores focus on Escape, isolates modal month browsing from topbar, and clears checkin state on logout', async () => {
+    const { useCheckinState } = await import('./composables/useCheckinState')
+    localStorage.setItem('slp-access-token', 'stu-token')
+    localStorage.setItem('slp-user-role', 'STUDENT')
+    session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
+
+    checkinApi.checkinSummary.mockImplementation((month?: string) => {
+      if (month === '2026-11') {
+        return Promise.resolve({
+          today: '2026-12-31',
+          month: '2026-11',
+          checkedInToday: false,
+          qualifiedToday: false,
+          qualifiedReason: null,
+          todayPointsEarned: 0,
+          totalPoints: 10,
+          totalCheckinDays: 2,
+          totalQualifiedDays: 0,
+          currentStreak: 0,
+          longestStreak: 1,
+          streakAtRisk: false,
+          dailyTip: '历史月份提示',
+          days: [],
+          weekDays: [],
+          badges: [],
+          nextBadge: null,
+        })
+      }
+      return Promise.resolve({
+        today: '2026-12-31',
+        month: '2026-12',
+        checkedInToday: true,
+        qualifiedToday: true,
+        qualifiedReason: 'READING',
+        todayPointsEarned: 15,
+        totalPoints: 45,
+        totalCheckinDays: 5,
+        totalQualifiedDays: 2,
+        currentStreak: 4,
+        longestStreak: 4,
+        streakAtRisk: false,
+        dailyTip: '当月提示',
+        days: [],
+        weekDays: [],
+        badges: [],
+        nextBadge: null,
+      })
+    })
+
+    const router = createNavRouter()
+    await router.push('/dashboard')
+    await router.isReady()
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+    await flushPromises()
+
+    try {
+      const trigger = wrapper.get('[data-testid="topbar-checkin-trigger"]')
+      expect(trigger.text()).toContain('4天')
+      expect(trigger.classes()).toContain('is-qualified')
+
+      await trigger.trigger('click')
+      await flushPromises()
+      const prevBtn = document.body.querySelector('[data-testid="checkin-prev-month"]') as HTMLButtonElement
+      prevBtn.click()
+      await flushPromises()
+
+      // 弹窗翻到 2026-11 后，顶栏胶囊与全局状态仍保持当月 2026-12
+      expect(document.body.querySelector('[data-testid="checkin-calendar-dialog"]')?.textContent).toContain('2026年11月')
+      expect(trigger.text()).toContain('4天')
+      expect(trigger.classes()).toContain('is-qualified')
+      expect(useCheckinState().summary.value?.month).toBe('2026-12')
+
+      // 按 Escape 关闭弹窗后恢复焦点到顶栏签到触发按钮
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="checkin-calendar-dialog"]')).toBeNull()
+      expect(document.activeElement).toBe(trigger.element)
+
+      // 退出登录后全局签到状态立即清空
+      await wrapper.get('.user-menu').trigger('click')
+      await flushPromises()
+      const logoutItem = wrapper.findAll('.user-menu-item').find((el) => el.text().includes('退出登录'))
+      expect(logoutItem).toBeDefined()
+      await logoutItem!.trigger('click')
+      await flushPromises()
+      expect(useCheckinState().summary.value).toBeNull()
+      expect(localStorage.getItem('slp-access-token')).toBeNull()
     } finally {
       wrapper.unmount()
     }

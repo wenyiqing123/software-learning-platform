@@ -173,6 +173,8 @@ describe('learning report page', () => {
     const { wrapper } = await mountPage('/learning-report?mode=handout')
     await flushPromises()
     expect(learning.learningPortfolio).toHaveBeenCalledTimes(1)
+    expect(learning.checkinSummary).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="report-checkin-section"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="handout-section-wrongQuestions"]').text()).toContain('暂无记录')
     expect(wrapper.find('[data-testid="handout-section-feynman"]').text()).toContain('暂无记录')
     wrapper.unmount()
@@ -318,7 +320,8 @@ describe('learning report page', () => {
     wrapper.unmount()
   })
 
-  it('preserves existing report-streak-strip and renders monthly checkin calendar grid with badge wall', async () => {
+  it('preserves existing report-streak-strip, isolates month browsing from global state, and renders calendar grid with points aria-label', async () => {
+    const { useCheckinState } = await import('../composables/useCheckinState')
     const { wrapper } = await mountPage()
     await flushPromises()
 
@@ -336,13 +339,47 @@ describe('learning report page', () => {
     for (const row of rows.slice(1)) {
       expect(row.findAll('[role="gridcell"]')).toHaveLength(7)
     }
+    expect(section.get('[data-date="2026-12-30"]').attributes('aria-label')).toContain('+5 分')
+    expect(section.get('[data-date="2026-12-31"]').attributes('aria-label')).toContain('+15 分')
     expect(section.find('[data-testid="checkin-badge-grid"]').exists()).toBe(true)
     expect(section.text()).toContain('七日星光')
 
-    // 切换上一月应触发带月份参数的刷新
+    // 切换上一月仅拉取历史月局部展示，不污染全局当月单例状态
+    learning.checkinSummary.mockResolvedValueOnce({
+      today: '2026-12-31',
+      month: '2026-11',
+      checkedInToday: false,
+      qualifiedToday: false,
+      qualifiedReason: null,
+      todayPointsEarned: 0,
+      totalPoints: 20,
+      totalCheckinDays: 2,
+      totalQualifiedDays: 1,
+      currentStreak: 0,
+      longestStreak: 2,
+      streakAtRisk: false,
+      dailyTip: '历史月提示',
+      days: [],
+      weekDays: [],
+      badges: [],
+      nextBadge: null,
+    })
     await section.get('[data-testid="report-checkin-prev-month"]').trigger('click')
     await flushPromises()
     expect(learning.checkinSummary).toHaveBeenLastCalledWith('2026-11')
+    expect(section.text()).toContain('2026年11月')
+    expect(useCheckinState().summary.value?.month).toBe('2026-12')
+    wrapper.unmount()
+  })
+
+  it('still renders checkin calendar and badge wall in analytics mode when learningReport fails', async () => {
+    learning.learningReport.mockRejectedValueOnce(new Error('report offline'))
+    const { wrapper } = await mountPage()
+    await flushPromises()
+
+    const section = wrapper.get('[data-testid="report-checkin-section"]')
+    expect(section.text()).toContain('月度签到日历与学习徽章')
+    expect(section.find('[data-testid="checkin-badge-grid"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

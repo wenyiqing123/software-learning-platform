@@ -281,8 +281,8 @@ onBeforeUnmount(() => {
 
       <template v-else-if="checkinSummary">
         <p class="dash-checkin-hint">
-          <template v-if="checkinSummary.qualifiedToday">今日已点亮金星，学习进度与 +15 积分已记录。</template>
-          <template v-else>完成 1 节阅读 / 3 题练习 / 1 次复习即可点亮金星再 +10 分</template>
+          <template v-if="checkinSummary.qualifiedToday">今日已点亮金星，学习进度与 +{{ checkinSummary.todayPointsEarned }} 积分已记录。</template>
+          <template v-else>完成 1 节阅读 / 3 题练习 / 1 次复习 / 1 次闪卡即可点亮金星再 +10 分</template>
         </p>
 
         <ul v-if="checkinSummary.weekDays.length" class="dash-week-strip" aria-label="本周 7 天签到进度">

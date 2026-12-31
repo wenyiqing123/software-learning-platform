@@ -2,9 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter, RouterLink, RouterView } from 'vue-router'
 import { Activity, BarChart3, Bell, BookOpen, CalendarCheck, Check, ChevronDown, ChevronRight, CircleHelp, Download, FlaskConical, GraduationCap, Keyboard, KeyRound, LayoutDashboard, LogOut, Moon, Network, PanelLeftClose, PanelLeftOpen, RefreshCw, BookOpenCheck, Search, Star, Sun, X } from '@lucide/vue'
-import { learningApi } from './api/client'
+import { apiError, learningApi } from './api/client'
+import type { CheckinSummary } from './api/types'
 import { resetAdminUnresolvedCount, useAdminUnresolvedCount } from './composables/useAdminUnresolvedCount'
 import { resetCheckinState, useCheckinState } from './composables/useCheckinState'
+import { resolveTodayMonthKey } from './domain/checkinCalendar'
 import { resetLearningMetrics, useLearningMetrics } from './composables/useLearningMetrics'
 import { useSystemStatus } from './composables/useSystemStatus'
 import { useTeacherReplyNotifications } from './composables/useTeacherReplyNotifications'
@@ -83,7 +85,14 @@ const normalizedActivePath = computed(() => activePath.value.replace(/\/+$/, '')
 const checkin = useCheckinState()
 const checkinModalOpen = ref(false)
 const checkinTriggerRef = ref<HTMLButtonElement | null>(null)
+const checkinModalMonthSummary = ref<CheckinSummary | null>(null)
+const checkinModalMonthLoading = ref(false)
+const checkinModalMonthError = ref('')
+let checkinModalMonthSeq = 0
 const showCheckinTrigger = computed(() => isStudent.value && normalizedActivePath.value !== '/experiment-run')
+const displayedCheckinModalSummary = computed(() => checkinModalMonthSummary.value ?? checkin.summary.value)
+const displayedCheckinModalLoading = computed(() => checkinModalMonthLoading.value || checkin.loading.value)
+const displayedCheckinModalError = computed(() => checkinModalMonthError.value || checkin.error.value)
 const checkinChecked = computed(() => Boolean(checkin.summary.value?.checkedInToday))
 const checkinQualified = computed(() => Boolean(checkin.summary.value?.qualifiedToday))
 const checkinLabel = computed(() => {
@@ -95,6 +104,40 @@ const checkinAriaLabel = computed(() => {
   if (checkinChecked.value) return '打开每日签到与学习日历（今日已签到）'
   return '打开每日签到与学习日历（今日未签到）'
 })
+function clearCheckinModalMonthState() {
+  checkinModalMonthSeq++
+  checkinModalMonthSummary.value = null
+  checkinModalMonthLoading.value = false
+  checkinModalMonthError.value = ''
+}
+async function handleCheckinModalChangeMonth(month: string) {
+  const todayMonth = checkin.summary.value ? resolveTodayMonthKey(checkin.summary.value) : ''
+  if (todayMonth && month === todayMonth) {
+    clearCheckinModalMonthState()
+    return
+  }
+  const seq = ++checkinModalMonthSeq
+  checkinModalMonthLoading.value = true
+  checkinModalMonthError.value = ''
+  try {
+    const data = await checkin.fetchMonthSummary(month)
+    if (seq !== checkinModalMonthSeq || !data) return
+    checkinModalMonthSummary.value = data
+  } catch (cause) {
+    if (seq !== checkinModalMonthSeq) return
+    checkinModalMonthError.value = apiError(cause, '历史月份签到记录加载失败，请稍后重试')
+  } finally {
+    if (seq === checkinModalMonthSeq) {
+      checkinModalMonthLoading.value = false
+    }
+  }
+}
+async function handleCheckinModalSubmit() {
+  const res = await checkin.checkInToday()
+  if (res) {
+    clearCheckinModalMonthState()
+  }
+}
 function toggleCheckinModal() {
   if (!showCheckinTrigger.value) return
   const next = !checkinModalOpen.value
@@ -108,12 +151,14 @@ function toggleCheckinModal() {
       void checkin.refresh()
     }
   } else {
+    clearCheckinModalMonthState()
     void nextTick(() => checkinTriggerRef.value?.focus())
   }
 }
 function closeCheckinModal() {
   const wasOpen = checkinModalOpen.value
   checkinModalOpen.value = false
+  clearCheckinModalMonthState()
   if (wasOpen && showCheckinTrigger.value) {
     void nextTick(() => checkinTriggerRef.value?.focus())
   }
@@ -395,6 +440,7 @@ function navigate(view: string, entity?: string) {
 function refreshShell(background = false) {
   if (route.path === '/login') {
     checkinModalOpen.value = false
+    clearCheckinModalMonthState()
     resetSession()
     resetLearningMetrics()
     resetAdminUnresolvedCount()
@@ -416,6 +462,7 @@ function onStorage(event: StorageEvent) {
   }
 }
 function onSessionChanged() {
+  clearCheckinModalMonthState()
   refreshShell(false)
 }
 async function logout() {
@@ -447,6 +494,7 @@ async function logout() {
       teacherNotifications.dismissToast()
     }
     checkinModalOpen.value = false
+    clearCheckinModalMonthState()
     resetSession()
     resetLearningMetrics()
     resetAdminUnresolvedCount()
@@ -479,9 +527,13 @@ watch(() => route.fullPath, () => {
 watch(() => session.user.value?.id, (nextId, prevId) => {
   if (prevId !== undefined && nextId !== prevId) {
     checkinModalOpen.value = false
+    clearCheckinModalMonthState()
     teacherNotifications.reset?.()
     resetFocusTimer()
     resetCheckinState()
+    if (nextId != null && showCheckinTrigger.value && activePath.value !== '/login') {
+      void checkin.refresh()
+    }
   }
 })
 watch([isStudent, activePath], ([student, path]) => {
@@ -493,6 +545,7 @@ watch([isStudent, activePath], ([student, path]) => {
   }
   if (!student || path === '/login' || normalized === '/experiment-run') {
     checkinModalOpen.value = false
+    clearCheckinModalMonthState()
   } else if (!checkin.summary.value && !checkin.loading.value) {
     void checkin.refresh()
   }
@@ -1046,14 +1099,14 @@ const currentYear = new Date().getFullYear()
   <CheckinCalendarModal
     v-if="showCheckinTrigger"
     :open="checkinModalOpen"
-    :summary="checkin.summary.value"
-    :loading="checkin.loading.value"
+    :summary="displayedCheckinModalSummary"
+    :loading="displayedCheckinModalLoading"
     :submitting="checkin.submitting.value"
-    :error="checkin.error.value"
+    :error="displayedCheckinModalError"
     :last-reward="checkin.lastReward.value"
     @close="closeCheckinModal"
-    @checkin="checkin.checkInToday()"
-    @change-month="(month) => checkin.refresh(month)"
+    @checkin="handleCheckinModalSubmit"
+    @change-month="handleCheckinModalChangeMonth"
   />
   <FocusTimerFloatingWidget
     :enabled="isStudent && activePath !== '/login'"

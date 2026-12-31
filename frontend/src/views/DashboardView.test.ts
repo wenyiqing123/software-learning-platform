@@ -308,6 +308,7 @@ describe('DashboardView', () => {
     expect(card.text()).toContain('每日签到')
     expect(card.text()).toContain('连续签到 2 天')
     expect(card.text()).toContain('累计 25 积分')
+    expect(card.text()).toContain('1 次闪卡')
     expect(card.text()).toContain('距「三日坚持」还差 1')
     expect(wrapper.get('[data-testid="dashboard-streak-pill"]').text()).toContain('连续学习 0 天')
 
@@ -319,6 +320,31 @@ describe('DashboardView', () => {
     expect(learning.checkinToday).toHaveBeenCalledTimes(1)
     expect(wrapper.get('[data-testid="dashboard-checkin-btn"]').text()).toContain('今日已签')
     expect(wrapper.get('[data-testid="dashboard-checkin-card"]').text()).toContain('连续签到 3 天')
+
+    // 金星已完成态应显示后端真实的 todayPointsEarned 而非硬编码 +15
+    learning.checkinSummary.mockResolvedValueOnce({
+      today: '2026-12-31',
+      month: '2026-12',
+      checkedInToday: true,
+      qualifiedToday: true,
+      qualifiedReason: 'READING',
+      todayPointsEarned: 20,
+      totalPoints: 45,
+      totalCheckinDays: 4,
+      totalQualifiedDays: 2,
+      currentStreak: 3,
+      longestStreak: 3,
+      streakAtRisk: false,
+      dailyTip: '继续保持。',
+      days: [],
+      weekDays: [],
+      badges: [],
+      nextBadge: null,
+    })
+    window.dispatchEvent(new Event('session:changed'))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="dashboard-checkin-card"]').text()).toContain('+20 积分')
+    expect(wrapper.get('[data-testid="dashboard-checkin-btn"]').text()).toContain('金星已完成')
     wrapper.unmount()
   })
 })

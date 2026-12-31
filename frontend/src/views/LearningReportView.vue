@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, Award, BarChart3, BookOpenCheck, CalendarDays, Check, ChevronLeft, ChevronRight, CircleAlert, Download, FileText, Flame, Lightbulb, Printer, RotateCcw, Star, Target } from '@lucide/vue'
-import { api, apiError, learningApi, type CheckinDayItem, type LearningReport, type StudyPortfolio } from '../api/client'
+import { api, apiError, learningApi, type CheckinSummary, type LearningReport, type StudyPortfolio } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import RevealSection from '../components/RevealSection.vue'
@@ -14,6 +14,15 @@ import StudyPortfolioHandoutPanel from '../components/StudyPortfolioHandoutPanel
 import DialogueTrajectoryPanel from '../components/DialogueTrajectoryPanel.vue'
 import CheckinBadgeGrid from '../components/CheckinBadgeGrid.vue'
 import { useCheckinState } from '../composables/useCheckinState'
+import {
+  WEEKDAY_HEADERS,
+  buildCalendarWeeks,
+  formatMonthKey,
+  formatMonthLabel,
+  parseMonthKey,
+  resolveTodayMonthKey,
+  shiftMonthKey,
+} from '../domain/checkinCalendar'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { useObservableProgress } from '../composables/useObservableProgress'
 import { vReveal } from '../directives/vReveal'
@@ -59,125 +68,61 @@ const reportStreak = computed(() =>
 const examCountdownDays = computed(() => daysUntilExam(goalPrefs.value.examDate))
 
 const checkin = useCheckinState()
-const checkinSummary = computed(() => checkin.summary.value)
-const REPORT_WEEKDAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日']
-const REPORT_QUALIFIED_LABELS: Record<string, string> = {
-  READING: '课程阅读',
-  QUIZ: '练习答题',
-  REVIEW: '到期复习',
-  FLASHCARD: '概念闪卡',
-}
+const reportCalendarSummary = ref<CheckinSummary | null>(null)
+const reportCalendarLoading = ref(false)
+const reportCalendarError = ref('')
+let reportCalendarSeq = 0
 
-interface ReportCalendarDayCell {
-  kind: 'day'
-  date: string
-  day: number
-  state: 'golden' | 'manual' | 'unchecked'
-  isToday: boolean
-  isFuture: boolean
-  ariaLabel: string
-}
-interface ReportCalendarSpacerCell {
-  kind: 'spacer'
-  key: string
-  position: 'leading' | 'trailing'
-}
-type ReportCalendarSlot = ReportCalendarDayCell | ReportCalendarSpacerCell
-
-function parseReportMonthKey(raw: string | undefined, fallbackDate: string | undefined): { year: number; month: number } {
-  const candidate = raw && /^\d{4}-\d{2}$/.test(raw)
-    ? raw
-    : fallbackDate && /^\d{4}-\d{2}/.test(fallbackDate)
-      ? fallbackDate.slice(0, 7)
-      : '2026-01'
-  const [yStr, mStr] = candidate.split('-')
-  const year = Number(yStr)
-  const month = Number(mStr)
-  if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) {
-    return { year: 2026, month: 1 }
-  }
-  return { year, month }
-}
-function formatReportMonthKey(year: number, month: number): string {
-  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`
-}
-function shiftReportMonthKey(raw: string, delta: number, fallbackDate?: string): string {
-  const { year, month } = parseReportMonthKey(raw, fallbackDate)
-  const totalMonths = year * 12 + (month - 1) + delta
-  const nextYear = Math.floor(totalMonths / 12)
-  const nextMonth = ((totalMonths % 12) + 12) % 12 + 1
-  return formatReportMonthKey(nextYear, nextMonth)
-}
-
-const checkinMonthParts = computed(() => parseReportMonthKey(checkinSummary.value?.month, checkinSummary.value?.today))
-const checkinMonthKey = computed(() => formatReportMonthKey(checkinMonthParts.value.year, checkinMonthParts.value.month))
-const checkinMonthLabel = computed(() => `${checkinMonthParts.value.year}年${String(checkinMonthParts.value.month).padStart(2, '0')}月`)
-const checkinTodayMonthKey = computed(() => {
-  const today = checkinSummary.value?.today
-  if (today && /^\d{4}-\d{2}/.test(today)) return today.slice(0, 7)
-  return checkinMonthKey.value
-})
+const checkinSummary = computed(() => reportCalendarSummary.value ?? checkin.summary.value)
+const checkinCalendarLoading = computed(() => reportCalendarLoading.value || checkin.loading.value)
+const checkinCalendarError = computed(() => reportCalendarError.value || checkin.error.value)
+const checkinMonthParts = computed(() => parseMonthKey(checkinSummary.value?.month, checkinSummary.value?.today))
+const checkinMonthKey = computed(() => formatMonthKey(checkinMonthParts.value.year, checkinMonthParts.value.month))
+const checkinMonthLabel = computed(() => formatMonthLabel(checkinMonthParts.value.year, checkinMonthParts.value.month))
+const checkinTodayMonthKey = computed(() => resolveTodayMonthKey(checkin.summary.value ?? checkinSummary.value))
 const checkinIsCurrentOrFutureMonth = computed(() => checkinMonthKey.value >= checkinTodayMonthKey.value)
+const checkinCalendarWeeks = computed(() => buildCalendarWeeks(checkinSummary.value))
 
-// 周一起始 UTC 网格计算，首尾补占位格严格符合 WAI-ARIA grid -> row -> gridcell
-const checkinCalendarWeeks = computed<ReportCalendarSlot[][]>(() => {
-  const summary = checkinSummary.value
-  if (!summary) return []
-  const todayKey = summary.today.slice(0, 10)
-  const { year, month } = checkinMonthParts.value
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  const leading = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7
-  const monthPrefix = formatReportMonthKey(year, month)
-  const dayMap = new Map<string, CheckinDayItem>()
-  for (const entry of summary.days || []) {
-    if (entry?.date) dayMap.set(entry.date.slice(0, 10), entry)
-  }
+function clearReportCalendarMonthState() {
+  reportCalendarSeq++
+  reportCalendarSummary.value = null
+  reportCalendarLoading.value = false
+  reportCalendarError.value = ''
+}
 
-  const slots: ReportCalendarSlot[] = []
-  for (let i = 0; i < leading; i++) {
-    slots.push({ kind: 'spacer', key: `leading-${i}`, position: 'leading' })
-  }
-  for (let day = 1; day <= daysInMonth; day++) {
-    const date = `${monthPrefix}-${String(day).padStart(2, '0')}`
-    const item = dayMap.get(date) ?? null
-    const isToday = date === todayKey
-    const isFuture = date > todayKey
-    const state: ReportCalendarDayCell['state'] = item
-      ? item.studyQualified
-        ? 'golden'
-        : 'manual'
-      : 'unchecked'
-    const labelParts = [`${year}年${month}月${day}日`]
-    if (isToday) labelParts.push('今天')
-    if (state === 'golden') {
-      labelParts.push('金星学习日')
-      const reason = item?.qualifiedReason ? REPORT_QUALIFIED_LABELS[item.qualifiedReason] : ''
-      if (reason) labelParts.push(reason)
-    } else if (state === 'manual') {
-      labelParts.push('基础签到日')
-    } else if (isFuture) {
-      labelParts.push('未到日期')
-    } else {
-      labelParts.push('未签到')
-    }
-    slots.push({ kind: 'day', date, day, state, isToday, isFuture, ariaLabel: labelParts.join('，') })
-  }
-  const remainder = slots.length % 7
-  if (remainder !== 0) {
-    for (let i = 0; i < 7 - remainder; i++) {
-      slots.push({ kind: 'spacer', key: `trailing-${i}`, position: 'trailing' })
-    }
-  }
-  const weeks: ReportCalendarSlot[][] = []
-  for (let i = 0; i < slots.length; i += 7) {
-    weeks.push(slots.slice(i, i + 7))
-  }
-  return weeks
-})
-function changeCheckinMonth(delta: number) {
-  if (!checkinSummary.value || checkin.loading.value) return
+function handleReportSessionChanged() {
+  clearReportCalendarMonthState()
+}
+
+async function changeCheckinMonth(delta: number) {
+  const baseSummary = checkinSummary.value
+  if (!baseSummary || checkinCalendarLoading.value) return
   if (delta > 0 && checkinIsCurrentOrFutureMonth.value) return
-  void checkin.refresh(shiftReportMonthKey(checkinMonthKey.value, delta, checkinSummary.value.today))
+  const targetMonth = shiftMonthKey(checkinMonthKey.value, delta, baseSummary.today)
+  if (checkin.summary.value && targetMonth === resolveTodayMonthKey(checkin.summary.value)) {
+    clearReportCalendarMonthState()
+    return
+  }
+  const seq = ++reportCalendarSeq
+  reportCalendarLoading.value = true
+  reportCalendarError.value = ''
+  try {
+    const data = await checkin.fetchMonthSummary(targetMonth)
+    if (seq !== reportCalendarSeq || !data) return
+    reportCalendarSummary.value = data
+  } catch (cause) {
+    if (seq !== reportCalendarSeq) return
+    reportCalendarError.value = apiError(cause, '历史月份签到记录加载失败，请稍后重试')
+  } finally {
+    if (seq === reportCalendarSeq) {
+      reportCalendarLoading.value = false
+    }
+  }
+}
+
+function retryCheckinCalendar() {
+  clearReportCalendarMonthState()
+  void checkin.refresh()
 }
 
 function toggleGoalEditor() {
@@ -320,8 +265,9 @@ function switchViewMode(nextMode: 'analytics' | 'handout') {
   viewMode.value = nextMode
   if (nextMode === 'handout') {
     if (!portfolio.value && !portfolioLoading.value) void loadPortfolio()
-  } else if (!report.value && !loading.value) {
-    void load()
+  } else {
+    if (!report.value && !loading.value) void load()
+    if (!checkin.summary.value && !checkin.loading.value) void checkin.refresh()
   }
 }
 async function download() {
@@ -359,13 +305,14 @@ onMounted(async () => {
   if (typeof window !== 'undefined') {
     window.addEventListener('beforeprint', onBeforePrint)
     window.addEventListener('afterprint', onAfterPrint)
+    window.addEventListener('session:changed', handleReportSessionChanged)
   }
   await loadCourses()
-  void checkin.refresh()
   if (viewMode.value === 'handout') {
     loading.value = false
     await loadPortfolio()
   } else {
+    void checkin.refresh()
     await load()
   }
 })
@@ -373,6 +320,7 @@ onBeforeUnmount(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('beforeprint', onBeforePrint)
     window.removeEventListener('afterprint', onAfterPrint)
+    window.removeEventListener('session:changed', handleReportSessionChanged)
   }
 })
 </script>
@@ -507,143 +455,6 @@ onBeforeUnmount(() => {
             </label>
             <button type="submit" class="button button-dark button-small" data-testid="report-goal-save">保存目标</button>
           </form>
-        </section>
-        <section
-          v-if="checkinSummary || checkin.loading.value || checkin.error.value"
-          class="report-panel report-checkin-section"
-          data-testid="report-checkin-section"
-          aria-label="月度签到日历与学习徽章"
-        >
-          <div class="report-checkin-head">
-            <h2 class="report-checkin-title">
-              <CalendarDays :size="17" aria-hidden="true" />
-              <span>月度签到日历与学习徽章</span>
-            </h2>
-            <div v-if="checkinSummary" class="report-checkin-stats">
-              <span class="report-checkin-stat">
-                <Flame :size="13" aria-hidden="true" />
-                <span>连续签到 {{ checkinSummary.currentStreak }} 天</span>
-              </span>
-              <span class="report-checkin-stat">最长 {{ checkinSummary.longestStreak }} 天</span>
-              <span class="report-checkin-stat is-accent">
-                <Award :size="13" aria-hidden="true" />
-                <span>累计 {{ checkinSummary.totalPoints }} 积分</span>
-              </span>
-              <span class="report-checkin-stat is-golden">
-                <Star :size="13" aria-hidden="true" />
-                <span>金星日 {{ checkinSummary.totalQualifiedDays }} 天</span>
-              </span>
-            </div>
-          </div>
-
-          <div v-if="checkin.error.value" class="inline-notice no-print" role="alert">
-            <CircleAlert :size="15" aria-hidden="true" />{{ checkin.error.value }}
-            <button class="text-button" :disabled="checkin.loading.value" @click="checkin.refresh()">重试</button>
-          </div>
-
-          <div v-if="checkin.loading.value && !checkinSummary" class="loading-row" role="status">
-            <span class="spinner" aria-hidden="true"></span>
-            <span>正在读取月度签到记录…</span>
-          </div>
-
-          <template v-else-if="checkinSummary">
-            <div class="report-calendar-box" :aria-busy="checkin.loading.value">
-              <div class="report-calendar-bar">
-                <button
-                  type="button"
-                  class="report-month-btn no-print"
-                  aria-label="上一月"
-                  data-testid="report-checkin-prev-month"
-                  :disabled="checkin.loading.value"
-                  @click="changeCheckinMonth(-1)"
-                >
-                  <ChevronLeft :size="16" aria-hidden="true" />
-                </button>
-                <strong class="report-month-label">{{ checkinMonthLabel }}</strong>
-                <button
-                  type="button"
-                  class="report-month-btn no-print"
-                  aria-label="下一月"
-                  data-testid="report-checkin-next-month"
-                  :disabled="checkin.loading.value || checkinIsCurrentOrFutureMonth"
-                  @click="changeCheckinMonth(1)"
-                >
-                  <ChevronRight :size="16" aria-hidden="true" />
-                </button>
-              </div>
-
-              <div class="report-calendar-grid" role="grid" :aria-label="`${checkinMonthLabel}签到日历`">
-                <div class="report-calendar-week" role="row">
-                  <span
-                    v-for="weekday in REPORT_WEEKDAY_HEADERS"
-                    :key="weekday"
-                    class="report-calendar-weekday"
-                    role="columnheader"
-                    :aria-label="`星期${weekday}`"
-                  >
-                    {{ weekday }}
-                  </span>
-                </div>
-                <div
-                  v-for="(week, weekIdx) in checkinCalendarWeeks"
-                  :key="`week-${weekIdx}`"
-                  class="report-calendar-week"
-                  role="row"
-                >
-                  <template v-for="slot in week" :key="slot.kind === 'spacer' ? slot.key : slot.date">
-                    <span
-                      v-if="slot.kind === 'spacer'"
-                      class="report-calendar-spacer"
-                      role="gridcell"
-                      aria-disabled="true"
-                      :data-spacer="slot.position"
-                    ></span>
-                    <div
-                      v-else
-                      role="gridcell"
-                      class="report-calendar-cell"
-                      :class="[
-                        `is-${slot.state}`,
-                        { 'is-today': slot.isToday, 'is-future': slot.isFuture },
-                      ]"
-                      :data-date="slot.date"
-                      :aria-current="slot.isToday ? 'date' : undefined"
-                      :aria-label="slot.ariaLabel"
-                    >
-                      <span class="report-calendar-num">{{ slot.day }}</span>
-                      <span class="report-calendar-mark" aria-hidden="true">
-                        <Star v-if="slot.state === 'golden'" :size="12" />
-                        <Check v-else-if="slot.state === 'manual'" :size="12" />
-                        <span v-else class="report-calendar-dot"></span>
-                      </span>
-                    </div>
-                  </template>
-                </div>
-              </div>
-
-              <div class="report-calendar-legend" aria-label="日历图例">
-                <span class="report-legend-item is-golden">
-                  <Star :size="12" aria-hidden="true" />
-                  <span>金星学习日</span>
-                </span>
-                <span class="report-legend-item is-manual">
-                  <Check :size="12" aria-hidden="true" />
-                  <span>基础签到日</span>
-                </span>
-                <span class="report-legend-item is-unchecked">
-                  <span class="report-calendar-dot" aria-hidden="true"></span>
-                  <span>未签到</span>
-                </span>
-              </div>
-            </div>
-
-            <p v-if="checkinSummary.dailyTip" class="report-checkin-tip">
-              <Lightbulb :size="14" aria-hidden="true" />
-              <span>{{ checkinSummary.dailyTip }}</span>
-            </p>
-
-            <CheckinBadgeGrid :badges="checkinSummary.badges" />
-          </template>
         </section>
         <DialogueTrajectoryPanel class="no-print" />
         <div v-if="report.diagnosisClosure && report.diagnosisClosure.completedCycles > 0" class="report-closure-strip" data-testid="report-closure-strip">
@@ -814,6 +625,143 @@ onBeforeUnmount(() => {
         <RevealSection tag="section" class="report-panel knowledge-report" :delay="125"><div ref="knowledgePanelRef" class="knowledge-panel-inner" :class="{ 'is-chart-in-view': knowledgeInView }"><div class="report-panel-heading"><h2>知识点掌握记录</h2><span>掌握度来自答题统计</span></div><div class="knowledge-report-list"><article v-for="(point, pIdx) in pagedKnowledge" :key="point.pointId"><div class="knowledge-name"><strong>{{ point.pointName }}</strong><span><AnimatedNumber :value="Math.round(point.mastery)" :ready="Boolean(report)" :in-view="knowledgeInView" suffix="%" /></span></div><div class="knowledge-progress"><i :style="{ width: point.mastery + '%', '--bar-delay': `${Math.min(pIdx * 45, 270)}ms` }"></i></div><small>{{ point.correct }} / {{ point.attempts }} 次答对<span v-if="point.dueReviewCount"> · 待复习 {{ point.dueReviewCount }}</span></small><button v-if="point.dueReviewCount || point.mastery < 100" type="button" class="text-button knowledge-wrong-link" @click="goWrongBook(point.pointName)">攻克相关错题 <ArrowRight :size="13" /></button></article></div><nav v-if="totalKnowledgePages > 1" class="report-knowledge-pagination no-print" data-testid="report-knowledge-pagination" aria-label="知识点掌握记录分页"><div class="report-page-btns"><button type="button" class="button button-outline button-small" :disabled="knowledgePage <= 1" data-testid="report-knowledge-prev" @click="knowledgePage = Math.max(1, knowledgePage - 1)"><ChevronLeft :size="14" />上一页</button><button type="button" class="button button-outline button-small" :disabled="knowledgePage >= totalKnowledgePages" data-testid="report-knowledge-next" @click="knowledgePage = Math.min(totalKnowledgePages, knowledgePage + 1)">下一页<ChevronRight :size="14" /></button></div><div class="report-page-meta"><span>第 {{ knowledgePage }} / {{ totalKnowledgePages }} 页 · 共 {{ report.knowledge.length }} 个知识点</span><select v-model.number="knowledgePageSize" aria-label="每页显示知识点数" data-testid="report-knowledge-page-size"><option :value="10">10 条/页</option><option :value="20">20 条/页</option><option :value="40">40 条/页</option></select></div></nav></div></RevealSection>
       </div>
     </AsyncContentBoundary>
+    <section
+      v-if="viewMode === 'analytics' && (checkinSummary || checkinCalendarLoading || checkinCalendarError)"
+      class="report-panel report-checkin-section"
+      data-testid="report-checkin-section"
+      aria-label="月度签到日历与学习徽章"
+    >
+      <div class="report-checkin-head">
+        <h2 class="report-checkin-title">
+          <CalendarDays :size="17" aria-hidden="true" />
+          <span>月度签到日历与学习徽章</span>
+        </h2>
+        <div v-if="checkinSummary" class="report-checkin-stats">
+          <span class="report-checkin-stat">
+            <Flame :size="13" aria-hidden="true" />
+            <span>连续签到 {{ checkinSummary.currentStreak }} 天</span>
+          </span>
+          <span class="report-checkin-stat">最长 {{ checkinSummary.longestStreak }} 天</span>
+          <span class="report-checkin-stat is-accent">
+            <Award :size="13" aria-hidden="true" />
+            <span>累计 {{ checkinSummary.totalPoints }} 积分</span>
+          </span>
+          <span class="report-checkin-stat is-golden">
+            <Star :size="13" aria-hidden="true" />
+            <span>金星日 {{ checkinSummary.totalQualifiedDays }} 天</span>
+          </span>
+        </div>
+      </div>
+
+      <div v-if="checkinCalendarError" class="inline-notice no-print" role="alert">
+        <CircleAlert :size="15" aria-hidden="true" />{{ checkinCalendarError }}
+        <button class="text-button" :disabled="checkinCalendarLoading" @click="retryCheckinCalendar">重试</button>
+      </div>
+
+      <div v-if="checkinCalendarLoading && !checkinSummary" class="loading-row" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>正在读取月度签到记录…</span>
+      </div>
+
+      <template v-else-if="checkinSummary">
+        <div class="report-calendar-box" :aria-busy="checkinCalendarLoading">
+          <div class="report-calendar-bar">
+            <button
+              type="button"
+              class="report-month-btn no-print"
+              aria-label="上一月"
+              data-testid="report-checkin-prev-month"
+              :disabled="checkinCalendarLoading"
+              @click="changeCheckinMonth(-1)"
+            >
+              <ChevronLeft :size="16" aria-hidden="true" />
+            </button>
+            <strong class="report-month-label">{{ checkinMonthLabel }}</strong>
+            <button
+              type="button"
+              class="report-month-btn no-print"
+              aria-label="下一月"
+              data-testid="report-checkin-next-month"
+              :disabled="checkinCalendarLoading || checkinIsCurrentOrFutureMonth"
+              @click="changeCheckinMonth(1)"
+            >
+              <ChevronRight :size="16" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div class="report-calendar-grid" role="grid" :aria-label="`${checkinMonthLabel}签到日历`">
+            <div class="report-calendar-week" role="row">
+              <span
+                v-for="weekday in WEEKDAY_HEADERS"
+                :key="weekday"
+                class="report-calendar-weekday"
+                role="columnheader"
+                :aria-label="`星期${weekday}`"
+              >
+                {{ weekday }}
+              </span>
+            </div>
+            <div
+              v-for="(week, weekIdx) in checkinCalendarWeeks"
+              :key="`week-${weekIdx}`"
+              class="report-calendar-week"
+              role="row"
+            >
+              <template v-for="slot in week" :key="slot.kind === 'spacer' ? slot.key : slot.date">
+                <span
+                  v-if="slot.kind === 'spacer'"
+                  class="report-calendar-spacer"
+                  role="gridcell"
+                  aria-disabled="true"
+                  :data-spacer="slot.position"
+                ></span>
+                <div
+                  v-else
+                  role="gridcell"
+                  class="report-calendar-cell"
+                  :class="[
+                    `is-${slot.state}`,
+                    { 'is-today': slot.isToday, 'is-future': slot.isFuture },
+                  ]"
+                  :data-date="slot.date"
+                  :aria-current="slot.isToday ? 'date' : undefined"
+                  :aria-label="slot.ariaLabel"
+                >
+                  <span class="report-calendar-num">{{ slot.day }}</span>
+                  <span class="report-calendar-mark" aria-hidden="true">
+                    <Star v-if="slot.state === 'golden'" :size="12" />
+                    <Check v-else-if="slot.state === 'manual'" :size="12" />
+                    <span v-else class="report-calendar-dot"></span>
+                  </span>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <div class="report-calendar-legend" aria-label="日历图例">
+            <span class="report-legend-item is-golden">
+              <Star :size="12" aria-hidden="true" />
+              <span>金星学习日</span>
+            </span>
+            <span class="report-legend-item is-manual">
+              <Check :size="12" aria-hidden="true" />
+              <span>基础签到日</span>
+            </span>
+            <span class="report-legend-item is-unchecked">
+              <span class="report-calendar-dot" aria-hidden="true"></span>
+              <span>未签到</span>
+            </span>
+          </div>
+        </div>
+
+        <p v-if="checkinSummary.dailyTip" class="report-checkin-tip">
+          <Lightbulb :size="14" aria-hidden="true" />
+          <span>{{ checkinSummary.dailyTip }}</span>
+        </p>
+
+        <CheckinBadgeGrid :badges="checkinSummary.badges" />
+      </template>
+    </section>
   </div>
 </template>
 

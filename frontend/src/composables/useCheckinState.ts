@@ -166,6 +166,22 @@ function ensureListeners(): void {
 }
 
 /**
+ * 按指定月份只读拉取签到日历汇总，不覆盖全局当月单例状态（防止跨视图翻月互相污染）。
+ */
+async function fetchMonthSummary(month: string): Promise<CheckinSummary | null> {
+  if (!canFetchStudentCheckin()) {
+    return null
+  }
+  const myResetSeq = resetSeq
+  const targetMonth = month.trim() || undefined
+  const data = await learningApi.checkinSummary(targetMonth)
+  if (myResetSeq !== resetSeq) {
+    return null
+  }
+  return data
+}
+
+/**
  * 全局共享的学生每日签到状态，自动处理切号清空与学习动作防抖刷新。
  */
 export function useCheckinState() {
@@ -178,6 +194,7 @@ export function useCheckinState() {
     lastReward,
     activeMonth,
     refresh,
+    fetchMonthSummary,
     checkInToday,
     clearLastReward,
   }

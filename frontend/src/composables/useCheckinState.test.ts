@@ -351,6 +351,39 @@ describe('useCheckinState', () => {
     expect(state.summary.value?.month).toBe('2026-12')
   })
 
+  it('fetches historical month via fetchMonthSummary without mutating global summary or activeMonth', async () => {
+    const december = buildSummary({ month: '2026-12', totalPoints: 30, currentStreak: 4 })
+    const november = buildSummary({ month: '2026-11', totalPoints: 12, currentStreak: 1 })
+    clientMocks.checkinSummary
+      .mockResolvedValueOnce(december)
+      .mockResolvedValueOnce(november)
+
+    const state = useCheckinState()
+    await state.refresh()
+    expect(state.summary.value).toEqual(december)
+    expect(state.activeMonth.value).toBe('2026-12')
+
+    const hist = await state.fetchMonthSummary('2026-11')
+    expect(clientMocks.checkinSummary).toHaveBeenNthCalledWith(2, '2026-11')
+    expect(hist).toEqual(november)
+    // 全局单例仍停留在当月，未被历史月份查询污染
+    expect(state.summary.value).toEqual(december)
+    expect(state.activeMonth.value).toBe('2026-12')
+
+    // 切号或退出后，在飞的 fetchMonthSummary 响应应被丢弃
+    let resolveStale!: (value: CheckinSummary) => void
+    clientMocks.checkinSummary.mockReturnValueOnce(new Promise((resolve) => { resolveStale = resolve }))
+    const stalePromise = state.fetchMonthSummary('2026-10')
+    resetCheckinState()
+    resolveStale(buildSummary({ month: '2026-10', totalPoints: 5 }))
+    expect(await stalePromise).toBeNull()
+
+    // 非学生或 /experiment-run 守卫下直接返回 null 且不发请求
+    localStorage.setItem('slp-user-role', 'ADMIN')
+    expect(await state.fetchMonthSummary('2026-09')).toBeNull()
+    expect(clientMocks.checkinSummary).toHaveBeenCalledTimes(3)
+  })
+
   it('sets error and resets loading and submitting on API failures', async () => {
     clientMocks.checkinSummary.mockRejectedValueOnce(new Error('network error'))
     clientMocks.checkinToday.mockRejectedValueOnce(new Error('server error'))
