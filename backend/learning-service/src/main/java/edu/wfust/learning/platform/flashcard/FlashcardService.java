@@ -2,10 +2,13 @@ package edu.wfust.learning.platform.flashcard;
 
 import edu.wfust.learning.platform.cache.RedisCacheClient;
 import edu.wfust.learning.platform.cache.RedisKeys;
+import edu.wfust.learning.platform.checkin.CheckinService;
 import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.FlashcardMapper;
 import edu.wfust.learning.platform.messaging.LearningEventPublisher;
 import edu.wfust.learning.platform.quiz.SpacedReviewPolicy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -23,37 +26,53 @@ import java.util.List;
 
 @Service
 public class FlashcardService {
+    private static final Logger log = LoggerFactory.getLogger(FlashcardService.class);
     private final FlashcardMapper mapper;
     private final ObjectMapper json;
     private final Clock clock;
     private final LearningEventPublisher eventPublisher;
     private final RedisCacheClient cache;
+    private final CheckinService checkinService;
     private final SpacedReviewPolicy policy = new SpacedReviewPolicy();
     private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
 
     public FlashcardService(FlashcardMapper mapper, ObjectMapper json, Clock clock) {
-        this(mapper, json, clock, (LearningEventPublisher) null, (RedisCacheClient) null);
+        this(mapper, json, clock, (LearningEventPublisher) null, (RedisCacheClient) null, (CheckinService) null);
     }
 
     FlashcardService(FlashcardMapper mapper, ObjectMapper json, Clock clock, LearningEventPublisher eventPublisher) {
-        this(mapper, json, clock, eventPublisher, (RedisCacheClient) null);
+        this(mapper, json, clock, eventPublisher, (RedisCacheClient) null, (CheckinService) null);
     }
 
     FlashcardService(FlashcardMapper mapper, ObjectMapper json, Clock clock, LearningEventPublisher eventPublisher, RedisCacheClient cache) {
+        this(mapper, json, clock, eventPublisher, cache, (CheckinService) null);
+    }
+
+    FlashcardService(FlashcardMapper mapper, ObjectMapper json, Clock clock, LearningEventPublisher eventPublisher,
+                     RedisCacheClient cache, CheckinService checkinService) {
         this.mapper = mapper;
         this.json = json;
         this.clock = clock;
         this.eventPublisher = eventPublisher;
         this.cache = cache;
+        this.checkinService = checkinService;
+    }
+
+    public FlashcardService(FlashcardMapper mapper, ObjectMapper json, Clock clock,
+                            ObjectProvider<LearningEventPublisher> publisherProvider,
+                            ObjectProvider<RedisCacheClient> cacheProvider) {
+        this(mapper, json, clock, publisherProvider, cacheProvider, null);
     }
 
     @Autowired
     public FlashcardService(FlashcardMapper mapper, ObjectMapper json, Clock clock,
                             ObjectProvider<LearningEventPublisher> publisherProvider,
-                            ObjectProvider<RedisCacheClient> cacheProvider) {
+                            ObjectProvider<RedisCacheClient> cacheProvider,
+                            ObjectProvider<CheckinService> checkinServiceProvider) {
         this(mapper, json, clock,
                 publisherProvider == null ? null : publisherProvider.getIfAvailable(),
-                cacheProvider == null ? null : cacheProvider.getIfAvailable());
+                cacheProvider == null ? null : cacheProvider.getIfAvailable(),
+                checkinServiceProvider == null ? null : checkinServiceProvider.getIfAvailable());
     }
 
     public List<FlashcardView> list(long userId, Long courseId, boolean dueOnly) {
@@ -97,6 +116,13 @@ public class FlashcardService {
                 cache.bumpVersion(RedisKeys.teachingDashboardVersion());
                 cache.bumpVersion(RedisKeys.userReportVersion(userId));
             });
+        }
+        if (checkinService != null) {
+            try {
+                checkinService.recordStudyQualificationAfterCommit(userId, "FLASHCARD");
+            } catch (RuntimeException ex) {
+                log.warn("闪卡复习签到金星钩子调用失败 userId={} knowledgePointId={}: {}", userId, knowledgePointId, ex.getMessage());
+            }
         }
         List<FlashcardMapper.FlashcardRow> rows = mapper.findCards(userId, null, knowledgePointId, now);
         if (rows.isEmpty()) {

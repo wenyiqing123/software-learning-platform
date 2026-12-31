@@ -9,6 +9,7 @@ import edu.wfust.learning.platform.entity.QuizAttemptEntity;
 import edu.wfust.learning.platform.entity.QuizQuestionEntity;
 import edu.wfust.learning.platform.cache.RedisCacheClient;
 import edu.wfust.learning.platform.cache.RedisKeys;
+import edu.wfust.learning.platform.checkin.CheckinService;
 import edu.wfust.learning.platform.entity.CourseEntity;
 import edu.wfust.learning.platform.entity.WrongQuestionEntity;
 import edu.wfust.learning.platform.entity.WrongQuestionRemediationLogEntity;
@@ -21,6 +22,8 @@ import edu.wfust.learning.platform.mapper.WrongQuestionAnalysisMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionRemediationLogMapper;
 import edu.wfust.learning.platform.messaging.LearningEventPublisher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -40,6 +43,7 @@ import java.util.stream.Collectors;
 
 @Service
 public class QuizService {
+    private static final Logger log = LoggerFactory.getLogger(QuizService.class);
     private final QuizQuestionMapper questionMapper;
     private final QuizAttemptMapper attemptMapper;
     private final WrongQuestionMapper wrongMapper;
@@ -52,19 +56,21 @@ public class QuizService {
     private final RedisCacheClient cache;
     private final SpacedReviewMapper spacedReviewMapper;
     private final CourseMapper courseMapper;
+    private final CheckinService checkinService;
 
     public QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
                        KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher) {
         this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher,
                 (WrongQuestionAnalysisMapper) null, (WrongQuestionRemediationLogMapper) null, (RedisCacheClient) null,
-                (SpacedReviewMapper) null, (CourseMapper) null);
+                (SpacedReviewMapper) null, (CourseMapper) null, (CheckinService) null);
     }
 
     public QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
                        KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher,
                        WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper) {
         this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher,
-                analysisMapper, remediationLogMapper, (RedisCacheClient) null, (SpacedReviewMapper) null, (CourseMapper) null);
+                analysisMapper, remediationLogMapper, (RedisCacheClient) null, (SpacedReviewMapper) null, (CourseMapper) null,
+                (CheckinService) null);
     }
 
     QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
@@ -72,13 +78,23 @@ public class QuizService {
                 WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper,
                 RedisCacheClient cache) {
         this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher,
-                analysisMapper, remediationLogMapper, cache, (SpacedReviewMapper) null, (CourseMapper) null);
+                analysisMapper, remediationLogMapper, cache, (SpacedReviewMapper) null, (CourseMapper) null,
+                (CheckinService) null);
     }
 
     QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
                 KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher,
                 WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper,
                 RedisCacheClient cache, SpacedReviewMapper spacedReviewMapper, CourseMapper courseMapper) {
+        this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher,
+                analysisMapper, remediationLogMapper, cache, spacedReviewMapper, courseMapper, (CheckinService) null);
+    }
+
+    QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
+                KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher,
+                WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper,
+                RedisCacheClient cache, SpacedReviewMapper spacedReviewMapper, CourseMapper courseMapper,
+                CheckinService checkinService) {
         this.questionMapper = questionMapper;
         this.attemptMapper = attemptMapper;
         this.wrongMapper = wrongMapper;
@@ -91,6 +107,17 @@ public class QuizService {
         this.cache = cache;
         this.spacedReviewMapper = spacedReviewMapper;
         this.courseMapper = courseMapper;
+        this.checkinService = checkinService;
+    }
+
+    public QuizService(QuizQuestionMapper questionMapper, QuizAttemptMapper attemptMapper, WrongQuestionMapper wrongMapper,
+                       KnowledgePointMapper knowledgeMapper, ObjectMapper objectMapper, LearningEventPublisher eventPublisher,
+                       WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper,
+                       ObjectProvider<RedisCacheClient> cacheProvider,
+                       ObjectProvider<SpacedReviewMapper> spacedReviewMapperProvider,
+                       ObjectProvider<CourseMapper> courseMapperProvider) {
+        this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher,
+                analysisMapper, remediationLogMapper, cacheProvider, spacedReviewMapperProvider, courseMapperProvider, null);
     }
 
     @Autowired
@@ -99,12 +126,14 @@ public class QuizService {
                        WrongQuestionAnalysisMapper analysisMapper, WrongQuestionRemediationLogMapper remediationLogMapper,
                        ObjectProvider<RedisCacheClient> cacheProvider,
                        ObjectProvider<SpacedReviewMapper> spacedReviewMapperProvider,
-                       ObjectProvider<CourseMapper> courseMapperProvider) {
+                       ObjectProvider<CourseMapper> courseMapperProvider,
+                       ObjectProvider<CheckinService> checkinServiceProvider) {
         this(questionMapper, attemptMapper, wrongMapper, knowledgeMapper, objectMapper, eventPublisher,
                 analysisMapper, remediationLogMapper,
                 cacheProvider == null ? null : cacheProvider.getIfAvailable(),
                 spacedReviewMapperProvider == null ? null : spacedReviewMapperProvider.getIfAvailable(),
-                courseMapperProvider == null ? null : courseMapperProvider.getIfAvailable());
+                courseMapperProvider == null ? null : courseMapperProvider.getIfAvailable(),
+                checkinServiceProvider == null ? null : checkinServiceProvider.getIfAvailable());
     }
 
     public List<QuestionView> questions(Long knowledgePointId) {
@@ -167,6 +196,13 @@ public class QuizService {
 
         eventPublisher.publishAfterCommit(userId, question.getKnowledgePointId(), correct, attempt.getId());
         evictUserCachesAfterCommit(userId);
+        if (checkinService != null && userId != null) {
+            try {
+                checkinService.recordQuizAttemptQualificationAfterCommit(userId);
+            } catch (RuntimeException ex) {
+                log.warn("答题签到金星钩子调用失败 userId={} questionId={}: {}", userId, questionId, ex.getMessage());
+            }
+        }
         return new SubmitAnswerResponse(attempt.getId(), questionId, correct, expected, question.getExplanation(), attemptMapper.countForUser(userId));
     }
 

@@ -31,6 +31,8 @@ public interface CourseStudyMapper {
         WHERE p.user_id=#{userId} AND s.course_id=#{courseId} AND p.completed=TRUE
         """)
     List<Long> completed(@Param("userId") Long userId, @Param("courseId") Long courseId);
+    @Select("SELECT completed FROM course_study_progress WHERE user_id=#{userId} AND section_id=#{sectionId} LIMIT 1")
+    Boolean findCompleted(@Param("userId") Long userId, @Param("sectionId") Long sectionId);
     @Insert("""
         INSERT INTO course_study_progress (user_id, section_id, completed, updated_at)
         VALUES (#{userId}, #{sectionId}, #{completed}, CURRENT_TIMESTAMP)

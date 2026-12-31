@@ -4,10 +4,13 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import edu.wfust.learning.platform.cache.RedisCacheClient;
 import edu.wfust.learning.platform.cache.RedisKeys;
+import edu.wfust.learning.platform.checkin.CheckinService;
 import edu.wfust.learning.platform.entity.WrongQuestionEntity;
 import edu.wfust.learning.platform.mapper.SpacedReviewMapper;
 import edu.wfust.learning.platform.mapper.WrongQuestionMapper;
 import edu.wfust.learning.platform.messaging.LearningEventPublisher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.CannotAcquireLockException;
@@ -30,6 +33,7 @@ import java.util.UUID;
 
 @Service
 public class SpacedReviewService {
+    private static final Logger log = LoggerFactory.getLogger(SpacedReviewService.class);
     private static final int SYNC_LOCK_STRIPES = 64;
     private static final int MAX_SYNC_ATTEMPTS = 3;
     private static final long SYNC_RETRY_BACKOFF_MS = 25L;
@@ -43,18 +47,19 @@ public class SpacedReviewService {
     private final LearningEventPublisher eventPublisher;
     private final RedisCacheClient cache;
     private final TransactionTemplate syncTransactionTemplate;
+    private final CheckinService checkinService;
     private final SpacedReviewPolicy policy = new SpacedReviewPolicy();
 
     public SpacedReviewService(SpacedReviewMapper reviews, QuizService quizzes, WrongQuestionMapper wrongQuestions, ObjectMapper json, Clock clock) {
-        this(reviews, quizzes, wrongQuestions, json, clock, (LearningEventPublisher) null, (RedisCacheClient) null, (PlatformTransactionManager) null);
+        this(reviews, quizzes, wrongQuestions, json, clock, (LearningEventPublisher) null, (RedisCacheClient) null, (PlatformTransactionManager) null, (CheckinService) null);
     }
 
     SpacedReviewService(SpacedReviewMapper reviews, QuizService quizzes, WrongQuestionMapper wrongQuestions, ObjectMapper json, Clock clock, LearningEventPublisher eventPublisher) {
-        this(reviews, quizzes, wrongQuestions, json, clock, eventPublisher, (RedisCacheClient) null, (PlatformTransactionManager) null);
+        this(reviews, quizzes, wrongQuestions, json, clock, eventPublisher, (RedisCacheClient) null, (PlatformTransactionManager) null, (CheckinService) null);
     }
 
     SpacedReviewService(SpacedReviewMapper reviews, QuizService quizzes, WrongQuestionMapper wrongQuestions, ObjectMapper json, Clock clock, LearningEventPublisher eventPublisher, RedisCacheClient cache) {
-        this(reviews, quizzes, wrongQuestions, json, clock, eventPublisher, cache, (PlatformTransactionManager) null);
+        this(reviews, quizzes, wrongQuestions, json, clock, eventPublisher, cache, (PlatformTransactionManager) null, (CheckinService) null);
     }
 
     SpacedReviewService(
@@ -67,6 +72,20 @@ public class SpacedReviewService {
             RedisCacheClient cache,
             PlatformTransactionManager txManager
     ) {
+        this(reviews, quizzes, wrongQuestions, json, clock, eventPublisher, cache, txManager, (CheckinService) null);
+    }
+
+    SpacedReviewService(
+            SpacedReviewMapper reviews,
+            QuizService quizzes,
+            WrongQuestionMapper wrongQuestions,
+            ObjectMapper json,
+            Clock clock,
+            LearningEventPublisher eventPublisher,
+            RedisCacheClient cache,
+            PlatformTransactionManager txManager,
+            CheckinService checkinService
+    ) {
         this.reviews = reviews;
         this.quizzes = quizzes;
         this.wrongQuestions = wrongQuestions;
@@ -75,6 +94,20 @@ public class SpacedReviewService {
         this.eventPublisher = eventPublisher;
         this.cache = cache;
         this.syncTransactionTemplate = buildSyncTemplate(txManager);
+        this.checkinService = checkinService;
+    }
+
+    public SpacedReviewService(
+            SpacedReviewMapper reviews,
+            QuizService quizzes,
+            WrongQuestionMapper wrongQuestions,
+            ObjectMapper json,
+            Clock clock,
+            ObjectProvider<LearningEventPublisher> publisherProvider,
+            ObjectProvider<RedisCacheClient> cacheProvider,
+            ObjectProvider<PlatformTransactionManager> txManagerProvider
+    ) {
+        this(reviews, quizzes, wrongQuestions, json, clock, publisherProvider, cacheProvider, txManagerProvider, null);
     }
 
     @Autowired
@@ -86,7 +119,8 @@ public class SpacedReviewService {
             Clock clock,
             ObjectProvider<LearningEventPublisher> publisherProvider,
             ObjectProvider<RedisCacheClient> cacheProvider,
-            ObjectProvider<PlatformTransactionManager> txManagerProvider
+            ObjectProvider<PlatformTransactionManager> txManagerProvider,
+            ObjectProvider<CheckinService> checkinServiceProvider
     ) {
         this(
                 reviews,
@@ -96,7 +130,8 @@ public class SpacedReviewService {
                 clock,
                 publisherProvider == null ? null : publisherProvider.getIfAvailable(),
                 cacheProvider == null ? null : cacheProvider.getIfAvailable(),
-                txManagerProvider == null ? null : txManagerProvider.getIfAvailable()
+                txManagerProvider == null ? null : txManagerProvider.getIfAvailable(),
+                checkinServiceProvider == null ? null : checkinServiceProvider.getIfAvailable()
         );
     }
 
@@ -148,6 +183,13 @@ public class SpacedReviewService {
         ReviewResult result = new ReviewResult(answer.attemptId(), answer.questionId(), answer.correct(), answer.correctAnswer(), answer.explanation(), request.recallRating(), interval, next, mastered, streak);
         reviews.insertLog(userId, wrongId, request.requestKey().toString(), answer.attemptId(), request.recallRating(), answer.correct(), interval, now, next, writeResult(result), requestJson(request));
         evictUserCachesAfterCommit(userId);
+        if (checkinService != null) {
+            try {
+                checkinService.recordStudyQualificationAfterCommit(userId, "REVIEW");
+            } catch (RuntimeException ex) {
+                log.warn("间隔复习签到金星钩子调用失败 userId={} wrongId={}: {}", userId, wrongId, ex.getMessage());
+            }
+        }
         return result;
     }
 

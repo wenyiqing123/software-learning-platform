@@ -2,6 +2,7 @@ package edu.wfust.learning.platform.course.content;
 
 import edu.wfust.learning.platform.cache.RedisCacheClient;
 import edu.wfust.learning.platform.cache.RedisKeys;
+import edu.wfust.learning.platform.checkin.CheckinService;
 import edu.wfust.learning.platform.mapper.CourseMapper;
 import edu.wfust.learning.platform.mapper.StudyPlanMapper;
 import edu.wfust.learning.platform.messaging.LearningEventPublisher;
@@ -34,17 +35,23 @@ public class CourseStudyService {
     private final StudyPlanMapper studyPlanMapper;
     private final Clock clock;
     private final RedisCacheClient cache;
+    private final CheckinService checkinService;
 
     public CourseStudyService(CourseMapper courses, CourseStudyMapper content, ObjectMapper json) {
-        this(courses, content, json, (LearningEventPublisher) null, (StudyPlanMapper) null, (Clock) null, (RedisCacheClient) null);
+        this(courses, content, json, (LearningEventPublisher) null, (StudyPlanMapper) null, (Clock) null, (RedisCacheClient) null, (CheckinService) null);
     }
 
     CourseStudyService(CourseMapper courses, CourseStudyMapper content, ObjectMapper json, LearningEventPublisher eventPublisher) {
-        this(courses, content, json, eventPublisher, (StudyPlanMapper) null, (Clock) null, (RedisCacheClient) null);
+        this(courses, content, json, eventPublisher, (StudyPlanMapper) null, (Clock) null, (RedisCacheClient) null, (CheckinService) null);
     }
 
     CourseStudyService(CourseMapper courses, CourseStudyMapper content, ObjectMapper json, LearningEventPublisher eventPublisher,
                        StudyPlanMapper studyPlanMapper, Clock clock, RedisCacheClient cache) {
+        this(courses, content, json, eventPublisher, studyPlanMapper, clock, cache, (CheckinService) null);
+    }
+
+    CourseStudyService(CourseMapper courses, CourseStudyMapper content, ObjectMapper json, LearningEventPublisher eventPublisher,
+                       StudyPlanMapper studyPlanMapper, Clock clock, RedisCacheClient cache, CheckinService checkinService) {
         this.courses = courses;
         this.content = content;
         this.json = json;
@@ -52,6 +59,15 @@ public class CourseStudyService {
         this.studyPlanMapper = studyPlanMapper;
         this.clock = clock == null ? Clock.systemDefaultZone() : clock;
         this.cache = cache;
+        this.checkinService = checkinService;
+    }
+
+    public CourseStudyService(CourseMapper courses, CourseStudyMapper content, ObjectMapper json,
+                              ObjectProvider<LearningEventPublisher> publisherProvider,
+                              ObjectProvider<StudyPlanMapper> studyPlanMapperProvider,
+                              ObjectProvider<Clock> clockProvider,
+                              ObjectProvider<RedisCacheClient> cacheProvider) {
+        this(courses, content, json, publisherProvider, studyPlanMapperProvider, clockProvider, cacheProvider, null);
     }
 
     @Autowired
@@ -59,12 +75,14 @@ public class CourseStudyService {
                               ObjectProvider<LearningEventPublisher> publisherProvider,
                               ObjectProvider<StudyPlanMapper> studyPlanMapperProvider,
                               ObjectProvider<Clock> clockProvider,
-                              ObjectProvider<RedisCacheClient> cacheProvider) {
+                              ObjectProvider<RedisCacheClient> cacheProvider,
+                              ObjectProvider<CheckinService> checkinServiceProvider) {
         this(courses, content, json,
                 publisherProvider == null ? null : publisherProvider.getIfAvailable(),
                 studyPlanMapperProvider == null ? null : studyPlanMapperProvider.getIfAvailable(),
                 clockProvider == null ? null : clockProvider.getIfAvailable(),
-                cacheProvider == null ? null : cacheProvider.getIfAvailable());
+                cacheProvider == null ? null : cacheProvider.getIfAvailable(),
+                checkinServiceProvider == null ? null : checkinServiceProvider.getIfAvailable());
     }
     public StudyView study(Long courseId, Long userId) {
         CachedCourseOutline outline = loadCourseOutline(courseId);
@@ -120,6 +138,10 @@ public class CourseStudyService {
         enabledCourse(courseId);
         if (content.sections(courseId).stream().noneMatch(s -> s.id().equals(sectionId)))
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "本课程中不存在此学习小节");
+        // 仅在“未读 -> 已读”真实跃迁时触发签到金星升级，先读取原状态再覆盖写入
+        Boolean wasCompleted = (completed && checkinService != null)
+                ? content.findCompleted(userId, sectionId)
+                : null;
         content.saveProgress(userId, sectionId, completed);
         if (completed && studyPlanMapper != null) {
             try {
@@ -141,6 +163,13 @@ public class CourseStudyService {
                 cache.bumpVersion(RedisKeys.teachingDashboardVersion());
                 cache.bumpVersion(RedisKeys.userReportVersion(userId));
             });
+        }
+        if (completed && checkinService != null && userId != null && !Boolean.TRUE.equals(wasCompleted)) {
+            try {
+                checkinService.recordStudyQualificationAfterCommit(userId, "READING");
+            } catch (RuntimeException ex) {
+                log.warn("课程阅读签到金星钩子调用失败 userId={} sectionId={}: {}", userId, sectionId, ex.getMessage());
+            }
         }
         return new ProgressView(sectionId, completed);
     }
