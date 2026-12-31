@@ -23,6 +23,14 @@ export interface CalendarSpacerCell {
   kind: 'spacer'
   key: string
   position: 'leading' | 'trailing'
+  date: string
+  day: number
+  ariaLabel: string
+}
+
+export interface BuildCalendarWeeksOptions {
+  /** 固定渲染的周数（如传入 6 则统一补足 6 行 42 格，避免切月高度跳动） */
+  fixedWeeks?: number
 }
 
 export type CalendarGridSlot = ({ kind: 'day' } & CalendarDayCell) | CalendarSpacerCell
@@ -76,9 +84,12 @@ export function resolveTodayMonthKey(summary: Pick<CheckinSummary, 'month' | 'to
 }
 
 /**
- * 构建周一起始的 UTC 月度日历网格，首尾补占位格以满足 WAI-ARIA grid -> row -> gridcell 结构。
+ * 构建周一起始的 UTC 月度日历网格，首尾补邻月日期占位格以满足 WAI-ARIA grid -> row -> gridcell 结构。
  */
-export function buildCalendarWeeks(summary: CheckinSummary | null | undefined): CalendarGridSlot[][] {
+export function buildCalendarWeeks(
+  summary: CheckinSummary | null | undefined,
+  options?: BuildCalendarWeeksOptions,
+): CalendarGridSlot[][] {
   if (!summary) return []
 
   const todayKey = summary.today.slice(0, 10)
@@ -86,6 +97,12 @@ export function buildCalendarWeeks(summary: CheckinSummary | null | undefined): 
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
   const leadingSpacerCount = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7
   const monthPrefix = formatMonthKey(year, month)
+  const prevMonthKey = shiftMonthKey(monthPrefix, -1, summary.today)
+  const { year: prevYear, month: prevMonth } = parseMonthKey(prevMonthKey, summary.today)
+  const daysInPrevMonth = new Date(Date.UTC(prevYear, prevMonth, 0)).getUTCDate()
+  const nextMonthKey = shiftMonthKey(monthPrefix, 1, summary.today)
+  const { year: nextYear, month: nextMonth } = parseMonthKey(nextMonthKey, summary.today)
+
   const dayMap = new Map<string, CheckinDayItem>()
   for (const entry of summary.days || []) {
     if (entry?.date) {
@@ -95,7 +112,16 @@ export function buildCalendarWeeks(summary: CheckinSummary | null | undefined): 
 
   const slots: CalendarGridSlot[] = []
   for (let i = 0; i < leadingSpacerCount; i++) {
-    slots.push({ kind: 'spacer', key: `leading-${i}`, position: 'leading' })
+    const day = daysInPrevMonth - leadingSpacerCount + 1 + i
+    const date = `${prevMonthKey}-${String(day).padStart(2, '0')}`
+    slots.push({
+      kind: 'spacer',
+      key: `leading-${date}`,
+      position: 'leading',
+      date,
+      day,
+      ariaLabel: `${prevYear}年${prevMonth}月${day}日（非本月）`,
+    })
   }
 
   for (let day = 1; day <= daysInMonth; day++) {
@@ -137,12 +163,22 @@ export function buildCalendarWeeks(summary: CheckinSummary | null | undefined): 
     })
   }
 
-  const remainder = slots.length % 7
-  if (remainder !== 0) {
-    const trailingCount = 7 - remainder
-    for (let i = 0; i < trailingCount; i++) {
-      slots.push({ kind: 'spacer', key: `trailing-${i}`, position: 'trailing' })
-    }
+  const naturalWeeks = Math.ceil(slots.length / 7)
+  const targetWeeks = options?.fixedWeeks && options.fixedWeeks > naturalWeeks
+    ? options.fixedWeeks
+    : naturalWeeks
+  const trailingCount = targetWeeks * 7 - slots.length
+  for (let i = 0; i < trailingCount; i++) {
+    const day = i + 1
+    const date = `${nextMonthKey}-${String(day).padStart(2, '0')}`
+    slots.push({
+      kind: 'spacer',
+      key: `trailing-${date}`,
+      position: 'trailing',
+      date,
+      day,
+      ariaLabel: `${nextYear}年${nextMonth}月${day}日（非本月）`,
+    })
   }
 
   const weeks: CalendarGridSlot[][] = []

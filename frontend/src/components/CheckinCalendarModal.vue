@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   Award,
   CalendarDays,
@@ -48,6 +48,15 @@ const emit = defineEmits<{
 }>()
 
 const closeBtnRef = ref<HTMLButtonElement | null>(null)
+const activeTab = ref<'calendar' | 'badges'>('calendar')
+const calendarTabRef = ref<HTMLButtonElement | null>(null)
+const badgesTabRef = ref<HTMLButtonElement | null>(null)
+
+watch(() => props.open, (isOpen) => {
+  if (isOpen) {
+    activeTab.value = 'calendar'
+  }
+})
 
 const currentMonthParts = computed(() => parseMonthKey(props.summary?.month, props.summary?.today))
 
@@ -59,8 +68,21 @@ const currentMonthKey = computed(() => formatMonthKey(currentMonthParts.value.ye
 
 const isCurrentOrFutureMonth = computed(() => currentMonthKey.value >= todayMonthKey.value)
 
-// 按每周 7 格分组成 row，补齐首尾占位格以严格满足 WAI-ARIA grid -> row -> gridcell 层级
-const calendarWeeks = computed(() => buildCalendarWeeks(props.summary))
+// 记录切月方向：上一月向右滑出/左侧滑入，下一月向左滑出/右侧滑入
+const monthSlideDirection = ref<'prev' | 'next'>('next')
+watch(currentMonthKey, (nextKey, prevKey) => {
+  if (!prevKey || nextKey === prevKey) return
+  monthSlideDirection.value = nextKey < prevKey ? 'prev' : 'next'
+})
+const monthTransitionName = computed(() => (
+  monthSlideDirection.value === 'prev' ? 'checkin-slide-prev' : 'checkin-slide-next'
+))
+const monthLabelTransitionName = computed(() => (
+  monthSlideDirection.value === 'prev' ? 'checkin-label-prev' : 'checkin-label-next'
+))
+
+// 固定按 6 周 42 格构建并补齐邻月弱化日期，彻底消除切月时的高度与滚动条变化
+const calendarWeeks = computed(() => buildCalendarWeeks(props.summary, { fixedWeeks: 6 }))
 
 const showRewardBanner = computed(() => Boolean(props.lastReward && !props.lastReward.alreadyCheckedIn))
 
@@ -85,12 +107,36 @@ function handleCheckin() {
 
 function handlePrevMonth() {
   if (!props.summary || props.loading) return
+  monthSlideDirection.value = 'prev'
   emit('change-month', shiftMonthKey(currentMonthKey.value, -1, props.summary.today))
 }
 
 function handleNextMonth() {
   if (!props.summary || props.loading || isCurrentOrFutureMonth.value) return
+  monthSlideDirection.value = 'next'
   emit('change-month', shiftMonthKey(currentMonthKey.value, 1, props.summary.today))
+}
+
+function selectTab(tab: 'calendar' | 'badges') {
+  activeTab.value = tab
+}
+
+function onTabKeydown(event: KeyboardEvent) {
+  if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    event.preventDefault()
+    const next = activeTab.value === 'calendar' ? 'badges' : 'calendar'
+    activeTab.value = next
+    const targetRef = next === 'calendar' ? calendarTabRef : badgesTabRef
+    targetRef.value?.focus()
+  } else if (event.key === 'Home') {
+    event.preventDefault()
+    activeTab.value = 'calendar'
+    calendarTabRef.value?.focus()
+  } else if (event.key === 'End') {
+    event.preventDefault()
+    activeTab.value = 'badges'
+    badgesTabRef.value?.focus()
+  }
 }
 </script>
 
@@ -212,7 +258,54 @@ function handleNextMonth() {
             </div>
           </section>
 
-          <section class="checkin-calendar-panel" aria-label="月度签到日历" :aria-busy="loading">
+          <div class="checkin-modal-tabs" role="tablist" aria-label="签到弹窗内容切换" @keydown="onTabKeydown">
+            <button
+              id="checkin-tab-calendar"
+              ref="calendarTabRef"
+              type="button"
+              role="tab"
+              class="checkin-modal-tab"
+              :class="{ 'is-active': activeTab === 'calendar' }"
+              :aria-selected="activeTab === 'calendar'"
+              aria-controls="checkin-panel-calendar"
+              :tabindex="activeTab === 'calendar' ? 0 : -1"
+              data-testid="checkin-tab-calendar"
+              @click="selectTab('calendar')"
+            >
+              <CalendarDays :size="14" aria-hidden="true" />
+              <span>月度日历</span>
+            </button>
+            <button
+              id="checkin-tab-badges"
+              ref="badgesTabRef"
+              type="button"
+              role="tab"
+              class="checkin-modal-tab"
+              :class="{ 'is-active': activeTab === 'badges' }"
+              :aria-selected="activeTab === 'badges'"
+              aria-controls="checkin-panel-badges"
+              :tabindex="activeTab === 'badges' ? 0 : -1"
+              data-testid="checkin-tab-badges"
+              @click="selectTab('badges')"
+            >
+              <Award :size="14" aria-hidden="true" />
+              <span>学习徽章</span>
+              <span class="checkin-tab-count">{{ unlockedBadgeCount }}/{{ summary.badges.length }}</span>
+            </button>
+          </div>
+
+          <div class="checkin-tab-panels">
+            <section
+              id="checkin-panel-calendar"
+              role="tabpanel"
+              aria-labelledby="checkin-tab-calendar"
+              class="checkin-calendar-panel checkin-tab-panel"
+              :class="{ 'is-hidden': activeTab !== 'calendar' }"
+              :aria-hidden="activeTab !== 'calendar'"
+              :inert="activeTab !== 'calendar' ? true : undefined"
+              :aria-busy="loading"
+              :data-slide-direction="monthSlideDirection"
+            >
             <div class="checkin-month-bar">
               <button
                 type="button"
@@ -224,7 +317,11 @@ function handleNextMonth() {
               >
                 <ChevronLeft :size="16" aria-hidden="true" />
               </button>
-              <strong class="checkin-month-label">{{ displayMonthLabel }}</strong>
+              <div class="checkin-month-label-viewport">
+                <Transition :name="monthLabelTransitionName">
+                  <strong :key="currentMonthKey" class="checkin-month-label">{{ displayMonthLabel }}</strong>
+                </Transition>
+              </div>
               <button
                 type="button"
                 class="checkin-month-btn"
@@ -250,41 +347,52 @@ function handleNextMonth() {
                 </span>
               </div>
 
-              <div
-                v-for="(week, weekIdx) in calendarWeeks"
-                :key="`week-${weekIdx}`"
-                class="checkin-calendar-row"
-                role="row"
-              >
-                <template v-for="slot in week" :key="slot.kind === 'spacer' ? slot.key : slot.date">
-                  <span
-                    v-if="slot.kind === 'spacer'"
-                    class="checkin-day-spacer"
-                    role="gridcell"
-                    aria-disabled="true"
-                    :data-spacer="slot.position"
-                  ></span>
+              <div class="checkin-calendar-viewport">
+                <Transition :name="monthTransitionName">
+                  <div :key="currentMonthKey" class="checkin-calendar-weeks" role="rowgroup">
+                    <div
+                      v-for="(week, weekIdx) in calendarWeeks"
+                      :key="`${currentMonthKey}-week-${weekIdx}`"
+                      class="checkin-calendar-row"
+                      role="row"
+                    >
+                      <template v-for="slot in week" :key="slot.kind === 'spacer' ? slot.key : slot.date">
+                        <div
+                          v-if="slot.kind === 'spacer'"
+                          class="checkin-day-spacer is-outside"
+                          role="gridcell"
+                          aria-disabled="true"
+                          :data-spacer="slot.position"
+                          :data-outside-date="slot.date"
+                          :aria-label="slot.ariaLabel"
+                        >
+                          <span class="checkin-day-num">{{ slot.day }}</span>
+                          <span class="checkin-day-mark" aria-hidden="true"></span>
+                        </div>
 
-                  <div
-                    v-else
-                    role="gridcell"
-                    class="checkin-day-cell"
-                    :class="[
-                      `is-${slot.state}`,
-                      { 'is-today': slot.isToday, 'is-future': slot.isFuture },
-                    ]"
-                    :data-date="slot.date"
-                    :aria-current="slot.isToday ? 'date' : undefined"
-                    :aria-label="slot.ariaLabel"
-                  >
-                    <span class="checkin-day-num">{{ slot.day }}</span>
-                    <span class="checkin-day-mark" aria-hidden="true">
-                      <Star v-if="slot.state === 'golden'" :size="12" />
-                      <Check v-else-if="slot.state === 'manual'" :size="12" />
-                      <span v-else class="checkin-day-dot"></span>
-                    </span>
+                        <div
+                          v-else
+                          role="gridcell"
+                          class="checkin-day-cell"
+                          :class="[
+                            `is-${slot.state}`,
+                            { 'is-today': slot.isToday, 'is-future': slot.isFuture },
+                          ]"
+                          :data-date="slot.date"
+                          :aria-current="slot.isToday ? 'date' : undefined"
+                          :aria-label="slot.ariaLabel"
+                        >
+                          <span class="checkin-day-num">{{ slot.day }}</span>
+                          <span class="checkin-day-mark" aria-hidden="true">
+                            <Star v-if="slot.state === 'golden'" :size="12" />
+                            <Check v-else-if="slot.state === 'manual'" :size="12" />
+                            <span v-else class="checkin-day-dot"></span>
+                          </span>
+                        </div>
+                      </template>
+                    </div>
                   </div>
-                </template>
+                </Transition>
               </div>
             </div>
 
@@ -304,18 +412,29 @@ function handleNextMonth() {
             </div>
           </section>
 
+            <section
+              id="checkin-panel-badges"
+              role="tabpanel"
+              aria-labelledby="checkin-tab-badges"
+              class="checkin-badges-section checkin-tab-panel"
+              :class="{ 'is-hidden': activeTab !== 'badges' }"
+              :aria-hidden="activeTab !== 'badges'"
+              :inert="activeTab !== 'badges' ? true : undefined"
+            >
+              <div class="checkin-badges-head">
+                <h3>学习徽章</h3>
+                <span class="checkin-badges-count">已解锁 {{ unlockedBadgeCount }} / {{ summary.badges.length }}</span>
+              </div>
+              <div class="checkin-badges-body">
+                <CheckinBadgeGrid :badges="summary.badges" compact />
+              </div>
+            </section>
+          </div>
+
           <p v-if="summary.dailyTip" class="checkin-daily-tip">
             <Lightbulb :size="15" aria-hidden="true" />
             <span>{{ summary.dailyTip }}</span>
           </p>
-
-          <section class="checkin-badges-section" aria-label="学习徽章">
-            <div class="checkin-badges-head">
-              <h3>学习徽章</h3>
-              <span class="checkin-badges-count">已解锁 {{ unlockedBadgeCount }} / {{ summary.badges.length }}</span>
-            </div>
-            <CheckinBadgeGrid :badges="summary.badges" compact />
-          </section>
         </template>
       </div>
     </section>
@@ -326,7 +445,7 @@ function handleNextMonth() {
 .checkin-modal-card {
   width: min(640px, 100%);
   min-width: 0;
-  max-height: min(88dvh, 780px);
+  max-height: min(92dvh, 760px);
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -342,7 +461,7 @@ function handleNextMonth() {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px;
+  padding: 14px 20px;
   background: var(--surface-soft);
   border-bottom: 1px solid var(--border-soft);
 }
@@ -435,12 +554,73 @@ function handleNextMonth() {
 
 .checkin-modal-body {
   display: grid;
-  gap: 14px;
-  padding: 16px 20px 20px;
+  gap: 10px;
+  padding: 12px 20px 16px;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   min-width: 0;
+}
+
+.checkin-modal-tabs {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 3px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.checkin-modal-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--motion), color var(--motion), box-shadow var(--motion);
+}
+
+.checkin-modal-tab:hover {
+  color: var(--text);
+}
+
+.checkin-modal-tab.is-active {
+  background: var(--surface);
+  color: var(--accent-strong);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+.checkin-tab-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-subtle);
+  background: var(--surface-tint);
+}
+
+.checkin-modal-tab.is-active .checkin-tab-count {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
 }
 
 .checkin-alert {
@@ -491,7 +671,7 @@ function handleNextMonth() {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 10px 14px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
@@ -560,10 +740,30 @@ function handleNextMonth() {
   background: var(--warning-soft);
 }
 
+.checkin-tab-panels {
+  display: grid;
+  min-width: 0;
+}
+
+.checkin-tab-panel {
+  grid-area: 1 / 1;
+  min-width: 0;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 150ms ease-out;
+}
+
+.checkin-tab-panel.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .checkin-calendar-panel {
   display: grid;
-  gap: 10px;
-  padding: 14px;
+  align-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -577,11 +777,22 @@ function handleNextMonth() {
   gap: 12px;
 }
 
+.checkin-month-label-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
 .checkin-month-label {
   color: var(--text);
   font-size: var(--fs-body);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .checkin-month-btn {
@@ -595,13 +806,17 @@ function handleNextMonth() {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: color var(--motion), border-color var(--motion), background-color var(--motion);
+  transition: color var(--motion), border-color var(--motion), background-color var(--motion), transform 150ms ease-out;
 }
 
 .checkin-month-btn:hover:not(:disabled) {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-color: var(--border-focus);
+}
+
+.checkin-month-btn:not(:disabled):active {
+  transform: scale(0.96);
 }
 
 .checkin-month-btn:disabled {
@@ -611,15 +826,101 @@ function handleNextMonth() {
 
 .checkin-calendar-grid {
   display: grid;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
+}
+
+.checkin-calendar-viewport {
+  position: relative;
+  overflow: hidden;
+  padding-bottom: 1px;
+  min-width: 0;
+}
+
+.checkin-calendar-weeks {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* 月份切换左右滑动：新旧月份并排同步位移，避免空白闪断 */
+.checkin-slide-prev-enter-active,
+.checkin-slide-prev-leave-active,
+.checkin-slide-next-enter-active,
+.checkin-slide-next-leave-active {
+  transition: transform 280ms var(--ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)), opacity 220ms ease-out;
+}
+
+.checkin-slide-prev-leave-active,
+.checkin-slide-next-leave-active {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+}
+
+.checkin-slide-prev-enter-from {
+  transform: translateX(calc(-100% - 12px));
+  opacity: 0.65;
+}
+
+.checkin-slide-prev-leave-to {
+  transform: translateX(calc(100% + 12px));
+  opacity: 0.65;
+}
+
+.checkin-slide-next-enter-from {
+  transform: translateX(calc(100% + 12px));
+  opacity: 0.65;
+}
+
+.checkin-slide-next-leave-to {
+  transform: translateX(calc(-100% - 12px));
+  opacity: 0.65;
+}
+
+/* 月份标题同步方向轻滑 */
+.checkin-label-prev-enter-active,
+.checkin-label-prev-leave-active,
+.checkin-label-next-enter-active,
+.checkin-label-next-leave-active {
+  transition: transform 240ms var(--ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1)), opacity 180ms ease-out;
+}
+
+.checkin-label-prev-leave-active,
+.checkin-label-next-leave-active {
+  position: absolute;
+  pointer-events: none;
+}
+
+.checkin-label-prev-enter-from {
+  transform: translateX(-18px);
+  opacity: 0;
+}
+
+.checkin-label-prev-leave-to {
+  transform: translateX(18px);
+  opacity: 0;
+}
+
+.checkin-label-next-enter-from {
+  transform: translateX(18px);
+  opacity: 0;
+}
+
+.checkin-label-next-leave-to {
+  transform: translateX(-18px);
+  opacity: 0;
 }
 
 .checkin-weekday-row,
 .checkin-calendar-row {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -632,17 +933,30 @@ function handleNextMonth() {
 }
 
 .checkin-day-spacer {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
   min-width: 0;
+  min-height: 42px;
+  padding: 5px 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-subtle);
+  opacity: 0.42;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
 }
 
 .checkin-day-cell {
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
-  min-height: 46px;
-  padding: 6px 4px;
+  min-height: 42px;
+  padding: 5px 4px;
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
@@ -744,7 +1058,18 @@ function handleNextMonth() {
 
 .checkin-badges-section {
   display: grid;
-  gap: 10px;
+  grid-template-rows: auto 1fr;
+  gap: 12px;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.checkin-badges-body {
+  display: grid;
+  align-content: center;
   min-width: 0;
 }
 
@@ -768,14 +1093,44 @@ function handleNextMonth() {
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 620px) {
+@media (max-height: 760px) {
   .checkin-modal-head {
-    padding: 14px 16px;
+    padding: 12px 18px;
   }
 
   .checkin-modal-body {
-    padding: 14px 16px 16px;
-    gap: 12px;
+    gap: 8px;
+    padding: 10px 18px 12px;
+  }
+
+  .checkin-today-strip {
+    padding: 8px 12px;
+  }
+
+  .checkin-calendar-panel,
+  .checkin-badges-section {
+    padding: 10px 12px;
+  }
+
+  .checkin-day-spacer,
+  .checkin-day-cell {
+    min-height: 38px;
+    padding: 4px 2px;
+  }
+
+  .checkin-daily-tip {
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 620px) {
+  .checkin-modal-head {
+    padding: 12px 16px;
+  }
+
+  .checkin-modal-body {
+    padding: 12px 16px 14px;
+    gap: 10px;
   }
 
   .checkin-today-strip {
@@ -787,19 +1142,47 @@ function handleNextMonth() {
     width: 100%;
   }
 
-  .checkin-calendar-panel {
+  .checkin-calendar-panel,
+  .checkin-badges-section {
     padding: 10px;
   }
 
   .checkin-calendar-grid,
+  .checkin-calendar-weeks,
   .checkin-weekday-row,
   .checkin-calendar-row {
     gap: 4px;
   }
 
+  .checkin-day-spacer,
   .checkin-day-cell {
-    min-height: 44px;
+    min-height: 40px;
     padding: 4px 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .checkin-slide-prev-enter-active,
+  .checkin-slide-prev-leave-active,
+  .checkin-slide-next-enter-active,
+  .checkin-slide-next-leave-active,
+  .checkin-label-prev-enter-active,
+  .checkin-label-prev-leave-active,
+  .checkin-label-next-enter-active,
+  .checkin-label-next-leave-active {
+    transition: opacity 150ms ease-out;
+  }
+
+  .checkin-slide-prev-enter-from,
+  .checkin-slide-prev-leave-to,
+  .checkin-slide-next-enter-from,
+  .checkin-slide-next-leave-to,
+  .checkin-label-prev-enter-from,
+  .checkin-label-prev-leave-to,
+  .checkin-label-next-enter-from,
+  .checkin-label-next-leave-to {
+    transform: none;
+    opacity: 0;
   }
 }
 </style>

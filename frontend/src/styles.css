@@ -85,19 +85,25 @@
 .breadcrumb-menu-item:hover,.breadcrumb-menu-item:focus-visible{color:var(--accent-strong);background:var(--surface-soft)}
 .breadcrumb-menu-item.active{color:var(--accent-strong);background:var(--accent-soft);font-weight:600}
 .topbar-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.topbar-actions-divider{width:1px;height:18px;margin-inline:2px;background:var(--border-soft);flex-shrink:0}
 .course-status{display:flex;align-items:center;gap:7px;color:var(--text-muted);font-size:12px}
 .course-status i,.notice-dot{width:7px;height:7px;display:inline-block;background:var(--accent);border-radius:50%}
-.help-quick,.icon-button,.theme-toggle-btn{width:34px;height:34px;display:grid;place-items:center;color:var(--text-muted);background:transparent;border:0;border-radius:8px;cursor:pointer;transition:color var(--motion),background var(--motion)}
-.help-quick:hover,.icon-button:hover,.theme-toggle-btn:hover{color:var(--accent);background:var(--accent-soft)}
-.guide-trigger{height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:8px;font-size:12px;cursor:pointer;flex-shrink:0;transition:color var(--motion),border-color var(--motion),background var(--motion)}
+.icon-button,.theme-toggle-btn{width:34px;height:34px;display:grid;place-items:center;color:var(--text-muted);background:transparent;border:0;border-radius:8px;cursor:pointer;transition:color var(--motion),background var(--motion)}
+.icon-button:hover,.theme-toggle-btn:hover{color:var(--accent);background:var(--accent-soft)}
+.guide-trigger{height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 9px;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:8px;font-size:12px;cursor:pointer;flex-shrink:0;transition:color var(--motion),border-color var(--motion),background var(--motion)}
 .guide-trigger:hover,.guide-trigger.active{color:var(--accent-strong);border-color:var(--border-focus);background:var(--accent-soft)}
 .guide-trigger.active{font-weight:600}
 .guide-trigger-label{font-weight:500;white-space:nowrap}
-.checkin-trigger{position:relative;height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:8px;font-size:12px;cursor:pointer;flex-shrink:0;transition:color var(--motion),border-color var(--motion),background var(--motion)}
+.checkin-trigger{position:relative;height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 9px;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:8px;font-size:12px;cursor:pointer;flex-shrink:0;transition:color var(--motion),border-color var(--motion),background var(--motion)}
 .checkin-trigger:hover{color:var(--accent-strong);border-color:var(--border-focus);background:var(--accent-soft)}
+.checkin-trigger.is-checked,.checkin-trigger.is-qualified{padding-right:6px}
 .checkin-trigger.is-checked{color:var(--accent-strong);border-color:color-mix(in srgb,var(--accent) 26%,var(--border-soft));background:var(--accent-soft)}
 .checkin-trigger.is-qualified{color:var(--warning-strong);border-color:color-mix(in srgb,var(--warning) 36%,var(--border-soft));background:var(--warning-soft)}
-.checkin-trigger-label{font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
+.checkin-icon{flex-shrink:0}
+.checkin-trigger-label{font-weight:500;white-space:nowrap}
+.checkin-badge{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 6px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.checkin-badge.is-checked{color:var(--accent-strong);background:color-mix(in srgb,var(--accent) 14%,var(--surface))}
+.checkin-badge.is-qualified{color:var(--warning-strong);background:color-mix(in srgb,var(--warning) 18%,var(--surface))}
 .checkin-dot{width:6px;height:6px;border-radius:50%;background:var(--warning);flex-shrink:0}
 .cmd-k-trigger{height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:8px;font-size:12px;cursor:pointer;flex-shrink:0;transition:color var(--motion),border-color var(--motion),background var(--motion)}
 .cmd-k-trigger:hover{color:var(--accent-strong);border-color:var(--border-focus);background:var(--accent-soft)}
@@ -214,8 +220,8 @@
 .sidebar{padding:18px 8px}
 .brand{justify-content:center;padding:0}
 .brand>span:last-child,.course-switch-copy,.course-switch>svg,.nav-label,.nav-sublist,.help-box,.sidebar-version{display:none}
-.sidebar-toggle-btn,.topbar-divider,.breadcrumb-root,.breadcrumb-root-sep,.course-status,.cmd-k-label,.cmd-k-kbd,.guide-trigger-label,.checkin-trigger-label{display:none}
-.cmd-k-trigger,.guide-trigger,.checkin-trigger{width:34px;padding:0;justify-content:center}
+.sidebar-toggle-btn,.topbar-divider,.topbar-actions-divider,.breadcrumb-root,.breadcrumb-root-sep,.course-status,.cmd-k-label,.cmd-k-kbd,.guide-trigger-label,.checkin-trigger-label,.checkin-badge{display:none}
+.cmd-k-trigger,.guide-trigger,.checkin-trigger,.checkin-trigger.is-checked,.checkin-trigger.is-qualified{width:34px;padding:0;justify-content:center}
 .checkin-dot{position:absolute;top:5px;right:5px}
 .course-switch{justify-content:center;min-height:48px;margin-top:24px;padding:6px}
 .primary-nav{padding:20px 6px 8px;margin:0 -4px}
@@ -239,8 +245,8 @@
 .nav-item{width:44px;min-height:44px}
 .main-area{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 .topbar-actions{gap:7px}
-.course-status,.help-quick,.cmd-k-label,.cmd-k-kbd,.guide-trigger-label,.checkin-trigger-label{display:none}
-.cmd-k-trigger,.guide-trigger,.checkin-trigger{width:34px;padding:0;justify-content:center}
+.topbar-actions-divider,.course-status,.cmd-k-label,.cmd-k-kbd,.guide-trigger-label,.checkin-trigger-label,.checkin-badge{display:none}
+.cmd-k-trigger,.guide-trigger,.checkin-trigger,.checkin-trigger.is-checked,.checkin-trigger.is-qualified{width:34px;padding:0;justify-content:center}
 .checkin-dot{position:absolute;top:5px;right:5px}
 .user-menu{max-width:45px;padding:4px}
 .user-menu>span:not(.avatar),.user-menu>svg{display:none}

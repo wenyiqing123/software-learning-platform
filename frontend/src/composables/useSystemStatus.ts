@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { apiError, learningApi } from '../api/client'
 import { mergeAiDependency, type SystemStatus } from '../domain/systemStatus'
 
@@ -28,7 +28,11 @@ export function resetSystemStatus() {
   lastLoadedAt = 0
 }
 
-async function load(options: ReloadStatusOptions = {}) {
+async function load(options: ReloadStatusOptions = {}, role?: Readonly<Ref<string | undefined>>) {
+  if (role && role.value !== 'ADMIN') {
+    resetSystemStatus()
+    return
+  }
   const token = localStorage.getItem('slp-access-token')
   if (!token) { resetSystemStatus(); return }
   if (token === ownerToken && pending) return pending
@@ -66,9 +70,14 @@ async function load(options: ReloadStatusOptions = {}) {
   return pending
 }
 
-export function useSystemStatus() {
-  const reload = (options?: ReloadStatusOptions) => load(options)
+export function useSystemStatus(role?: Readonly<Ref<string | undefined>>) {
+  const canQuery = () => !role || role.value === 'ADMIN'
+  const reload = (options?: ReloadStatusOptions) => load(options, role)
   const onSessionChanged = () => {
+    if (!canQuery()) {
+      resetSystemStatus()
+      return
+    }
     const token = localStorage.getItem('slp-access-token')
     if (!token) {
       resetSystemStatus()
@@ -77,7 +86,7 @@ export function useSystemStatus() {
     requestId++
     pending = null
     lastLoadedAt = 0
-    void load({ force: true })
+    void load({ force: true }, role)
   }
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key === 'slp-access-token') {
@@ -85,11 +94,26 @@ export function useSystemStatus() {
     }
   }
   onMounted(() => {
-    void load({ force: false })
-    timer = window.setInterval(() => void load({ force: true }), 60_000)
+    if (canQuery()) {
+      void load({ force: false }, role)
+    }
+    timer = window.setInterval(() => {
+      if (canQuery()) {
+        void load({ force: true }, role)
+      }
+    }, 60_000)
     window.addEventListener('storage', onStorage)
     window.addEventListener('session:changed', onSessionChanged)
   })
+  if (role) {
+    watch(role, (nextRole) => {
+      if (nextRole === 'ADMIN') {
+        void load({ force: true }, role)
+      } else {
+        resetSystemStatus()
+      }
+    })
+  }
   onBeforeUnmount(() => {
     if (timer !== null) window.clearInterval(timer)
     timer = null

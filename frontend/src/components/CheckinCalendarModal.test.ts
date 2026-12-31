@@ -137,7 +137,7 @@ describe('CheckinCalendarModal and CheckinBadgeGrid', () => {
     wrapper.unmount()
   })
 
-  it('renders month calendar cells with golden, manual, and unchecked states and correct Monday offset', async () => {
+  it('renders fixed 6-row 42-cell month grids with dimmed adjacent-month dates and valid ARIA hierarchy', async () => {
     const wrapper = mount(CheckinCalendarModal, {
       attachTo: document.body,
       props: {
@@ -148,9 +148,19 @@ describe('CheckinCalendarModal and CheckinBadgeGrid', () => {
     await flushPromises()
 
     const dialog = document.body.querySelector('[data-testid="checkin-calendar-dialog"]')!
-    // 2026-12-01 是星期二，周一为第一列，因此前置 1 个占位格
+    // 2026-12-01 是星期二，周一为第一列，前置 1 个邻月日期（2026-11-30），后置 10 个邻月日期（2027-01-01 ~ 2027-01-10），固定 6 行 42 格
     const leadingSpacers = dialog.querySelectorAll('[data-spacer="leading"]')
     expect(leadingSpacers).toHaveLength(1)
+    expect(leadingSpacers[0]!.getAttribute('data-outside-date')).toBe('2026-11-30')
+    expect(leadingSpacers[0]!.textContent?.trim()).toBe('30')
+    expect(leadingSpacers[0]!.querySelector('svg')).toBeNull()
+    expect(leadingSpacers[0]!.querySelector('.checkin-day-dot')).toBeNull()
+
+    const trailingSpacers = dialog.querySelectorAll('[data-spacer="trailing"]')
+    expect(trailingSpacers).toHaveLength(10)
+    expect(trailingSpacers[0]!.getAttribute('data-outside-date')).toBe('2027-01-01')
+    expect(trailingSpacers[9]!.getAttribute('data-outside-date')).toBe('2027-01-10')
+    expect(trailingSpacers[0]!.querySelector('.checkin-day-dot')).toBeNull()
 
     // 验证 WAI-ARIA 1.2 grid -> row -> columnheader/gridcell 层级完整性
     const grid = dialog.querySelector('[role="grid"]')!
@@ -164,7 +174,8 @@ describe('CheckinCalendarModal and CheckinBadgeGrid', () => {
     }
 
     const gridCells = Array.from(dialog.querySelectorAll('[role="gridcell"]'))
-    expect(gridCells).toHaveLength(35)
+    expect(gridCells).toHaveLength(42)
+    expect(dialog.querySelectorAll('.checkin-calendar-row')).toHaveLength(6)
     for (const cell of gridCells) {
       const row = cell.closest('[role="row"]')
       expect(row).not.toBeNull()
@@ -191,6 +202,14 @@ describe('CheckinCalendarModal and CheckinBadgeGrid', () => {
     const todayCell = dialog.querySelector('[data-date="2026-12-31"]')!
     expect(todayCell.classList.contains('is-today')).toBe(true)
     expect(todayCell.getAttribute('aria-current')).toBe('date')
+
+    // 切换到天然占 6 行的 2026-11 后，总格数与行数仍严格保持 42 格 / 6 行
+    await wrapper.setProps({ summary: makeSummary({ month: '2026-11', today: '2026-12-31', days: [] }) })
+    await flushPromises()
+    expect(dialog.querySelectorAll('[role="gridcell"]')).toHaveLength(42)
+    expect(dialog.querySelectorAll('.checkin-calendar-row')).toHaveLength(6)
+    expect(dialog.querySelectorAll('[data-spacer="leading"]')).toHaveLength(6)
+    expect(dialog.querySelectorAll('[data-spacer="trailing"]')).toHaveLength(6)
 
     wrapper.unmount()
   })
@@ -274,10 +293,22 @@ describe('CheckinCalendarModal and CheckinBadgeGrid', () => {
     prevBtn.click()
     await flushPromises()
     expect(wrapper.emitted('change-month')?.[0]).toEqual(['2025-12'])
+    expect(calendarPanel.getAttribute('data-slide-direction')).toBe('prev')
+
+    await wrapper.setProps({ summary: makeSummary({ month: '2025-12', today: '2026-12-31' }) })
+    await flushPromises()
+    expect(calendarPanel.getAttribute('data-slide-direction')).toBe('prev')
+    expect(calendarPanel.querySelector('.checkin-month-label')?.textContent).toBe('2025年12月')
 
     nextBtn.click()
     await flushPromises()
-    expect(wrapper.emitted('change-month')?.[1]).toEqual(['2026-02'])
+    expect(wrapper.emitted('change-month')?.[1]).toEqual(['2026-01'])
+    expect(calendarPanel.getAttribute('data-slide-direction')).toBe('next')
+
+    await wrapper.setProps({ summary: makeSummary({ month: '2026-02', today: '2026-12-31' }) })
+    await flushPromises()
+    expect(calendarPanel.getAttribute('data-slide-direction')).toBe('next')
+    expect(calendarPanel.querySelector('.checkin-month-label')?.textContent).toBe('2026年02月')
 
     await wrapper.setProps({ loading: true })
     await flushPromises()
@@ -349,6 +380,31 @@ describe('CheckinCalendarModal and CheckinBadgeGrid', () => {
     expect(dialog.textContent).toContain('网络稍有波动，请稍后重试')
     expect(dialog.textContent).toContain(summary.dailyTip)
 
+    const calendarTab = dialog.querySelector<HTMLButtonElement>('[data-testid="checkin-tab-calendar"]')!
+    const badgesTab = dialog.querySelector<HTMLButtonElement>('[data-testid="checkin-tab-badges"]')!
+    const calendarPanel = dialog.querySelector<HTMLElement>('#checkin-panel-calendar')!
+    const badgesPanel = dialog.querySelector<HTMLElement>('#checkin-panel-badges')!
+
+    expect(calendarTab.getAttribute('aria-selected')).toBe('true')
+    expect(badgesTab.getAttribute('aria-selected')).toBe('false')
+    expect(badgesTab.textContent).toContain('2/6')
+    expect(calendarPanel.classList.contains('is-hidden')).toBe(false)
+    expect(calendarPanel.getAttribute('aria-hidden')).toBe('false')
+    expect(badgesPanel.classList.contains('is-hidden')).toBe(true)
+    expect(badgesPanel.getAttribute('aria-hidden')).toBe('true')
+    expect(badgesPanel.parentElement?.classList.contains('checkin-tab-panels')).toBe(true)
+    expect(calendarPanel.parentElement).toBe(badgesPanel.parentElement)
+
+    // 点击学习徽章 Tab 切换，并验证键盘左右方向键切换与重新打开时回到日历 Tab
+    badgesTab.click()
+    await flushPromises()
+    expect(calendarTab.getAttribute('aria-selected')).toBe('false')
+    expect(badgesTab.getAttribute('aria-selected')).toBe('true')
+    expect(calendarPanel.classList.contains('is-hidden')).toBe(true)
+    expect(calendarPanel.getAttribute('aria-hidden')).toBe('true')
+    expect(badgesPanel.classList.contains('is-hidden')).toBe(false)
+    expect(badgesPanel.getAttribute('aria-hidden')).toBe('false')
+
     const badgeCards = dialog.querySelectorAll('.checkin-badge-card')
     expect(badgeCards).toHaveLength(6)
     expect(badgeCards[0]!.textContent).toContain('初启知序')
@@ -357,6 +413,19 @@ describe('CheckinCalendarModal and CheckinBadgeGrid', () => {
     expect(badgeCards[2]!.textContent).toContain('七日坚守')
     expect(badgeCards[2]!.textContent).toContain('4 / 7')
     expect(badgeCards[2]!.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('57')
+
+    badgesTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+    await flushPromises()
+    expect(calendarTab.getAttribute('aria-selected')).toBe('true')
+
+    badgesTab.click()
+    await flushPromises()
+    expect(badgesTab.getAttribute('aria-selected')).toBe('true')
+    await wrapper.setProps({ open: false })
+    await flushPromises()
+    await wrapper.setProps({ open: true })
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="checkin-tab-calendar"]')?.getAttribute('aria-selected')).toBe('true')
 
     wrapper.unmount()
   })

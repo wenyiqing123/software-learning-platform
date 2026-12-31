@@ -516,6 +516,8 @@ describe('App role navigation', () => {
 
     await wrapper.get('.system-status-button').trigger('click')
     expect(wrapper.find('.system-status-panel').exists()).toBe(true)
+    expect(wrapper.find('.help-quick').exists()).toBe(false)
+    expect(wrapper.get('.topbar-actions').text()).not.toContain('已登录')
 
     // 点击面板内部不会误关闭
     await wrapper.get('.system-status-panel .system-status-heading').trigger('click')
@@ -528,6 +530,8 @@ describe('App role navigation', () => {
     // 再次打开依赖弹窗，再点击用户菜单，两者应互斥关闭并切为用户菜单
     await wrapper.get('.system-status-button').trigger('click')
     expect(wrapper.find('.system-status-panel').exists()).toBe(true)
+    expect(wrapper.find('.help-quick').exists()).toBe(false)
+    expect(wrapper.get('.topbar-actions').text()).not.toContain('已登录')
     await wrapper.get('.user-menu').trigger('click')
     expect(wrapper.find('.system-status-panel').exists()).toBe(false)
     expect(wrapper.find('.user-menu-dropdown').exists()).toBe(true)
@@ -587,7 +591,7 @@ describe('App role navigation', () => {
     }
   })
 
-  it('places student user guide trigger immediately before Ctrl+K trigger in topbar for students and routes to /guide', async () => {
+  it('orders student topbar actions cleanly, hides dependency status and redundant controls, and routes to /guide', async () => {
     session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
     const router = createNavRouter([{ path: '/guide', component: { template: '<div data-testid="guide-route-view" />' } }])
     await router.push('/dashboard')
@@ -596,12 +600,22 @@ describe('App role navigation', () => {
     await flushPromises()
 
     expect(wrapper.findAll('.primary-nav .nav-item')).toHaveLength(5)
-    const guideBtn = wrapper.get('[data-testid="topbar-student-guide"]')
-    const checkinBtn = wrapper.get('[data-testid="topbar-checkin-trigger"]')
     const cmdBtn = wrapper.get('[data-testid="command-palette-trigger"]')
+    const checkinBtn = wrapper.get('[data-testid="topbar-checkin-trigger"]')
+    const guideBtn = wrapper.get('[data-testid="topbar-student-guide"]')
+    const divider = wrapper.get('.topbar-actions-divider')
+    const shortcutsBtn = wrapper.get('[data-testid="shortcuts-help-trigger"]')
     expect(guideBtn.text()).toContain('使用文档')
-    expect(guideBtn.element.nextElementSibling).toBe(checkinBtn.element)
-    expect(checkinBtn.element.nextElementSibling).toBe(cmdBtn.element)
+    expect(cmdBtn.element.nextElementSibling).toBe(checkinBtn.element)
+    expect(checkinBtn.element.nextElementSibling).toBe(guideBtn.element)
+    expect(guideBtn.element.nextElementSibling).toBe(divider.element)
+    expect(divider.element.nextElementSibling).toBe(shortcutsBtn.element)
+
+    // 学生端隐藏依赖查看、问号学习帮助及冗余已登录文案
+    expect(wrapper.find('.system-status-button').exists()).toBe(false)
+    expect(wrapper.find('.system-status-wrap').exists()).toBe(false)
+    expect(wrapper.find('.help-quick').exists()).toBe(false)
+    expect(wrapper.get('.topbar-actions').text()).not.toContain('已登录')
 
     await guideBtn.trigger('click')
     await flushPromises()
@@ -767,6 +781,8 @@ describe('App role navigation', () => {
     try {
       const trigger = wrapper.get('[data-testid="topbar-checkin-trigger"]')
       expect(trigger.attributes('aria-label')).toContain('今日未签到')
+      expect(trigger.find('.checkin-icon').exists()).toBe(true)
+      expect(trigger.find('.checkin-trigger-label').text()).toBe('签到')
       expect(trigger.find('.checkin-dot').exists()).toBe(true)
 
       await trigger.trigger('click')
@@ -845,6 +861,9 @@ describe('App role navigation', () => {
       await flushPromises()
 
       const checkedTrigger = wrapper.get('[data-testid="topbar-checkin-trigger"]')
+      expect(checkedTrigger.find('.checkin-icon').exists()).toBe(true)
+      expect(checkedTrigger.find('.checkin-trigger-label').text()).toBe('签到')
+      expect(checkedTrigger.find('.checkin-badge.is-checked').text()).toBe('3天')
       expect(checkedTrigger.text()).toContain('3天')
       expect(checkedTrigger.attributes('aria-label')).toContain('今日已签到')
       expect(checkedTrigger.classes()).not.toContain('is-qualified')
@@ -874,6 +893,9 @@ describe('App role navigation', () => {
       await flushPromises()
 
       const goldenTrigger = wrapper.get('[data-testid="topbar-checkin-trigger"]')
+      expect(goldenTrigger.find('.checkin-icon').exists()).toBe(true)
+      expect(goldenTrigger.find('.checkin-trigger-label').text()).toBe('签到')
+      expect(goldenTrigger.find('.checkin-badge.is-qualified').text()).toContain('4天')
       expect(goldenTrigger.text()).toContain('4天')
       expect(goldenTrigger.classes()).toContain('is-qualified')
       expect(goldenTrigger.attributes('aria-label')).toContain('金星')
@@ -1036,6 +1058,79 @@ describe('App role navigation', () => {
       await flushPromises()
       expect(useCheckinState().summary.value).toBeNull()
       expect(localStorage.getItem('slp-access-token')).toBeNull()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps multiple groups expanded and smoothly centers clicked parent group inside primary nav', async () => {
+    localStorage.setItem('slp-access-token', 'stu-token')
+    localStorage.setItem('slp-user-role', 'STUDENT')
+    session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
+
+    const router = createNavRouter()
+    await router.push('/knowledge')
+    await router.isReady()
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+    await flushPromises()
+
+    try {
+      const navEl = wrapper.get('nav.primary-nav').element as HTMLElement
+      const scrollToSpy = vi.fn()
+      Object.defineProperty(navEl, 'scrollTo', { value: scrollToSpy, configurable: true })
+      Object.defineProperty(navEl, 'scrollHeight', { value: 900, configurable: true })
+      Object.defineProperty(navEl, 'clientHeight', { value: 400, configurable: true })
+      Object.defineProperty(navEl, 'scrollTop', { value: 0, writable: true, configurable: true })
+      navEl.getBoundingClientRect = () => ({
+        top: 100, left: 0, right: 220, bottom: 500, width: 220, height: 400, x: 0, y: 100, toJSON: () => ({}),
+      })
+
+      const practiceGroupEl = wrapper.get('[data-nav-group-id="practice"]').element as HTMLElement
+      practiceGroupEl.getBoundingClientRect = () => ({
+        top: 420, left: 0, right: 220, bottom: 620, width: 220, height: 200, x: 0, y: 420, toJSON: () => ({}),
+      })
+
+      // 方案 B：点击「练习与复习」不自动折叠「图谱与助教」，并将整组垂直居中 (scrollTop = 0 + 320 - (400-200)/2 = 220)
+      const graphNavItem = wrapper.get('[data-nav-group-id="graph-tutor"] > .nav-item')
+      const practiceNavItem = wrapper.get('[data-nav-group-id="practice"] > .nav-item')
+      await practiceNavItem.trigger('click')
+      await flushPromises()
+
+      expect(graphNavItem.attributes('aria-expanded')).toBe('true')
+      expect(practiceNavItem.attributes('aria-expanded')).toBe('true')
+      expect(scrollToSpy).toHaveBeenCalledWith({ top: 220, behavior: 'smooth' })
+
+      // 整组高于可视区时自动降级为父菜单置顶留 8px 呼吸距 (scrollTop = 0 + 320 - 8 = 312)
+      scrollToSpy.mockClear()
+      practiceGroupEl.getBoundingClientRect = () => ({
+        top: 420, left: 0, right: 220, bottom: 900, width: 220, height: 480, x: 0, y: 420, toJSON: () => ({}),
+      })
+      const subItem = wrapper.get('[data-nav-group-id="practice"] .nav-subitem')
+      await subItem.trigger('click')
+      await flushPromises()
+      expect(scrollToSpy).toHaveBeenCalledWith({ top: 312, behavior: 'smooth' })
+
+      // 偏好减少动态效果时退化为 auto 瞬间定位
+      const origMatchMedia = window.matchMedia
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('prefers-reduced-motion: reduce'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }))
+      try {
+        scrollToSpy.mockClear()
+        navEl.scrollTop = 0
+        await subItem.trigger('click')
+        await flushPromises()
+        expect(scrollToSpy).toHaveBeenCalledWith({ top: 312, behavior: 'auto' })
+      } finally {
+        window.matchMedia = origMatchMedia
+      }
     } finally {
       wrapper.unmount()
     }

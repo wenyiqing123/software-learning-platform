@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter, RouterLink, RouterView } from 'vue-router'
-import { Activity, BarChart3, Bell, BookOpen, CalendarCheck, Check, ChevronDown, ChevronRight, CircleHelp, Download, FlaskConical, GraduationCap, Keyboard, KeyRound, LayoutDashboard, LogOut, Moon, Network, PanelLeftClose, PanelLeftOpen, RefreshCw, BookOpenCheck, Search, Star, Sun, X } from '@lucide/vue'
+import { Activity, BarChart3, Bell, BookOpen, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronRight, CircleHelp, Download, FlaskConical, GraduationCap, Keyboard, KeyRound, LayoutDashboard, LogOut, Moon, Network, PanelLeftClose, PanelLeftOpen, RefreshCw, BookOpenCheck, Search, Star, Sun, X } from '@lucide/vue'
 import { apiError, learningApi } from './api/client'
 import type { CheckinSummary } from './api/types'
 import { resetAdminUnresolvedCount, useAdminUnresolvedCount } from './composables/useAdminUnresolvedCount'
@@ -95,13 +95,15 @@ const displayedCheckinModalLoading = computed(() => checkinModalMonthLoading.val
 const displayedCheckinModalError = computed(() => checkinModalMonthError.value || checkin.error.value)
 const checkinChecked = computed(() => Boolean(checkin.summary.value?.checkedInToday))
 const checkinQualified = computed(() => Boolean(checkin.summary.value?.qualifiedToday))
-const checkinLabel = computed(() => {
-  if (!checkinChecked.value) return '签到'
-  return `${checkin.summary.value?.currentStreak ?? 0}天`
+const checkinStreakText = computed(() => `${checkin.summary.value?.currentStreak ?? 0}天`)
+const checkinTitle = computed(() => {
+  if (checkinQualified.value) return `今日已签到并点亮金星 · 已连续 ${checkinStreakText.value}`
+  if (checkinChecked.value) return `今日已签到 · 已连续 ${checkinStreakText.value}`
+  return '每日签到（今日未签到）'
 })
 const checkinAriaLabel = computed(() => {
-  if (checkinQualified.value) return '打开每日签到与学习日历（今日已签到，金星达成）'
-  if (checkinChecked.value) return '打开每日签到与学习日历（今日已签到）'
+  if (checkinQualified.value) return `打开每日签到与学习日历（今日已签到，金星达成，连续 ${checkinStreakText.value}）`
+  if (checkinChecked.value) return `打开每日签到与学习日历（今日已签到，连续 ${checkinStreakText.value}）`
   return '打开每日签到与学习日历（今日未签到）'
 })
 function clearCheckinModalMonthState() {
@@ -243,11 +245,84 @@ function openFlyout(groupId: string, event: Event) {
 function onPrimaryItemClick(item: NavGroup) {
   hoveredGroupId.value = null
   if (!isSidebarCollapsed.value && currentGroupId.value === item.id) {
-    expandedGroups.value = { ...expandedGroups.value, [item.id]: !isGroupOpen(item.id) }
+    const nextOpen = !isGroupOpen(item.id)
+    expandedGroups.value = { ...expandedGroups.value, [item.id]: nextOpen }
+    if (nextOpen) {
+      void nextTick(() => scrollNavGroupToCenter(item.id))
+    }
     return
   }
   expandedGroups.value = { ...expandedGroups.value, [item.id]: true }
+  const isSamePath = activeNavPath.value === item.path
   void router.push(item.path)
+  if (isSamePath) {
+    void nextTick(() => scrollNavGroupToCenter(item.id))
+  }
+}
+
+function onSubItemClick(
+  groupId: string,
+  navigateFn: (e?: MouseEvent) => Promise<void | unknown>,
+  event: MouseEvent,
+) {
+  void navigateFn(event)
+  void nextTick(() => scrollNavGroupToCenter(groupId))
+}
+
+function scrollNavGroupToCenter(targetGroupId?: string | null, behaviorOverride?: ScrollBehavior) {
+  const nav = primaryNav.value
+  if (!nav) return
+  const activeItem = nav.querySelector<HTMLElement>('.nav-item.active')
+  const groupEl = targetGroupId
+    ? nav.querySelector<HTMLElement>(`[data-nav-group-id="${targetGroupId}"]`)
+    : activeItem?.closest<HTMLElement>('.nav-group-wrap') ?? null
+  const targetEl = groupEl ?? activeItem
+  if (!targetEl) return
+
+  const navRect = nav.getBoundingClientRect()
+  const targetRect = targetEl.getBoundingClientRect()
+  const prefersReduced = typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const behavior: ScrollBehavior = behaviorOverride ?? (prefersReduced ? 'auto' : 'smooth')
+
+  const scrollOptions: ScrollToOptions = {}
+  const isVerticalOverflow = nav.scrollHeight > nav.clientHeight + 1
+  if (isVerticalOverflow) {
+    const paddingTop = 8
+    const currentTopOffset = targetRect.top - navRect.top
+    const desiredTop = targetRect.height <= navRect.height - paddingTop * 2
+      // 整组放得下：平滑垂直居中
+      ? nav.scrollTop + currentTopOffset - (navRect.height - targetRect.height) / 2
+      // 整组高于可视区：父菜单平滑置顶，优先露出头部与前排子项
+      : nav.scrollTop + currentTopOffset - paddingTop
+    const maxScrollTop = Math.max(0, nav.scrollHeight - nav.clientHeight)
+    const clampedTop = Math.min(Math.max(0, desiredTop), maxScrollTop)
+    if (Math.abs(clampedTop - nav.scrollTop) > 1) {
+      scrollOptions.top = clampedTop
+    }
+  }
+
+  const isHorizontalOverflow = nav.scrollWidth > nav.clientWidth + 1
+  if (isHorizontalOverflow && activeItem) {
+    const activeRect = activeItem.getBoundingClientRect()
+    const currentLeftOffset = activeRect.left - navRect.left
+    const desiredLeft = nav.scrollLeft + currentLeftOffset - (navRect.width - activeRect.width) / 2
+    const maxScrollLeft = Math.max(0, nav.scrollWidth - nav.clientWidth)
+    const clampedLeft = Math.min(Math.max(0, desiredLeft), maxScrollLeft)
+    if (Math.abs(clampedLeft - nav.scrollLeft) > 1) {
+      scrollOptions.left = clampedLeft
+    }
+  }
+
+  if (scrollOptions.top === undefined && scrollOptions.left === undefined) return
+  if (typeof nav.scrollTo === 'function') {
+    nav.scrollTo({ ...scrollOptions, behavior })
+  } else {
+    // 兼容 jsdom 等无 scrollTo 实现的运行环境
+    if (scrollOptions.top !== undefined) nav.scrollTop = scrollOptions.top
+    if (scrollOptions.left !== undefined) nav.scrollLeft = scrollOptions.left
+  }
 }
 
 const { overview, dueReviewCount, dueFlashcardCount, reload } = useLearningMetrics(computed(() => session.user.value?.role))
@@ -258,7 +333,8 @@ const flashcardDuePendingCount = computed(() => Math.max(0, Number(dueFlashcardC
 const practicePendingCount = computed(() => (
   wrongPendingCount.value + reviewDuePendingCount.value + flashcardDuePendingCount.value
 ))
-const { status: systemStatus, loading: statusLoading, error: statusError, reload: reloadStatus, reset: resetStatus } = useSystemStatus()
+const userRole = computed(() => session.user.value?.role)
+const { status: systemStatus, loading: statusLoading, error: statusError, reload: reloadStatus, reset: resetStatus } = useSystemStatus(userRole)
 const healthOpen = ref(false)
 const healthWrapRef = ref<HTMLElement | null>(null)
 const primaryNav = ref<HTMLElement | null>(null)
@@ -413,6 +489,10 @@ function onBreadcrumbMenuOpen() {
   prefetchRoutes(breadcrumbSiblings.value.map(item => item.path))
 }
 function toggleHealthMenu() {
+  if (!isAdmin.value) {
+    healthOpen.value = false
+    return
+  }
   const next = !healthOpen.value
   healthOpen.value = next
   if (next) {
@@ -454,7 +534,11 @@ function refreshShell(background = false) {
   void session.refresh(opts)
   void reload(opts)
   void reloadAdminUnresolvedCount(opts)
-  void reloadStatus(opts)
+  if (isAdmin.value) {
+    void reloadStatus(opts)
+  } else {
+    healthOpen.value = false
+  }
 }
 function onStorage(event: StorageEvent) {
   if (event.key === null || event.key === 'slp-access-token' || event.key === 'slp-user-role' || event.key === 'slp-user-id') {
@@ -550,15 +634,8 @@ watch([isStudent, activePath], ([student, path]) => {
     void checkin.refresh()
   }
 }, { immediate: true })
-watch([primaryNav, activeNavPath], ([nav]) => {
-  const item = nav?.querySelector('.nav-item.active')
-  if (!nav || !item) return
-  const visible = nav.getBoundingClientRect()
-  const current = item.getBoundingClientRect()
-  if (current.top < visible.top) nav.scrollTop += current.top - visible.top
-  else if (current.bottom > visible.bottom) nav.scrollTop += current.bottom - visible.bottom
-  if (current.left < visible.left) nav.scrollLeft += current.left - visible.left
-  else if (current.right > visible.right) nav.scrollLeft += current.right - visible.right
+watch([primaryNav, activeNavPath, () => route.query.tab], () => {
+  scrollNavGroupToCenter(currentGroupId.value)
 }, { flush: 'post' })
 watch(() => route.query.entity, (entity) => {
   if (typeof entity === 'string' && route.path === '/knowledge') window.dispatchEvent(new CustomEvent('knowledge:select', { detail: entity }))
@@ -674,6 +751,7 @@ const currentYear = new Date().getFullYear()
             <div
               v-for="(item, navIdx) in activeNavGroups"
               :key="item.id"
+              :data-nav-group-id="item.id"
               class="nav-group-wrap sidebar-nav-enter"
               :style="{ '--nav-index': navIdx }"
             >
@@ -736,7 +814,7 @@ const currentYear = new Date().getFullYear()
                     :aria-current="isSubItemActive(sub) ? 'page' : undefined"
                     @mouseenter="prefetchRoute(sub.path)"
                     @focus="prefetchRoute(sub.path)"
-                    @click="navigate($event)"
+                    @click="onSubItemClick(item.id, navigate, $event)"
                   >
                     <span class="dock-label">{{ sub.label }}</span>
                     <em
@@ -855,6 +933,40 @@ const currentYear = new Date().getFullYear()
 
         <div class="topbar-actions">
           <button
+            type="button"
+            class="cmd-k-trigger"
+            data-testid="command-palette-trigger"
+            title="快速搜索与命令跳转 (Ctrl+K)"
+            aria-label="打开全局快速检索 (Ctrl+K)"
+            @click="commandPaletteOpen = true"
+          >
+            <Search :size="14" aria-hidden="true" />
+            <span class="cmd-k-label">快速检索</span>
+            <kbd class="cmd-k-kbd">Ctrl K</kbd>
+          </button>
+          <button
+            v-if="showCheckinTrigger"
+            ref="checkinTriggerRef"
+            type="button"
+            class="checkin-trigger"
+            :class="{ 'is-qualified': checkinQualified, 'is-checked': checkinChecked && !checkinQualified }"
+            data-testid="topbar-checkin-trigger"
+            :title="checkinTitle"
+            :aria-label="checkinAriaLabel"
+            aria-haspopup="dialog"
+            :aria-expanded="checkinModalOpen"
+            @click="toggleCheckinModal"
+          >
+            <CalendarCheck v-if="checkinChecked" :size="14" class="checkin-icon" aria-hidden="true" />
+            <CalendarDays v-else :size="14" class="checkin-icon" aria-hidden="true" />
+            <span class="checkin-trigger-label">签到</span>
+            <span v-if="checkinQualified" class="checkin-badge is-qualified">
+              <Star :size="12" aria-hidden="true" />{{ checkinStreakText }}
+            </span>
+            <span v-else-if="checkinChecked" class="checkin-badge is-checked">{{ checkinStreakText }}</span>
+            <span v-else class="checkin-dot" aria-hidden="true"></span>
+          </button>
+          <button
             v-if="isStudent"
             type="button"
             class="guide-trigger"
@@ -869,62 +981,7 @@ const currentYear = new Date().getFullYear()
             <BookOpen :size="14" aria-hidden="true" />
             <span class="guide-trigger-label">使用文档</span>
           </button>
-          <button
-            v-if="showCheckinTrigger"
-            ref="checkinTriggerRef"
-            type="button"
-            class="checkin-trigger"
-            :class="{ 'is-qualified': checkinQualified, 'is-checked': checkinChecked && !checkinQualified }"
-            data-testid="topbar-checkin-trigger"
-            :title="checkinQualified ? '今日已点亮金星' : checkinChecked ? '今日已签到' : '每日签到（今日未签到）'"
-            :aria-label="checkinAriaLabel"
-            aria-haspopup="dialog"
-            :aria-expanded="checkinModalOpen"
-            @click="toggleCheckinModal"
-          >
-            <Star v-if="checkinQualified" :size="14" aria-hidden="true" />
-            <Check v-else-if="checkinChecked" :size="14" aria-hidden="true" />
-            <CalendarCheck v-else :size="14" aria-hidden="true" />
-            <span class="checkin-trigger-label">{{ checkinLabel }}</span>
-            <span v-if="!checkinChecked" class="checkin-dot" aria-hidden="true"></span>
-          </button>
-          <button
-            type="button"
-            class="cmd-k-trigger"
-            data-testid="command-palette-trigger"
-            title="快速搜索与命令跳转 (Ctrl+K)"
-            aria-label="打开全局快速检索 (Ctrl+K)"
-            @click="commandPaletteOpen = true"
-          >
-            <Search :size="14" aria-hidden="true" />
-            <span class="cmd-k-label">快速检索</span>
-            <kbd class="cmd-k-kbd">Ctrl K</kbd>
-          </button>
-          <button
-            type="button"
-            class="theme-toggle-btn"
-            data-testid="shortcuts-help-trigger"
-            title="快捷键速查 (?)"
-            aria-label="打开快捷键速查 (?)"
-            :aria-expanded="shortcutsHelpOpen"
-            @click="shortcutsHelpOpen = true"
-          >
-            <Keyboard :size="17" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            class="theme-toggle-btn"
-            data-testid="theme-toggle-btn"
-            :title="isDark ? '切换到浅色模式' : '切换到深色护眼模式'"
-            :aria-label="isDark ? '切换到浅色模式' : '切换到深色护眼模式'"
-            :aria-pressed="isDark"
-            @click="toggleTheme()"
-          >
-            <Sun v-if="isDark" :size="17" />
-            <Moon v-else :size="17" />
-          </button>
-          <span class="course-status"><i></i>{{ session.user.value ? '已登录' : '账户待确认' }}</span>
-          <div ref="healthWrapRef" class="system-status-wrap">
+          <div v-if="isAdmin" ref="healthWrapRef" class="system-status-wrap">
             <button
               class="system-status-button"
               :class="'tone-' + healthTone"
@@ -956,16 +1013,31 @@ const currentYear = new Date().getFullYear()
               <p class="system-status-foot">最近检查 {{ healthCheckedAt }} · 状态异常时不会影响已加载的本地学习内容。</p>
             </div>
           </div>
+          <span class="topbar-actions-divider" aria-hidden="true"></span>
           <button
-            v-if="!isAdmin && activePath !== '/tutor'"
-            class="help-quick"
-            title="学习帮助"
-            aria-label="打开 AI 助教帮助"
-            @mouseenter="prefetchRoute('/tutor')"
-            @click="navigate('tutor')"
+            type="button"
+            class="theme-toggle-btn"
+            data-testid="shortcuts-help-trigger"
+            title="快捷键速查 (?)"
+            aria-label="打开快捷键速查 (?)"
+            :aria-expanded="shortcutsHelpOpen"
+            @click="shortcutsHelpOpen = true"
           >
-            <CircleHelp :size="18" />
+            <Keyboard :size="17" aria-hidden="true" />
           </button>
+          <button
+            type="button"
+            class="theme-toggle-btn"
+            data-testid="theme-toggle-btn"
+            :title="isDark ? '切换到浅色模式' : '切换到深色护眼模式'"
+            :aria-label="isDark ? '切换到浅色模式' : '切换到深色护眼模式'"
+            :aria-pressed="isDark"
+            @click="toggleTheme()"
+          >
+            <Sun v-if="isDark" :size="17" />
+            <Moon v-else :size="17" />
+          </button>
+          <span v-if="!session.user.value" class="course-status"><i></i>账户待确认</span>
           <HoverMenu
             v-model:open="userMenuOpen"
             class="user-menu-wrap"

@@ -3066,11 +3066,25 @@ const visualScenarios = {
     } },
     { route: '/dashboard', name: 'student-guide-topbar', async check(page) {
       const orderOk = await page.evaluate(() => {
-        const guideBtn = document.querySelector('[data-testid="topbar-student-guide"]')
         const cmdBtn = document.querySelector('[data-testid="command-palette-trigger"]')
-        return Boolean(guideBtn && cmdBtn && guideBtn.nextElementSibling === cmdBtn)
+        const checkinBtn = document.querySelector('[data-testid="topbar-checkin-trigger"]')
+        const guideBtn = document.querySelector('[data-testid="topbar-student-guide"]')
+        const divider = document.querySelector('.topbar-actions-divider')
+        const hasStatus = Boolean(document.querySelector('.system-status-button'))
+        const hasHelp = Boolean(document.querySelector('.help-quick'))
+        return Boolean(
+          cmdBtn
+          && checkinBtn
+          && guideBtn
+          && divider
+          && cmdBtn.nextElementSibling === checkinBtn
+          && checkinBtn.nextElementSibling === guideBtn
+          && guideBtn.nextElementSibling === divider
+          && !hasStatus
+          && !hasHelp
+        )
       })
-      if (!orderOk) throw new Error('Student guide trigger is not placed strictly to the immediate left of Ctrl+K button')
+      if (!orderOk) throw new Error('Student topbar actions order or visibility mismatch (expected Ctrl+K -> Checkin -> Guide | tools, no dependency/help button)')
       await page.getByTestId('topbar-student-guide').click()
       await page.getByTestId('student-guide-page').waitFor({ state: 'visible' })
       if ((await page.locator('section.guide-section').count()) !== 7) {
@@ -3258,16 +3272,14 @@ const visualScenarios = {
     } },
     { route: '/dashboard', name: 'password-modal-validation', async check(page) {
       const userTrigger = page.locator('button.user-menu')
-      const healthTrigger = page.locator('button.system-status-button')
       await userTrigger.waitFor()
-      await healthTrigger.click()
-      await page.locator('.system-status-panel').waitFor()
-      await page.locator('.page-content h1').click()
-      await page.locator('.system-status-panel').waitFor({ state: 'detached' })
-      await healthTrigger.click()
-      await page.locator('.system-status-panel').waitFor()
+      if ((await page.locator('button.system-status-button').count()) !== 0) {
+        throw new Error('Student role must not render dependency status button in topbar')
+      }
+      if ((await page.locator('button.help-quick').count()) !== 0) {
+        throw new Error('Topbar must not render redundant help-quick button')
+      }
       await userTrigger.click()
-      await page.locator('.system-status-panel').waitFor({ state: 'detached' })
       await page.locator('.user-menu-dropdown').waitFor()
       await page.locator('.page-content h1').click()
       await page.locator('.user-menu-dropdown').waitFor({ state: 'detached' })
@@ -3348,6 +3360,20 @@ const visualScenarios = {
       if (await page.locator('[data-testid="topbar-student-guide"]').count()) {
         throw new Error('Admin role must not render student user guide topbar trigger')
       }
+      const userTrigger = page.locator('button.user-menu')
+      const healthTrigger = page.locator('button.system-status-button')
+      await healthTrigger.waitFor({ state: 'visible' })
+      await healthTrigger.click()
+      await page.locator('.system-status-panel').waitFor()
+      await page.locator('.page-content h1').click()
+      await page.locator('.system-status-panel').waitFor({ state: 'detached' })
+      await healthTrigger.click()
+      await page.locator('.system-status-panel').waitFor()
+      await userTrigger.click()
+      await page.locator('.system-status-panel').waitFor({ state: 'detached' })
+      await page.locator('.user-menu-dropdown').waitFor()
+      await page.locator('.page-content h1').click()
+      await page.locator('.user-menu-dropdown').waitFor({ state: 'detached' })
       await page.getByTestId('unresolved-admin-page').waitFor({ state: 'visible' })
       if ((await page.getByTestId('unresolved-pending-count').innerText()).trim() !== '1') {
         throw new Error('Admin unresolved QA queue initial pending count mismatch')
