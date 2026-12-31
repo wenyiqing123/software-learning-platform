@@ -997,8 +997,29 @@ describe('App role navigation', () => {
       await flushPromises()
       expect(document.body.querySelector('[data-testid="checkin-calendar-dialog"]')).toBeNull()
       expect(document.body.querySelector('[data-testid="command-palette-dialog"]')).not.toBeNull()
+      expect(document.activeElement).not.toBe(trigger.element)
 
       // 关闭命令面板后重新打开签到弹窗，应回到当月 2026-12
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      await trigger.trigger('click')
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="checkin-calendar-dialog"]')?.textContent).toContain('2026年12月')
+      expect(document.body.querySelector('[data-testid="checkin-calendar-dialog"]')?.textContent).not.toContain('2026年11月')
+
+      // 再次翻到历史月份 2026-11，按 ? 打开快捷键面板后应清空历史月状态且不抢回触发按钮焦点
+      const prevBtnForShortcuts = document.body.querySelector('[data-testid="checkin-prev-month"]') as HTMLButtonElement
+      prevBtnForShortcuts.click()
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="checkin-calendar-dialog"]')?.textContent).toContain('2026年11月')
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true }))
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="checkin-calendar-dialog"]')).toBeNull()
+      expect(document.body.querySelector('[data-testid="shortcuts-help-dialog"]')).not.toBeNull()
+      expect(document.activeElement).not.toBe(trigger.element)
+
+      // 关闭快捷键面板后重新打开签到弹窗，应回到当月 2026-12
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
       await flushPromises()
       await trigger.trigger('click')

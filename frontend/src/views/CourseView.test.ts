@@ -595,6 +595,28 @@ describe('CourseView', () => {
     vi.restoreAllMocks()
     wrapper.unmount()
   })
+
+  it('dispatches learning:changed when marking a section completed and skips it when undoing', async () => {
+    http.put.mockResolvedValue({ data: {} })
+    const { wrapper } = await mountCourseView({ courseId: '1', sectionId: '102' })
+    const learningChanged = vi.fn()
+    window.addEventListener('learning:changed', learningChanged)
+
+    try {
+      await wrapper.get('[data-testid="course-section-mark-read"]').trigger('click')
+      await flushPromises()
+      expect(http.put).toHaveBeenNthCalledWith(1, '/courses/1/study/sections/102/progress', { completed: true })
+      expect(learningChanged).toHaveBeenCalledTimes(1)
+
+      await wrapper.get('[data-testid="course-section-mark-read"]').trigger('click')
+      await flushPromises()
+      expect(http.put).toHaveBeenNthCalledWith(2, '/courses/1/study/sections/102/progress', { completed: false })
+      expect(learningChanged).toHaveBeenCalledTimes(1)
+    } finally {
+      window.removeEventListener('learning:changed', learningChanged)
+      wrapper.unmount()
+    }
+  })
 })
 
 afterEach(() => {

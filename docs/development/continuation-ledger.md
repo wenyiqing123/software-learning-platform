@@ -935,11 +935,11 @@
   - Playwright 双视口 UI 冒烟：**`258/258 passed`**（0 横向溢出 / 0 `pageerror`），抽检后 `.ui-visual-review` 已删除。
   - 部署与合规：双环境 Compose `config --quiet` 退出码 **`0`**；Flyway（排除 `\target\`）严格 **`24`** 脚本；`git diff --check master..HEAD` 退出码 **`0`**；8 份核心文档禁词 **`0` 命中**。
 
-## 2026-12-31 V25 每日双轨签到与学习徽章（`feat/v25-daily-checkin`，未推送远程）
+## 2026-12-31 V25 每日双轨签到与学习徽章（`feat/v25-daily-checkin` → `master`）
 
-- **基线与提交清单**：自 `108bd01` 切出 `feat/v25-daily-checkin`（设计规范与实施计划 `f972891`），按 7 个任务推进：`5001303`（V25 专表、Redis 键与 `ComplianceGuardTest` V25 断言）、`8a31fb3` + `11af1aa`（`checkin` 领域服务、目录、控制器及独立短事务隔离）、`8fccea0`（阅读/满 3 题/复习/闪卡 4 个 `afterCommit` 钩子）、`991ceb2` + `de28975`（前端 API 与 `useCheckinState`）、`2fe814a` + `7f3d253`（`CheckinBadgeGrid` 与 `CheckinCalendarModal`）、`05528c1` + `18c0840`（顶栏/概览/报告页集成与 helper 去重），以及本次 Task 7（移除 V25 冗余 `idx_user_checkin_user_date`、对齐设计规范 §4/§5.3 `{YYYY-MM}`、全量门禁与 8 份核心文档刷新）。
+- **基线与提交清单**：自 `108bd01` 切出 `feat/v25-daily-checkin`（设计规范与实施计划 `f972891`），按 7 个任务推进：`5001303`（V25 专表、Redis 键与 `ComplianceGuardTest` V25 断言）、`8a31fb3` + `11af1aa`（`checkin` 领域服务、目录、控制器及独立短事务隔离）、`8fccea0`（阅读/满 3 题/复习/闪卡 4 个 `afterCommit` 钩子）、`991ceb2` + `de28975`（前端 API 与 `useCheckinState`）、`2fe814a` + `7f3d253`（`CheckinBadgeGrid` 与 `CheckinCalendarModal`）、`05528c1` + `18c0840`（顶栏/概览/报告页集成与 helper 去重）、`03580c6`（移除 V25 冗余 `idx_user_checkin_user_date`、对齐设计规范 §4/§5.3 `{YYYY-MM}`、全量门禁与 8 份核心文档刷新）、`6b0d8f2`（修复跨午夜 `activeMonth` 锁死旧月、成功分支清错误与快捷键清历史月），以及补齐 `?` 关窗/焦点/`learning:changed`/历史月与幂等接口/近午夜 TTL 截断边界测试。
 - **终版全量硬门禁实测结果**：
   - Flyway 脚本：严格 **`25`** 个 `.sql`（**V25**，递归去重 `25`）。
-  - 后端四模块（Temurin JDK `21.0.13+9`）：**`863/863 passed`**（`62 + 410 + 375 + 16`，0 失败 / 0 错误 / 0 跳过）。
-  - 前端 Vitest：**`155 文件 / 776 用例 passed`**（`157.97s`）。
-  - 样式、构建与合规：`scan-vue-classes` **`125` 文件 / `6,585` 用法 / `434` 全局类 / `0 missing classes`**；`!important` **`0` 命中**；新增 `.vue <style>` **`0 #hex` / `0 transition: all`**；`npm run build` **`0 error / 0 chunk warning`**（`3.50s`）；8 份核心文档遗忘算法禁用词 **`0` 命中**。
+  - 后端四模块（Temurin JDK `21.0.13+9`）：**`865/865 passed`**（`62 + 412 + 375 + 16`，0 失败 / 0 错误 / 0 跳过）。
+  - 前端 Vitest：**`155 文件 / 780 用例 passed`**。
+  - 样式、构建与合规：`scan-vue-classes` **`125` 文件 / `6,585` 用法 / `434` 全局类 / `0 missing classes`**；`!important` **`0` 命中**；新增 `.vue <style>` **`0 #hex` / `0 transition: all`**；`npm run build` **`0 error / 0 chunk warning`**（`2.98s`）；8 份核心文档遗忘算法禁用词 **`0` 命中**。

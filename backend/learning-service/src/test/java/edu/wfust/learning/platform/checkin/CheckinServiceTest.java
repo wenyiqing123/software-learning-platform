@@ -77,6 +77,7 @@ class CheckinServiceTest {
     private SqlSessionFactory sqlSessionFactory;
     private CheckinMapper mapper;
     private Map<String, String> redisStore;
+    private Map<String, Duration> redisTtls;
     private RedisCacheClient cache;
     private MutableClock clock;
     private ExecutorService workerPool;
@@ -145,7 +146,8 @@ class CheckinServiceTest {
         mapper = sqlSessionTemplate.getMapper(CheckinMapper.class);
 
         redisStore = new ConcurrentHashMap<>();
-        cache = createInMemoryRedisCache(redisStore);
+        redisTtls = new ConcurrentHashMap<>();
+        cache = createInMemoryRedisCache(redisStore, redisTtls);
         clock = new MutableClock(Instant.parse("2026-12-31T02:00:00Z"), SHANGHAI);
         workerPool = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "test-checkin-worker");
@@ -297,7 +299,7 @@ class CheckinServiceTest {
 
     @Test
     void unlocksAllSixBadgesAtExactThresholds() {
-        // 连续 21 天自动学习（前 5 天产生 GOLDEN_5，第 7 天过 POINTS_100，第 21 天解锁 STREAK_21）
+        // 连续 21 天自动学习（前 5 天产生 GOLDEN_5，第 10 天过 POINTS_100，第 21 天解锁 STREAK_21）
         LocalDate start = LocalDate.of(2026, 12, 11);
         for (int i = 0; i < 21; i++) {
             LocalDate day = start.plusDays(i);
@@ -376,7 +378,7 @@ class CheckinServiceTest {
         assertThat(nextDay.weekDays().get(5).date()).isEqualTo("2026-12-30");
         assertThat(nextDay.weekDays().get(5).checkedIn()).isTrue();
 
-        // 断签一天后（2026-01-01 -> 2027-01-01）连签归零且不再提示保签
+        // 断签一天后（2026-12-31 -> 2027-01-01）连签归零且不再提示保签
         clock.setInstant(Instant.parse("2027-01-01T01:00:00Z"));
         CheckinSummaryResponse broken = service.getSummary(7L, null);
         assertThat(broken.today()).isEqualTo("2027-01-01");
@@ -416,6 +418,25 @@ class CheckinServiceTest {
         assertThat(after.weekDays()).hasSize(7);
         assertThat(after.weekDays().getLast().checkedIn()).isTrue();
         assertThat(redisStore).containsKey(RedisKeys.checkinSummary(7L, newVersion, "2026-11"));
+    }
+
+    @Test
+    void truncatesSummaryCacheTtlNearMidnightAndSkipsCacheWithinOneSecond() {
+        // 2026-12-31T23:59:00+08:00：距午夜仅 60s，缓存 TTL 应显著小于 10 分钟（<= 90s）
+        clock.setInstant(Instant.parse("2026-12-31T15:59:00Z"));
+        CheckinSummaryResponse nearMidnight = service.getSummary(7L, null);
+        assertThat(nearMidnight.today()).isEqualTo("2026-12-31");
+        String nearKey = RedisKeys.checkinSummary(7L, "v0", "2026-12");
+        assertThat(redisStore).containsKey(nearKey);
+        assertThat(redisTtls.get(nearKey)).isNotNull().isLessThanOrEqualTo(Duration.ofSeconds(90));
+
+        // 2026-12-31T23:59:59.500+08:00：距午夜 <= 1s，跳过缓存直接回源
+        clock.setInstant(Instant.parse("2026-12-31T15:59:59.500Z"));
+        CheckinSummaryResponse lastMoment = service.getSummary(8L, null);
+        assertThat(lastMoment.today()).isEqualTo("2026-12-31");
+        String skipKey = RedisKeys.checkinSummary(8L, "v0", "2026-12");
+        assertThat(redisStore).doesNotContainKey(skipKey);
+        assertThat(redisTtls).doesNotContainKey(skipKey);
     }
 
     @Test
@@ -671,16 +692,21 @@ class CheckinServiceTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static RedisCacheClient createInMemoryRedisCache(Map<String, String> store) {
+    private static RedisCacheClient createInMemoryRedisCache(Map<String, String> store, Map<String, Duration> ttls) {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         ValueOperations<String, String> ops = mock(ValueOperations.class);
         when(redis.opsForValue()).thenReturn(ops);
         when(ops.get(anyString())).thenAnswer(inv -> store.get(inv.<String>getArgument(0)));
         doAnswer(inv -> {
             store.put(inv.getArgument(0), inv.getArgument(1));
+            ttls.put(inv.getArgument(0), inv.getArgument(2));
             return null;
         }).when(ops).set(anyString(), anyString(), any(Duration.class));
-        when(redis.delete(anyString())).thenAnswer(inv -> store.remove(inv.<String>getArgument(0)) != null);
+        when(redis.delete(anyString())).thenAnswer(inv -> {
+            String k = inv.getArgument(0);
+            ttls.remove(k);
+            return store.remove(k) != null;
+        });
         return new RedisCacheClient(redis, JsonMapper.builder().build(), true, false);
     }
 

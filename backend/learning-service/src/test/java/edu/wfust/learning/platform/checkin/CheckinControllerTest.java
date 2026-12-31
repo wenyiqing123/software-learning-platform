@@ -163,4 +163,27 @@ class CheckinControllerTest {
         standalone.perform(post("/api/checkin/makeup").with(user("7").roles("STUDENT")))
                 .andExpect(status().isNotFound());
     }
+
+    @Test
+    void studentCanQueryHistoricalMonthAndReceiveIdempotentDuplicateCheckinResponse() throws Exception {
+        CheckinSummaryResponse historySummary = new CheckinSummaryResponse(
+                "2026-12-31", "2026-11", true, false, null, 5, 5, 1, 0, 1, 1, false,
+                "历史月份贴士", List.of(), List.of(), List.of(), null);
+        when(checkinService.getSummary(7L, "2026-11")).thenReturn(historySummary);
+        when(checkinService.checkInToday(7L)).thenReturn(
+                new CheckinActionResponse(true, 0, List.of(), historySummary));
+
+        mockMvc.perform(get("/api/checkin/summary").param("month", "2026-11").with(user("7").roles("STUDENT")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.month").value("2026-11"))
+                .andExpect(jsonPath("$.dailyTip").value("历史月份贴士"));
+
+        mockMvc.perform(post("/api/checkin/today").with(user("7").roles("STUDENT")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.alreadyCheckedIn").value(true))
+                .andExpect(jsonPath("$.pointsAwarded").value(0));
+
+        verify(checkinService).getSummary(7L, "2026-11");
+        verify(checkinService).checkInToday(7L);
+    }
 }
