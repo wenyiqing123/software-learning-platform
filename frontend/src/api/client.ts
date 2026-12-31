@@ -1,5 +1,6 @@
 import * as auth from './auth'
 import * as admin from './admin'
+import * as checkin from './checkin'
 import * as course from './course'
 import * as diagnosis from './diagnosis'
 import * as evaluation from './evaluation'
@@ -24,6 +25,7 @@ export * from './types'
  */
 export const learningApi = {
   ...auth,
+  ...checkin,
   ...course,
   ...diagnosis,
   ...knowledge,

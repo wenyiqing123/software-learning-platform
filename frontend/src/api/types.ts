@@ -2556,3 +2556,58 @@ export interface ReindexResult {
   message: string
 }
 
+export interface CheckinDayItem {
+  date: string
+  source: 'MANUAL' | 'AUTO_STUDY' | string
+  studyQualified: boolean
+  qualifiedReason?: 'READING' | 'QUIZ' | 'REVIEW' | 'FLASHCARD' | string | null
+  pointsEarned: number
+}
+export interface CheckinWeekDayItem {
+  date: string
+  label: string
+  checkedIn: boolean
+  studyQualified: boolean
+  isToday: boolean
+}
+export interface CheckinBadgeItem {
+  code: string
+  name: string
+  description: string
+  unlocked: boolean
+  unlockedAt?: string | null
+  progressCurrent: number
+  progressTarget: number
+}
+export interface CheckinNextBadge {
+  code: string
+  name: string
+  progressCurrent: number
+  progressTarget: number
+}
+export interface CheckinSummary {
+  today: string
+  month: string
+  checkedInToday: boolean
+  qualifiedToday: boolean
+  qualifiedReason?: string | null
+  todayPointsEarned: number
+  totalPoints: number
+  totalCheckinDays: number
+  totalQualifiedDays: number
+  currentStreak: number
+  longestStreak: number
+  streakAtRisk: boolean
+  dailyTip: string
+  days: CheckinDayItem[]
+  weekDays: CheckinWeekDayItem[]
+  badges: CheckinBadgeItem[]
+  nextBadge?: CheckinNextBadge | null
+}
+export interface CheckinActionResult {
+  alreadyCheckedIn: boolean
+  pointsAwarded: number
+  newlyUnlockedBadges: CheckinBadgeItem[]
+  summary: CheckinSummary
+}
+

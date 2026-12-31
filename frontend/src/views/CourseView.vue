@@ -129,6 +129,7 @@ async function persistCompleted(section: StudySection, completed: boolean, sourc
     if (completed) {
       suppressedAutoReadIds.delete(section.id)
       autoReadNotice.value = source === 'scroll' ? '已滚动至页面底部，本节已自动标记为已读。' : ''
+      window.dispatchEvent(new Event('learning:changed'))
     } else {
       suppressedAutoReadIds.add(section.id)
       autoReadNotice.value = ''
