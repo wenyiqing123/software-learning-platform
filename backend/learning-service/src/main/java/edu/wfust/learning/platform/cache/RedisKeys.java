@@ -61,6 +61,16 @@ public final class RedisKeys {
         return PREFIX + "ver:report:" + userId;
     }
 
+    public static String userCheckinVersion(long userId) {
+        return PREFIX + "ver:checkin:" + userId;
+    }
+
+    public static String checkinSummary(long userId, String userCheckinVer, String yearMonth) {
+        String safeVer = (userCheckinVer == null || userCheckinVer.isBlank()) ? "v0" : userCheckinVer.trim();
+        String safeMonth = yearMonth == null ? "" : yearMonth.trim();
+        return PREFIX + "checkin:summary:" + userId + ":" + safeVer + ":" + safeMonth;
+    }
+
     public static String learningReport(long userId, String userVer, String catalogVer, Long courseId, int days) {
         String safeUserVer = (userVer == null || userVer.isBlank()) ? "v0" : userVer.trim();
         String safeCatalogVer = (catalogVer == null || catalogVer.isBlank()) ? "v0" : catalogVer.trim();

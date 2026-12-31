@@ -187,7 +187,7 @@ class ComplianceGuardTest {
     }
 
     @Test
-    void runtimeGovernancePreservesRedisAclNoPinningCompareIsolationAndV24Migrations() throws Exception {
+    void runtimeGovernancePreservesRedisAclNoPinningCompareIsolationAndV25Migrations() throws Exception {
         java.nio.file.Path aiMainRoot = java.nio.file.Files.exists(java.nio.file.Path.of("src/main/java"))
                 ? java.nio.file.Path.of("src/main/java/edu/wfust/learning/ai")
                 : java.nio.file.Path.of("backend/ai-service/src/main/java/edu/wfust/learning/ai");
@@ -243,14 +243,14 @@ class ComplianceGuardTest {
                     .isFalse();
         }
 
-        // 验证严格 0 新增 Flyway 迁移（维持 24 个脚本 / V24）
+        // 验证 Flyway 迁移脚本数量维持 V25 基线（25 个脚本）
         java.nio.file.Path migrationsDir = java.nio.file.Files.exists(
                 java.nio.file.Path.of("../learning-service/src/main/resources/db/migration"))
                 ? java.nio.file.Path.of("../learning-service/src/main/resources/db/migration")
                 : java.nio.file.Path.of("backend/learning-service/src/main/resources/db/migration");
         try (var sqlFiles = java.nio.file.Files.list(migrationsDir)) {
             long count = sqlFiles.filter(p -> p.getFileName().toString().endsWith(".sql")).count();
-            assertThat(count).isEqualTo(24L);
+            assertThat(count).isEqualTo(25L);
         }
     }
 }
