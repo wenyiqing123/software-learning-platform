@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ArrowUpRight, BookOpen, BrainCircuit, CalendarCheck, CircleCheck, Clock3, Flame, Network, RotateCcw, Sparkles } from '@lucide/vue'
+import { ArrowUpRight, Award, BookOpen, BrainCircuit, CalendarCheck, Check, CircleCheck, Clock3, Flame, Lightbulb, Network, RotateCcw, Sparkles, Star } from '@lucide/vue'
+import { useCheckinState } from '../composables/useCheckinState'
 import { useLearningMetrics, weeklyActivity } from '../composables/useLearningMetrics'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
@@ -27,6 +28,26 @@ import {
 
 const emit = defineEmits<{ navigate: [view: string, entity?: string] }>()
 const { points, overview, dueReviewCount, dueFlashcardCount, loading, refreshing, error, reload } = useLearningMetrics()
+const checkin = useCheckinState()
+const checkinSummary = computed(() => checkin.summary.value)
+const checkinBtnText = computed(() => {
+  if (checkin.submitting.value) return '签到中…'
+  if (!checkinSummary.value?.checkedInToday) return '立即签到 +5'
+  return checkinSummary.value.qualifiedToday ? '金星已完成' : '今日已签'
+})
+const checkinNextRemaining = computed(() => {
+  const next = checkinSummary.value?.nextBadge
+  if (!next) return 0
+  return Math.max(0, Number(next.progressTarget) - Number(next.progressCurrent))
+})
+function weekDayAriaLabel(day: { date: string; label: string; checkedIn: boolean; studyQualified: boolean; isToday: boolean }): string {
+  const parts = [`周${day.label}（${day.date}）`]
+  if (day.isToday) parts.push('今天')
+  if (day.studyQualified) parts.push('金星学习日')
+  else if (day.checkedIn) parts.push('基础签到日')
+  else parts.push('未签到')
+  return parts.join('，')
+}
 const loopPendingReviewCount = computed(() => Math.max(0, Number(overview.value?.wrongCount || 0)) + Math.max(0, Number(dueReviewCount?.value || 0)) + Math.max(0, Number(dueFlashcardCount?.value || 0)))
 const now = ref(new Date())
 let clock: ReturnType<typeof setInterval> | undefined
@@ -167,6 +188,7 @@ function onStudyGoalChanged() {
 }
 function refreshContext() { lastContext.value = readLastLearningContext() }
 onMounted(() => {
+  void checkin.refresh()
   window.addEventListener('learning:changed', refreshContext)
   window.addEventListener('session:changed', onDashboardSessionChanged)
   window.addEventListener('study-goal:changed', onStudyGoalChanged)
@@ -204,6 +226,98 @@ onBeforeUnmount(() => {
       @session-started="onboardingSessionActive = true"
       @dismiss="dismissOnboarding"
     />
+    <RevealSection
+      v-if="checkinSummary || checkin.loading.value || checkin.error.value"
+      tag="section"
+      class="content-section dash-checkin-card"
+      :delay="30"
+      data-testid="dashboard-checkin-card"
+      aria-label="每日签到与积分"
+    >
+      <div class="dash-checkin-head">
+        <div class="dash-checkin-title-group">
+          <span class="dash-checkin-icon" aria-hidden="true">
+            <CalendarCheck :size="18" />
+          </span>
+          <div class="dash-checkin-title-copy">
+            <h2>每日签到</h2>
+            <div v-if="checkinSummary" class="dash-checkin-badges">
+              <span class="dash-checkin-pill">
+                <Flame :size="13" aria-hidden="true" />
+                <span>连续签到 {{ checkinSummary.currentStreak }} 天</span>
+              </span>
+              <span class="dash-checkin-pill is-accent">
+                <Award :size="13" aria-hidden="true" />
+                <span>累计 {{ checkinSummary.totalPoints }} 积分</span>
+              </span>
+            </div>
+          </div>
+        </div>
+        <button
+          v-if="checkinSummary"
+          type="button"
+          class="button dash-checkin-btn"
+          :class="checkinSummary.checkedInToday ? 'button-outline' : 'button-dark'"
+          data-testid="dashboard-checkin-btn"
+          :disabled="checkinSummary.checkedInToday || checkin.submitting.value"
+          @click="checkin.checkInToday()"
+        >
+          <span v-if="checkin.submitting.value" class="button-spinner" aria-hidden="true"></span>
+          <Star v-else-if="checkinSummary.qualifiedToday" :size="14" aria-hidden="true" />
+          <Check v-else-if="checkinSummary.checkedInToday" :size="14" aria-hidden="true" />
+          <span>{{ checkinBtnText }}</span>
+        </button>
+      </div>
+
+      <div v-if="checkin.error.value" class="inline-notice" role="alert">
+        <span class="notice-dot"></span>{{ checkin.error.value }}
+        <button class="text-button" :disabled="checkin.loading.value" @click="checkin.refresh()">重试</button>
+      </div>
+
+      <div v-if="checkin.loading.value && !checkinSummary" class="loading-row" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>正在读取签到记录…</span>
+      </div>
+
+      <template v-else-if="checkinSummary">
+        <p class="dash-checkin-hint">
+          <template v-if="checkinSummary.qualifiedToday">今日已点亮金星，学习进度与 +15 积分已记录。</template>
+          <template v-else>完成 1 节阅读 / 3 题练习 / 1 次复习即可点亮金星再 +10 分</template>
+        </p>
+
+        <ul v-if="checkinSummary.weekDays.length" class="dash-week-strip" aria-label="本周 7 天签到进度">
+          <li
+            v-for="day in checkinSummary.weekDays"
+            :key="day.date"
+            class="dash-week-cell"
+            :class="{
+              'is-golden': day.studyQualified,
+              'is-manual': day.checkedIn && !day.studyQualified,
+              'is-today': day.isToday,
+            }"
+            :aria-current="day.isToday ? 'date' : undefined"
+            :aria-label="weekDayAriaLabel(day)"
+          >
+            <span class="dash-week-label">{{ day.label }}</span>
+            <span class="dash-week-mark" aria-hidden="true">
+              <Star v-if="day.studyQualified" :size="13" />
+              <Check v-else-if="day.checkedIn" :size="13" />
+              <span v-else class="dash-week-dot"></span>
+            </span>
+          </li>
+        </ul>
+
+        <div v-if="checkinSummary.nextBadge || checkinSummary.dailyTip" class="dash-checkin-meta">
+          <span v-if="checkinSummary.nextBadge" class="dash-checkin-next">
+            距「{{ checkinSummary.nextBadge.name }}」还差 {{ checkinNextRemaining }}
+          </span>
+          <span v-if="checkinSummary.dailyTip" class="dash-checkin-tip">
+            <Lightbulb :size="13" aria-hidden="true" />
+            <span>{{ checkinSummary.dailyTip }}</span>
+          </span>
+        </div>
+      </template>
+    </RevealSection>
     <RevealSection tag="section" class="dashboard-hero" :delay="45" aria-label="课程学习概览">
       <div class="section-title-row"><h2>快捷继续学习</h2><button class="text-button" @click="emit('navigate', 'knowledge')">探索知识 <ArrowUpRight :size="16" /></button></div>
       <section class="learning-next-strip dash-loop-strip" data-testid="dashboard-loop-strip" aria-label="四步学习闭环导览">
@@ -366,7 +480,33 @@ onBeforeUnmount(() => {
 .dash-rule-note{margin:12px 0 0;color:var(--text-muted);font-size:12px;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .dash-streak-pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent-strong);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .dash-countdown-pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:var(--radius-pill);background:var(--warning-soft);color:var(--warning-strong);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dash-checkin-card{display:grid;gap:12px;min-width:0}
+.dash-checkin-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;min-width:0}
+.dash-checkin-title-group{display:flex;align-items:center;gap:12px;min-width:0}
+.dash-checkin-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:var(--radius-sm);color:var(--accent-strong);background:var(--accent-soft)}
+.dash-checkin-title-copy{display:grid;gap:6px;min-width:0}
+.dash-checkin-title-copy h2{margin:0;color:var(--text);font-size:16px;font-weight:650;line-height:1.3}
+.dash-checkin-badges{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.dash-checkin-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);white-space:nowrap}
+.dash-checkin-pill.is-accent{color:var(--accent-strong);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 24%,transparent)}
+.dash-checkin-btn{flex:none;white-space:nowrap}
+.dash-checkin-hint{margin:0;color:var(--text-muted);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.dash-week-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none;min-width:0}
+.dash-week-cell{display:grid;justify-items:center;align-content:center;gap:4px;min-width:0;min-height:52px;padding:6px 4px;border-radius:var(--radius-sm);background:var(--surface-soft);border:1px solid var(--border-soft);color:var(--text-subtle)}
+.dash-week-cell.is-manual{color:var(--accent-strong);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 28%,transparent)}
+.dash-week-cell.is-golden{color:var(--warning-strong);background:var(--warning-soft);border-color:color-mix(in srgb,var(--warning) 36%,transparent)}
+.dash-week-cell.is-today{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.dash-week-label{font-size:12px;font-weight:600;line-height:1.2}
+.dash-week-mark{display:grid;place-items:center;height:14px}
+.dash-week-dot{width:5px;height:5px;border-radius:var(--radius-pill);background:var(--border-strong);opacity:0.6}
+.dash-checkin-meta{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding-top:10px;border-top:1px solid var(--border-soft);font-size:12px;color:var(--text-muted)}
+.dash-checkin-next{font-weight:600;color:var(--accent-strong);font-variant-numeric:tabular-nums}
+.dash-checkin-tip{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow-wrap:anywhere}
+.dash-checkin-tip svg{flex:none;color:var(--warning)}
 @media (max-width:620px){
+  .dash-week-strip{gap:4px}
+  .dash-week-cell{min-height:46px;padding:4px 2px}
+  .dash-checkin-btn{width:100%}
   .path-row{grid-template-columns:20px 34px minmax(0,1fr)}
   .path-row .path-percent{grid-column:3;grid-auto-flow:column;justify-content:start;justify-items:start;align-items:center;gap:8px}
 }

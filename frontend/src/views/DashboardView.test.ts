@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import DashboardView from './DashboardView.vue'
 import { resetLearningMetrics } from '../composables/useLearningMetrics'
+import { resetCheckinState } from '../composables/useCheckinState'
 
 const learning = vi.hoisted(() => ({
   overview: vi.fn(),
@@ -11,9 +12,14 @@ const learning = vi.hoisted(() => ({
   questions: vi.fn(),
   submitAnswer: vi.fn(),
   generateStudyPlan: vi.fn(),
+  checkinSummary: vi.fn(),
+  checkinToday: vi.fn(),
   rememberCtx: vi.fn(),
 }))
-vi.mock('../api/client', () => ({ learningApi: learning }))
+vi.mock('../api/client', () => ({
+  apiError: (cause: unknown, fallback = '加载失败') => (cause instanceof Error ? cause.message : fallback),
+  learningApi: learning,
+}))
 vi.mock('../domain/learningContext', () => ({
   readLastLearningContext: () => ({ courseId: 3, sectionId: 8, entity: '需求分析' }),
   courseHref: () => ({ path: '/courses', query: { courseId: '3', sectionId: '8' } }),
@@ -41,9 +47,76 @@ async function mountPage() {
 beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('slp-access-token', 'test-token')
+  localStorage.setItem('slp-user-role', 'STUDENT')
   localStorage.setItem('slp-user-id', '1001')
   resetLearningMetrics()
+  resetCheckinState()
   vi.clearAllMocks()
+  learning.checkinSummary.mockResolvedValue({
+    today: '2026-12-31',
+    month: '2026-12',
+    checkedInToday: false,
+    qualifiedToday: false,
+    qualifiedReason: null,
+    todayPointsEarned: 0,
+    totalPoints: 25,
+    totalCheckinDays: 3,
+    totalQualifiedDays: 1,
+    currentStreak: 2,
+    longestStreak: 3,
+    streakAtRisk: true,
+    dailyTip: '完成 1 节阅读即可保持良好节奏。',
+    days: [],
+    weekDays: [
+      { date: '2026-12-28', label: '一', checkedIn: false, studyQualified: false, isToday: false },
+      { date: '2026-12-29', label: '二', checkedIn: true, studyQualified: false, isToday: false },
+      { date: '2026-12-30', label: '三', checkedIn: true, studyQualified: true, isToday: false },
+      { date: '2026-12-31', label: '四', checkedIn: false, studyQualified: false, isToday: true },
+      { date: '2027-01-01', label: '五', checkedIn: false, studyQualified: false, isToday: false },
+      { date: '2027-01-02', label: '六', checkedIn: false, studyQualified: false, isToday: false },
+      { date: '2027-01-03', label: '日', checkedIn: false, studyQualified: false, isToday: false },
+    ],
+    badges: [
+      { code: 'FIRST_CHECKIN', name: '初次打卡', description: '完成首次签到', unlocked: true, progressCurrent: 1, progressTarget: 1 },
+      { code: 'STREAK_3', name: '三日坚持', description: '连续签到 3 天', unlocked: false, progressCurrent: 2, progressTarget: 3 },
+    ],
+    nextBadge: { code: 'STREAK_3', name: '三日坚持', progressCurrent: 2, progressTarget: 3 },
+  })
+  learning.checkinToday.mockResolvedValue({
+    alreadyCheckedIn: false,
+    pointsAwarded: 5,
+    newlyUnlockedBadges: [{ code: 'STREAK_3', name: '三日坚持', description: '连续签到 3 天', unlocked: true, progressCurrent: 3, progressTarget: 3 }],
+    summary: {
+      today: '2026-12-31',
+      month: '2026-12',
+      checkedInToday: true,
+      qualifiedToday: false,
+      qualifiedReason: null,
+      todayPointsEarned: 5,
+      totalPoints: 30,
+      totalCheckinDays: 4,
+      totalQualifiedDays: 1,
+      currentStreak: 3,
+      longestStreak: 3,
+      streakAtRisk: false,
+      dailyTip: '再完成 3 题练习即可点亮金星。',
+      days: [],
+      weekDays: [
+        { date: '2026-12-28', label: '一', checkedIn: false, studyQualified: false, isToday: false },
+        { date: '2026-12-29', label: '二', checkedIn: true, studyQualified: false, isToday: false },
+        { date: '2026-12-30', label: '三', checkedIn: true, studyQualified: true, isToday: false },
+        { date: '2026-12-31', label: '四', checkedIn: true, studyQualified: false, isToday: true },
+        { date: '2027-01-01', label: '五', checkedIn: false, studyQualified: false, isToday: false },
+        { date: '2027-01-02', label: '六', checkedIn: false, studyQualified: false, isToday: false },
+        { date: '2027-01-03', label: '日', checkedIn: false, studyQualified: false, isToday: false },
+      ],
+      badges: [
+        { code: 'FIRST_CHECKIN', name: '初次打卡', description: '完成首次签到', unlocked: true, progressCurrent: 1, progressTarget: 1 },
+        { code: 'STREAK_3', name: '三日坚持', description: '连续签到 3 天', unlocked: true, progressCurrent: 3, progressTarget: 3 },
+      ],
+      nextBadge: null,
+    },
+  })
   learning.overview.mockResolvedValue({ completed: 4, mastery: 42, wrongCount: 2, accuracy: 75, activity: [] })
   learning.knowledgePoints.mockResolvedValue([{ id: 11, courseId: 3, name: '需求分析', graphEntity: '需求分析', mastery: 42, sortOrder: 1 }])
   learning.courses.mockResolvedValue([
@@ -226,6 +299,26 @@ describe('DashboardView', () => {
     window.dispatchEvent(new Event('session:changed'))
     await flushPromises()
     expect(wrapper.find('[data-testid="dashboard-onboarding-card"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('renders both checkin card and existing study streak pill and calls checkinToday on click', async () => {
+    const { wrapper } = await mountPage()
+    const card = wrapper.get('[data-testid="dashboard-checkin-card"]')
+    expect(card.text()).toContain('每日签到')
+    expect(card.text()).toContain('连续签到 2 天')
+    expect(card.text()).toContain('累计 25 积分')
+    expect(card.text()).toContain('距「三日坚持」还差 1')
+    expect(wrapper.get('[data-testid="dashboard-streak-pill"]').text()).toContain('连续学习 0 天')
+
+    const btn = wrapper.get('[data-testid="dashboard-checkin-btn"]')
+    expect(btn.text()).toContain('立即签到 +5')
+    await btn.trigger('click')
+    await flushPromises()
+
+    expect(learning.checkinToday).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="dashboard-checkin-btn"]').text()).toContain('今日已签')
+    expect(wrapper.get('[data-testid="dashboard-checkin-card"]').text()).toContain('连续签到 3 天')
     wrapper.unmount()
   })
 })

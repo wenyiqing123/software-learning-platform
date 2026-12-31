@@ -93,6 +93,12 @@
 .guide-trigger:hover,.guide-trigger.active{color:var(--accent-strong);border-color:var(--border-focus);background:var(--accent-soft)}
 .guide-trigger.active{font-weight:600}
 .guide-trigger-label{font-weight:500;white-space:nowrap}
+.checkin-trigger{position:relative;height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:8px;font-size:12px;cursor:pointer;flex-shrink:0;transition:color var(--motion),border-color var(--motion),background var(--motion)}
+.checkin-trigger:hover{color:var(--accent-strong);border-color:var(--border-focus);background:var(--accent-soft)}
+.checkin-trigger.is-checked{color:var(--accent-strong);border-color:color-mix(in srgb,var(--accent) 26%,var(--border-soft));background:var(--accent-soft)}
+.checkin-trigger.is-qualified{color:var(--warning-strong);border-color:color-mix(in srgb,var(--warning) 36%,var(--border-soft));background:var(--warning-soft)}
+.checkin-trigger-label{font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
+.checkin-dot{width:6px;height:6px;border-radius:50%;background:var(--warning);flex-shrink:0}
 .cmd-k-trigger{height:34px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:8px;font-size:12px;cursor:pointer;flex-shrink:0;transition:color var(--motion),border-color var(--motion),background var(--motion)}
 .cmd-k-trigger:hover{color:var(--accent-strong);border-color:var(--border-focus);background:var(--accent-soft)}
 .cmd-k-label{font-weight:500;white-space:nowrap}
@@ -208,8 +214,9 @@
 .sidebar{padding:18px 8px}
 .brand{justify-content:center;padding:0}
 .brand>span:last-child,.course-switch-copy,.course-switch>svg,.nav-label,.nav-sublist,.help-box,.sidebar-version{display:none}
-.sidebar-toggle-btn,.topbar-divider,.breadcrumb-root,.breadcrumb-root-sep,.course-status,.cmd-k-label,.cmd-k-kbd,.guide-trigger-label{display:none}
-.cmd-k-trigger,.guide-trigger{width:34px;padding:0;justify-content:center}
+.sidebar-toggle-btn,.topbar-divider,.breadcrumb-root,.breadcrumb-root-sep,.course-status,.cmd-k-label,.cmd-k-kbd,.guide-trigger-label,.checkin-trigger-label{display:none}
+.cmd-k-trigger,.guide-trigger,.checkin-trigger{width:34px;padding:0;justify-content:center}
+.checkin-dot{position:absolute;top:5px;right:5px}
 .course-switch{justify-content:center;min-height:48px;margin-top:24px;padding:6px}
 .primary-nav{padding:20px 6px 8px;margin:0 -4px}
 .nav-item{justify-content:center;padding:0}
@@ -232,8 +239,9 @@
 .nav-item{width:44px;min-height:44px}
 .main-area{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 .topbar-actions{gap:7px}
-.course-status,.help-quick,.cmd-k-label,.cmd-k-kbd,.guide-trigger-label{display:none}
-.cmd-k-trigger,.guide-trigger{width:34px;padding:0;justify-content:center}
+.course-status,.help-quick,.cmd-k-label,.cmd-k-kbd,.guide-trigger-label,.checkin-trigger-label{display:none}
+.cmd-k-trigger,.guide-trigger,.checkin-trigger{width:34px;padding:0;justify-content:center}
+.checkin-dot{position:absolute;top:5px;right:5px}
 .user-menu{max-width:45px;padding:4px}
 .user-menu>span:not(.avatar),.user-menu>svg{display:none}
 .page-content{padding-block:20px 32px}

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight, BarChart3, BookOpenCheck, ChevronLeft, ChevronRight, CircleAlert, Download, FileText, Flame, Printer, RotateCcw, Target } from '@lucide/vue'
-import { api, apiError, learningApi, type LearningReport, type StudyPortfolio } from '../api/client'
+import { ArrowRight, Award, BarChart3, BookOpenCheck, CalendarDays, Check, ChevronLeft, ChevronRight, CircleAlert, Download, FileText, Flame, Lightbulb, Printer, RotateCcw, Star, Target } from '@lucide/vue'
+import { api, apiError, learningApi, type CheckinDayItem, type LearningReport, type StudyPortfolio } from '../api/client'
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import RevealSection from '../components/RevealSection.vue'
@@ -12,6 +12,8 @@ import AnimatedNumber from '../components/AnimatedNumber.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
 import StudyPortfolioHandoutPanel from '../components/StudyPortfolioHandoutPanel.vue'
 import DialogueTrajectoryPanel from '../components/DialogueTrajectoryPanel.vue'
+import CheckinBadgeGrid from '../components/CheckinBadgeGrid.vue'
+import { useCheckinState } from '../composables/useCheckinState'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { useObservableProgress } from '../composables/useObservableProgress'
 import { vReveal } from '../directives/vReveal'
@@ -55,6 +57,128 @@ const reportStreak = computed(() =>
   computeStudyStreak(report.value?.dailyActivity ?? [], new Date(), goalPrefs.value.weeklyGoalDays),
 )
 const examCountdownDays = computed(() => daysUntilExam(goalPrefs.value.examDate))
+
+const checkin = useCheckinState()
+const checkinSummary = computed(() => checkin.summary.value)
+const REPORT_WEEKDAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日']
+const REPORT_QUALIFIED_LABELS: Record<string, string> = {
+  READING: '课程阅读',
+  QUIZ: '练习答题',
+  REVIEW: '到期复习',
+  FLASHCARD: '概念闪卡',
+}
+
+interface ReportCalendarDayCell {
+  kind: 'day'
+  date: string
+  day: number
+  state: 'golden' | 'manual' | 'unchecked'
+  isToday: boolean
+  isFuture: boolean
+  ariaLabel: string
+}
+interface ReportCalendarSpacerCell {
+  kind: 'spacer'
+  key: string
+  position: 'leading' | 'trailing'
+}
+type ReportCalendarSlot = ReportCalendarDayCell | ReportCalendarSpacerCell
+
+function parseReportMonthKey(raw: string | undefined, fallbackDate: string | undefined): { year: number; month: number } {
+  const candidate = raw && /^\d{4}-\d{2}$/.test(raw)
+    ? raw
+    : fallbackDate && /^\d{4}-\d{2}/.test(fallbackDate)
+      ? fallbackDate.slice(0, 7)
+      : '2026-01'
+  const [yStr, mStr] = candidate.split('-')
+  const year = Number(yStr)
+  const month = Number(mStr)
+  if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) {
+    return { year: 2026, month: 1 }
+  }
+  return { year, month }
+}
+function formatReportMonthKey(year: number, month: number): string {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`
+}
+function shiftReportMonthKey(raw: string, delta: number, fallbackDate?: string): string {
+  const { year, month } = parseReportMonthKey(raw, fallbackDate)
+  const totalMonths = year * 12 + (month - 1) + delta
+  const nextYear = Math.floor(totalMonths / 12)
+  const nextMonth = ((totalMonths % 12) + 12) % 12 + 1
+  return formatReportMonthKey(nextYear, nextMonth)
+}
+
+const checkinMonthParts = computed(() => parseReportMonthKey(checkinSummary.value?.month, checkinSummary.value?.today))
+const checkinMonthKey = computed(() => formatReportMonthKey(checkinMonthParts.value.year, checkinMonthParts.value.month))
+const checkinMonthLabel = computed(() => `${checkinMonthParts.value.year}年${String(checkinMonthParts.value.month).padStart(2, '0')}月`)
+const checkinTodayMonthKey = computed(() => {
+  const today = checkinSummary.value?.today
+  if (today && /^\d{4}-\d{2}/.test(today)) return today.slice(0, 7)
+  return checkinMonthKey.value
+})
+const checkinIsCurrentOrFutureMonth = computed(() => checkinMonthKey.value >= checkinTodayMonthKey.value)
+
+// 周一起始 UTC 网格计算，首尾补占位格严格符合 WAI-ARIA grid -> row -> gridcell
+const checkinCalendarWeeks = computed<ReportCalendarSlot[][]>(() => {
+  const summary = checkinSummary.value
+  if (!summary) return []
+  const todayKey = summary.today.slice(0, 10)
+  const { year, month } = checkinMonthParts.value
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const leading = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7
+  const monthPrefix = formatReportMonthKey(year, month)
+  const dayMap = new Map<string, CheckinDayItem>()
+  for (const entry of summary.days || []) {
+    if (entry?.date) dayMap.set(entry.date.slice(0, 10), entry)
+  }
+
+  const slots: ReportCalendarSlot[] = []
+  for (let i = 0; i < leading; i++) {
+    slots.push({ kind: 'spacer', key: `leading-${i}`, position: 'leading' })
+  }
+  for (let day = 1; day <= daysInMonth; day++) {
+    const date = `${monthPrefix}-${String(day).padStart(2, '0')}`
+    const item = dayMap.get(date) ?? null
+    const isToday = date === todayKey
+    const isFuture = date > todayKey
+    const state: ReportCalendarDayCell['state'] = item
+      ? item.studyQualified
+        ? 'golden'
+        : 'manual'
+      : 'unchecked'
+    const labelParts = [`${year}年${month}月${day}日`]
+    if (isToday) labelParts.push('今天')
+    if (state === 'golden') {
+      labelParts.push('金星学习日')
+      const reason = item?.qualifiedReason ? REPORT_QUALIFIED_LABELS[item.qualifiedReason] : ''
+      if (reason) labelParts.push(reason)
+    } else if (state === 'manual') {
+      labelParts.push('基础签到日')
+    } else if (isFuture) {
+      labelParts.push('未到日期')
+    } else {
+      labelParts.push('未签到')
+    }
+    slots.push({ kind: 'day', date, day, state, isToday, isFuture, ariaLabel: labelParts.join('，') })
+  }
+  const remainder = slots.length % 7
+  if (remainder !== 0) {
+    for (let i = 0; i < 7 - remainder; i++) {
+      slots.push({ kind: 'spacer', key: `trailing-${i}`, position: 'trailing' })
+    }
+  }
+  const weeks: ReportCalendarSlot[][] = []
+  for (let i = 0; i < slots.length; i += 7) {
+    weeks.push(slots.slice(i, i + 7))
+  }
+  return weeks
+})
+function changeCheckinMonth(delta: number) {
+  if (!checkinSummary.value || checkin.loading.value) return
+  if (delta > 0 && checkinIsCurrentOrFutureMonth.value) return
+  void checkin.refresh(shiftReportMonthKey(checkinMonthKey.value, delta, checkinSummary.value.today))
+}
 
 function toggleGoalEditor() {
   if (!goalEditorOpen.value) {
@@ -237,6 +361,7 @@ onMounted(async () => {
     window.addEventListener('afterprint', onAfterPrint)
   }
   await loadCourses()
+  void checkin.refresh()
   if (viewMode.value === 'handout') {
     loading.value = false
     await loadPortfolio()
@@ -382,6 +507,143 @@ onBeforeUnmount(() => {
             </label>
             <button type="submit" class="button button-dark button-small" data-testid="report-goal-save">保存目标</button>
           </form>
+        </section>
+        <section
+          v-if="checkinSummary || checkin.loading.value || checkin.error.value"
+          class="report-panel report-checkin-section"
+          data-testid="report-checkin-section"
+          aria-label="月度签到日历与学习徽章"
+        >
+          <div class="report-checkin-head">
+            <h2 class="report-checkin-title">
+              <CalendarDays :size="17" aria-hidden="true" />
+              <span>月度签到日历与学习徽章</span>
+            </h2>
+            <div v-if="checkinSummary" class="report-checkin-stats">
+              <span class="report-checkin-stat">
+                <Flame :size="13" aria-hidden="true" />
+                <span>连续签到 {{ checkinSummary.currentStreak }} 天</span>
+              </span>
+              <span class="report-checkin-stat">最长 {{ checkinSummary.longestStreak }} 天</span>
+              <span class="report-checkin-stat is-accent">
+                <Award :size="13" aria-hidden="true" />
+                <span>累计 {{ checkinSummary.totalPoints }} 积分</span>
+              </span>
+              <span class="report-checkin-stat is-golden">
+                <Star :size="13" aria-hidden="true" />
+                <span>金星日 {{ checkinSummary.totalQualifiedDays }} 天</span>
+              </span>
+            </div>
+          </div>
+
+          <div v-if="checkin.error.value" class="inline-notice no-print" role="alert">
+            <CircleAlert :size="15" aria-hidden="true" />{{ checkin.error.value }}
+            <button class="text-button" :disabled="checkin.loading.value" @click="checkin.refresh()">重试</button>
+          </div>
+
+          <div v-if="checkin.loading.value && !checkinSummary" class="loading-row" role="status">
+            <span class="spinner" aria-hidden="true"></span>
+            <span>正在读取月度签到记录…</span>
+          </div>
+
+          <template v-else-if="checkinSummary">
+            <div class="report-calendar-box" :aria-busy="checkin.loading.value">
+              <div class="report-calendar-bar">
+                <button
+                  type="button"
+                  class="report-month-btn no-print"
+                  aria-label="上一月"
+                  data-testid="report-checkin-prev-month"
+                  :disabled="checkin.loading.value"
+                  @click="changeCheckinMonth(-1)"
+                >
+                  <ChevronLeft :size="16" aria-hidden="true" />
+                </button>
+                <strong class="report-month-label">{{ checkinMonthLabel }}</strong>
+                <button
+                  type="button"
+                  class="report-month-btn no-print"
+                  aria-label="下一月"
+                  data-testid="report-checkin-next-month"
+                  :disabled="checkin.loading.value || checkinIsCurrentOrFutureMonth"
+                  @click="changeCheckinMonth(1)"
+                >
+                  <ChevronRight :size="16" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div class="report-calendar-grid" role="grid" :aria-label="`${checkinMonthLabel}签到日历`">
+                <div class="report-calendar-week" role="row">
+                  <span
+                    v-for="weekday in REPORT_WEEKDAY_HEADERS"
+                    :key="weekday"
+                    class="report-calendar-weekday"
+                    role="columnheader"
+                    :aria-label="`星期${weekday}`"
+                  >
+                    {{ weekday }}
+                  </span>
+                </div>
+                <div
+                  v-for="(week, weekIdx) in checkinCalendarWeeks"
+                  :key="`week-${weekIdx}`"
+                  class="report-calendar-week"
+                  role="row"
+                >
+                  <template v-for="slot in week" :key="slot.kind === 'spacer' ? slot.key : slot.date">
+                    <span
+                      v-if="slot.kind === 'spacer'"
+                      class="report-calendar-spacer"
+                      role="gridcell"
+                      aria-disabled="true"
+                      :data-spacer="slot.position"
+                    ></span>
+                    <div
+                      v-else
+                      role="gridcell"
+                      class="report-calendar-cell"
+                      :class="[
+                        `is-${slot.state}`,
+                        { 'is-today': slot.isToday, 'is-future': slot.isFuture },
+                      ]"
+                      :data-date="slot.date"
+                      :aria-current="slot.isToday ? 'date' : undefined"
+                      :aria-label="slot.ariaLabel"
+                    >
+                      <span class="report-calendar-num">{{ slot.day }}</span>
+                      <span class="report-calendar-mark" aria-hidden="true">
+                        <Star v-if="slot.state === 'golden'" :size="12" />
+                        <Check v-else-if="slot.state === 'manual'" :size="12" />
+                        <span v-else class="report-calendar-dot"></span>
+                      </span>
+                    </div>
+                  </template>
+                </div>
+              </div>
+
+              <div class="report-calendar-legend" aria-label="日历图例">
+                <span class="report-legend-item is-golden">
+                  <Star :size="12" aria-hidden="true" />
+                  <span>金星学习日</span>
+                </span>
+                <span class="report-legend-item is-manual">
+                  <Check :size="12" aria-hidden="true" />
+                  <span>基础签到日</span>
+                </span>
+                <span class="report-legend-item is-unchecked">
+                  <span class="report-calendar-dot" aria-hidden="true"></span>
+                  <span>未签到</span>
+                </span>
+              </div>
+            </div>
+
+            <p v-if="checkinSummary.dailyTip" class="report-checkin-tip">
+              <Lightbulb :size="14" aria-hidden="true" />
+              <span>{{ checkinSummary.dailyTip }}</span>
+            </p>
+
+            <CheckinBadgeGrid :badges="checkinSummary.badges" />
+          </template>
         </section>
         <DialogueTrajectoryPanel class="no-print" />
         <div v-if="report.diagnosisClosure && report.diagnosisClosure.completedCycles > 0" class="report-closure-strip" data-testid="report-closure-strip">
@@ -600,6 +862,38 @@ onBeforeUnmount(() => {
 .report-goal-panel{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;padding-top:10px;border-top:1px solid var(--border-soft);font-size:12px;color:var(--text-muted)}
 .report-goal-panel label{display:inline-flex;align-items:center;gap:6px}
 .report-goal-panel :is(select,input){min-height:30px;padding:2px 8px;font-size:12px}
+.report-checkin-section{display:grid;gap:14px;min-width:0}
+.report-checkin-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px}
+.report-checkin-title{display:inline-flex;align-items:center;gap:8px;margin:0;color:var(--text);font-size:16px;font-weight:650}
+.report-checkin-title svg{color:var(--accent)}
+.report-checkin-stats{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px}
+.report-checkin-stat{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);white-space:nowrap}
+.report-checkin-stat.is-accent{color:var(--accent-strong);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 24%,transparent)}
+.report-checkin-stat.is-golden{color:var(--warning-strong);background:var(--warning-soft);border-color:color-mix(in srgb,var(--warning) 36%,transparent)}
+.report-calendar-box{display:grid;gap:10px;padding:14px;background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-md);min-width:0}
+.report-calendar-bar{display:flex;align-items:center;justify-content:center;gap:16px}
+.report-month-label{color:var(--text);font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
+.report-month-btn{display:grid;place-items:center;width:30px;height:30px;padding:0;color:var(--text-muted);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);cursor:pointer;transition:color var(--motion),border-color var(--motion),background-color var(--motion)}
+.report-month-btn:hover:not(:disabled){color:var(--accent-strong);background:var(--accent-soft);border-color:var(--border-focus)}
+.report-month-btn:disabled{opacity:0.45;cursor:not-allowed}
+.report-calendar-grid{display:grid;gap:6px;min-width:0}
+.report-calendar-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;min-width:0}
+.report-calendar-weekday{text-align:center;color:var(--text-subtle);font-size:12px;font-weight:600;padding:2px 0}
+.report-calendar-spacer{min-width:0}
+.report-calendar-cell{display:grid;justify-items:center;align-content:center;gap:3px;min-width:0;min-height:42px;padding:5px 4px;border-radius:var(--radius-sm);background:var(--surface);border:1px solid var(--border-soft);color:var(--text-subtle);font-variant-numeric:tabular-nums}
+.report-calendar-cell.is-future{background:transparent;border-style:dashed}
+.report-calendar-cell.is-manual{color:var(--accent-strong);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 28%,transparent)}
+.report-calendar-cell.is-golden{color:var(--warning-strong);background:var(--warning-soft);border-color:color-mix(in srgb,var(--warning) 36%,transparent)}
+.report-calendar-cell.is-today{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.report-calendar-num{font-size:12px;font-weight:600;line-height:1.2}
+.report-calendar-mark{display:grid;place-items:center;height:14px}
+.report-calendar-dot{width:5px;height:5px;border-radius:var(--radius-pill);background:var(--border-strong);opacity:0.6}
+.report-calendar-legend{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding-top:6px;border-top:1px solid var(--border-soft)}
+.report-legend-item{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-muted)}
+.report-legend-item.is-golden svg{color:var(--warning-strong)}
+.report-legend-item.is-manual svg{color:var(--accent-strong)}
+.report-checkin-tip{display:flex;align-items:flex-start;gap:6px;margin:0;color:var(--text-muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.report-checkin-tip svg{flex:none;margin-top:2px;color:var(--warning)}
 .remediation-report,.remediation-panel-inner{display:grid;gap:14px;min-width:0}
 .remediation-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .remediation-kpis article{display:grid;gap:4px;padding:12px;border-radius:var(--radius-sm);background:var(--surface-soft);border:1px solid var(--border-soft)}
@@ -644,7 +938,7 @@ onBeforeUnmount(() => {
 .srl-transition-meta{display:inline-flex;align-items:baseline;gap:4px;flex-shrink:0;color:var(--text)}
 .srl-transition-meta small{color:var(--text-muted);font-size:12px}
 @media(max-width:1080px){.srl-stage-pills{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:620px){.srl-stage-pills{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.srl-stage-pills{grid-template-columns:repeat(2,minmax(0,1fr))}.report-calendar-box{padding:10px}.report-calendar-grid,.report-calendar-week{gap:4px}.report-calendar-cell{min-height:38px;padding:4px 2px}}
 .report-knowledge-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border-soft)}
 .report-page-btns,.report-page-meta{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px}
 .report-page-meta{color:var(--text-muted);font-size:13px}
@@ -655,7 +949,8 @@ onBeforeUnmount(() => {
 @media(prefers-reduced-motion:reduce){.chapter-progress i,.knowledge-progress i,.error-type-progress i,.report-streak-track i{transform:none;transition:none}.error-type-item{transition:none}}
 @media print{
   .no-print{display:none}
-  .report-kpis,.report-panel,.report-streak-strip{box-shadow:none;break-inside:avoid}
+  .report-kpis,.report-panel,.report-streak-strip,.report-checkin-section{box-shadow:none;break-inside:avoid}
+  .report-calendar-box,.report-calendar-cell{box-shadow:none;border-color:var(--border-default)}
   .report-page{gap:12px}
 }
 </style>

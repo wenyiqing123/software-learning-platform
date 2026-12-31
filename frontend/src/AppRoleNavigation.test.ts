@@ -36,7 +36,18 @@ vi.mock('./composables/useLearningMetrics', async () => {
 vi.mock('./composables/useSystemStatus', () => ({
   useSystemStatus: () => ({ status: { value: null }, loading: { value: false }, error: { value: '' }, reload: vi.fn() }),
 }))
-vi.mock('./api/client', () => ({ learningApi: { logout: vi.fn() } }))
+const checkinApi = vi.hoisted(() => ({
+  checkinSummary: vi.fn(),
+  checkinToday: vi.fn(),
+}))
+vi.mock('./api/client', () => ({
+  apiError: (cause: unknown, fallback = '请求失败') => (cause instanceof Error ? cause.message : fallback),
+  learningApi: {
+    logout: vi.fn(),
+    checkinSummary: (...args: unknown[]) => checkinApi.checkinSummary(...args),
+    checkinToday: (...args: unknown[]) => checkinApi.checkinToday(...args),
+  },
+}))
 
 const BASE_NAV_ROUTES = [
   '/dashboard',
@@ -54,6 +65,7 @@ const BASE_NAV_ROUTES = [
   '/study-plan',
   '/recommendations',
   '/experiment-tasks',
+  '/experiment-run',
   '/evaluation',
   '/learning-report',
   '/guide',
@@ -72,10 +84,81 @@ function createNavRouter(overrides: Array<{ path: string; component: { template:
 }
 
 describe('App role navigation', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    const { resetCheckinState } = await import('./composables/useCheckinState')
+    resetCheckinState()
+    localStorage.removeItem('slp-access-token')
+    localStorage.removeItem('slp-user-role')
+    localStorage.removeItem('slp-user-id')
     metricsState.overview.value = null
     metricsState.dueReviewCount.value = 0
     metricsState.dueFlashcardCount.value = 0
+    checkinApi.checkinSummary.mockReset()
+    checkinApi.checkinToday.mockReset()
+    checkinApi.checkinSummary.mockResolvedValue({
+      today: '2026-12-31',
+      month: '2026-12',
+      checkedInToday: false,
+      qualifiedToday: false,
+      qualifiedReason: null,
+      todayPointsEarned: 0,
+      totalPoints: 25,
+      totalCheckinDays: 3,
+      totalQualifiedDays: 1,
+      currentStreak: 2,
+      longestStreak: 3,
+      streakAtRisk: true,
+      dailyTip: '每天坚持 10 分钟复习效果更好。',
+      days: [
+        { date: '2026-12-29', source: 'MANUAL', studyQualified: false, pointsEarned: 5 },
+        { date: '2026-12-30', source: 'AUTO_STUDY', studyQualified: true, qualifiedReason: 'READING', pointsEarned: 15 },
+      ],
+      weekDays: [
+        { date: '2026-12-28', label: '一', checkedIn: false, studyQualified: false, isToday: false },
+        { date: '2026-12-29', label: '二', checkedIn: true, studyQualified: false, isToday: false },
+        { date: '2026-12-30', label: '三', checkedIn: true, studyQualified: true, isToday: false },
+        { date: '2026-12-31', label: '四', checkedIn: false, studyQualified: false, isToday: true },
+        { date: '2027-01-01', label: '五', checkedIn: false, studyQualified: false, isToday: false },
+        { date: '2027-01-02', label: '六', checkedIn: false, studyQualified: false, isToday: false },
+        { date: '2027-01-03', label: '日', checkedIn: false, studyQualified: false, isToday: false },
+      ],
+      badges: [
+        { code: 'FIRST_CHECKIN', name: '初次打卡', description: '完成首次签到', unlocked: true, progressCurrent: 1, progressTarget: 1 },
+        { code: 'STREAK_3', name: '三日坚持', description: '连续签到 3 天', unlocked: false, progressCurrent: 2, progressTarget: 3 },
+      ],
+      nextBadge: { code: 'STREAK_3', name: '三日坚持', progressCurrent: 2, progressTarget: 3 },
+    })
+    checkinApi.checkinToday.mockResolvedValue({
+      alreadyCheckedIn: false,
+      pointsAwarded: 5,
+      newlyUnlockedBadges: [{ code: 'STREAK_3', name: '三日坚持', description: '连续签到 3 天', unlocked: true, progressCurrent: 3, progressTarget: 3 }],
+      summary: {
+        today: '2026-12-31',
+        month: '2026-12',
+        checkedInToday: true,
+        qualifiedToday: false,
+        qualifiedReason: null,
+        todayPointsEarned: 5,
+        totalPoints: 30,
+        totalCheckinDays: 4,
+        totalQualifiedDays: 1,
+        currentStreak: 3,
+        longestStreak: 3,
+        streakAtRisk: false,
+        dailyTip: '再完成 1 节阅读即可点亮金星。',
+        days: [
+          { date: '2026-12-29', source: 'MANUAL', studyQualified: false, pointsEarned: 5 },
+          { date: '2026-12-30', source: 'AUTO_STUDY', studyQualified: true, qualifiedReason: 'READING', pointsEarned: 15 },
+          { date: '2026-12-31', source: 'MANUAL', studyQualified: false, pointsEarned: 5 },
+        ],
+        weekDays: [],
+        badges: [
+          { code: 'FIRST_CHECKIN', name: '初次打卡', description: '完成首次签到', unlocked: true, progressCurrent: 1, progressTarget: 1 },
+          { code: 'STREAK_3', name: '三日坚持', description: '连续签到 3 天', unlocked: true, progressCurrent: 3, progressTarget: 3 },
+        ],
+        nextBadge: null,
+      },
+    })
     clearRouteLoadError()
   })
   it('renders two-level administrator navigation with active submenus, breadcrumb sync and collapsed flyout', async () => {
@@ -510,9 +593,11 @@ describe('App role navigation', () => {
 
     expect(wrapper.findAll('.primary-nav .nav-item')).toHaveLength(5)
     const guideBtn = wrapper.get('[data-testid="topbar-student-guide"]')
+    const checkinBtn = wrapper.get('[data-testid="topbar-checkin-trigger"]')
     const cmdBtn = wrapper.get('[data-testid="command-palette-trigger"]')
     expect(guideBtn.text()).toContain('使用文档')
-    expect(guideBtn.element.nextElementSibling).toBe(cmdBtn.element)
+    expect(guideBtn.element.nextElementSibling).toBe(checkinBtn.element)
+    expect(checkinBtn.element.nextElementSibling).toBe(cmdBtn.element)
 
     await guideBtn.trigger('click')
     await flushPromises()
@@ -660,6 +745,135 @@ describe('App role navigation', () => {
       expect(wrapper.get('[data-testid="route-load-error"] button').text()).toContain('重新加载')
     } finally {
       clearRouteLoadError()
+      wrapper.unmount()
+    }
+  })
+
+  it('shows checkin trigger for student, hides for admin and /experiment-run (including trailing slash), opens modal and restores focus', async () => {
+    localStorage.setItem('slp-access-token', 'stu-token')
+    localStorage.setItem('slp-user-role', 'STUDENT')
+    session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
+
+    const router = createNavRouter()
+    await router.push('/dashboard')
+    await router.isReady()
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+    await flushPromises()
+
+    try {
+      const trigger = wrapper.get('[data-testid="topbar-checkin-trigger"]')
+      expect(trigger.attributes('aria-label')).toContain('今日未签到')
+      expect(trigger.find('.checkin-dot').exists()).toBe(true)
+
+      await trigger.trigger('click')
+      await flushPromises()
+      const dialog = document.body.querySelector('[role="dialog"][data-testid="checkin-calendar-dialog"]')
+      expect(dialog).not.toBeNull()
+
+      // 点击关闭后恢复焦点至顶栏签到按钮
+      const closeBtn = document.body.querySelector('[data-testid="checkin-modal-close"]') as HTMLButtonElement | null
+      expect(closeBtn).not.toBeNull()
+      closeBtn?.click()
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="checkin-calendar-dialog"]')).toBeNull()
+      expect(document.activeElement).toBe(trigger.element)
+
+      // 学生进入对照实验页及其带尾斜杠变体时彻底隐藏签到入口
+      await router.push('/experiment-run')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="topbar-checkin-trigger"]').exists()).toBe(false)
+
+      await router.push('/experiment-run/')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="topbar-checkin-trigger"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+
+    // 管理员角色重新挂载后不展示签到入口
+    session.user.value = { id: 1, username: 'admin', displayName: '管理员', role: 'ADMIN' }
+    localStorage.setItem('slp-user-role', 'ADMIN')
+    const adminRouter = createNavRouter()
+    await adminRouter.push('/teaching-dashboard')
+    await adminRouter.isReady()
+    const adminWrapper = mount(App, { attachTo: document.body, global: { plugins: [adminRouter] } })
+    await flushPromises()
+    try {
+      expect(adminWrapper.find('[data-testid="topbar-checkin-trigger"]').exists()).toBe(false)
+    } finally {
+      adminWrapper.unmount()
+    }
+  })
+
+  it('updates topbar checkin trigger across unchecked, manual checked, and golden qualified states', async () => {
+    localStorage.setItem('slp-access-token', 'stu-token')
+    localStorage.setItem('slp-user-role', 'STUDENT')
+    session.user.value = { id: 2, username: 'student', displayName: '学生', role: 'STUDENT' }
+
+    const router = createNavRouter()
+    await router.push('/dashboard')
+    await router.isReady()
+    const wrapper = mount(App, { attachTo: document.body, global: { plugins: [router] } })
+    await flushPromises()
+
+    try {
+      // 模拟已基础签到态
+      checkinApi.checkinSummary.mockResolvedValueOnce({
+        today: '2026-12-31',
+        month: '2026-12',
+        checkedInToday: true,
+        qualifiedToday: false,
+        qualifiedReason: null,
+        todayPointsEarned: 5,
+        totalPoints: 30,
+        totalCheckinDays: 4,
+        totalQualifiedDays: 1,
+        currentStreak: 3,
+        longestStreak: 3,
+        streakAtRisk: false,
+        dailyTip: '',
+        days: [],
+        weekDays: [],
+        badges: [],
+        nextBadge: null,
+      })
+      window.dispatchEvent(new Event('session:changed'))
+      await flushPromises()
+
+      const checkedTrigger = wrapper.get('[data-testid="topbar-checkin-trigger"]')
+      expect(checkedTrigger.text()).toContain('3天')
+      expect(checkedTrigger.attributes('aria-label')).toContain('今日已签到')
+      expect(checkedTrigger.classes()).not.toContain('is-qualified')
+      expect(checkedTrigger.find('.checkin-dot').exists()).toBe(false)
+
+      // 模拟金星达成态
+      checkinApi.checkinSummary.mockResolvedValueOnce({
+        today: '2026-12-31',
+        month: '2026-12',
+        checkedInToday: true,
+        qualifiedToday: true,
+        qualifiedReason: 'READING',
+        todayPointsEarned: 15,
+        totalPoints: 40,
+        totalCheckinDays: 4,
+        totalQualifiedDays: 2,
+        currentStreak: 4,
+        longestStreak: 4,
+        streakAtRisk: false,
+        dailyTip: '',
+        days: [],
+        weekDays: [],
+        badges: [],
+        nextBadge: null,
+      })
+      window.dispatchEvent(new Event('session:changed'))
+      await flushPromises()
+
+      const goldenTrigger = wrapper.get('[data-testid="topbar-checkin-trigger"]')
+      expect(goldenTrigger.text()).toContain('4天')
+      expect(goldenTrigger.classes()).toContain('is-qualified')
+      expect(goldenTrigger.attributes('aria-label')).toContain('金星')
+    } finally {
       wrapper.unmount()
     }
   })

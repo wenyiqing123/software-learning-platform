@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import LearningReportView from './LearningReportView.vue'
+import { resetCheckinState } from '../composables/useCheckinState'
 
 const learning = vi.hoisted(() => ({
   learningReport: vi.fn(),
   learningPortfolio: vi.fn(),
   exportLearningReport: vi.fn(),
+  checkinSummary: vi.fn(),
+  checkinToday: vi.fn(),
 }))
 const http = vi.hoisted(() => ({ get: vi.fn() }))
 vi.mock('../api/client', () => ({ learningApi: learning, api: http, apiError: vi.fn(() => '加载失败') }))
@@ -28,7 +31,37 @@ async function mountPage(initialPath = '/learning-report') {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  resetCheckinState()
+  localStorage.setItem('slp-access-token', 'test-token')
+  localStorage.setItem('slp-user-role', 'STUDENT')
   http.get.mockResolvedValue({ data: [{ id: 1, name: '软件工程', term: '2026 秋季' }] })
+  learning.checkinSummary.mockResolvedValue({
+    today: '2026-12-31',
+    month: '2026-12',
+    checkedInToday: true,
+    qualifiedToday: true,
+    qualifiedReason: 'READING',
+    todayPointsEarned: 15,
+    totalPoints: 45,
+    totalCheckinDays: 5,
+    totalQualifiedDays: 2,
+    currentStreak: 3,
+    longestStreak: 4,
+    streakAtRisk: false,
+    dailyTip: '连续学习是最稳固的进步方式。',
+    days: [
+      { date: '2026-12-30', source: 'MANUAL', studyQualified: false, pointsEarned: 5 },
+      { date: '2026-12-31', source: 'AUTO_STUDY', studyQualified: true, qualifiedReason: 'READING', pointsEarned: 15 },
+    ],
+    weekDays: [],
+    badges: [
+      { code: 'FIRST_CHECKIN', name: '初次打卡', description: '完成首次签到', unlocked: true, progressCurrent: 1, progressTarget: 1 },
+      { code: 'STREAK_3', name: '三日坚持', description: '连续签到 3 天', unlocked: true, progressCurrent: 3, progressTarget: 3 },
+      { code: 'STREAK_7', name: '七日星光', description: '连续签到 7 天', unlocked: false, progressCurrent: 3, progressTarget: 7 },
+    ],
+    nextBadge: { code: 'STREAK_7', name: '七日星光', progressCurrent: 3, progressTarget: 7 },
+  })
+  learning.checkinToday.mockResolvedValue({ alreadyCheckedIn: true, pointsAwarded: 0, newlyUnlockedBadges: [], summary: null })
   learning.learningReport.mockResolvedValue({ from: '2026-11-13', to: '2026-11-19', days: 7, courseName: '软件工程', reading: { totalSections: 8, completedSections: 3, completedInPeriod: 1 }, practice: { attempts: 4, correct: 3, accuracy: 75 }, reviews: { reviews: 2, correct: 1, accuracy: 50 }, plans: { totalTasks: 3, completedTasks: 2, plannedMinutes: 45, completedMinutes: 30 }, dailyActivity: [{ date: '2026-11-18', attempts: 2, correct: 1, readingCompleted: 1 }], chapters: [{ chapterId: 1, chapterName: '需求分析', totalSections: 4, completedSections: 2, completedInPeriod: 1 }], knowledge: [{ pointId: 1, pointName: '需求分析', mastery: 75, attempts: 4, correct: 3, dueReviewCount: 1 }] })
   learning.learningPortfolio.mockResolvedValue({
     from: '2026-11-13',
@@ -282,6 +315,34 @@ describe('learning report page', () => {
     await srlPanel.get('[data-testid="srl-recommended-action-btn"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/tutor?activity=feynman')
+    wrapper.unmount()
+  })
+
+  it('preserves existing report-streak-strip and renders monthly checkin calendar grid with badge wall', async () => {
+    const { wrapper } = await mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="report-streak-strip"]').exists()).toBe(true)
+    const section = wrapper.get('[data-testid="report-checkin-section"]')
+    expect(section.text()).toContain('月度签到日历与学习徽章')
+    expect(section.text()).toContain('连续签到 3 天')
+    expect(section.text()).toContain('最长 4 天')
+    expect(section.text()).toContain('累计 45 积分')
+    expect(section.text()).toContain('金星日 2 天')
+    expect(section.find('[role="grid"]').exists()).toBe(true)
+    expect(section.findAll('[role="columnheader"]')).toHaveLength(7)
+    const rows = section.findAll('[role="row"]')
+    expect(rows.length).toBeGreaterThanOrEqual(5)
+    for (const row of rows.slice(1)) {
+      expect(row.findAll('[role="gridcell"]')).toHaveLength(7)
+    }
+    expect(section.find('[data-testid="checkin-badge-grid"]').exists()).toBe(true)
+    expect(section.text()).toContain('七日星光')
+
+    // 切换上一月应触发带月份参数的刷新
+    await section.get('[data-testid="report-checkin-prev-month"]').trigger('click')
+    await flushPromises()
+    expect(learning.checkinSummary).toHaveBeenLastCalledWith('2026-11')
     wrapper.unmount()
   })
 })

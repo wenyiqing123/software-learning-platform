@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter, RouterLink, RouterView } from 'vue-router'
-import { Activity, BarChart3, Bell, BookOpen, CalendarCheck, Check, ChevronDown, ChevronRight, CircleHelp, Download, FlaskConical, GraduationCap, Keyboard, KeyRound, LayoutDashboard, LogOut, Moon, Network, PanelLeftClose, PanelLeftOpen, RefreshCw, BookOpenCheck, Search, Sun, X } from '@lucide/vue'
+import { Activity, BarChart3, Bell, BookOpen, CalendarCheck, Check, ChevronDown, ChevronRight, CircleHelp, Download, FlaskConical, GraduationCap, Keyboard, KeyRound, LayoutDashboard, LogOut, Moon, Network, PanelLeftClose, PanelLeftOpen, RefreshCw, BookOpenCheck, Search, Star, Sun, X } from '@lucide/vue'
 import { learningApi } from './api/client'
 import { resetAdminUnresolvedCount, useAdminUnresolvedCount } from './composables/useAdminUnresolvedCount'
+import { resetCheckinState, useCheckinState } from './composables/useCheckinState'
 import { resetLearningMetrics, useLearningMetrics } from './composables/useLearningMetrics'
 import { useSystemStatus } from './composables/useSystemStatus'
 import { useTeacherReplyNotifications } from './composables/useTeacherReplyNotifications'
@@ -21,6 +22,7 @@ import {
   type SectionItem,
 } from './domain/navigation'
 import ChangePasswordDialog from './components/ChangePasswordDialog.vue'
+import CheckinCalendarModal from './components/CheckinCalendarModal.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import ContentSkeleton, { type SkeletonVariant } from './components/ContentSkeleton.vue'
 import FocusTimerFloatingWidget from './components/FocusTimerFloatingWidget.vue'
@@ -77,6 +79,45 @@ function openTeacherReplyFromToast(questionId: number) {
   })
 }
 const activePath = computed(() => route.path)
+const normalizedActivePath = computed(() => activePath.value.replace(/\/+$/, ''))
+const checkin = useCheckinState()
+const checkinModalOpen = ref(false)
+const checkinTriggerRef = ref<HTMLButtonElement | null>(null)
+const showCheckinTrigger = computed(() => isStudent.value && normalizedActivePath.value !== '/experiment-run')
+const checkinChecked = computed(() => Boolean(checkin.summary.value?.checkedInToday))
+const checkinQualified = computed(() => Boolean(checkin.summary.value?.qualifiedToday))
+const checkinLabel = computed(() => {
+  if (!checkinChecked.value) return '签到'
+  return `${checkin.summary.value?.currentStreak ?? 0}天`
+})
+const checkinAriaLabel = computed(() => {
+  if (checkinQualified.value) return '打开每日签到与学习日历（今日已签到，金星达成）'
+  if (checkinChecked.value) return '打开每日签到与学习日历（今日已签到）'
+  return '打开每日签到与学习日历（今日未签到）'
+})
+function toggleCheckinModal() {
+  if (!showCheckinTrigger.value) return
+  const next = !checkinModalOpen.value
+  checkinModalOpen.value = next
+  if (next) {
+    hoveredGroupId.value = null
+    breadcrumbMenuOpen.value = false
+    userMenuOpen.value = false
+    healthOpen.value = false
+    if (!checkin.summary.value && !checkin.loading.value) {
+      void checkin.refresh()
+    }
+  } else {
+    void nextTick(() => checkinTriggerRef.value?.focus())
+  }
+}
+function closeCheckinModal() {
+  const wasOpen = checkinModalOpen.value
+  checkinModalOpen.value = false
+  if (wasOpen && showCheckinTrigger.value) {
+    void nextTick(() => checkinTriggerRef.value?.focus())
+  }
+}
 const activeNavPath = computed(() => activePath.value === '/experiments' ? '/admin/experiments' : activePath.value)
 const currentStudentGroupId = computed(() => {
   if (!isStudent.value) return null
@@ -353,10 +394,12 @@ function navigate(view: string, entity?: string) {
 }
 function refreshShell(background = false) {
   if (route.path === '/login') {
+    checkinModalOpen.value = false
     resetSession()
     resetLearningMetrics()
     resetAdminUnresolvedCount()
     resetFocusTimer()
+    resetCheckinState()
     resetStatus?.()
     teacherNotifications.reset?.()
     return
@@ -403,10 +446,12 @@ async function logout() {
       teacherNotifications.stop()
       teacherNotifications.dismissToast()
     }
+    checkinModalOpen.value = false
     resetSession()
     resetLearningMetrics()
     resetAdminUnresolvedCount()
     resetFocusTimer()
+    resetCheckinState()
     resetStatus?.()
     window.dispatchEvent(new Event('session:changed'))
     loggingOut.value = false
@@ -433,15 +478,23 @@ watch(() => route.fullPath, () => {
 }, { immediate: true })
 watch(() => session.user.value?.id, (nextId, prevId) => {
   if (prevId !== undefined && nextId !== prevId) {
+    checkinModalOpen.value = false
     teacherNotifications.reset?.()
     resetFocusTimer()
+    resetCheckinState()
   }
 })
 watch([isStudent, activePath], ([student, path]) => {
+  const normalized = path.replace(/\/+$/, '')
   if (student && path !== '/login') {
     teacherNotifications.start()
   } else {
     teacherNotifications.stop()
+  }
+  if (!student || path === '/login' || normalized === '/experiment-run') {
+    checkinModalOpen.value = false
+  } else if (!checkin.summary.value && !checkin.loading.value) {
+    void checkin.refresh()
   }
 }, { immediate: true })
 watch([primaryNav, activeNavPath], ([nav]) => {
@@ -464,6 +517,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
     shortcutsHelpOpen.value = false
     commandPaletteOpen.value = !commandPaletteOpen.value
     if (commandPaletteOpen.value) {
+      checkinModalOpen.value = false
       hoveredGroupId.value = null
       breadcrumbMenuOpen.value = false
       userMenuOpen.value = false
@@ -476,6 +530,7 @@ function onGlobalKeydown(event: KeyboardEvent) {
     event.preventDefault()
     shortcutsHelpOpen.value = !shortcutsHelpOpen.value
     if (shortcutsHelpOpen.value) {
+      checkinModalOpen.value = false
       hoveredGroupId.value = null
       breadcrumbMenuOpen.value = false
       userMenuOpen.value = false
@@ -502,6 +557,9 @@ function onGlobalOutsideInteract(event: Event) {
   }
 }
 onMounted(() => {
+  if (showCheckinTrigger.value && activePath.value !== '/login' && !checkin.summary.value && !checkin.loading.value) {
+    void checkin.refresh()
+  }
   window.addEventListener('storage', onStorage)
   window.addEventListener('session:changed', onSessionChanged)
   window.addEventListener('keydown', onGlobalKeydown)
@@ -757,6 +815,25 @@ const currentYear = new Date().getFullYear()
             <span class="guide-trigger-label">使用文档</span>
           </button>
           <button
+            v-if="showCheckinTrigger"
+            ref="checkinTriggerRef"
+            type="button"
+            class="checkin-trigger"
+            :class="{ 'is-qualified': checkinQualified, 'is-checked': checkinChecked && !checkinQualified }"
+            data-testid="topbar-checkin-trigger"
+            :title="checkinQualified ? '今日已点亮金星' : checkinChecked ? '今日已签到' : '每日签到（今日未签到）'"
+            :aria-label="checkinAriaLabel"
+            aria-haspopup="dialog"
+            :aria-expanded="checkinModalOpen"
+            @click="toggleCheckinModal"
+          >
+            <Star v-if="checkinQualified" :size="14" aria-hidden="true" />
+            <Check v-else-if="checkinChecked" :size="14" aria-hidden="true" />
+            <CalendarCheck v-else :size="14" aria-hidden="true" />
+            <span class="checkin-trigger-label">{{ checkinLabel }}</span>
+            <span v-if="!checkinChecked" class="checkin-dot" aria-hidden="true"></span>
+          </button>
+          <button
             type="button"
             class="cmd-k-trigger"
             data-testid="command-palette-trigger"
@@ -966,6 +1043,18 @@ const currentYear = new Date().getFullYear()
   </Teleport>
   <CommandPalette v-if="activePath !== '/login'" v-model:open="commandPaletteOpen" :role="session.user.value?.role || 'STUDENT'" :is-dark="isDark" @toggle-theme="toggleTheme()" />
   <KeyboardShortcutsModal v-if="activePath !== '/login'" v-model:open="shortcutsHelpOpen" :role="session.user.value?.role || 'STUDENT'" />
+  <CheckinCalendarModal
+    v-if="showCheckinTrigger"
+    :open="checkinModalOpen"
+    :summary="checkin.summary.value"
+    :loading="checkin.loading.value"
+    :submitting="checkin.submitting.value"
+    :error="checkin.error.value"
+    :last-reward="checkin.lastReward.value"
+    @close="closeCheckinModal"
+    @checkin="checkin.checkInToday()"
+    @change-month="(month) => checkin.refresh(month)"
+  />
   <FocusTimerFloatingWidget
     :enabled="isStudent && activePath !== '/login'"
     :avoid-bottom-toast="Boolean(teacherNotifications.latestToast.value)"
