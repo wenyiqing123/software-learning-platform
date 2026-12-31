@@ -108,6 +108,14 @@ const currentMonthKey = computed(() => formatMonthKey(currentMonthParts.value.ye
 
 const isCurrentOrFutureMonth = computed(() => currentMonthKey.value >= todayMonthKey.value)
 
+interface CalendarSpacerCell {
+  kind: 'spacer'
+  key: string
+  position: 'leading' | 'trailing'
+}
+
+type CalendarGridSlot = ({ kind: 'day' } & CalendarDayCell) | CalendarSpacerCell
+
 // 计算当月 1 号在周一起始日历中的前置空白格数（周一=0，周日=6）
 const leadingSpacerCount = computed(() => {
   const { year, month } = currentMonthParts.value
@@ -119,6 +127,7 @@ const calendarDays = computed<CalendarDayCell[]>(() => {
   const summary = props.summary
   if (!summary) return []
 
+  const todayKey = summary.today.slice(0, 10)
   const { year, month } = currentMonthParts.value
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
   const monthPrefix = formatMonthKey(year, month)
@@ -133,8 +142,8 @@ const calendarDays = computed<CalendarDayCell[]>(() => {
   for (let day = 1; day <= daysInMonth; day++) {
     const date = `${monthPrefix}-${String(day).padStart(2, '0')}`
     const item = dayMap.get(date) ?? null
-    const isToday = date === summary.today
-    const isFuture = date > summary.today
+    const isToday = date === todayKey
+    const isFuture = date > todayKey
     const state: CalendarDayCell['state'] = item
       ? item.studyQualified
         ? 'golden'
@@ -168,6 +177,33 @@ const calendarDays = computed<CalendarDayCell[]>(() => {
     })
   }
   return cells
+})
+
+// 按每周 7 格分组成 row，补齐首尾占位格以严格满足 WAI-ARIA grid -> row -> gridcell 层级
+const calendarWeeks = computed<CalendarGridSlot[][]>(() => {
+  const days = calendarDays.value
+  if (!days.length) return []
+
+  const slots: CalendarGridSlot[] = []
+  for (let i = 0; i < leadingSpacerCount.value; i++) {
+    slots.push({ kind: 'spacer', key: `leading-${i}`, position: 'leading' })
+  }
+  for (const cell of days) {
+    slots.push({ kind: 'day', ...cell })
+  }
+  const remainder = slots.length % 7
+  if (remainder !== 0) {
+    const trailingCount = 7 - remainder
+    for (let i = 0; i < trailingCount; i++) {
+      slots.push({ kind: 'spacer', key: `trailing-${i}`, position: 'trailing' })
+    }
+  }
+
+  const weeks: CalendarGridSlot[][] = []
+  for (let i = 0; i < slots.length; i += 7) {
+    weeks.push(slots.slice(i, i + 7))
+  }
+  return weeks
 })
 
 const showRewardBanner = computed(() => Boolean(props.lastReward && !props.lastReward.alreadyCheckedIn))
@@ -304,7 +340,7 @@ function handleNextMonth() {
               </span>
               <div class="checkin-today-info">
                 <strong>今日已基础签到 (+5)</strong>
-                <p>再完成 1 节阅读 / 3 题练习 / 1 次复习即可点亮金星再 +10 分</p>
+                <p>再完成 1 节阅读 / 3 题练习 / 1 次复习 / 1 次闪卡即可点亮金星再 +10 分</p>
               </div>
             </div>
 
@@ -320,7 +356,7 @@ function handleNextMonth() {
             </div>
           </section>
 
-          <section class="checkin-calendar-panel" aria-label="月度签到日历">
+          <section class="checkin-calendar-panel" aria-label="月度签到日历" :aria-busy="loading">
             <div class="checkin-month-bar">
               <button
                 type="button"
@@ -345,39 +381,54 @@ function handleNextMonth() {
               </button>
             </div>
 
-            <div class="checkin-weekday-row" aria-hidden="true">
-              <span v-for="weekday in WEEKDAY_HEADERS" :key="weekday" class="checkin-weekday-cell">
-                {{ weekday }}
-              </span>
-            </div>
-
             <div class="checkin-calendar-grid" role="grid" :aria-label="`${displayMonthLabel}签到记录`">
-              <span
-                v-for="idx in leadingSpacerCount"
-                :key="`spacer-${idx}`"
-                class="checkin-day-spacer"
-                aria-hidden="true"
-              ></span>
+              <div class="checkin-weekday-row" role="row">
+                <span
+                  v-for="weekday in WEEKDAY_HEADERS"
+                  :key="weekday"
+                  class="checkin-weekday-cell"
+                  role="columnheader"
+                  :aria-label="`星期${weekday}`"
+                >
+                  {{ weekday }}
+                </span>
+              </div>
 
               <div
-                v-for="cell in calendarDays"
-                :key="cell.date"
-                role="gridcell"
-                class="checkin-day-cell"
-                :class="[
-                  `is-${cell.state}`,
-                  { 'is-today': cell.isToday, 'is-future': cell.isFuture },
-                ]"
-                :data-date="cell.date"
-                :aria-current="cell.isToday ? 'date' : undefined"
-                :aria-label="cell.ariaLabel"
+                v-for="(week, weekIdx) in calendarWeeks"
+                :key="`week-${weekIdx}`"
+                class="checkin-calendar-row"
+                role="row"
               >
-                <span class="checkin-day-num">{{ cell.day }}</span>
-                <span class="checkin-day-mark" aria-hidden="true">
-                  <Star v-if="cell.state === 'golden'" :size="12" />
-                  <Check v-else-if="cell.state === 'manual'" :size="12" />
-                  <span v-else class="checkin-day-dot"></span>
-                </span>
+                <template v-for="slot in week" :key="slot.kind === 'spacer' ? slot.key : slot.date">
+                  <span
+                    v-if="slot.kind === 'spacer'"
+                    class="checkin-day-spacer"
+                    role="gridcell"
+                    aria-disabled="true"
+                    :data-spacer="slot.position"
+                  ></span>
+
+                  <div
+                    v-else
+                    role="gridcell"
+                    class="checkin-day-cell"
+                    :class="[
+                      `is-${slot.state}`,
+                      { 'is-today': slot.isToday, 'is-future': slot.isFuture },
+                    ]"
+                    :data-date="slot.date"
+                    :aria-current="slot.isToday ? 'date' : undefined"
+                    :aria-label="slot.ariaLabel"
+                  >
+                    <span class="checkin-day-num">{{ slot.day }}</span>
+                    <span class="checkin-day-mark" aria-hidden="true">
+                      <Star v-if="slot.state === 'golden'" :size="12" />
+                      <Check v-else-if="slot.state === 'manual'" :size="12" />
+                      <span v-else class="checkin-day-dot"></span>
+                    </span>
+                  </div>
+                </template>
               </div>
             </div>
 
@@ -702,8 +753,14 @@ function handleNextMonth() {
   cursor: not-allowed;
 }
 
-.checkin-weekday-row,
 .checkin-calendar-grid {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.checkin-weekday-row,
+.checkin-calendar-row {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
@@ -878,8 +935,9 @@ function handleNextMonth() {
     padding: 10px;
   }
 
+  .checkin-calendar-grid,
   .checkin-weekday-row,
-  .checkin-calendar-grid {
+  .checkin-calendar-row {
     gap: 4px;
   }
 

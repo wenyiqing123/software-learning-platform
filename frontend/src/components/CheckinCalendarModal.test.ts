@@ -149,8 +149,27 @@ describe('CheckinCalendarModal and CheckinBadgeGrid', () => {
 
     const dialog = document.body.querySelector('[data-testid="checkin-calendar-dialog"]')!
     // 2026-12-01 是星期二，周一为第一列，因此前置 1 个占位格
-    const leadingSpacers = dialog.querySelectorAll('.checkin-day-spacer')
+    const leadingSpacers = dialog.querySelectorAll('[data-spacer="leading"]')
     expect(leadingSpacers).toHaveLength(1)
+
+    // 验证 WAI-ARIA 1.2 grid -> row -> columnheader/gridcell 层级完整性
+    const grid = dialog.querySelector('[role="grid"]')!
+    expect(grid).not.toBeNull()
+    const columnHeaders = Array.from(dialog.querySelectorAll('[role="columnheader"]'))
+    expect(columnHeaders).toHaveLength(7)
+    for (const header of columnHeaders) {
+      const row = header.closest('[role="row"]')
+      expect(row).not.toBeNull()
+      expect(grid.contains(row)).toBe(true)
+    }
+
+    const gridCells = Array.from(dialog.querySelectorAll('[role="gridcell"]'))
+    expect(gridCells).toHaveLength(35)
+    for (const cell of gridCells) {
+      const row = cell.closest('[role="row"]')
+      expect(row).not.toBeNull()
+      expect(grid.contains(row)).toBe(true)
+    }
 
     const dayCells = dialog.querySelectorAll('.checkin-day-cell')
     expect(dayCells).toHaveLength(31)
@@ -218,6 +237,7 @@ describe('CheckinCalendarModal and CheckinBadgeGrid', () => {
     })
     await flushPromises()
     expect(dialog.textContent).toContain('今日已基础签到 (+5)')
+    expect(dialog.textContent).toContain('1 次闪卡')
 
     await wrapper.setProps({
       summary: makeSummary({
@@ -247,6 +267,8 @@ describe('CheckinCalendarModal and CheckinBadgeGrid', () => {
 
     const prevBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="checkin-prev-month"]')!
     const nextBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="checkin-next-month"]')!
+    const calendarPanel = document.body.querySelector('.checkin-calendar-panel')!
+    expect(calendarPanel.getAttribute('aria-busy')).toBe('false')
     expect(nextBtn.disabled).toBe(false)
 
     prevBtn.click()
@@ -257,9 +279,14 @@ describe('CheckinCalendarModal and CheckinBadgeGrid', () => {
     await flushPromises()
     expect(wrapper.emitted('change-month')?.[1]).toEqual(['2026-02'])
 
-    await wrapper.setProps({ summary: makeSummary({ month: '2026-12', today: '2026-12-31' }) })
+    await wrapper.setProps({ loading: true })
     await flushPromises()
+    expect(calendarPanel.getAttribute('aria-busy')).toBe('true')
+    await wrapper.setProps({ loading: false, summary: makeSummary({ month: '2026-12', today: '2026-12-31T23:59:59+08:00' }) })
+    await flushPromises()
+    expect(calendarPanel.getAttribute('aria-busy')).toBe('false')
     expect(nextBtn.disabled).toBe(true)
+    expect(document.body.querySelector('[data-date="2026-12-31"]')?.classList.contains('is-today')).toBe(true)
 
     wrapper.unmount()
   })
