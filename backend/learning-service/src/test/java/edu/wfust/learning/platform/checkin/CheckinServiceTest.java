@@ -2,6 +2,7 @@ package edu.wfust.learning.platform.checkin;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
+import edu.wfust.learning.platform.LearningServiceApplication;
 import edu.wfust.learning.platform.cache.RedisCacheClient;
 import edu.wfust.learning.platform.cache.RedisKeys;
 import edu.wfust.learning.platform.checkin.CheckinModels.CheckinActionResponse;
@@ -10,6 +11,7 @@ import edu.wfust.learning.platform.checkin.CheckinModels.CheckinSummaryResponse;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.annotation.MapperScan;
@@ -32,6 +34,8 @@ import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 import javax.sql.DataSource;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -42,7 +46,13 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -69,6 +79,9 @@ class CheckinServiceTest {
     private Map<String, String> redisStore;
     private RedisCacheClient cache;
     private MutableClock clock;
+    private ExecutorService workerPool;
+    private List<CompletableFuture<Void>> pendingTasks;
+    private Executor trackingExecutor;
     private CheckinService service;
 
     @BeforeEach
@@ -134,7 +147,21 @@ class CheckinServiceTest {
         redisStore = new ConcurrentHashMap<>();
         cache = createInMemoryRedisCache(redisStore);
         clock = new MutableClock(Instant.parse("2026-12-31T02:00:00Z"), SHANGHAI);
-        service = new CheckinService(mapper, cache, clock, txManager);
+        workerPool = Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "test-checkin-worker");
+            t.setDaemon(true);
+            return t;
+        });
+        pendingTasks = new CopyOnWriteArrayList<>();
+        trackingExecutor = task -> pendingTasks.add(CompletableFuture.runAsync(task, workerPool));
+        service = new CheckinService(mapper, cache, clock, txManager, trackingExecutor);
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (workerPool != null) {
+            workerPool.shutdownNow();
+        }
     }
 
     @Test
@@ -223,18 +250,21 @@ class CheckinServiceTest {
         when(mockMapper.insertLog(any(Long.class), any(LocalDate.class), anyString(),
                 any(Boolean.class), anyString(), any(Integer.class), any(Integer.class), any(LocalDateTime.class)))
                 .thenThrow(new DuplicateKeyException("uk_user_checkin_date"));
-        when(mockMapper.upgradeLogToQualified(any(Long.class), any(LocalDate.class), anyString(), any(LocalDateTime.class)))
+        when(mockMapper.upgradeLogToQualified(any(Long.class), any(LocalDate.class), anyString(),
+                any(Integer.class), any(LocalDateTime.class)))
                 .thenAnswer(inv -> updateCalls.incrementAndGet() == 1 ? 1 : 0);
         when(mockMapper.findProfileForUpdate(7L))
                 .thenReturn(new CheckinMapper.ProfileRow(7L, 5, 1, 0, 1, 1, today));
         when(mockMapper.findBadges(7L)).thenReturn(List.of());
 
-        CheckinService unitService = new CheckinService(mockMapper, cache, clock, null);
+        CheckinService unitService = new CheckinService(mockMapper, cache, clock, null, trackingExecutor);
         unitService.recordStudyQualificationAfterCommit(7L, "REVIEW");
         unitService.recordStudyQualificationAfterCommit(7L, "REVIEW");
 
         assertThat(updateCalls.get()).isEqualTo(2);
         // 仅第一次 upgradeLogToQualified 返回 1 时才更新 profile 累计积分与金星天数
+        org.mockito.Mockito.verify(mockMapper, org.mockito.Mockito.times(2))
+                .upgradeLogToQualified(7L, today, "REVIEW", 10, LocalDateTime.of(2026, 12, 31, 10, 0));
         org.mockito.Mockito.verify(mockMapper, org.mockito.Mockito.times(1))
                 .updateProfile(7L, 15, 1, 1, 1, 1, today, LocalDateTime.of(2026, 12, 31, 10, 0));
     }
@@ -423,7 +453,8 @@ class CheckinServiceTest {
                     .isZero();
         });
 
-        // 主事务提交后，afterCommit 独立短事务已成功持久化金星签到（通过全新 JDBC 连接校验真实提交）
+        // 主事务提交后，等待独立工作线程完成真正独立短事务提交，并在全新 JDBC 连接上验证落盘
+        awaitPendingTasks();
         try (var conn = dataSource.getConnection();
              var stmt = conn.createStatement();
              var rs = stmt.executeQuery("SELECT COUNT(*) FROM user_checkin_log WHERE user_id = 7")) {
@@ -443,6 +474,51 @@ class CheckinServiceTest {
     }
 
     @Test
+    void studyQualificationRollsBackCompletelyWhenProfileUpdateFailsAfterCommit() throws Exception {
+        // 代理真实 MyBatis Mapper，仅在 updateProfile 时抛异常，验证独立工作线程事务完整回滚
+        CheckinMapper failingProfileMapper = (CheckinMapper) Proxy.newProxyInstance(
+                CheckinMapper.class.getClassLoader(),
+                new Class<?>[]{CheckinMapper.class},
+                (proxy, method, args) -> {
+                    if ("updateProfile".equals(method.getName())) {
+                        throw new RuntimeException("simulated profile update failure");
+                    }
+                    try {
+                        return method.invoke(mapper, args);
+                    } catch (InvocationTargetException ex) {
+                        throw ex.getCause();
+                    }
+                }
+        );
+        CheckinService failingService = new CheckinService(failingProfileMapper, cache, clock, txManager, trackingExecutor);
+
+        TransactionTemplate outerTx = new TransactionTemplate(txManager);
+        outerTx.executeWithoutResult(status -> {
+            jdbc.update("INSERT INTO quiz_attempt (user_id, question_id, is_correct, submitted_at) VALUES (7, 11, TRUE, ?)",
+                    LocalDateTime.of(2026, 12, 31, 9, 0));
+            failingService.recordStudyQualificationAfterCommit(7L, "READING");
+        });
+
+        awaitPendingTasks();
+
+        try (var conn = dataSource.getConnection(); var stmt = conn.createStatement()) {
+            try (var rs = stmt.executeQuery("SELECT COUNT(*) FROM user_checkin_log WHERE user_id = 7")) {
+                assertThat(rs.next()).isTrue();
+                assertThat(rs.getInt(1)).isZero();
+            }
+            try (var rs = stmt.executeQuery("SELECT COUNT(*) FROM user_checkin_profile WHERE user_id = 7")) {
+                assertThat(rs.next()).isTrue();
+                assertThat(rs.getInt(1)).isZero();
+            }
+            try (var rs = stmt.executeQuery("SELECT COUNT(*) FROM quiz_attempt WHERE user_id = 7")) {
+                assertThat(rs.next()).isTrue();
+                assertThat(rs.getInt(1)).isEqualTo(1);
+            }
+        }
+        assertThat(redisStore.get(RedisKeys.userCheckinVersion(7L))).isNull();
+    }
+
+    @Test
     void studyQualificationDoesNotRunWhenOuterTransactionRollsBack() {
         TransactionTemplate outerTx = new TransactionTemplate(txManager);
         assertThatThrownBy(() -> outerTx.executeWithoutResult(status -> {
@@ -452,18 +528,19 @@ class CheckinServiceTest {
             throw new RuntimeException("force outer rollback");
         })).isInstanceOf(RuntimeException.class);
 
+        assertThat(pendingTasks).isEmpty();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM quiz_attempt WHERE user_id = 7", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_checkin_log WHERE user_id = 7", Integer.class)).isZero();
     }
 
     @Test
-    void studyQualificationExceptionIsSwallowedAndNeverRollsBackOuterTransaction() {
+    void studyQualificationExceptionIsSwallowedAndNeverRollsBackOuterTransaction() throws Exception {
         CheckinMapper failingMapper = mock(CheckinMapper.class);
         when(failingMapper.insertLog(any(Long.class), any(LocalDate.class), anyString(),
                 any(Boolean.class), anyString(), any(Integer.class), any(Integer.class), any(LocalDateTime.class)))
                 .thenThrow(new RuntimeException("simulated checkin db error"));
 
-        CheckinService failingService = new CheckinService(failingMapper, cache, clock, txManager);
+        CheckinService failingService = new CheckinService(failingMapper, cache, clock, txManager, trackingExecutor);
         TransactionTemplate outerTx = new TransactionTemplate(txManager);
         outerTx.executeWithoutResult(status -> {
             jdbc.update("INSERT INTO quiz_attempt (user_id, question_id, is_correct, submitted_at) VALUES (7, 11, TRUE, ?)",
@@ -471,13 +548,62 @@ class CheckinServiceTest {
             failingService.recordStudyQualificationAfterCommit(7L, "REVIEW");
         });
 
+        awaitPendingTasks();
         // 主事务已正常提交
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM quiz_attempt WHERE user_id = 7", Integer.class))
                 .isEqualTo(1);
     }
 
     @Test
-    void checkinMapperIsRegisteredViaCheckinServiceMapperScanInLearningServiceStyleContext() {
+    void lockOrInitProfileThrowsWhenProfileStillMissingAfterDuplicateKey() {
+        CheckinMapper brokenMapper = mock(CheckinMapper.class);
+        when(brokenMapper.insertProfile(any(Long.class), any(LocalDateTime.class)))
+                .thenThrow(new DuplicateKeyException("uk_user_checkin_profile"));
+        when(brokenMapper.findProfileForUpdate(7L)).thenReturn(null);
+
+        CheckinService brokenService = new CheckinService(brokenMapper, cache, clock, txManager, trackingExecutor);
+        assertThatThrownBy(() -> brokenService.checkInToday(7L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("无法初始化签到账户: userId=7");
+    }
+
+    @Test
+    void outOfOrderOlderDateDoesNotOverwriteLastCheckinDateOrResetStreak() {
+        clock.setInstant(Instant.parse("2026-12-31T02:00:00Z"));
+        LocalDate newerDate = LocalDate.of(2026, 12, 31);
+        LocalDate olderDate = LocalDate.of(2026, 12, 30);
+
+        // 先模拟最新签到记录已推进到 2026-12-31（连续 5 天），再写入较早日期 2026-12-30
+        jdbc.update("""
+                INSERT INTO user_checkin_profile
+                    (user_id, total_points, total_checkin_days, total_qualified_days, current_streak, longest_streak, last_checkin_date)
+                VALUES (7, 25, 5, 0, 5, 5, ?)""", newerDate);
+        clock.setInstant(olderDate.atTime(10, 0).atZone(SHANGHAI).toInstant());
+
+        service.recordStudyQualificationAfterCommit(7L, "READING");
+
+        var profile = mapper.findProfile(7L);
+        assertThat(profile.lastCheckinDate()).isEqualTo(newerDate);
+        assertThat(profile.currentStreak()).isEqualTo(5);
+        assertThat(profile.longestStreak()).isEqualTo(5);
+        assertThat(profile.totalCheckinDays()).isEqualTo(6);
+        assertThat(profile.totalQualifiedDays()).isEqualTo(1);
+        assertThat(profile.totalPoints()).isEqualTo(40);
+    }
+
+    @Test
+    void checkinMapperIsRegisteredViaLearningServiceApplicationMapperScan() {
+        MapperScan scan = LearningServiceApplication.class.getAnnotation(MapperScan.class);
+        assertThat(scan).isNotNull();
+        assertThat(scan.basePackages()).containsExactlyInAnyOrder(
+                "edu.wfust.learning.platform.mapper",
+                "edu.wfust.learning.platform.auth",
+                "edu.wfust.learning.platform.notes",
+                "edu.wfust.learning.platform.search",
+                "edu.wfust.learning.platform.checkin"
+        );
+        assertThat(CheckinService.class.getAnnotation(MapperScan.class)).isNull();
+
         try (var ctx = new AnnotationConfigApplicationContext()) {
             ctx.register(TestScanConfig.class);
             ctx.refresh();
@@ -492,7 +618,16 @@ class CheckinServiceTest {
             basePackageClasses = CheckinService.class,
             excludeFilters = @ComponentScan.Filter(type = FilterType.ANNOTATION, classes = Configuration.class)
     )
-    @MapperScan(basePackages = {"edu.wfust.learning.platform.mapper"}, annotationClass = Mapper.class)
+    @MapperScan(
+            basePackages = {
+                    "edu.wfust.learning.platform.mapper",
+                    "edu.wfust.learning.platform.auth",
+                    "edu.wfust.learning.platform.notes",
+                    "edu.wfust.learning.platform.search",
+                    "edu.wfust.learning.platform.checkin"
+            },
+            annotationClass = Mapper.class
+    )
     static class TestScanConfig {
         @Bean
         DataSource dataSource() {
@@ -517,6 +652,17 @@ class CheckinServiceTest {
         PlatformTransactionManager txManager(DataSource ds) {
             return new DataSourceTransactionManager(ds);
         }
+    }
+
+    private void awaitPendingTasks() {
+        for (CompletableFuture<Void> future : pendingTasks) {
+            try {
+                future.get(5, TimeUnit.SECONDS);
+            } catch (Exception ex) {
+                throw new AssertionError("Async study qualification task failed or timed out", ex);
+            }
+        }
+        pendingTasks.clear();
     }
 
     private void insertAttempt(long userId, long questionId, LocalDateTime submittedAt) {

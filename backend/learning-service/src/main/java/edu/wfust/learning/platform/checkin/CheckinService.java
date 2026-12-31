@@ -12,8 +12,7 @@ import edu.wfust.learning.platform.checkin.CheckinModels.CheckinDayItem;
 import edu.wfust.learning.platform.checkin.CheckinModels.CheckinNextBadge;
 import edu.wfust.learning.platform.checkin.CheckinModels.CheckinSummaryResponse;
 import edu.wfust.learning.platform.checkin.CheckinModels.CheckinWeekDayItem;
-import org.apache.ibatis.annotations.Mapper;
-import org.mybatis.spring.annotation.MapperScan;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -41,15 +40,19 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
  * 每日双轨签到领域服务：处理主动签到、实质学习金星升级、里程碑徽章判定与版本化摘要缓存。
- * 由于 LearningServiceApplication 的显式 @MapperScan 未包含 checkin 包，在此补充扫描注册 CheckinMapper。
  */
 @Service
-@MapperScan(basePackageClasses = CheckinMapper.class, annotationClass = Mapper.class)
 public class CheckinService {
     private static final Logger log = LoggerFactory.getLogger(CheckinService.class);
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
@@ -59,6 +62,10 @@ public class CheckinService {
     private static final int QUALIFY_BONUS_POINTS = 10;
     private static final int AUTO_STUDY_TOTAL_POINTS = MANUAL_POINTS + QUALIFY_BONUS_POINTS;
     private static final int QUIZ_QUALIFY_THRESHOLD = 3;
+    private static final int QUALIFY_POOL_CORE = 1;
+    private static final int QUALIFY_POOL_MAX = 2;
+    private static final int QUALIFY_QUEUE_CAPACITY = 256;
+    private static final AtomicInteger WORKER_SEQ = new AtomicInteger(1);
     private static final Set<String> ALLOWED_REASONS = Set.of("READING", "QUIZ", "REVIEW", "FLASHCARD");
     private static final String[] WEEKDAY_LABELS = {"一", "二", "三", "四", "五", "六", "日"};
 
@@ -66,6 +73,8 @@ public class CheckinService {
     private final RedisCacheClient cache;
     private final Clock clock;
     private final TransactionTemplate txTemplate;
+    private final Executor qualificationExecutor;
+    private final boolean ownsExecutor;
 
     public CheckinService(
             CheckinMapper mapper,
@@ -73,10 +82,40 @@ public class CheckinService {
             Clock clock,
             PlatformTransactionManager txManager
     ) {
+        this(mapper, cache, clock, txManager, createDefaultQualificationExecutor(), true);
+    }
+
+    CheckinService(
+            CheckinMapper mapper,
+            RedisCacheClient cache,
+            Clock clock,
+            PlatformTransactionManager txManager,
+            Executor qualificationExecutor
+    ) {
+        this(
+                mapper,
+                cache,
+                clock,
+                txManager,
+                qualificationExecutor == null ? createDefaultQualificationExecutor() : qualificationExecutor,
+                qualificationExecutor == null
+        );
+    }
+
+    private CheckinService(
+            CheckinMapper mapper,
+            RedisCacheClient cache,
+            Clock clock,
+            PlatformTransactionManager txManager,
+            Executor qualificationExecutor,
+            boolean ownsExecutor
+    ) {
         this.mapper = mapper;
         this.cache = cache;
         this.clock = (clock == null ? Clock.system(SHANGHAI) : clock).withZone(SHANGHAI);
         this.txTemplate = txManager == null ? null : new TransactionTemplate(txManager);
+        this.qualificationExecutor = qualificationExecutor;
+        this.ownsExecutor = ownsExecutor;
     }
 
     @Autowired
@@ -94,16 +133,23 @@ public class CheckinService {
         );
     }
 
+    @PreDestroy
+    public void shutdownQualificationExecutor() {
+        if (ownsExecutor && qualificationExecutor instanceof ExecutorService executorService) {
+            executorService.shutdown();
+        }
+    }
+
     public CheckinSummaryResponse getSummary(long userId, String monthOrNull) {
-        YearMonth targetMonth = resolveMonth(monthOrNull);
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDate today = now.toLocalDate();
+        YearMonth targetMonth = resolveMonth(monthOrNull, today);
         String monthStr = targetMonth.toString();
         if (cache != null && cache.isAvailable()) {
-            LocalDateTime now = LocalDateTime.now(clock);
-            LocalDate today = now.toLocalDate();
             String todayStr = today.toString();
             Duration untilMidnight = Duration.between(now, today.plusDays(1).atStartOfDay());
             if (untilMidnight.compareTo(Duration.ofSeconds(1)) <= 0) {
-                return loadSummary(userId, targetMonth);
+                return loadSummary(userId, targetMonth, today);
             }
             Duration effectiveTtl = untilMidnight.compareTo(SUMMARY_CACHE_TTL) < 0 ? untilMidnight : SUMMARY_CACHE_TTL;
             String ver = cache.currentVersion(RedisKeys.userCheckinVersion(userId));
@@ -116,9 +162,9 @@ public class CheckinService {
                 cache.delete(key);
             }
             return cache.getOrLoad(key, CheckinSummaryResponse.class, effectiveTtl,
-                    () -> loadSummary(userId, targetMonth));
+                    () -> loadSummary(userId, targetMonth, today));
         }
-        return loadSummary(userId, targetMonth);
+        return loadSummary(userId, targetMonth, today);
     }
 
     public CheckinActionResponse checkInToday(long userId) {
@@ -133,25 +179,23 @@ public class CheckinService {
                 return new TxOutcome(true, 0, List.of());
             }
             ProfileRow profile = lockOrInitProfile(userId, now);
-            boolean continued = today.minusDays(1).equals(profile.lastCheckinDate());
-            int newStreak = continued ? profile.currentStreak() + 1 : 1;
-            int newLongest = Math.max(profile.longestStreak(), newStreak);
+            StreakUpdate streakUpdate = computeNextStreak(profile, today);
             int newTotalDays = profile.totalCheckinDays() + 1;
             int newTotalQualified = profile.totalQualifiedDays();
             int newTotalPoints = profile.totalPoints() + MANUAL_POINTS;
             mapper.updateProfile(
                     userId, newTotalPoints, newTotalDays, newTotalQualified,
-                    newStreak, newLongest, today, now
+                    streakUpdate.currentStreak(), streakUpdate.longestStreak(), streakUpdate.lastCheckinDate(), now
             );
             List<CheckinBadgeItem> newlyUnlocked = unlockNewBadges(
-                    userId, newTotalDays, newLongest, newTotalQualified, newTotalPoints, now
+                    userId, newTotalDays, streakUpdate.longestStreak(), newTotalQualified, newTotalPoints, now
             );
             bumpVersionAfterCommit(userId);
             return new TxOutcome(false, MANUAL_POINTS, newlyUnlocked);
         });
 
         // 事务提交后直接读取最新数据库快照构建响应，避免命中提交前的旧版本缓存
-        CheckinSummaryResponse freshSummary = loadSummary(userId, YearMonth.from(today));
+        CheckinSummaryResponse freshSummary = loadSummary(userId, YearMonth.from(today), today);
         return new CheckinActionResponse(
                 outcome.alreadyCheckedIn(),
                 outcome.pointsAwarded(),
@@ -168,10 +212,11 @@ public class CheckinService {
         if (!ALLOWED_REASONS.contains(normalized)) {
             return;
         }
+        LocalDateTime now = LocalDateTime.now(clock);
         scheduleAfterCommit(() -> {
             try {
                 runInTx(() -> {
-                    executeStudyQualification(userId, normalized);
+                    executeStudyQualification(userId, normalized, now);
                     return null;
                 });
             } catch (RuntimeException ex) {
@@ -182,15 +227,16 @@ public class CheckinService {
     }
 
     public void recordQuizAttemptQualificationAfterCommit(long userId) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDate today = now.toLocalDate();
+        LocalDateTime todayStart = today.atStartOfDay();
+        LocalDateTime tomorrowStart = today.plusDays(1).atStartOfDay();
         scheduleAfterCommit(() -> {
             try {
                 runInTx(() -> {
-                    LocalDate today = LocalDate.now(clock);
-                    LocalDateTime todayStart = today.atStartOfDay();
-                    LocalDateTime tomorrowStart = today.plusDays(1).atStartOfDay();
                     int count = mapper.countTodayQualifiedQuizAttempts(userId, todayStart, tomorrowStart);
                     if (count >= QUIZ_QUALIFY_THRESHOLD) {
-                        executeStudyQualification(userId, "QUIZ");
+                        executeStudyQualification(userId, "QUIZ", now);
                     }
                     return null;
                 });
@@ -201,8 +247,7 @@ public class CheckinService {
         });
     }
 
-    private void executeStudyQualification(long userId, String reason) {
-        LocalDateTime now = LocalDateTime.now(clock);
+    private void executeStudyQualification(long userId, String reason, LocalDateTime now) {
         LocalDate today = now.toLocalDate();
         boolean insertedAuto = false;
         try {
@@ -214,22 +259,20 @@ public class CheckinService {
 
         if (insertedAuto) {
             ProfileRow profile = lockOrInitProfile(userId, now);
-            boolean continued = today.minusDays(1).equals(profile.lastCheckinDate());
-            int newStreak = continued ? profile.currentStreak() + 1 : 1;
-            int newLongest = Math.max(profile.longestStreak(), newStreak);
+            StreakUpdate streakUpdate = computeNextStreak(profile, today);
             int newTotalDays = profile.totalCheckinDays() + 1;
             int newTotalQualified = profile.totalQualifiedDays() + 1;
             int newTotalPoints = profile.totalPoints() + AUTO_STUDY_TOTAL_POINTS;
             mapper.updateProfile(
                     userId, newTotalPoints, newTotalDays, newTotalQualified,
-                    newStreak, newLongest, today, now
+                    streakUpdate.currentStreak(), streakUpdate.longestStreak(), streakUpdate.lastCheckinDate(), now
             );
-            unlockNewBadges(userId, newTotalDays, newLongest, newTotalQualified, newTotalPoints, now);
+            unlockNewBadges(userId, newTotalDays, streakUpdate.longestStreak(), newTotalQualified, newTotalPoints, now);
             bumpVersionAfterCommit(userId);
             return;
         }
 
-        int upgraded = mapper.upgradeLogToQualified(userId, today, reason, now);
+        int upgraded = mapper.upgradeLogToQualified(userId, today, reason, QUALIFY_BONUS_POINTS, now);
         if (upgraded == 1) {
             ProfileRow profile = lockOrInitProfile(userId, now);
             int newTotalDays = profile.totalCheckinDays();
@@ -245,8 +288,7 @@ public class CheckinService {
         }
     }
 
-    private CheckinSummaryResponse loadSummary(long userId, YearMonth targetMonth) {
-        LocalDate today = LocalDate.now(clock);
+    private CheckinSummaryResponse loadSummary(long userId, YearMonth targetMonth, LocalDate today) {
         ProfileRow profile = mapper.findProfile(userId);
         int totalPoints = profile == null ? 0 : profile.totalPoints();
         int totalCheckinDays = profile == null ? 0 : profile.totalCheckinDays();
@@ -356,6 +398,20 @@ public class CheckinService {
         );
     }
 
+    private record StreakUpdate(int currentStreak, int longestStreak, LocalDate lastCheckinDate) { }
+
+    private StreakUpdate computeNextStreak(ProfileRow profile, LocalDate today) {
+        LocalDate lastDate = profile.lastCheckinDate();
+        if (lastDate != null && lastDate.isAfter(today)) {
+            // 乱序较早日期写入时不得倒退覆盖 last_checkin_date 或重置连续签到
+            return new StreakUpdate(profile.currentStreak(), profile.longestStreak(), lastDate);
+        }
+        boolean continued = today.minusDays(1).equals(lastDate);
+        int newStreak = continued ? profile.currentStreak() + 1 : 1;
+        int newLongest = Math.max(profile.longestStreak(), newStreak);
+        return new StreakUpdate(newStreak, newLongest, today);
+    }
+
     private ProfileRow lockOrInitProfile(long userId, LocalDateTime now) {
         ProfileRow profile = mapper.findProfileForUpdate(userId);
         if (profile != null) {
@@ -368,7 +424,7 @@ public class CheckinService {
         }
         profile = mapper.findProfileForUpdate(userId);
         if (profile == null) {
-            return new ProfileRow(userId, 0, 0, 0, 0, 0, null);
+            throw new IllegalStateException("无法初始化签到账户: userId=" + userId);
         }
         return profile;
     }
@@ -411,9 +467,9 @@ public class CheckinService {
         return newlyUnlocked;
     }
 
-    private YearMonth resolveMonth(String monthOrNull) {
+    private YearMonth resolveMonth(String monthOrNull, LocalDate today) {
         if (monthOrNull == null || monthOrNull.isBlank()) {
-            return YearMonth.now(clock);
+            return YearMonth.from(today);
         }
         String trimmed = monthOrNull.trim();
         if (!YEAR_MONTH_PATTERN.matcher(trimmed).matches()) {
@@ -437,24 +493,34 @@ public class CheckinService {
         if (TransactionSynchronizationManager.isActualTransactionActive()
                 && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                private boolean committed;
-
                 @Override
                 public void afterCommit() {
-                    committed = true;
-                }
-
-                @Override
-                public void afterCompletion(int status) {
-                    // 在 afterCompletion 中外层连接已解绑并归还连接池，避免 PROPAGATION_REQUIRED 误入已提交旧事务
-                    if (committed && status == TransactionSynchronization.STATUS_COMMITTED) {
-                        action.run();
+                    // 投递至独立有界工作线程，确保完全脱离外层 ThreadLocal ConnectionHolder
+                    try {
+                        qualificationExecutor.execute(action);
+                    } catch (RuntimeException ex) {
+                        log.warn("Failed to submit study qualification task to worker pool: {}", ex.getMessage());
                     }
                 }
             });
             return;
         }
         action.run();
+    }
+
+    private static ExecutorService createDefaultQualificationExecutor() {
+        return new ThreadPoolExecutor(
+                QUALIFY_POOL_CORE,
+                QUALIFY_POOL_MAX,
+                60L, TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(QUALIFY_QUEUE_CAPACITY),
+                runnable -> {
+                    Thread thread = new Thread(runnable, "checkin-qualify-" + WORKER_SEQ.getAndIncrement());
+                    thread.setDaemon(true);
+                    return thread;
+                },
+                (task, executor) -> log.warn("Study qualification check-in queue full; task dropped")
+        );
     }
 
     private <T> T runInTx(Supplier<T> action) {

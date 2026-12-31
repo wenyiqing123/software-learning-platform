@@ -9,7 +9,7 @@ import org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoCon
 
 @SpringBootApplication(exclude = UserDetailsServiceAutoConfiguration.class)
 @EnableConfigurationProperties(ElasticsearchProperties.class)
-@MapperScan(basePackages = {"edu.wfust.learning.platform.mapper", "edu.wfust.learning.platform.auth", "edu.wfust.learning.platform.notes", "edu.wfust.learning.platform.search"}, annotationClass = org.apache.ibatis.annotations.Mapper.class)
+@MapperScan(basePackages = {"edu.wfust.learning.platform.mapper", "edu.wfust.learning.platform.auth", "edu.wfust.learning.platform.notes", "edu.wfust.learning.platform.search", "edu.wfust.learning.platform.checkin"}, annotationClass = org.apache.ibatis.annotations.Mapper.class)
 public class LearningServiceApplication {
     public static void main(String[] args) {
         SpringApplication.run(LearningServiceApplication.class, args);

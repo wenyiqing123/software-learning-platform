@@ -98,7 +98,7 @@ public interface CheckinMapper {
             UPDATE user_checkin_log
             SET study_qualified = TRUE,
                 qualified_reason = #{reason},
-                bonus_points = 10,
+                bonus_points = #{bonusPoints},
                 updated_at = #{now}
             WHERE user_id = #{userId}
               AND checkin_date = #{checkinDate}
@@ -108,6 +108,7 @@ public interface CheckinMapper {
             @Param("userId") long userId,
             @Param("checkinDate") LocalDate checkinDate,
             @Param("reason") String reason,
+            @Param("bonusPoints") int bonusPoints,
             @Param("now") LocalDateTime now
     );
 
