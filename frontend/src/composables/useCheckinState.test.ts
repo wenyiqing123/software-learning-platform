@@ -241,7 +241,7 @@ describe('useCheckinState', () => {
     window.dispatchEvent(new Event('learning:changed'))
     await vi.advanceTimersByTimeAsync(2000)
 
-    // 3. 对照实验运行页 /experiment-run
+    // 3. 对照实验运行页 /experiment-run 与尾斜杠 /experiment-run/
     localStorage.setItem('slp-access-token', 'student-jwt-token')
     localStorage.setItem('slp-user-role', 'STUDENT')
     window.history.pushState({}, '', '/experiment-run')
@@ -250,7 +250,118 @@ describe('useCheckinState', () => {
     window.dispatchEvent(new Event('learning:changed'))
     await vi.advanceTimersByTimeAsync(2000)
 
+    window.history.pushState({}, '', '/experiment-run/')
+    expect(await state.refresh()).toBeNull()
+    expect(await state.checkInToday()).toBeNull()
+    window.dispatchEvent(new Event('learning:changed'))
+    await vi.advanceTimersByTimeAsync(2000)
+
     expect(clientMocks.checkinSummary).not.toHaveBeenCalled()
     expect(clientMocks.checkinToday).not.toHaveBeenCalled()
+  })
+
+  it('skips requests safely when localStorage throws', async () => {
+    const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage unavailable')
+    })
+    try {
+      const state = useCheckinState()
+      expect(await state.refresh()).toBeNull()
+      expect(await state.checkInToday()).toBeNull()
+      expect(clientMocks.checkinSummary).not.toHaveBeenCalled()
+      expect(clientMocks.checkinToday).not.toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('keeps reward and skips debounce refresh when learning:changed fires during in-flight checkInToday', async () => {
+    vi.useFakeTimers()
+    let resolveStaleRefresh!: (value: CheckinSummary) => void
+    let resolveCheckin!: (value: CheckinActionResult) => void
+    const staleRefreshPromise = new Promise<CheckinSummary>((resolve) => {
+      resolveStaleRefresh = resolve
+    })
+    const checkinPromise = new Promise<CheckinActionResult>((resolve) => {
+      resolveCheckin = resolve
+    })
+
+    clientMocks.checkinSummary.mockReturnValueOnce(staleRefreshPromise)
+    clientMocks.checkinToday.mockReturnValueOnce(checkinPromise)
+
+    const state = useCheckinState()
+    const staleRefresh = state.refresh('2026-12')
+    const actionPromise = state.checkInToday()
+
+    // 签到提交在飞期间触发 learning:changed 并跨越 1500ms 防抖窗口，不应发起新的刷新
+    window.dispatchEvent(new Event('learning:changed'))
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(clientMocks.checkinSummary).toHaveBeenCalledTimes(1)
+
+    // 签到提交完成应保留奖励结果，且递增 requestSeq 丢弃稍后到达的旧 refresh 响应
+    const actionResult = buildActionResult()
+    resolveCheckin(actionResult)
+    const returned = await actionPromise
+    expect(returned).toEqual(actionResult)
+    expect(state.lastReward.value).toEqual(actionResult)
+    expect(state.summary.value).toEqual(actionResult.summary)
+    expect(state.loading.value).toBe(false)
+    expect(state.submitting.value).toBe(false)
+
+    resolveStaleRefresh(buildSummary({ month: '2026-12', checkedInToday: false, totalPoints: 20 }))
+    await staleRefresh
+    expect(state.summary.value).toEqual(actionResult.summary)
+  })
+
+  it('does not discard checkInToday reward when a concurrent refresh starts while submitting', async () => {
+    let resolveCheckin!: (value: CheckinActionResult) => void
+    const checkinPromise = new Promise<CheckinActionResult>((resolve) => {
+      resolveCheckin = resolve
+    })
+    clientMocks.checkinToday.mockReturnValueOnce(checkinPromise)
+    clientMocks.checkinSummary.mockResolvedValueOnce(buildSummary({ month: '2026-12', totalPoints: 20 }))
+
+    const state = useCheckinState()
+    const actionPromise = state.checkInToday()
+    await state.refresh('2026-12')
+
+    const actionResult = buildActionResult()
+    resolveCheckin(actionResult)
+    const returned = await actionPromise
+
+    expect(returned).toEqual(actionResult)
+    expect(state.lastReward.value).toEqual(actionResult)
+    expect(state.summary.value).toEqual(actionResult.summary)
+  })
+
+  it('syncs activeMonth to res.summary.month when checking in from a historical month', async () => {
+    clientMocks.checkinSummary.mockResolvedValueOnce(buildSummary({ month: '2026-11', totalPoints: 15 }))
+    clientMocks.checkinToday.mockResolvedValueOnce(
+      buildActionResult({
+        summary: buildSummary({ month: '2026-12', checkedInToday: true, totalPoints: 25 }),
+      }),
+    )
+
+    const state = useCheckinState()
+    await state.refresh('2026-11')
+    expect(state.activeMonth.value).toBe('2026-11')
+
+    await state.checkInToday()
+    expect(state.activeMonth.value).toBe('2026-12')
+    expect(state.summary.value?.month).toBe('2026-12')
+  })
+
+  it('sets error and resets loading and submitting on API failures', async () => {
+    clientMocks.checkinSummary.mockRejectedValueOnce(new Error('network error'))
+    clientMocks.checkinToday.mockRejectedValueOnce(new Error('server error'))
+
+    const state = useCheckinState()
+    expect(await state.refresh()).toBeNull()
+    expect(state.loading.value).toBe(false)
+    expect(state.error.value).toBe('签到状态加载失败，请稍后重试')
+
+    expect(await state.checkInToday()).toBeNull()
+    expect(state.submitting.value).toBe(false)
+    expect(state.error.value).toBe('签到未完成，请稍后重试')
   })
 })

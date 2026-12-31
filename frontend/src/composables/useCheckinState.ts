@@ -12,6 +12,7 @@ const lastReward = ref<CheckinActionResult | null>(null)
 const activeMonth = ref('')
 
 let requestSeq = 0
+let resetSeq = 0
 let submitSeq = 0
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 let listenersBound = false
@@ -30,13 +31,17 @@ function canFetchStudentCheckin(): boolean {
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
     return false
   }
-  if (!localStorage.getItem('slp-access-token')) {
+  try {
+    if (!localStorage.getItem('slp-access-token')) {
+      return false
+    }
+    if (localStorage.getItem('slp-user-role') !== 'STUDENT') {
+      return false
+    }
+  } catch {
     return false
   }
-  if (localStorage.getItem('slp-user-role') !== 'STUDENT') {
-    return false
-  }
-  return window.location.pathname !== '/experiment-run'
+  return window.location.pathname.replace(/\/+$/, '') !== '/experiment-run'
 }
 
 /**
@@ -44,6 +49,7 @@ function canFetchStudentCheckin(): boolean {
  */
 export function resetCheckinState(): void {
   clearDebounceTimer()
+  resetSeq++
   requestSeq++
   submitSeq++
   summary.value = null
@@ -98,24 +104,27 @@ async function checkInToday(): Promise<CheckinActionResult | null> {
   if (submitting.value || !canFetchStudentCheckin()) {
     return null
   }
-  const seq = ++requestSeq
+  clearDebounceTimer()
+  const myResetSeq = resetSeq
   const actionId = ++submitSeq
   submitting.value = true
-  loading.value = false
   error.value = ''
   try {
     const res = await learningApi.checkinToday()
-    if (seq !== requestSeq) {
+    if (myResetSeq !== resetSeq) {
       return null
     }
+    // 签到提交返回最新汇总时递增 requestSeq，避免更早在飞的 refresh() 覆盖签到后状态
+    requestSeq++
+    loading.value = false
     summary.value = res.summary
     lastReward.value = res
-    if (!activeMonth.value && res.summary?.month) {
+    if (res.summary?.month) {
       activeMonth.value = res.summary.month
     }
     return res
   } catch (cause) {
-    if (seq === requestSeq) {
+    if (myResetSeq === resetSeq) {
       error.value = apiError(cause, '签到未完成，请稍后重试')
     }
     return null
@@ -140,9 +149,10 @@ function handleLearningChanged(): void {
   clearDebounceTimer()
   debounceTimer = setTimeout(() => {
     debounceTimer = null
-    if (canFetchStudentCheckin()) {
-      void refresh(activeMonth.value || undefined)
+    if (submitting.value || !canFetchStudentCheckin()) {
+      return
     }
+    void refresh(activeMonth.value || undefined)
   }, LEARNING_CHANGED_DEBOUNCE_MS)
 }
 
