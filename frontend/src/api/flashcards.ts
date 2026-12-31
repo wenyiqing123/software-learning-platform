@@ -18,6 +18,9 @@ export interface FlashcardItem {
   due: boolean
   nextDueAt?: string | null
   lastReviewedAt?: string | null
+  stabilityDays?: number | null
+  difficulty?: number | null
+  implicitCredits?: string[]
 }
 
 export const flashcards = (params?: { courseId?: number; dueOnly?: boolean }) =>

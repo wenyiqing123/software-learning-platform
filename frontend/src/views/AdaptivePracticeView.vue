@@ -69,10 +69,16 @@ function difficulty(value?: number) {
 }
 
 function reasonLabel(item: AdaptivePracticeItem) {
+  if (item.selectionTag) return item.selectionTag
   if (item.due) return '到期复习'
   if (item.wrongCount > 0) return '错题巩固'
   if (mastery(item) < 60) return '薄弱知识点'
   return '先修关系补强'
+}
+
+function predictedRateText(item: AdaptivePracticeItem) {
+  if (typeof item.predictedCorrectRate !== 'number' || !Number.isFinite(item.predictedCorrectRate)) return ''
+  return `预计答对率 ${Math.round(item.predictedCorrectRate * 100)}%`
 }
 
 onMounted(() => {
@@ -169,6 +175,7 @@ onMounted(() => {
               <span>掌握度 {{ mastery(item) }}%</span>
               <span>答错 {{ item.wrongCount }} 次</span>
               <span>{{ difficulty(item.difficulty) }}</span>
+              <span v-if="predictedRateText(item)">{{ predictedRateText(item) }}</span>
               <span v-if="item.due" class="due-label"><Clock3 :size="12" />已到期</span>
             </div>
             <p class="adaptive-deck-reason">{{ item.reason }}</p>
@@ -192,7 +199,7 @@ onMounted(() => {
           <div class="adaptive-copy">
             <div class="adaptive-top"><span class="eyebrow">{{ item.knowledgePointName || '课程知识点' }}</span><span class="adaptive-score">排序分 {{ item.score }}</span></div>
             <h2>{{ item.stem }}</h2>
-            <div class="adaptive-meta"><span>{{ reasonLabel(item) }}</span><span>掌握度 {{ mastery(item) }}%</span><span>答错 {{ item.wrongCount }} 次</span><span>{{ difficulty(item.difficulty) }}</span><span v-if="item.due" class="due-label"><Clock3 :size="12" />已到期</span></div>
+            <div class="adaptive-meta"><span>{{ reasonLabel(item) }}</span><span>掌握度 {{ mastery(item) }}%</span><span>答错 {{ item.wrongCount }} 次</span><span>{{ difficulty(item.difficulty) }}</span><span v-if="predictedRateText(item)">{{ predictedRateText(item) }}</span><span v-if="item.due" class="due-label"><Clock3 :size="12" />已到期</span></div>
           <p>{{ item.reason }}</p>
           </div>
           <button class="button button-dark button-small" :data-testid="'adaptive-start-' + item.questionId" @click="start(item)">开始练习<ArrowRight :size="14" /></button>

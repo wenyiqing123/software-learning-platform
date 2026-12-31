@@ -28,7 +28,8 @@ public final class EpisodicMemoryModels {
         COUNTERFACTUAL_CHALLENGE("反事实边界追问"),
         BLACKBOX_TEST_LAB("黑盒测试工作台"),
         SRS_AMBIGUITY_CLINIC("需求歧义诊所"),
-        KG_PARSONS_PUZZLE("图谱拼装演练");
+        KG_PARSONS_PUZZLE("图谱拼装演练"),
+        INTERACTIVE_DEBUG_LAB("交互断点调试");
 
         private final String label;
 
@@ -67,23 +68,58 @@ public final class EpisodicMemoryModels {
             int occurrenceCount,
             int verifiedCount,
             int targetVerifyCount,
-            String updatedAt
+            String updatedAt,
+            String firstObservedAt,
+            String invalidatedAt,
+            int relapseCount,
+            List<String> linkedEntryIds,
+            String evolutionStatus
     ) {
+        public EpisodicMisconceptionEntry {
+            linkedEntryIds = linkedEntryIds == null ? List.of() : List.copyOf(linkedEntryIds);
+            relapseCount = Math.max(0, relapseCount);
+            if (firstObservedAt == null || firstObservedAt.isBlank()) {
+                firstObservedAt = updatedAt == null ? "" : updatedAt;
+            }
+            if (evolutionStatus == null || evolutionStatus.isBlank()) {
+                evolutionStatus = (invalidatedAt != null && !invalidatedAt.isBlank()) ? "RESOLVED" : (relapseCount > 0 ? "RELAPSED" : "ACTIVE");
+            }
+        }
+
+        public EpisodicMisconceptionEntry(
+                String entryId, String subject, String predicate, String object,
+                String tripleKey, String knowledgePoint, String source, String sourceLabel,
+                int occurrenceCount, int verifiedCount, int targetVerifyCount, String updatedAt
+        ) {
+            this(entryId, subject, predicate, object, tripleKey, knowledgePoint, source, sourceLabel,
+                    occurrenceCount, verifiedCount, targetVerifyCount, updatedAt,
+                    updatedAt, null, 0, List.of(), "ACTIVE");
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record EpisodicMemorySnapshot(
             List<EpisodicMisconceptionEntry> activeEntries,
             int totalGraduatedCount,
-            String updatedAt
+            String updatedAt,
+            List<EpisodicMisconceptionEntry> resolvedHistory
     ) {
         public EpisodicMemorySnapshot {
             activeEntries = activeEntries == null ? List.of() : List.copyOf(activeEntries);
+            resolvedHistory = resolvedHistory == null ? List.of() : List.copyOf(resolvedHistory);
             totalGraduatedCount = Math.max(0, totalGraduatedCount);
         }
 
+        public EpisodicMemorySnapshot(
+                List<EpisodicMisconceptionEntry> activeEntries,
+                int totalGraduatedCount,
+                String updatedAt
+        ) {
+            this(activeEntries, totalGraduatedCount, updatedAt, List.of());
+        }
+
         public static EpisodicMemorySnapshot empty() {
-            return new EpisodicMemorySnapshot(List.of(), 0, "");
+            return new EpisodicMemorySnapshot(List.of(), 0, "", List.of());
         }
     }
 

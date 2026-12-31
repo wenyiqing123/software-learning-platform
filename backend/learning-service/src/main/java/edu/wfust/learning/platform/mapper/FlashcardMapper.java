@@ -122,6 +122,49 @@ public interface FlashcardMapper {
         @Param("reviewedAt") LocalDateTime reviewedAt
     );
 
+    @Select("""
+        SELECT prerequisites_json
+        FROM knowledge_point
+        WHERE id = #{knowledgePointId} AND enabled = TRUE
+        """)
+    String findPrerequisitesJson(@Param("knowledgePointId") long knowledgePointId);
+
+    @Select("""
+        SELECT kp.id AS knowledgePointId, kp.name AS name,
+               km.last_studied_at AS lastStudiedAt,
+               fr.next_due_at AS nextDueAt,
+               COALESCE(fr.interval_minutes, 0) AS intervalMinutes
+        FROM knowledge_point kp
+        LEFT JOIN knowledge_mastery km ON km.knowledge_point_id = kp.id AND km.user_id = #{userId}
+        LEFT JOIN flashcard_review_state fr ON fr.knowledge_point_id = kp.id AND fr.user_id = #{userId}
+        WHERE kp.id = #{knowledgePointId} AND kp.enabled = TRUE
+        """)
+    PrereqStateRow findPrereqState(
+        @Param("userId") long userId,
+        @Param("knowledgePointId") long knowledgePointId
+    );
+
+    @Update("""
+        UPDATE flashcard_review_state
+        SET next_due_at = #{nextDueAt},
+            updated_at = #{updatedAt}
+        WHERE user_id = #{userId} AND knowledge_point_id = #{knowledgePointId}
+        """)
+    int extendDueAt(
+        @Param("userId") long userId,
+        @Param("knowledgePointId") long knowledgePointId,
+        @Param("nextDueAt") LocalDateTime nextDueAt,
+        @Param("updatedAt") LocalDateTime updatedAt
+    );
+
+    record PrereqStateRow(
+        Long knowledgePointId,
+        String name,
+        LocalDateTime lastStudiedAt,
+        LocalDateTime nextDueAt,
+        Integer intervalMinutes
+    ) { }
+
     record FlashcardRow(
         Long knowledgePointId,
         Long courseId,

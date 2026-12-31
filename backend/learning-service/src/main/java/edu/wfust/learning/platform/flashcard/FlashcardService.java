@@ -21,7 +21,9 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -92,8 +94,17 @@ public class FlashcardService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "知识点不存在或已停用");
         }
         LocalDateTime now = LocalDateTime.now(clock);
-        // 与 SpacedReviewPolicy 共用透明固定间隔：0=10分钟，1=1天，2=3天，3=7天
-        int intervalMinutes = policy.nextIntervalMinutes(recallRating, recallRating > 0);
+        List<FlashcardMapper.FlashcardRow> prevRows = mapper.findCards(userId, null, knowledgePointId, now);
+        FlashcardMapper.FlashcardRow prev = prevRows.isEmpty() ? null : prevRows.getFirst();
+        int prevReviewCount = prev == null || prev.reviewCount() == null ? 0 : prev.reviewCount();
+        int prevIntervalMinutes = prev == null || prev.intervalMinutes() == null ? 0 : prev.intervalMinutes();
+        double elapsedDays = prev == null || prev.lastReviewedAt() == null
+                ? 0.0
+                : Math.max(0.0, Duration.between(prev.lastReviewedAt(), now).toMinutes() / 1440.0);
+
+        // 基于 FSRS-DSR 动态记忆稳定性计算复习间隔（首次复习沿用 10m/1d/3d/7d 先验）
+        var dsr = policy.scheduleDsr(recallRating, recallRating > 0, prevIntervalMinutes, prevReviewCount, 0, elapsedDays);
+        int intervalMinutes = dsr.intervalMinutes();
         LocalDateTime nextDueAt = now.plusMinutes(intervalMinutes);
         int updated = mapper.updateState(userId, knowledgePointId, recallRating, intervalMinutes, nextDueAt, now);
         if (updated == 0) {
@@ -104,8 +115,10 @@ public class FlashcardService {
                 mapper.updateState(userId, knowledgePointId, recallRating, intervalMinutes, nextDueAt, now);
             }
         }
+        List<String> implicitCredits = List.of();
         if (recallRating >= 2) {
             mapper.touchMasteryStudiedAt(userId, knowledgePointId, now);
+            implicitCredits = propagateImplicitPrerequisiteCredits(userId, knowledgePointId, now);
         }
         if (eventPublisher != null) {
             eventPublisher.publishFlashcardReviewed(userId, knowledgePointId);
@@ -128,7 +141,7 @@ public class FlashcardService {
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "知识点不存在或已停用");
         }
-        return toView(rows.getFirst(), now);
+        return toView(rows.getFirst(), now, dsr.stabilityDays(), dsr.difficulty(), implicitCredits);
     }
 
     @Transactional
@@ -161,10 +174,27 @@ public class FlashcardService {
     }
 
     private FlashcardView toView(FlashcardMapper.FlashcardRow row, LocalDateTime now) {
+        double stabilityDays = row.intervalMinutes() == null || row.intervalMinutes() <= 0
+                ? 0.0
+                : Math.round((row.intervalMinutes() / 1440.0) * 100.0) / 100.0;
+        return toView(row, now, stabilityDays, null, List.of());
+    }
+
+    private FlashcardView toView(
+            FlashcardMapper.FlashcardRow row,
+            LocalDateTime now,
+            double stabilityDays,
+            Double difficulty,
+            List<String> implicitCredits
+    ) {
         boolean isDue = row.nextDueAt() == null || !row.nextDueAt().isAfter(now);
         double rawMastery = row.masteryScore() == null ? 0.0 : row.masteryScore().doubleValue();
         Double peakMastery = row.peakMastery() == null ? null : row.peakMastery().doubleValue();
-        double effectiveMastery = retentionPolicy.evaluate(rawMastery, peakMastery, row.lastStudiedAt(), clock).effectiveMastery();
+        int reviewCount = row.reviewCount() == null ? 0 : row.reviewCount();
+        int intervalMinutes = row.intervalMinutes() == null ? 0 : row.intervalMinutes();
+        double effectiveMastery = retentionPolicy
+                .evaluateDsr(rawMastery, peakMastery, row.lastStudiedAt(), reviewCount, intervalMinutes, clock)
+                .effectiveMastery();
         return new FlashcardView(
             row.knowledgePointId(),
             row.courseId(),
@@ -178,12 +208,66 @@ public class FlashcardService {
             row.summary() == null ? "" : row.summary(),
             (int) Math.round(effectiveMastery),
             row.recallRating(),
-            row.reviewCount() == null ? 0 : row.reviewCount(),
+            reviewCount,
             row.intervalMinutes(),
             isDue,
             row.nextDueAt(),
-            row.lastReviewedAt()
+            row.lastReviewedAt(),
+            stabilityDays,
+            difficulty,
+            implicitCredits == null ? List.of() : implicitCredits
         );
+    }
+
+    /**
+     * FIRe（Fractional Implicit Repetition）一跳先修隐式巩固：
+     * 复习高阶知识点且回忆达标（评分 >= 2）时，按 0.35 衰减系数温和推进直接先修节点的保持时钟与临期闪卡到期时间。
+     */
+    private List<String> propagateImplicitPrerequisiteCredits(long userId, long knowledgePointId, LocalDateTime now) {
+        String rawPrereqs = mapper.findPrerequisitesJson(knowledgePointId);
+        List<Long> prereqIds = readPrerequisiteIds(rawPrereqs);
+        if (prereqIds.isEmpty()) return List.of();
+        List<String> credited = new ArrayList<>();
+        double fireAlpha = 0.35;
+        for (Long prereqId : prereqIds) {
+            if (prereqId == null || prereqId == knowledgePointId) continue;
+            FlashcardMapper.PrereqStateRow state = mapper.findPrereqState(userId, prereqId);
+            if (state == null) continue;
+            boolean touched = false;
+            if (state.lastStudiedAt() != null && state.lastStudiedAt().isBefore(now)) {
+                long elapsedMinutes = Math.max(0L, Duration.between(state.lastStudiedAt(), now).toMinutes());
+                if (elapsedMinutes >= 60L) {
+                    long creditMinutes = Math.round(elapsedMinutes * fireAlpha);
+                    LocalDateTime refreshed = state.lastStudiedAt().plusMinutes(creditMinutes);
+                    if (refreshed.isAfter(now)) refreshed = now;
+                    mapper.touchMasteryStudiedAt(userId, prereqId, refreshed);
+                    touched = true;
+                }
+            }
+            if (state.nextDueAt() != null && !state.nextDueAt().isAfter(now.plusDays(2))) {
+                int baseInterval = state.intervalMinutes() == null || state.intervalMinutes() <= 0
+                        ? 1_440
+                        : state.intervalMinutes();
+                long extMinutes = Math.min(7L * 1_440L, Math.max(240L, Math.round(baseInterval * fireAlpha)));
+                LocalDateTime baseAnchor = state.nextDueAt().isBefore(now) ? now : state.nextDueAt();
+                mapper.extendDueAt(userId, prereqId, baseAnchor.plusMinutes(extMinutes), now);
+                touched = true;
+            }
+            if (touched && state.name() != null && !state.name().isBlank()) {
+                credited.add(state.name());
+            }
+        }
+        return credited;
+    }
+
+    private List<Long> readPrerequisiteIds(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        try {
+            List<Long> parsed = json.readValue(raw, new TypeReference<>() {});
+            return parsed == null ? List.of() : parsed;
+        } catch (Exception ignored) {
+            return List.of();
+        }
     }
 
     private List<String> readObjectives(String raw) {
@@ -213,6 +297,23 @@ public class FlashcardService {
         Integer intervalMinutes,
         boolean due,
         LocalDateTime nextDueAt,
-        LocalDateTime lastReviewedAt
-    ) { }
+        LocalDateTime lastReviewedAt,
+        Double stabilityDays,
+        Double difficulty,
+        List<String> implicitCredits
+    ) {
+        public FlashcardView(
+            Long knowledgePointId, Long courseId, String courseName, String chapterName,
+            Long sectionId, String sectionTitle, List<String> objectives, String name,
+            String graphEntity, String summary, int masteryScore, Integer recallRating,
+            int reviewCount, Integer intervalMinutes, boolean due,
+            LocalDateTime nextDueAt, LocalDateTime lastReviewedAt
+        ) {
+            this(knowledgePointId, courseId, courseName, chapterName, sectionId, sectionTitle,
+                    objectives, name, graphEntity, summary, masteryScore, recallRating,
+                    reviewCount, intervalMinutes, due, nextDueAt, lastReviewedAt,
+                    intervalMinutes == null ? 0.0 : Math.round((intervalMinutes / 1440.0) * 100.0) / 100.0,
+                    null, List.of());
+        }
+    }
 }

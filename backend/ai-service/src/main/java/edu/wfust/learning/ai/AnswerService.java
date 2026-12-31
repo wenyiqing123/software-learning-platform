@@ -34,6 +34,7 @@ public class AnswerService {
     private volatile edu.wfust.learning.ai.agent.workspace.SessionWorkspaceFileService workspaceFileService;
     private volatile edu.wfust.learning.ai.agent.AgentScopeProperties agentScopeProperties;
     private volatile edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher;
+    private volatile edu.wfust.learning.ai.cache.SemanticTutorCache semanticTutorCache;
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AnswerService.class);
     private static final int MAX_CAPABILITY_CACHE_ENTRIES = 32;
     private static final int FALLBACK_HISTORY_LIMIT = 4;
@@ -58,6 +59,11 @@ public class AnswerService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setBulkheadDispatcher(edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher) {
         this.bulkheadDispatcher = bulkheadDispatcher;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSemanticTutorCache(edu.wfust.learning.ai.cache.SemanticTutorCache semanticTutorCache) {
+        this.semanticTutorCache = semanticTutorCache;
     }
 
     public boolean isAgentScopeEnabled() {
@@ -182,30 +188,42 @@ public class AnswerService {
 
     public AnswerResponse answer(AnswerRequest request, String userId, String authorizationHeader) {
         requireInteractive(request);
-        if (shouldUseAgentScope(request)) {
-            if (!shouldAttemptAgentScope(request)) {
-                return executeToollessFallbackSync(request, userId, null, 0L,
-                        "当前本地模型不支持工具调用，已自动切换为知识与附件直答模式。");
-            }
-            try {
-                return tutorAgentOrchestrator.executeSync(request, userId, authorizationHeader);
-            } catch (RuntimeException exception) {
-                if (isToollessFallbackEnabled() && AiFailure.isToolCallingUnsupported(exception)) {
-                    markEndpointToolUnsupported();
-                    return executeToollessFallbackSync(request, userId, null, 0L,
-                            "检测到当前模型端点不支持工具调用，已自动切换为知识与附件直答模式。");
-                }
-                if (exception instanceof AiFailure known) {
-                    throw known;
-                }
-                if (AiFailure.hasCauseType(exception,
-                        edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException.class)) {
-                    throw AiFailure.knowledge(exception);
-                }
-                throw AiFailure.model(exception);
+        if (semanticTutorCache != null && semanticTutorCache.isCacheable(request)) {
+            var cached = semanticTutorCache.get(request);
+            if (cached.isPresent()) {
+                return cached.get();
             }
         }
-        return execution().execute(prepare(request), false);
+        AnswerResponse produced;
+        if (shouldUseAgentScope(request)) {
+            if (!shouldAttemptAgentScope(request)) {
+                produced = executeToollessFallbackSync(request, userId, null, 0L,
+                        "当前本地模型不支持工具调用，已自动切换为知识与附件直答模式。");
+            } else {
+                try {
+                    produced = tutorAgentOrchestrator.executeSync(request, userId, authorizationHeader);
+                } catch (RuntimeException exception) {
+                    if (isToollessFallbackEnabled() && AiFailure.isToolCallingUnsupported(exception)) {
+                        markEndpointToolUnsupported();
+                        produced = executeToollessFallbackSync(request, userId, null, 0L,
+                                "检测到当前模型端点不支持工具调用，已自动切换为知识与附件直答模式。");
+                    } else if (exception instanceof AiFailure known) {
+                        throw known;
+                    } else if (AiFailure.hasCauseType(exception,
+                            edu.wfust.learning.ai.client.KnowledgeServiceUnavailableException.class)) {
+                        throw AiFailure.knowledge(exception);
+                    } else {
+                        throw AiFailure.model(exception);
+                    }
+                }
+            }
+        } else {
+            produced = execution().execute(prepare(request), false);
+        }
+        if (semanticTutorCache != null && produced != null) {
+            semanticTutorCache.put(request, produced);
+        }
+        return produced;
     }
 
     PreparedAnswer prepareToollessFallback(

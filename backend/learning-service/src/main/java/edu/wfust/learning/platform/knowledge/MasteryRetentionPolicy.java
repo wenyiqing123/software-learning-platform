@@ -70,6 +70,34 @@ public final class MasteryRetentionPolicy {
         return new RetentionSnapshot(round2(current), round2(peak), effective, days, urgency);
     }
 
+    /**
+     * 基于 FSRS-DSR 稳定性的动态保持度评估：多次成功复习的知识点半衰期自动随稳定性拉长（下限 14 天，上限 180 天）。
+     */
+    public RetentionSnapshot evaluateDsr(
+            Double masteryScore,
+            Double peakMastery,
+            LocalDateTime lastPracticedAt,
+            int reviewCount,
+            int intervalMinutes,
+            Clock clock
+    ) {
+        if (reviewCount <= 0 || intervalMinutes <= 0 || lastPracticedAt == null) {
+            return evaluate(masteryScore, peakMastery, lastPracticedAt, clock);
+        }
+        double current = clampScore(masteryScore);
+        double peak = peakMastery == null ? current : Math.max(current, clampScore(peakMastery));
+        Clock effectiveClock = clock == null ? DEFAULT_CLOCK : clock;
+        Duration elapsed = Duration.between(lastPracticedAt, LocalDateTime.now(effectiveClock));
+        long days = elapsed.isNegative() ? 0L : elapsed.toDays();
+        double stabilityDays = Math.max(HALF_LIFE_DAYS, Math.min(180.0, intervalMinutes / 1440.0));
+        double decayed = days <= GRACE_WINDOW_DAYS
+                ? current
+                : current * Math.pow(1.0 + (19.0 / 81.0) * (days / stabilityDays), -0.5);
+        double effective = round2(clampScore(decayed));
+        ReviewUrgency urgency = classifyUrgency(current, peak, effective, days);
+        return new RetentionSnapshot(round2(current), round2(peak), effective, days, urgency);
+    }
+
     public static double monotonicPeak(Double existingPeak, Double newMastery) {
         return round2(Math.max(clampScore(existingPeak), clampScore(newMastery)));
     }

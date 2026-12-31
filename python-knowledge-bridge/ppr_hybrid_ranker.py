@@ -6,6 +6,7 @@ from collections import defaultdict
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from models import TripleProvenance
+from pcst_pruner import prune_connected_subgraph
 from provenance_index import make_triple_key
 
 _PASSAGE_NODE_PREFIX = "__passage__:"
@@ -56,11 +57,13 @@ class PprHybridIndex:
         provenance_entries: Optional[Mapping[str, TripleProvenance]] = None,
         passage_weight_factor: float = 0.05,
         recognition_filter_enabled: bool = True,
+        pcst_prune_enabled: bool = False,
     ):
         self.k1 = k1
         self.b = b
         self.passage_weight_factor = max(0.0, float(passage_weight_factor))
         self.recognition_filter_enabled = bool(recognition_filter_enabled)
+        self.pcst_prune_enabled = bool(pcst_prune_enabled)
         self.triples: List[List[str]] = []
         self._key_to_idx: Dict[Tuple[str, str, str], int] = {}
 
@@ -611,5 +614,9 @@ class PprHybridIndex:
             fused_items.append((rrf, d_sc, row, clamped_score))
 
         fused_items.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        if self.pcst_prune_enabled and len(fused_items) > limit:
+            cand_rows = [item[2] for item in fused_items]
+            cand_scores = [item[3] for item in fused_items]
+            return prune_connected_subgraph(cand_rows, cand_scores, top_k=limit)
         selected = fused_items[:limit]
         return [item[2] for item in selected], [item[3] for item in selected]

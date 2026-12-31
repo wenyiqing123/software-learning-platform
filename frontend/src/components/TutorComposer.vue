@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowUp, Command, FileText, Lightbulb, Paperclip, PauseCircle, RefreshCw, Sparkles, Square, X } from '@lucide/vue'
 import type { TutorUploadedAttachment } from '../api/files'
 import type { AttachedLocalFile } from '../composables/useLocalDirectoryWorkspace'
-import type { AgentSteerAction } from '../api/types'
+import type { AgentSteerAction, PedagogicalOverrideMode } from '../api/types'
 import { formatLoopStateLabel } from '../domain/agentRuntime'
 import type { TutorContextChip } from '../domain/tutorChat'
 import { animateSquashThumb, type SquashAnimationHandle } from '../domain/squashStretchMotion'
@@ -33,6 +33,7 @@ const props = withDefaults(defineProps<{
   uploadingFiles?: boolean
   stepHintEnabled?: boolean
   socraticMode?: boolean
+  pedagogicalStyle?: PedagogicalOverrideMode
   intentHint?: string
   context?: TutorContextChip[]
   attachments?: TutorUploadedAttachment[]
@@ -49,6 +50,7 @@ const props = withDefaults(defineProps<{
   uploadingFiles: false,
   stepHintEnabled: false,
   socraticMode: false,
+  pedagogicalStyle: 'AUTO',
   intentHint: '',
   context: () => [],
   attachments: () => [],
@@ -66,6 +68,7 @@ const emit = defineEmits<{
   'update:question': [value: string]
   'update:stepHintEnabled': [value: boolean]
   'update:socraticMode': [value: boolean]
+  'update:pedagogicalStyle': [value: PedagogicalOverrideMode]
   'update:intentHint': [value: string]
   submit: []
   stop: []
@@ -601,6 +604,23 @@ defineExpose({
               <span class="tutor-hint-switch-thumb"></span>
             </span>
           </button>
+
+          <label class="tutor-style-select-wrap" title="LearnLM 教学法指令档位（显式切换助教讲解风格）">
+            <span class="tutor-sr-label">讲解风格</span>
+            <select
+              class="tutor-style-select"
+              :value="pedagogicalStyle"
+              :disabled="isBusy"
+              data-testid="tutor-pedagogical-style-select"
+              @change="emit('update:pedagogicalStyle', ($event.target as HTMLSelectElement).value as PedagogicalOverrideMode)"
+            >
+              <option value="AUTO">讲解：智能适配</option>
+              <option value="ERROR_DIAGNOSIS">讲解：错因定位</option>
+              <option value="ANALOGY">讲解：类比通俗讲</option>
+              <option value="EXAM_SPRINT">讲解：考前速览</option>
+              <option value="SOCRATIC">讲解：苏格拉底启发</option>
+            </select>
+          </label>
         </div>
 
         <div class="tutor-composer-right">
@@ -1357,4 +1377,28 @@ defineExpose({
     display: none;
   }
 }
+.tutor-style-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.tutor-style-select {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tutor-style-select:hover:not(:disabled) {
+  border-color: var(--border-focus);
+  color: var(--accent-strong);
+}
+
 </style>

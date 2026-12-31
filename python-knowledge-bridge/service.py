@@ -345,6 +345,7 @@ class KnowledgeService:
             provenance_entries=provenance_entries or None,
             passage_weight_factor=float(getattr(self.settings, "hybrid_ppr_passage_weight", 0.05)),
             recognition_filter_enabled=bool(getattr(self.settings, "hybrid_ppr_recognition_filter", True)),
+            pcst_prune_enabled=bool(getattr(self.settings, "hybrid_pcst_prune_enabled", True)),
         )
         with self._cache_lock:
             self._ppr_index_cache[int_sid] = (stamp, index)

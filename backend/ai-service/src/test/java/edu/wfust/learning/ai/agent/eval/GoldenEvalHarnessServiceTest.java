@@ -41,13 +41,13 @@ class GoldenEvalHarnessServiceTest {
         assertThat(executed.available()).isTrue();
         GoldenEvalReport report = executed.report();
         assertThat(report).isNotNull();
-        assertThat(report.totalCases()).isEqualTo(96);
+        assertThat(report.totalCases()).isEqualTo(114);
         assertThat(report.passedCases())
                 .as("Golden eval failures: %s", report.failures())
-                .isEqualTo(96);
+                .isEqualTo(114);
         assertThat(report.passRate()).isEqualTo(1.0);
         assertThat(report.durationMs()).isLessThan(1500L);
-        assertThat(report.suites()).hasSize(13);
+        assertThat(report.suites()).hasSize(15);
 
         for (SuiteEvalMetrics suite : report.suites()) {
             assertThat(suite.passedCases())
@@ -71,7 +71,7 @@ class GoldenEvalHarnessServiceTest {
         GoldenEvalEnvelope viaController = controller.runGoldenEval();
         assertThat(viaController.available()).isTrue();
         assertThat(controller.latestGoldenEval().available()).isTrue();
-        assertThat(controller.latestGoldenEval().report().totalCases()).isEqualTo(96);
+        assertThat(controller.latestGoldenEval().report().totalCases()).isEqualTo(114);
     }
 
     @Test
@@ -88,8 +88,8 @@ class GoldenEvalHarnessServiceTest {
             for (Future<GoldenEvalEnvelope> future : futures) {
                 GoldenEvalEnvelope res = future.get();
                 assertThat(res.available()).isTrue();
-                assertThat(res.report().totalCases()).isEqualTo(96);
-                assertThat(res.report().passedCases()).isEqualTo(96);
+                assertThat(res.report().totalCases()).isEqualTo(114);
+                assertThat(res.report().passedCases()).isEqualTo(114);
             }
         }
     }

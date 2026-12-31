@@ -417,3 +417,46 @@ export const generateCounterfactualChallenge = (payload: { triples: Array<{ subj
 export const verifyCounterfactualChallenge = (payload: { challengeId: string; studentReasoning: string }) =>
   api.post<CounterfactualVerifyResponse>('/ai/tutor/counterfactual/verify', payload).then((r) => r.data)
 
+export interface DebugLabCaseSummary {
+  caseId: string
+  title: string
+  category: string
+  symptom: string
+  sampleInput: string
+  codeLines: string[]
+  fixOptions: Array<{ optionId: string; label: string }>
+}
+
+export interface DebugLabInspectResponse {
+  caseId: string
+  observations: Array<{ line: number; variables: string; hint: string; keyWindow: boolean }>
+  hitFaultWindow: boolean
+  guidance: string
+}
+
+export interface DebugLabVerifyResponse {
+  caseId: string
+  passed: boolean
+  score: number
+  lineExact: boolean
+  fixCorrect: boolean
+  faultLine: number
+  feedback: string
+  kgSubject: string
+  kgPredicate: string
+  kgObject: string
+}
+
+export const listDebugLabCases = () =>
+  api.get<DebugLabCaseSummary[]>('/ai/debug-lab/cases').then((r) => r.data)
+
+export const inspectDebugLabBreakpoints = (payload: { caseId: string; lines: number[] }) =>
+  api.post<DebugLabInspectResponse>('/ai/debug-lab/inspect', payload).then((r) => r.data)
+
+export const verifyDebugLab = (payload: {
+  caseId: string
+  suspectedLine: number
+  fixOptionId: string
+  inspectedLines: number[]
+}) => api.post<DebugLabVerifyResponse>('/ai/debug-lab/verify', payload).then((r) => r.data)
+

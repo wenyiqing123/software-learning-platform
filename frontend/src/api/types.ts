@@ -284,7 +284,22 @@ export interface SpacedReviewCard { wrongQuestionId: number; questionId: number;
 export interface SpacedReviewResult { attemptId: number; questionId: number; correct: boolean; correctAnswer: string[]; explanation?: string; recallRating: number; intervalMinutes: number; nextDueAt: string; mastered: boolean; consecutiveSuccessfulReviews: number }
 export interface StudyPlanTask { id: number; type: 'REVIEW' | 'READING' | 'PRACTICE'; targetId: number; title: string; detail: string; minutes: number; reason: string; state: 'PENDING' | 'COMPLETED' | 'SKIPPED'; path: string }
 export interface StudyPlan { id: number; date: string; budgetMinutes: number; tasks: StudyPlanTask[] }
-export interface AdaptivePracticeItem { questionId: number; stem: string; knowledgePointId?: number; knowledgePointName?: string; difficulty?: number; mastery: number; wrongCount: number; due: boolean; score: number; reason: string }
+export interface AdaptivePracticeItem {
+  questionId: number
+  stem: string
+  knowledgePointId?: number
+  knowledgePointName?: string
+  difficulty?: number
+  mastery: number
+  wrongCount: number
+  due: boolean
+  score: number
+  reason: string
+  predictedCorrectRate?: number | null
+  fisherInfo?: number | null
+  selectionTag?: string | null
+  blockedByPrerequisite?: boolean
+}
 export interface QuizDiagnosis { optionKey: string; optionText: string; knowledgePointId: number; knowledgePointName: string; rationale: string; sectionId?: number; sectionTitle?: string; practiceQuestionId?: number }
 export interface ConfiguredQuizDiagnosis { id: number; optionKey: string; optionText: string; knowledgePointId: number; knowledgePointName: string; rationale: string; enabled: boolean }
 export interface EvaluationSession { id: number; conditionKey: string; taskKey: string; taskOrder?: string; assignmentId?: number; consentVersion: string; startedAt: string; completedAt?: string; elapsedSeconds?: number; psychologicalEffort?: number; feedback?: string; completedPhases?: string[] }
@@ -1468,7 +1483,14 @@ export type PedagogicalMoveCode =
   | 'CONTRASTIVE_CHOICE_HINT'
   | 'BUDGET_BAILOUT_EXPLAIN'
 
-export type PedagogicalOverrideMode = 'AUTO' | 'DIRECT_EXPLAIN' | 'TARGETED_PROBE'
+export type PedagogicalOverrideMode =
+  | 'AUTO'
+  | 'DIRECT_EXPLAIN'
+  | 'TARGETED_PROBE'
+  | 'SOCRATIC'
+  | 'ERROR_DIAGNOSIS'
+  | 'ANALOGY'
+  | 'EXAM_SPRINT'
 
 export interface MetacognitiveScaffoldView {
   stage: 'NONE' | 'PLANNING' | 'MONITORING' | 'ADJUSTING' | 'FADED' | string
@@ -1892,12 +1914,18 @@ export interface EpisodicMisconceptionEntry {
   verifiedCount: number
   targetVerifyCount: number
   updatedAt: string
+  firstObservedAt?: string
+  invalidatedAt?: string | null
+  relapseCount?: number
+  linkedEntryIds?: string[]
+  evolutionStatus?: 'ACTIVE' | 'RESOLVED' | 'RELAPSED' | string
 }
 
 export interface EpisodicMemorySnapshot {
   activeEntries: EpisodicMisconceptionEntry[]
   totalGraduatedCount: number
   updatedAt: string
+  resolvedHistory?: EpisodicMisconceptionEntry[]
 }
 
 export interface MemoryInteractionPayload {

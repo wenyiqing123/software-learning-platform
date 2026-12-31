@@ -70,6 +70,7 @@ class FlashcardServiceTest {
                 name VARCHAR(160),
                 graph_entity VARCHAR(200),
                 description VARCHAR(800),
+                prerequisites_json CLOB,
                 sort_order INT,
                 enabled BOOLEAN
             );
@@ -106,9 +107,9 @@ class FlashcardServiceTest {
             INSERT INTO course VALUES (10, '软件工程', TRUE), (11, '停用课程', FALSE);
             INSERT INTO course_chapter VALUES (100, 10, '需求工程');
             INSERT INTO knowledge_point VALUES
-                (1001, 10, 100, '需求分析', '需求分析', '梳理系统边界与目标', 1, TRUE),
-                (1002, 10, 100, '数据流图', '数据流图DFD', '建模业务数据流动', 2, TRUE),
-                (1003, 11, NULL, '停用知识点', 'OLD', '已停用', 1, FALSE);
+                (1001, 10, 100, '需求分析', '需求分析', '梳理系统边界与目标', NULL, 1, TRUE),
+                (1002, 10, 100, '数据流图', '数据流图DFD', '建模业务数据流动', '[1001]', 2, TRUE),
+                (1003, 11, NULL, '停用知识点', 'OLD', '已停用', NULL, 1, FALSE);
             INSERT INTO course_study_section VALUES (201, 10, 1001, '1.1 需求边界分析', '["识别参与者","写出可观察验收条件"]');
             INSERT INTO knowledge_mastery(id, user_id, knowledge_point_id, mastery_score, peak_mastery)
             VALUES (1, 1, 1001, 80.00, 80.00);
@@ -178,5 +179,17 @@ class FlashcardServiceTest {
                 java.sql.Timestamp.class);
         assertThat(touchedAt).isNotNull();
         assertThat(touchedAt.toLocalDateTime()).isEqualTo(java.time.LocalDateTime.ofInstant(fixedClock.instant(), ZoneId.of("Asia/Shanghai")));
+
+        // FIRe 隐式巩固：将先修 1001 时钟回拨 10 天后，复习高阶 1002（评分 3）应自动推进先修 1001 的保持时钟并记录 implicitCredits
+        var tenDaysAgo = java.time.LocalDateTime.ofInstant(fixedClock.instant(), ZoneId.of("Asia/Shanghai")).minusDays(10);
+        jdbc.update("UPDATE knowledge_mastery SET last_studied_at = ? WHERE user_id = 1 AND knowledge_point_id = 1001",
+                java.sql.Timestamp.valueOf(tenDaysAgo));
+        var adv = service.review(1L, 1002L, 3);
+        assertThat(adv.implicitCredits()).contains("需求分析");
+        var prereqAfter = jdbc.queryForObject(
+                "SELECT last_studied_at FROM knowledge_mastery WHERE user_id = 1 AND knowledge_point_id = 1001",
+                java.sql.Timestamp.class);
+        assertThat(prereqAfter).isNotNull();
+        assertThat(prereqAfter.toLocalDateTime()).isAfter(tenDaysAgo.plusDays(3));
     }
 }

@@ -9,14 +9,28 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
+
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.HashMap;
 
+/**
+ * 基于 EduCAT（IEEE TPAMI 2024）框架的启发式 2PL-IRT 自适应专项练习选题服务。
+ * <p>
+ * 结合：① 2PL-IRT Fisher 最大信息量与 ZPD 黄金正确率窗（P(θ) ∈ [0.55, 0.78]）；
+ * ② 先修阻塞主动降权（优先推荐前置已解锁题目）；
+ * ③ 贪心知识点曝光控制重排（避免整套题单被单一知识点挤占）。
+ */
 @Service
 public class AdaptivePracticeService {
+    private static final double IRT_DISCRIMINATION = 1.15;
+    private static final double ZPD_TARGET_PROB = 0.66;
+    private static final double EXPOSURE_PENALTY_PER_ITEM = 14.0;
+    private static final double PREREQ_BLOCK_PENALTY = 18.0;
+
     private final AdaptivePracticeMapper mapper;
     private final ObjectMapper json;
     private final Clock clock;
@@ -60,27 +74,156 @@ public class AdaptivePracticeService {
                 unlockMastery.putIfAbsent(kpId, Math.max(snap.peakMastery(), snap.effectiveMastery()));
             }
         }
-        return rows.stream().map(row -> {
+
+        List<ScoredCandidate> pool = new ArrayList<>();
+        for (var row : rows) {
             double effectiveMastery = row.getKnowledgePointId() != null && effectiveMasteryByPoint.containsKey(row.getKnowledgePointId())
                     ? effectiveMasteryByPoint.get(row.getKnowledgePointId())
                     : (row.getMastery() == null ? 0.0 : row.getMastery());
-            double score = (100 - effectiveMastery) * .5
-                    + (row.getWrongCount() == null ? 0 : row.getWrongCount()) * 12
-                    + (Boolean.TRUE.equals(row.getDue()) ? 25 : 0)
-                    + (row.getDifficulty() == null ? 2 : row.getDifficulty()) * 2;
+            int rawDifficulty = row.getDifficulty() == null ? 3 : Math.max(1, Math.min(5, row.getDifficulty()));
+            int wrongCount = row.getWrongCount() == null ? 0 : row.getWrongCount();
+            boolean isDue = Boolean.TRUE.equals(row.getDue());
+
+            // 启发式 2PL-IRT：将有效掌握度映射为潜能 θ ∈ [-2.5, 2.5]，题目难度 1..5 映射为 b ∈ [-1.7, 1.7]
+            double theta = (effectiveMastery - 50.0) / 20.0;
+            double b = (rawDifficulty - 3.0) * 0.85;
+            double predictedCorrect = 1.0 / (1.0 + Math.exp(-IRT_DISCRIMINATION * (theta - b)));
+            double fisherInfo = IRT_DISCRIMINATION * IRT_DISCRIMINATION * predictedCorrect * (1.0 - predictedCorrect);
+            // ZPD 黄金正确率窗适配分：在 P(θ) ≈ 0.66（[0.55, 0.78]）取得最高分
+            double zpdFit = Math.max(0.0, 1.0 - Math.abs(predictedCorrect - ZPD_TARGET_PROB) / 0.55);
+
             List<Long> prerequisites = readPrerequisites(row.getPrerequisitesJson());
-            List<Long> blocked = prerequisites.stream()
-                    .filter(id -> unlockMastery.getOrDefault(id, 0.0) < MasteryRetentionPolicy.MASTERED_THRESHOLD)
-                    .toList();
-            String reason = Boolean.TRUE.equals(row.getDue()) ? "该题关联错题已到复习时间"
-                    : row.getWrongCount() != null && row.getWrongCount() > 0 ? "该题关联错题累计答错 " + row.getWrongCount() + " 次"
-                    : effectiveMastery < 60 ? "关联知识点掌握度为 " + Math.round(effectiveMastery) + "%" : "该知识点暂缺少稳定答题记录";
-            if (!blocked.isEmpty()) reason += "；先修知识点尚未完全掌握";
-            return new Item(row.getQuestionId(), row.getStem(), row.getKnowledgePointId(), row.getKnowledgePointName(),
-                    row.getDifficulty(), effectiveMastery, row.getWrongCount(), Boolean.TRUE.equals(row.getDue()),
-                    Math.round(score * 100) / 100.0, reason);
-        }).sorted(Comparator.comparingDouble(Item::score).reversed().thenComparing(Item::questionId)).limit(limit).toList();
+            boolean blockedByPrereq = prerequisites.stream()
+                    .anyMatch(id -> unlockMastery.getOrDefault(id, 0.0) < MasteryRetentionPolicy.MASTERED_THRESHOLD);
+
+            double baseScore = (100.0 - effectiveMastery) * 0.42
+                    + wrongCount * 12.0
+                    + (isDue ? 28.0 : 0.0)
+                    + fisherInfo * 22.0
+                    + zpdFit * 16.0
+                    - (blockedByPrereq ? PREREQ_BLOCK_PENALTY : 0.0);
+
+            String selectionTag = isDue ? "到期复习"
+                    : wrongCount > 0 ? "错题巩固"
+                    : blockedByPrereq ? "先修未稳"
+                    : (predictedCorrect >= 0.52 && predictedCorrect <= 0.80) ? "难度契合"
+                    : effectiveMastery < 60 ? "薄弱突破"
+                    : "能力提升";
+
+            String reason = isDue ? "该题关联错题已到复习时间"
+                    : wrongCount > 0 ? "该题关联错题累计答错 " + wrongCount + " 次"
+                    : effectiveMastery < 60 ? "关联知识点掌握度为 " + Math.round(effectiveMastery) + "%"
+                    : "该知识点暂缺少稳定答题记录";
+            reason += "；IRT 预计答对率 " + Math.round(predictedCorrect * 100) + "%";
+            if (blockedByPrereq) reason += "；先修知识点尚未完全掌握（已适当降权）";
+
+            pool.add(new ScoredCandidate(
+                    row,
+                    effectiveMastery,
+                    wrongCount,
+                    isDue,
+                    baseScore,
+                    round2(predictedCorrect),
+                    round2(fisherInfo),
+                    selectionTag,
+                    blockedByPrereq,
+                    reason
+            ));
+        }
+
+        // 贪心多样性重排（内容均衡与曝光控制）：同知识点连续入选递增惩罚，兼顾多概念覆盖
+        List<Item> selected = new ArrayList<>();
+        Map<Long, Integer> kpExposure = new HashMap<>();
+        while (selected.size() < limit && !pool.isEmpty()) {
+            int bestIdx = 0;
+            double bestAdjusted = Double.NEGATIVE_INFINITY;
+            for (int i = 0; i < pool.size(); i++) {
+                ScoredCandidate cand = pool.get(i);
+                Long kpId = cand.row.getKnowledgePointId();
+                int seen = kpId == null ? 0 : kpExposure.getOrDefault(kpId, 0);
+                double adjusted = cand.baseScore - seen * EXPOSURE_PENALTY_PER_ITEM;
+                if (adjusted > bestAdjusted + 1e-9) {
+                    bestAdjusted = adjusted;
+                    bestIdx = i;
+                } else if (Math.abs(adjusted - bestAdjusted) <= 1e-9) {
+                    Long curId = cand.row.getQuestionId() == null ? Long.MAX_VALUE : cand.row.getQuestionId();
+                    Long bestId = pool.get(bestIdx).row.getQuestionId() == null ? Long.MAX_VALUE : pool.get(bestIdx).row.getQuestionId();
+                    if (curId < bestId) {
+                        bestIdx = i;
+                    }
+                }
+            }
+            ScoredCandidate chosen = pool.remove(bestIdx);
+            Long kpId = chosen.row.getKnowledgePointId();
+            if (kpId != null) {
+                kpExposure.merge(kpId, 1, Integer::sum);
+            }
+            selected.add(new Item(
+                    chosen.row.getQuestionId(),
+                    chosen.row.getStem(),
+                    chosen.row.getKnowledgePointId(),
+                    chosen.row.getKnowledgePointName(),
+                    chosen.row.getDifficulty(),
+                    chosen.effectiveMastery,
+                    chosen.wrongCount,
+                    chosen.due,
+                    round2(Math.max(0.0, bestAdjusted)),
+                    chosen.reason,
+                    chosen.predictedCorrectRate,
+                    chosen.fisherInfo,
+                    chosen.selectionTag,
+                    chosen.blockedByPrerequisite
+            ));
+        }
+        return selected;
     }
-    private List<Long> readPrerequisites(String value){if(value==null||value.isBlank())return List.of();try{return json.readValue(value,new TypeReference<>(){});}catch(Exception e){return List.of();}}
-    public record Item(Long questionId,String stem,Long knowledgePointId,String knowledgePointName,Integer difficulty,Double mastery,Integer wrongCount,boolean due,double score,String reason){}
+
+    private List<Long> readPrerequisites(String value) {
+        if (value == null || value.isBlank()) return List.of();
+        try {
+            return json.readValue(value, new TypeReference<>() { });
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private static double round2(double value) {
+        return Math.round(value * 100.0) / 100.0;
+    }
+
+    private record ScoredCandidate(
+            AdaptivePracticeMapper.Candidate row,
+            double effectiveMastery,
+            int wrongCount,
+            boolean due,
+            double baseScore,
+            double predictedCorrectRate,
+            double fisherInfo,
+            String selectionTag,
+            boolean blockedByPrerequisite,
+            String reason
+    ) { }
+
+    public record Item(
+            Long questionId,
+            String stem,
+            Long knowledgePointId,
+            String knowledgePointName,
+            Integer difficulty,
+            Double mastery,
+            Integer wrongCount,
+            boolean due,
+            double score,
+            String reason,
+            Double predictedCorrectRate,
+            Double fisherInfo,
+            String selectionTag,
+            boolean blockedByPrerequisite
+    ) {
+        public Item(Long questionId, String stem, Long knowledgePointId, String knowledgePointName,
+                    Integer difficulty, Double mastery, Integer wrongCount, boolean due, double score, String reason) {
+            this(questionId, stem, knowledgePointId, knowledgePointName, difficulty, mastery,
+                    wrongCount, due, score, reason, null, null, null, false);
+        }
+    }
 }

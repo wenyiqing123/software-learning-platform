@@ -174,9 +174,15 @@ public class SpacedReviewService {
         if (schedule == null || !"ACTIVE".equals(schedule.state())) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "复习任务不存在或已暂停");
         if (schedule.dueAt().isAfter(now)) throw new ResponseStatusException(HttpStatus.CONFLICT, "该题尚未到复习时间");
         var answer = quizzes.submitForSpacedReview(userId, wrong.getQuestionId(), request.answer());
-        int interval = policy.nextIntervalMinutes(request.recallRating(), answer.correct());
+        int prevInterval = schedule.intervalMinutes() == null ? 0 : schedule.intervalMinutes();
+        int prevStreak = wrong.getReviewStreak() == null ? 0 : wrong.getReviewStreak();
+        int wrongCount = wrong.getWrongCount() == null ? 0 : wrong.getWrongCount();
+        double elapsedDays = schedule.lastReviewedAt() == null
+                ? 0.0
+                : Math.max(0.0, java.time.Duration.between(schedule.lastReviewedAt(), now).toMinutes() / 1440.0);
+        int interval = policy.scheduleDsr(request.recallRating(), answer.correct(), prevInterval, prevStreak, wrongCount, elapsedDays).intervalMinutes();
         LocalDateTime next = now.plusMinutes(interval);
-        int streak = answer.correct() && request.recallRating() >= 2 ? (wrong.getReviewStreak() == null ? 0 : wrong.getReviewStreak()) + 1 : 0;
+        int streak = answer.correct() && request.recallRating() >= 2 ? prevStreak + 1 : 0;
         boolean mastered = streak >= 3;
         reviews.updateAfterReview(userId, wrongId, mastered ? "MASTERED" : "ACTIVE", interval, next, now, answer.attemptId());
         wrongQuestions.update(null, new UpdateWrapper<WrongQuestionEntity>().eq("id", wrongId).eq("user_id", userId).set("review_streak", streak).set("status", mastered ? "MASTERED" : "UNMASTERED").set("mastered_at", mastered ? now : null));

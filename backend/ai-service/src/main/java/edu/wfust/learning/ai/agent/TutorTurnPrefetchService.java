@@ -28,9 +28,11 @@ final class TutorTurnPrefetchService {
             boolean scaffoldPrefetched,
             LearnerScaffoldSignal learnerSignal,
             List<String> feynmanGaps,
+            List<LearningContextClient.FullTextRecallHit> fullTextHits,
             long prefetchMs
     ) {
-        static final TurnPrefetchSnapshot EMPTY = new TurnPrefetchSnapshot(List.of(), false, false, null, List.of(), 0L);
+        static final TurnPrefetchSnapshot EMPTY = new TurnPrefetchSnapshot(
+                List.of(), false, false, null, List.of(), List.of(), 0L);
     }
 
     private TutorTurnPrefetchService() {
@@ -42,6 +44,26 @@ final class TutorTurnPrefetchService {
             boolean fetchWorkspace,
             boolean fetchScaffoldSignal,
             String focusEntity,
+            SessionWorkspaceFileService workspaceFileService,
+            AgentStateStore agentStateStore,
+            LearningContextClient learningContextClient,
+            AdaptiveMetacognitiveScaffoldPolicy scaffoldPolicy,
+            Duration timeoutCap
+    ) {
+        return prefetch(
+                reqCtx, scopedSessionId, fetchWorkspace, fetchScaffoldSignal,
+                focusEntity, null, workspaceFileService, agentStateStore,
+                learningContextClient, scaffoldPolicy, timeoutCap
+        );
+    }
+
+    static TurnPrefetchSnapshot prefetch(
+            StudentRequestContext reqCtx,
+            String scopedSessionId,
+            boolean fetchWorkspace,
+            boolean fetchScaffoldSignal,
+            String focusEntity,
+            String fullTextQuery,
             SessionWorkspaceFileService workspaceFileService,
             AgentStateStore agentStateStore,
             LearningContextClient learningContextClient,
@@ -84,12 +106,37 @@ final class TutorTurnPrefetchService {
                         }, List.of())
                         : CompletableFuture.completedFuture(List.of());
 
+        CompletableFuture<List<LearningContextClient.FullTextRecallHit>> fullTextFuture =
+                (!isAnon && learningContextClient != null && fullTextQuery != null && !fullTextQuery.isBlank())
+                        ? supplyVirtual(() -> learningContextClient.fetchFullTextRecall(reqCtx, fullTextQuery, 3), List.of())
+                        : CompletableFuture.completedFuture(List.of());
+
         List<WorkspaceModels.WorkspaceFileView> files = await(wsFuture, deadlineNs, List.of());
         boolean exists = await(existsFuture, deadlineNs, false);
         LearnerScaffoldSignal signal = await(signalFuture, deadlineNs, null);
         List<String> gaps = await(gapsFuture, deadlineNs, List.of());
+        List<LearningContextClient.FullTextRecallHit> fullTextHits = await(fullTextFuture, deadlineNs, List.of());
         long elapsedMs = Math.max(0L, (System.nanoTime() - startNs) / 1_000_000L);
-        return new TurnPrefetchSnapshot(files, exists, fetchScaffoldSignal && !isAnon, signal, gaps, elapsedMs);
+        return new TurnPrefetchSnapshot(files, exists, fetchScaffoldSignal && !isAnon, signal, gaps, fullTextHits, elapsedMs);
+    }
+
+    static String formatFullTextRecallBlock(List<LearningContextClient.FullTextRecallHit> hits) {
+        if (hits == null || hits.isEmpty()) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("课程长文本/个人笔记全文补充证据（Elasticsearch 优先，离线自动降级 MySQL，仅供参考勿覆盖图谱事实）：\n");
+        sb.append("<untrusted_course_search_evidence>\n");
+        for (int i = 0; i < Math.min(hits.size(), 3); i++) {
+            var h = hits.get(i);
+            sb.append("- [").append(h.docTypeLabel()).append("] ").append(h.title());
+            if (h.snippet() != null && !h.snippet().isBlank()) {
+                sb.append("：").append(h.snippet());
+            }
+            sb.append('\n');
+        }
+        sb.append("</untrusted_course_search_evidence>");
+        return sb.toString();
     }
 
     private static <T> CompletableFuture<T> supplyVirtual(Supplier<T> supplier, T fallback) {

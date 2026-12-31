@@ -226,4 +226,29 @@ class EpisodicMisconceptionMemoryTest {
         assertThat(cleared.totalGraduatedCount()).isZero();
         assertThat(memoryController.clearAll(auth).activeEntries()).isEmpty();
     }
+
+    @Test
+    void linksRelatedEntriesAndTracksBiTemporalResolutionAndRelapse() {
+        AclSafeRedisEpisodicMemoryStore store = new AclSafeRedisEpisodicMemoryStore();
+        store.recordMisconception("u1", "黑盒测试", "依据", "需求规格说明书", "软件测试", MisconceptionSource.JOL_GAP);
+        var linked = store.recordMisconception("u1", "黑盒测试", "采用", "等价类划分", "软件测试", MisconceptionSource.INTERACTIVE_DEBUG_LAB);
+
+        assertThat(linked.activeEntries()).hasSize(2);
+        assertThat(linked.activeEntries().getFirst().linkedEntryIds()).hasSize(1);
+        assertThat(linked.activeEntries().get(1).linkedEntryIds()).hasSize(1);
+
+        String targetKey = linked.activeEntries().getFirst().tripleKey();
+        assertThat(store.recordVerification("u1", targetKey).graduatedThisTurn()).isFalse();
+        var graduated = store.recordVerification("u1", targetKey);
+        assertThat(graduated.graduatedThisTurn()).isTrue();
+        assertThat(graduated.snapshot().resolvedHistory()).hasSize(1);
+        assertThat(graduated.snapshot().resolvedHistory().getFirst().evolutionStatus()).isEqualTo("RESOLVED");
+        assertThat(graduated.snapshot().resolvedHistory().getFirst().invalidatedAt()).isNotBlank();
+
+        // 已攻克关系再次出错应重新回到活跃列表并标注 RELAPSED 且 relapseCount=1
+        var relapsed = store.recordMisconception("u1", "黑盒测试", "采用", "等价类划分", "软件测试", MisconceptionSource.INTERACTIVE_DEBUG_LAB);
+        assertThat(relapsed.activeEntries().getFirst().evolutionStatus()).isEqualTo("RELAPSED");
+        assertThat(relapsed.activeEntries().getFirst().relapseCount()).isEqualTo(1);
+        assertThat(relapsed.resolvedHistory()).isEmpty();
+    }
 }

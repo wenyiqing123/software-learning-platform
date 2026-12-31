@@ -86,6 +86,83 @@ public class LearningContextClient {
     }
 
     /**
+     * Elasticsearch / MySQL 兜底长文本召回片段（供助教并发预取与图谱子图证据 RRF 互补融合）。
+     */
+    public record FullTextRecallHit(String docType, String docTypeLabel, String title, String snippet, double score) {
+    }
+
+    /**
+     * 在短超时预算下调用 learning-service 长文本全文检索接口（优先 Elasticsearch，离线自动降级 MySQL），
+     * 仅召回课程小节讲义、证据微课、学生自有笔记与师生答疑，严格过滤标准答案相关字段。
+     */
+    public List<FullTextRecallHit> fetchFullTextRecall(StudentRequestContext ctx, String rawQuery, int maxHits) {
+        if (ctx == null || rawQuery == null || rawQuery.isBlank()) {
+            return List.of();
+        }
+        String auth = ctx.authorizationHeader();
+        if (auth == null || auth.isBlank() || ctx.userId() == null
+                || ctx.userId().isBlank() || "anonymous".equalsIgnoreCase(ctx.userId().trim())) {
+            return List.of();
+        }
+        String cleanQuery = truncate(rawQuery.replaceAll("\\s+", " ").trim(), 80);
+        if (cleanQuery.length() < 2) {
+            return List.of();
+        }
+        int limit = Math.max(1, Math.min(maxHits <= 0 ? 3 : maxHits, 5));
+        String traceId = ctx.traceId();
+        if (traceId == null || traceId.isBlank()) {
+            traceId = MDC.get(TraceHeaders.MDC_KEY);
+        }
+        try {
+            RestClient.RequestHeadersSpec<?> spec = signalClient.get()
+                    .uri(uriBuilder -> uriBuilder
+                            .path("/api/search/fulltext")
+                            .queryParam("q", cleanQuery)
+                            .queryParam("limit", limit)
+                            .build())
+                    .header("Authorization", auth);
+            if (traceId != null && !traceId.isBlank()) {
+                spec = spec.header(TraceHeaders.REQUEST_ID, traceId);
+            }
+            String deadlineHeader = edu.wfust.learning.common.DeadlineHeaders.sanitizeHeader(
+                    org.slf4j.MDC.get(edu.wfust.learning.common.DeadlineHeaders.MDC_KEY));
+            if (deadlineHeader != null) {
+                spec = spec.header(edu.wfust.learning.common.DeadlineHeaders.HEADER, deadlineHeader);
+            }
+            String body = spec.retrieve().body(String.class);
+            if (body == null || body.isBlank()) {
+                return List.of();
+            }
+            JsonNode hits = json.readTree(body).path("hits");
+            if (!hits.isArray() || hits.isEmpty()) {
+                return List.of();
+            }
+            List<FullTextRecallHit> results = new ArrayList<>();
+            for (JsonNode hit : hits) {
+                if (hit == null || !hit.isObject()) continue;
+                String docType = hit.path("docType").asText("").trim().toUpperCase(Locale.ROOT);
+                // 仅保留教学讲义、微课、自有笔记与教师答疑，避免把历史助教对话回环喂回助教
+                if (!Set.of("COURSE_SECTION", "MICRO_LESSON", "NOTE", "TEACHER_QA").contains(docType)) {
+                    continue;
+                }
+                String docTypeLabel = hit.path("docTypeLabel").asText(docType).trim();
+                String title = EvidenceAndAntiCheatMiddleware.scrubModelOutput(hit.path("title").asText("")).trim();
+                String rawSnippet = hit.path("snippet").asText("").replaceAll("(?i)</?mark>", "");
+                String snippet = InputGuardAndBudgetMiddleware.neutralizeClosingDelimiters(
+                        EvidenceAndAntiCheatMiddleware.scrubModelOutput(rawSnippet).trim());
+                if (title.isEmpty() && snippet.isEmpty()) continue;
+                double score = hit.path("score").asDouble(0.0);
+                results.add(new FullTextRecallHit(docType, docTypeLabel, truncate(title, 60), truncate(snippet, 180), score));
+                if (results.size() >= limit) break;
+            }
+            return List.copyOf(results);
+        } catch (Exception ex) {
+            log.debug("长文本全文证据并发预取降级（不影响主问答）: {}", ex.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
      * 在 Redis 会话状态过期或重启丢失后，从 learning-service 拉取当前学生自有会话的近期脱敏消息用于冷启动水合。
      * 仅接受纯正整数 sessionId 以防路径注入，并采用短超时 signalClient 保障主问答首字延迟。
      */

@@ -598,6 +598,7 @@ function persistStepHintSessions(map: Record<number, boolean>, uid: string | nul
 
 const draftStepHint = ref(false)
 const socraticMode = ref(false)
+const pedagogicalStyle = ref<PedagogicalOverrideMode>('AUTO')
 const sessionStepHints = ref<Record<number, boolean>>(loadStepHintSessions())
 const stepHintEnabled = computed<boolean>({
   get() {
@@ -2337,6 +2338,7 @@ async function submit(
     ? options.intentHintOverride.trim()
     : intentHint.value.trim()
   const activePedagogicalOverride = options.pedagogicalOverride
+    || (pedagogicalStyle.value !== 'AUTO' ? pedagogicalStyle.value : undefined)
 
   if ((!prompt && !attachmentsToSend.length && !localFilesToSend.length) || loading.value || hintLoading.value || uploadingFiles.value) return
   speech.unlockAudio()
@@ -2858,6 +2860,7 @@ function handleExpandSidebarClick() {
               :uploading-files="uploadingFiles"
               :step-hint-enabled="stepHintEnabled"
               :socratic-mode="socraticMode"
+              :pedagogical-style="pedagogicalStyle"
               :intent-hint="intentHint"
               :context="context"
               :attachments="pendingAttachments"
@@ -2872,6 +2875,7 @@ function handleExpandSidebarClick() {
               @update:question="question = $event"
               @update:step-hint-enabled="toggleStepHintEnabled"
               @update:socratic-mode="toggleSocraticMode"
+              @update:pedagogical-style="pedagogicalStyle = $event"
               @update:intent-hint="intentHint = $event"
               @add-files="handleAddFiles"
               @remove-attachment="handleRemoveAttachment"

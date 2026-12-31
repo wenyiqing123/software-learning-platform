@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { FileSearch, FlaskConical, Layers, ListOrdered } from '@lucide/vue'
+import { Bug, FileSearch, FlaskConical, Layers, ListOrdered } from '@lucide/vue'
 import BlackBoxTestLabPanel from './BlackBoxTestLabPanel.vue'
+import InteractiveDebugLabPanel from './InteractiveDebugLabPanel.vue'
 import SrsAmbiguityClinicPanel from './SrsAmbiguityClinicPanel.vue'
 import KgParsonsPuzzlePanel from './KgParsonsPuzzlePanel.vue'
 import { vSquashTrack } from '../directives/vSquashTrack'
 
-export type SeStudioSubTab = 'blackbox-test' | 'srs-clinic' | 'parsons'
+export type SeStudioSubTab = 'blackbox-test' | 'srs-clinic' | 'parsons' | 'debug-lab'
 
 const props = withDefaults(
   defineProps<{
@@ -22,7 +23,7 @@ const activeSubTab = ref<SeStudioSubTab>(props.initialSubTab)
 watch(
   () => props.initialSubTab,
   (next) => {
-    if (next === 'blackbox-test' || next === 'srs-clinic' || next === 'parsons') {
+    if (next === 'blackbox-test' || next === 'srs-clinic' || next === 'parsons' || next === 'debug-lab') {
       activeSubTab.value = next
     }
   },
@@ -82,6 +83,18 @@ watch(
           <ListOrdered :size="14" aria-hidden="true" />
           <span>图谱 Parsons 拼装</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          class="se-subtab-btn"
+          :class="{ active: activeSubTab === 'debug-lab' }"
+          :aria-selected="activeSubTab === 'debug-lab'"
+          data-testid="se-subtab-debug-lab"
+          @click="activeSubTab = 'debug-lab'"
+        >
+          <Bug :size="14" aria-hidden="true" />
+          <span>白盒断点调试</span>
+        </button>
       </div>
     </header>
 
@@ -89,6 +102,7 @@ watch(
       <KeepAlive>
         <BlackBoxTestLabPanel v-if="activeSubTab === 'blackbox-test'" />
         <SrsAmbiguityClinicPanel v-else-if="activeSubTab === 'srs-clinic'" />
+        <InteractiveDebugLabPanel v-else-if="activeSubTab === 'debug-lab'" />
         <KgParsonsPuzzlePanel v-else />
       </KeepAlive>
     </div>

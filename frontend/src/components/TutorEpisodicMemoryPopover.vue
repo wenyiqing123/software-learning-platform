@@ -22,6 +22,7 @@ const rootRef = ref<HTMLElement | null>(null)
 
 const activeCount = computed(() => props.snapshot?.activeEntries?.length ?? 0)
 const graduatedCount = computed(() => props.snapshot?.totalGraduatedCount ?? 0)
+const resolvedHistory = computed(() => props.snapshot?.resolvedHistory ?? [])
 
 function togglePanel() {
   open.value = !open.value
@@ -132,6 +133,8 @@ onBeforeUnmount(() => {
         >
           <div class="tutor-memory-item-top">
             <span class="tutor-memory-source">{{ item.sourceLabel }}</span>
+            <span v-if="item.evolutionStatus === 'RELAPSED'" class="tutor-memory-relapse">复发 {{ item.relapseCount || 1 }} 次</span>
+            <span v-if="(item.linkedEntryIds?.length ?? 0) > 0" class="tutor-memory-link-tag">关联 {{ item.linkedEntryIds?.length }} 项</span>
             <span class="tutor-memory-progress">
               {{ item.verifiedCount }} / {{ item.targetVerifyCount }} 次验证
             </span>
@@ -168,6 +171,15 @@ onBeforeUnmount(() => {
         当前暂无待攻克的跨会话易混关系；在脱辅微测或学伴挑错中暴露的概念混淆会自动记录于此。
       </p>
 
+      <details v-if="resolvedHistory.length > 0" class="tutor-memory-history" data-testid="tutor-memory-history">
+        <summary>已攻克归档（{{ resolvedHistory.length }}）</summary>
+        <ul>
+          <li v-for="hist in resolvedHistory" :key="`hist-${hist.entryId}-${hist.invalidatedAt || hist.updatedAt}`">
+            <span>{{ hist.subject }} → {{ hist.predicate }} → {{ hist.object }}</span>
+          </li>
+        </ul>
+      </details>
+
       <footer v-if="activeCount > 0 || graduatedCount > 0" class="tutor-memory-foot">
         <button
           type="button"
@@ -189,6 +201,37 @@ onBeforeUnmount(() => {
   position: relative;
   display: inline-flex;
   align-items: center;
+}
+.tutor-memory-relapse {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.tutor-memory-link-tag {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+.tutor-memory-history {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.tutor-memory-history summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.tutor-memory-history ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 4px;
 }
 
 .tutor-memory-trigger {

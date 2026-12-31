@@ -594,18 +594,21 @@ public class TutorAgentOrchestrator {
             boolean oneHopHitl = isOneHopHitlTurn(reqCtx) && createdPlan == null;
             boolean shouldPrefetchScaffold = shouldFetchScaffoldSignal(request, reqCtx, route, createdPlan != null);
             String focusEntity = reqCtx.allowedTriples().isEmpty() ? null : reqCtx.allowedTriples().getFirst().subject();
+            String fullTextQuery = (!oneHopHitl && request.mode() != QaMode.DIRECT) ? request.effectiveQuestion() : null;
             var prefetched = TutorTurnPrefetchService.prefetch(
                     reqCtx,
                     scopedSessionId,
                     true,
                     shouldPrefetchScaffold,
                     focusEntity,
+                    fullTextQuery,
                     workspaceFileService,
                     agentStateStore,
                     resolveLearningContextClient(),
                     scaffoldPolicy,
                     Duration.ofMillis(Math.min(2_500L, Math.max(500L, reqCtx.remainingTimeout().toMillis() / 3)))
             );
+            String fullTextBrief = TutorTurnPrefetchService.formatFullTextRecallBlock(prefetched.fullTextHits());
             applyWorkspacePrefetch(reqCtx, prefetched.workspaceFiles());
             boolean hasPersistedHistory = prefetched.hasPersistedHistory();
             if (hasPersistedHistory) {
@@ -676,8 +679,9 @@ public class TutorAgentOrchestrator {
                     route
             );
             RuntimeContext runtimeContext = buildRuntimeContext(reqCtx, runtimeSessionId);
+            String mergedBrief = mergePromptBriefs(fanoutOrPlanBrief, fullTextBrief);
             Msg userMsg = buildUserMessage(
-                    request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedHistory, fanoutOrPlanBrief);
+                    request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedHistory, mergedBrief);
 
             StringBuilder streamedText = new StringBuilder();
             StringBuilder resultText = new StringBuilder();
@@ -880,18 +884,21 @@ public class TutorAgentOrchestrator {
         boolean oneHopHitl = isOneHopHitlTurn(reqCtx) && createdPlan == null;
         boolean shouldPrefetchScaffold = shouldFetchScaffoldSignal(request, reqCtx, route, createdPlan != null);
         String focusEntity = reqCtx.allowedTriples().isEmpty() ? null : reqCtx.allowedTriples().getFirst().subject();
+        String fullTextQuery = (!oneHopHitl && request.mode() != QaMode.DIRECT) ? request.effectiveQuestion() : null;
         var prefetched = TutorTurnPrefetchService.prefetch(
                 reqCtx,
                 scopedSessionId,
                 true,
                 shouldPrefetchScaffold,
                 focusEntity,
+                fullTextQuery,
                 workspaceFileService,
                 agentStateStore,
                 resolveLearningContextClient(),
                 scaffoldPolicy,
                 Duration.ofMillis(Math.min(2_500L, Math.max(500L, reqCtx.remainingTimeout().toMillis() / 3)))
         );
+        final String streamFullTextBrief = TutorTurnPrefetchService.formatFullTextRecallBlock(prefetched.fullTextHits());
         applyWorkspacePrefetch(reqCtx, prefetched.workspaceFiles());
         boolean hasPersistedHistory = prefetched.hasPersistedHistory();
         if (hasPersistedHistory) {
@@ -977,7 +984,7 @@ public class TutorAgentOrchestrator {
                         }
                         Msg userMsg = buildUserMessage(
                                 request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedOrHydratedHistory,
-                                gatherResult == null ? null : gatherResult.coordinatorPromptSuffix());
+                                mergePromptBriefs(gatherResult == null ? null : gatherResult.coordinatorPromptSuffix(), streamFullTextBrief));
                         AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
                         activeRun.set(run);
                         return appendWorkspaceRefusalRetryIfNeeded(
@@ -1082,7 +1089,7 @@ public class TutorAgentOrchestrator {
                                 clientCancelled, finished, emitDeltasLive, activeRun);
                     });
         } else {
-            Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedOrHydratedHistory, null);
+            Msg userMsg = buildUserMessage(request, reqCtx, attachmentBundle, localFilesPromptText, hasPersistedOrHydratedHistory, streamFullTextBrief);
             AgentRun<AgentEvent> run = coordinator.prepareRun(List.of(userMsg), runtimeContext);
             activeRun.set(run);
             eventFlux = appendWorkspaceRefusalRetryIfNeeded(
@@ -1699,6 +1706,12 @@ public class TutorAgentOrchestrator {
         if (localFilesPromptText != null && !localFilesPromptText.isBlank()) {
             text.append("\n\n").append(localFilesPromptText);
         }
+        String learnLmDirective = edu.wfust.learning.common.pedagogy.PedagogicalRubricAuditor.PedagogicalStyle
+                .parseOrDefault(request.pedagogicalOverride())
+                .directive();
+        if (!learnLmDirective.isBlank() && !oneHopHitl) {
+            text.append("\n\n").append(learnLmDirective);
+        }
         ScaffoldDecision scaffold = reqCtx.scaffoldDecision();
         if (oneHopHitl) {
             text.append("\n\n").append(HITL_ACTION_TAIL_DIRECTIVE);
@@ -1722,6 +1735,14 @@ public class TutorAgentOrchestrator {
             }
         }
         return new UserMessage(blocks);
+    }
+
+    private static String mergePromptBriefs(String primary, String secondary) {
+        boolean hasPrimary = primary != null && !primary.isBlank();
+        boolean hasSecondary = secondary != null && !secondary.isBlank();
+        if (!hasPrimary) return hasSecondary ? secondary : null;
+        if (!hasSecondary) return primary;
+        return primary + "\n\n" + secondary;
     }
 
     private static void appendWorkspaceModeDirective(

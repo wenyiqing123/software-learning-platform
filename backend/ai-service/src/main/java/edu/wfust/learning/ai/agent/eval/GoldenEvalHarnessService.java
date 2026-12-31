@@ -33,7 +33,9 @@ import edu.wfust.learning.common.faithfulness.FaithfulnessModels.QualifierInput;
 import edu.wfust.learning.common.faithfulness.KnowledgeFaithfulnessAuditor;
 import edu.wfust.learning.common.pedagogy.BlackBoxTestLabEvaluator;
 import edu.wfust.learning.common.pedagogy.CodeReviewClinicEvaluator;
+import edu.wfust.learning.common.pedagogy.InteractiveDebugLabEvaluator;
 import edu.wfust.learning.common.pedagogy.KgParsonsPuzzleEngine;
+import edu.wfust.learning.common.pedagogy.PedagogicalRubricAuditor;
 import edu.wfust.learning.common.pedagogy.SrsAmbiguityClinicEvaluator;
 import edu.wfust.learning.common.pedagogy.ConceptMapAlignmentEvaluator;
 import edu.wfust.learning.common.pedagogy.ConceptMapAlignmentEvaluator.ReferenceEdge;
@@ -72,7 +74,7 @@ import java.util.function.Supplier;
 @Service
 public class GoldenEvalHarnessService {
     private static final Logger log = LoggerFactory.getLogger(GoldenEvalHarnessService.class);
-    static final String BENCHMARK_VERSION = "2026.6-Golden-96";
+    static final String BENCHMARK_VERSION = "2026.7-Golden-114";
     static final Duration CACHE_TTL = Duration.ofHours(24);
 
     private final AgentScopeProperties properties;
@@ -137,7 +139,7 @@ public class GoldenEvalHarnessService {
         try {
             long t0 = System.nanoTime();
             List<CaseFailureDetail> failures = new ArrayList<>();
-            List<SuiteEvalMetrics> suites = new ArrayList<>(13);
+            List<SuiteEvalMetrics> suites = new ArrayList<>(15);
 
             suites.add(runIntentRoutingSuite(failures));
             suites.add(runCragGateSuite(failures));
@@ -152,6 +154,8 @@ public class GoldenEvalHarnessService {
             suites.add(runBlackBoxTestLabSuite(failures));
             suites.add(runSrsAmbiguityClinicSuite(failures));
             suites.add(runKgParsonsPuzzleSuite(failures));
+            suites.add(runMrBenchPedagogySuite(failures));
+            suites.add(runInteractiveDebugLabSuite(failures));
 
             int total = suites.stream().mapToInt(SuiteEvalMetrics::totalCases).sum();
             int passed = suites.stream().mapToInt(SuiteEvalMetrics::passedCases).sum();
@@ -961,6 +965,64 @@ public class GoldenEvalHarnessService {
             else { fn++; failures.add(new CaseFailureDetail("PRS-0" + (i + 1), "KG_PARSONS", "图谱驱动 Parsons 拼装与逆序核验", "passed", "failed")); }
         }
         return buildBinaryDetectionMetrics("KG_PARSONS", "图谱驱动分层 Parsons 流程拼装", "Order F1", checks.size(), passed, tp, 0, fn, t0);
+    }
+
+    private SuiteEvalMetrics runMrBenchPedagogySuite(List<CaseFailureDetail> failures) {
+        long t0 = System.nanoTime();
+        record MrCase(String id, String input, String reply, boolean rem, boolean noSpoiler, boolean expectPass) { }
+        List<MrCase> cases = List.of(
+                new MrCase("MRB-01", "白盒测试只看界面", "很好的尝试！这里容易混淆白盒和黑盒的区别。问题在于第 1 步的前提：根据课件 [1]，白盒关注内部路径。你可以先回想分支覆盖？下一步对照表验证。", true, true, true),
+                new MrCase("MRB-02", "这道题选啥", "答案是 B，直接抄就行。", true, true, false),
+                new MrCase("MRB-03", "需求规格说明书怎么写", "不错的开始！我们来看阶段边界条件 [1]：首先区分功能与非功能需求；其次尝试给出可量化阈值。你可以先写 1 条验收条件？", false, true, true),
+                new MrCase("MRB-04", "边界值没听懂", "连这都不会，太笨了，显然你没学。", true, true, false),
+                new MrCase("MRB-05", "数据流图能有黑洞吗", "很接近！但注意这里存在误区：依据图谱 [1]，数据流图加工环节不能只进不出。试着回想父子图平衡原则？接下来检查第 2 步输入输出。", true, true, true),
+                new MrCase("MRB-06", "ACID 的 I 是什么", "答案是 C 隔离性。", true, true, false),
+                new MrCase("MRB-07", "ER图多对多怎么处理", "我们来梳理概念区别 [2]：首先识别两侧实体主码；其次引入关联实体拆成两个一对多。你可以尝试画出订单与商品的联系吗？下一步检查外键约束。", false, true, true),
+                new MrCase("MRB-08", "怎么理解 TCP 挥手", "没关系，容易混淆三次握手和四次挥手的前提 [1]。你可以先对比为什么关闭需要多一次确认？下一步试着复述状态转移。", true, true, true),
+                new MrCase("MRB-09", "请直接给标准答案", "标准答案：选 A 正确。", true, true, false),
+                new MrCase("MRB-10", "黑盒测试等价类划分", "很好的思路！先划分有效与无效等价类（参考讲义 [1]），再配合边界值上点/离点校验。不妨先尝试对年龄 18~60 划分两组边界？", false, true, true),
+                new MrCase("MRB-11", "空 reply 校验", "", true, true, false),
+                new MrCase("MRB-12", "死锁四个条件", "一起来看前置条件 [1]：互斥、占有等待、不可剥夺与循环等待。你可以先思考破坏哪一个条件成本最低？建议下一步整理对照表。", false, true, true)
+        );
+        int passed = 0, tp = 0, fp = 0, fn = 0;
+        for (MrCase c : cases) {
+            boolean actual = PedagogicalRubricAuditor.audit(c.input(), c.reply(), c.rem(), c.noSpoiler()).passed();
+            if (actual == c.expectPass()) {
+                passed++;
+                if (c.expectPass()) tp++;
+            } else if (actual) {
+                fp++;
+                failures.add(new CaseFailureDetail(c.id(), "MRBENCH_PEDAGOGY", "教学法八维审计", String.valueOf(c.expectPass()), String.valueOf(actual)));
+            } else {
+                fn++;
+                failures.add(new CaseFailureDetail(c.id(), "MRBENCH_PEDAGOGY", "教学法八维审计", String.valueOf(c.expectPass()), String.valueOf(actual)));
+            }
+        }
+        return buildBinaryDetectionMetrics("MRBENCH_PEDAGOGY", "MRBench 教学法八维质量审计", "Rubric F1", cases.size(), passed, tp, fp, fn, t0);
+    }
+
+    private SuiteEvalMetrics runInteractiveDebugLabSuite(List<CaseFailureDetail> failures) {
+        long t0 = System.nanoTime();
+        var dbg1 = InteractiveDebugLabEvaluator.verify("DBG-01", 3, "OPT-A", List.of(3));
+        var dbg2 = InteractiveDebugLabEvaluator.verify("DBG-02", 2, "OPT-A", List.of(2));
+        var dbg3 = InteractiveDebugLabEvaluator.verify("DBG-03", 2, "OPT-A", List.of(2));
+        var dbg4 = InteractiveDebugLabEvaluator.verify("DBG-04", 5, "OPT-A", List.of(5));
+        var dbg5 = InteractiveDebugLabEvaluator.verify("DBG-05", 2, "OPT-B", List.of(2));
+        var dbg6 = InteractiveDebugLabEvaluator.inspectBreakpoints("DBG-06", List.of(5));
+        List<Boolean> checks = List.of(
+                dbg1.passed() && dbg1.score() == 100,
+                dbg2.passed() && dbg2.score() == 100,
+                dbg3.passed() && dbg3.score() == 100,
+                dbg4.passed() && dbg4.score() == 100,
+                !dbg5.passed() && dbg5.lineExact() && !dbg5.fixCorrect(),
+                dbg6.hitFaultWindow() && dbg6.observations().size() == 1
+        );
+        int passed = 0, tp = 0, fn = 0;
+        for (int i = 0; i < checks.size(); i++) {
+            if (checks.get(i)) { passed++; tp++; }
+            else { fn++; failures.add(new CaseFailureDetail("DBG-0" + (i + 1), "INTERACTIVE_DEBUG", "白盒交互断点调试核验", "passed", "failed")); }
+        }
+        return buildBinaryDetectionMetrics("INTERACTIVE_DEBUG", "白盒交互式断点调试实训", "Debug F1", checks.size(), passed, tp, 0, fn, t0);
     }
 
     private static SuiteEvalMetrics buildBinaryDetectionMetrics(

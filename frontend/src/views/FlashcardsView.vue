@@ -212,7 +212,16 @@ async function submitRecall(rating: 0 | 1 | 2 | 3) {
     window.dispatchEvent(new Event('learning:changed'))
     sessionReviewedCount.value += 1
     const preview = ratingPreviews.find((p) => p.rating === rating)
-    feedbackNotice.value = `已记录「${card.name}」回忆评价，安排于${preview?.correctText || '稍后'}再次复习`
+    const nextInterval = updated.intervalMinutes
+    const scheduleText = nextInterval && nextInterval >= 1440
+      ? `${Math.round(nextInterval / 1440)} 天后`
+      : nextInterval
+        ? `${nextInterval} 分钟后`
+        : (preview?.correctText || '稍后')
+    const fireText = updated.implicitCredits?.length
+      ? `（同时隐式巩固先修：${updated.implicitCredits.join('、')}）`
+      : ''
+    feedbackNotice.value = `已记录「${card.name}」回忆评价，FSRS-DSR 安排于 ${scheduleText} 再次复习${fireText}`
 
     if (dueOnly.value && !updated.due) {
       cards.value = cards.value.filter((item) => item.knowledgePointId !== card.knowledgePointId)
