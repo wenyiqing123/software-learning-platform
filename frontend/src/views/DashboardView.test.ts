@@ -35,6 +35,8 @@ async function mountPage() {
     { path: '/knowledge', component: { template: '<div />' } },
     { path: '/tutor', component: { template: '<div />' } },
     { path: '/review', component: { template: '<div />' } },
+    { path: '/learning-report', component: { template: '<div />' } },
+    { path: '/mastery-map', component: { template: '<div />' } },
     { path: '/study-plan', component: { template: '<div />' } },
   ] })
   await router.push('/')
@@ -170,6 +172,12 @@ describe('DashboardView', () => {
     expect(wrapper.text()).toContain('有 2 道错题待处理')
     expect(wrapper.find('.dashboard-hero').exists()).toBe(true)
     expect(wrapper.findAll('.metric-tile')).toHaveLength(4)
+    expect(wrapper.findAll('.metric-tile-icon')).toHaveLength(4)
+    expect(wrapper.findAll('.dash-kpi-spark-bar')).toHaveLength(7)
+    expect(wrapper.find('.dash-kpi-track.is-dual').exists()).toBe(true)
+    expect(wrapper.findAll('.metric-tile-action').map(el => el.attributes('href')))
+      .toEqual(['/practice', '/review', '/learning-report', '/mastery-map'])
+    expect(wrapper.text()).toContain('正确率 75%')
     expect(wrapper.find('.section-heading .button-outline').text()).toContain('问问 AI 助教')
     expect(wrapper.find('a.learning-next-card.next-primary').attributes('href')).toContain('/courses')
     expect(wrapper.find('a.learning-next-card').attributes('href')).toContain('/courses')
@@ -200,6 +208,8 @@ describe('DashboardView', () => {
       { path: '/knowledge', component: { template: '<div />' } },
       { path: '/tutor', component: { template: '<div />' } },
       { path: '/review', component: { template: '<div />' } },
+      { path: '/learning-report', component: { template: '<div />' } },
+      { path: '/mastery-map', component: { template: '<div />' } },
     ] })
     await router.push('/')
     await router.isReady()

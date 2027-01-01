@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ArrowUpRight, Award, BookOpen, BrainCircuit, CalendarCheck, Check, CircleCheck, Clock3, Flame, Lightbulb, Network, RotateCcw, Sparkles, Star } from '@lucide/vue'
+import { Activity, ArrowUpRight, Award, BookOpen, BrainCircuit, CalendarCheck, Check, CircleCheck, Clock3, Flame, Lightbulb, Network, RotateCcw, Sparkles, Star } from '@lucide/vue'
 import { useCheckinState } from '../composables/useCheckinState'
 import { useLearningMetrics, weeklyActivity } from '../composables/useLearningMetrics'
 import { useInViewOnce } from '../composables/useInViewOnce'
@@ -55,6 +55,52 @@ onMounted(() => { clock = setInterval(() => { now.value = new Date() }, 60_000) 
 onBeforeUnmount(() => clearInterval(clock))
 const completion = computed(() => overview.value && overview.value.completed > 0 && Number.isFinite(overview.value.mastery)
   ? Math.max(0, Math.min(100, overview.value.mastery)) : null)
+const cumulativeAccuracy = computed(() => {
+  if (!overview.value || overview.value.completed <= 0) return 0
+  return Math.min(100, Math.max(0, Math.round(Number(overview.value.accuracy) || 0)))
+})
+const weeklySharePct = computed(() => {
+  if (!overview.value || overview.value.completed <= 0) return 0
+  return Math.min(100, Math.max(0, Math.round((weeklyTotal.value * 100) / overview.value.completed)))
+})
+const totalMetricDetail = computed(() => {
+  if (!overview.value) return '等待服务端统计'
+  if (overview.value.completed <= 0) return '尚无答题记录'
+  return `近 7 天占 ${weeklySharePct.value}%`
+})
+const wrongBadgeText = computed(() => {
+  if (!overview.value) return ''
+  return overview.value.wrongCount > 0 ? '待处理' : '已清零'
+})
+const wrongBadgeTone = computed<'neutral' | 'accent' | 'warning'>(() => {
+  if (!overview.value) return 'neutral'
+  return overview.value.wrongCount > 0 ? 'warning' : 'accent'
+})
+const masteryEffectiveVal = computed(() => {
+  if (!overview.value || overview.value.completed <= 0) return null
+  return clampMasteryPercent(overview.value.effectiveMastery) ?? completion.value ?? 0
+})
+const masteryPeakVal = computed(() => {
+  if (!overview.value || overview.value.completed <= 0) return null
+  return clampMasteryPercent(overview.value.peakMastery) ?? completion.value ?? 0
+})
+const masteryBadgeInfo = computed<{ text: string; tone: 'neutral' | 'accent' | 'warning' | 'danger' }>(() => {
+  if (!overview.value || overview.value.completed <= 0) return { text: '', tone: 'neutral' }
+  const urgency = normalizeReviewUrgency(overview.value)
+  if (urgency === 'DUE') return { text: '遗忘预警', tone: 'danger' }
+  if (urgency === 'FADING') return { text: '待巩固', tone: 'warning' }
+  return { text: '保持良好', tone: 'accent' }
+})
+const masteryFooterText = computed(() => {
+  if (!overview.value || overview.value.completed <= 0) return '尚无练习记录'
+  const daysSince = overview.value.daysSinceLastPractice
+  if (typeof daysSince === 'number' && daysSince > 0) return `已隔 ${daysSince} 天`
+  return '近期保持练习'
+})
+const masteryRangeLabel = computed(() => {
+  if (!overview.value || overview.value.completed <= 0) return '完成练习后生成保持度曲线'
+  return `当前保持 ${masteryEffectiveVal.value ?? 0}% · 历史峰值 ${masteryPeakVal.value ?? 0}%`
+})
 const masteryDetail = computed(() => {
   if (!overview.value || overview.value.completed <= 0) return '练习记录统计，不代表课程完成度'
   const effective = clampMasteryPercent(overview.value.effectiveMastery)
@@ -116,6 +162,12 @@ const radarPoints = computed(() =>
   })),
 )
 const weeklyTotal = computed(() => days.value.reduce((sum, day) => sum + day.count, 0))
+const weeklyPeakCount = computed(() => Math.max(...days.value.map(day => day.count), 0))
+const weeklyFooterText = computed(() => {
+  if (!overview.value) return '答题记录暂不可用'
+  if (overview.value.completed === 0) return '尚无答题记录'
+  return weeklyPeakCount.value > 0 ? `峰值 ${weeklyPeakCount.value} 题/日` : '近七天暂无提交'
+})
 const goalPrefsVersion = ref(0)
 const studyGoalPrefs = computed(() => {
   void goalPrefsVersion.value
@@ -124,8 +176,6 @@ const studyGoalPrefs = computed(() => {
 const streak = computed(() => computeStudyStreak(overview.value?.activity || [], now.value, studyGoalPrefs.value.weeklyGoalDays))
 const examCountdownDays = computed(() => daysUntilExam(studyGoalPrefs.value.examDate, now.value))
 const maxActivity = computed(() => Math.max(...days.value.map(day => day.count), 1))
-const accuracyDetail = computed(() => !overview.value ? '答题记录暂不可用'
-  : overview.value.completed === 0 ? '尚无答题记录' : '正确率 ' + overview.value.accuracy + '%')
 const lastContext = ref(readLastLearningContext())
 const nextPoint = computed(() => points.value.find(point => (point.mastery ?? 0) < 60) || points.value[0])
 const lastLearningHref = computed(() => lastContext.value ? courseHref(lastContext.value) : { path: '/courses' })
@@ -205,18 +255,120 @@ onBeforeUnmount(() => {
     <SectionHeading v-reveal title="学习概览" description="今日学习进度、掌握保持与待复习入口">
       <button class="button button-outline" @click="emit('navigate', 'tutor')"><Sparkles :size="16" />问问 AI 助教</button>
     </SectionHeading>
-    <StaggerGroup tag="section" class="metric-grid" :step-ms="45" :max-delay-ms="180" aria-label="学习统计" :aria-busy="loading || refreshing">
-      <MetricTile label="累计答题" :value="overview?.completed ?? '—'" detail="服务端保存的提交次数" tone="green">
-        <template #value><AnimatedNumber :value="overview?.completed ?? null" :ready="Boolean(overview)" /></template>
+    <StaggerGroup tag="section" class="metric-grid dash-metric-grid" :step-ms="45" :max-delay-ms="180" aria-label="学习统计" :aria-busy="loading || refreshing">
+      <MetricTile
+        label="累计答题"
+        :value="overview?.completed ?? '—'"
+        :detail="totalMetricDetail"
+        tone="green"
+        :badge="overview && overview.completed > 0 ? `正确率 ${cumulativeAccuracy}%` : ''"
+        badge-tone="accent"
+        to="/practice"
+        action-label="去练习"
+      >
+        <template #icon><CircleCheck :size="16" /></template>
+        <template #value><AnimatedNumber :value="overview?.completed ?? null" :ready="Boolean(overview)" suffix=" 次" /></template>
+        <template #visual>
+          <div class="dash-kpi-meter">
+            <div class="dash-kpi-meter-meta">
+              <span>累计正确率</span>
+              <span>{{ overview && overview.completed > 0 ? `${cumulativeAccuracy}%` : '—' }}</span>
+            </div>
+            <div
+              class="dash-kpi-track"
+              role="progressbar"
+              aria-label="累计答题正确率"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="cumulativeAccuracy"
+            >
+              <span class="dash-kpi-fill is-accent" :style="{ width: `${overview && overview.completed > 0 ? cumulativeAccuracy : 0}%` }"></span>
+            </div>
+          </div>
+        </template>
       </MetricTile>
-      <MetricTile label="待复习错题" :value="overview?.wrongCount ?? '—'" detail="根据个人错题记录统计" tone="orange">
-        <template #value><AnimatedNumber :value="overview?.wrongCount ?? null" :ready="Boolean(overview)" /></template>
+
+      <MetricTile
+        label="待复习错题"
+        :value="overview?.wrongCount ?? '—'"
+        detail="个人未掌握错题"
+        tone="orange"
+        :badge="wrongBadgeText"
+        :badge-tone="wrongBadgeTone"
+        to="/review"
+        action-label="去复习"
+      >
+        <template #icon><RotateCcw :size="16" /></template>
+        <template #value><AnimatedNumber :value="overview?.wrongCount ?? null" :ready="Boolean(overview)" suffix=" 道" /></template>
+        <template #visual>
+          <div class="dash-kpi-chips">
+            <template v-if="overview && (overview.wrongCount > 0 || dueReviewCount > 0 || dueFlashcardCount > 0)">
+              <span class="dash-kpi-chip is-warning">到期复习 {{ dueReviewCount }}</span>
+              <span class="dash-kpi-chip">闪卡待复 {{ dueFlashcardCount }}</span>
+            </template>
+            <span v-else-if="overview" class="dash-kpi-chip is-accent">复习队列已清空</span>
+            <span v-else class="dash-kpi-chip">等待错题记录</span>
+          </div>
+        </template>
       </MetricTile>
-      <MetricTile label="近七天答题" :value="overview ? weeklyTotal + ' 题' : '—'" :detail="accuracyDetail" tone="blue">
+
+      <MetricTile
+        label="近七天答题"
+        :value="overview ? weeklyTotal + ' 题' : '—'"
+        :detail="weeklyFooterText"
+        tone="blue"
+        :badge="overview ? `活跃 ${streak.activeDaysInWeek}/7 天` : ''"
+        badge-tone="info"
+        to="/learning-report"
+        action-label="看报告"
+      >
+        <template #icon><Activity :size="16" /></template>
         <template #value><AnimatedNumber :value="overview ? weeklyTotal : null" :ready="Boolean(overview)" suffix=" 题" /></template>
+        <template #visual>
+          <div class="dash-kpi-spark" role="img" :aria-label="`近七天每日答题趋势，合计 ${weeklyTotal} 题`">
+            <span
+              v-for="(day, idx) in days"
+              :key="day.key"
+              class="dash-kpi-spark-bar"
+              :class="{ 'is-empty': day.count === 0, 'is-today': idx === 6 && day.count > 0 }"
+              :style="{ height: day.count > 0 ? `${Math.max(24, Math.round((day.count / maxActivity) * 100))}%` : '18%' }"
+              :title="`${day.key}：${day.count} 题`"
+            ></span>
+          </div>
+        </template>
       </MetricTile>
-      <MetricTile label="记录掌握度" :value="completion === null ? '—' : completion + '%'" :detail="masteryDetail" tone="green">
+
+      <MetricTile
+        label="记录掌握度"
+        :value="completion === null ? '—' : completion + '%'"
+        :detail="masteryFooterText"
+        tone="green"
+        :badge="masteryBadgeInfo.text"
+        :badge-tone="masteryBadgeInfo.tone"
+        to="/mastery-map"
+        action-label="看图谱"
+        :title="masteryDetail"
+      >
+        <template #icon><BrainCircuit :size="16" /></template>
         <template #value><AnimatedNumber :value="completion" :ready="completion !== null" suffix="%" /></template>
+        <template #visual>
+          <div class="dash-kpi-meter">
+            <div class="dash-kpi-meter-meta">
+              <span class="dash-kpi-range-text">{{ masteryRangeLabel }}</span>
+            </div>
+            <div
+              class="dash-kpi-track is-dual"
+              role="progressbar"
+              aria-label="当前记忆保持度"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="masteryEffectiveVal ?? 0"
+            >
+              <span class="dash-kpi-fill-peak" :style="{ width: `${masteryPeakVal ?? 0}%` }"></span>
+              <span class="dash-kpi-fill is-accent" :style="{ width: `${masteryEffectiveVal ?? 0}%` }"></span>
+            </div>
+          </div>
+        </template>
       </MetricTile>
     </StaggerGroup>
     <div v-if="error" class="inline-notice" role="alert"><span class="notice-dot"></span>{{ error }}<button class="text-button" :disabled="loading || refreshing" @click="reload()">重试</button></div>
@@ -449,7 +601,23 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .dash-loop-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
-@media (max-width:1180px){.dash-loop-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dash-kpi-meter{display:grid;gap:5px;width:100%;min-width:0}
+.dash-kpi-meter-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;color:var(--text-muted);font-size:12px;line-height:1.25;font-variant-numeric:tabular-nums}
+.dash-kpi-range-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dash-kpi-track{position:relative;height:6px;width:100%;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
+.dash-kpi-fill{position:relative;z-index:1;display:block;height:100%;border-radius:inherit;transition:width 420ms var(--ease-out-expo)}
+.dash-kpi-fill.is-accent{background:var(--accent)}
+.dash-kpi-fill-peak{position:absolute;inset-block:0;left:0;border-radius:inherit;background:color-mix(in srgb,var(--accent) 28%,transparent);transition:width 420ms var(--ease-out-expo)}
+.dash-kpi-chips{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.dash-kpi-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:500;line-height:1.35;white-space:nowrap;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);font-variant-numeric:tabular-nums}
+.dash-kpi-chip.is-warning{color:var(--warning-strong);background:var(--warning-soft);border-color:color-mix(in srgb,var(--warning) 24%,transparent)}
+.dash-kpi-chip.is-accent{color:var(--accent-strong);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 24%,transparent)}
+.dash-kpi-spark{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));align-items:end;gap:4px;width:100%;height:26px;padding:2px 0 0}
+.dash-kpi-spark-bar{display:block;width:100%;min-height:4px;border-radius:3px 3px 2px 2px;background:color-mix(in srgb,var(--info) 45%,var(--surface-tint));transition:height 360ms var(--ease-out-expo),background-color var(--motion)}
+.dash-kpi-spark-bar.is-empty{background:var(--border-soft)}
+.dash-kpi-spark-bar.is-today{background:var(--info)}
+.dash-metric-grid{align-items:stretch}
+@media (max-width:1180px){.dash-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-loop-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:620px){.dash-loop-strip{grid-template-columns:1fr}}
 .dash-focus-section{display:grid;gap:14px}
 .dash-focus-wrap{display:grid;gap:14px;min-width:0}
@@ -511,6 +679,6 @@ onBeforeUnmount(() => {
   .path-row .path-percent{grid-column:3;grid-auto-flow:column;justify-content:start;justify-items:start;align-items:center;gap:8px}
 }
 @media (prefers-reduced-motion:reduce){
-  .dash-focus-peak,.dash-focus-track i{transform:none;transition:none}
+  .dash-focus-peak,.dash-focus-track i,.dash-kpi-fill,.dash-kpi-fill-peak,.dash-kpi-spark-bar{transform:none;transition:none}
 }
 </style>

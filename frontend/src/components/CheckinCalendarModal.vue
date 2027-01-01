@@ -445,7 +445,7 @@ function onTabKeydown(event: KeyboardEvent) {
 .checkin-modal-card {
   width: min(640px, 100%);
   min-width: 0;
-  max-height: min(92dvh, 760px);
+  max-height: min(94dvh, 820px);
   display: flex;
   flex-direction: column;
   background: var(--surface);
@@ -461,7 +461,7 @@ function onTabKeydown(event: KeyboardEvent) {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 20px;
+  padding: 12px 20px;
   background: var(--surface-soft);
   border-bottom: 1px solid var(--border-soft);
 }
@@ -486,7 +486,7 @@ function onTabKeydown(event: KeyboardEvent) {
 
 .checkin-modal-title-copy {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -554,12 +554,11 @@ function onTabKeydown(event: KeyboardEvent) {
 
 .checkin-modal-body {
   display: grid;
-  gap: 10px;
-  padding: 12px 20px 16px;
+  gap: 8px;
+  padding: 10px 20px 12px;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
   min-width: 0;
 }
 
@@ -580,8 +579,8 @@ function onTabKeydown(event: KeyboardEvent) {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 32px;
-  padding: 4px 12px;
+  min-height: 30px;
+  padding: 3px 12px;
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
@@ -627,10 +626,10 @@ function onTabKeydown(event: KeyboardEvent) {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 7px 12px;
   border-radius: var(--radius-sm);
   font-size: var(--fs-small);
-  line-height: 1.5;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
@@ -671,7 +670,7 @@ function onTabKeydown(event: KeyboardEvent) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 8px 12px;
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
@@ -762,8 +761,8 @@ function onTabKeydown(event: KeyboardEvent) {
 .checkin-calendar-panel {
   display: grid;
   align-content: space-between;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: 6px;
+  padding: 10px 14px;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -798,8 +797,8 @@ function onTabKeydown(event: KeyboardEvent) {
 .checkin-month-btn {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   color: var(--text-muted);
   background: var(--surface-soft);
@@ -826,7 +825,7 @@ function onTabKeydown(event: KeyboardEvent) {
 
 .checkin-calendar-grid {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -840,7 +839,7 @@ function onTabKeydown(event: KeyboardEvent) {
 .checkin-calendar-weeks {
   display: grid;
   align-content: start;
-  gap: 5px;
+  gap: 4px;
   width: 100%;
   min-width: 0;
 }
@@ -920,7 +919,7 @@ function onTabKeydown(event: KeyboardEvent) {
 .checkin-calendar-row {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -929,17 +928,17 @@ function onTabKeydown(event: KeyboardEvent) {
   color: var(--text-subtle);
   font-size: var(--fs-caption);
   font-weight: 600;
-  padding: 2px 0;
+  padding: 1px 0;
 }
 
 .checkin-day-spacer {
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
-  min-height: 42px;
-  padding: 5px 4px;
+  min-height: 36px;
+  padding: 3px 4px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
@@ -953,10 +952,10 @@ function onTabKeydown(event: KeyboardEvent) {
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
-  min-height: 42px;
-  padding: 5px 4px;
+  min-height: 36px;
+  padding: 3px 4px;
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
@@ -999,7 +998,7 @@ function onTabKeydown(event: KeyboardEvent) {
 .checkin-day-mark {
   display: grid;
   place-items: center;
-  height: 14px;
+  height: 12px;
 }
 
 .checkin-day-dot {
@@ -1040,13 +1039,13 @@ function onTabKeydown(event: KeyboardEvent) {
   align-items: flex-start;
   gap: 8px;
   margin: 0;
-  padding: 10px 12px;
+  padding: 7px 10px;
   color: var(--text-muted);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
   font-size: var(--fs-caption);
-  line-height: 1.55;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
@@ -1059,8 +1058,8 @@ function onTabKeydown(event: KeyboardEvent) {
 .checkin-badges-section {
   display: grid;
   grid-template-rows: auto 1fr;
-  gap: 12px;
-  padding: 14px;
+  gap: 10px;
+  padding: 10px 14px;
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
@@ -1095,31 +1094,35 @@ function onTabKeydown(event: KeyboardEvent) {
 
 @media (max-height: 760px) {
   .checkin-modal-head {
-    padding: 12px 18px;
+    padding: 10px 18px;
   }
 
   .checkin-modal-body {
-    gap: 8px;
-    padding: 10px 18px 12px;
+    gap: 6px;
+    padding: 8px 18px 10px;
+  }
+
+  .checkin-alert {
+    padding: 6px 10px;
   }
 
   .checkin-today-strip {
-    padding: 8px 12px;
+    padding: 7px 12px;
   }
 
   .checkin-calendar-panel,
   .checkin-badges-section {
-    padding: 10px 12px;
+    padding: 8px 12px;
   }
 
   .checkin-day-spacer,
   .checkin-day-cell {
-    min-height: 38px;
-    padding: 4px 2px;
+    min-height: 34px;
+    padding: 2px;
   }
 
   .checkin-daily-tip {
-    padding: 8px 10px;
+    padding: 6px 10px;
   }
 }
 

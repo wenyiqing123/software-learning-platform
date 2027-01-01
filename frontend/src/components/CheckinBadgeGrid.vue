@@ -127,8 +127,8 @@ function formatProgressText(badge: CheckinBadgeItem): string {
 }
 
 .checkin-badge-grid.is-compact .checkin-badge-card {
-  gap: 8px;
-  padding: 12px;
+  gap: 6px;
+  padding: 10px 12px;
   border-radius: var(--radius-sm);
 }
 
