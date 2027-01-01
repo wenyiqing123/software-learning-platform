@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter, RouterLink, RouterView } from 'vue-router'
-import { Activity, BarChart3, Bell, BookOpen, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronRight, CircleHelp, Download, FlaskConical, GraduationCap, Keyboard, KeyRound, LayoutDashboard, LogOut, Moon, Network, PanelLeftClose, PanelLeftOpen, RefreshCw, BookOpenCheck, Search, Star, Sun, X } from '@lucide/vue'
+import { Activity, BarChart3, Bell, BookOpen, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronRight, Download, FlaskConical, GraduationCap, Keyboard, KeyRound, LayoutDashboard, LogOut, Moon, Network, PanelLeftClose, PanelLeftOpen, RefreshCw, BookOpenCheck, Search, Star, Sun, X } from '@lucide/vue'
 import { apiError, learningApi } from './api/client'
 import type { CheckinSummary } from './api/types'
 import { resetAdminUnresolvedCount, useAdminUnresolvedCount } from './composables/useAdminUnresolvedCount'
@@ -24,6 +24,7 @@ import {
   type SectionItem,
 } from './domain/navigation'
 import ChangePasswordDialog from './components/ChangePasswordDialog.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 import CheckinCalendarModal from './components/CheckinCalendarModal.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import ContentSkeleton, { type SkeletonVariant } from './components/ContentSkeleton.vue'
@@ -32,6 +33,7 @@ import HoverMenu from './components/HoverMenu.vue'
 import KeyboardShortcutsModal from './components/KeyboardShortcutsModal.vue'
 import { clearRouteLoadError, routeLoadError } from './router'
 import { resetFocusTimer } from './composables/useFocusTimer'
+import { registerGlobalUnsavedConfirm } from './composables/useUnsavedChanges'
 import { prefetchRoute, prefetchRoutes } from './domain/routePrefetch'
 import { isEditableShortcutContext } from './domain/shortcuts'
 import { vSquashTrack } from './directives/vSquashTrack'
@@ -45,6 +47,28 @@ const userMenuOpen = ref(false)
 const showChangePassword = ref(false)
 const commandPaletteOpen = ref(false)
 const shortcutsHelpOpen = ref(false)
+const unsavedConfirmOpen = ref(false)
+const unsavedConfirmMessage = ref('')
+let unsavedConfirmResolver: ((ok: boolean) => void) | null = null
+
+function requestGlobalUnsavedConfirm(message: string): Promise<boolean> {
+  if (unsavedConfirmResolver) {
+    unsavedConfirmResolver(false)
+    unsavedConfirmResolver = null
+  }
+  unsavedConfirmMessage.value = message
+  unsavedConfirmOpen.value = true
+  return new Promise<boolean>((resolve) => {
+    unsavedConfirmResolver = resolve
+  })
+}
+
+function resolveGlobalUnsavedConfirm(ok: boolean) {
+  unsavedConfirmOpen.value = false
+  const resolver = unsavedConfirmResolver
+  unsavedConfirmResolver = null
+  resolver?.(ok)
+}
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
@@ -513,10 +537,6 @@ function ensureActiveSection() {
     expandedGroups.value = { ...expandedGroups.value, [currentGroupId.value]: true }
   }
 }
-function navigate(view: string, entity?: string) {
-  const paths: Record<string, string> = { dashboard: '/dashboard', courses: '/courses', knowledge: '/knowledge', tutor: '/tutor', practice: '/practice', 'adaptive-practice': '/adaptive-practice', 'wrong-book': '/wrong-book', review: '/review', 'study-plan': '/study-plan', evaluation: '/evaluation', recommendations: '/recommendations', experiments: '/admin/experiments' }
-  void router.push({ path: paths[view] || (isAdmin.value ? '/teaching-dashboard' : '/dashboard'), query: entity ? { entity } : undefined })
-}
 function refreshShell(background = false) {
   if (route.path === '/login') {
     checkinModalOpen.value = false
@@ -689,6 +709,7 @@ function onGlobalOutsideInteract(event: Event) {
   }
 }
 onMounted(() => {
+  registerGlobalUnsavedConfirm(requestGlobalUnsavedConfirm)
   if (showCheckinTrigger.value && activePath.value !== '/login' && !checkin.summary.value && !checkin.loading.value) {
     void checkin.refresh()
   }
@@ -701,6 +722,8 @@ onMounted(() => {
   window.addEventListener('appinstalled', onAppInstalled)
 })
 onBeforeUnmount(() => {
+  registerGlobalUnsavedConfirm(null)
+  resolveGlobalUnsavedConfirm(false)
   cancelFlyoutClose()
   teacherNotifications.stop()
   window.removeEventListener('storage', onStorage)
@@ -728,7 +751,6 @@ const currentYear = new Date().getFullYear()
     <a class="skip-to-main" href="#main-content">跳转到主内容</a>
     <aside class="sidebar">
       <a class="brand" :href="homePath" @mouseenter="prefetchRoute(homePath)" @focus="prefetchRoute(homePath)" @click.prevent="router.push(homePath)"><span class="brand-mark"><GraduationCap :size="21" /></span><span><strong>知序</strong><small>{{ isAdmin ? '管理工作台' : '学习平台' }}</small></span></a>
-      <button v-if="!isAdmin" class="course-switch" title="课程空间" @mouseenter="prefetchRoute('/courses')" @focus="prefetchRoute('/courses')" @click="router.push('/courses')"><span class="course-badge"><BookOpenCheck :size="18" /></span><span class="course-switch-copy"><strong>课程空间</strong><small>查看与选择课程</small></span><ChevronDown :size="16" /></button>
       <nav ref="primaryNav" class="primary-nav" :aria-label="isAdmin ? '管理员主导航' : '学生主导航'">
         <div class="nav-group">
           <div
@@ -830,7 +852,7 @@ const currentYear = new Date().getFullYear()
           </div>
         </div>
       </nav>
-      <div class="sidebar-bottom"><div v-if="!isAdmin && activePath !== '/tutor'" class="help-box"><span class="help-icon"><CircleHelp :size="17" /></span><strong>需要学习帮助？</strong><small>让 AI 助教为你讲解知识点</small><button @mouseenter="prefetchRoute('/tutor')" @click="navigate('tutor')">开始提问 <ChevronDown :size="14" /></button></div><small class="sidebar-version">知序学习平台 · {{ currentYear }}</small></div>
+      <div class="sidebar-bottom"><small class="sidebar-version">知序学习平台 · {{ currentYear }}</small></div>
     </aside>
     <main class="main-area">
       <header class="topbar">
@@ -1104,7 +1126,7 @@ const currentYear = new Date().getFullYear()
               <p>{{ routeLoadError }}</p>
               <button type="button" class="button button-outline" @click="retryRouteLoad">重新加载</button>
             </section>
-            <component :is="Component" v-else-if="Component" :key="route.path" @navigate="navigate" />
+            <component :is="Component" v-else-if="Component" :key="route.path" />
             <div
               v-else
               key="route-skeleton"
@@ -1170,6 +1192,16 @@ const currentYear = new Date().getFullYear()
   </Teleport>
   <CommandPalette v-if="activePath !== '/login'" v-model:open="commandPaletteOpen" :role="session.user.value?.role || 'STUDENT'" :is-dark="isDark" @toggle-theme="toggleTheme()" />
   <KeyboardShortcutsModal v-if="activePath !== '/login'" v-model:open="shortcutsHelpOpen" :role="session.user.value?.role || 'STUDENT'" />
+  <ConfirmDialog
+    :open="unsavedConfirmOpen"
+    title="有未保存的修改"
+    :message="unsavedConfirmMessage"
+    confirm-label="放弃修改并离开"
+    cancel-label="继续编辑"
+    tone="warning"
+    @confirm="resolveGlobalUnsavedConfirm(true)"
+    @cancel="resolveGlobalUnsavedConfirm(false)"
+  />
   <CheckinCalendarModal
     v-if="showCheckinTrigger"
     :open="checkinModalOpen"
@@ -1238,7 +1270,7 @@ const currentYear = new Date().getFullYear()
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--fs-body);
   text-align: center;
 }
 

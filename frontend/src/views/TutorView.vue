@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Database, Download, FolderKanban, GraduationCap, MessageCircleQuestion, MessageSquare, MessageSquareText, Network, PanelLeftOpen, Plus, Settings, Sparkles, Volume2, VolumeX, X } from '@lucide/vue'
+import { Download, FolderKanban, GraduationCap, MessageCircleQuestion, MessageSquare, MessageSquareText, MoreHorizontal, PanelLeftOpen, Plus, Settings, Sparkles, Volume2, VolumeX } from '@lucide/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiError, learningApi } from '../api/client'
 import { clearTutorUserScopedStorage } from '../composables/useTutorSessionLifecycle'
@@ -41,8 +41,6 @@ import { useTeacherReplyNotifications } from '../composables/useTeacherReplyNoti
 import { useTutorAvatarPrefs } from '../composables/useTutorAvatarPrefs'
 import { useTutorSpeechQueue } from '../composables/useTutorSpeechQueue'
 import {
-  formatQualifierKindLabel,
-  formatTripleProvenanceSource,
   type NormalizedCitationTriple,
 } from '../domain/citationAlignment'
 import {
@@ -58,10 +56,12 @@ import {
   type TutorQuickPrompt,
 } from '../domain/tutorChat'
 import { contextFromQuery, graphHref, type LearningContext } from '../domain/learningContext'
-import { downloadBlobDelayed, triggerMarkdownDownload } from '../domain/studyExport'
-import { buildTutorConversationMarkdown } from '../domain/tutorExport'
+import { downloadBlobDelayed } from '../domain/studyExport'
+import { exportTutorConversationMarkdown } from '../domain/tutorMarkdownExport'
+import TutorCitationDrawer from '../components/TutorCitationDrawer.vue'
 import { createRafTextBuffer } from '../domain/rafTextBuffer'
 import LearningContextActions from '../components/LearningContextActions.vue'
+import HoverMenu from '../components/HoverMenu.vue'
 import TutorConversationList from '../components/TutorConversationList.vue'
 import TutorMessageList from '../components/TutorMessageList.vue'
 import TutorComposer from '../components/TutorComposer.vue'
@@ -323,6 +323,8 @@ function handleRemoveAttachment(id: string) {
 }
 
 const sessions = ref<TutorSession[]>([])
+const sessionsLoading = ref(true)
+const sessionMessagesLoading = ref(false)
 const sessionId = ref<number | null>(null)
 const messages = ref<TutorChatMessage[]>([])
 const historyError = ref('')
@@ -729,6 +731,7 @@ if (['1', 'true'].includes(queryValue(route.query.autoSpeak).toLowerCase())) {
 }
 const avatarPrefs = useTutorAvatarPrefs()
 const settingsOpen = ref(false)
+const tutorMoreMenuOpen = ref(false)
 const manifestSkins = ref<AvatarSkinEntry[]>(DEFAULT_AVATAR_SKINS)
 
 const greetingActive = ref(true)
@@ -838,10 +841,7 @@ const activeSessionTitle = computed(() => {
 })
 
 function exportActiveConversation() {
-  if (!messages.value.length) return
-  const markdown = buildTutorConversationMarkdown(activeSessionTitle.value || 'AI 学习助教对话', messages.value)
-  const stamp = new Date().toISOString().slice(0, 10)
-  triggerMarkdownDownload(`tutor-session-${stamp}.md`, markdown)
+  exportTutorConversationMarkdown(activeSessionTitle.value || 'AI 学习助教对话', messages.value)
 }
 
 async function resolvePointContext() {
@@ -1170,6 +1170,7 @@ onMounted(async () => {
   void loadEpisodicMemory()
   void localDirectory.bindSessionScope(currentUserId.value, sessionId.value)
   try {
+    sessionsLoading.value = true
     sessions.value = await learningApi.sessions()
     const initSessionRaw = queryValue(route.query.sessionId)
     if (initSessionRaw && /^[1-9]\d*$/.test(initSessionRaw)) {
@@ -1180,6 +1181,8 @@ onMounted(async () => {
     }
   } catch (e) {
     historyError.value = apiError(e, '会话历史暂不可用')
+  } finally {
+    sessionsLoading.value = false
   }
 })
 
@@ -1502,7 +1505,11 @@ async function selectSession() {
   unlockedL3HintKeys.value = []
   expandedL3AnalysisKeys.value = []
   messages.value = []
-  if (!sessionId.value) return
+  if (!sessionId.value) {
+    sessionMessagesLoading.value = false
+    return
+  }
+  sessionMessagesLoading.value = true
   try {
     const loaded = await learningApi.sessionMessages(Number(sessionId.value)) as TutorChatMessage[]
     if (seq !== sessionLoadSeq) return
@@ -1525,6 +1532,8 @@ async function selectSession() {
     }
   } catch (e) {
     if (seq === sessionLoadSeq) historyError.value = apiError(e)
+  } finally {
+    if (seq === sessionLoadSeq) sessionMessagesLoading.value = false
   }
 }
 
@@ -2588,6 +2597,7 @@ function handleExpandSidebarClick() {
         <TutorConversationList
           :sessions="sessions"
           :active-id="sessionId"
+          :loading="sessionsLoading"
           :disabled="loading"
           :error="historyError"
           @select="selectSessionById"
@@ -2704,17 +2714,6 @@ function handleExpandSidebarClick() {
               @prefill-practice="handlePrefillReply"
             />
             <button
-              v-if="activeActivity === 'chat' && messages.length > 0"
-              type="button"
-              class="tutor-topbar-workspace-btn"
-              data-testid="tutor-export-md"
-              title="导出当前会话为 Markdown 复习记录"
-              @click="exportActiveConversation"
-            >
-              <Download :size="14" aria-hidden="true" />
-              <span>导出对话</span>
-            </button>
-            <button
               v-if="activeActivity === 'chat'"
               type="button"
               class="tutor-topbar-workspace-btn"
@@ -2755,18 +2754,57 @@ function handleExpandSidebarClick() {
               <Sparkles :size="14" aria-hidden="true" />
               <span>唤出数字人</span>
             </button>
-            <button
+            <HoverMenu
               v-if="activeActivity === 'chat'"
-              type="button"
-              class="tutor-topbar-settings-btn"
-              data-testid="tutor-topbar-avatar-settings"
-              title="数字人助教设置"
-              @click="settingsOpen = true"
+              v-model:open="tutorMoreMenuOpen"
+              class="tutor-more-menu-wrap"
+              align="end"
+              menu-class="tutor-more-menu"
+              menu-label="更多助教工具"
+              menu-test-id="tutor-topbar-more-menu"
+              :open-delay="120"
+              :close-delay="210"
             >
-              <Settings :size="14" aria-hidden="true" />
-              <span>数字人设置</span>
-            </button>
-            <div class="tutor-topbar-context-wrap">
+              <template #trigger="{ isOpen, toggle, onTriggerKeydown }">
+                <button
+                  type="button"
+                  class="tutor-topbar-settings-btn"
+                  data-testid="tutor-topbar-more-btn"
+                  :aria-expanded="isOpen"
+                  aria-haspopup="menu"
+                  title="更多助教工具与设置"
+                  @click="toggle()"
+                  @keydown="onTriggerKeydown"
+                >
+                  <MoreHorizontal :size="14" aria-hidden="true" />
+                  <span>更多</span>
+                </button>
+              </template>
+              <template #default="{ close }">
+                <button
+                  v-if="messages.length > 0"
+                  type="button"
+                  class="tutor-more-menu-item"
+                  role="menuitem"
+                  data-testid="tutor-export-md"
+                  @click="close(); exportActiveConversation()"
+                >
+                  <Download :size="14" aria-hidden="true" />
+                  <span>导出对话 (Markdown)</span>
+                </button>
+                <button
+                  type="button"
+                  class="tutor-more-menu-item"
+                  role="menuitem"
+                  data-testid="tutor-topbar-avatar-settings"
+                  @click="close(); settingsOpen = true"
+                >
+                  <Settings :size="14" aria-hidden="true" />
+                  <span>数字人设置</span>
+                </button>
+              </template>
+            </HoverMenu>
+            <div v-if="activeActivity === 'chat'" class="tutor-topbar-context-wrap">
               <LearningContextActions :context="learningContext" current-view="tutor" compact hide-breadcrumbs />
             </div>
           </div>
@@ -2776,6 +2814,7 @@ function handleExpandSidebarClick() {
           <TutorMessageList
             ref="messageListRef"
             :messages="messages"
+            :loading-history="sessionMessagesLoading"
             :streaming-answer="streamingAnswer"
             :streaming-evidence="streamingEvidence"
             :streaming-stage="streamingStage"
@@ -2921,97 +2960,13 @@ function handleExpandSidebarClick() {
         </div>
       </div>
 
-      <aside
+      <TutorCitationDrawer
         v-if="activeActivity === 'chat' && inspectedCitation"
-        class="tutor-citation-drawer"
-        data-testid="tutor-citation-drawer"
-        aria-label="引文关联知识图谱证据"
-      >
-        <header class="tutor-citation-drawer-head">
-          <div class="tutor-citation-drawer-title">
-            <Database :size="15" aria-hidden="true" />
-            <strong>引文 [{{ inspectedCitation.index }}] 证据详情</strong>
-          </div>
-          <button
-            type="button"
-            class="icon-button"
-            aria-label="关闭引文详情抽屉"
-            data-testid="tutor-citation-close"
-            @click="closeCitationInspector"
-          >
-            <X :size="15" />
-          </button>
-        </header>
-        <div class="tutor-citation-drawer-body">
-          <div class="tutor-citation-focus-card">
-            <span class="tutor-citation-focus-badge">当前聚焦概念</span>
-            <strong>{{ inspectedCitation.entity }}</strong>
-            <div class="tutor-citation-triple-spotlight">
-              <span>{{ inspectedCitation.triple.subject }}</span>
-              <em>— {{ inspectedCitation.triple.predicate }} —</em>
-              <span>{{ inspectedCitation.triple.object }}</span>
-            </div>
-            <div
-              v-if="formatTripleProvenanceSource(inspectedCitation.triple.provenance) || inspectedCitation.triple.provenance?.evidenceQuote || inspectedCitation.triple.provenance?.qualifiers?.length"
-              class="tutor-citation-provenance"
-              data-testid="tutor-citation-provenance"
-            >
-              <span v-if="formatTripleProvenanceSource(inspectedCitation.triple.provenance)" class="tutor-citation-provenance-source">
-                课件溯源 · {{ formatTripleProvenanceSource(inspectedCitation.triple.provenance) }}
-              </span>
-              <div v-if="inspectedCitation.triple.provenance?.qualifiers?.length" class="tutor-citation-qualifiers">
-                <span
-                  v-for="(q, qIdx) in inspectedCitation.triple.provenance.qualifiers"
-                  :key="`${q.kind}-${qIdx}`"
-                  class="tutor-citation-qualifier-pill"
-                >
-                  [{{ formatQualifierKindLabel(q.kind) }}] {{ q.text }}
-                </span>
-              </div>
-              <p v-if="inspectedCitation.triple.provenance?.evidenceQuote" class="tutor-citation-provenance-quote">
-                “{{ inspectedCitation.triple.provenance.evidenceQuote }}”
-              </p>
-            </div>
-            <div class="tutor-citation-focus-actions">
-              <button
-                type="button"
-                class="button button-outline button-small"
-                data-testid="tutor-citation-ask"
-                @click="askAboutInspectedEntity(inspectedCitation.entity)"
-              >
-                <Sparkles :size="13" /><span>围绕此节点追问</span>
-              </button>
-              <button
-                type="button"
-                class="button button-outline button-small"
-                data-testid="tutor-citation-graph"
-                @click="openGraph(inspectedCitation.entity)"
-              >
-                <Network :size="13" /><span>查看图谱邻域</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="tutor-citation-list-section">
-            <small>本次检索全部图谱证据（{{ inspectedCitation.allTriples.length }}）</small>
-            <ul class="tutor-citation-list">
-              <li
-                v-for="t in inspectedCitation.allTriples"
-                :key="t.index"
-                class="tutor-citation-row"
-                :class="{ active: t.index === inspectedCitation.index }"
-              >
-                <span class="tutor-citation-idx">[{{ t.index }}]</span>
-                <div>
-                  <strong>{{ t.subject }}</strong>
-                  <em> — {{ t.predicate }} — </em>
-                  <span>{{ t.object }}</span>
-                </div>
-              </li>
-            </ul>
-          </div>
-        </div>
-      </aside>
+        :citation="inspectedCitation"
+        @close="closeCitationInspector"
+        @ask="askAboutInspectedEntity"
+        @open-graph="openGraph"
+      />
 
       <Transition name="ws-backdrop-fade">
         <div
@@ -3181,7 +3136,7 @@ function handleExpandSidebarClick() {
 .tutor-workspace-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 990;
+  z-index: var(--z-drawer);
   background: var(--surface-overlay);
   backdrop-filter: blur(2px);
 }
@@ -3239,7 +3194,7 @@ function handleExpandSidebarClick() {
 .tutor-heading-title {
   margin: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   font-weight: 650;
   line-height: 1.35;
   overflow: hidden;
@@ -3253,7 +3208,7 @@ function handleExpandSidebarClick() {
 .tutor-heading-subtitle {
   margin: 0;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3305,7 +3260,7 @@ function handleExpandSidebarClick() {
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -3354,7 +3309,7 @@ function handleExpandSidebarClick() {
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
@@ -3384,7 +3339,7 @@ function handleExpandSidebarClick() {
   background: transparent;
   border: 0;
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
@@ -3407,7 +3362,7 @@ function handleExpandSidebarClick() {
   border-radius: var(--radius-pill);
   background: var(--warning-soft);
   color: var(--warning-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1;
   font-style: normal;
   font-weight: 700;
@@ -3454,7 +3409,7 @@ function handleExpandSidebarClick() {
 
   .tutor-heading-title {
     max-width: 12ch;
-    font-size: 14px;
+    font-size: var(--fs-body);
   }
 
   .tutor-topbar-right {
@@ -3476,7 +3431,7 @@ function handleExpandSidebarClick() {
   }
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1180px) {
   .tutor-canvas-header {
     flex-wrap: wrap;
   }
@@ -3544,7 +3499,7 @@ function handleExpandSidebarClick() {
   position: fixed;
   right: 24px;
   bottom: 24px;
-  z-index: 1300;
+  z-index: var(--z-toast);
   pointer-events: none;
   padding: 8px 16px;
   color: var(--accent-strong);
@@ -3552,7 +3507,7 @@ function handleExpandSidebarClick() {
   border: 1px solid var(--border-focus);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-md);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -3560,185 +3515,6 @@ function handleExpandSidebarClick() {
   color: var(--danger);
   border-color: var(--danger-border);
   background: var(--danger-soft);
-}
-
-.tutor-citation-drawer {
-  width: 312px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--surface-soft);
-  border-left: 1px solid var(--border-default);
-}
-
-.tutor-citation-drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border-soft);
-}
-
-.tutor-citation-drawer-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-  color: var(--text);
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-
-.tutor-citation-drawer-title svg {
-  color: var(--accent);
-}
-
-.tutor-citation-drawer-body {
-  flex: 1;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.tutor-citation-focus-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px;
-  background: var(--surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  overflow-wrap: anywhere;
-}
-
-.tutor-citation-focus-badge {
-  align-self: flex-start;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.tutor-citation-focus-card > strong {
-  font-size: 15px;
-  color: var(--text);
-}
-
-.tutor-citation-triple-spotlight {
-  min-width: 0;
-  padding: 8px 12px;
-  background: var(--surface-tint);
-  border-radius: var(--radius-xs);
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-
-.tutor-citation-triple-spotlight em {
-  color: var(--accent-strong);
-  font-style: normal;
-  font-weight: 600;
-}
-
-.tutor-citation-provenance {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-  padding: 8px 10px;
-  background: var(--surface-soft);
-  border-left: 2px solid var(--accent);
-  border-radius: var(--radius-xs);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.tutor-citation-provenance-source {
-  color: var(--accent-strong);
-  font-weight: 600;
-}
-
-.tutor-citation-qualifiers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.tutor-citation-qualifier-pill {
-  padding: 1px 6px;
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  border-radius: var(--radius-pill);
-  font-size: 12px;
-}
-
-.tutor-citation-provenance-quote {
-  margin: 0;
-  color: var(--text-muted);
-}
-
-.tutor-citation-focus-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.tutor-citation-list-section > small {
-  display: block;
-  margin-bottom: 8px;
-  color: var(--text-subtle);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.tutor-citation-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.tutor-citation-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  min-width: 0;
-  padding: 8px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-xs);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.tutor-citation-row.active {
-  border-color: var(--border-focus);
-  background: var(--accent-soft);
-}
-
-.tutor-citation-row em {
-  color: var(--text-muted);
-  font-style: normal;
-}
-
-.tutor-citation-idx {
-  color: var(--accent-strong);
-  font-family: var(--font-mono);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 1360px) and (min-width: 901px) {
@@ -3759,7 +3535,7 @@ function handleExpandSidebarClick() {
 
   .tutor-heading-title {
     max-width: 12ch;
-    font-size: 14px;
+    font-size: var(--fs-body);
   }
 
   .tutor-topbar-right {
@@ -3781,7 +3557,7 @@ function handleExpandSidebarClick() {
   }
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1180px) {
   .tutor-citation-drawer {
     position: absolute;
     top: 0;
@@ -3827,5 +3603,46 @@ function handleExpandSidebarClick() {
     bottom: 72px;
     text-align: center;
   }
+}
+
+.tutor-more-menu-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+.tutor-more-menu-wrap :deep(.tutor-more-menu) {
+  display: grid;
+  gap: 2px;
+  min-width: 176px;
+  padding: 6px;
+  background: var(--surface-popover);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+}
+
+.tutor-more-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--motion-fast), color var(--motion-fast);
+}
+
+.tutor-more-menu-item:hover,
+.tutor-more-menu-item:focus-visible {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
 }
 </style>

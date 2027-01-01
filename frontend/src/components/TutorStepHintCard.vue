@@ -213,7 +213,7 @@ function onAnalysisToggle(event: Event) {
 <style scoped>
 .hint-fallback-prose :deep(.markdown-content) {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   line-height: 1.75;
 }
 /* 第 1 级思考方向：温润引导卡片 + 优化后的 Markdown 层次排版 */
@@ -248,12 +248,12 @@ function onAnalysisToggle(event: Event) {
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--border-focus) 28%, var(--border-default));
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 
 .hint-l1-markdown :deep(.markdown-content) {
-  font-size: 14px;
+  font-size: var(--fs-body);
   line-height: 1.75;
   color: var(--text);
 }
@@ -269,7 +269,7 @@ function onAnalysisToggle(event: Event) {
 .hint-l1-markdown :deep(.markdown-content h3),
 .hint-l1-markdown :deep(.markdown-content h4) {
   margin: 10px 0 4px;
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 700;
   color: var(--accent-strong);
 }
@@ -291,7 +291,7 @@ function onAnalysisToggle(event: Event) {
   border: 1px solid color-mix(in srgb, var(--border-focus) 32%, var(--border-default));
   border-radius: var(--radius-pill);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -302,7 +302,7 @@ function onAnalysisToggle(event: Event) {
   background: var(--surface-soft);
   border-left: 3px solid var(--border-focus);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
 }
 
@@ -350,12 +350,12 @@ function onAnalysisToggle(event: Event) {
   color: var(--on-accent);
   background: var(--accent);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 
 .hint-l3-conclusion-body :deep(.markdown-content) {
-  font-size: 14px;
+  font-size: var(--fs-body);
   line-height: 1.75;
   color: var(--text);
 }
@@ -422,13 +422,13 @@ function onAnalysisToggle(event: Event) {
   background: var(--info-soft);
   border: 1px solid color-mix(in srgb, var(--info) 28%, var(--border-default));
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 
 .hint-l3-analysis-count {
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -437,7 +437,7 @@ function onAnalysisToggle(event: Event) {
   align-items: center;
   gap: 5px;
   color: var(--info);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -458,7 +458,7 @@ function onAnalysisToggle(event: Event) {
 .hint-l3-analysis-preview-tag {
   flex-shrink: 0;
   color: var(--info);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 
@@ -469,7 +469,7 @@ function onAnalysisToggle(event: Event) {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .hint-live-pill {
@@ -477,7 +477,7 @@ function onAnalysisToggle(event: Event) {
   align-items: center;
   gap: 5px;
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -508,7 +508,7 @@ function onAnalysisToggle(event: Event) {
 .hint-l3-placeholder {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
 }
 
@@ -540,7 +540,7 @@ function onAnalysisToggle(event: Event) {
   align-items: center;
   gap: 4px;
   color: var(--info);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -560,7 +560,7 @@ function onAnalysisToggle(event: Event) {
 }
 
 .hint-l3-analysis-body :deep(.markdown-content) {
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.75;
   color: var(--text-muted);
 }
@@ -589,7 +589,7 @@ function onAnalysisToggle(event: Event) {
 
 .hint-l3-gate-title {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 650;
   color: var(--text);
 }
@@ -607,7 +607,7 @@ function onAnalysisToggle(event: Event) {
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 
@@ -634,6 +634,6 @@ function onAnalysisToggle(event: Event) {
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 </style>

@@ -703,7 +703,7 @@ defineExpose({
   border: 0;
   border-radius: 0;
   box-shadow: none;
-  font-size: 15px;
+  font-size: var(--fs-reading);
   line-height: 1.55;
   resize: none;
   outline: none;
@@ -755,7 +755,7 @@ defineExpose({
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -800,7 +800,7 @@ defineExpose({
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 550;
   cursor: pointer;
   transition: color var(--motion), background-color var(--motion), border-color var(--motion);
@@ -893,7 +893,7 @@ defineExpose({
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   cursor: pointer;
 }
@@ -907,7 +907,7 @@ defineExpose({
 .tutor-composer-disclaimer {
   margin: 7px 0 0;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   text-align: center;
 }
 
@@ -998,7 +998,7 @@ defineExpose({
   color: var(--on-accent);
   background: var(--text-muted);
   border-radius: 4px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   line-height: 1.15;
   text-align: center;
@@ -1044,7 +1044,7 @@ defineExpose({
 
 .tutor-attachment-name {
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 550;
   line-height: 1.35;
   display: -webkit-box;
@@ -1056,7 +1056,7 @@ defineExpose({
 
 .tutor-attachment-meta {
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
@@ -1070,7 +1070,7 @@ defineExpose({
 .tutor-upload-error {
   margin: 0;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .tutor-upload-btn {
@@ -1083,7 +1083,7 @@ defineExpose({
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 550;
   cursor: pointer;
   transition: color var(--motion), background-color var(--motion), border-color var(--motion);
@@ -1124,13 +1124,13 @@ defineExpose({
   gap: 8px;
   padding: 4px 8px 6px;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   border-bottom: 1px solid var(--border-soft);
 }
 
 .tutor-slash-kbd {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .tutor-slash-item {
@@ -1157,20 +1157,20 @@ defineExpose({
 .tutor-slash-cmd {
   color: var(--accent-strong);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
 .tutor-slash-label {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .tutor-slash-desc {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1191,7 +1191,7 @@ defineExpose({
   min-height: 24px;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 550;
 }
 
@@ -1212,7 +1212,7 @@ defineExpose({
   color: var(--warning);
   background: var(--warning-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .tutor-pill-close {
@@ -1249,7 +1249,7 @@ defineExpose({
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 12px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .tutor-steer-status {
@@ -1278,7 +1278,7 @@ defineExpose({
 
 .tutor-steer-hint {
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .tutor-steer-row {
@@ -1297,7 +1297,7 @@ defineExpose({
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .tutor-steer-input:focus {
@@ -1325,7 +1325,7 @@ defineExpose({
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   transition: background-color var(--motion), border-color var(--motion), color var(--motion);
@@ -1355,7 +1355,7 @@ defineExpose({
 
 .tutor-steer-msg {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.45;
 }
 
@@ -1391,7 +1391,7 @@ defineExpose({
   border: 1px solid var(--border-default);
   background: var(--surface-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   cursor: pointer;
 }

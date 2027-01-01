@@ -45,10 +45,10 @@ let dragStartY = 0
 let dragOriginLeft = 0
 let dragOriginTop = 0
 
-const isHiddenRoute = computed(() => route.path === '/study-plan' || route.path === '/login')
+const isHiddenRoute = computed(() => route.path === '/login')
 const isOnTutorRoute = computed(() => route.path === '/tutor')
 const shouldRender = computed(
-  () => props.enabled && !isHiddenRoute.value && timer.isActiveSession.value,
+  () => props.enabled && !isHiddenRoute.value && !timer.hasVisibleInlineHost.value && timer.isActiveSession.value,
 )
 
 const phaseBadgeText = computed(() => {
@@ -473,7 +473,7 @@ onBeforeUnmount(() => {
   position: fixed;
   right: 22px;
   bottom: 22px;
-  z-index: 115;
+  z-index: var(--z-floating);
   max-width: calc(100vw - 24px);
   color: var(--text);
   background: var(--surface);
@@ -531,7 +531,7 @@ onBeforeUnmount(() => {
 
 .focus-pill-clock {
   font-family: var(--font-mono);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--text);
@@ -543,7 +543,7 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .focus-floating-card {
@@ -585,7 +585,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--surface-tint);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -648,7 +648,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -675,7 +675,7 @@ onBeforeUnmount(() => {
 
 .focus-card-clock {
   font-family: var(--font-mono);
-  font-size: 24px;
+  font-size: var(--fs-display-lg);
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
   color: var(--text);
@@ -720,7 +720,7 @@ onBeforeUnmount(() => {
 
 .focus-task-kind {
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -732,7 +732,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -751,14 +751,14 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
 .focus-here-tag {
   flex-shrink: 0;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .focus-link-btn {
@@ -771,7 +771,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -790,7 +790,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.45;
 }
 
@@ -817,7 +817,7 @@ onBeforeUnmount(() => {
 .focus-complete-copy {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -847,7 +847,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }

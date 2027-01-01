@@ -812,8 +812,12 @@ describe('TutorView', () => {
     const topVoiceBtn = wrapper.get('[data-testid="tutor-topbar-autospeak"]')
     expect(topVoiceBtn.text()).toContain('自动朗读')
 
-    // 点击顶部「数字人设置」打开设置弹窗（无 3D 选项，可修改昵称与显示开关）
-    await wrapper.get('[data-testid="tutor-topbar-avatar-settings"]').trigger('click')
+    // 点击顶部「更多 -> 数字人设置」打开设置弹窗（无 3D 选项，可修改昵称与显示开关）
+    await wrapper.get('[data-testid="tutor-topbar-more-btn"]').trigger('click')
+    await flushPromises()
+    const settingsBtn = wrapper.find('[data-testid="tutor-topbar-avatar-settings"]')
+    expect(settingsBtn.exists()).toBe(true)
+    await settingsBtn.trigger('click')
     await flushPromises()
     const settingsModal = document.body.querySelector('[data-testid="avatar-settings-modal"]')
     expect(settingsModal).not.toBeNull()

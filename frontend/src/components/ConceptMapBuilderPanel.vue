@@ -398,7 +398,7 @@ async function syncToDiagnosis() {
 .cm-canvas-tip {
   margin: 8px 0 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .cm-head {
@@ -415,12 +415,12 @@ async function syncToDiagnosis() {
   align-items: center;
   gap: 8px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .cm-sub {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 400;
 }
 
@@ -440,7 +440,7 @@ async function syncToDiagnosis() {
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .cm-btn-primary,
@@ -451,7 +451,7 @@ async function syncToDiagnosis() {
   min-height: 34px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -480,7 +480,7 @@ async function syncToDiagnosis() {
   gap: 6px;
   margin: 0;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .cm-empty {
@@ -488,7 +488,7 @@ async function syncToDiagnosis() {
   background: var(--surface-soft);
   border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .cm-layout {
@@ -538,7 +538,7 @@ async function syncToDiagnosis() {
 
 .cm-edge-label {
   fill: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   text-anchor: middle;
 }
 
@@ -550,7 +550,7 @@ async function syncToDiagnosis() {
 
 .cm-node-text {
   fill: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   text-anchor: middle;
 }
@@ -564,7 +564,7 @@ async function syncToDiagnosis() {
 .cm-hint {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .cm-edge-form {
@@ -591,7 +591,7 @@ async function syncToDiagnosis() {
   background: var(--surface-soft);
   border-radius: var(--radius-xs);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .cm-del-btn {
@@ -621,7 +621,7 @@ async function syncToDiagnosis() {
 .cm-topo-badge {
   padding: 2px 8px;
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -638,13 +638,13 @@ async function syncToDiagnosis() {
 .cm-stat {
   flex: 1 1 auto;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .cm-summary {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .cm-verdict-list {
@@ -653,7 +653,7 @@ async function syncToDiagnosis() {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text);
 }
 
@@ -686,7 +686,7 @@ async function syncToDiagnosis() {
   align-items: center;
   gap: 6px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .cm-missing-pill {
@@ -697,7 +697,7 @@ async function syncToDiagnosis() {
   color: var(--text);
 }
 
-@media (max-width: 820px) {
+@media (max-width: 900px) {
   .cm-layout {
     grid-template-columns: 1fr;
   }

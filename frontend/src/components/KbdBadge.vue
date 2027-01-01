@@ -44,7 +44,7 @@ withDefaults(
   border-bottom-width: 2px;
   border-radius: var(--radius-xs);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -52,7 +52,7 @@ withDefaults(
 
 .kbd-sep {
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 </style>

@@ -1186,7 +1186,7 @@ onBeforeUnmount(() => {
   position: fixed;
   left: 0;
   top: 0;
-  z-index: 45;
+  z-index: var(--z-floating);
   width: var(--avatar-w, 155px);
   height: var(--avatar-h, 172px);
   pointer-events: none;
@@ -1214,7 +1214,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
   box-shadow: var(--shadow-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   line-height: 1.4;
   white-space: nowrap;
@@ -1477,7 +1477,7 @@ onBeforeUnmount(() => {
 }
 
 .avatar-fx-note {
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   font-weight: 700;
   fill: var(--avatar-fx-music);
   animation: fx-float-up 2s ease-in-out infinite;
@@ -1489,7 +1489,7 @@ onBeforeUnmount(() => {
 }
 
 .avatar-fx-note.is-n3 {
-  font-size: 14px;
+  font-size: var(--fs-body);
   fill: var(--accent);
   animation-delay: 1.1s;
 }
@@ -1535,32 +1535,32 @@ onBeforeUnmount(() => {
 }
 
 .avatar-fx-heart {
-  font-size: 15px;
+  font-size: var(--fs-reading);
   font-weight: 700;
   fill: var(--avatar-fx-heart);
   animation: fx-float-up 1.9s ease-in-out infinite;
 }
 
 .avatar-fx-heart.is-h2 {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   animation-delay: 0.7s;
 }
 
 /* 睡觉 Zzz 气泡动画 */
 .avatar-sleep-z {
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 700;
   fill: var(--avatar-fx-sleep);
   animation: fx-sleep-drift 2.8s ease-in-out infinite;
 }
 
 .avatar-sleep-z.is-z2 {
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   animation-delay: 0.65s;
 }
 
 .avatar-sleep-z.is-z3 {
-  font-size: 20px;
+  font-size: var(--fs-display);
   animation-delay: 1.3s;
 }
 

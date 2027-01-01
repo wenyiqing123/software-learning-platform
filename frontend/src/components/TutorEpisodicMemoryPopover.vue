@@ -205,7 +205,7 @@ onBeforeUnmount(() => {
 .tutor-memory-relapse {
   padding: 1px 6px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--danger);
   background: var(--danger-soft);
@@ -213,14 +213,14 @@ onBeforeUnmount(() => {
 .tutor-memory-link-tag {
   padding: 1px 6px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--accent-strong);
   background: var(--accent-soft);
 }
 .tutor-memory-history {
   border-top: 1px solid var(--border-soft);
   padding-top: 8px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 .tutor-memory-history summary {
@@ -244,7 +244,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -272,7 +272,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--warning-soft);
   color: var(--warning-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-style: normal;
   font-weight: 700;
   line-height: 1;
@@ -283,7 +283,7 @@ onBeforeUnmount(() => {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  z-index: 60;
+  z-index: var(--z-popover);
   display: grid;
   gap: 10px;
   width: min(360px, calc(100vw - 32px));
@@ -304,14 +304,14 @@ onBeforeUnmount(() => {
 .tutor-memory-title {
   display: block;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 650;
 }
 
 .tutor-memory-sub {
   margin: 2px 0 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.45;
 }
 
@@ -348,7 +348,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -381,7 +381,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .tutor-memory-source {
@@ -397,7 +397,7 @@ onBeforeUnmount(() => {
 .tutor-memory-triple {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   line-height: 1.4;
   overflow-wrap: anywhere;
@@ -417,7 +417,7 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 3px 8px;
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 
@@ -445,7 +445,7 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
   background: var(--surface-soft);
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 
@@ -465,7 +465,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }

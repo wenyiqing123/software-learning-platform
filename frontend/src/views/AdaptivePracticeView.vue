@@ -2,7 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { ArrowRight, Clock3, Layers, List, RotateCcw, Target, TriangleAlert } from '@lucide/vue'
 import { useRouter } from 'vue-router'
-import { api, apiError, learningApi, type AdaptivePracticeItem } from '../api/client'
+import { apiError, learningApi, type AdaptivePracticeItem } from '../api/client'
+import { courseDomainApi } from '../api/domainServices'
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import CycleExpandCards from '../components/CycleExpandCards.vue'
@@ -32,7 +33,7 @@ async function loadCourses() {
   courseLoading.value = true
   courseError.value = ''
   try {
-    courses.value = (await api.get<CourseOption[]>('/courses')).data
+    courses.value = await courseDomainApi.listCourses<CourseOption[]>()
   } catch (cause) {
     courseError.value = apiError(cause, '课程列表暂时无法加载，仍可查看全部专项练习。')
   } finally {
@@ -235,7 +236,7 @@ onMounted(() => {
 .adaptive-deck-index {
   flex: none;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -245,7 +246,7 @@ onMounted(() => {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -253,7 +254,7 @@ onMounted(() => {
   flex: 1 1 auto;
   min-width: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -277,7 +278,7 @@ onMounted(() => {
 .adaptive-deck-stem {
   margin: 0;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--fs-reading);
   font-weight: 600;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -289,7 +290,7 @@ onMounted(() => {
 .adaptive-deck-reason {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.55;
   overflow-wrap: anywhere;
   display: -webkit-box;

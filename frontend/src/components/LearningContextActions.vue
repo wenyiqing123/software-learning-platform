@@ -112,7 +112,7 @@ const shouldShowReturn = computed(() => {
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   overflow-wrap: anywhere;
@@ -147,7 +147,7 @@ const shouldShowReturn = computed(() => {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--accent);
   text-decoration: none;
   padding: 4px 8px;
@@ -163,7 +163,7 @@ const shouldShowReturn = computed(() => {
 }
 
 .context-actions.compact .context-action {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   padding: 2px 6px;
 }
 

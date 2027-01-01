@@ -224,12 +224,12 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .db-title h1 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   font-weight: 600;
   color: var(--text);
 }
@@ -237,7 +237,7 @@ onBeforeUnmount(() => {
 .db-sub {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 400;
 }
 
@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface-soft);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 
@@ -272,7 +272,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   margin: 0;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .db-retry-btn {
   display: inline-flex;
@@ -284,7 +284,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 
@@ -293,7 +293,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .db-columns {
@@ -325,19 +325,19 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
 }
 
 .db-speaker-head span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .db-arg {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
 }
 
@@ -353,7 +353,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .db-verdict-box {
@@ -364,7 +364,7 @@ onBeforeUnmount(() => {
 .db-guide {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -376,7 +376,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-small);
   resize: vertical;
 }
 
@@ -387,7 +387,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 8px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .db-btn-primary {
@@ -400,7 +400,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -439,11 +439,11 @@ onBeforeUnmount(() => {
 .db-fb-text {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
 }
 
-@media (max-width: 780px) {
+@media (max-width: 900px) {
   .db-columns {
     grid-template-columns: 1fr;
   }

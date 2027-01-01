@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, watch } from 'vue'
+import { inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { routerKey } from 'vue-router'
 import {
   ArrowRight,
@@ -28,6 +28,38 @@ const props = withDefaults(
 
 const router = inject(routerKey, null)
 const timer = useFocusTimer()
+const cardRef = ref<HTMLElement | null>(null)
+let isReportingVisible = false
+let visibilityObserver: IntersectionObserver | null = null
+
+function reportHostVisibility(next: boolean) {
+  if (next === isReportingVisible) return
+  isReportingVisible = next
+  timer.setInlineHostVisible(next)
+}
+
+onMounted(() => {
+  if (typeof IntersectionObserver !== 'undefined' && cardRef.value) {
+    visibilityObserver = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.some((entry) => entry.isIntersecting)
+        reportHostVisibility(visible)
+      },
+      { threshold: 0.05 },
+    )
+    visibilityObserver.observe(cardRef.value)
+  } else {
+    reportHostVisibility(true)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (visibilityObserver) {
+    visibilityObserver.disconnect()
+    visibilityObserver = null
+  }
+  reportHostVisibility(false)
+})
 
 watch(
   () => props.tasks,
@@ -55,7 +87,7 @@ function jumpToTask(path?: string) {
 </script>
 
 <template>
-  <section class="pomodoro-card no-print" data-testid="pomodoro-timer" aria-label="学习专注番茄钟">
+  <section ref="cardRef" class="pomodoro-card no-print" data-testid="pomodoro-timer" aria-label="学习专注番茄钟">
     <div class="pomodoro-head">
       <div class="pomodoro-title-group">
         <span class="pomodoro-icon"><Timer :size="17" /></span>
@@ -282,7 +314,7 @@ function jumpToTask(path?: string) {
   margin: 0;
 }
 .pomodoro-title-group h3 {
-  font-size: 15px;
+  font-size: var(--fs-reading);
   color: var(--text);
 }
 .pomodoro-presets {
@@ -300,7 +332,7 @@ function jumpToTask(path?: string) {
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -323,7 +355,7 @@ function jumpToTask(path?: string) {
   border-radius: var(--radius-xs);
   background: var(--surface-tint);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 .pomodoro-stats-bar strong {
@@ -374,7 +406,7 @@ function jumpToTask(path?: string) {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text-muted);
 }
 .pomodoro-task-picker select {
@@ -406,7 +438,7 @@ function jumpToTask(path?: string) {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .pomodoro-jump-link {
@@ -418,7 +450,7 @@ function jumpToTask(path?: string) {
   border-radius: var(--radius-xs);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -428,7 +460,7 @@ function jumpToTask(path?: string) {
 .pomodoro-subcopy {
   margin: 0;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -442,7 +474,7 @@ function jumpToTask(path?: string) {
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 .pomodoro-verify-banner.is-blocked,
@@ -461,7 +493,7 @@ function jumpToTask(path?: string) {
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   overflow-wrap: anywhere;
 }

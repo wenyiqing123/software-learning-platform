@@ -442,7 +442,7 @@ onBeforeUnmount(() => {
 .compare-col-head h3 {
   margin: 2px 0 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
 }
 
 .compare-presets {
@@ -457,7 +457,7 @@ onBeforeUnmount(() => {
 .compare-presets-label {
   flex: none;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   white-space: nowrap;
 }
 
@@ -468,7 +468,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   cursor: pointer;
   transition: background-color var(--motion), border-color var(--motion), color var(--motion), box-shadow var(--motion);
@@ -508,7 +508,7 @@ onBeforeUnmount(() => {
 
 .compare-field span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -521,7 +521,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .compare-field input:focus {
@@ -575,7 +575,7 @@ onBeforeUnmount(() => {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -600,7 +600,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
@@ -619,7 +619,7 @@ onBeforeUnmount(() => {
 
 .compare-predicate-text {
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -634,7 +634,7 @@ onBeforeUnmount(() => {
   color: var(--accent-strong);
   background: transparent;
   border: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 650;
   text-align: left;
   overflow-wrap: anywhere;
@@ -651,7 +651,7 @@ onBeforeUnmount(() => {
   gap: 3px;
   min-width: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   overflow-wrap: anywhere;
 }
 
@@ -669,7 +669,7 @@ onBeforeUnmount(() => {
 .compare-exclusive-group h4 {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -685,14 +685,14 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-xs);
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
 .compare-empty-note {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
@@ -711,13 +711,13 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
-@media (max-width: 980px) {
+@media (max-width: 900px) {
   .compare-matrix-grid {
     grid-template-columns: 1fr;
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 900px) {
   .compare-form {
     grid-template-columns: 1fr;
   }

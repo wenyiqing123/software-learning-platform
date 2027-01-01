@@ -131,7 +131,7 @@ function handleConfirm() {
 .confirm-dialog-title h3 {
   margin: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   overflow-wrap: anywhere;
 }
 
@@ -163,7 +163,7 @@ function handleConfirm() {
 .confirm-dialog-message {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.65;
   white-space: pre-line;
   overflow-wrap: anywhere;

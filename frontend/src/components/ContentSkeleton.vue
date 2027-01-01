@@ -871,7 +871,7 @@ const skeletonStyle = computed(() => ({
   gap: 10px;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 900px) {
   .skeleton-compare-grid {
     grid-template-columns: 1fr;
   }
@@ -884,7 +884,7 @@ const skeletonStyle = computed(() => ({
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .skeleton-reading-layout,
   .skeleton-two-cols,
   .skeleton-notes-grid,
@@ -893,7 +893,7 @@ const skeletonStyle = computed(() => ({
   }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 900px) {
   .skeleton-graph-canvas {
     min-height: 300px;
   }

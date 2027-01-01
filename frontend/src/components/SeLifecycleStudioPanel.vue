@@ -137,12 +137,12 @@ watch(
 }
 .se-studio-title h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
 }
 .se-studio-title p {
   margin: 4px 0 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 .se-subtab-bar {
@@ -164,7 +164,7 @@ watch(
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }

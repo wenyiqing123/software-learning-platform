@@ -113,7 +113,7 @@ function closeModal() {
 
 .shortcuts-title h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -125,7 +125,7 @@ function closeModal() {
   gap: 6px;
   margin: 3px 0 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .shortcuts-icon {
@@ -178,7 +178,7 @@ function closeModal() {
 .shortcuts-group h3 {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 650;
 }
 
@@ -206,7 +206,7 @@ function closeModal() {
 
 .shortcuts-desc {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }

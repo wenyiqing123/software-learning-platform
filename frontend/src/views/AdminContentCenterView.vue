@@ -1,18 +1,28 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, type Component } from 'vue'
 import { useRoute } from 'vue-router'
 import { Database, RefreshCw } from '@lucide/vue'
 import { apiError, learningApi, type SearchIndexStatus } from '../api/client'
+import AsyncTabError from '../components/AsyncTabError.vue'
+import AsyncTabLoading from '../components/AsyncTabLoading.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import { setAdminUnresolvedCount } from '../composables/useAdminUnresolvedCount'
 
-const AdminView = defineAsyncComponent(() => import('./AdminView.vue'))
-const QuestionBankView = defineAsyncComponent(() => import('./QuestionBankView.vue'))
-const AdminDiagnosisView = defineAsyncComponent(() => import('./AdminDiagnosisView.vue'))
-const MicroLessonAdminView = defineAsyncComponent(() => import('./MicroLessonAdminView.vue'))
-const AdminCoverageAuditView = defineAsyncComponent(() => import('./AdminCoverageAuditView.vue'))
-const AdminUnresolvedQuestionsView = defineAsyncComponent(() => import('./AdminUnresolvedQuestionsView.vue'))
-const AdminPptPipelineView = defineAsyncComponent(() => import('./AdminPptPipelineView.vue'))
+const asyncTab = (loader: () => Promise<Component>) => defineAsyncComponent({
+  loader,
+  loadingComponent: AsyncTabLoading,
+  errorComponent: AsyncTabError,
+  delay: 120,
+  timeout: 20_000,
+})
+
+const AdminView = asyncTab(() => import('./AdminView.vue'))
+const QuestionBankView = asyncTab(() => import('./QuestionBankView.vue'))
+const AdminDiagnosisView = asyncTab(() => import('./AdminDiagnosisView.vue'))
+const MicroLessonAdminView = asyncTab(() => import('./MicroLessonAdminView.vue'))
+const AdminCoverageAuditView = asyncTab(() => import('./AdminCoverageAuditView.vue'))
+const AdminUnresolvedQuestionsView = asyncTab(() => import('./AdminUnresolvedQuestionsView.vue'))
+const AdminPptPipelineView = asyncTab(() => import('./AdminPptPipelineView.vue'))
 
 const route = useRoute()
 const tabs = [
@@ -70,7 +80,7 @@ onMounted(() => {
   <div class="page-stack admin-center-page">
     <SectionHeading title="内容与题库中心" description="统一维护课程、题库版本、错因诊断、微课与学生答疑" />
     <section
-      v-if="searchStatus"
+      v-if="searchStatus && activeKey === 'course'"
       class="admin-search-bar"
       data-testid="admin-search-index-bar"
       aria-label="长文本全文检索索引状态"
@@ -102,7 +112,9 @@ onMounted(() => {
         </button>
       </div>
     </section>
-    <component :is="activeTab.component" embedded @pending-change="onPendingChange" />
+    <KeepAlive>
+      <component :is="activeTab.component" embedded @pending-change="onPendingChange" />
+    </KeepAlive>
   </div>
 </template>
 
@@ -134,13 +146,13 @@ onMounted(() => {
 }
 
 .admin-search-meta strong {
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
 }
 
 .admin-search-desc,
 .admin-search-feedback {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
@@ -148,7 +160,7 @@ onMounted(() => {
 .admin-search-badge {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }

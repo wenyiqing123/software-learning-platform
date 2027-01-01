@@ -141,7 +141,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .dt-badge {
@@ -149,7 +149,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -163,7 +163,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 
@@ -173,13 +173,13 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .dt-empty {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .dt-list {
@@ -208,13 +208,13 @@ onBeforeUnmount(() => {
 
 .dt-item-main strong {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
 .dt-item-main small {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .dt-bar-wrap {
@@ -233,7 +233,7 @@ onBeforeUnmount(() => {
 .dt-trend {
   padding: 2px 8px;
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -255,10 +255,10 @@ onBeforeUnmount(() => {
 
 .dt-note {
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 620px) {
   .dt-item {
     grid-template-columns: 1fr auto;
   }

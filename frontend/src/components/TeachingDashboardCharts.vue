@@ -117,9 +117,9 @@ onBeforeUnmount(() => {
 .teaching-chart-card{min-width:0;padding:var(--card-padding);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-xs);font-variant-numeric:tabular-nums}
 .teaching-panel-heading{display:flex;align-items:end;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;margin-bottom:12px}
 .teaching-panel-heading>div{min-width:0;overflow-wrap:anywhere}
-.teaching-panel-heading h2,.teaching-panel-heading p{margin:0}.teaching-panel-heading h2{font-size:16px}.teaching-panel-heading small{color:var(--text-muted);font-size:12px}
+.teaching-panel-heading h2,.teaching-panel-heading p{margin:0}.teaching-panel-heading h2{font-size:var(--fs-title-sm)}.teaching-panel-heading small{color:var(--text-muted);font-size:var(--fs-caption)}
 .teaching-chart{width:100%;height:252px}
-.teaching-chart-empty{display:grid;place-items:center;min-height:252px;padding:12px;text-align:center;color:var(--text-muted);font-size:13px;background:var(--surface-soft);border-radius:var(--radius-sm)}
-@media(max-width:850px){.teaching-chart-grid{grid-template-columns:minmax(0,1fr)}}
+.teaching-chart-empty{display:grid;place-items:center;min-height:252px;padding:12px;text-align:center;color:var(--text-muted);font-size:var(--fs-small);background:var(--surface-soft);border-radius:var(--radius-sm)}
+@media(max-width:900px){.teaching-chart-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:620px){.teaching-chart-card{padding:var(--card-padding)}}
 </style>

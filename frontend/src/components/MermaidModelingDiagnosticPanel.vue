@@ -97,14 +97,14 @@ function severityLabel(severity: string): string {
   flex-wrap: wrap;
   gap: 8px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .mmd-diag-badge,
 .mmd-diag-score,
 .mmd-diag-sev {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .mmd-diag-badge.ok {
@@ -136,7 +136,7 @@ function severityLabel(severity: string): string {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 16px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 .mmd-diag-metrics strong {
@@ -153,7 +153,7 @@ function severityLabel(severity: string): string {
   border-radius: var(--radius-xs);
   background: var(--surface);
   border: 1px solid var(--border-soft);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .mmd-diag-issue.is-error {
   border-left: 3px solid var(--danger);
@@ -188,12 +188,12 @@ function severityLabel(severity: string): string {
   border-radius: var(--radius-xs);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .mmd-diag-hints {
   display: grid;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 .mmd-diag-hints ul {
@@ -213,7 +213,7 @@ function severityLabel(severity: string): string {
   background: var(--surface);
   border: 1px solid var(--border-focus);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 </style>

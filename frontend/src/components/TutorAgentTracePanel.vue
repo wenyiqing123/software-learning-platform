@@ -556,7 +556,7 @@ function triggerStepResume(stepIndex: number) {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 550;
   cursor: pointer;
   user-select: none;
@@ -592,7 +592,7 @@ function triggerStepResume(stepIndex: number) {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -610,13 +610,13 @@ function triggerStepResume(stepIndex: number) {
   background: color-mix(in srgb, var(--accent-soft) 80%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
 .agent-trace-roles {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .agent-trace-duration {
@@ -625,7 +625,7 @@ function triggerStepResume(stepIndex: number) {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -663,7 +663,7 @@ function triggerStepResume(stepIndex: number) {
   gap: 8px;
   padding: 4px 0;
   border-top: 1px solid var(--border-soft);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.45;
 }
 
@@ -677,7 +677,7 @@ function triggerStepResume(stepIndex: number) {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -699,7 +699,7 @@ function triggerStepResume(stepIndex: number) {
   color: var(--info-strong);
   background: var(--info-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-style: normal;
   font-weight: 600;
 }
@@ -710,7 +710,7 @@ function triggerStepResume(stepIndex: number) {
   gap: 4px;
   padding: 1px 7px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -744,7 +744,7 @@ function triggerStepResume(stepIndex: number) {
 
 .agent-trace-step-duration {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -756,7 +756,7 @@ function triggerStepResume(stepIndex: number) {
   gap: 4px;
   padding: 1px 7px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -770,7 +770,7 @@ function triggerStepResume(stepIndex: number) {
   color: var(--text-muted);
   background: var(--surface);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
 }
 
@@ -789,7 +789,7 @@ function triggerStepResume(stepIndex: number) {
   margin-bottom: 8px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--border-soft);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .agent-trace-intent-reason {
@@ -805,7 +805,7 @@ function triggerStepResume(stepIndex: number) {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 550;
   cursor: pointer;
   transition: color var(--motion), border-color var(--motion), background-color var(--motion);
@@ -833,7 +833,7 @@ function triggerStepResume(stepIndex: number) {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
   transition: border-color var(--motion), background-color var(--motion);
 }
@@ -852,7 +852,7 @@ function triggerStepResume(stepIndex: number) {
   gap: 4px;
   padding: 1px 7px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -890,7 +890,7 @@ function triggerStepResume(stepIndex: number) {
   color: var(--info-strong);
   background: var(--info-soft);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -904,7 +904,7 @@ function triggerStepResume(stepIndex: number) {
 
 .agent-trace-ribbon-title {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -917,7 +917,7 @@ function triggerStepResume(stepIndex: number) {
 
 .agent-trace-ribbon-arrow {
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .agent-trace-state-chip {
@@ -929,7 +929,7 @@ function triggerStepResume(stepIndex: number) {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .agent-trace-state-chip.has-ckpt {
@@ -938,7 +938,7 @@ function triggerStepResume(stepIndex: number) {
 
 .agent-trace-ckpt-dot {
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1;
 }
 
@@ -957,7 +957,7 @@ function triggerStepResume(stepIndex: number) {
   flex-wrap: wrap;
   gap: 6px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -983,7 +983,7 @@ function triggerStepResume(stepIndex: number) {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .agent-trace-ckpt-step {
@@ -1009,14 +1009,14 @@ function triggerStepResume(stepIndex: number) {
 .agent-trace-ckpt-meta {
   margin: 0;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
 .agent-trace-ckpt-error {
   margin: 0;
   color: var(--danger-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .agent-trace-resume-step-btn {
@@ -1030,7 +1030,7 @@ function triggerStepResume(stepIndex: number) {
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -1040,7 +1040,7 @@ function triggerStepResume(stepIndex: number) {
   background: var(--surface-soft);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 900px) {
   .agent-trace-item {
     grid-template-columns: auto minmax(0, 1fr);
   }

@@ -254,12 +254,12 @@ onBeforeUnmount(() => {
 }
 .srs-title-row h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
 }
 .srs-sub {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .srs-case-chips {
   display: flex;
@@ -273,7 +273,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--surface-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 .srs-chip.active {
@@ -288,7 +288,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .srs-raw-box {
   display: grid;
@@ -310,16 +310,16 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-default);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .srs-context {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .srs-raw-text {
   margin: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 600;
   line-height: 1.6;
 }
@@ -330,7 +330,7 @@ onBeforeUnmount(() => {
 }
 .srs-field-label {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 .srs-tags-grid {
@@ -345,7 +345,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 .srs-tag-btn.active {
@@ -363,7 +363,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
   resize: vertical;
 }
@@ -376,7 +376,7 @@ onBeforeUnmount(() => {
 }
 .srs-len-hint {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .srs-btn-primary,
 .srs-btn-outline {
@@ -386,7 +386,7 @@ onBeforeUnmount(() => {
   min-height: 34px;
   padding: 0 14px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
   gap: 5px;
   padding: 3px 10px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 .srs-score-pill.ok {
@@ -437,12 +437,12 @@ onBeforeUnmount(() => {
 }
 .srs-stat-text {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .srs-summary {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.55;
 }
 .srs-diff-tags {
@@ -455,7 +455,7 @@ onBeforeUnmount(() => {
 .srs-pill-warn {
   padding: 2px 8px;
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .srs-pill-hit {
   background: var(--accent-soft);
@@ -476,7 +476,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface);
   border: 1px solid var(--border-soft);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text);
 }
 .srs-ref-box p {
@@ -488,7 +488,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 .srs-ev-pill {
@@ -501,6 +501,6 @@ onBeforeUnmount(() => {
 .srs-coaching {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 </style>

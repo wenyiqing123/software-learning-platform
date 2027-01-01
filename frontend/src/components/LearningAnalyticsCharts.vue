@@ -198,14 +198,14 @@ onBeforeUnmount(() => {
 }
 
 .analytics-chart-head h2 {
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   color: var(--text);
   overflow-wrap: anywhere;
 }
 
 .analytics-chart-head small {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .analytics-chart-canvas {
@@ -214,7 +214,7 @@ onBeforeUnmount(() => {
   height: 248px;
 }
 
-@media (max-width: 850px) {
+@media (max-width: 900px) {
   .learning-analytics-grid {
     grid-template-columns: minmax(0, 1fr);
   }

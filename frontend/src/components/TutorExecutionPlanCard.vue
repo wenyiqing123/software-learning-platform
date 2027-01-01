@@ -184,7 +184,7 @@ function onToggle(event: Event) {
   padding: 8px 12px;
   cursor: pointer;
   user-select: none;
-  font-size: 13px;
+  font-size: var(--fs-small);
   transition: background-color var(--motion);
 }
 
@@ -213,7 +213,7 @@ function onToggle(event: Event) {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -221,7 +221,7 @@ function onToggle(event: Event) {
 .tutor-plan-status-pill {
   padding: 1px 7px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -253,7 +253,7 @@ function onToggle(event: Event) {
 
 .tutor-plan-duration {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -298,7 +298,7 @@ function onToggle(event: Event) {
   color: var(--text-muted);
   background: var(--surface-soft);
   border-radius: 50%;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -317,7 +317,7 @@ function onToggle(event: Event) {
 
 .tutor-plan-step-title {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 550;
 }
 
@@ -326,13 +326,13 @@ function onToggle(event: Event) {
   color: var(--text-muted);
   background: var(--surface-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .tutor-plan-step-summary {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -343,19 +343,19 @@ function onToggle(event: Event) {
   gap: 4px;
   padding: 1px 7px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .tutor-plan-step-time {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-@media (max-width: 680px) {
+@media (max-width: 620px) {
   .tutor-plan-step-item {
     grid-template-columns: 22px minmax(0, 1fr);
   }

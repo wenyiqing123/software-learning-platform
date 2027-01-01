@@ -1082,7 +1082,7 @@ defineExpose({
   border-radius: var(--radius-sm);
   color: var(--text-muted);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 500;
   transition: background-color var(--motion), border-color var(--motion), color var(--motion);
 }
@@ -1158,7 +1158,7 @@ defineExpose({
 .task-question-display {
   margin: 0;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--fs-reading);
   font-weight: 500;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -1171,7 +1171,7 @@ defineExpose({
 .experiment-methods dd {
   margin: 4px 0 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .experiment-run-form {
@@ -1190,7 +1190,7 @@ defineExpose({
   gap: 5px;
   color: var(--text);
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .experiment-run-form > select {
@@ -1201,7 +1201,7 @@ defineExpose({
 .experiment-run-form textarea,
 .expected-entity-row input {
   width: 100%;
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 400;
 }
 
@@ -1237,7 +1237,7 @@ defineExpose({
 .matrix-notice {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.65;
 }
 
@@ -1263,7 +1263,7 @@ defineExpose({
 .execution-status-meta,
 .experiment-execution-status small {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .experiment-execution-status {
@@ -1307,7 +1307,7 @@ defineExpose({
 
 .suite-version-tag {
   display: inline-block;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   padding: 3px 12px;
   border-radius: var(--radius-sm);
@@ -1325,7 +1325,7 @@ defineExpose({
 
 .suite-loading {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   padding: 12px 0;
 }
 
@@ -1373,7 +1373,7 @@ defineExpose({
   gap: 8px;
   cursor: pointer;
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .case-id {
@@ -1383,7 +1383,7 @@ defineExpose({
 
 .case-meta-tag {
   max-width: 100%;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   background: var(--surface-soft);
   padding: 2px 6px;
@@ -1393,7 +1393,7 @@ defineExpose({
 
 .case-question {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
   line-height: 1.5;
   flex: 1;
@@ -1406,7 +1406,7 @@ defineExpose({
 }
 
 .fill-btn {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--accent-strong);
   cursor: pointer;
 }
@@ -1428,7 +1428,7 @@ defineExpose({
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
 }
 
@@ -1462,7 +1462,7 @@ defineExpose({
   padding: 8px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-soft);
-  font-size: 13px;
+  font-size: var(--fs-small);
   background: var(--surface);
 }
 
@@ -1483,7 +1483,7 @@ defineExpose({
 
 .batch-status-badge {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   padding: 2px 6px;
   border-radius: var(--radius-xs);
@@ -1507,7 +1507,7 @@ defineExpose({
 
 .batch-item-error {
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .experiment-history-shortcut {
@@ -1520,7 +1520,7 @@ defineExpose({
   background: var(--surface-tint);
   border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .matrix-health-pill {
@@ -1530,7 +1530,7 @@ defineExpose({
   margin-left: 8px;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   background: var(--surface-soft);
   color: var(--text-muted);
@@ -1564,7 +1564,7 @@ defineExpose({
 .exp-history-deck-index {
   flex: none;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -1573,7 +1573,7 @@ defineExpose({
   flex: 1 1 auto;
   min-width: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1583,7 +1583,7 @@ defineExpose({
 .exp-history-deck-time {
   flex: none;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1601,7 +1601,7 @@ defineExpose({
 .exp-history-deck-question {
   margin: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 600;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -1616,7 +1616,7 @@ defineExpose({
   flex-wrap: wrap;
   gap: 6px 14px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .exp-history-deck-actions {
@@ -1626,7 +1626,7 @@ defineExpose({
   margin-top: auto;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 900px) {
   .experiment-methods dl,
   .experiment-input-pair,
   .expected-entity-list,

@@ -304,7 +304,7 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
 }
 
 .compare-result-title strong {
-  font-size: 15px;
+  font-size: var(--fs-reading);
   overflow-wrap: anywhere;
   color: var(--text);
 }
@@ -323,13 +323,13 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
 .experiment-scores dt,
 .compare-result-details {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .compare-answer,
 .compare-error {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -351,7 +351,7 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -394,7 +394,7 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
 
 .timing-breakdown small {
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -405,7 +405,7 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
 .error-hint {
   display: block;
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -422,7 +422,7 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
 .experiment-scores dd {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 650;
 }
 
@@ -431,7 +431,7 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
   margin-left: 4px;
   padding: 1px 6px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -475,13 +475,13 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
 .compare-result-details summary {
   color: var(--accent-strong);
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .compare-result-details ol {
   padding-left: 20px;
   margin: 6px 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   overflow-wrap: anywhere;
 }
 
@@ -494,7 +494,7 @@ function isRankedMode(mode?: string, resultKey?: string): boolean {
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 @media (max-width: 900px) {

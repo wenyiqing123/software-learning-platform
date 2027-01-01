@@ -191,12 +191,12 @@ function applyDraft() {
   align-items: center;
   gap: 6px;
   color: var(--accent-strong);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .qa-copilot-sub {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 400;
 }
 
@@ -213,7 +213,7 @@ function applyDraft() {
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 
@@ -246,7 +246,7 @@ function applyDraft() {
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .qa-copilot-gen-btn {
@@ -256,7 +256,7 @@ function applyDraft() {
   border-radius: var(--radius-sm);
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -273,7 +273,7 @@ function applyDraft() {
   gap: 6px;
   margin: 0;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .qa-copilot-preview {
@@ -295,7 +295,7 @@ function applyDraft() {
 .qa-copilot-source-badge {
   padding: 2px 8px;
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -321,7 +321,7 @@ function applyDraft() {
   border-radius: var(--radius-xs);
   background: var(--surface-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .qa-copilot-apply-btn {
@@ -334,7 +334,7 @@ function applyDraft() {
   border-radius: var(--radius-xs);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -342,7 +342,7 @@ function applyDraft() {
 .qa-copilot-draft-text {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -354,7 +354,7 @@ function applyDraft() {
   align-items: center;
   gap: 6px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .qa-copilot-triple-pill {
@@ -363,11 +363,11 @@ function applyDraft() {
   border-radius: var(--radius-xs);
   background: var(--surface-soft);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .qa-copilot-guard-note {
   color: var(--warning-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 </style>

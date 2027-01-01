@@ -411,7 +411,7 @@ function formatScore2(value: number) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 650;
   color: var(--accent-strong);
 }
@@ -419,7 +419,7 @@ function formatScore2(value: number) {
 .pathway-profile-pill {
   padding: 4px 12px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   color: var(--accent-strong);
   background: var(--accent-soft);
@@ -428,14 +428,14 @@ function formatScore2(value: number) {
 .pathway-threshold-tag {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   background: var(--surface-tint);
 }
 
 .pathway-profile-reason {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-body);
   line-height: 1.6;
   color: var(--text);
   overflow-wrap: anywhere;
@@ -453,7 +453,7 @@ function formatScore2(value: number) {
   border-radius: var(--radius-sm);
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
@@ -476,12 +476,12 @@ function formatScore2(value: number) {
   align-items: center;
   gap: 7px;
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   color: var(--text);
 }
 
 .pathway-formula-note {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
@@ -519,7 +519,7 @@ function formatScore2(value: number) {
   border-radius: 50%;
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 700;
 }
 
@@ -537,7 +537,7 @@ function formatScore2(value: number) {
 }
 
 .pathway-step-top strong {
-  font-size: 15px;
+  font-size: var(--fs-reading);
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -545,7 +545,7 @@ function formatScore2(value: number) {
 .pathway-role-badge {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--accent-strong);
   background: var(--accent-soft);
@@ -565,7 +565,7 @@ function formatScore2(value: number) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -600,14 +600,14 @@ function formatScore2(value: number) {
 }
 
 .pathway-score-nums {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
 .pathway-step-meta,
 .pathway-resource-line {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
   color: var(--text-muted);
   overflow-wrap: anywhere;
@@ -627,7 +627,7 @@ function formatScore2(value: number) {
 
 .pathway-plan-link {
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
@@ -644,7 +644,7 @@ function formatScore2(value: number) {
   border-radius: var(--radius-xs);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 
@@ -663,12 +663,12 @@ function formatScore2(value: number) {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
 }
 
 .pathway-chapters-head span {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -682,7 +682,7 @@ function formatScore2(value: number) {
   grid-template-columns: minmax(100px, 160px) minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px 12px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .pathway-chapter-name {
@@ -728,7 +728,7 @@ function formatScore2(value: number) {
   border-radius: var(--radius-sm);
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   cursor: pointer;
   transition: background-color var(--motion), opacity var(--motion), transform var(--motion);
@@ -768,14 +768,14 @@ function formatScore2(value: number) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
 }
 
 .pathway-source-pill {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--accent-strong);
   background: var(--surface);
@@ -787,7 +787,7 @@ function formatScore2(value: number) {
 
 .pathway-guidance-overview {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.65;
   color: var(--text);
   overflow-wrap: anywhere;
@@ -798,7 +798,7 @@ function formatScore2(value: number) {
   padding-left: 20px;
   display: grid;
   gap: 5px;
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.55;
   color: var(--text-muted);
   overflow-wrap: anywhere;
@@ -816,7 +816,7 @@ function formatScore2(value: number) {
 .pathway-evidence-note,
 .pathway-guidance-footer {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
@@ -846,12 +846,12 @@ function formatScore2(value: number) {
 }
 
 .pathway-closure-meta strong {
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
 }
 
 .pathway-closure-meta small {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
@@ -872,7 +872,7 @@ function formatScore2(value: number) {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .pathway-rediagnosis-head span {
@@ -916,7 +916,7 @@ function formatScore2(value: number) {
 .rediagnosis-badge {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--accent-strong);
   background: var(--accent-soft);
@@ -933,7 +933,7 @@ function formatScore2(value: number) {
 }
 
 .rediagnosis-scores {
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--text);
 }
@@ -941,11 +941,11 @@ function formatScore2(value: number) {
 .rediagnosis-delta-copy p,
 .rediagnosis-delta-copy small {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
-@media (max-width: 700px) {
+@media (max-width: 900px) {
   .pathway-step-card {
     grid-template-columns: 28px minmax(0, 1fr);
   }

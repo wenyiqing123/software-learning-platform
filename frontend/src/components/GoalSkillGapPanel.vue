@@ -230,12 +230,12 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .gg-sub {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 400;
 }
 
@@ -252,7 +252,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 
@@ -277,7 +277,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .gg-controls select {
@@ -288,7 +288,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .gg-btn-primary,
@@ -300,7 +300,7 @@ onBeforeUnmount(() => {
   min-height: 34px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -330,7 +330,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   margin: 0;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .gg-ok {
@@ -339,7 +339,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   margin: 0;
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .gg-result {
@@ -361,7 +361,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface-soft);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .gg-stat-pill.accent {
@@ -375,7 +375,7 @@ onBeforeUnmount(() => {
 .gg-overflow-hint {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .gg-steps {
@@ -407,7 +407,7 @@ onBeforeUnmount(() => {
 
 .gg-step-index {
   color: var(--accent-strong);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -418,12 +418,12 @@ onBeforeUnmount(() => {
 
 .gg-step-copy strong {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .gg-step-copy small {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .gg-role-tag {
@@ -433,7 +433,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 400;
 }
 </style>

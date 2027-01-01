@@ -1684,7 +1684,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .obs-runtime-strip {
@@ -1701,7 +1701,7 @@ onBeforeUnmount(() => {
   padding: 5px 11px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-default);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -1724,7 +1724,7 @@ onBeforeUnmount(() => {
 
 .obs-runtime-meta {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   overflow-wrap: anywhere;
 }
 
@@ -1746,20 +1746,20 @@ onBeforeUnmount(() => {
 
 .obs-kpi-label {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
 .obs-kpi-value {
   color: var(--text);
-  font-size: 24px;
+  font-size: var(--fs-display-lg);
   font-weight: 700;
   line-height: 1.25;
 }
 
 .obs-kpi-sub {
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.4;
 }
 
@@ -1783,7 +1783,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   cursor: pointer;
 }
@@ -1808,7 +1808,7 @@ onBeforeUnmount(() => {
 
 .obs-traces-page-status {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1833,14 +1833,14 @@ onBeforeUnmount(() => {
 .obs-panel-head h2 {
   margin: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   font-weight: 650;
 }
 
 .obs-panel-head p {
   margin: 4px 0 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .obs-feynman-badge,
@@ -1851,7 +1851,7 @@ onBeforeUnmount(() => {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -1869,7 +1869,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-xs);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .obs-subagent-chip strong {
@@ -1900,12 +1900,12 @@ onBeforeUnmount(() => {
 .obs-table :is(th, td) {
   padding: 10px 12px;
   border-bottom: 1px solid var(--border-soft);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .obs-table thead th {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   background: var(--surface-soft);
   white-space: nowrap;
@@ -1929,7 +1929,7 @@ onBeforeUnmount(() => {
 .obs-tool-label {
   display: block;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -1938,7 +1938,7 @@ onBeforeUnmount(() => {
   margin-top: 2px;
   color: var(--text-subtle);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .obs-hitl-bar {
@@ -1996,7 +1996,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .obs-dot {
@@ -2064,7 +2064,7 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -2110,7 +2110,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 6px 14px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .obs-trace-id-box {
@@ -2127,7 +2127,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-xs);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .obs-copy-btn {
@@ -2141,7 +2141,7 @@ onBeforeUnmount(() => {
   background: transparent;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   transition: background-color var(--motion), border-color var(--motion), color var(--motion);
@@ -2156,7 +2156,7 @@ onBeforeUnmount(() => {
 .obs-empty-inline {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .obs-compliance-note {
@@ -2165,7 +2165,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 
@@ -2190,7 +2190,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text);
 }
 
@@ -2220,7 +2220,7 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -2265,13 +2265,13 @@ onBeforeUnmount(() => {
 
 .obs-bulkhead-name {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
 .obs-bulkhead-cap {
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -2281,7 +2281,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 4px 10px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .obs-stop-section {
@@ -2302,7 +2302,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -2333,7 +2333,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 10px;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
 }
 
@@ -2356,7 +2356,7 @@ onBeforeUnmount(() => {
   padding: 8px 10px;
   border-top: 1px solid var(--border-soft);
   border-right: 1px solid var(--border-soft);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .obs-heatmap-table :is(th, td):last-child {
@@ -2402,7 +2402,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
 }
 
@@ -2412,7 +2412,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1180px) {
   .obs-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2422,7 +2422,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 620px) {
   .obs-bulkhead-grid,
   .obs-kpi-grid,
   .obs-hitl-legend {
@@ -2485,7 +2485,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--accent-soft);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .obs-golden-panel {
@@ -2502,7 +2502,7 @@ onBeforeUnmount(() => {
 .obs-golden-desc {
   margin: 4px 0 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 
@@ -2522,7 +2522,7 @@ onBeforeUnmount(() => {
   width: 100%;
   border-collapse: collapse;
   border-top: 1px solid var(--border-soft);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2536,7 +2536,7 @@ onBeforeUnmount(() => {
 
 .obs-golden-table th {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   background: var(--surface-soft);
 }

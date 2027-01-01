@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { api, apiError, type ExperimentAssignment } from '../api/client'
+import { apiError, type ExperimentAssignment } from '../api/client'
+import { studentTaskApi } from '../api/domainServices'
 import { useRouter } from 'vue-router'
-import ContentSkeleton from '../components/ContentSkeleton.vue'
-import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
+import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
+import SectionHeading from '../components/SectionHeading.vue'
+import { vReveal } from '../directives/vReveal'
 
 const router = useRouter()
 const assignments = ref<ExperimentAssignment[]>([])
@@ -11,8 +13,10 @@ const loading = ref(true)
 const error = ref('')
 
 async function load() {
+  loading.value = true
+  error.value = ''
   try {
-    assignments.value = (await api.get<ExperimentAssignment[]>('/experiment-tasks')).data
+    assignments.value = await studentTaskApi.listStudentExperimentTasks()
   } catch (cause) {
     error.value = apiError(cause, '实验任务暂时无法加载。')
   } finally {
@@ -52,63 +56,60 @@ onMounted(load)
 
 <template>
   <div class="page-stack experiment-tasks-page">
-    <header class="page-heading">
-      <div>
-        <h1>实验任务</h1>
-        <p>阅读知情说明后按服务端分组顺序完成前测与实验任务</p>
-      </div>
-    </header>
-    <div v-if="error" class="inline-notice" role="alert">{{ error }}</div>
-    <SkeletonCrossfade
+    <SectionHeading v-reveal title="实验任务" description="阅读知情说明后按服务端分组顺序完成前测与实验任务" />
+    <AsyncContentBoundary
       :loading="loading"
-      :has-content="!loading"
-      :delay-ms="150"
-      :min-display-ms="220"
+      :has-data="assignments.length > 0"
+      :error="error"
+      :empty="!loading && !error && assignments.length === 0"
+      skeleton="cards"
+      :skeleton-rows="2"
       min-height="240px"
-      label="正在加载实验任务"
+      loading-title="正在加载实验任务"
+      empty-title="暂无已分配实验任务"
+      empty-text="当前账户还没有被分配实验任务。"
+      @retry="load"
     >
-      <template #skeleton="{ exiting }">
-        <ContentSkeleton variant="cards" :rows="2" :delay-ms="0" :exiting="exiting" label="正在加载实验任务" />
-      </template>
       <section class="task-list">
-      <article v-for="task in assignments" :key="task.id" class="task-card">
-        <div class="task-card-heading">
-          <div>
-            <strong>{{ task.title }}</strong>
-            <small>{{ task.groupName }} · {{ task.conditionKey }} · {{ task.experimentType }}</small>
+        <article v-for="task in assignments" :key="task.id" class="task-card">
+          <div class="task-card-heading">
+            <div>
+              <strong>{{ task.title }}</strong>
+              <small>{{ task.groupName }} · {{ task.conditionKey }} · {{ task.experimentType }}</small>
+            </div>
+            <span :class="['status-tag', task.status.toLowerCase()]">
+              {{ task.status === 'ASSIGNED' ? '待开始' : task.status === 'IN_PROGRESS' ? '进行中' : '已完成' }}
+            </span>
           </div>
-          <span :class="['status-tag', task.status.toLowerCase()]">
-            {{ task.status === 'ASSIGNED' ? '待开始' : task.status === 'IN_PROGRESS' ? '进行中' : '已完成' }}
-          </span>
-        </div>
-        <p>{{ task.description || '完成指定问答实验并提交真实服务器结果。' }}</p>
-        <div class="task-protocol">
-          <span class="protocol-order">{{ task.taskOrder ? `顺序 ${task.taskOrder}` : '顺序未记录' }}</span>
-          <span>前测 → 任务 → 后测</span>
-          <span>可补录延后测验</span>
-        </div>
-        <div class="task-question">{{ task.question }}</div>
-        <div class="task-actions">
-          <button
-            class="primary-button"
-            :aria-label="'开始实验任务 ' + task.id"
-            :disabled="task.status === 'COMPLETED' || task.taskStatus !== 'OPEN' || !task.taskOrder"
-            @click="startAssessment(task)"
-          >
-            {{ task.status === 'COMPLETED' ? '已完成' : task.taskStatus !== 'OPEN' ? '等待开放' : !task.taskOrder ? '顺序未记录（已禁用）' : '开始评估与任务' }}
-          </button>
-          <button
-            class="secondary-button"
-            :disabled="task.status === 'COMPLETED'"
-            @click="openQuestionnaire(task)"
-          >
-            仅查看评估说明
-          </button>
-        </div>
-      </article>
-      <div v-if="!assignments.length" class="empty-state">当前账户还没有被分配实验任务。</div>
+          <p>{{ task.description || '完成指定问答实验并提交真实服务器结果。' }}</p>
+          <div class="task-protocol">
+            <span class="protocol-order">{{ task.taskOrder ? `顺序 ${task.taskOrder}` : '顺序未记录' }}</span>
+            <span>前测 → 任务 → 后测</span>
+            <span>可补录延后测验</span>
+          </div>
+          <div class="task-question">{{ task.question }}</div>
+          <div class="task-actions">
+            <button
+              type="button"
+              class="button button-dark"
+              :aria-label="'开始实验任务 ' + task.id"
+              :disabled="task.status === 'COMPLETED' || task.taskStatus !== 'OPEN' || !task.taskOrder"
+              @click="startAssessment(task)"
+            >
+              {{ task.status === 'COMPLETED' ? '已完成' : task.taskStatus !== 'OPEN' ? '等待开放' : !task.taskOrder ? '顺序未记录（已禁用）' : '开始评估与任务' }}
+            </button>
+            <button
+              type="button"
+              class="button button-outline"
+              :disabled="task.status === 'COMPLETED'"
+              @click="openQuestionnaire(task)"
+            >
+              仅查看评估说明
+            </button>
+          </div>
+        </article>
       </section>
-    </SkeletonCrossfade>
+    </AsyncContentBoundary>
   </div>
 </template>
 
@@ -153,13 +154,13 @@ onMounted(load)
 .task-card-heading small {
   margin-top: 5px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .task-card p {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
 }
 
@@ -174,7 +175,7 @@ onMounted(load)
   color: var(--accent);
   background: var(--accent-soft);
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .protocol-order {
@@ -187,14 +188,14 @@ onMounted(load)
   background: var(--surface-soft);
   border-left: 3px solid var(--accent);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
 .status-tag {
   padding: 4px 8px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   align-self: flex-start;
 }
 
@@ -218,42 +219,5 @@ onMounted(load)
   flex-wrap: wrap;
   gap: 12px;
   margin-top: 4px;
-}
-
-.primary-button,
-.secondary-button {
-  min-height: 36px;
-  border-radius: var(--radius-sm);
-  padding: 0 16px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.primary-button {
-  border: 0;
-  background: var(--accent);
-  color: var(--surface);
-  font-weight: 500;
-}
-
-.primary-button:hover:not(:disabled) {
-  background: var(--accent-strong);
-}
-
-.secondary-button {
-  border: 1px solid var(--border-default);
-  background: var(--surface);
-  color: var(--text-muted);
-}
-
-.secondary-button:hover:not(:disabled) {
-  background: var(--surface-tint);
-  color: var(--text);
-  border-color: var(--border-focus);
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 </style>

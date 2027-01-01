@@ -76,7 +76,7 @@
 .rec-actions{align-self:center}
 .recommend-formula strong{color:var(--text)}
 @media(max-width:900px){.quiz-layout{grid-template-columns:minmax(0,1fr) 220px}}
-@media(max-width:720px){
+@media(max-width:900px){
 .quiz-layout{grid-template-columns:1fr}.quiz-main,.review-workspace{padding:16px}.key-hint{display:none}
 .wrong-row{grid-template-columns:28px minmax(0,1fr) 34px}.wrong-row>.button{grid-column:2;justify-self:start}.wrong-row>.icon-button{grid-column:3;grid-row:1}
 .recommendation-row{padding:14px;grid-template-columns:32px minmax(0,1fr)}.rec-actions{grid-column:2}
@@ -115,7 +115,7 @@
 .task-completed{background:var(--surface-soft)}
 .due-label{color:var(--warning);background:var(--warning-soft)}
 .field-note{margin:0;color:var(--warning);font-size:13px}
-@media(max-width:720px){
+@media(max-width:900px){
 .plan-summary,.adaptive-filter-note{width:100%;margin-left:0}
 .plan-task,.adaptive-item{grid-template-columns:24px minmax(0,1fr);padding:14px 12px}
 .plan-task-actions,.adaptive-item>.button{grid-column:2;justify-self:start}

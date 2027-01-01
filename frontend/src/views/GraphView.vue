@@ -339,7 +339,13 @@ const selectedRelations = computed(() => visibleEdges.value.filter((edge) => edg
 const selectedMasteryPoint = computed(() =>
   coursePoints.value.find((point) => point.graphEntity === selectedNode.value || point.name === selectedNode.value) ?? null,
 )
-const emit = defineEmits<{ navigate: [view: string, entity?: string] }>()
+function askTutorWithEntity(entity?: string) {
+  const target = (entity || selectedNode.value || '').trim()
+  void router.push({
+    path: '/tutor',
+    query: target ? { entity: target } : undefined,
+  })
+}
 
 function setPathEntity(value: string) {
   selectedNode.value = value
@@ -546,7 +552,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="page-stack graph-page">
     <SectionHeading title="知识图谱" description="检索概念节点与跨课程关联脉络">
-      <button class="button button-outline" @click="emit('navigate', 'tutor', selectedNode)"><Sparkles :size="16" />围绕此知识提问</button>
+      <RouterLink
+        class="button button-outline"
+        :to="{ path: '/tutor', query: selectedNode ? { entity: selectedNode } : undefined }"
+      ><Sparkles :size="16" />围绕此知识提问</RouterLink>
     </SectionHeading>
     <div v-squash-track="{ variant: 'surface' }" class="graph-mode-switch" role="tablist" aria-label="知识关系视图"><button :class="{ active: mode === 'graph' }" role="tab" aria-label="图谱浏览" :aria-selected="mode === 'graph'" aria-controls="knowledge-graph-panel" @click="switchMode('graph')">图谱浏览</button><button :class="{ active: mode === 'path' }" role="tab" aria-label="先修学习路径" :aria-selected="mode === 'path'" aria-controls="prerequisite-path-panel" @click="switchMode('path')">先修学习路径</button><button :class="{ active: mode === 'compare' }" role="tab" aria-label="概念对比" :aria-selected="mode === 'compare'" aria-controls="concept-comparison-panel" data-testid="graph-mode-compare" @click="switchMode('compare')">概念对比</button><button :class="{ active: mode === 'quiz' }" role="tab" aria-label="关系辨析" :aria-selected="mode === 'quiz'" aria-controls="kg-triple-quiz-panel" data-testid="graph-mode-quiz" @click="switchMode('quiz')">关系辨析</button></div>
     <PrerequisitePathPanel v-if="mode === 'path'" id="prerequisite-path-panel" role="tabpanel" :course-id="courseId" :initial-target-id="pathTargetId" @target-change="setPathEntity" />
@@ -621,7 +630,7 @@ onBeforeUnmount(() => {
           <template #overlay>
             <article v-if="selectedNode" class="fullscreen-node-card">
               <div class="fullscreen-node-head"><strong>{{ selectedNode }}</strong><span class="fullscreen-node-tag">{{ selectedRelations.length }} 条相邻关系</span></div>
-              <div class="fullscreen-node-actions"><button class="text-button" type="button" @click="emit('navigate', 'tutor', selectedNode)"><Sparkles :size="13" />围绕此知识提问</button></div>
+              <div class="fullscreen-node-actions"><RouterLink class="text-button" :to="{ path: '/tutor', query: selectedNode ? { entity: selectedNode } : undefined }"><Sparkles :size="13" />围绕此知识提问</RouterLink></div>
             </article>
           </template>
         </VisualizationViewport>
@@ -711,7 +720,7 @@ onBeforeUnmount(() => {
               </div>
             </BlurReveal>
             <BlurReveal :active="!loading" :reveal-key="graphRenderSeq" :blur-px="8" :duration-ms="500" :delay-ms="230">
-              <GraphEvidenceDrawer v-model="evidenceOpen" :node="selectedNode" :triples="selectedEvidence" @ask="emit('navigate', 'tutor', $event)" />
+              <GraphEvidenceDrawer v-model="evidenceOpen" :node="selectedNode" :triples="selectedEvidence" @ask="askTutorWithEntity($event)" />
             </BlurReveal>
           </div>
         </SkeletonCrossfade>
@@ -753,12 +762,12 @@ onBeforeUnmount(() => {
 }
 .entity-mastery-head {
   justify-content: space-between;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text-muted);
 }
 .entity-mastery-head strong {
   color: var(--accent-strong);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-variant-numeric: tabular-nums;
 }
 .entity-mastery-bar {
@@ -780,7 +789,7 @@ onBeforeUnmount(() => {
   transform: scaleX(1);
 }
 .entity-mastery-meta {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 .entity-mastery-alert {
@@ -810,7 +819,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -866,11 +875,11 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .graph-bridge-result {
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
@@ -892,7 +901,7 @@ onBeforeUnmount(() => {
 .graph-bridge-efidf-meta {
   margin: 6px 0 0;
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.45;
 }
 @media (max-width: 620px) {

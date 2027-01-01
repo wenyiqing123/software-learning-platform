@@ -31,6 +31,8 @@ import {
 import { buildMissingTripleRemediations } from '../domain/feynmanRemediation'
 import MarkdownContent from './MarkdownContent.vue'
 import RealProgressBar from './RealProgressBar.vue'
+import FeynmanMindStateCard from './FeynmanMindStateCard.vue'
+import FeynmanBuddyQuizPanel from './FeynmanBuddyQuizPanel.vue'
 import { useDelayedLoading } from '../composables/useDelayedLoading'
 import { vSquashTrack } from '../directives/vSquashTrack'
 import { vFloatingDock } from '../directives/vFloatingDock'
@@ -653,61 +655,6 @@ const activeBeliefProgressPct = computed(() => {
   return Math.min(100, Math.round((activeMasteredEdgeCount.value / activeTotalEdgeCount.value) * 100))
 })
 
-function beliefEdgeBadgeLabel(status: TuteeBeliefStatus): string {
-  switch ((status || '').toUpperCase()) {
-    case 'LEARNED':
-      return '已点亮'
-    case 'MISCONCEIVED':
-      return '待纠偏迷思'
-    default:
-      return '待讲解盲区'
-  }
-}
-
-function beliefEdgeBadgeClass(status: TuteeBeliefStatus): string {
-  switch ((status || '').toUpperCase()) {
-    case 'LEARNED':
-      return 'tutee-belief-badge-learned'
-    case 'MISCONCEIVED':
-      return 'tutee-belief-badge-misconceived'
-    default:
-      return 'tutee-belief-badge-untested'
-  }
-}
-
-function beliefEdgeItemClass(status: TuteeBeliefStatus): string {
-  switch ((status || '').toUpperCase()) {
-    case 'LEARNED':
-      return 'tutee-belief-item-learned'
-    case 'MISCONCEIVED':
-      return 'tutee-belief-item-misconceived'
-    default:
-      return 'tutee-belief-item-untested'
-  }
-}
-
-function quizBeliefStatusLabel(status: TuteeBeliefStatus): string {
-  switch ((status || '').toUpperCase()) {
-    case 'LEARNED':
-      return '依赖已教会知识'
-    case 'MISCONCEIVED':
-      return '受未消除迷思误导'
-    default:
-      return '因尚未讲到而卡壳'
-  }
-}
-
-function quizBeliefStatusClass(status: TuteeBeliefStatus): string {
-  switch ((status || '').toUpperCase()) {
-    case 'LEARNED':
-      return 'tutee-quiz-belief-learned'
-    case 'MISCONCEIVED':
-      return 'tutee-quiz-belief-misconceived'
-    default:
-      return 'tutee-quiz-belief-untested'
-  }
-}
-
 async function applyTeachingHelperPrompt(promptText: string) {
   const snippet = promptText.trim()
   if (!snippet) return
@@ -1197,42 +1144,12 @@ async function continueTeachingFromQuiz() {
           detail="对照课程知识图谱权威三元组判定中"
         />
 
-        <article
-          v-if="activeBeliefGraph.length"
-          class="tutee-belief-card"
-          data-testid="tutee-belief-graph"
-        >
-          <div class="tutee-belief-head">
-            <strong class="tutee-belief-title">
-              <Network :size="15" aria-hidden="true" />
-              <span>学伴心智信念子图</span>
-            </strong>
-            <span class="tutee-belief-progress-meta">
-              已教会点亮 {{ activeMasteredEdgeCount }} / {{ activeTotalEdgeCount }} 条概念关联
-            </span>
-          </div>
-          <div class="tutee-belief-bar" aria-hidden="true">
-            <i class="tutee-belief-bar-fill" :style="{ width: `${activeBeliefProgressPct}%` }"></i>
-          </div>
-          <div class="tutee-belief-list">
-            <div
-              v-for="edge in activeBeliefGraph"
-              :key="edge.key"
-              class="tutee-belief-item"
-              :class="beliefEdgeItemClass(edge.status)"
-            >
-              <div class="tutee-belief-item-top">
-                <span class="tutee-belief-triple">
-                  <strong>{{ edge.subject }}</strong> — {{ edge.predicate }} → <strong>{{ edge.object }}</strong>
-                </span>
-                <span class="tutee-belief-badge" :class="beliefEdgeBadgeClass(edge.status)">
-                  {{ beliefEdgeBadgeLabel(edge.status) }}
-                </span>
-              </div>
-              <p class="tutee-belief-claim">「{{ edge.currentClaim }}」</p>
-            </div>
-          </div>
-        </article>
+        <FeynmanMindStateCard
+          :edges="activeBeliefGraph"
+          :mastered-count="activeMasteredEdgeCount"
+          :total-count="activeTotalEdgeCount"
+          :progress-pct="activeBeliefProgressPct"
+        />
 
         <article
           v-if="tuteeChallenge"
@@ -1377,104 +1294,15 @@ async function continueTeachingFromQuiz() {
           </div>
         </article>
 
-        <div
-          v-if="tuteeChallenge?.available && tuteeSessionId"
-          class="tutee-quiz-trigger-bar"
-        >
-          <div class="tutee-quiz-trigger-copy">
-            <strong>检验教学成效 · 派学伴参加随堂小测</strong>
-            <small>学伴仅凭当前已点亮的心智信念独立完成 3 道概念辨析题，未教透的迷思或盲区将如实暴露。</small>
-          </div>
-          <button
-            type="button"
-            class="button button-outline button-small"
-            :disabled="tuteeQuizLoading || tuteeLoading || tuteeVerifying"
-            data-testid="tutee-start-quiz-btn"
-            @click="startTuteeQuiz"
-          >
-            <GraduationCap :size="14" aria-hidden="true" />
-            <span>{{ tuteeQuizLoading ? '学伴正在独立作答…' : '派学伴参加随堂小测' }}</span>
-          </button>
-        </div>
-
-        <div v-if="tuteeQuizError" class="inline-notice" role="alert" data-testid="tutee-quiz-error">
-          <CircleAlert :size="16" aria-hidden="true" />
-          <span>{{ tuteeQuizError }}</span>
-        </div>
-
-        <article
-          v-if="tuteeQuizResult"
-          class="tutee-quiz-card"
-          data-testid="tutee-quiz-panel"
-        >
-          <div class="tutee-quiz-head">
-            <strong>学伴独立随堂小测成绩单 · {{ tuteeQuizResult.knowledgePoint }}</strong>
-            <span
-              class="tutee-quiz-score-pill"
-              :class="tuteeQuizResult.allPassed ? 'tutee-quiz-score-pass' : 'tutee-quiz-score-gap'"
-            >
-              答对 {{ tuteeQuizResult.correctCount }} / {{ tuteeQuizResult.totalQuestions }} 题（{{ tuteeQuizResult.masteryScorePercent }}%）
-            </span>
-          </div>
-          <p class="tutee-quiz-summary">{{ tuteeQuizResult.summaryText }}</p>
-
-          <div class="tutee-quiz-list">
-            <div
-              v-for="qItem in tuteeQuizResult.items"
-              :key="qItem.index"
-              class="tutee-quiz-item"
-              :data-testid="`tutee-quiz-item-${qItem.index}`"
-            >
-              <div class="tutee-quiz-item-head">
-                <strong>第 {{ qItem.index }} 题 · {{ qItem.targetRelationLabel }}</strong>
-                <div class="feynman-tutee-badges">
-                  <span
-                    class="tutee-quiz-verdict"
-                    :class="qItem.tuteeCorrect ? 'tutee-quiz-verdict-ok' : 'tutee-quiz-verdict-err'"
-                  >
-                    {{ qItem.tuteeCorrect ? '学伴答对' : '学伴答错' }}
-                  </span>
-                  <span class="tutee-quiz-belief" :class="quizBeliefStatusClass(qItem.beliefStatusUsed)">
-                    {{ quizBeliefStatusLabel(qItem.beliefStatusUsed) }}
-                  </span>
-                </div>
-              </div>
-              <p class="tutee-quiz-stem">{{ qItem.stem }}</p>
-              <ul class="tutee-quiz-options">
-                <li
-                  v-for="opt in qItem.options"
-                  :key="opt.key"
-                  class="tutee-quiz-option"
-                  :class="{
-                    'tutee-quiz-option-picked': opt.key === qItem.tuteeSelectedKey,
-                    'tutee-quiz-option-picked-ok': opt.key === qItem.tuteeSelectedKey && qItem.tuteeCorrect,
-                    'tutee-quiz-option-picked-err': opt.key === qItem.tuteeSelectedKey && !qItem.tuteeCorrect,
-                  }"
-                >
-                  <strong>{{ opt.key }}.</strong>
-                  <span>{{ opt.text }}</span>
-                  <small v-if="opt.key === qItem.tuteeSelectedKey">（学伴选择）</small>
-                </li>
-              </ul>
-              <p class="tutee-quiz-reasoning">学伴心声：「{{ qItem.tuteeReasoning }}」</p>
-              <p v-if="!qItem.tuteeCorrect && qItem.remediationTip" class="tutee-quiz-tip">
-                改进指引：{{ qItem.remediationTip }}
-              </p>
-            </div>
-          </div>
-
-          <div v-if="!tuteeQuizResult.allPassed" class="tutee-quiz-remediate-bar">
-            <span>学伴仍有未消解的迷思或未讲到的关联盲区，请回到纠偏区补充原理解释后再测。</span>
-            <button
-              type="button"
-              class="button button-dark button-small"
-              data-testid="tutee-quiz-continue-teach-btn"
-              @click="continueTeachingFromQuiz"
-            >
-              继续教学伴补齐薄弱关联
-            </button>
-          </div>
-        </article>
+        <FeynmanBuddyQuizPanel
+          :can-start="Boolean(tuteeChallenge?.available && tuteeSessionId)"
+          :loading="tuteeQuizLoading"
+          :busy="tuteeLoading || tuteeVerifying"
+          :error="tuteeQuizError"
+          :result="tuteeQuizResult"
+          @start="startTuteeQuiz"
+          @continue-teach="continueTeachingFromQuiz"
+        />
       </section>
     </div>
   </section>
@@ -1512,13 +1340,13 @@ async function continueTeachingFromQuiz() {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
 .feynman-title {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--fs-display);
   line-height: 1.3;
   color: var(--text);
 }
@@ -1543,7 +1371,7 @@ async function continueTeachingFromQuiz() {
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   cursor: pointer;
   transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
@@ -1576,7 +1404,7 @@ async function continueTeachingFromQuiz() {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
 }
 
@@ -1587,7 +1415,7 @@ async function continueTeachingFromQuiz() {
   background: var(--surface);
   border-left: 3px solid var(--accent);
   border-radius: var(--radius-sm);
-  font-size: 14px;
+  font-size: var(--fs-body);
   line-height: 1.6;
 }
 
@@ -1595,7 +1423,7 @@ async function continueTeachingFromQuiz() {
 .feynman-tutee-reply,
 .feynman-tutee-diag {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
   color: var(--text-muted);
 }
@@ -1606,7 +1434,7 @@ async function continueTeachingFromQuiz() {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 
@@ -1622,7 +1450,7 @@ async function continueTeachingFromQuiz() {
   min-height: 24px;
   padding: 2px 10px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -1645,13 +1473,11 @@ async function continueTeachingFromQuiz() {
 .feynman-tutee-truth {
   display: grid;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
-.tutee-belief-card,
-.tutee-helper-card,
-.tutee-quiz-card {
+.tutee-helper-card {
   display: grid;
   gap: 12px;
   padding: var(--card-padding);
@@ -1660,9 +1486,7 @@ async function continueTeachingFromQuiz() {
   border-radius: var(--radius-md);
 }
 
-.tutee-belief-head,
-.tutee-helper-head,
-.tutee-quiz-head {
+.tutee-helper-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1670,133 +1494,31 @@ async function continueTeachingFromQuiz() {
   gap: 8px 12px;
 }
 
-.tutee-belief-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text);
-  font-size: 14px;
-}
-
-.tutee-belief-progress-meta {
-  color: var(--accent-strong);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.tutee-belief-bar {
-  height: 6px;
-  overflow: hidden;
-  background: var(--surface-tint);
-  border-radius: var(--radius-pill);
-}
-
-.tutee-belief-bar-fill {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  border-radius: inherit;
-  transition: width 320ms var(--ease-out-expo);
-}
-
-.tutee-belief-list,
-.tutee-quiz-list {
-  display: grid;
-  gap: 10px;
-}
-
-.tutee-belief-item {
-  display: grid;
-  gap: 6px;
-  padding: 10px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-sm);
-}
-
-.tutee-belief-item-learned {
-  border-color: color-mix(in srgb, var(--accent) 36%, var(--border-soft));
-}
-
-.tutee-belief-item-misconceived {
-  border-color: color-mix(in srgb, var(--warning) 42%, var(--border-soft));
-}
-
-.tutee-belief-item-untested {
-  border-style: dashed;
-}
-
-.tutee-belief-item-top,
-.tutee-quiz-item-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.tutee-belief-triple {
-  color: var(--text);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.tutee-belief-badge,
-.tutee-helper-badge,
-.tutee-quiz-score-pill,
-.tutee-quiz-verdict,
-.tutee-quiz-belief {
+.tutee-helper-badge {
   display: inline-flex;
   align-items: center;
   min-height: 24px;
   padding: 2px 10px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.tutee-belief-badge-learned,
-.tutee-helper-badge-positive,
-.tutee-quiz-score-pass,
-.tutee-quiz-verdict-ok,
-.tutee-quiz-belief-learned {
+.tutee-helper-badge-positive {
   color: var(--accent-strong);
   background: var(--accent-soft);
 }
 
-.tutee-belief-badge-misconceived,
-.tutee-helper-badge-warning,
-.tutee-quiz-score-gap,
-.tutee-quiz-belief-misconceived {
+.tutee-helper-badge-warning {
   color: var(--warning-strong);
   background: var(--warning-soft);
 }
 
-.tutee-belief-badge-untested,
-.tutee-quiz-belief-untested {
-  color: var(--text-muted);
-  background: var(--surface-tint);
-}
-
-.tutee-quiz-verdict-err {
-  color: var(--danger);
-  background: var(--danger-soft);
-}
-
-.tutee-belief-claim {
+.tutee-helper-guidance {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.tutee-helper-guidance,
-.tutee-quiz-summary {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
 }
 
@@ -1814,7 +1536,7 @@ async function continueTeachingFromQuiz() {
   background: var(--surface);
   border: 1px solid var(--border-focus);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   text-align: left;
   cursor: pointer;
@@ -1840,119 +1562,9 @@ async function continueTeachingFromQuiz() {
 .tutee-helper-followup p {
   margin: 2px 0 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   line-height: 1.5;
-}
-
-.tutee-quiz-trigger-bar,
-.tutee-quiz-remediate-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 16px;
-  padding: 14px 16px;
-  background: var(--surface-soft);
-  border: 1px dashed var(--border-default);
-  border-radius: var(--radius-md);
-}
-
-.tutee-quiz-trigger-copy {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  flex: 1 1 260px;
-}
-
-.tutee-quiz-trigger-copy strong {
-  color: var(--text);
-  font-size: 13px;
-}
-
-.tutee-quiz-trigger-copy small,
-.tutee-quiz-remediate-bar span {
-  color: var(--text-muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.tutee-quiz-item {
-  display: grid;
-  gap: 8px;
-  padding: 12px 14px;
-  background: var(--surface);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-sm);
-}
-
-.tutee-quiz-item-head strong {
-  color: var(--text);
-  font-size: 13px;
-}
-
-.tutee-quiz-stem {
-  margin: 0;
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.55;
-}
-
-.tutee-quiz-options {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 6px;
-}
-
-.tutee-quiz-option {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 10px;
-  color: var(--text-muted);
-  background: var(--surface-soft);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-xs);
-  font-size: 13px;
-}
-
-.tutee-quiz-option-picked {
-  font-weight: 600;
-  color: var(--text);
-}
-
-.tutee-quiz-option-picked-ok {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
-  color: var(--accent-strong);
-}
-
-.tutee-quiz-option-picked-err {
-  background: var(--warning-soft);
-  border-color: color-mix(in srgb, var(--warning) 36%, transparent);
-  color: var(--warning-strong);
-}
-
-.tutee-quiz-reasoning,
-.tutee-quiz-tip {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.tutee-quiz-reasoning {
-  color: var(--text-muted);
-}
-
-.tutee-quiz-tip {
-  padding: 6px 10px;
-  color: var(--accent-strong);
-  background: var(--accent-soft);
-  border-radius: var(--radius-xs);
 }
 
 .feynman-form-surface {
@@ -1971,7 +1583,7 @@ async function continueTeachingFromQuiz() {
 }
 
 .feynman-field-label {
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--text);
 }
@@ -1984,7 +1596,7 @@ async function continueTeachingFromQuiz() {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  font-size: 14px;
+  font-size: var(--fs-body);
   line-height: 1.6;
 }
 
@@ -2023,7 +1635,7 @@ async function continueTeachingFromQuiz() {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 
@@ -2041,7 +1653,7 @@ async function continueTeachingFromQuiz() {
 
 .feynman-subhint {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .feynman-form-footer {
@@ -2054,7 +1666,7 @@ async function continueTeachingFromQuiz() {
 
 .feynman-char-count {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2077,7 +1689,7 @@ async function continueTeachingFromQuiz() {
   color: var(--text-muted);
   background: var(--surface-tint);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
@@ -2104,7 +1716,7 @@ async function continueTeachingFromQuiz() {
 
 .feynman-report-head h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   color: var(--text);
 }
 
@@ -2123,7 +1735,7 @@ async function continueTeachingFromQuiz() {
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -2157,7 +1769,7 @@ async function continueTeachingFromQuiz() {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2184,7 +1796,7 @@ async function continueTeachingFromQuiz() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
 }
 
@@ -2197,7 +1809,7 @@ async function continueTeachingFromQuiz() {
   padding-left: 20px;
   display: grid;
   gap: 6px;
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -2229,7 +1841,7 @@ async function continueTeachingFromQuiz() {
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   text-decoration: none;
   transition: background-color 150ms cubic-bezier(0.2,0,0,1), border-color 150ms cubic-bezier(0.2,0,0,1);
@@ -2252,7 +1864,7 @@ async function continueTeachingFromQuiz() {
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-xs);
   text-align: left;
-  font-size: 13px;
+  font-size: var(--fs-small);
   cursor: pointer;
 }
 
@@ -2269,7 +1881,7 @@ async function continueTeachingFromQuiz() {
 .feynman-empty-note {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
@@ -2308,7 +1920,7 @@ async function continueTeachingFromQuiz() {
 .feynman-followup-copy p {
   margin: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 550;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -2317,7 +1929,7 @@ async function continueTeachingFromQuiz() {
 .feynman-disclaimer {
   margin: 2px 0 0;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 
@@ -2336,7 +1948,7 @@ async function continueTeachingFromQuiz() {
   cursor: pointer;
   list-style: none;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .evidence-capsule-summary::-webkit-details-marker {
@@ -2381,14 +1993,14 @@ async function continueTeachingFromQuiz() {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-xs);
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
 .evidence-index-badge {
   color: var(--accent-strong);
   font-weight: 600;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2449,7 +2061,7 @@ async function continueTeachingFromQuiz() {
 
 .feynman-rounds-label {
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -2482,21 +2094,21 @@ async function continueTeachingFromQuiz() {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
 .feynman-round-followup {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .feynman-round-delta {
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -2514,7 +2126,7 @@ async function continueTeachingFromQuiz() {
 .feynman-reference-box small {
   display: block;
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   margin-bottom: 4px;
 }
@@ -2522,7 +2134,7 @@ async function continueTeachingFromQuiz() {
 .feynman-reference-box p {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -2538,7 +2150,7 @@ async function continueTeachingFromQuiz() {
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -2562,7 +2174,7 @@ async function continueTeachingFromQuiz() {
   text-decoration: underline;
 }
 
-@media (max-width: 780px) {
+@media (max-width: 900px) {
   .feynman-scroll {
     padding: 12px 16px 28px;
   }

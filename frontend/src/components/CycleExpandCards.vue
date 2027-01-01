@@ -978,7 +978,7 @@ onBeforeUnmount(stopAnimation)
 
 .cycle-deck-hint {
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   white-space: nowrap;
 }
 
@@ -990,7 +990,7 @@ onBeforeUnmount(stopAnimation)
 
 .cycle-deck-counter {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 

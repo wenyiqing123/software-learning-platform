@@ -106,7 +106,7 @@ function hasProvenance(triple: EvidenceTriple): boolean {
   background: var(--surface-soft);
   border-left: 2px solid var(--accent);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -126,14 +126,14 @@ function hasProvenance(triple: EvidenceTriple): boolean {
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .evidence-provenance-source {
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -150,14 +150,14 @@ function hasProvenance(triple: EvidenceTriple): boolean {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
 }
 
 .evidence-provenance-quote {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 

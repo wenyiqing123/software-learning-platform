@@ -382,7 +382,7 @@ function handleOpenTarget() {
   gap: 4px;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -415,7 +415,7 @@ function handleOpenTarget() {
 
 .hitl-expiry-hint {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -428,7 +428,7 @@ function handleOpenTarget() {
 .hitl-card-title {
   margin: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 650;
   line-height: 1.4;
 }
@@ -436,7 +436,7 @@ function handleOpenTarget() {
 .hitl-card-summary {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.5;
 }
 
@@ -451,7 +451,7 @@ function handleOpenTarget() {
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.4;
 }
 
@@ -474,7 +474,7 @@ function handleOpenTarget() {
   border: none;
   border-left: 2px solid var(--border-default);
   border-radius: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.55;
   white-space: pre-wrap;
 }
@@ -495,7 +495,7 @@ function handleOpenTarget() {
   background: transparent;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -519,7 +519,7 @@ function handleOpenTarget() {
   display: grid;
   gap: 4px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
 }
 
@@ -533,7 +533,7 @@ function handleOpenTarget() {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.45;
 }
 
@@ -551,7 +551,7 @@ function handleOpenTarget() {
   background: var(--danger-soft);
   border: 1px solid var(--danger-border);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.45;
 }
 
@@ -561,7 +561,7 @@ function handleOpenTarget() {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .hitl-outcome-text {
@@ -578,7 +578,7 @@ function handleOpenTarget() {
   background: transparent;
   border: 1px solid var(--border-focus);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -590,7 +590,7 @@ function handleOpenTarget() {
 .hitl-outcome-muted {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.45;
 }
 
@@ -609,7 +609,7 @@ function handleOpenTarget() {
   min-height: 30px;
   padding: 4px 12px;
   border-radius: var(--radius-xs);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   cursor: pointer;
   transition: background-color var(--motion), border-color var(--motion), opacity var(--motion);

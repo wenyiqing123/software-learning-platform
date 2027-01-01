@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, CircleX, ListChecks } from '@lucide/vue'
-import { api, apiError } from '../api/client'
+import { apiError } from '../api/client'
+import { courseDomainApi } from '../api/domainServices'
 
 interface QuizOption {
   key: string
@@ -80,8 +81,8 @@ async function loadInlineQuestions() {
   loading.value = true
   error.value = ''
   try {
-    const { data } = await api.get<InlineQuestion[]>('/quizzes', {
-      params: { knowledgePointId: props.knowledgePointId },
+    const data = await courseDomainApi.getInlineQuizzes<InlineQuestion[]>({
+      knowledgePointId: props.knowledgePointId,
     })
     if (seq !== reqSeq) return
     questions.value = Array.isArray(data) ? data.slice(0, 3) : []
@@ -122,12 +123,12 @@ async function submitCurrent() {
   submitting.value = true
   submitError.value = ''
   try {
-    const { data } = await api.post<{
+    const data = await courseDomainApi.submitInlineQuiz<{
       questionId: number
       correct: boolean
       correctAnswer: string[]
       explanation?: string
-    }>(`/quizzes/${q.id}/submit`, { answer })
+    }>(q.id, answer)
     if (seq !== reqSeq) return
     window.dispatchEvent(new Event('learning:changed'))
     outcomesById.value = {
@@ -296,7 +297,7 @@ async function submitCurrent() {
   gap: 8px;
   min-width: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 .inline-quiz-title > div {
   display: grid;
@@ -305,7 +306,7 @@ async function submitCurrent() {
 }
 .inline-quiz-title small {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 .inline-quiz-body {
@@ -325,7 +326,7 @@ async function submitCurrent() {
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -350,7 +351,7 @@ async function submitCurrent() {
 .inline-quiz-stem {
   margin: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 600;
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -362,7 +363,7 @@ async function submitCurrent() {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .inline-quiz-options {
@@ -379,7 +380,7 @@ async function submitCurrent() {
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   text-align: left;
   cursor: pointer;
   transition: border-color var(--motion), background-color var(--motion);
@@ -404,7 +405,7 @@ async function submitCurrent() {
 .inline-opt-key {
   flex: none;
   font-weight: 700;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -413,7 +414,7 @@ async function submitCurrent() {
   gap: 4px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.55;
 }
 .inline-quiz-verdict.is-correct {
@@ -432,12 +433,12 @@ async function submitCurrent() {
 .inline-quiz-verdict p {
   margin: 0;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .inline-quiz-muted {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .inline-quiz-error {
   margin: 0;
@@ -449,7 +450,7 @@ async function submitCurrent() {
   border-radius: var(--radius-sm);
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .inline-quiz-actions {
   display: flex;

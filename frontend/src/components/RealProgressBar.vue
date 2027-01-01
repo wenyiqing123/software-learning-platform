@@ -260,25 +260,25 @@ function milestoneStateClass(state: ProgressStepMilestone['state']): string {
 
 .real-progress-label {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .real-progress-root.is-size-thin .real-progress-label {
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .real-progress-detail {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   overflow-wrap: anywhere;
 }
 
 .real-progress-percent {
   flex-shrink: 0;
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -407,7 +407,7 @@ function milestoneStateClass(state: ProgressStepMilestone['state']): string {
   gap: 6px;
   min-width: 0;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .real-progress-milestone-dot {
@@ -419,7 +419,7 @@ function milestoneStateClass(state: ProgressStepMilestone['state']): string {
   border-radius: var(--radius-pill);
   background: var(--surface-tint);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 
@@ -437,7 +437,7 @@ function milestoneStateClass(state: ProgressStepMilestone['state']): string {
 
 .real-progress-milestone-text small {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .real-progress-milestone-item.is-done {
@@ -472,7 +472,7 @@ function milestoneStateClass(state: ProgressStepMilestone['state']): string {
   flex-wrap: wrap;
   gap: 6px 14px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .real-progress-legend-item {

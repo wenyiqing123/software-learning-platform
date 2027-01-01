@@ -1061,7 +1061,7 @@ function emitUpdated(
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -1091,7 +1091,7 @@ function emitUpdated(
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 10px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .wq-micro-head strong {
@@ -1105,7 +1105,7 @@ function emitUpdated(
 .wq-micro-prompt {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -1121,7 +1121,7 @@ function emitUpdated(
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   transition: border-color var(--motion), background-color var(--motion), color var(--motion);
@@ -1146,7 +1146,7 @@ function emitUpdated(
 
 .wq-micro-feedback {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
 }
 

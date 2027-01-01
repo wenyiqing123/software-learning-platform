@@ -26,7 +26,6 @@ import {
   RETENTION_RULE_SUMMARY,
 } from '../domain/masteryRetention'
 
-const emit = defineEmits<{ navigate: [view: string, entity?: string] }>()
 const { points, overview, dueReviewCount, dueFlashcardCount, loading, refreshing, error, reload } = useLearningMetrics()
 const checkin = useCheckinState()
 const checkinSummary = computed(() => checkin.summary.value)
@@ -253,7 +252,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="page-stack">
     <SectionHeading v-reveal title="学习概览" description="今日学习进度、掌握保持与待复习入口">
-      <button class="button button-outline" @click="emit('navigate', 'tutor')"><Sparkles :size="16" />问问 AI 助教</button>
+      <RouterLink class="button button-outline" to="/tutor"><Sparkles :size="16" />问问 AI 助教</RouterLink>
     </SectionHeading>
     <StaggerGroup tag="section" class="metric-grid dash-metric-grid" :step-ms="45" :max-delay-ms="180" aria-label="学习统计" :aria-busy="loading || refreshing">
       <MetricTile
@@ -471,10 +470,10 @@ onBeforeUnmount(() => {
       </template>
     </RevealSection>
     <RevealSection tag="section" class="dashboard-hero" :delay="45" aria-label="课程学习概览">
-      <div class="section-title-row"><h2>快捷继续学习</h2><button class="text-button" @click="emit('navigate', 'knowledge')">探索知识 <ArrowUpRight :size="16" /></button></div>
+      <div class="section-title-row"><h2>快捷继续学习</h2><RouterLink class="text-button" to="/knowledge">探索关系 <ArrowUpRight :size="16" /></RouterLink></div>
       <section class="learning-next-strip dash-loop-strip" data-testid="dashboard-loop-strip" aria-label="四步学习闭环导览">
         <RouterLink class="learning-next-card next-primary" :to="lastLearningHref"><span class="next-icon"><BookOpen :size="17" /></span><span><small>01 · 学读与图谱</small><strong>{{ lastContext ? '回到上次阅读的小节' : '选择课程开始阅读' }}</strong></span><ArrowUpRight :size="16" /></RouterLink>
-        <RouterLink class="learning-next-card" to="/tutor"><span class="next-icon next-blue"><BrainCircuit :size="17" /></span><span><small>02 · 助教与费曼</small><strong>图谱答疑或架构微研讨</strong></span><ArrowUpRight :size="16" /></RouterLink>
+        <RouterLink class="learning-next-card" :to="{ path: '/tutor', query: { activity: 'feynman' } }"><span class="next-icon next-blue"><BrainCircuit :size="17" /></span><span><small>02 · 费曼与研讨</small><strong>复述自检或架构微研讨</strong></span><ArrowUpRight :size="16" /></RouterLink>
         <RouterLink class="learning-next-card" :to="nextPracticeHref"><span class="next-icon"><CalendarCheck :size="17" /></span><span><small>03 · 练习与 V 模型</small><strong>{{ nextPoint ? '攻克“' + nextPoint.name + '”与实训' : '打开综合实训工坊' }}</strong></span><ArrowUpRight :size="16" /></RouterLink>
         <RouterLink class="learning-next-card" to="/review"><span class="next-icon next-warm"><RotateCcw :size="17" /></span><span><small>04 · 错题与复习</small><strong>{{ overview?.wrongCount ? '有 ' + overview.wrongCount + ' 道错题待处理' : (loopPendingReviewCount > 0 ? loopPendingReviewCount + ' 项待复习闭环' : '队列清爽，保持节奏') }}</strong></span><ArrowUpRight :size="16" /></RouterLink>
       </section>
@@ -483,7 +482,7 @@ onBeforeUnmount(() => {
       <div ref="focusWrapRef" class="dash-focus-wrap" :class="{ 'is-chart-in-view': focusInView }">
         <div class="section-title-row">
           <h2>掌握保持与复习聚焦</h2>
-          <button class="text-button" @click="emit('navigate', 'knowledge')">查看完整图谱 <ArrowUpRight :size="15" /></button>
+          <RouterLink class="text-button" to="/mastery-map">看掌握图谱 <ArrowUpRight :size="15" /></RouterLink>
         </div>
         <CycleExpandCards
           :items="focusPoints"
@@ -516,8 +515,8 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <div class="dash-focus-actions">
-                <button type="button" class="button button-dark button-small" @click.stop="emit('navigate', 'knowledge', item.entity)">知识图谱 <ArrowUpRight :size="14" /></button>
-                <RouterLink class="button button-outline button-small" :to="practiceHref({ knowledgePointId: item.id, courseId: item.courseId, entity: item.entity })" @click.stop>专项练习</RouterLink>
+                <RouterLink class="button button-dark button-small" :to="{ path: '/knowledge', query: { entity: item.entity } }" @click.stop>知识图谱 <ArrowUpRight :size="14" /></RouterLink>
+                <RouterLink class="button button-outline button-small" :to="practiceHref({ knowledgePointId: item.id, courseId: item.courseId, entity: item.entity })" @click.stop>定向练习</RouterLink>
                 <RouterLink class="button button-outline button-small" :to="courseHref({ courseId: item.courseId, entity: item.entity })" @click.stop>课程阅读</RouterLink>
               </div>
             </div>
@@ -526,7 +525,7 @@ onBeforeUnmount(() => {
       </div>
     </RevealSection>
     <RevealSection class="dashboard-columns" :delay="85">
-      <section ref="learningSectionRef" class="content-section learning-section" :class="{ 'is-refreshing': refreshing, 'is-chart-in-view': learningInView }"><div class="section-title-row"><h2>知识点掌握记录</h2><button class="text-button" @click="emit('navigate', 'knowledge')">打开知识图谱 <ArrowUpRight :size="15" /></button></div>
+      <section ref="learningSectionRef" class="content-section learning-section" :class="{ 'is-refreshing': refreshing, 'is-chart-in-view': learningInView }"><div class="section-title-row"><h2>知识点掌握记录</h2><RouterLink class="text-button" to="/knowledge">打开知识图谱 <ArrowUpRight :size="15" /></RouterLink></div>
         <SkeletonCrossfade
           :loading="loading && !milestones.length"
           :has-content="!loading || milestones.length > 0"
@@ -537,7 +536,7 @@ onBeforeUnmount(() => {
             <ContentSkeleton variant="list" :rows="3" :delay-ms="0" :exiting="exiting" label="正在加载知识点" />
           </template>
           <div v-if="milestones.length" class="path-list">
-            <button v-for="(item, index) in milestones" :key="item.entity" class="path-row" @click="emit('navigate', 'knowledge', item.entity)">
+            <RouterLink v-for="(item, index) in milestones" :key="item.entity" class="path-row" :to="{ path: '/knowledge', query: { entity: item.entity } }">
               <span class="path-index">0{{ index + 1 }}</span>
               <span class="path-icon" :class="item.color"><component :is="item.icon" :size="18" /></span>
               <span class="path-main">
@@ -550,7 +549,7 @@ onBeforeUnmount(() => {
                 <AnimatedNumber v-else :value="item.progress" :in-view="learningInView" suffix="%" />
                 <span v-if="item.alertText" class="dash-alert-badge" :class="'urgency-' + item.urgency.toLowerCase()">{{ item.alertText }}</span>
               </span>
-            </button>
+            </RouterLink>
           </div>
           <div v-else class="empty-state"><strong>{{ error ? '知识点暂不可用' : '暂无课程知识点' }}</strong></div>
         </SkeletonCrossfade>
@@ -595,21 +594,21 @@ onBeforeUnmount(() => {
     <RevealSection :delay="110">
       <LearningAnalyticsCharts :show-heatmap="false" :radar-points="radarPoints" radar-title="知识点保持度能力分布" />
     </RevealSection>
-    <RevealSection tag="section" class="recommend-strip" :delay="140"><div class="recommend-symbol"><Sparkles :size="20" /></div><div><h2>个性化学习推荐</h2><span>基于答题与复习记录生成下一步建议</span></div><button class="button button-dark" @click="emit('navigate', 'recommendations')">查看推荐 <ArrowUpRight :size="16" /></button><CircleCheck class="recommend-check" :size="20" /></RevealSection>
+    <RevealSection tag="section" class="recommend-strip" :delay="140"><div class="recommend-symbol"><Sparkles :size="20" /></div><div><h2>个性化学习推荐</h2><span>基于答题与复习记录生成下一步建议</span></div><RouterLink class="button button-dark" to="/recommendations">查看推荐 <ArrowUpRight :size="16" /></RouterLink><CircleCheck class="recommend-check" :size="20" /></RevealSection>
   </div>
 </template>
 
 <style scoped>
 .dash-loop-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
 .dash-kpi-meter{display:grid;gap:5px;width:100%;min-width:0}
-.dash-kpi-meter-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;color:var(--text-muted);font-size:12px;line-height:1.25;font-variant-numeric:tabular-nums}
+.dash-kpi-meter-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;color:var(--text-muted);font-size:var(--fs-caption);line-height:1.25;font-variant-numeric:tabular-nums}
 .dash-kpi-range-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dash-kpi-track{position:relative;height:6px;width:100%;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
 .dash-kpi-fill{position:relative;z-index:1;display:block;height:100%;border-radius:inherit;transition:width 420ms var(--ease-out-expo)}
 .dash-kpi-fill.is-accent{background:var(--accent)}
 .dash-kpi-fill-peak{position:absolute;inset-block:0;left:0;border-radius:inherit;background:color-mix(in srgb,var(--accent) 28%,transparent);transition:width 420ms var(--ease-out-expo)}
 .dash-kpi-chips{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
-.dash-kpi-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:500;line-height:1.35;white-space:nowrap;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);font-variant-numeric:tabular-nums}
+.dash-kpi-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--radius-pill);font-size:var(--fs-caption);font-weight:500;line-height:1.35;white-space:nowrap;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);font-variant-numeric:tabular-nums}
 .dash-kpi-chip.is-warning{color:var(--warning-strong);background:var(--warning-soft);border-color:color-mix(in srgb,var(--warning) 24%,transparent)}
 .dash-kpi-chip.is-accent{color:var(--accent-strong);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 24%,transparent)}
 .dash-kpi-spark{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));align-items:end;gap:4px;width:100%;height:26px;padding:2px 0 0}
@@ -622,52 +621,52 @@ onBeforeUnmount(() => {
 .dash-focus-section{display:grid;gap:14px}
 .dash-focus-wrap{display:grid;gap:14px;min-width:0}
 .dash-focus-head{display:flex;align-items:center;gap:10px;width:100%;min-width:0}
-.dash-focus-index{color:var(--text-subtle);font-size:12px;font-variant-numeric:tabular-nums;flex:none}
+.dash-focus-index{color:var(--text-subtle);font-size:var(--fs-caption);font-variant-numeric:tabular-nums;flex:none}
 .dash-focus-icon{width:30px;height:30px;flex:none}
-.dash-focus-title{margin:0;flex:1 1 auto;min-width:0;color:var(--text);font-size:15px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dash-focus-title{margin:0;flex:1 1 auto;min-width:0;color:var(--text);font-size:var(--fs-reading);font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dash-focus-head-meta{display:inline-flex;align-items:center;gap:8px;flex:none}
-.dash-focus-pct{color:var(--text-muted);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.dash-focus-pct{color:var(--text-muted);font-size:var(--fs-caption);font-weight:600;font-variant-numeric:tabular-nums}
 .dash-focus-body{display:flex;flex-direction:column;justify-content:space-between;gap:14px;height:100%;padding-top:10px}
 .dash-focus-bars{display:grid;gap:8px}
-.dash-focus-bar-label{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums}
+.dash-focus-bar-label{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;color:var(--text-muted);font-size:var(--fs-caption);font-variant-numeric:tabular-nums}
 .dash-focus-track{position:relative;height:8px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
 .dash-focus-peak{position:absolute;inset-block:0;left:0;background:color-mix(in srgb,var(--accent) 26%,transparent);border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform 800ms var(--ease-out-expo),width 520ms var(--ease-out-expo)}
 .dash-focus-track i{position:relative;z-index:1;display:block;height:100%;background:var(--accent);border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform 800ms var(--ease-out-expo),width 520ms var(--ease-out-expo)}
 .is-chart-in-view .dash-focus-peak,.is-chart-in-view .dash-focus-track i{transform:scaleX(1)}
 .dash-focus-actions{display:flex;flex-wrap:wrap;gap:8px}
 .path-row .path-percent{display:grid;justify-items:end;gap:4px;font-variant-numeric:tabular-nums}
-.dash-alert-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dash-alert-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--radius-pill);font-size:var(--fs-caption);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .dash-alert-badge.urgency-fading{color:var(--warning-strong);background:var(--warning-soft)}
 .dash-alert-badge.urgency-due{color:var(--danger);background:var(--danger-soft)}
 .dash-retention-alerts{display:grid;gap:8px;margin-top:12px;padding:12px;background:var(--surface-tint);border-radius:var(--radius-sm)}
 .dash-retention-alert-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;min-width:0}
-.dash-retention-alert-copy{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.dash-retention-alert-copy{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;min-width:0;font-size:var(--fs-small);overflow-wrap:anywhere}
 .dash-retention-alert-copy strong{min-width:0;overflow-wrap:anywhere}
 .dash-retention-alert-copy small{color:var(--text-muted);font-variant-numeric:tabular-nums}
-.dash-retention-alert-actions{display:flex;align-items:center;gap:12px;font-size:13px}
-.dash-rule-note{margin:12px 0 0;color:var(--text-muted);font-size:12px;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.dash-streak-pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent-strong);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
-.dash-countdown-pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:var(--radius-pill);background:var(--warning-soft);color:var(--warning-strong);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dash-retention-alert-actions{display:flex;align-items:center;gap:12px;font-size:var(--fs-small)}
+.dash-rule-note{margin:12px 0 0;color:var(--text-muted);font-size:var(--fs-caption);line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.dash-streak-pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent-strong);font-size:var(--fs-caption);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dash-countdown-pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:var(--radius-pill);background:var(--warning-soft);color:var(--warning-strong);font-size:var(--fs-caption);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 .dash-checkin-card{display:grid;gap:12px;min-width:0}
 .dash-checkin-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;min-width:0}
 .dash-checkin-title-group{display:flex;align-items:center;gap:12px;min-width:0}
 .dash-checkin-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:var(--radius-sm);color:var(--accent-strong);background:var(--accent-soft)}
 .dash-checkin-title-copy{display:grid;gap:6px;min-width:0}
-.dash-checkin-title-copy h2{margin:0;color:var(--text);font-size:16px;font-weight:650;line-height:1.3}
+.dash-checkin-title-copy h2{margin:0;color:var(--text);font-size:var(--fs-title-sm);font-weight:650;line-height:1.3}
 .dash-checkin-badges{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
-.dash-checkin-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-pill);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);white-space:nowrap}
+.dash-checkin-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--radius-pill);font-size:var(--fs-caption);font-weight:600;font-variant-numeric:tabular-nums;color:var(--text-muted);background:var(--surface-soft);border:1px solid var(--border-soft);white-space:nowrap}
 .dash-checkin-pill.is-accent{color:var(--accent-strong);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 24%,transparent)}
 .dash-checkin-btn{flex:none;white-space:nowrap}
-.dash-checkin-hint{margin:0;color:var(--text-muted);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.dash-checkin-hint{margin:0;color:var(--text-muted);font-size:var(--fs-small);line-height:1.5;overflow-wrap:anywhere}
 .dash-week-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none;min-width:0}
 .dash-week-cell{display:grid;justify-items:center;align-content:center;gap:4px;min-width:0;min-height:52px;padding:6px 4px;border-radius:var(--radius-sm);background:var(--surface-soft);border:1px solid var(--border-soft);color:var(--text-subtle)}
 .dash-week-cell.is-manual{color:var(--accent-strong);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 28%,transparent)}
 .dash-week-cell.is-golden{color:var(--warning-strong);background:var(--warning-soft);border-color:color-mix(in srgb,var(--warning) 36%,transparent)}
 .dash-week-cell.is-today{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
-.dash-week-label{font-size:12px;font-weight:600;line-height:1.2}
+.dash-week-label{font-size:var(--fs-caption);font-weight:600;line-height:1.2}
 .dash-week-mark{display:grid;place-items:center;height:14px}
 .dash-week-dot{width:5px;height:5px;border-radius:var(--radius-pill);background:var(--border-strong);opacity:0.6}
-.dash-checkin-meta{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding-top:10px;border-top:1px solid var(--border-soft);font-size:12px;color:var(--text-muted)}
+.dash-checkin-meta{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding-top:10px;border-top:1px solid var(--border-soft);font-size:var(--fs-caption);color:var(--text-muted)}
 .dash-checkin-next{font-weight:600;color:var(--accent-strong);font-variant-numeric:tabular-nums}
 .dash-checkin-tip{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow-wrap:anywhere}
 .dash-checkin-tip svg{flex:none;color:var(--warning)}

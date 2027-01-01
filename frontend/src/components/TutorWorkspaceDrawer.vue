@@ -24,6 +24,12 @@ import {
 import MarkdownContent from './MarkdownContent.vue'
 import MermaidDiagram from './MermaidDiagram.vue'
 import MermaidModelingDiagnosticPanel from './MermaidModelingDiagnosticPanel.vue'
+import TutorWorkspaceNoteForm from './TutorWorkspaceNoteForm.vue'
+import {
+  buildLocalSplitDiffRows,
+  formatWorkspaceFileSize,
+  parseWorkspaceCsvGrid,
+} from '../domain/workspaceFormatters'
 import { apiError, learningApi } from '../api/client'
 import type { MmdDiagnoseResponse } from '../api/types'
 import type {
@@ -183,41 +189,7 @@ const csvGrid = computed(() => {
   if (!file || file.extension !== '.csv') {
     return { headers: [] as string[], rows: [] as string[][], totalDataRows: 0, truncated: false }
   }
-  const lines = file.content.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-  if (!lines.length) {
-    return { headers: [] as string[], rows: [] as string[][], totalDataRows: 0, truncated: false }
-  }
-  const parseRow = (line: string) => {
-    const out: string[] = []
-    let cur = ''
-    let inQuotes = false
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i]
-      if (ch === '"') {
-        if (inQuotes && line[i + 1] === '"') {
-          cur += '"'
-          i++
-        } else {
-          inQuotes = !inQuotes
-        }
-      } else if (ch === ',' && !inQuotes) {
-        out.push(cur.trim())
-        cur = ''
-      } else {
-        cur += ch
-      }
-    }
-    out.push(cur.trim())
-    return out
-  }
-  const parsed = lines.slice(0, 60).map(parseRow)
-  const totalDataRows = Math.max(0, lines.length - 1)
-  return {
-    headers: parsed[0] || [],
-    rows: parsed.slice(1),
-    totalDataRows,
-    truncated: lines.length > 60,
-  }
+  return parseWorkspaceCsvGrid(file.content)
 })
 
 const filteredPoints = computed(() => {
@@ -273,84 +245,9 @@ const activeFileSyncLabel = computed(() => {
   return '仅在工作区'
 })
 
-type LocalSplitDiffRow =
-  | { id: string; kind: 'hunk'; text: string }
-  | {
-      id: string
-      kind: 'pair'
-      leftNo: number | null
-      leftText: string
-      leftKind: 'del' | 'ctx' | 'empty'
-      rightNo: number | null
-      rightText: string
-      rightKind: 'add' | 'ctx' | 'empty'
-    }
-
-const localSplitRows = computed<LocalSplitDiffRow[]>(() => {
-  const lines = props.pendingLocalWrite?.diff.lines || []
-  if (!lines.length) return []
-  const rows: LocalSplitDiffRow[] = []
-  let oldNo = 1
-  let newNo = 1
-  let delBuf: string[] = []
-  let addBuf: string[] = []
-  let pairIdx = 0
-
-  const flushBuffers = () => {
-    const count = Math.max(delBuf.length, addBuf.length)
-    for (let i = 0; i < count; i++) {
-      const hasLeft = i < delBuf.length
-      const hasRight = i < addBuf.length
-      rows.push({
-        id: `p-${pairIdx++}`,
-        kind: 'pair',
-        leftNo: hasLeft ? oldNo++ : null,
-        leftText: hasLeft ? delBuf[i] : '',
-        leftKind: hasLeft ? 'del' : 'empty',
-        rightNo: hasRight ? newNo++ : null,
-        rightText: hasRight ? addBuf[i] : '',
-        rightKind: hasRight ? 'add' : 'empty',
-      })
-    }
-    delBuf = []
-    addBuf = []
-  }
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    if (line.kind === 'meta') {
-      continue
-    }
-    if (line.kind === 'hunk') {
-      flushBuffers()
-      const m = /@@\s*-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s*@@/.exec(line.text)
-      if (m) {
-        oldNo = Math.max(1, Number(m[1]))
-        newNo = Math.max(1, Number(m[2]))
-      }
-      rows.push({ id: `h-${i}`, kind: 'hunk', text: line.text })
-    } else if (line.kind === 'del') {
-      delBuf.push(line.text.startsWith('-') ? line.text.slice(1) : line.text)
-    } else if (line.kind === 'add') {
-      addBuf.push(line.text.startsWith('+') ? line.text.slice(1) : line.text)
-    } else {
-      flushBuffers()
-      const text = line.text.startsWith(' ') ? line.text.slice(1) : line.text
-      rows.push({
-        id: `p-${pairIdx++}`,
-        kind: 'pair',
-        leftNo: oldNo++,
-        leftText: text,
-        leftKind: 'ctx',
-        rightNo: newNo++,
-        rightText: text,
-        rightKind: 'ctx',
-      })
-    }
-  }
-  flushBuffers()
-  return rows
-})
+const localSplitRows = computed(() =>
+  buildLocalSplitDiffRows(props.pendingLocalWrite?.diff.lines || []),
+)
 
 const maxDrawerWidth = computed(() => {
   const hostW = resolveHostWidth()
@@ -781,8 +678,7 @@ watch(activeFile, () => {
 })
 
 function formatFileSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, Math.round(bytes))} B`
-  return `${(bytes / 1024).toFixed(1)} KB`
+  return formatWorkspaceFileSize(bytes)
 }
 
 function requestDeleteFile(filename: string) {
@@ -1548,58 +1444,20 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="saveFormOpen" class="ws-save-note-card" data-testid="tutor-workspace-save-note-form">
-            <div class="ws-save-grid">
-              <label class="ws-field">
-                <span>所属课程（必选）</span>
-                <select v-model="chosenCourseId" data-testid="tutor-workspace-note-course">
-                  <option v-if="!courses.length" :value="undefined">暂无可选课程</option>
-                  <option v-for="c in courses" :key="c.id" :value="c.id">{{ c.name }}</option>
-                </select>
-              </label>
-              <label class="ws-field">
-                <span>关联知识点（必选）</span>
-                <select v-model="chosenPointId" data-testid="tutor-workspace-note-point">
-                  <option v-if="!filteredPoints.length" :value="undefined">当前课程暂无知识点</option>
-                  <option v-for="kp in filteredPoints" :key="kp.id" :value="kp.id">{{ kp.name }}</option>
-                </select>
-              </label>
-              <label class="ws-field">
-                <span>笔记标题</span>
-                <input v-model="noteTitleInput" type="text" maxlength="160" data-testid="tutor-workspace-note-title">
-              </label>
-              <label class="ws-field">
-                <span>标签（逗号分隔）</span>
-                <input v-model="noteTagsInput" type="text" maxlength="120" placeholder="工作区产物, 复习总结">
-              </label>
-            </div>
-            <p v-if="saveNoteError" class="ws-inline-error" role="alert" data-testid="tutor-workspace-note-error">
-              {{ saveNoteError }}
-            </p>
-            <div v-if="saveNoteResult" class="ws-save-success" data-testid="tutor-workspace-note-success">
-              <CheckCircle2 :size="14" aria-hidden="true" />
-              <span>{{ saveNoteResult.summary }}</span>
-              <button
-                v-if="saveNoteResult.targetPath"
-                type="button"
-                class="ws-link-btn"
-                @click="emit('open-note-target', saveNoteResult.targetPath)"
-              >
-                前往笔记查看
-              </button>
-            </div>
-            <div class="ws-save-footer">
-              <button
-                type="button"
-                class="button button-dark button-small"
-                :disabled="savingNote || !chosenCourseId || !chosenPointId"
-                data-testid="tutor-workspace-save-note-submit"
-                @click="submitSaveToNote"
-              >
-                {{ savingNote ? '正在转存...' : '确认转存为个人笔记' }}
-              </button>
-            </div>
-          </div>
+          <TutorWorkspaceNoteForm
+            v-if="saveFormOpen"
+            v-model:chosen-course-id="chosenCourseId"
+            v-model:chosen-point-id="chosenPointId"
+            v-model:note-title-input="noteTitleInput"
+            v-model:note-tags-input="noteTagsInput"
+            :courses="courses"
+            :filtered-points="filteredPoints"
+            :saving-note="savingNote"
+            :save-note-error="saveNoteError"
+            :save-note-result="saveNoteResult"
+            @submit="submitSaveToNote"
+            @open-note-target="emit('open-note-target', $event)"
+          />
 
           <div class="ws-editor-scroll">
             <div
@@ -1681,7 +1539,7 @@ onBeforeUnmount(() => {
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: 1000;
+  z-index: var(--z-drawer);
   width: var(--ws-drawer-width, 740px);
   max-width: 100vw;
   display: flex;
@@ -1755,7 +1613,7 @@ onBeforeUnmount(() => {
   gap: 6px 8px;
   min-width: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .ws-drawer-title strong {
@@ -1777,7 +1635,7 @@ onBeforeUnmount(() => {
 .ws-close-hint-pill {
   padding: 1px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1832,7 +1690,7 @@ onBeforeUnmount(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text);
   min-width: 0;
 }
@@ -1847,7 +1705,7 @@ onBeforeUnmount(() => {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -1856,7 +1714,7 @@ onBeforeUnmount(() => {
   color: var(--warning-strong);
   background: var(--warning-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -1865,7 +1723,7 @@ onBeforeUnmount(() => {
   color: var(--info-strong);
   background: var(--info-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 550;
 }
 
@@ -1873,7 +1731,7 @@ onBeforeUnmount(() => {
 .ws-local-empty-note {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ws-local-dir-actions {
@@ -1892,7 +1750,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 
@@ -1917,7 +1775,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ws-local-file-name {
@@ -1937,7 +1795,7 @@ onBeforeUnmount(() => {
   background: var(--accent-soft);
   border: 0;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 550;
   cursor: pointer;
 }
@@ -1950,7 +1808,7 @@ onBeforeUnmount(() => {
 .ws-local-oversized-tag {
   padding: 1px 7px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ws-local-feedback {
@@ -1958,7 +1816,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ws-local-feedback.is-error {
@@ -2013,7 +1871,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 
@@ -2035,14 +1893,14 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 6px 8px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
 }
 
 .ws-local-mode-badge {
   padding: 1px 7px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -2061,14 +1919,14 @@ onBeforeUnmount(() => {
   color: var(--info-strong);
   background: var(--info-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
 .ws-local-diff-subtitle {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ws-local-target-row {
@@ -2080,7 +1938,7 @@ onBeforeUnmount(() => {
 
 .ws-local-target-label {
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--text);
 }
@@ -2094,7 +1952,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface-soft);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ws-local-target-select:focus-visible {
@@ -2109,7 +1967,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.45;
 }
 
@@ -2120,14 +1978,14 @@ onBeforeUnmount(() => {
   background: var(--warning-soft);
   border: 1px solid color-mix(in srgb, var(--warning) 32%, var(--border-default));
   color: var(--warning-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.45;
 }
 
 .ws-sync-badge {
   padding: 1px 7px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -2164,7 +2022,7 @@ onBeforeUnmount(() => {
   padding: 36px 16px;
   text-align: center;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   border: 1px dashed var(--border-default);
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
@@ -2176,7 +2034,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   background: var(--surface-soft);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.6;
 }
 
@@ -2187,7 +2045,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   color: var(--text-muted);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -2290,7 +2148,7 @@ onBeforeUnmount(() => {
   background: var(--danger-soft);
   border: 1px solid var(--danger-border);
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 
@@ -2309,13 +2167,13 @@ onBeforeUnmount(() => {
 
 .ws-empty-state strong {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .ws-empty-state p {
   margin: 0;
   max-width: 46ch;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.65;
 }
 .ws-empty-quick-diag {
@@ -2328,7 +2186,7 @@ onBeforeUnmount(() => {
 .ws-empty-diag-error {
   margin: 0;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ws-ide-split {
@@ -2376,7 +2234,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   padding: 9px 12px 7px;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   border-bottom: 1px solid var(--border-soft);
   flex-shrink: 0;
@@ -2389,7 +2247,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--surface-tint);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ws-file-list {
@@ -2517,7 +2375,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--text);
 }
@@ -2530,7 +2388,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   font-style: normal;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-subtle);
 }
 
@@ -2538,7 +2396,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-subtle);
   font-variant-numeric: tabular-nums;
 }
@@ -2547,7 +2405,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -2638,7 +2496,7 @@ onBeforeUnmount(() => {
 
 .ws-editor-filename {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2659,21 +2517,21 @@ onBeforeUnmount(() => {
   background: var(--surface-tint);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
 .ws-file-size,
 .ws-diff-stats {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
 .ws-file-summary {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -2696,7 +2554,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -2740,7 +2598,7 @@ onBeforeUnmount(() => {
 .ws-delete-confirm-text {
   margin: 0;
   flex: 1 1 220px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
   color: var(--danger-strong);
 }
@@ -2760,77 +2618,6 @@ onBeforeUnmount(() => {
 
 .ws-btn-danger:hover:not(:disabled) {
   opacity: 0.9;
-}
-
-.ws-save-note-card {
-  flex-shrink: 0;
-  max-height: 46%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border-default);
-  background: var(--surface-soft);
-}
-
-.ws-save-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 8px 12px;
-}
-
-.ws-save-footer {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.ws-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.ws-field span {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.ws-field select,
-.ws-field input {
-  min-height: 32px;
-  padding: 4px 8px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-xs);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 13px;
-}
-
-.ws-save-success {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 7px 10px;
-  border-radius: var(--radius-xs);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-  font-size: 12px;
-}
-
-.ws-link-btn {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--accent-strong);
-  font-size: 12px;
-  font-weight: 700;
-  text-decoration: underline;
-  cursor: pointer;
 }
 
 .ws-editor-scroll {
@@ -2853,7 +2640,7 @@ onBeforeUnmount(() => {
   width: 100%;
   min-width: 0;
   margin: 0 auto;
-  font-size: 14px;
+  font-size: var(--fs-body);
   line-height: 1.7;
   color: var(--text);
   overflow-wrap: anywhere;
@@ -2862,14 +2649,14 @@ onBeforeUnmount(() => {
 .ws-preview-doc :deep(h1),
 .ws-preview-doc :deep(h2) {
   margin: 0.9em 0 0.45em;
-  font-size: 18px;
+  font-size: var(--fs-title);
   line-height: 1.35;
 }
 
 .ws-preview-doc :deep(h3),
 .ws-preview-doc :deep(h4) {
   margin: 0.85em 0 0.4em;
-  font-size: 15px;
+  font-size: var(--fs-reading);
   line-height: 1.45;
 }
 
@@ -2893,7 +2680,7 @@ onBeforeUnmount(() => {
 .ws-csv-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ws-csv-table th,
@@ -2918,7 +2705,7 @@ onBeforeUnmount(() => {
   white-space: pre-wrap;
   word-break: break-word;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.65;
   color: var(--text);
 }
@@ -2936,7 +2723,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-soft);
   background: var(--surface-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 
@@ -2951,7 +2738,7 @@ onBeforeUnmount(() => {
 .ws-diff-empty {
   margin: 0 0 8px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ws-diff-lines {
@@ -2962,7 +2749,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.55;
 }
 
@@ -3001,18 +2788,18 @@ onBeforeUnmount(() => {
   }
 
   .ws-preview-doc {
-    font-size: 13px;
+    font-size: var(--fs-small);
     line-height: 1.65;
   }
 
   .ws-preview-doc :deep(h1),
   .ws-preview-doc :deep(h2) {
-    font-size: 16px;
+    font-size: var(--fs-title-sm);
   }
 
   .ws-preview-doc :deep(h3),
   .ws-preview-doc :deep(h4) {
-    font-size: 14px;
+    font-size: var(--fs-body);
   }
 }
 
@@ -3026,12 +2813,12 @@ onBeforeUnmount(() => {
   }
 
   .ws-preview-doc {
-    font-size: 14px;
+    font-size: var(--fs-body);
     line-height: 1.75;
   }
 
   .ws-csv-table {
-    font-size: 13px;
+    font-size: var(--fs-small);
   }
 }
 
@@ -3046,18 +2833,18 @@ onBeforeUnmount(() => {
 
   .ws-preview-doc {
     max-width: 72ch;
-    font-size: 15px;
+    font-size: var(--fs-reading);
     line-height: 1.8;
   }
 
   .ws-preview-doc :deep(h1),
   .ws-preview-doc :deep(h2) {
-    font-size: 20px;
+    font-size: var(--fs-display);
   }
 
   .ws-preview-doc :deep(h3),
   .ws-preview-doc :deep(h4) {
-    font-size: 16px;
+    font-size: var(--fs-title-sm);
   }
 }
 
@@ -3084,7 +2871,7 @@ onBeforeUnmount(() => {
   opacity: 0.92;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .tutor-workspace-drawer {
     width: 100%;
   }
@@ -3158,7 +2945,7 @@ onBeforeUnmount(() => {
 .ws-csv-truncated-note {
   margin: 8px 0 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }

@@ -1046,7 +1046,7 @@ onBeforeUnmount(() => {
   <SpringModal
     :open="open"
     align="top"
-    :z-index="2100"
+    :z-index="1600"
     backdrop-class="command-palette-backdrop"
     backdrop-test-id="command-palette-backdrop"
     :initial-focus="() => inputRef"
@@ -1229,7 +1229,7 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--fs-reading);
   outline: none;
 }
 
@@ -1252,7 +1252,7 @@ onBeforeUnmount(() => {
 }
 
 .command-palette-status {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-subtle);
   white-space: nowrap;
 }
@@ -1263,7 +1263,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-default);
   background: var(--surface-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1308,7 +1308,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   transition: background-color var(--motion), border-color var(--motion), color var(--motion);
@@ -1339,7 +1339,7 @@ onBeforeUnmount(() => {
   padding: 28px 16px;
   text-align: center;
   color: var(--text-subtle);
-  font-size: 14px;
+  font-size: var(--fs-body);
   overflow-wrap: anywhere;
 }
 
@@ -1385,7 +1385,7 @@ onBeforeUnmount(() => {
 }
 
 .command-palette-item-body strong {
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
@@ -1394,7 +1394,7 @@ onBeforeUnmount(() => {
 }
 
 .command-palette-item-body small {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-subtle);
   white-space: nowrap;
   overflow: hidden;
@@ -1402,7 +1402,7 @@ onBeforeUnmount(() => {
 }
 
 .command-palette-action-tag {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--accent-strong);
   background: var(--accent-soft);
@@ -1414,7 +1414,7 @@ onBeforeUnmount(() => {
 }
 
 .command-palette-item-group {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--text-muted);
   background: var(--surface-soft);
@@ -1433,7 +1433,7 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--border-soft);
   background: var(--surface-soft);
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 @media (max-width: 620px) {

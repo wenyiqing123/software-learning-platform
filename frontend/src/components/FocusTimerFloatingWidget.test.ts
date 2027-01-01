@@ -66,12 +66,14 @@ describe('FocusTimerFloatingWidget', () => {
     // 未启动时全站不显示
     expect(document.body.querySelector('[data-testid="focus-floating-widget"]')).toBeNull()
 
-    // 在 /study-plan 启动计时：由于本页已有完整番茄钟卡片，不重复显示第二个悬浮时钟
+    // 在 /study-plan 启动计时：由于挂载了可见的 PomodoroTimer（或 inline host 可见），不重复显示第二个悬浮时钟
+    timer.setInlineHostVisible(true)
     timer.startFocusForTask(timer.tasks.value[0])
     await wrapper.vm.$nextTick()
     expect(document.body.querySelector('[data-testid="focus-floating-widget"]')).toBeNull()
 
-    // 切换到 /practice 页面后，悬浮倒计时立即出现并继续走秒
+    // 滚动离开内嵌番茄钟或切换页面（inline host 不可见）后，悬浮倒计时立即出现并继续走秒
+    timer.setInlineHostVisible(false)
     await router.push('/practice')
     await flushPromises()
     vi.advanceTimersByTime(4000)

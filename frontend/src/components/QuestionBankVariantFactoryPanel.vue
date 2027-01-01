@@ -267,12 +267,12 @@ function pushToImportArea() {
   align-items: center;
   gap: 8px;
   color: var(--accent-strong);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .vf-sub {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 400;
 }
 
@@ -289,7 +289,7 @@ function pushToImportArea() {
   min-width: 140px;
   flex: 1 1 160px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .vf-field-narrow {
@@ -306,7 +306,7 @@ function pushToImportArea() {
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .vf-gen-btn {
@@ -316,7 +316,7 @@ function pushToImportArea() {
   border-radius: var(--radius-sm);
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -333,7 +333,7 @@ function pushToImportArea() {
   gap: 6px;
   margin: 0;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .vf-results {
@@ -357,7 +357,7 @@ function pushToImportArea() {
   align-items: center;
   gap: 8px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .vf-source-pill {
@@ -378,7 +378,7 @@ function pushToImportArea() {
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -405,7 +405,7 @@ function pushToImportArea() {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .vf-tag {
@@ -424,7 +424,7 @@ function pushToImportArea() {
 .vf-stem {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   line-height: 1.5;
 }
@@ -435,7 +435,7 @@ function pushToImportArea() {
   margin: 0;
   padding-left: 4px;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text);
 }
 
@@ -446,7 +446,7 @@ function pushToImportArea() {
 
 .vf-rationales {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .vf-rationales summary {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, apiError, type Course, type MicroLessonDraft } from '../api/client'
+import { apiError, type Course, type MicroLessonDraft } from '../api/client'
+import { adminCourseApi, adminMicroLessonApi } from '../api/domainServices'
 import { buildMicroLessonAppendDraft, formatFeedbackSourceLabel, hasFeedbackContextSignal, parseTeachingFeedbackQuery } from '../domain/teachingFeedback'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackState from '../components/FeedbackState.vue'
@@ -73,7 +74,7 @@ useUnsavedChanges(isDraftDirty, { message: '当前微课草稿修订尚未保存
 
 async function loadCourses() {
   try {
-    const list = (await api.get<Course[]>('/admin/courses')).data
+    const list = await adminCourseApi.listCourses<Course[]>()
     courses.value = Array.isArray(list) ? list : []
     const queryCourseId = feedbackContext.value.courseId
     if (!courseId.value) {
@@ -86,7 +87,7 @@ async function loadSections() {
   const selectedCourseId = courseId.value
   if (!selectedCourseId) { sections.value = []; sectionId.value = undefined; return }
   try {
-    const list = (await api.get<StudySection[]>('/admin/micro-lessons/courses/' + selectedCourseId + '/sections')).data
+    const list = await adminMicroLessonApi.listCourseSections<StudySection[]>(selectedCourseId)
     if (seq !== sectionsLoadSeq || courseId.value !== selectedCourseId) return
     sections.value = Array.isArray(list) ? list : []
     if (!sectionId.value || !sections.value.some(section => section.id === sectionId.value)) {
@@ -111,7 +112,7 @@ async function loadDrafts() {
   const selectedCourseId = courseId.value
   if (!selectedCourseId) { drafts.value = []; return }
   try {
-    const list = (await api.get<MicroLessonDraft[]>('/admin/micro-lessons', { params: { courseId: selectedCourseId } })).data
+    const list = await adminMicroLessonApi.listDrafts(selectedCourseId)
     if (seq !== draftsLoadSeq || courseId.value !== selectedCourseId) return
     drafts.value = Array.isArray(list) ? list : []
   } catch (cause) { if (seq === draftsLoadSeq) error.value = apiError(cause, '微课草稿暂时无法加载。') }
@@ -119,7 +120,7 @@ async function loadDrafts() {
 async function generate() {
   if (working.value || !courseId.value || !sectionId.value) { if (!courseId.value || !sectionId.value) error.value = '请选择课程小节。'; return }
   beginWorking('正在服务端生成证据微课草稿…'); error.value = ''; notice.value = ''
-  try { await api.post('/admin/micro-lessons/generate', { courseId: courseId.value, sectionId: sectionId.value }); notice.value = '证据微课草稿已生成，发布前不会影响正式课程正文。'; await loadDrafts() }
+  try { await adminMicroLessonApi.generateDraft({ courseId: courseId.value, sectionId: sectionId.value }); notice.value = '证据微课草稿已生成，发布前不会影响正式课程正文。'; await loadDrafts() }
   catch (cause) { error.value = apiError(cause, '证据微课生成失败。') }
   finally { endWorking() }
 }
@@ -151,7 +152,7 @@ async function saveEditDraft() {
   }
   beginWorking('正在保存微课草稿修订…'); error.value = ''; notice.value = ''
   try {
-    await api.put('/admin/micro-lessons/' + editingDraftId.value, {
+    await adminMicroLessonApi.updateDraft(editingDraftId.value, {
       title: editTitle.value.trim(),
       generatedText: editGeneratedText.value.trim(),
     })
@@ -170,7 +171,7 @@ async function executePublish() {
   if (!id || working.value) return
   beginWorking('正在发布证据微课…'); error.value = ''; notice.value = ''
   try {
-    await api.put('/admin/micro-lessons/' + id + '/publish')
+    await adminMicroLessonApi.publishDraft(id)
     confirmPublishLessonId.value = null
     notice.value = '微课已发布，学生现在可以查看。'
     await loadDrafts()
@@ -356,7 +357,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   min-width: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .micro-toolbar select {
@@ -401,13 +402,13 @@ onBeforeUnmount(() => {
 
 .micro-source span {
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .micro-source small {
   margin-left: auto;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .draft-list {
@@ -425,7 +426,7 @@ onBeforeUnmount(() => {
 
 .panel-heading h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--fs-reading);
   color: var(--ink);
 }
 
@@ -458,13 +459,13 @@ onBeforeUnmount(() => {
 .draft-heading small {
   margin-top: 6px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .draft-card p {
   margin: 12px 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.7;
   white-space: pre-wrap;
 }
@@ -492,7 +493,7 @@ onBeforeUnmount(() => {
 .draft-editor label {
   display: grid;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -509,18 +510,18 @@ onBeforeUnmount(() => {
   color: var(--accent);
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .published-note {
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .status-tag {
   padding: 4px 8px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   align-self: flex-start;
 }
 
@@ -564,21 +565,21 @@ onBeforeUnmount(() => {
 
 .feedback-banner-body strong {
   color: var(--accent-strong);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .feedback-banner-body p {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .feedback-banner-body small {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
-@media (max-width: 700px) {
+@media (max-width: 900px) {
   .micro-source {
     align-items: flex-start;
     flex-direction: column;

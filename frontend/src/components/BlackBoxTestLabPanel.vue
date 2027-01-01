@@ -310,12 +310,12 @@ onBeforeUnmount(() => {
 }
 .bb-title-row h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
 }
 .bb-sub {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .bb-case-chips {
   display: flex;
@@ -329,7 +329,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--surface-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 .bb-chip.active {
@@ -344,7 +344,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .bb-spec-card {
   display: grid;
@@ -365,12 +365,12 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-default);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .bb-spec-text {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
 }
 .bb-spec-hint {
@@ -380,13 +380,13 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 8px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .bb-link-btn {
   border: 0;
   background: transparent;
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   padding: 0;
@@ -403,7 +403,7 @@ onBeforeUnmount(() => {
 }
 .bb-row-idx {
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .bb-input {
@@ -415,7 +415,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .bb-icon-btn {
   display: grid;
@@ -442,7 +442,7 @@ onBeforeUnmount(() => {
   min-height: 34px;
   padding: 0 14px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -481,7 +481,7 @@ onBeforeUnmount(() => {
   gap: 5px;
   padding: 3px 10px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 .bb-score-pill.ok {
@@ -494,7 +494,7 @@ onBeforeUnmount(() => {
 }
 .bb-stat-text {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .bb-bars {
   display: grid;
@@ -505,7 +505,7 @@ onBeforeUnmount(() => {
   grid-template-columns: 78px minmax(0, 1fr) 44px;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 .bb-bar-track {
@@ -524,12 +524,12 @@ onBeforeUnmount(() => {
 .bb-coaching {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.55;
 }
 .bb-coaching {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .bb-matrix {
   display: flex;
@@ -539,7 +539,7 @@ onBeforeUnmount(() => {
 .bb-item-pill {
   padding: 2px 8px;
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .bb-item-pill.is-hit {
   background: var(--accent-soft);
@@ -553,7 +553,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding-left: 18px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   display: grid;
   gap: 4px;
 }
@@ -562,7 +562,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 .bb-ev-pill {
@@ -572,7 +572,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   color: var(--text);
 }
-@media (max-width: 720px) {
+@media (max-width: 900px) {
   .bb-row {
     grid-template-columns: 28px minmax(0, 1fr) 32px;
   }

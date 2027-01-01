@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, type PrerequisiteQualityReport } from '../api/client'
+import { type PrerequisiteQualityReport } from '../api/client'
+import { adminCourseApi } from '../api/domainServices'
 import { formatFeedbackSourceLabel, hasFeedbackContextSignal, parseTeachingFeedbackQuery } from '../domain/teachingFeedback'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
@@ -19,14 +20,14 @@ type QuestionType = 'SINGLE' | 'MULTIPLE' | 'TRUE_FALSE'
 interface Question { id: number; courseId: number; knowledgePointId: number; type: QuestionType; stem: string; options: Option[]; answer: string[]; explanation: string; difficulty: number; enabled: boolean; source: string }
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const route = useRoute()
-const feedbackContext = parseTeachingFeedbackQuery(route?.query as Record<string, unknown> | undefined)
-const prefillCourseId = feedbackContext.courseId ?? null
-const prefillKpId = feedbackContext.knowledgePointId ?? null
-const prefillKpName = feedbackContext.knowledgePointName ?? ''
-const prefillHint = [feedbackContext.mistakeHint, feedbackContext.topic && feedbackContext.topic !== feedbackContext.mistakeHint ? feedbackContext.topic : ''].filter(Boolean).join(' · ')
+const feedbackContext = computed(() => parseTeachingFeedbackQuery(route?.query as Record<string, unknown> | undefined))
+const prefillCourseId = computed(() => feedbackContext.value.courseId ?? null)
+const prefillKpId = computed(() => feedbackContext.value.knowledgePointId ?? null)
+const prefillKpName = computed(() => feedbackContext.value.knowledgePointName ?? '')
+const prefillHint = computed(() => [feedbackContext.value.mistakeHint, feedbackContext.value.topic && feedbackContext.value.topic !== feedbackContext.value.mistakeHint ? feedbackContext.value.topic : ''].filter(Boolean).join(' · '))
 const feedbackDismissed = ref(false)
-const showFeedbackBanner = computed(() => !feedbackDismissed.value && hasFeedbackContextSignal(feedbackContext))
-const feedbackSourceLabel = formatFeedbackSourceLabel(feedbackContext.source)
+const showFeedbackBanner = computed(() => !feedbackDismissed.value && hasFeedbackContextSignal(feedbackContext.value))
+const feedbackSourceLabel = computed(() => formatFeedbackSourceLabel(feedbackContext.value.source))
 const prefillApplied = ref(false)
 const loading = ref(true)
 const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
@@ -49,7 +50,7 @@ const editQuestionId = ref<number | null>(null)
 const search = ref('')
 const courseDraft = reactive({ code: '', name: '', term: '', description: '', graphSpaceId: 3 })
 const pointDraft = reactive({ name: '', graphEntity: '', description: '', sortOrder: 0, prerequisiteIds: [] as number[] })
-const questionDraft = reactive({ knowledgePointId: prefillKpId as number | null, type: 'SINGLE' as QuestionType, stem: '', options: [{ key: 'A', text: '' }, { key: 'B', text: '' }, { key: 'C', text: '' }, { key: 'D', text: '' }] as Option[], answer: [] as string[], explanation: prefillHint ? `【教研干预参考】${prefillHint}` : '', difficulty: 2 })
+const questionDraft = reactive({ knowledgePointId: prefillKpId.value as number | null, type: 'SINGLE' as QuestionType, stem: '', options: [{ key: 'A', text: '' }, { key: 'B', text: '' }, { key: 'C', text: '' }, { key: 'D', text: '' }] as Option[], answer: [] as string[], explanation: prefillHint.value ? `【教研干预参考】${prefillHint.value}` : '', difficulty: 2 })
 
 const { isDirty: isCourseDirty, resetBaseline: resetCourseBaseline } = useFormBaseline(() => ({
   code: courseDraft.code,
@@ -116,8 +117,8 @@ async function savePoint() {
       sortOrder: Number(pointDraft.sortOrder) || 0,
       prerequisiteIds: [...pointDraft.prerequisiteIds],
     }
-    if (editPointId.value) await api.put('/admin/knowledge-points/' + editPointId.value, payload)
-    else await api.post('/admin/knowledge-points', payload)
+    if (editPointId.value) await adminCourseApi.updateKnowledgePoint(editPointId.value, payload)
+    else await adminCourseApi.createKnowledgePoint(payload)
     newPoint()
     await loadCourse()
     notice.value = '知识点配置与先修关系已保存。'
@@ -130,8 +131,8 @@ async function savePoint() {
 async function togglePoint(point: Point) {
   saving.value = true; error.value = ''; notice.value = ''
   try {
-    const response = await api.put<Point>('/admin/knowledge-points/' + point.id + '/enabled', { enabled: !point.enabled })
-    Object.assign(point, response.data)
+    const updated = await adminCourseApi.setKnowledgePointEnabled<Point>(point.id, !point.enabled)
+    Object.assign(point, updated)
     notice.value = point.enabled ? '知识点已启用。' : '知识点已停用。'
   } catch (cause) {
     error.value = failure(cause)
@@ -163,15 +164,15 @@ async function loadCourse(onStep?: (label: string) => void) {
   courseLoading.value = true
   try {
     qualityLoading.value = true
-    const [pointResponse, questionResponse] = await Promise.all([
-      api.get<Point[]>('/admin/knowledge-points', { params: { courseId: courseId.value } }).finally(() => notifyStep?.('正在加载知识点与题库…')),
-      api.get<Question[]>('/admin/questions', { params: { courseId: courseId.value } }).finally(() => notifyStep?.('正在加载知识点与题库…')),
+    const [pointList, questionList] = await Promise.all([
+      adminCourseApi.listKnowledgePoints<Point[]>(courseId.value).finally(() => notifyStep?.('正在加载知识点与题库…')),
+      adminCourseApi.listQuestions<Question[]>(courseId.value).finally(() => notifyStep?.('正在加载知识点与题库…')),
     ])
     if (version !== listVersion) return
-    points.value = pointResponse.data; questions.value = questionResponse.data
-    if (!prefillApplied.value && (prefillKpId || prefillKpName || prefillHint || feedbackContext.referenceSummary)) {
-      const normalizedKpName = prefillKpName.trim().toLowerCase()
-      const matchedKp = (prefillKpId ? points.value.find(p => p.id === prefillKpId) : undefined)
+    points.value = pointList; questions.value = questionList
+    if (!prefillApplied.value && (prefillKpId.value || prefillKpName.value || prefillHint.value || feedbackContext.value.referenceSummary)) {
+      const normalizedKpName = prefillKpName.value.trim().toLowerCase()
+      const matchedKp = (prefillKpId.value ? points.value.find(p => p.id === prefillKpId.value) : undefined)
         ?? (normalizedKpName
           ? points.value.find(p =>
               p.name.trim().toLowerCase() === normalizedKpName
@@ -182,8 +183,8 @@ async function loadCourse(onStep?: (label: string) => void) {
         questionDraft.knowledgePointId = matchedKp.id
       }
       const explanationPrefill = [
-        prefillHint ? `【教研干预参考】${prefillHint}` : '',
-        feedbackContext.referenceSummary ? `解答参考：${feedbackContext.referenceSummary}` : '',
+        prefillHint.value ? `【教研干预参考】${prefillHint.value}` : '',
+        feedbackContext.value.referenceSummary ? `解答参考：${feedbackContext.value.referenceSummary}` : '',
       ].filter(Boolean).join(' ')
       if (explanationPrefill) {
         questionDraft.explanation = explanationPrefill
@@ -192,7 +193,7 @@ async function loadCourse(onStep?: (label: string) => void) {
       prefillApplied.value = true
     }
     try {
-      const quality = (await api.get<PrerequisiteQualityReport>('/admin/courses/' + courseId.value + '/prerequisite-quality')).data
+      const quality = await adminCourseApi.getPrerequisiteQuality(courseId.value)
       if (version !== listVersion) return
       prerequisiteQuality.value = quality
       qualityError.value = ''
@@ -212,7 +213,7 @@ async function initialize() {
   const totalSteps = 5
   initProgress.start({ mode: 'stepped', totalSteps, label: '正在校验管理员权限…' })
   try {
-    const me = (await api.get<{ role: string }>('/auth/me')).data
+    const me = await adminCourseApi.getCurrentRole()
     doneSteps = 1
     initProgress.setSteps(doneSteps, totalSteps, '正在读取课程清单…')
     if (me.role !== 'ADMIN') {
@@ -222,11 +223,11 @@ async function initialize() {
       return
     }
     authorized.value = true
-    courses.value = (await api.get<Course[]>('/admin/courses')).data
+    courses.value = await adminCourseApi.listCourses<Course[]>()
     doneSteps = 2
     initProgress.setSteps(doneSteps, totalSteps, '正在加载知识点与题库…')
-    if (prefillCourseId && courses.value.some(c => c.id === prefillCourseId)) {
-      courseId.value = prefillCourseId
+    if (prefillCourseId.value && courses.value.some(c => c.id === prefillCourseId.value)) {
+      courseId.value = prefillCourseId.value
     } else if (!courses.value.some(c => c.id === courseId.value)) {
       courseId.value = courses.value[0]?.id ?? null
     }
@@ -258,9 +259,9 @@ async function saveCourse() {
   saving.value = true; error.value = ''; notice.value = ''
   try {
     const payload = { ...courseDraft, graphSpaceId: courseDraft.graphSpaceId || 3 }
-    const response = editCourseId.value ? await api.put<Course>('/admin/courses/' + editCourseId.value, payload) : await api.post<Course>('/admin/courses', payload)
-    courses.value = (await api.get<Course[]>('/admin/courses')).data
-    courseId.value = response.data.id; editCourse(response.data); await loadCourse(); notice.value = '课程已保存。'
+    const saved = editCourseId.value ? await adminCourseApi.updateCourse<Course>(editCourseId.value, payload) : await adminCourseApi.createCourse<Course>(payload)
+    courses.value = await adminCourseApi.listCourses<Course[]>()
+    courseId.value = saved.id; editCourse(saved); await loadCourse(); notice.value = '课程已保存。'
   } catch (cause) { error.value = failure(cause) }
   finally { saving.value = false }
 }
@@ -295,8 +296,8 @@ async function toggleCourse(course: Course) {
     run: async () => {
       saving.value = true; error.value = ''; notice.value = ''
       try {
-        const response = await api.put<Course>('/admin/courses/' + course.id + '/enabled', { enabled: !course.enabled })
-        Object.assign(course, response.data)
+        const updated = await adminCourseApi.setCourseEnabled<Course>(course.id, !course.enabled)
+        Object.assign(course, updated)
         notice.value = course.enabled ? '课程已启用。' : '课程已停用，学生将无法打开该课程。'
       } catch (cause) { error.value = failure(cause) }
       finally { saving.value = false }
@@ -315,8 +316,8 @@ async function saveQuestion() {
   saving.value = true
   try {
     const payload = { ...questionDraft, courseId: courseId.value }
-    if (editQuestionId.value) await api.put('/admin/questions/' + editQuestionId.value, payload)
-    else await api.post('/admin/questions', payload)
+    if (editQuestionId.value) await adminCourseApi.updateQuestion(editQuestionId.value, payload)
+    else await adminCourseApi.createQuestion(payload)
     resetQuestionBaseline()
     await loadCourse(); notice.value = '题目已保存。正确答案与解析仅在管理和答题反馈中提供。'
   } catch (cause) { error.value = failure(cause) }
@@ -331,8 +332,8 @@ async function toggleQuestion(question: Question) {
     run: async () => {
       saving.value = true; error.value = ''; notice.value = ''
       try {
-        const response = await api.put<Question>('/admin/questions/' + question.id + '/enabled', { enabled: !question.enabled })
-        Object.assign(question, response.data)
+        const updated = await adminCourseApi.setQuestionEnabled<Question>(question.id, !question.enabled)
+        Object.assign(question, updated)
         notice.value = question.enabled ? '题目已启用。' : '题目已停用，历史答题记录仍保留。'
       } catch (cause) { error.value = failure(cause) }
       finally { saving.value = false }
@@ -340,6 +341,14 @@ async function toggleQuestion(question: Question) {
   }
 }
 onMounted(initialize)
+watch(feedbackContext, (next) => {
+  feedbackDismissed.value = false
+  prefillApplied.value = false
+  if (authorized.value && next.courseId && courses.value.some(c => c.id === next.courseId) && courseId.value !== next.courseId) {
+    courseId.value = next.courseId
+    void loadCourse()
+  }
+})
 </script>
 
 <template>
@@ -404,7 +413,7 @@ onMounted(initialize)
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 

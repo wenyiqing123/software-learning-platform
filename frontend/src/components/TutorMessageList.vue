@@ -8,6 +8,7 @@ import TutorExecutionPlanCard from './TutorExecutionPlanCard.vue'
 import HintEvidenceTable from './HintEvidenceTable.vue'
 import TutorStepHintCard from './TutorStepHintCard.vue'
 import RealProgressBar from './RealProgressBar.vue'
+import ContentSkeleton from './ContentSkeleton.vue'
 import type { ProgressStepMilestone } from '../composables/useObservableProgress'
 import type {
   AgentCheckpointSummary,
@@ -67,6 +68,7 @@ const props = withDefaults(defineProps<{
   hitlBusyIds?: Record<string, boolean>
   hitlErrorById?: Record<string, string>
   loading: boolean
+  loadingHistory?: boolean
   error: string
   retryQuestion?: string
   canRetry?: boolean
@@ -116,6 +118,7 @@ const props = withDefaults(defineProps<{
   hitlBusyIds: () => ({}),
   hitlErrorById: () => ({}),
   quickPrompts: () => [],
+  loadingHistory: false,
   hintLoading: false,
   unresolvedByKey: () => ({}),
   triageByKey: () => ({}),
@@ -394,8 +397,17 @@ defineExpose({ scrollToBottom })
       @touchmove.passive="onUserScrollIntent"
     >
       <div class="tutor-thread-container">
+        <!-- 切换历史会话拉取记录期间展示扫光骨架屏，避免闪现空态欢迎页 -->
+        <div
+          v-if="loadingHistory && !messages.length"
+          class="tutor-history-skeleton"
+          data-testid="tutor-history-skeleton"
+        >
+          <ContentSkeleton variant="list" :rows="3" :delay-ms="0" label="正在加载会话记录" />
+        </div>
+
         <!-- 居中现代空态欢迎页与 2x2 建议提问卡片 -->
-        <div v-if="!messages.length && !loading && !hintLoading && !error" class="tutor-welcome">
+        <div v-else-if="!messages.length && !loading && !hintLoading && !error" class="tutor-welcome">
           <div class="tutor-welcome-badge" aria-hidden="true">
             <GraduationCap :size="24" />
           </div>
@@ -915,7 +927,7 @@ defineExpose({ scrollToBottom })
 .tutor-welcome-title {
   margin: 4px 0 0;
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--fs-display);
   line-height: 1.35;
   font-weight: 700;
   overflow-wrap: anywhere;
@@ -925,7 +937,7 @@ defineExpose({ scrollToBottom })
   max-width: 52ch;
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -971,13 +983,13 @@ defineExpose({ scrollToBottom })
   align-items: center;
   gap: 4px;
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 650;
 }
 
 .tutor-quick-preview {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 500;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -1019,7 +1031,7 @@ defineExpose({ scrollToBottom })
   background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 550;
 }
 
@@ -1032,7 +1044,7 @@ defineExpose({ scrollToBottom })
 
 .tutor-user-content {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--fs-reading);
   line-height: 1.65;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1085,7 +1097,7 @@ defineExpose({ scrollToBottom })
   color: var(--warning);
   background: var(--warning-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.4;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -1105,7 +1117,7 @@ defineExpose({ scrollToBottom })
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   list-style: none;
@@ -1137,7 +1149,7 @@ defineExpose({ scrollToBottom })
   align-items: center;
   gap: 5px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -1152,7 +1164,7 @@ defineExpose({ scrollToBottom })
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -1186,7 +1198,7 @@ defineExpose({ scrollToBottom })
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 
@@ -1219,7 +1231,7 @@ defineExpose({ scrollToBottom })
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
@@ -1234,7 +1246,7 @@ defineExpose({ scrollToBottom })
   background: var(--accent-soft);
   border: 1px solid var(--border-focus);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -1279,7 +1291,7 @@ defineExpose({ scrollToBottom })
   align-items: center;
   min-height: 28px;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .tutor-message-error {
@@ -1293,7 +1305,7 @@ defineExpose({ scrollToBottom })
   background: var(--danger-soft);
   border: 1px solid var(--danger-border);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
@@ -1338,6 +1350,19 @@ defineExpose({ scrollToBottom })
   gap: 8px;
 }
 
+.tutor-history-skeleton {
+  max-width: 780px;
+  margin: 24px auto;
+  padding: 0 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streaming-dot {
+    animation: none;
+    opacity: 1;
+  }
+}
+
 .tutor-streaming-scaffold-pill {
   display: inline-flex;
   align-items: center;
@@ -1347,7 +1372,7 @@ defineExpose({ scrollToBottom })
   background: var(--info-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }

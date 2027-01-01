@@ -171,13 +171,13 @@ onBeforeUnmount(() => {
 .sim-title-wrap h3 {
   margin: 0;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--fs-reading);
 }
 
 .sim-sub {
   margin: 4px 0 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .sim-actions {
@@ -194,7 +194,7 @@ onBeforeUnmount(() => {
   min-height: 32px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -222,7 +222,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   margin: 0;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .sim-empty {
@@ -230,7 +230,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .sim-table-wrap {
@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
 .sim-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .sim-table th,
@@ -263,7 +263,7 @@ onBeforeUnmount(() => {
 }
 
 .sim-latex-details {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -279,13 +279,13 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 
 .sim-note {
   margin: 0;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 </style>

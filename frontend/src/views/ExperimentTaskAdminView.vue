@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { api, apiError, type AdminExperimentAssignment, type AdminUserPage, type AdminUserSummary, type ExperimentGroup, type ExperimentTask } from '../api/client'
+import { apiError, type AdminExperimentAssignment, type AdminUserSummary, type ExperimentGroup, type ExperimentTask } from '../api/client'
+import { adminExperimentTaskApi } from '../api/domainServices'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
@@ -81,9 +82,9 @@ async function fetchPickerUsers(page = 1, remoteKeyword = '') {
     const params: Record<string, unknown> = { role: 'STUDENT', enabled: true, size: pickerSize }
     if (page > 1) params.page = page
     if (remoteKeyword.trim()) params.keyword = remoteKeyword.trim()
-    const res = await api.get<AdminUserPage>('/admin/users', { params })
-    pickerUsers.value = res.data?.items || []
-    pickerTotal.value = Number(res.data?.total ?? pickerUsers.value.length)
+    const data = await adminExperimentTaskApi.listAdminUsers(params)
+    pickerUsers.value = data?.items || []
+    pickerTotal.value = Number(data?.total ?? pickerUsers.value.length)
     pickerPage.value = page
   } catch (cause) {
     error.value = apiError(cause, '加载学生名单失败，仍可手动输入学生 ID。')
@@ -155,8 +156,8 @@ async function load() {
   loading.value = true
   initProgress.start({ mode: 'stepped', totalSteps: 2, label: '正在加载实验任务列表…' })
   try {
-    const res = await api.get<ExperimentTask[]>('/admin/experiment-tasks')
-    tasks.value = res.data
+    const data = await adminExperimentTaskApi.listTasks()
+    tasks.value = data
     if (!tasks.value.length) {
       initProgress.complete({ label: '实验任务加载完成' })
     } else {
@@ -186,11 +187,11 @@ async function load() {
 
 async function loadGroups(taskId: number) {
   try {
-    const res = await api.get<ExperimentGroup[]>('/admin/experiment-tasks/' + taskId + '/groups')
-    groupsMap.value[taskId] = res.data
+    const data = await adminExperimentTaskApi.listGroups(taskId)
+    groupsMap.value[taskId] = data
     const state = getActionState(taskId)
-    if (res.data.length && !state.assignGroupId) {
-      state.assignGroupId = res.data[0].id
+    if (data.length && !state.assignGroupId) {
+      state.assignGroupId = data[0].id
     }
   } catch {
     // 容错
@@ -209,7 +210,7 @@ async function create() {
   )
   const useAblations = experimentType.value !== 'METHODS' ? false : includeAblations.value
   try {
-    await api.post('/admin/experiment-tasks', {
+    await adminExperimentTaskApi.createTask({
       title: title.value.trim(),
       description: description.value.trim(),
       experimentType: experimentType.value,
@@ -243,8 +244,8 @@ async function toggleAssignments(taskId: number) {
   openAssignmentsTaskId.value = taskId
   assignmentsLoadingId.value = taskId
   try {
-    const res = await api.get<AdminExperimentAssignment[]>('/admin/experiment-tasks/' + taskId + '/assignments')
-    assignmentsMap.value[taskId] = Array.isArray(res.data) ? res.data : []
+    const data = await adminExperimentTaskApi.listAssignments(taskId)
+    assignmentsMap.value[taskId] = Array.isArray(data) ? data : []
   } catch (cause) {
     error.value = apiError(cause, '暂时无法读取任务派发明细。')
   } finally {
@@ -258,14 +259,10 @@ async function exportCsv(taskId?: number) {
   error.value = ''
   exportProgress.start({ mode: 'determinate', delayMs: 150, label: '正在导出实验派发 CSV…' })
   try {
-    const res = await api.get('/admin/experiment-tasks/export', {
-      params: taskId ? { taskId } : undefined,
-      responseType: 'blob',
-      onDownloadProgress: (ev) => {
-        exportProgress.setBytesProgress(ev.loaded, ev.total, '正在导出实验派发 CSV…')
-      },
+    const rawBlob = await adminExperimentTaskApi.exportTasks(taskId, (ev) => {
+      exportProgress.setBytesProgress(ev.loaded, ev.total, '正在导出实验派发 CSV…')
     })
-    const blob = res.data instanceof Blob ? res.data : new Blob([String(res.data ?? '')], { type: 'text/csv;charset=utf-8' })
+    const blob = rawBlob instanceof Blob ? rawBlob : new Blob([String(rawBlob ?? '')], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -298,7 +295,7 @@ async function addGroup(task: ExperimentTask) {
   }
 
   try {
-    await api.post('/admin/experiment-tasks/' + task.id + '/groups', {
+    await adminExperimentTaskApi.createGroup(task.id, {
       name: state.groupName.trim(),
       conditionKey: state.groupCondition.trim(),
       sortOrder: state.groupSortOrder || 1,
@@ -391,7 +388,7 @@ async function assignStudents(task: ExperimentTask) {
     tone: 'default',
     run: async () => {
       try {
-        await api.post('/admin/experiment-tasks/' + task.id + '/assign', {
+        await adminExperimentTaskApi.assignGroup(task.id, {
           groupId: targetGroup.id,
           userIds: ids
         })
@@ -415,7 +412,7 @@ async function setStatus(task: ExperimentTask, status: 'OPEN' | 'CLOSED') {
     tone: status === 'CLOSED' ? 'danger' : 'default',
     run: async () => {
       try {
-        await api.put('/admin/experiment-tasks/' + task.id + '/status', { status })
+        await adminExperimentTaskApi.setTaskStatus(task.id, status)
         notice.value = status === 'OPEN' ? '实验任务已开放。' : '实验任务已关闭。'
         await load()
       } catch (cause) {
@@ -741,7 +738,7 @@ onMounted(load)
   display: grid;
   gap: 6px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .task-create input,
@@ -799,12 +796,12 @@ onMounted(load)
 }
 
 .task-header-row strong {
-  font-size: 15px;
+  font-size: var(--fs-reading);
   color: var(--text);
 }
 
 .status-badge {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   padding: 2px 8px;
   border-radius: var(--radius-pill);
   background: var(--surface-soft);
@@ -814,20 +811,20 @@ onMounted(load)
 
 .task-question-text {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--text);
 }
 
 .task-info small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
 .sub-heading {
   margin: 0 0 6px 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--text);
 }
@@ -855,7 +852,7 @@ onMounted(load)
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   overflow-wrap: anywhere;
 }
 
@@ -873,12 +870,12 @@ onMounted(load)
   background: var(--accent-soft);
   color: var(--accent-strong);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
 .empty-hint {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -923,7 +920,7 @@ onMounted(load)
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .form-textarea {
@@ -937,7 +934,7 @@ onMounted(load)
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   box-sizing: border-box;
 }
 
@@ -948,7 +945,7 @@ onMounted(load)
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   cursor: pointer;
 }
@@ -960,7 +957,7 @@ onMounted(load)
 .help-text {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -974,7 +971,7 @@ onMounted(load)
   background: transparent;
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   padding: 4px 8px;
 }
@@ -1028,7 +1025,7 @@ onMounted(load)
   gap: 8px;
   min-width: 0;
   padding: 4px 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text);
   border-radius: var(--radius-xs);
   cursor: pointer;
@@ -1059,7 +1056,7 @@ onMounted(load)
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -1076,7 +1073,7 @@ onMounted(load)
   width: 100%;
   border-collapse: collapse;
   border-top: 1px solid var(--border-soft);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1087,7 +1084,7 @@ onMounted(load)
   border-bottom: 1px solid var(--border-soft);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 900px) {
   .task-create-row {
     grid-template-columns: 1fr;
   }

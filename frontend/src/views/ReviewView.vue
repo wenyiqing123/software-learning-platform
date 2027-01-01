@@ -13,6 +13,7 @@ import WrongQuestionWorkbenchModal from '../components/WrongQuestionWorkbenchMod
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
+import { vReveal } from '../directives/vReveal'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { useTheme } from '../composables/useTheme'
 
@@ -211,6 +212,9 @@ onMounted(() => {
   window.addEventListener('keydown', onReviewKey)
   window.addEventListener('resize', resizeForecastChart)
 })
+watch(() => route.query.wrongQuestionId, (next, prev) => {
+  if (next !== prev) void load()
+})
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onReviewKey)
   window.removeEventListener('resize', resizeForecastChart)
@@ -221,7 +225,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-stack">
-    <SectionHeading title="到期复习" description="结合答题表现与回忆评分安排下次复习">
+    <SectionHeading v-reveal title="到期复习" description="结合答题表现与回忆评分安排下次复习">
       <button v-if="pausedCards.length" class="button button-outline" :disabled="loading" @click="showPaused"><Pause :size="15" />暂停题目 {{ pausedCards.length }}</button>
       <button class="button button-outline" :disabled="loading" @click="load"><RotateCcw :size="15" />刷新队列</button>
     </SectionHeading>
@@ -337,7 +341,7 @@ onBeforeUnmount(() => {
   display: block;
   margin-top: 2px;
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -366,12 +370,12 @@ onBeforeUnmount(() => {
   margin: 0;
 }
 .review-forecast-head h3 {
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   color: var(--text);
 }
 .review-forecast-meta {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 .review-forecast-canvas {

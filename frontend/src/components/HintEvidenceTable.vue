@@ -58,7 +58,7 @@ const emit = defineEmits<{
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
   line-height: 1.55;
   overflow: hidden;
@@ -75,7 +75,7 @@ const emit = defineEmits<{
 .hint-evidence-table th {
   color: var(--text-muted);
   background: var(--surface-tint);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 650;
   white-space: nowrap;
 }
@@ -113,7 +113,7 @@ const emit = defineEmits<{
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--radius-xs);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   text-align: left;
   cursor: pointer;
@@ -132,7 +132,7 @@ const emit = defineEmits<{
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 </style>

@@ -1,12 +1,16 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { defineComponent, ref } from 'vue'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { KeepAlive, defineComponent, nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { useFormBaseline, useUnsavedChanges } from './useUnsavedChanges'
+import { registerGlobalUnsavedConfirm, useFormBaseline, useUnsavedChanges } from './useUnsavedChanges'
 
 describe('useUnsavedChanges and useFormBaseline', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    registerGlobalUnsavedConfirm(null)
+  })
+  afterEach(() => {
+    registerGlobalUnsavedConfirm(null)
   })
 
   function createTestRouter(component: any) {
@@ -218,6 +222,92 @@ describe('useUnsavedChanges and useFormBaseline', () => {
     const canLeaveAllowed = await wrapper.vm.hook.confirmIfDirty()
     expect(canLeaveAllowed).toBe(true)
     expect(confirmSpy).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('skips route and beforeunload interception while deactivated inside KeepAlive and resumes on reactivate', async () => {
+    const confirmSpy = vi.fn().mockResolvedValue(false)
+    const activeTab = ref<'dirty' | 'other'>('dirty')
+    const DirtyPanel = defineComponent({
+      name: 'DirtyPanel',
+      setup() {
+        const isDirty = ref(true)
+        useUnsavedChanges(isDirty, { confirmLeave: confirmSpy })
+        return {}
+      },
+      template: '<div>Dirty Cached Panel</div>',
+    })
+    const OtherPanel = defineComponent({
+      name: 'OtherPanel',
+      template: '<div>Other Panel</div>',
+    })
+    const Host = defineComponent({
+      components: { KeepAlive, DirtyPanel, OtherPanel },
+      setup() {
+        return { activeTab }
+      },
+      template: '<div><KeepAlive><component :is="activeTab === \'dirty\' ? \'DirtyPanel\' : \'OtherPanel\'" /></KeepAlive><router-view /></div>',
+    })
+
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { template: '<div>Home</div>' } },
+        { path: '/other', component: { template: '<div>Other Route</div>' } },
+      ],
+    })
+    await router.push('/')
+    await router.isReady()
+    const wrapper = mount(Host, { global: { plugins: [router] } })
+
+    // 激活态下应正常拦截路由离开与刷新
+    await router.push('/other')
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/')
+
+    // 切换到 KeepAlive 缓存中的另一页签，失活后不再幽灵拦截
+    activeTab.value = 'other'
+    await nextTick()
+    confirmSpy.mockClear()
+    const unloadEvent = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent
+    window.dispatchEvent(unloadEvent)
+    expect(unloadEvent.defaultPrevented).toBe(false)
+
+    await router.push('/other')
+    expect(confirmSpy).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/other')
+
+    // 重新切回激活态后恢复拦截
+    activeTab.value = 'dirty'
+    await nextTick()
+    await router.push('/')
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.path).toBe('/other')
+    wrapper.unmount()
+  })
+
+  it('prefers registered global async confirm handler over window.confirm', async () => {
+    const windowConfirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const globalHandler = vi.fn().mockResolvedValue(true)
+    registerGlobalUnsavedConfirm(globalHandler)
+
+    const TestComponent = defineComponent({
+      setup() {
+        useUnsavedChanges(ref(true), { message: '草稿未保存' })
+        return {}
+      },
+      template: '<div>Global Confirm Form</div>',
+    })
+
+    const router = createTestRouter(TestComponent)
+    await router.push('/')
+    await router.isReady()
+    const wrapper = mount(RouterRoot, { global: { plugins: [router] } })
+
+    await router.push('/other')
+    expect(globalHandler).toHaveBeenCalledWith('草稿未保存')
+    expect(windowConfirmSpy).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.path).toBe('/other')
     wrapper.unmount()
   })
 })

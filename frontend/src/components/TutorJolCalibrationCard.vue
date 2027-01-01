@@ -299,7 +299,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
 }
 
@@ -317,7 +317,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -354,7 +354,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -368,7 +368,7 @@ onBeforeUnmount(() => {
   background: transparent;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
   transition: color 150ms ease, border-color 150ms ease;
 }
@@ -385,7 +385,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.5;
 }
 
@@ -410,7 +410,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   cursor: pointer;
   transition: background-color 150ms ease, border-color 150ms ease;
 }
@@ -429,7 +429,7 @@ onBeforeUnmount(() => {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 
@@ -440,7 +440,7 @@ onBeforeUnmount(() => {
   min-height: 24px;
   padding: 2px 10px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -468,13 +468,13 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .jol-result-truth,
 .jol-result-feedback {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
   color: var(--text-muted);
 }

@@ -663,7 +663,7 @@ onBeforeUnmount(() => {
 .evaluation-admin-filter > span,
 .evaluation-admin-note {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .evaluation-admin-note {
@@ -691,7 +691,7 @@ onBeforeUnmount(() => {
   text-align: left;
   padding: 12px 16px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   border-bottom: 1px solid var(--border-soft);
   background: var(--surface-soft);
@@ -704,7 +704,7 @@ onBeforeUnmount(() => {
 
 .evaluation-table thead th {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   background: var(--surface);
   white-space: normal;
@@ -735,7 +735,7 @@ onBeforeUnmount(() => {
   display: block;
   margin-top: 3px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.45;
 }
 
@@ -764,14 +764,14 @@ onBeforeUnmount(() => {
 .eval-iestat-head h2 {
   margin: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   font-weight: 650;
 }
 
 .eval-iestat-head p {
   margin: 4px 0 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 
@@ -801,14 +801,14 @@ onBeforeUnmount(() => {
 .eval-efficiency-top strong {
   display: block;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .eval-cond-code {
   display: block;
   color: var(--text-subtle);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .eval-order-badge {
@@ -816,7 +816,7 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -846,13 +846,13 @@ onBeforeUnmount(() => {
 
 .eval-efficiency-metrics dt {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .eval-efficiency-metrics dd {
   margin: 2px 0 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 650;
 }
 
@@ -866,7 +866,7 @@ onBeforeUnmount(() => {
 .eval-compare-field {
   display: grid;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--text-muted);
 }
@@ -884,7 +884,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -911,7 +911,7 @@ onBeforeUnmount(() => {
 .eval-compare-table :is(th, td) {
   padding: 8px 10px;
   border-top: 1px solid var(--border-soft);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .eval-compare-table thead th {
@@ -935,7 +935,7 @@ onBeforeUnmount(() => {
 .eval-compare-table small {
   margin-left: 4px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .eval-insufficient-badge {
@@ -945,7 +945,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--warning-soft);
   color: var(--warning-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -971,14 +971,14 @@ onBeforeUnmount(() => {
 
 .eval-paas-scatter-head h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 600;
   color: var(--text);
 }
 
 .eval-paas-scatter-head p {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -997,7 +997,7 @@ onBeforeUnmount(() => {
   border: 1px dashed var(--border-default);
   background: var(--surface-soft);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   text-align: center;
 }
 
@@ -1015,7 +1015,7 @@ onBeforeUnmount(() => {
 
 .eval-calibration-meta {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -1048,7 +1048,7 @@ onBeforeUnmount(() => {
 
 .eval-calibration-card-top strong {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .eval-calibration-share {
@@ -1056,7 +1056,7 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -1078,7 +1078,7 @@ onBeforeUnmount(() => {
 
 .eval-calibration-count strong {
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--fs-display);
   line-height: 1.3;
 }
 
@@ -1086,7 +1086,7 @@ onBeforeUnmount(() => {
 .eval-calibration-desc {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 
@@ -1106,16 +1106,16 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
 .eval-spearman-chip strong {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 900px) {
   .eval-calibration-quadrants {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1125,7 +1125,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 620px) {
   .eval-calibration-quadrants {
     grid-template-columns: 1fr;
   }

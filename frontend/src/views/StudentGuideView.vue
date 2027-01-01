@@ -443,6 +443,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
             <li><strong>错题整理与错因诊断：</strong>答错题目自动汇入 <RouterLink to="/wrong-book">错题整理</RouterLink>，支持标注四类错因、关联微课回看以及在线错题重做检验。</li>
             <li><strong>多源认知诊断画像与最简导学路径：</strong>在 <RouterLink to="/recommendations">为你推荐</RouterLink> 中，平台融合课程知识图谱先修拓扑约束、多源主客观学情特征（客观答题难度加权与费曼主观复述）与 14 天半衰期保持规则生成可解释认知诊断画像，自动规划 2–5 步最简先修路径与循证导学建议；学完后点击「完成学习并再诊断」，达标节点将移出薄弱集，未显著提升节点会自动切换学习资源形态进行二次强化。</li>
             <li><strong>概念闪卡与到期复习：</strong>在 <RouterLink to="/flashcards">概念闪卡</RouterLink> 使用阶梯间隔重复评分（1–4 级），在 <RouterLink to="/review">到期复习</RouterLink> 中依据<strong>确定性规则（含 14 天记忆半衰期衰减计算）</strong>科学安排每天待复习卡片，避免盲目刷题。</li>
+            <li><strong>每日签到与学习徽章：</strong>点击顶栏「签到」按钮或学习概览签到卡片可打开月度学习日历与徽章面板。完成当日基础签到可得积分；当天完成 <strong>1 节阅读 / 3 题练习 / 1 次复习 / 1 次闪卡</strong> 任意一项即可点亮金星并解锁更多连签徽章。</li>
           </ul>
         </section>
 
@@ -493,7 +494,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
             </div>
           </div>
           <p class="guide-footer-tip">
-            顶部导航栏右侧还常驻「深色护眼主题切换」「系统依赖健康状态面板」以及「使用文档」快捷按钮，祝你学习高效顺畅！
+            顶部导航栏右侧常驻「快速检索 Ctrl+K」「每日签到与学习日历」「使用文档」「快捷键速查 (?)」以及「深色护眼主题切换」快捷入口，祝你学习高效顺畅！
           </p>
         </section>
       </div>
@@ -546,13 +547,13 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 }
 
 .guide-quick-link strong {
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 650;
 }
 
 .guide-quick-link small {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .guide-quick-link > svg:last-child {
@@ -589,7 +590,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 }
 
 .guide-toc-heading {
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text-subtle);
   padding: 0 6px;
 }
@@ -611,7 +612,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -635,7 +636,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   border-radius: var(--radius-pill);
   background: var(--surface-tint);
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   flex-shrink: 0;
 }
 
@@ -668,7 +669,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   margin: 0;
   min-width: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -677,7 +678,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 .guide-lead {
   margin: 0;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--fs-body);
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
@@ -717,20 +718,20 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   margin-left: auto;
   flex-shrink: 0;
   min-height: 28px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .guide-step-summary {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.65;
 }
 
 .guide-step-hint {
   margin-top: auto;
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -745,20 +746,20 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
 .guide-step-card strong {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .guide-step-card p {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -769,7 +770,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   border-inline-start: 3px solid var(--accent);
   border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -780,7 +781,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   display: grid;
   gap: 8px;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--fs-body);
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
@@ -820,14 +821,14 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
 .guide-sub-card h3 {
   margin: 0;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--fs-reading);
   font-weight: 650;
 }
 
 .guide-sub-card p {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.68;
 }
 
@@ -837,7 +838,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   background: var(--surface);
   border: 1px solid var(--border-soft);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .guide-shortcuts-grid {
@@ -856,7 +857,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -867,18 +868,18 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   gap: 4px;
   flex-shrink: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .guide-footer-tip {
   margin: 2px 0 0;
   color: var(--text-subtle);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 900px) {
   .guide-quick-strip,
   .guide-step-grid,
   .guide-shortcuts-grid {
@@ -908,7 +909,7 @@ const currentSectionLabel = computed(() => sections.find(s => s.id === activeSec
   }
 
   .guide-mobile-select-label {
-    font-size: 12px;
+    font-size: var(--fs-caption);
     font-weight: 600;
     color: var(--text-muted);
   }

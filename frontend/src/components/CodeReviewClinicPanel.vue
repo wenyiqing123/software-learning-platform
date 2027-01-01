@@ -257,7 +257,7 @@ onBeforeUnmount(() => {
 }
 .clinic-title-row h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   font-weight: 600;
 }
 .clinic-sub {
@@ -275,7 +275,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-default);
   background: var(--surface-soft);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 .clinic-chip.active {
@@ -291,7 +291,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   margin: 0;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .clinic-retry-btn {
   display: inline-flex;
@@ -303,20 +303,20 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 .clinic-empty {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .clinic-scenario {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
 }
 .clinic-meta-tag {
@@ -325,7 +325,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .clinic-meta-tag.ok {
   background: var(--accent-soft);
@@ -372,13 +372,13 @@ onBeforeUnmount(() => {
   min-width: 24px;
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   text-align: right;
   user-select: none;
 }
 .clinic-line-text {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--fs-small);
   white-space: pre;
 }
 .clinic-form {
@@ -388,7 +388,7 @@ onBeforeUnmount(() => {
 .clinic-field {
   display: grid;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 .clinic-field select,
@@ -399,7 +399,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .clinic-submit-row {
   display: flex;
@@ -410,7 +410,7 @@ onBeforeUnmount(() => {
 }
 .clinic-picked-hint {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .clinic-btn-primary {
   display: inline-flex;
@@ -422,7 +422,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--accent);
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   cursor: pointer;
 }
@@ -444,12 +444,12 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .clinic-summary,
 .clinic-cf-note {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
   line-height: 1.6;
 }
@@ -465,7 +465,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface);
   border: 1px solid var(--border-soft);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .clinic-diff-card.before {
   border-top: 3px solid var(--warning);
@@ -488,7 +488,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .clinic-ev-label {
   color: var(--text-muted);
@@ -500,7 +500,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-soft);
   color: var(--text-muted);
 }
-@media (max-width: 780px) {
+@media (max-width: 900px) {
   .clinic-diff-grid {
     grid-template-columns: 1fr;
   }

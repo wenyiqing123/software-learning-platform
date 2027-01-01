@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ArrowUpRight, Bookmark, BookmarkX, BookOpen, Check, CheckSquare, ChevronLeft, ChevronRight, Copy, Download, Eye, FileText, Layers, List, Network, Pencil, Printer, RotateCcw, Save, Search, Trash2, X } from '@lucide/vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { api, apiError, type LearningBookmarkItem, type LearningNote, type NoteCoverageAuditResult } from '../api/client'
+import { apiError, type LearningBookmarkItem, type LearningNote, type NoteCoverageAuditResult } from '../api/client'
+import { studentTaskApi } from '../api/domainServices'
 import * as notesApi from '../api/notes'
 import { buildNotesMarkdown, triggerMarkdownDownload } from '../domain/studyExport'
 import { parseNoteTags } from '../domain/noteTags'
@@ -57,7 +58,7 @@ async function runCoverageAudit(note: LearningNote) {
 async function queueNoteFlashcard(knowledgePointId?: number | null) {
   if (!knowledgePointId || flashcardQueuedIds.value[knowledgePointId]) return
   try {
-    await api.post(`/flashcards/${knowledgePointId}/queue`)
+    await studentTaskApi.queueFlashcardPoint(knowledgePointId)
     flashcardQueuedIds.value = { ...flashcardQueuedIds.value, [knowledgePointId]: true }
     notice.value = '已将该知识点加入记忆闪卡队列。'
   } catch (cause) {
@@ -1156,7 +1157,7 @@ async function printHandout() {
   background: transparent;
   border: 0;
   border-radius: var(--radius-xs);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -1212,7 +1213,7 @@ async function printHandout() {
   background: transparent;
   box-shadow: none;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .notes-hub-search input:is(:hover, :focus, :focus-visible, :-moz-ui-invalid) {
@@ -1246,7 +1247,7 @@ async function printHandout() {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
@@ -1296,7 +1297,7 @@ async function printHandout() {
 .notes-hub-card-head h2 {
   margin: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   line-height: 1.4;
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -1309,7 +1310,7 @@ async function printHandout() {
   display: block;
   margin-top: 3px;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -1323,7 +1324,7 @@ async function printHandout() {
 .notes-hub-body {
   margin: 0;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--fs-body);
   line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1350,7 +1351,7 @@ async function printHandout() {
 
 .notes-pagination-status {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1391,7 +1392,7 @@ async function printHandout() {
   display: block;
   margin-top: 4px;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1442,7 +1443,7 @@ async function printHandout() {
   background: var(--accent-soft);
   border: 0;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .notes-tag-chip {
@@ -1474,7 +1475,7 @@ async function printHandout() {
   padding: 8px 12px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .notes-hub-edit-form textarea {
@@ -1509,7 +1510,7 @@ async function printHandout() {
   flex: 1 1 auto;
   min-width: 0;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--fs-reading);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1520,7 +1521,7 @@ async function printHandout() {
 .bookmark-deck-sub {
   flex: none;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1540,7 +1541,7 @@ async function printHandout() {
 .bookmark-deck-meta {
   margin: 0;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: var(--fs-body);
   line-height: 1.65;
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -1575,7 +1576,7 @@ async function printHandout() {
   border-radius: var(--radius-sm);
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .note-coverage-head {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowUpRight, Database, Network, Sparkles, X } from '@lucide/vue'
-import { api, apiError, type GraphResponse, type TripleProvenance } from '../api/client'
+import { apiError, type GraphResponse, type TripleProvenance } from '../api/client'
+import { courseDomainApi } from '../api/domainServices'
 import { formatTripleProvenanceSource, formatTripleProvenanceSubject } from '../domain/citationAlignment'
 
 interface PopoverTriple {
@@ -46,7 +47,7 @@ async function lookupGraphTerm() {
   triples.value = []
   available.value = false
   try {
-    const { data } = await api.get<GraphResponse>('/knowledge/graph', { params: { entity: term } })
+    const data = await courseDomainApi.getEntityGraph<GraphResponse>(term)
     if (seq !== reqSeq) return
     available.value = Boolean(data?.available)
     const rawEvidence = Array.isArray(data?.evidence) ? data.evidence : []
@@ -177,7 +178,7 @@ onBeforeUnmount(() => {
   position: fixed;
   right: 20px;
   bottom: 20px;
-  z-index: 1620;
+  z-index: var(--z-floating-popover);
   display: grid;
   gap: 10px;
   width: min(388px, calc(100vw - 24px));
@@ -202,7 +203,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   min-width: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 .selection-graph-title strong {
   overflow: hidden;
@@ -229,7 +230,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 .selection-triple-line {
@@ -244,7 +245,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .selection-triple-meta {
@@ -253,7 +254,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .selection-subject-tag {
   padding: 1px 6px;
@@ -265,14 +266,14 @@ onBeforeUnmount(() => {
 .selection-triple-quote {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 .selection-graph-state {
   margin: 0;
   padding: 8px 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.55;
 }
 .selection-graph-error {
@@ -284,7 +285,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .selection-graph-foot {
   display: flex;

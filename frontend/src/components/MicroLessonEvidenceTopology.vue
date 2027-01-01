@@ -262,7 +262,7 @@ const layout = computed(() => {
   align-items: center;
   gap: 6px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -275,7 +275,7 @@ const layout = computed(() => {
   background: var(--accent-soft);
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   transition: border-color var(--motion), background-color var(--motion);
@@ -336,7 +336,7 @@ const layout = computed(() => {
 
 .ml-svg-pred-text {
   fill: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -358,7 +358,7 @@ const layout = computed(() => {
 
 .ml-svg-node-text {
   fill: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -380,7 +380,7 @@ const layout = computed(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   text-align: left;
   cursor: pointer;
   transition: color var(--motion), background-color var(--motion), border-color var(--motion);

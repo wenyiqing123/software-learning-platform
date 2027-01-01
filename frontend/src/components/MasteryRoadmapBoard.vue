@@ -554,12 +554,12 @@ onBeforeUnmount(() => {
 }
 
 .roadmap-board-summary strong {
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
 }
 
 .roadmap-board-summary span {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -579,7 +579,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   transition: color var(--motion-fast), background-color var(--motion-fast);
@@ -634,14 +634,14 @@ onBeforeUnmount(() => {
 
 .roadmap-stage-heading h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
   overflow-wrap: anywhere;
 }
 
 .roadmap-stage-heading small {
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .roadmap-stage-badge {
@@ -650,7 +650,7 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   border: 1px solid var(--border-default);
   background: var(--surface-soft);
@@ -693,13 +693,13 @@ onBeforeUnmount(() => {
 }
 
 .roadmap-stage-progress-head span {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   font-weight: 600;
 }
 
 .roadmap-stage-progress-head strong {
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
 }
 
@@ -733,7 +733,7 @@ onBeforeUnmount(() => {
 
 .roadmap-stage-progress-meta {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   line-height: 1.4;
 }
@@ -754,7 +754,7 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 2px 6px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -816,7 +816,7 @@ onBeforeUnmount(() => {
 }
 
 .roadmap-card-head strong {
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -824,7 +824,7 @@ onBeforeUnmount(() => {
 .roadmap-status-pill {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   background: var(--warning-soft);
   color: var(--warning-strong);
@@ -882,7 +882,7 @@ onBeforeUnmount(() => {
 .roadmap-prereq-line {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -897,7 +897,7 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 3px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -918,7 +918,7 @@ onBeforeUnmount(() => {
 
 .roadmap-flip-hint {
   margin-top: auto;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-subtle);
   font-weight: 500;
 }
@@ -938,14 +938,14 @@ onBeforeUnmount(() => {
 }
 
 .roadmap-entity-label {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--accent-strong);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .roadmap-back-head strong {
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -953,7 +953,7 @@ onBeforeUnmount(() => {
 .roadmap-back-close {
   flex-shrink: 0;
   min-height: 28px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .roadmap-card-actions {
@@ -984,7 +984,7 @@ onBeforeUnmount(() => {
 }
 
 .roadmap-stage-page-status {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -1004,7 +1004,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   transition: border-color var(--motion-fast), color var(--motion-fast), background-color var(--motion-fast);
@@ -1025,7 +1025,7 @@ onBeforeUnmount(() => {
 .roadmap-page-ellipsis {
   padding: 0 4px;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .roadmap-stage-connector {
@@ -1089,7 +1089,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 
@@ -1129,7 +1129,7 @@ onBeforeUnmount(() => {
 }
 
 .roadmap-connector-pct {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text);
 }
 
@@ -1146,7 +1146,7 @@ onBeforeUnmount(() => {
   color: var(--accent-strong);
 }
 
-@media (max-width: 700px) {
+@media (max-width: 900px) {
   .roadmap-stage {
     grid-template-columns: 1fr;
   }

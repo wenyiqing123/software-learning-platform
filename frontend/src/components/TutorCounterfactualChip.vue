@@ -178,7 +178,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-default);
   background: var(--surface-soft);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 .cf-trigger:hover {
@@ -196,14 +196,14 @@ onBeforeUnmount(() => {
 .cf-scenario {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.5;
 }
 .cf-hint,
 .cf-muted {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .cf-error {
   display: inline-flex;
@@ -212,7 +212,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   margin: 0;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .cf-retry-btn {
   display: inline-flex;
@@ -224,7 +224,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 .cf-form {
@@ -238,7 +238,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .cf-submit-btn {
   display: inline-flex;
@@ -251,7 +251,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--accent);
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -265,7 +265,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 8px 10px;
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .cf-verdict.ok {
   background: var(--accent-soft);

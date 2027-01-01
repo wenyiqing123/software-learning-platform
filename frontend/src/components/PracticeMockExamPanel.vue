@@ -661,13 +661,13 @@ onBeforeUnmount(() => {
 .mock-setup-head h2,
 .mock-result-head h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--fs-title);
   color: var(--text);
 }
 .mock-setup-head p,
 .mock-result-head p {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.55;
   color: var(--text-muted);
 }
@@ -679,7 +679,7 @@ onBeforeUnmount(() => {
 .mock-field {
   display: grid;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   color: var(--text);
 }
@@ -690,7 +690,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .mock-pill-row {
   display: flex;
@@ -703,7 +703,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--surface-soft);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   cursor: pointer;
   transition: border-color var(--motion), background-color var(--motion), color var(--motion);
@@ -720,7 +720,7 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 .mock-rule-hint {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 .mock-error {
@@ -732,7 +732,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--danger-soft);
   color: var(--danger-strong);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .mock-run-topbar {
   display: flex;
@@ -750,7 +750,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text-muted);
 }
 .mock-run-meta strong {
@@ -769,7 +769,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -794,7 +794,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -827,7 +827,7 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 .mock-q-num {
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-variant-numeric: tabular-nums;
   color: var(--accent-strong);
 }
@@ -836,7 +836,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--surface-tint);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .mock-q-tag.is-kp {
@@ -850,7 +850,7 @@ onBeforeUnmount(() => {
 }
 .mock-q-stem {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   line-height: 1.6;
   color: var(--text);
   overflow-wrap: anywhere;
@@ -870,7 +870,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   line-height: 1.5;
   cursor: pointer;
   transition: border-color var(--motion), background-color var(--motion);
@@ -886,7 +886,7 @@ onBeforeUnmount(() => {
 .mock-opt-key {
   flex: none;
   font-weight: 700;
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
 .mock-q-foot {
@@ -899,7 +899,7 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--border-soft);
 }
 .mock-blind-note {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 .mock-grading-card {
@@ -907,11 +907,11 @@ onBeforeUnmount(() => {
   text-align: center;
   padding: 36px 20px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 .mock-grading-card span {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
 .mock-result-head {
@@ -930,7 +930,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .mock-result-actions {
@@ -948,7 +948,7 @@ onBeforeUnmount(() => {
 .mock-kp-panel h3,
 .mock-missed-panel h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
 }
 .mock-kp-grid {
@@ -967,7 +967,7 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 .mock-kp-bar {
@@ -989,7 +989,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .mock-missed-top {
   display: flex;
@@ -1001,18 +1001,18 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--danger-soft);
   color: var(--danger-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .mock-missed-detail {
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .mock-missed-explain {
   margin: 0;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.55;
 }
 .mock-perfect-note {
@@ -1021,7 +1021,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 @media (prefers-reduced-motion: reduce) {

@@ -388,7 +388,7 @@ onBeforeUnmount(() => {
   transition: none;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 620px) {
   .flip-card-stage {
     perspective: var(--flip-perspective, 960px);
   }

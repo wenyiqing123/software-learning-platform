@@ -310,7 +310,7 @@ function printHandout() {
   align-items: center;
   gap: 6px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 500;
   cursor: pointer;
 }
@@ -350,7 +350,7 @@ function printHandout() {
 .handout-eyebrow {
   margin: 0;
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   letter-spacing: 0.06em;
 }
@@ -358,7 +358,7 @@ function printHandout() {
 .handout-sheet-header h2 {
   margin: 0;
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--fs-display);
   line-height: 1.35;
 }
 
@@ -367,14 +367,14 @@ function printHandout() {
   flex-wrap: wrap;
   gap: 8px 20px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
 
 .handout-compliance-note {
   margin: 2px 0 0;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
 }
 
@@ -385,7 +385,7 @@ function printHandout() {
   background: var(--surface-soft);
   border-radius: var(--radius-sm);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .handout-section {
@@ -404,14 +404,14 @@ function printHandout() {
 .handout-section h3 {
   margin: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   line-height: 1.4;
 }
 
 .handout-section h4 {
   margin: 0 0 8px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .handout-overview-grid {
@@ -433,12 +433,12 @@ function printHandout() {
 .handout-stat-box span,
 .handout-stat-box small {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .handout-stat-box strong {
   color: var(--text);
-  font-size: 18px;
+  font-size: var(--fs-title);
 }
 
 .handout-diagnosis-box {
@@ -453,7 +453,7 @@ function printHandout() {
 .handout-diagnosis-box p {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
 }
 
@@ -462,20 +462,20 @@ function printHandout() {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 6px 12px;
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--accent-strong);
 }
 
 .handout-diagnosis-head span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .handout-bullet-list {
   margin: 0;
   padding-left: 18px;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
 }
 
@@ -493,7 +493,7 @@ function printHandout() {
   min-width: 520px;
   border-collapse: collapse;
   border: 1px solid var(--border-soft);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -506,7 +506,7 @@ function printHandout() {
 
 .handout-table th {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   background: var(--surface-soft);
 }
@@ -533,7 +533,7 @@ function printHandout() {
   align-items: center;
   justify-content: space-between;
   gap: 6px 12px;
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
 }
 
@@ -541,13 +541,13 @@ function printHandout() {
 .handout-detail-line {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.6;
 }
 
 .handout-meta-text {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .handout-badge {
@@ -555,7 +555,7 @@ function printHandout() {
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -592,7 +592,7 @@ function printHandout() {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .handout-notes-columns {
@@ -620,12 +620,12 @@ function printHandout() {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .handout-bookmark-list li span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 @media (max-width: 900px) {
@@ -634,7 +634,7 @@ function printHandout() {
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 900px) {
   .handout-notes-columns {
     grid-template-columns: 1fr;
   }
@@ -644,7 +644,7 @@ function printHandout() {
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 620px) {
   .handout-overview-grid {
     grid-template-columns: 1fr;
   }

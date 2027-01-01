@@ -37,6 +37,7 @@ async function mountPage() {
     { path: '/review', component: { template: '<div />' } },
     { path: '/learning-report', component: { template: '<div />' } },
     { path: '/mastery-map', component: { template: '<div />' } },
+    { path: '/recommendations', component: { template: '<div />' } },
     { path: '/study-plan', component: { template: '<div />' } },
   ] })
   await router.push('/')
@@ -210,6 +211,7 @@ describe('DashboardView', () => {
       { path: '/review', component: { template: '<div />' } },
       { path: '/learning-report', component: { template: '<div />' } },
       { path: '/mastery-map', component: { template: '<div />' } },
+      { path: '/recommendations', component: { template: '<div />' } },
     ] })
     await router.push('/')
     await router.isReady()

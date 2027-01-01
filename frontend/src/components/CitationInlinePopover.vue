@@ -249,7 +249,7 @@ onBeforeUnmount(() => {
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
   border-radius: 4px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
@@ -275,7 +275,7 @@ onBeforeUnmount(() => {
   position: fixed;
   left: 12px;
   top: 12px;
-  z-index: 80;
+  z-index: var(--z-popover);
   display: none;
   gap: 6px;
   width: max-content;
@@ -287,7 +287,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-md);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 450;
   line-height: 1.45;
   white-space: normal;
@@ -318,7 +318,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -361,7 +361,7 @@ onBeforeUnmount(() => {
   background: var(--surface-tint);
   border-left: 2px solid var(--accent);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.45;
 }
 
@@ -372,7 +372,7 @@ onBeforeUnmount(() => {
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -392,7 +392,7 @@ onBeforeUnmount(() => {
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .citation-popover-quote {
@@ -414,7 +414,7 @@ onBeforeUnmount(() => {
 
 .citation-popover-hint {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -428,7 +428,7 @@ onBeforeUnmount(() => {
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   transition: background-color var(--motion), border-color var(--motion), box-shadow var(--motion);

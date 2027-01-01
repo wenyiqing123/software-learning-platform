@@ -3,7 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, ClipboardCheck, RotateCcw, Search } from '@lucide/vue'
 import { adminCoverageAudit } from '../api/admin'
-import { api, apiError } from '../api/http'
+import { adminCourseApi } from '../api/domainServices'
+import { apiError } from '../api/http'
 import type { Course, CoverageAuditGap, CoverageAuditItem, CoverageAuditReport, CoverageGapCode } from '../api/types'
 import { buildTeachingFeedbackRoute, type TeachingFeedbackTargetTab } from '../domain/teachingFeedback'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
@@ -83,9 +84,9 @@ const gapFilterOptions = computed<Array<{ key: 'ALL' | CoverageGapCode; label: s
 
 async function loadCourses() {
   try {
-    const res = await api.get<Course[]>('/admin/courses')
+    const data = await adminCourseApi.listCourses<Course[]>()
     if (!active) return
-    courses.value = Array.isArray(res.data) ? res.data : []
+    courses.value = Array.isArray(data) ? data : []
   } catch {
     if (active) courses.value = []
   }
@@ -391,7 +392,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 650;
   white-space: nowrap;
 }
@@ -415,13 +416,13 @@ onBeforeUnmount(() => {
 
 .coverage-stat-label {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
 .coverage-stat-value {
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--fs-display);
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
@@ -432,7 +433,7 @@ onBeforeUnmount(() => {
 
 .coverage-stat-sub {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -468,7 +469,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   cursor: pointer;
 }
@@ -484,7 +485,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: inherit;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -502,7 +503,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   min-width: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -515,7 +516,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .coverage-rule-note {
@@ -527,7 +528,7 @@ onBeforeUnmount(() => {
   color: var(--text-muted);
   background: var(--surface-soft);
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   overflow-wrap: anywhere;
 }
 
@@ -539,7 +540,7 @@ onBeforeUnmount(() => {
 .coverage-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -553,7 +554,7 @@ onBeforeUnmount(() => {
 
 .coverage-table th {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 650;
   white-space: nowrap;
 }
@@ -566,12 +567,12 @@ onBeforeUnmount(() => {
 
 .coverage-point-cell strong {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .coverage-point-meta {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   overflow-wrap: anywhere;
 }
 
@@ -583,13 +584,13 @@ onBeforeUnmount(() => {
 
 .coverage-draft-hint {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 400;
 }
 
 .coverage-ok-text {
   color: var(--success);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -597,7 +598,7 @@ onBeforeUnmount(() => {
 
 .coverage-warn-text {
   color: var(--warning-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -619,7 +620,7 @@ onBeforeUnmount(() => {
 
 .coverage-gap-tag {
   color: var(--warning-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -633,7 +634,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -661,7 +662,7 @@ onBeforeUnmount(() => {
   background: transparent;
   border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border-default));
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -680,7 +681,7 @@ onBeforeUnmount(() => {
   color: var(--success);
   background: var(--success-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -705,22 +706,22 @@ onBeforeUnmount(() => {
 
 .coverage-page-meta {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .coverage-page-meta select {
   min-height: 32px;
   padding: 0 26px 0 10px;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1180px) {
   .coverage-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 620px) {
   .coverage-summary-grid {
     grid-template-columns: 1fr;
   }

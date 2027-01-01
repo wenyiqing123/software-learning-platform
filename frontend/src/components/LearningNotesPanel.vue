@@ -11,7 +11,8 @@ if (typeof window !== 'undefined') {
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Bookmark, ChevronDown, NotebookPen, X } from '@lucide/vue'
-import { api, apiError, type LearningBookmark, type LearningNote } from '../api/client'
+import { apiError, type LearningBookmark, type LearningNote } from '../api/client'
+import { sectionNotesApi } from '../api/domainServices'
 import { buildQuickNoteTags, parseNoteTags } from '../domain/noteTags'
 import ConfirmDialog from './ConfirmDialog.vue'
 import LearningNotesBody from './LearningNotesBody.vue'
@@ -91,12 +92,12 @@ function failure(cause: unknown) { return apiError(cause, '学习记录暂时无
 async function load() {
   loading.value = true; error.value = ''; notice.value = ''
   try {
-    const [noteResponse, bookmarkResponse] = await Promise.all([
-      api.get<LearningNote[]>('/learning/notes', { params: { sectionId: props.sectionId } }),
-      api.get<LearningBookmark>('/learning/bookmarks', { params: { sectionId: props.sectionId } }),
+    const [noteData, bookmarkData] = await Promise.all([
+      sectionNotesApi.listSectionNotes(props.sectionId),
+      sectionNotesApi.getSectionBookmark(props.sectionId),
     ])
-    notes.value = noteResponse.data
-    bookmarked.value = Boolean(bookmarkResponse.data.bookmarked)
+    notes.value = noteData
+    bookmarked.value = Boolean(bookmarkData.bookmarked)
     emit('bookmark-change', bookmarked.value)
     emit('notes-count-change', notes.value.length)
   } catch (cause) { error.value = failure(cause) }
@@ -114,8 +115,8 @@ async function save() {
   saving.value = true; error.value = ''; notice.value = ''
   const payload = { sectionId: props.sectionId, title: draft.title.trim(), content: draft.content.trim(), tags: parseNoteTags(draft.tags) }
   try {
-    if (editingId.value) await api.put('/learning/notes/' + editingId.value, payload)
-    else await api.post('/learning/notes', payload)
+    if (editingId.value) await sectionNotesApi.updateSectionNote(editingId.value, payload)
+    else await sectionNotesApi.createSectionNote(payload)
     resetDraft(); await load(); notice.value = '笔记已保存'
   } catch (cause) { error.value = failure(cause) }
   finally { saving.value = false }
@@ -129,7 +130,7 @@ async function executeRemove() {
   if (!note || saving.value) return
   saving.value = true; error.value = ''; notice.value = ''
   try {
-    await api.delete('/learning/notes/' + note.id)
+    await sectionNotesApi.deleteSectionNote(note.id)
     if (editingId.value === note.id) resetDraft()
     confirmDeleteNote.value = null
     await load()
@@ -142,7 +143,7 @@ async function toggleBookmark() {
   if (saving.value || loading.value) return false
   saving.value = true; error.value = ''; notice.value = ''
   try {
-    const result = (await api.put<LearningBookmark>('/learning/bookmarks', { sectionId: props.sectionId, bookmarked: !bookmarked.value })).data
+    const result = await sectionNotesApi.setSectionBookmark({ sectionId: props.sectionId, bookmarked: !bookmarked.value })
     bookmarked.value = result.bookmarked
     emit('bookmark-change', bookmarked.value)
     notice.value = result.bookmarked ? '已收藏本节' : '已取消收藏'
@@ -313,8 +314,8 @@ onBeforeUnmount(() => {
 .learning-notes-panel{display:grid;gap:12px;min-width:0;padding:16px;background:var(--surface-tint);border-radius:var(--card-radius)}
 .notes-panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:4px}
 .notes-panel-heading>div{min-width:0;flex:1}
-.notes-panel-heading h3{margin:0;font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.notes-panel-heading span{color:var(--text-muted);font-size:12px}
+.notes-panel-heading h3{margin:0;font-size:var(--fs-body);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.notes-panel-heading span{color:var(--text-muted);font-size:var(--fs-caption)}
 .notes-panel-heading .icon-button{flex:0 0 30px;width:30px;height:30px}
 .notes-collapse svg{transition:transform var(--motion)}
 .notes-collapse .rotated{transform:rotate(-90deg)}
@@ -324,8 +325,8 @@ onBeforeUnmount(() => {
 .notes-dialog-head .icon-button{cursor:pointer}
 .notes-dialog-title{display:flex;align-items:center;gap:12px;min-width:0}
 .notes-dialog-title>div{min-width:0}
-.notes-dialog-title h3{margin:0;font-size:16px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.notes-dialog-title span{display:block;color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums}
+.notes-dialog-title h3{margin:0;font-size:var(--fs-title-sm);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notes-dialog-title span{display:block;color:var(--text-muted);font-size:var(--fs-caption);font-variant-numeric:tabular-nums}
 .notes-dialog-icon{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:var(--radius-sm);color:var(--accent-strong);background:var(--accent-soft)}
 .notes-dialog-body{overflow-y:auto;padding:16px 20px 20px}
 @media (max-width:620px){

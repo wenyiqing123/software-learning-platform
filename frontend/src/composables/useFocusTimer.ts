@@ -72,10 +72,16 @@ const customPosition = ref<FocusWidgetPosition | null>(null)
 const verifyingTask = ref(false)
 const verificationFeedback = ref<FocusTaskVerificationFeedback | null>(null)
 const focusStatsVersion = ref(0)
+const inlineHostVisibleCount = ref(0)
+const hasVisibleInlineHost = computed(() => inlineHostVisibleCount.value > 0)
 const focusMinutesSummary = computed(() => {
   void focusStatsVersion.value
   return readFocusMinutesSummary()
 })
+
+function setInlineHostVisible(visible: boolean) {
+  inlineHostVisibleCount.value = Math.max(0, inlineHostVisibleCount.value + (visible ? 1 : -1))
+}
 
 let endTimeMs: number | null = null
 let timerHandle: ReturnType<typeof setInterval> | null = null
@@ -639,6 +645,8 @@ export function useFocusTimer() {
     verifyingTask,
     verificationFeedback,
     focusMinutesSummary,
+    hasVisibleInlineHost,
+    setInlineHostVisible,
     syncTasks,
     selectTask,
     selectPreset,

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { CircleAlert, Plus, Save, Trash2 } from '@lucide/vue'
-import { api, apiError, type ConfiguredQuizDiagnosis } from '../api/client'
+import { type ConfiguredQuizDiagnosis } from '../api/client'
+import { adminCourseApi, adminDiagnosisApi } from '../api/domainServices'
 import { formatFeedbackSourceLabel, hasFeedbackContextSignal, parseTeachingFeedbackQuery } from '../domain/teachingFeedback'
 import SectionHeading from '../components/SectionHeading.vue'
 import FeedbackState from '../components/FeedbackState.vue'
@@ -18,11 +19,11 @@ interface Draft { optionKey: string; knowledgePointId: number | null; rationale:
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const route = useRoute()
-const feedbackContext = parseTeachingFeedbackQuery(route?.query as Record<string, unknown> | undefined)
-const queryCourseId = feedbackContext.courseId ?? null
+const feedbackContext = computed(() => parseTeachingFeedbackQuery(route?.query as Record<string, unknown> | undefined))
+const queryCourseId = computed(() => feedbackContext.value.courseId ?? null)
 const feedbackDismissed = ref(false)
-const showFeedbackBanner = computed(() => !feedbackDismissed.value && hasFeedbackContextSignal(feedbackContext))
-const feedbackSourceLabel = formatFeedbackSourceLabel(feedbackContext.source)
+const showFeedbackBanner = computed(() => !feedbackDismissed.value && hasFeedbackContextSignal(feedbackContext.value))
+const feedbackSourceLabel = computed(() => formatFeedbackSourceLabel(feedbackContext.value.source))
 let feedbackApplied = false
 
 const loading = ref(true)
@@ -63,22 +64,22 @@ async function loadQuestionData(onStep?: (label: string) => void) {
   if (!selectedCourseId) { points.value = []; questions.value = []; clearEditor(); return }
   clearEditor(); error.value = ''
   try {
-    const [pointResponse, questionResponse] = await Promise.all([
-      api.get<Point[]>('/admin/knowledge-points', { params: { courseId: selectedCourseId } }).finally(() => onStep?.('正在加载知识点与题目…')),
-      api.get<Question[]>('/admin/questions', { params: { courseId: selectedCourseId } }).finally(() => onStep?.('正在加载知识点与题目…')),
+    const [pointList, questionList] = await Promise.all([
+      adminCourseApi.listKnowledgePoints<Point[]>(selectedCourseId).finally(() => onStep?.('正在加载知识点与题目…')),
+      adminCourseApi.listQuestions<Question[]>(selectedCourseId).finally(() => onStep?.('正在加载知识点与题目…')),
     ])
     if (seq !== questionDataSeq || courseId.value !== selectedCourseId) return
-    points.value = pointResponse.data
-    questions.value = questionResponse.data.filter(question => question.enabled)
+    points.value = pointList
+    questions.value = questionList.filter(question => question.enabled)
     let targetQuestionId: number | null = null
     if (!feedbackApplied) {
-      if (feedbackContext.questionId && questions.value.some(q => q.id === feedbackContext.questionId)) {
-        targetQuestionId = feedbackContext.questionId
-      } else if (feedbackContext.knowledgePointId) {
-        targetQuestionId = questions.value.find(q => q.knowledgePointId === feedbackContext.knowledgePointId)?.id ?? null
+      if (feedbackContext.value.questionId && questions.value.some(q => q.id === feedbackContext.value.questionId)) {
+        targetQuestionId = feedbackContext.value.questionId
+      } else if (feedbackContext.value.knowledgePointId) {
+        targetQuestionId = questions.value.find(q => q.knowledgePointId === feedbackContext.value.knowledgePointId)?.id ?? null
       }
-      if (!targetQuestionId && feedbackContext.knowledgePointName) {
-        const targetKpName = feedbackContext.knowledgePointName.trim().toLowerCase()
+      if (!targetQuestionId && feedbackContext.value.knowledgePointName) {
+        const targetKpName = feedbackContext.value.knowledgePointName.trim().toLowerCase()
         const matchedPoint = points.value.find(p =>
           p.name.trim().toLowerCase() === targetKpName || p.name.trim().toLowerCase().includes(targetKpName),
         )
@@ -102,7 +103,7 @@ async function loadConfiguration(onStep?: (label: string) => void) {
   const selectedQuestionId = questionId.value
   if (!selectedQuestionId) { configurations.value = []; drafts.value = []; baselineDrafts.value = '[]'; onStep?.('错因配置初始化完成'); return }
   try {
-    const response = (await api.get<ConfiguredQuizDiagnosis[]>('/admin/questions/' + selectedQuestionId + '/diagnostics')).data
+    const response = await adminDiagnosisApi.listQuestionDiagnostics(selectedQuestionId)
     if (seq !== configurationSeq || questionId.value !== selectedQuestionId) return
     configurations.value = response
     drafts.value = configurations.value.map(item => ({ optionKey: item.optionKey, knowledgePointId: item.knowledgePointId, rationale: item.rationale }))
@@ -119,10 +120,11 @@ function addDraft() {
 }
 function prefillFeedbackDraft() {
   if (!selectedQuestion.value || !distractors.value.length) return
-  const preferredOption = feedbackContext.topWrongOption
-    && distractors.value.some(option => option.key === feedbackContext.topWrongOption)
-    && !drafts.value.some(draft => draft.optionKey === feedbackContext.topWrongOption)
-    ? feedbackContext.topWrongOption
+  const ctx = feedbackContext.value
+  const preferredOption = ctx.topWrongOption
+    && distractors.value.some(option => option.key === ctx.topWrongOption)
+    && !drafts.value.some(draft => draft.optionKey === ctx.topWrongOption)
+    ? ctx.topWrongOption
     : ''
   const key = preferredOption
     || distractors.value.find(option => !drafts.value.some(draft => draft.optionKey === option.key))?.key
@@ -131,9 +133,9 @@ function prefillFeedbackDraft() {
     notice.value = '当前题目的全部干扰项均已在编辑区中。'
     return
   }
-  const targetKpName = feedbackContext.knowledgePointName?.trim().toLowerCase()
-  const matchedKp = (feedbackContext.knowledgePointId
-    ? availablePoints.value.find(p => p.id === feedbackContext.knowledgePointId)
+  const targetKpName = ctx.knowledgePointName?.trim().toLowerCase()
+  const matchedKp = (ctx.knowledgePointId
+    ? availablePoints.value.find(p => p.id === ctx.knowledgePointId)
     : undefined)
     ?? (targetKpName
       ? availablePoints.value.find(p =>
@@ -141,9 +143,9 @@ function prefillFeedbackDraft() {
         )
       : undefined)
   const rationaleText = [
-    feedbackContext.mistakeHint,
-    feedbackContext.referenceSummary,
-    feedbackContext.topic && feedbackContext.topic !== feedbackContext.mistakeHint ? `围绕提问「${feedbackContext.topic}」易混淆` : '',
+    ctx.mistakeHint,
+    ctx.referenceSummary,
+    ctx.topic && ctx.topic !== ctx.mistakeHint ? `围绕提问「${ctx.topic}」易混淆` : '',
   ].filter(Boolean).join('；') || '请教师补充该干扰项对应的混淆知识点与依据。'
   drafts.value.push({
     optionKey: key,
@@ -159,9 +161,12 @@ async function save() {
   const targetQuestionId = questionId.value
   saving.value = true; error.value = ''; notice.value = ''
   try {
-    const response = await api.put<ConfiguredQuizDiagnosis[]>('/admin/questions/' + targetQuestionId + '/diagnostics', { entries: drafts.value.map(draft => ({ optionKey: draft.optionKey, knowledgePointId: draft.knowledgePointId, rationale: draft.rationale.trim() })) })
+    const response = await adminDiagnosisApi.saveQuestionDiagnostics(
+      targetQuestionId,
+      drafts.value.map(draft => ({ optionKey: draft.optionKey, knowledgePointId: draft.knowledgePointId, rationale: draft.rationale.trim() })),
+    )
     if (questionId.value !== targetQuestionId) return
-    configurations.value = response.data
+    configurations.value = response
     baselineDrafts.value = JSON.stringify(drafts.value)
     notice.value = '错因关联已保存；学生端只会看到这些课程配置的匹配。'
   } catch (cause) { error.value = failure(cause) }
@@ -209,7 +214,7 @@ async function initialize() {
   }
   initProgress.start({ mode: 'stepped', totalSteps, label: '正在校验管理员权限…' })
   try {
-    const me = (await api.get<{ role: string }>('/auth/me')).data
+    const me = await adminCourseApi.getCurrentRole()
     advance('正在读取课程清单…')
     if (me.role !== 'ADMIN') {
       forbidden.value = true
@@ -217,9 +222,9 @@ async function initialize() {
       return
     }
     authorized.value = true
-    courses.value = (await api.get<Course[]>('/admin/courses')).data
+    courses.value = await adminCourseApi.listCourses<Course[]>()
     advance('正在加载知识点与启用题目…')
-    courseId.value = (queryCourseId && courses.value.some(c => c.id === queryCourseId) ? queryCourseId : null) ?? courses.value[0]?.id ?? null
+    courseId.value = (queryCourseId.value && courses.value.some(c => c.id === queryCourseId.value) ? queryCourseId.value : null) ?? courses.value[0]?.id ?? null
     if (!courseId.value) {
       initProgress.complete({ label: '错因配置加载完成' })
       return
@@ -240,6 +245,15 @@ async function initialize() {
 }
 
 onMounted(initialize)
+watch(feedbackContext, async (next) => {
+  feedbackDismissed.value = false
+  feedbackApplied = false
+  if (authorized.value && next.courseId && courses.value.some(c => c.id === next.courseId) && courseId.value !== next.courseId) {
+    courseId.value = next.courseId
+    await loadQuestionData()
+    await loadConfiguration()
+  }
+})
 </script>
 
 <template>
@@ -313,33 +327,33 @@ onMounted(initialize)
 
 <style scoped>
 .diagnosis-admin-page { min-width: 0; font-variant-numeric: tabular-nums; }
-.admin-badge { padding: 6px 12px; color: var(--accent-strong); background: var(--accent-soft); border-radius: var(--radius-sm); font-size: 12px; font-weight: 700; }
+.admin-badge { padding: 6px 12px; color: var(--accent-strong); background: var(--accent-soft); border-radius: var(--radius-sm); font-size: var(--fs-caption); font-weight: 700; }
 .diagnosis-admin-panel { min-width: 0; padding: 24px; background: var(--surface); border: 1px solid var(--border-default); border-radius: var(--radius-md); }
 .diagnosis-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border-soft); }
-.diagnosis-filters label { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; color: var(--text-muted); font-size: 13px; }
+.diagnosis-filters label { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; color: var(--text-muted); font-size: var(--fs-small); }
 .diagnosis-filters select { flex: 1 1 220px; min-width: 0; max-width: min(460px, 100%); text-overflow: ellipsis; }
-.diagnosis-draft label { display: grid; gap: 7px; color: var(--text-muted); font-size: 12px; }
+.diagnosis-draft label { display: grid; gap: 7px; color: var(--text-muted); font-size: var(--fs-caption); }
 .diagnosis-filters select,.diagnosis-draft select,.diagnosis-draft textarea { width: 100%; padding: 8px 12px; color: var(--text); background: var(--surface); border: 1px solid var(--border-default); border-radius: var(--radius-sm); font: inherit; line-height: 1.6; }
 .diagnosis-question { padding: 20px 0 12px; }
 .diagnosis-question .eyebrow { margin: 0 0 6px; color: var(--accent-strong); }
-.diagnosis-question h2 { margin: 0 0 7px; color: var(--text); font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
-.diagnosis-question p:last-child { margin: 0; color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.diagnosis-question h2 { margin: 0 0 7px; color: var(--text); font-size: var(--fs-title-sm); line-height: 1.6; overflow-wrap: anywhere; }
+.diagnosis-question p:last-child { margin: 0; color: var(--text-muted); font-size: var(--fs-caption); overflow-wrap: anywhere; }
 .diagnosis-draft-list { display: grid; gap: 12px; }
 .diagnosis-draft { min-width: 0; display: grid; gap: 12px; padding: 16px; background: var(--surface-soft); border: 1px solid var(--border-default); border-radius: var(--radius-md); }
-.diagnosis-draft-heading { display: flex; justify-content: space-between; align-items: center; color: var(--text); font-size: 13px; }
+.diagnosis-draft-heading { display: flex; justify-content: space-between; align-items: center; color: var(--text); font-size: var(--fs-small); }
 .diagnosis-draft textarea { resize: vertical; }
 .diagnosis-admin-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
-.admin-message { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-radius: var(--radius-sm); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.admin-message { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-radius: var(--radius-sm); font-size: var(--fs-small); line-height: 1.7; overflow-wrap: anywhere; }
 .admin-message.error { color: var(--danger); background: var(--danger-soft); }
 .admin-message.success { color: var(--accent-strong); background: var(--accent-soft); }
-.admin-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 16px; color: var(--text-muted); text-align: center; background: var(--surface); border: 1px solid var(--border-default); border-radius: var(--radius-md); font-size: 13px; }
-.form-hint { margin: 16px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.8; }
+.admin-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 16px; color: var(--text-muted); text-align: center; background: var(--surface); border: 1px solid var(--border-default); border-radius: var(--radius-md); font-size: var(--fs-small); }
+.form-hint { margin: 16px 0 0; color: var(--text-muted); font-size: var(--fs-caption); line-height: 1.8; }
 .diagnosis-feedback-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 12px 16px; background: var(--accent-soft); border: 1px solid var(--border-focus); border-radius: var(--radius-sm); }
 .diagnosis-feedback-copy { display: grid; gap: 3px; min-width: 0; flex: 1 1 260px; overflow-wrap: anywhere; }
-.diagnosis-feedback-copy strong { color: var(--accent-strong); font-size: 13px; }
-.diagnosis-feedback-copy span { color: var(--text); font-size: 12px; }
+.diagnosis-feedback-copy strong { color: var(--accent-strong); font-size: var(--fs-small); }
+.diagnosis-feedback-copy span { color: var(--text); font-size: var(--fs-caption); }
 .diagnosis-feedback-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.text-button { border: 0; background: transparent; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; }
-@media(max-width:700px){.diagnosis-admin-panel{padding:16px}.diagnosis-filters{flex-direction:column;align-items:stretch}.diagnosis-filters label{flex-direction:column;align-items:stretch}.diagnosis-filters select{max-width:100%}}
+.text-button { border: 0; background: transparent; color: var(--accent); cursor: pointer; font: inherit; font-size: var(--fs-caption); }
+@media(max-width:900px){.diagnosis-admin-panel{padding:16px}.diagnosis-filters{flex-direction:column;align-items:stretch}.diagnosis-filters label{flex-direction:column;align-items:stretch}.diagnosis-filters select{max-width:100%}}
 @media(max-width:620px){.diagnosis-admin-panel,.diagnosis-draft{padding:var(--card-padding)}}
 </style>

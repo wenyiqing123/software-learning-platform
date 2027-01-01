@@ -2,7 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { BarChart3, CircleAlert, Download, FileText, RefreshCw, Users } from '@lucide/vue'
-import { api, apiError, learningApi, type MisconceptionOverlayResponse, type TeachingCommonMistake, type TeachingDashboard } from '../api/client'
+import { apiError, learningApi, type MisconceptionOverlayResponse, type TeachingCommonMistake, type TeachingDashboard } from '../api/client'
+import { adminCourseApi, teachingDashboardApi } from '../api/domainServices'
 import { buildTeachingFeedbackRoute } from '../domain/teachingFeedback'
 import { buildTeachingReportCsv, buildTeachingReportMarkdown, triggerTextDownload } from '../domain/studyStreak'
 
@@ -29,12 +30,12 @@ const diagnosisInnerRef=ref<HTMLElement|null>(null)
 const {inView:weakListInView}=useInViewOnce(weakListRef,{threshold:0.2})
 const {inView:diagnosisInView}=useInViewOnce(diagnosisInnerRef,{threshold:0.2})
 let loadSeq=0
-async function loadCourses(){try{courses.value=(await api.get<Course[]>('/admin/courses')).data}catch(cause){error.value=apiError(cause,'课程列表暂时无法加载。')}}
+async function loadCourses(){try{courses.value=await adminCourseApi.listCourses<Course[]>()}catch(cause){error.value=apiError(cause,'课程列表暂时无法加载。')}}
 async function load(){
   const seq=++loadSeq
   loading.value=true;error.value=''
   try{
-    const res=(await api.get<TeachingDashboard>('/admin/teaching-dashboard',{params:{days:days.value,courseId:courseId.value}})).data
+    const res=await teachingDashboardApi.getDashboard<TeachingDashboard>({days:days.value,courseId:courseId.value})
     if(seq!==loadSeq) return
     dashboard.value=res
     if(res && typeof learningApi?.getMisconceptionOverlay==='function'){
@@ -255,54 +256,54 @@ onMounted(async()=>{await loadCourses();await load()})
 .teaching-dashboard-page{min-width:0}
 .teaching-head-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .dashboard-filters{gap:12px 20px}
-.dashboard-filters label{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;color:var(--text-muted);font-size:13px}
+.dashboard-filters label{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;color:var(--text-muted);font-size:var(--fs-small)}
 .dashboard-filters select{min-width:0;max-width:100%}
-.dashboard-period{margin-left:auto;color:var(--text-muted);font-size:12px;font-variant-numeric:tabular-nums}
+.dashboard-period{margin-left:auto;color:var(--text-muted);font-size:var(--fs-caption);font-variant-numeric:tabular-nums}
 .teaching-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:hidden;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);font-variant-numeric:tabular-nums}
 .teaching-kpis article{display:grid;align-content:start;gap:5px;min-width:0;padding:16px;border-right:1px solid var(--border-soft);overflow-wrap:anywhere}
 .teaching-kpis article:last-child{border-right:0}
 .common-mistakes-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
 .mistake-card{display:grid;gap:8px;padding:12px;border-radius:var(--radius-sm);border:1px solid var(--border-soft);background:var(--surface-soft)}
 .mistake-card-head{display:flex;flex-wrap:wrap;gap:6px}
-.mistake-kp-chip,.mistake-type-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}
+.mistake-kp-chip,.mistake-type-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:var(--fs-caption);font-weight:600}
 .mistake-kp-chip{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
 .mistake-type-chip{background:color-mix(in srgb,var(--danger) 12%,transparent);color:var(--danger)}
-.mistake-stem{font-size:14px;color:var(--text)}
-.mistake-meta,.mistake-triple,.mistake-root{margin:0;font-size:12px;color:var(--text-muted)}
+.mistake-stem{font-size:var(--fs-body);color:var(--text)}
+.mistake-meta,.mistake-triple,.mistake-root{margin:0;font-size:var(--fs-caption);color:var(--text-muted)}
 .mistake-triple{color:var(--accent)}
 .mistake-actions{display:flex;flex-wrap:wrap;gap:12px}
-.teaching-kpis span,.teaching-kpis small{font-size:12px;color:var(--text-muted)}
-.teaching-kpis strong{color:var(--text);font-size:24px;line-height:1.3}
+.teaching-kpis span,.teaching-kpis small{font-size:var(--fs-caption);color:var(--text-muted)}
+.teaching-kpis strong{color:var(--text);font-size:var(--fs-display-lg);line-height:1.3}
 .teaching-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,370px),1fr));align-items:start;gap:16px}
 .teaching-panel{min-width:0;font-variant-numeric:tabular-nums}
-.teaching-panel-heading{margin-bottom:10px}.teaching-panel-heading .eyebrow{margin-bottom:4px}.teaching-panel-heading h2{margin:0;font-size:16px}
+.teaching-panel-heading{margin-bottom:10px}.teaching-panel-heading .eyebrow{margin-bottom:4px}.teaching-panel-heading h2{margin:0;font-size:var(--fs-title-sm)}
 th:not(:first-child),td:not(:first-child){text-align:right}
 .weak-point-list{min-width:0;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);padding:4px 16px}
 .weak-point-list article{display:grid;gap:7px;min-width:0;padding:12px 0;overflow-wrap:anywhere}.weak-point-list article+article{border-top:1px solid var(--border-soft)}
-.weak-point-list article>div:first-child{display:flex;justify-content:space-between;gap:8px}.weak-point-list small{color:var(--text-muted);font-size:12px}
+.weak-point-list article>div:first-child{display:flex;justify-content:space-between;gap:8px}.weak-point-list small{color:var(--text-muted);font-size:var(--fs-caption)}
 .weak-progress{height:5px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}.weak-progress i{display:block;height:100%;background:var(--accent);border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform 800ms var(--ease-out-expo) var(--bar-delay,0ms),width 520ms var(--ease-out-expo)}.is-chart-in-view .weak-progress i{transform:scaleX(1)}
 .weak-point-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px}
-.weak-actions{display:flex;align-items:center;gap:12px;font-size:12px}
+.weak-actions{display:flex;align-items:center;gap:12px;font-size:var(--fs-caption)}
 .teaching-diagnosis-panel{min-width:0;padding:var(--card-padding);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);display:grid;gap:12px;font-variant-numeric:tabular-nums}
 .diagnosis-panel-inner{display:grid;gap:12px;min-width:0}
-.diagnosis-summary-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;font-size:13px;color:var(--text-muted)}
+.diagnosis-summary-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;font-size:var(--fs-small);color:var(--text-muted)}
 .diagnosis-summary-metrics strong{color:var(--accent-strong)}
 .diagnosis-profile-bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 16px}
 .diagnosis-profile-row{display:grid;gap:6px;min-width:0}
-.diagnosis-profile-head{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-variant-numeric:tabular-nums}
+.diagnosis-profile-head{display:flex;justify-content:space-between;gap:8px;font-size:var(--fs-small);font-variant-numeric:tabular-nums}
 .teaching-srl-panel{min-width:0;padding:var(--card-padding);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);display:grid;gap:12px;font-variant-numeric:tabular-nums}
-.teaching-srl-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;font-size:13px;color:var(--text-muted)}
+.teaching-srl-metrics{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;font-size:var(--fs-small);color:var(--text-muted)}
 .teaching-srl-metrics strong{color:var(--accent-strong)}
 .teaching-srl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
 .teaching-srl-tile{display:grid;gap:6px;padding:10px 12px;background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-sm)}
-.teaching-srl-tile-head{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--text)}
-.teaching-srl-tile-head span{color:var(--text-muted);font-size:12px}
+.teaching-srl-tile-head{display:flex;justify-content:space-between;gap:8px;font-size:var(--fs-small);color:var(--text)}
+.teaching-srl-tile-head span{color:var(--text-muted);font-size:var(--fs-caption)}
 .teaching-srl-track{height:5px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
 .teaching-srl-track i{display:block;height:100%;border-radius:inherit}
 .teaching-srl-fill-ok{background:var(--accent)}
 .teaching-srl-fill-warn{background:var(--warning)}
 .teaching-srl-fill-muted{background:var(--text-subtle)}
-@media(max-width:850px){.teaching-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.teaching-kpis article:nth-child(2n){border-right:0}.teaching-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}.dashboard-period{margin-left:0}}
+@media(max-width:900px){.teaching-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.teaching-kpis article:nth-child(2n){border-right:0}.teaching-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}.dashboard-period{margin-left:0}}
 @media(max-width:620px){.teaching-kpis article,.weak-point-list,.teaching-diagnosis-panel{padding:var(--card-padding)}}
 @media(prefers-reduced-motion:reduce){.weak-progress i{transform:none;transition:none}}
 </style>

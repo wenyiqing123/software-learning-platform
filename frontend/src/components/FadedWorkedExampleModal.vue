@@ -331,14 +331,14 @@ onBeforeUnmount(() => {
 }
 .fade-dialog-title-wrap h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   font-weight: 700;
   color: var(--text);
   overflow-wrap: anywhere;
 }
 .fade-dialog-sub {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 .fade-close-btn {
@@ -380,7 +380,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-default);
   background: var(--surface-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 .fade-step-btn.active {
@@ -395,13 +395,13 @@ onBeforeUnmount(() => {
   gap: 6px;
   margin: 0;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .fade-muted,
 .fade-intro {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .fade-stage {
   display: grid;
@@ -427,17 +427,17 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
 }
 .fade-chain-item p {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 .fade-prompt {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
   line-height: 1.6;
 }
@@ -455,7 +455,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   color: var(--text);
   text-align: left;
-  font-size: 13px;
+  font-size: var(--fs-small);
   cursor: pointer;
 }
 .fade-option-btn.active {
@@ -475,7 +475,7 @@ onBeforeUnmount(() => {
   min-height: 34px;
   padding: 0 14px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -499,7 +499,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .fade-feedback.ok {
   background: var(--accent-soft);
@@ -518,6 +518,6 @@ onBeforeUnmount(() => {
   padding-top: 8px;
   border-top: 1px solid var(--border-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 </style>

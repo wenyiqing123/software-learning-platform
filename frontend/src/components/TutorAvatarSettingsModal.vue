@@ -344,7 +344,7 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
 .avatar-settings-title {
   margin: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   font-weight: 700;
   line-height: 1.3;
 }
@@ -352,7 +352,7 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
 .avatar-settings-subtitle {
   margin: 2px 0 0;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.4;
 }
 
@@ -382,7 +382,7 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-small);
   outline: none;
   transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
 }
@@ -407,7 +407,7 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--border-focus) 32%, var(--border-default));
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -452,7 +452,7 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -491,7 +491,7 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
   background: transparent;
   border: 0;
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -525,13 +525,13 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
 
 .avatar-toggle-copy strong {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
 .avatar-toggle-copy small {
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.45;
 }
 
@@ -545,7 +545,7 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -565,7 +565,7 @@ function skinDotStyle(skin: AvatarSkinOption): Record<string, string> {
   flex-shrink: 0;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 620px) {
   .avatar-skin-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

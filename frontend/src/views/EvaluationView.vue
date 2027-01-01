@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, CircleAlert, Clock3, FileCheck2, ShieldCheck } from '@lucide/vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { apiError, learningApi, type EvaluationSession } from '../api/client'
@@ -7,6 +7,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
+import { vReveal } from '../directives/vReveal'
 
 const route = useRoute()
 const consentAccepted = ref(false)
@@ -43,6 +44,19 @@ const notice = ref('')
 const elapsed = ref(0)
 
 const assignmentId = computed(() => Number(route.query.assignmentId) || undefined)
+watch(
+  () => [route.query.conditionKey, route.query.taskKey, route.query.taskOrder, route.query.assignmentId, route.query.taskId] as const,
+  ([nextCond, nextTask, nextOrder], [prevCond, prevTask, prevOrder]) => {
+    if (nextCond === prevCond && nextTask === prevTask && nextOrder === prevOrder) return
+    // 仅在未开始进行中评估会话时同步路由参数，防止冲掉填写中的状态
+    if (!session.value || session.value.completedAt) {
+      if (typeof nextCond === 'string' && nextCond) conditionKey.value = nextCond
+      if (typeof nextTask === 'string' && nextTask) taskKey.value = nextTask
+      if (typeof nextOrder === 'string' && nextOrder) taskOrder.value = nextOrder
+      void load()
+    }
+  },
+)
 let timer: ReturnType<typeof setInterval> | undefined
 
 const serverCompletedPhases = computed<string[]>(() => session.value?.completedPhases || [])
@@ -287,7 +301,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-stack evaluation-page">
-    <SectionHeading title="学习投入与效果记录" description="记录测验成绩、任务用时与心理努力自评（不等同于完整认知负荷测量）">
+    <SectionHeading v-reveal title="学习投入与效果记录" description="记录测验成绩、任务用时与心理努力自评（不等同于完整认知负荷测量）">
       <span class="evaluation-status"><ShieldCheck :size="15" />数据按账号隔离</span>
     </SectionHeading>
 
@@ -469,7 +483,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 /* Stepper 6 slots */
@@ -502,7 +516,7 @@ onBeforeUnmount(() => {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   flex-shrink: 0;
   background: var(--surface-soft);
@@ -517,7 +531,7 @@ onBeforeUnmount(() => {
 }
 
 .step-title {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
@@ -526,7 +540,7 @@ onBeforeUnmount(() => {
 }
 
 .step-desc {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -570,7 +584,7 @@ onBeforeUnmount(() => {
 
 .step-blocked-hint {
   display: block;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   margin-top: 6px;
 }
@@ -590,7 +604,7 @@ onBeforeUnmount(() => {
 .evaluation-topline h2 {
   margin: 0;
   color: var(--text);
-  font-size: 18px;
+  font-size: var(--fs-title);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -603,7 +617,7 @@ onBeforeUnmount(() => {
 .evaluation-protocol,
 .evaluation-workspace p:not(.eyebrow) {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.65;
 }
 
@@ -639,7 +653,7 @@ onBeforeUnmount(() => {
   gap: 5px;
   min-width: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .evaluation-form > label:first-child,
@@ -716,7 +730,7 @@ onBeforeUnmount(() => {
 
 .evaluation-workspace h3 {
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   line-height: 1.45;
 }
 
@@ -742,7 +756,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  font-size: 18px;
+  font-size: var(--fs-title);
   font-weight: 650;
   cursor: pointer;
   transition: color var(--motion), background-color var(--motion), border-color var(--motion);
@@ -770,7 +784,7 @@ onBeforeUnmount(() => {
 }
 
 .effort-selection-guide {
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--accent-strong);
   padding: 8px 12px;
   background: var(--accent-soft);
@@ -790,14 +804,14 @@ onBeforeUnmount(() => {
 .cl3d-header h4 {
   margin: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 
 .cl3d-header p {
   margin: 3px 0 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .cl3d-rows {
@@ -821,13 +835,13 @@ onBeforeUnmount(() => {
 
 .cl3d-dim-name {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
 .cl3d-dim-hint {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .cl3d-scale {
@@ -848,7 +862,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   cursor: pointer;
   transition: color var(--motion), background-color var(--motion), border-color var(--motion);
@@ -886,7 +900,7 @@ onBeforeUnmount(() => {
   padding: 12px 0;
   border-bottom: 1px solid var(--border-soft);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
@@ -901,7 +915,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .evaluation-consent,
   .delayed-card {
     grid-template-columns: 1fr;

@@ -323,7 +323,7 @@ onBeforeUnmount(() => {
   top: 100%;
   left: 0;
   padding-top: 6px;
-  z-index: 90;
+  z-index: var(--z-popover);
   transform-origin: top left;
 }
 
@@ -335,5 +335,11 @@ onBeforeUnmount(() => {
 
 .hover-menu-panel {
   position: relative;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hover-menu-panel {
+    transition: none;
+    transform: none;
+  }
 }
 </style>

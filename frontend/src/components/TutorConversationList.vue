@@ -2,14 +2,17 @@
 import { computed, ref } from 'vue'
 import { Check, MessageSquare, MessageSquarePlus, PanelLeftClose, Pencil, Plus, Search, Trash2, X } from '@lucide/vue'
 import type { TutorSession } from '../api/tutor'
+import ContentSkeleton from './ContentSkeleton.vue'
 
 const props = withDefaults(defineProps<{
   sessions: TutorSession[]
   activeId: number | null
+  loading?: boolean
   disabled?: boolean
   error?: string
   collapsible?: boolean
 }>(), {
+  loading: false,
   collapsible: true,
 })
 
@@ -79,7 +82,15 @@ function submitRename(id: number) {
 
     <p v-if="error" class="tutor-conversation-error" role="alert">{{ error }}</p>
 
-    <div v-if="!sessions.length" class="tutor-conversation-empty">
+    <div
+      v-if="loading && !sessions.length"
+      class="tutor-conversation-skeleton"
+      data-testid="tutor-sessions-skeleton"
+    >
+      <ContentSkeleton variant="list" :rows="4" :delay-ms="0" label="正在加载学习会话" />
+    </div>
+
+    <div v-else-if="!sessions.length" class="tutor-conversation-empty">
       <MessageSquarePlus :size="20" />
       <strong>还没有学习会话</strong>
       <span>在右侧提出你的第一个问题，对话记录会自动保存在这里。</span>
@@ -218,7 +229,7 @@ function submitRename(id: number) {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   box-shadow: var(--shadow-xs);
   cursor: pointer;
@@ -250,9 +261,14 @@ function submitRename(id: number) {
   color: var(--danger);
   background: var(--danger-soft);
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   flex-shrink: 0;
   overflow-wrap: anywhere;
+}
+
+.tutor-conversation-skeleton {
+  margin-top: 14px;
+  min-width: 0;
 }
 
 .tutor-conversation-body {
@@ -267,7 +283,7 @@ function submitRename(id: number) {
   margin: 0 0 6px;
   padding: 0 8px;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 650;
   flex-shrink: 0;
 }
@@ -301,7 +317,7 @@ function submitRename(id: number) {
   box-shadow: none;
   background: transparent;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .tutor-session-search input:is(:hover, :focus, :focus-visible) {
@@ -323,7 +339,7 @@ function submitRename(id: number) {
   margin: 12px 0 0;
   padding: 0 8px;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .tutor-conversation-items {
@@ -399,7 +415,7 @@ function submitRename(id: number) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.4;
 }
 
@@ -455,7 +471,7 @@ function submitRename(id: number) {
   min-width: 0;
   min-height: 30px;
   padding: 3px 8px;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .tutor-conversation-empty {
@@ -466,7 +482,7 @@ function submitRename(id: number) {
   padding: 24px 12px;
   color: var(--text-muted);
   text-align: center;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -478,7 +494,7 @@ function submitRename(id: number) {
 
 .tutor-conversation-empty strong {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 @media (hover: none) {

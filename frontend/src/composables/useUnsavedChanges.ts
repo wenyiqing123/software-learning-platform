@@ -1,11 +1,18 @@
-import { computed, onBeforeUnmount, unref, type Ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, unref, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 export type DirtySource = Ref<boolean> | (() => boolean) | boolean
+export type UnsavedConfirmHandler = (message: string) => Promise<boolean> | boolean
 
 export interface UnsavedChangesOptions {
   confirmLeave?: () => Promise<boolean> | boolean
   message?: string
+}
+
+let globalUnsavedConfirm: UnsavedConfirmHandler | null = null
+
+export function registerGlobalUnsavedConfirm(handler: UnsavedConfirmHandler | null) {
+  globalUnsavedConfirm = handler
 }
 
 export function useUnsavedChanges(
@@ -14,8 +21,25 @@ export function useUnsavedChanges(
 ) {
   const defaultMessage = '您有未保存的修改，确定要离开吗？未保存的内容将会丢失。'
   const confirmLeave = options.confirmLeave ?? (() => {
-    return window.confirm(options.message || defaultMessage)
+    const message = options.message || defaultMessage
+    if (globalUnsavedConfirm) {
+      return globalUnsavedConfirm(message)
+    }
+    return window.confirm(message)
   })
+
+  // KeepAlive 缓存失活期间暂停拦截，防止隐藏页签幽灵阻止其他页面跳转
+  let isComponentActive = true
+  try {
+    onActivated(() => {
+      isComponentActive = true
+    })
+    onDeactivated(() => {
+      isComponentActive = false
+    })
+  } catch {
+    // 非组件 setup 上下文忽略生命周期钩子
+  }
 
   function checkDirty(): boolean {
     if (typeof isDirtySource === 'function') {
@@ -26,6 +50,7 @@ export function useUnsavedChanges(
 
   // 1. 浏览器原生关闭/刷新拦截（必须为纯同步处理，禁止异步弹窗）
   function handleBeforeUnload(event: BeforeUnloadEvent) {
+    if (!isComponentActive) return
     if (checkDirty()) {
       event.preventDefault()
       event.returnValue = options.message || defaultMessage
@@ -49,6 +74,7 @@ export function useUnsavedChanges(
     const router = useRouter()
     if (router && typeof router.beforeEach === 'function') {
       const removeBeforeEach = router.beforeEach(async (to, from) => {
+        if (!isComponentActive) return true
         if (to.fullPath === from.fullPath) return true
         if (approvedFromFullPath !== null && from.fullPath === approvedFromFullPath) return true
         if (leaveGuardActive) return false

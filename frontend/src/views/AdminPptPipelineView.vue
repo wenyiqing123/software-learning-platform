@@ -14,7 +14,8 @@ import {
   Trash2,
   UploadCloud,
 } from '@lucide/vue'
-import { api, apiError, learningApi } from '../api/client'
+import { apiError, learningApi } from '../api/client'
+import { adminCourseApi } from '../api/domainServices'
 import type {
   Course,
   PptExtractedTripleDraft,
@@ -412,7 +413,7 @@ async function loadInitialData() {
   error.value = ''
   try {
     const [courseList, jobList] = await Promise.all([
-      api.get<Course[]>('/admin/courses').then(r => r.data).catch(() => [] as Course[]),
+      adminCourseApi.listCourses<Course[]>().catch(() => [] as Course[]),
       learningApi.listPptPipelineJobs(),
     ])
     adminCourses.value = Array.isArray(courseList) ? courseList : []
@@ -1426,7 +1427,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -1456,14 +1457,14 @@ onBeforeUnmount(() => {
 .ppt-card-head h2 {
   margin: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   font-weight: 650;
 }
 
 .ppt-subtext {
   margin: 4px 0 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.55;
 }
 
@@ -1504,14 +1505,14 @@ onBeforeUnmount(() => {
 
 .ppt-drop-copy strong {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .ppt-drop-copy span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ppt-form-grid {
@@ -1528,7 +1529,7 @@ onBeforeUnmount(() => {
 
 .ppt-field > span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -1541,7 +1542,7 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .ppt-input:focus {
@@ -1573,13 +1574,13 @@ onBeforeUnmount(() => {
 
 .ppt-progress-meta strong {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .ppt-mono {
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ppt-job-list {
@@ -1617,7 +1618,7 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -1626,7 +1627,7 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1674,12 +1675,12 @@ onBeforeUnmount(() => {
 
 .ppt-stat-cell span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ppt-stat-cell strong {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
@@ -1707,7 +1708,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   margin: 0;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 650;
 }
 
@@ -1763,7 +1764,7 @@ onBeforeUnmount(() => {
 .ppt-quote-hint {
   margin: 0;
   max-width: 240px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.4;
   color: var(--text-muted);
   display: -webkit-box;
@@ -1779,7 +1780,7 @@ onBeforeUnmount(() => {
   color: var(--warning);
   background: color-mix(in srgb, var(--warning) 12%, var(--surface));
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.4;
 }
 
@@ -1792,7 +1793,7 @@ onBeforeUnmount(() => {
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   transition: background-color 150ms ease, border-color 150ms ease;
@@ -1807,7 +1808,7 @@ onBeforeUnmount(() => {
   border-collapse: collapse;
   border-top: 1px solid var(--border-default);
   border-bottom: 1px solid var(--border-default);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .ppt-table th,
@@ -1820,14 +1821,14 @@ onBeforeUnmount(() => {
 
 .ppt-table th {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .ppt-empty-cell {
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   text-align: center;
   padding: 16px 8px;
 }
@@ -1837,7 +1838,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
 }
 
@@ -1847,7 +1848,7 @@ onBeforeUnmount(() => {
   gap: 8px 14px;
   margin: 0;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .ppt-commit-bar {
@@ -1860,7 +1861,7 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--border-soft);
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1180px) {
   .ppt-top-grid {
     grid-template-columns: 1fr;
   }
@@ -1870,7 +1871,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 620px) {
   .ppt-form-grid,
   .ppt-kp-fields,
   .ppt-stats-grid {

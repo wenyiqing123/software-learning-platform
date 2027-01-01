@@ -191,7 +191,7 @@ defineExpose({ focusContent, getContentInput })
 .note-item p,
 .notes-empty {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .note-item-heading .icon-button,
@@ -211,7 +211,7 @@ defineExpose({ focusContent, getContentInput })
 
 .notes-editor-top,
 .note-item-heading strong {
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 
 .notes-editor :is(input, textarea) {
@@ -224,7 +224,7 @@ defineExpose({ focusContent, getContentInput })
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.55;
   transition: border-color var(--motion), box-shadow var(--motion);
 }
@@ -259,7 +259,7 @@ defineExpose({ focusContent, getContentInput })
 
 .notes-quick-tags-label {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -280,7 +280,7 @@ defineExpose({ focusContent, getContentInput })
   background: var(--surface);
   color: var(--text-muted);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
   line-height: 1.3;
   white-space: nowrap;
@@ -353,7 +353,7 @@ defineExpose({ focusContent, getContentInput })
   color: var(--accent-strong);
   background: var(--accent-soft);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .notes-message {

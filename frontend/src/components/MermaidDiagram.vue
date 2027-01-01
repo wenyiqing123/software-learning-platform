@@ -346,27 +346,27 @@ onBeforeUnmount(() => {
 .mermaid-card{margin:14px 0;min-width:0;border:1px solid var(--border-default);border-radius:var(--radius-md);background:var(--surface);overflow:hidden;box-shadow:var(--shadow-xs)}
 .mermaid-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;padding:8px 12px;background:var(--surface-soft);border-bottom:1px solid var(--border-soft)}
 .mermaid-title-group,.mermaid-actions,.mermaid-zoom-controls{display:flex;align-items:center;gap:8px;min-width:0}
-.mermaid-title-group{color:var(--text-muted);font-size:12px}
+.mermaid-title-group{color:var(--text-muted);font-size:var(--fs-caption)}
 .mermaid-badge{color:var(--text);font-weight:600;font-family:ui-monospace,monospace}
-.mermaid-status-text{color:var(--accent-strong);font-size:12px;font-weight:500}
+.mermaid-status-text{color:var(--accent-strong);font-size:var(--fs-caption);font-weight:500}
 .mermaid-mode-tabs{display:inline-flex;gap:2px;padding:2px;background:var(--surface-tint);border-radius:var(--radius-sm)}
-.mermaid-tab-btn{display:inline-flex;align-items:center;gap:4px;min-height:26px;padding:2px 9px;color:var(--text-muted);background:transparent;border:0;border-radius:var(--radius-xs);font-size:12px;font-weight:500;cursor:pointer}
+.mermaid-tab-btn{display:inline-flex;align-items:center;gap:4px;min-height:26px;padding:2px 9px;color:var(--text-muted);background:transparent;border:0;border-radius:var(--radius-xs);font-size:var(--fs-caption);font-weight:500;cursor:pointer}
 .mermaid-tab-btn.active{color:var(--accent-strong);background:var(--surface);box-shadow:var(--shadow-xs);font-weight:600}
 .mermaid-tab-btn:disabled{opacity:.45;cursor:not-allowed}
 .mermaid-tool-btn{display:grid;place-items:center;width:28px;height:28px;min-height:28px;padding:0;color:var(--text-muted);background:transparent;border:1px solid transparent;border-radius:var(--radius-xs);cursor:pointer;transition:color var(--motion),background-color var(--motion),border-color var(--motion)}
 .mermaid-tool-btn:hover:not(:disabled){color:var(--accent-strong);background:var(--surface);border-color:var(--border-default)}
 .mermaid-tool-btn:disabled{opacity:.4;cursor:not-allowed}
-.mermaid-fallback-banner{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 16px;color:var(--warning);background:var(--warning-soft);border-bottom:1px solid var(--border-soft);font-size:13px;overflow-wrap:anywhere}
+.mermaid-fallback-banner{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 16px;color:var(--warning);background:var(--warning-soft);border-bottom:1px solid var(--border-soft);font-size:var(--fs-small);overflow-wrap:anywhere}
 .mermaid-canvas-wrap{min-width:0;padding:16px;background:var(--surface);overflow-x:auto;animation:mermaid-view-enter 180ms var(--ease-out-expo)}
-.mermaid-loading{display:grid;justify-items:center;gap:10px;min-height:184px;color:var(--text-muted);font-size:13px}
+.mermaid-loading{display:grid;justify-items:center;gap:10px;min-height:184px;color:var(--text-muted);font-size:var(--fs-small)}
 .mermaid-blur-wrap{display:block;width:100%;min-width:0}
 .mermaid-svg-stage{display:flex;justify-content:center;min-width:0}
 .mermaid-svg-stage :deep(svg){max-width:100%;height:auto}
-.mermaid-source-pre{margin:0;padding:16px;background:var(--surface-soft);overflow-x:auto;font-size:13px;line-height:1.6;animation:mermaid-view-enter 180ms var(--ease-out-expo)}
+.mermaid-source-pre{margin:0;padding:16px;background:var(--surface-soft);overflow-x:auto;font-size:var(--fs-small);line-height:1.6;animation:mermaid-view-enter 180ms var(--ease-out-expo)}
 .mermaid-source-pre .language-mermaid{font-family:ui-monospace,monospace}
 .mermaid-zoom-card{width:min(1120px,96vw);height:min(84vh,820px);min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md);box-shadow:var(--shadow-md);overflow:hidden}
 .mermaid-zoom-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:var(--surface-soft);border-bottom:1px solid var(--border-soft)}
-.mermaid-zoom-scale{padding:2px 8px;color:var(--accent-strong);background:var(--accent-soft);border-radius:var(--radius-pill);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.mermaid-zoom-scale{padding:2px 8px;color:var(--accent-strong);background:var(--accent-soft);border-radius:var(--radius-pill);font-size:var(--fs-caption);font-weight:600;font-variant-numeric:tabular-nums}
 .mermaid-zoom-stage{overflow:auto;display:grid;place-items:center;padding:24px;background:var(--surface-soft)}
 .mermaid-zoom-canvas{transform-origin:center center;transition:transform var(--motion)}
 .mermaid-zoom-canvas :deep(svg){display:block;max-width:none;height:auto}

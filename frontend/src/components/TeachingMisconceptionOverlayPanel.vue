@@ -202,14 +202,14 @@ function exportBrief() {
 }
 .overlay-title-row h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
 }
 .overlay-badge {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
   background: var(--surface-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .overlay-export-btn,
 .overlay-btn-outline,
@@ -220,7 +220,7 @@ function exportBrief() {
   min-height: 32px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -268,7 +268,7 @@ function exportBrief() {
 }
 .overlay-edge-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-subtle);
 }
 .overlay-node rect {
@@ -292,12 +292,12 @@ function exportBrief() {
   stroke-width: 2.5;
 }
 .overlay-node-name {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   fill: var(--text);
 }
 .overlay-node-score {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   fill: var(--text-muted);
 }
 .overlay-detail {
@@ -316,12 +316,12 @@ function exportBrief() {
   justify-content: space-between;
   gap: 6px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 .overlay-heat-pill {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .overlay-heat-pill.is-hot {
@@ -340,7 +340,7 @@ function exportBrief() {
 .overlay-triple,
 .overlay-notice {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
 }
 .overlay-triple {

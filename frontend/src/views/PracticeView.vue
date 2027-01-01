@@ -25,6 +25,7 @@ import {
 } from '../domain/practiceSession'
 import { vSquashTrack } from '../directives/vSquashTrack'
 import { vFloatingDock } from '../directives/vFloatingDock'
+import { vReveal } from '../directives/vReveal'
 
 interface CourseOption { id: number; name: string; term?: string }
 interface QuizOption { key: string; text: string }
@@ -275,6 +276,24 @@ function applyQuestionSnapshot(targetQuestion: QuizQuestion | undefined) {
     selected.value = [...(draftsById.value[targetQuestion.id] ?? [])]
     result.value = null
     diagnoses.value = []
+  }
+}
+
+async function loadAdaptiveInline() {
+  if (typeof (learningApi as { adaptivePractice?: (p: { limit: number; courseId?: number }) => Promise<Array<{ questionId: number }>> }).adaptivePractice !== 'function') return
+  const params: { limit: number; courseId?: number } = { limit: 8 }
+  if (typeof selectedCourseId.value === 'number') params.courseId = selectedCourseId.value
+  serviceError.value = ''
+  try {
+    const list = await learningApi.adaptivePractice(params)
+    const ids = (Array.isArray(list) ? list : []).map(item => item.questionId).filter(id => Number.isInteger(id) && id > 0)
+    if (!ids.length) {
+      serviceError.value = '当前筛选下暂无薄弱推荐题目，请尝试切换全部课程。'
+      return
+    }
+    void router.push({ path: '/practice', query: { questionIds: ids.join(',') } })
+  } catch {
+    serviceError.value = '薄弱推荐题组暂时无法生成，请稍后重试。'
   }
 }
 
@@ -560,7 +579,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="page-stack">
-    <SectionHeading :title="isWrongBookTimedExam ? '限时错题专测' : wrongItemId !== undefined ? '重新练习这道错题' : '课程练习'" description="服务端实时判分并同步错题状态">
+    <SectionHeading v-reveal :title="isWrongBookTimedExam ? '限时错题专测' : wrongItemId !== undefined ? '重新练习这道错题' : '课程练习'" description="服务端实时判分并同步错题状态">
       <div
         v-if="showFilterToolbar"
         v-squash-track="{ variant: 'surface' }"
@@ -674,6 +693,15 @@ onBeforeUnmount(() => {
         </select>
       </label>
       <span class="practice-filter-summary">当前共 {{ questions.length }} 题</span>
+      <button
+        type="button"
+        class="text-button"
+        data-testid="practice-load-adaptive-btn"
+        @click="loadAdaptiveInline"
+      >
+        <Sparkles :size="13" aria-hidden="true" />
+        <span>载入薄弱推荐题组</span>
+      </button>
       <button
         v-if="hasStoredProgress"
         type="button"
@@ -914,7 +942,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   min-width: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .practice-filter-bar select {
   min-width: 0;
@@ -923,7 +951,7 @@ onBeforeUnmount(() => {
 .practice-filter-summary {
   margin-left: auto;
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 .practice-reset-btn,
@@ -931,7 +959,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 .navigator-head-actions {
@@ -946,7 +974,7 @@ onBeforeUnmount(() => {
 }
 .practice-batch-summary h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--fs-display);
 }
 .batch-summary-header {
   display: flex;
@@ -987,19 +1015,19 @@ onBeforeUnmount(() => {
   justify-content: space-between;
 }
 .navigator-legend {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 .navigator-legend strong {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .legend-chip {
   font-style: normal;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   border: 1px solid var(--border-default);
   background: var(--surface);
 }
@@ -1036,7 +1064,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -1140,7 +1168,7 @@ onBeforeUnmount(() => {
 }
 .practice-review-title {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 .practice-review-filters {
   flex-wrap: nowrap;
@@ -1155,7 +1183,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
@@ -1166,7 +1194,7 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 .practice-review-empty {
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text-muted);
   padding: 8px 0;
 }
@@ -1186,7 +1214,7 @@ onBeforeUnmount(() => {
 }
 .review-index-tag {
   font-weight: 700;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
@@ -1199,7 +1227,7 @@ onBeforeUnmount(() => {
   max-width: 100%;
   padding: 3px 12px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -1225,7 +1253,7 @@ onBeforeUnmount(() => {
 }
 .review-item-stem {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -1233,7 +1261,7 @@ onBeforeUnmount(() => {
 .review-item-detail,
 .review-item-pending-note {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
@@ -1253,11 +1281,11 @@ onBeforeUnmount(() => {
 }
 .batch-summary-stats span {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .batch-summary-stats strong {
   color: var(--text);
-  font-size: 20px;
+  font-size: var(--fs-display);
   font-variant-numeric: tabular-nums;
 }
 .batch-missed-points {
@@ -1265,7 +1293,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text-muted);
 }
 .notes-tag-pill-btn {
@@ -1275,7 +1303,7 @@ onBeforeUnmount(() => {
   background: var(--accent-soft);
   border: 1px solid var(--border-focus);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 .practice-mode-switch {
@@ -1293,7 +1321,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   cursor: pointer;
   transition: color var(--motion), background-color var(--motion);
@@ -1309,7 +1337,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 12px;
 }
-@media (max-width: 820px) {
+@media (max-width: 900px) {
   .batch-summary-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

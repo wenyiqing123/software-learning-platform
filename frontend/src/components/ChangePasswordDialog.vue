@@ -256,7 +256,7 @@ async function onSubmit() {
 
 .dialog-header h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   font-weight: 600;
   color: var(--text);
 }
@@ -293,7 +293,7 @@ async function onSubmit() {
 .form-item input {
   height: var(--control-height);
   padding: 0 12px;
-  font-size: 14px;
+  font-size: var(--fs-body);
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border-default);

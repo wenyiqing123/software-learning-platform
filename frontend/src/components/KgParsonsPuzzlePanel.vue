@@ -274,12 +274,12 @@ onBeforeUnmount(() => {
 }
 .pr-title-row h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
 }
 .pr-sub {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .pr-quick-chips {
   display: flex;
@@ -293,7 +293,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--surface-soft);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
 }
 .pr-controls {
@@ -311,7 +311,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .pr-select {
   min-height: 36px;
@@ -320,7 +320,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .pr-error {
   display: inline-flex;
@@ -328,13 +328,13 @@ onBeforeUnmount(() => {
   gap: 6px;
   margin: 0;
   color: var(--danger);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .pr-empty,
 .pr-muted {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .pr-instruction {
   display: flex;
@@ -342,7 +342,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
 }
 .pr-source-badge {
@@ -350,7 +350,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-xs);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .pr-workspace {
@@ -369,7 +369,7 @@ onBeforeUnmount(() => {
 }
 .pr-col h4 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
 }
 .pr-trash-col {
@@ -391,7 +391,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border-default);
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .pr-block.is-locked {
   border-color: var(--accent);
@@ -409,7 +409,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--surface-tint);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 .pr-block-text {
@@ -423,7 +423,7 @@ onBeforeUnmount(() => {
   gap: 4px;
   flex: none;
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .pr-block-btns {
@@ -459,7 +459,7 @@ onBeforeUnmount(() => {
   min-height: 34px;
   padding: 0 14px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -502,7 +502,7 @@ onBeforeUnmount(() => {
   gap: 5px;
   padding: 3px 10px;
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 .pr-score-pill.ok {
@@ -515,26 +515,26 @@ onBeforeUnmount(() => {
 }
 .pr-stat-text {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .pr-feedback {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .pr-expected-list {
   margin: 0;
   padding-left: 20px;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--accent-strong);
   display: grid;
   gap: 3px;
 }
 .pr-note {
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
-@media (max-width: 820px) {
+@media (max-width: 900px) {
   .pr-workspace {
     grid-template-columns: 1fr;
   }

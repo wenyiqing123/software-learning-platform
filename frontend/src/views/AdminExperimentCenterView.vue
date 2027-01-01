@@ -1,12 +1,22 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, type Component } from 'vue'
 import { useRoute } from 'vue-router'
+import AsyncTabError from '../components/AsyncTabError.vue'
+import AsyncTabLoading from '../components/AsyncTabLoading.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 
-const ExperimentsView = defineAsyncComponent(() => import('./ExperimentsView.vue'))
-const ExperimentTaskAdminView = defineAsyncComponent(() => import('./ExperimentTaskAdminView.vue'))
-const EvaluationAdminView = defineAsyncComponent(() => import('./EvaluationAdminView.vue'))
-const AdminAgentObservabilityView = defineAsyncComponent(() => import('./AdminAgentObservabilityView.vue'))
+const asyncTab = (loader: () => Promise<Component>) => defineAsyncComponent({
+  loader,
+  loadingComponent: AsyncTabLoading,
+  errorComponent: AsyncTabError,
+  delay: 120,
+  timeout: 20_000,
+})
+
+const ExperimentsView = asyncTab(() => import('./ExperimentsView.vue'))
+const ExperimentTaskAdminView = asyncTab(() => import('./ExperimentTaskAdminView.vue'))
+const EvaluationAdminView = asyncTab(() => import('./EvaluationAdminView.vue'))
+const AdminAgentObservabilityView = asyncTab(() => import('./AdminAgentObservabilityView.vue'))
 
 const route = useRoute()
 const tabs = [

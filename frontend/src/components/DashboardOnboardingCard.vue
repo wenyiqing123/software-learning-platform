@@ -401,18 +401,18 @@ onMounted(() => {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .onboarding-title-wrap h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--fs-title-sm);
   font-weight: 700;
   color: var(--text);
 }
 .onboarding-title-wrap p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.55;
   color: var(--text-muted);
 }
@@ -425,7 +425,7 @@ onMounted(() => {
   border-radius: var(--radius-pill);
   background: var(--surface-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
   transition: border-color var(--motion), color var(--motion);
 }
@@ -449,12 +449,12 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text);
 }
 .onboarding-picked-hint {
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .onboarding-course-pills {
@@ -468,7 +468,7 @@ onMounted(() => {
   border-radius: var(--radius-pill);
   background: var(--surface-soft);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   font-weight: 600;
   cursor: pointer;
   transition: border-color var(--motion), background-color var(--motion), color var(--motion);
@@ -492,7 +492,7 @@ onMounted(() => {
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -512,7 +512,7 @@ onMounted(() => {
 }
 .onboarding-stem {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 600;
   line-height: 1.55;
   color: var(--text);
@@ -525,7 +525,7 @@ onMounted(() => {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 .onboarding-options {
@@ -542,7 +542,7 @@ onMounted(() => {
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-small);
   text-align: left;
   cursor: pointer;
   transition: border-color var(--motion), background-color var(--motion);
@@ -566,7 +566,7 @@ onMounted(() => {
 }
 .onboarding-opt-key {
   flex: none;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -576,7 +576,7 @@ onMounted(() => {
   gap: 4px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.55;
 }
 .onboarding-verdict.is-right {
@@ -594,7 +594,7 @@ onMounted(() => {
 }
 .onboarding-verdict p {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text);
 }
 .onboarding-actions {
@@ -605,12 +605,12 @@ onMounted(() => {
 }
 .onboarding-muted {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text-muted);
 }
 .onboarding-error {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--danger);
 }
 @media (prefers-reduced-motion: reduce) {

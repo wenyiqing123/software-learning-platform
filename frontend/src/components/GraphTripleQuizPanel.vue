@@ -298,7 +298,7 @@ function resetQuiz() {
 
 .kg-quiz-head h2 {
   margin-top: 3px;
-  font-size: 18px;
+  font-size: var(--fs-title);
   overflow-wrap: anywhere;
 }
 
@@ -318,7 +318,7 @@ function resetQuiz() {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .kg-quiz-state,
@@ -332,7 +332,7 @@ function resetQuiz() {
   background: var(--surface-soft);
   border: 1px solid var(--border-default);
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
@@ -378,7 +378,7 @@ function resetQuiz() {
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
 }
@@ -402,7 +402,7 @@ function resetQuiz() {
 }
 
 .kg-quiz-score {
-  font-size: 13px;
+  font-size: var(--fs-small);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -424,7 +424,7 @@ function resetQuiz() {
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -437,7 +437,7 @@ function resetQuiz() {
   background: var(--surface);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
-  font-size: 15px;
+  font-size: var(--fs-reading);
   overflow-wrap: anywhere;
 }
 
@@ -448,7 +448,7 @@ function resetQuiz() {
 
 .kg-triple-arrow {
   color: var(--accent-strong);
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 600;
 }
 
@@ -477,7 +477,7 @@ function resetQuiz() {
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
@@ -509,7 +509,7 @@ function resetQuiz() {
   border-radius: var(--radius-xs);
   background: var(--surface-tint);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 
@@ -527,7 +527,7 @@ function resetQuiz() {
   min-width: 0;
   padding: 12px;
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
@@ -548,11 +548,11 @@ function resetQuiz() {
 
 .kg-quiz-disclaimer {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   color: var(--text-subtle);
 }
 
-@media (max-width: 680px) {
+@media (max-width: 620px) {
   .kg-option-grid {
     grid-template-columns: minmax(0, 1fr);
   }

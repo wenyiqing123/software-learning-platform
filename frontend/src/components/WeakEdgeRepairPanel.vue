@@ -329,7 +329,7 @@ function selectNextUnrepaired() {
 }
 .weak-edge-title-row h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-body);
   font-weight: 700;
   line-height: 1.4;
 }
@@ -338,14 +338,14 @@ function selectNextUnrepaired() {
   border-radius: var(--radius-pill);
   background: var(--danger-soft);
   color: var(--danger-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .weak-edge-status,
 .weak-edge-empty {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.55;
   color: var(--text-muted);
 }
@@ -359,7 +359,7 @@ function selectNextUnrepaired() {
   border: 1px solid var(--danger-border);
   background: var(--danger-soft);
   color: var(--danger-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .weak-edge-list {
   display: grid;
@@ -381,7 +381,7 @@ function selectNextUnrepaired() {
   border: 1px dashed var(--danger-border);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   cursor: pointer;
   transition: border-color var(--motion), background-color var(--motion);
 }
@@ -411,7 +411,7 @@ function selectNextUnrepaired() {
   background: var(--surface-tint);
   color: var(--text-muted);
   font-style: normal;
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .weak-edge-pill {
   flex-shrink: 0;
@@ -419,7 +419,7 @@ function selectNextUnrepaired() {
   border-radius: var(--radius-pill);
   background: var(--danger-soft);
   color: var(--danger-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -444,13 +444,13 @@ function selectNextUnrepaired() {
   gap: 6px;
 }
 .weak-repair-kp {
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   color: var(--accent-strong);
 }
 .weak-repair-reason {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
   color: var(--text-muted);
 }
@@ -462,7 +462,7 @@ function selectNextUnrepaired() {
   border: 1px solid var(--dock-selected-border);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .weak-repaired-head {
   display: inline-flex;
@@ -490,7 +490,7 @@ function selectNextUnrepaired() {
 }
 .weak-step-title {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   color: var(--text);
 }
@@ -501,7 +501,7 @@ function selectNextUnrepaired() {
   border-radius: var(--radius-pill);
   background: var(--surface-tint);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 .weak-cloze-prompt {
   display: flex;
@@ -511,7 +511,7 @@ function selectNextUnrepaired() {
   padding: 6px 8px;
   border-radius: var(--radius-xs);
   background: var(--surface-soft);
-  font-size: 13px;
+  font-size: var(--fs-small);
 }
 .weak-cloze-slot {
   padding: 2px 10px;
@@ -519,7 +519,7 @@ function selectNextUnrepaired() {
   border: 1px dashed var(--danger);
   background: var(--danger-soft);
   color: var(--danger-strong);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 .weak-cloze-slot.is-solved {
@@ -539,7 +539,7 @@ function selectNextUnrepaired() {
   border: 1px solid var(--border-default);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   cursor: pointer;
   transition: border-color var(--motion), background-color var(--motion);
@@ -560,7 +560,7 @@ function selectNextUnrepaired() {
 }
 .weak-verify-stem {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-small);
   line-height: 1.55;
   color: var(--text);
 }
@@ -579,7 +579,7 @@ function selectNextUnrepaired() {
   border: 1px solid var(--border-default);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.45;
   cursor: pointer;
   transition: border-color var(--motion), background-color var(--motion);
@@ -607,13 +607,13 @@ function selectNextUnrepaired() {
 }
 .weak-feedback-warn {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
   color: var(--danger-strong);
 }
 .weak-feedback-ok {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   line-height: 1.5;
   color: var(--accent-strong);
 }

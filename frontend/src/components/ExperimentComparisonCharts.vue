@@ -198,7 +198,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 7px;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-body);
 }
 
 .exp-compare-title svg {
@@ -207,7 +207,7 @@ onBeforeUnmount(() => {
 
 .exp-compare-head small {
   color: var(--text-subtle);
-  font-size: 12px;
+  font-size: var(--fs-caption);
 }
 
 .exp-delta-strip {
@@ -226,7 +226,7 @@ onBeforeUnmount(() => {
   background: var(--surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-xs);
-  font-size: 12px;
+  font-size: var(--fs-caption);
   overflow-wrap: anywhere;
 }
 

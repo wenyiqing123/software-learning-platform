@@ -3,7 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
 import { ArrowRight, BookOpen, Check } from '@lucide/vue'
-import { api, apiError, type Course, type MicroLessonDraft } from '../api/client'
+import { apiError, type Course, type MicroLessonDraft } from '../api/client'
+import { courseDomainApi } from '../api/domainServices'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
@@ -12,6 +13,7 @@ import RealProgressBar from '../components/RealProgressBar.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import TutorJolCalibrationCard from '../components/TutorJolCalibrationCard.vue'
 import { useObservableProgress } from '../composables/useObservableProgress'
+import { vReveal } from '../directives/vReveal'
 
 interface StudySection { id: number; title: string; completed?: boolean; knowledgePointId?: number; graphEntity?: string }
 interface StudyResponse { chapters?: { sections?: StudySection[] }[] }
@@ -59,11 +61,11 @@ const linkedLessonExcerpt = computed(() => {
   return cleanSentences.find(s => s.includes(triple.subject) || s.includes(triple.object)) || ''
 })
 
-async function loadCourses() { try { courses.value = (await api.get<Course[]>('/courses')).data; if (!courseId.value || !courses.value.some(c => c.id === courseId.value)) courseId.value = courses.value[0]?.id } catch (cause) { error.value = apiError(cause, '课程列表暂时无法加载。') } }
+async function loadCourses() { try { courses.value = await courseDomainApi.listCourses<Course[]>(); if (!courseId.value || !courses.value.some(c => c.id === courseId.value)) courseId.value = courses.value[0]?.id } catch (cause) { error.value = apiError(cause, '课程列表暂时无法加载。') } }
 async function loadSections() {
   if (!courseId.value) return
   try {
-    const data = (await api.get<StudyResponse>('/courses/' + courseId.value + '/study')).data
+    const data = await courseDomainApi.getCourseStudy<StudyResponse>(courseId.value)
     sections.value = (data.chapters || []).flatMap(chapter => chapter.sections || [])
     if (!sectionId.value || !sections.value.some(s => s.id === sectionId.value)) {
       const targetKpId = queryKnowledgePointId.value
@@ -106,7 +108,7 @@ async function loadLesson() {
     loading.value = true
   }
   try {
-    const data = (await api.get<MicroLessonDraft>('/courses/' + targetCourseId + '/study/sections/' + targetSectionId + '/micro-lesson')).data
+    const data = await courseDomainApi.getSectionMicroLesson<MicroLessonDraft>(targetCourseId, targetSectionId)
     if (seq !== lessonLoadSeq) return
     lesson.value = data
     loadedLessonKey = nextKey
@@ -153,9 +155,10 @@ async function completeMicroLesson() {
   completing.value = true
   completeNotice.value = ''
   try {
-    await api.put(`/courses/${courseId.value}/study/sections/${sectionId.value}/progress`, { completed: true })
+    await courseDomainApi.updateSectionProgress(courseId.value, sectionId.value, true)
     sections.value = sections.value.map(s => s.id === sectionId.value ? { ...s, completed: true } : s)
     completeNotice.value = '已完成本节微课学习，已自动同步今日学习计划。'
+    window.dispatchEvent(new Event('learning:changed'))
   } catch (cause) {
     error.value = apiError(cause, '保存微课学习进度失败，请稍后重试。')
   } finally {
@@ -221,7 +224,7 @@ onMounted(async () => {
 
 <template>
   <div class="page-stack micro-lesson-page">
-    <SectionHeading title="证据微课" description="展示已审核发布微课与对应图谱证据" />
+    <SectionHeading v-reveal title="证据微课" description="展示已审核发布微课与对应图谱证据" />
     <RealProgressBar
       :visible="initProgress.visible.value"
       :mode="initProgress.mode.value"
@@ -342,33 +345,33 @@ onMounted(async () => {
 
 <style scoped>
 .micro-selector{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 16px;background:var(--surface-tint);border-radius:var(--radius-md)}
-.micro-selector label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;color:var(--text-muted);font-size:13px}
+.micro-selector label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;color:var(--text-muted);font-size:var(--fs-small)}
 .lesson-content{display:grid;align-content:start;gap:20px;padding:24px clamp(20px,3vw,40px)}
-.lesson-heading h2{margin:0;font-size:20px;line-height:1.35;overflow-wrap:anywhere}
+.lesson-heading h2{margin:0;font-size:var(--fs-display);line-height:1.35;overflow-wrap:anywhere}
 .lesson-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;padding-block:16px;border-block:1px solid var(--border-soft)}
 .lesson-grid>div{min-width:0}
-.lesson-grid h3,.evidence-panel h3{margin:0;font-size:16px}
+.lesson-grid h3,.evidence-panel h3{margin:0;font-size:var(--fs-title-sm)}
 .lesson-grid ul,.evidence-panel ul{margin:6px 0 0;padding-left:20px;overflow-wrap:anywhere}
-.lesson-grid p,.lesson-grid small,.lesson-evidence-heading span{color:var(--text-muted);font-size:13px}
+.lesson-grid p,.lesson-grid small,.lesson-evidence-heading span{color:var(--text-muted);font-size:var(--fs-small)}
 .lesson-evidence-heading span{font-variant-numeric:tabular-nums}
 .lesson-grid p{margin:6px 0 0}
 .lesson-grid small{display:block;margin-top:3px}
 .evidence-panel,.lesson-callout-grid{min-width:0;padding:16px;background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-sm);overflow-wrap:anywhere}
 .lesson-evidence-heading{display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;gap:6px 12px}
 .self-test-list{list-style:none;padding-left:0}
-.self-test-btn{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:4px 0;text-align:left;color:var(--accent-strong);font-size:13px}
+.self-test-btn{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:4px 0;text-align:left;color:var(--accent-strong);font-size:var(--fs-small)}
 .self-test-btn span{min-width:0;overflow-wrap:anywhere}
 .self-test-btn:hover,.triple-link-btn:hover{text-decoration:underline}
-.triple-link-btn{display:inline;padding:2px 0;text-align:left;color:var(--accent-strong);font-size:13px}
+.triple-link-btn{display:inline;padding:2px 0;text-align:left;color:var(--accent-strong);font-size:var(--fs-small)}
 .lesson-maskable-zone{display:grid;gap:20px;transition:filter var(--motion),opacity var(--motion)}
 .lesson-maskable-zone.is-jol-masked{filter:blur(7px);opacity:.38;pointer-events:none;user-select:none}
 .evidence-panel{display:grid;gap:12px}
-.lesson-linked-excerpt{margin:0;padding:10px 12px;color:var(--text);background:var(--accent-soft);border-left:3px solid var(--accent);border-radius:var(--radius-xs);font-size:13px;line-height:1.55}
+.lesson-linked-excerpt{margin:0;padding:10px 12px;color:var(--text);background:var(--accent-soft);border-left:3px solid var(--accent);border-radius:var(--radius-xs);font-size:var(--fs-small);line-height:1.55}
 .lesson-triple-item.is-active .triple-link-btn{font-weight:650;text-decoration:underline}
 .lesson-closure-footer{display:grid;gap:12px;padding-top:16px;border-top:1px solid var(--border-soft)}
 .lesson-closure-actions{display:flex;flex-wrap:wrap;gap:8px}
-.lesson-complete-notice{margin:0;color:var(--success-strong);font-size:13px}
-@media(max-width:650px){.lesson-grid{grid-template-columns:1fr}}
+.lesson-complete-notice{margin:0;color:var(--success-strong);font-size:var(--fs-small)}
+@media(max-width:620px){.lesson-grid{grid-template-columns:1fr}}
 @media(max-width:620px){
   .lesson-content{padding:var(--card-padding)}
   .micro-selector label,.micro-selector select{width:100%;min-width:0}
