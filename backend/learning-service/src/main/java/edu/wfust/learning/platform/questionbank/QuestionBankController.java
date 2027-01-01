@@ -2,6 +2,8 @@ package edu.wfust.learning.platform.questionbank;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
@@ -23,8 +25,42 @@ import java.util.List;
 @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
 public class QuestionBankController {
     private final QuestionBankService service;
+    private final QuestionItemCalibrationService calibrationService;
 
-    public QuestionBankController(QuestionBankService service) { this.service = service; }
+    public QuestionBankController(QuestionBankService service) {
+        this(service, (QuestionItemCalibrationService) null);
+    }
+
+    @Autowired
+    public QuestionBankController(
+            QuestionBankService service,
+            ObjectProvider<QuestionItemCalibrationService> calibrationProvider
+    ) {
+        this(service, calibrationProvider == null ? null : calibrationProvider.getIfAvailable());
+    }
+
+    QuestionBankController(QuestionBankService service, QuestionItemCalibrationService calibrationService) {
+        this.service = service;
+        this.calibrationService = calibrationService;
+    }
+
+    @GetMapping("/calibration")
+    public List<QuestionItemCalibrationService.CalibrationItem> calibration(
+            @RequestParam(required = false) @Positive Long courseId
+    ) {
+        if (calibrationService == null) {
+            return List.of();
+        }
+        return calibrationService.calibrate(courseId);
+    }
+
+    @PostMapping("/calibration/{questionId}/apply")
+    public QuestionItemCalibrationService.CalibrationItem applyCalibration(@PathVariable @Positive Long questionId) {
+        if (calibrationService == null) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "题库标定服务暂未启用");
+        }
+        return calibrationService.applyCalibratedDifficulty(questionId);
+    }
 
     @GetMapping("/versions")
     public List<QuestionBankService.VersionView> versions(@RequestParam(required = false) @Positive Long courseId) {

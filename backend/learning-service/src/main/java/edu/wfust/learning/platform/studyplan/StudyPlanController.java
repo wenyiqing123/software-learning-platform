@@ -19,7 +19,12 @@ public class StudyPlanController {
     private final StudyPlanService service;
     public StudyPlanController(StudyPlanService service){this.service=service;}
     @GetMapping("/today") public StudyPlanService.PlanView today(Authentication auth){return service.today(owner(auth));}
-    @PostMapping public StudyPlanService.PlanView generate(Authentication auth,@Valid @RequestBody GenerateRequest request){return service.generate(owner(auth),request.budgetMinutes());}
+    @GetMapping("/forecast") public StudyPlanService.ForecastView forecast(Authentication auth,@RequestParam(defaultValue="7") @Min(1) @Max(14) int days){
+        return service.forecast(owner(auth),days);
+    }
+    @PostMapping public StudyPlanService.PlanView generate(Authentication auth,@Valid @RequestBody GenerateRequest request){
+        return service.generate(owner(auth),request.budgetMinutes(),request.scheduleMode());
+    }
     @PostMapping("/today/items") public StudyPlanService.AddItemResult addTodayItem(Authentication auth,@Valid @RequestBody AddItemPayload request){
         return service.addCustomItem(owner(auth),request.toRequest());
     }
@@ -27,7 +32,14 @@ public class StudyPlanController {
         return service.updateTask(owner(auth),taskId,request.action());
     }
     private long owner(Authentication auth){return Long.parseLong(auth.getName());}
-    public record GenerateRequest(@Min(5) @Max(240) int budgetMinutes) { }
+    public record GenerateRequest(
+            @Min(5) @Max(240) int budgetMinutes,
+            @Pattern(regexp = "BLOCKED|INTERLEAVED") String scheduleMode
+    ) {
+        public GenerateRequest(int budgetMinutes) {
+            this(budgetMinutes, StudyPlanService.MODE_BLOCKED);
+        }
+    }
     public record AddItemPayload(
             @NotBlank @Pattern(regexp = "REVIEW|READING|PRACTICE") String type,
             @Min(1) Long targetId,

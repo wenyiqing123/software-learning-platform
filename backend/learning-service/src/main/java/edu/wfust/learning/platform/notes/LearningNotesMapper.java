@@ -36,6 +36,9 @@ public interface LearningNotesMapper {
     @Select("SELECT COUNT(*) FROM course_study_section WHERE id=#{id}")
     int sectionExists(@Param("id") Long id);
 
+    @Select("SELECT knowledge_point_id FROM course_study_section WHERE id=#{sectionId}")
+    Long findKnowledgePointIdBySection(@Param("sectionId") Long sectionId);
+
     @Select("SELECT COUNT(*) FROM knowledge_point WHERE id=#{id} AND enabled=TRUE")
     int pointExists(@Param("id") Long id);
 

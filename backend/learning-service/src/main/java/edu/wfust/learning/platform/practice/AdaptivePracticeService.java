@@ -2,6 +2,7 @@ package edu.wfust.learning.platform.practice;
 
 import edu.wfust.learning.platform.knowledge.MasteryRetentionPolicy;
 import edu.wfust.learning.platform.mapper.AdaptivePracticeMapper;
+import edu.wfust.learning.platform.questionbank.QuestionItemCalibrationService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -34,21 +35,42 @@ public class AdaptivePracticeService {
     private final AdaptivePracticeMapper mapper;
     private final ObjectMapper json;
     private final Clock clock;
+    private final QuestionItemCalibrationService calibrationService;
     private final MasteryRetentionPolicy retentionPolicy = new MasteryRetentionPolicy();
 
     public AdaptivePracticeService(AdaptivePracticeMapper mapper, ObjectMapper json) {
-        this(mapper, json, MasteryRetentionPolicy.DEFAULT_CLOCK);
+        this(mapper, json, MasteryRetentionPolicy.DEFAULT_CLOCK, null);
     }
 
     AdaptivePracticeService(AdaptivePracticeMapper mapper, ObjectMapper json, Clock clock) {
+        this(mapper, json, clock, null);
+    }
+
+    AdaptivePracticeService(
+            AdaptivePracticeMapper mapper,
+            ObjectMapper json,
+            Clock clock,
+            QuestionItemCalibrationService calibrationService
+    ) {
         this.mapper = mapper;
         this.json = json;
         this.clock = clock == null ? MasteryRetentionPolicy.DEFAULT_CLOCK : clock;
+        this.calibrationService = calibrationService;
     }
 
     @Autowired
-    public AdaptivePracticeService(AdaptivePracticeMapper mapper, ObjectMapper json, ObjectProvider<Clock> clockProvider) {
-        this(mapper, json, clockProvider == null ? null : clockProvider.getIfAvailable());
+    public AdaptivePracticeService(
+            AdaptivePracticeMapper mapper,
+            ObjectMapper json,
+            ObjectProvider<Clock> clockProvider,
+            ObjectProvider<QuestionItemCalibrationService> calibrationProvider
+    ) {
+        this(
+                mapper,
+                json,
+                clockProvider == null ? null : clockProvider.getIfAvailable(),
+                calibrationProvider == null ? null : calibrationProvider.getIfAvailable()
+        );
     }
 
     public List<Item> recommend(long userId, Long courseId, int limit) {
@@ -75,20 +97,36 @@ public class AdaptivePracticeService {
             }
         }
 
+        Map<Long, QuestionItemCalibrationService.ItemParams> calibrationMap = Map.of();
+        if (calibrationService != null) {
+            try {
+                Map<Long, QuestionItemCalibrationService.ItemParams> loaded = calibrationService.loadCalibrationMap(courseId);
+                if (loaded != null) {
+                    calibrationMap = loaded;
+                }
+            } catch (RuntimeException ignored) {
+                calibrationMap = Map.of();
+            }
+        }
+
         List<ScoredCandidate> pool = new ArrayList<>();
         for (var row : rows) {
             double effectiveMastery = row.getKnowledgePointId() != null && effectiveMasteryByPoint.containsKey(row.getKnowledgePointId())
                     ? effectiveMasteryByPoint.get(row.getKnowledgePointId())
                     : (row.getMastery() == null ? 0.0 : row.getMastery());
-            int rawDifficulty = row.getDifficulty() == null ? 3 : Math.max(1, Math.min(5, row.getDifficulty()));
+            var calibrated = row.getQuestionId() == null ? null : calibrationMap.get(row.getQuestionId());
+            int rawDifficulty = calibrated != null
+                    ? Math.max(1, Math.min(5, calibrated.calibratedDifficulty()))
+                    : (row.getDifficulty() == null ? 3 : Math.max(1, Math.min(5, row.getDifficulty())));
+            double discrimination = calibrated != null ? calibrated.estimatedDiscrimination() : IRT_DISCRIMINATION;
             int wrongCount = row.getWrongCount() == null ? 0 : row.getWrongCount();
             boolean isDue = Boolean.TRUE.equals(row.getDue());
 
-            // 启发式 2PL-IRT：将有效掌握度映射为潜能 θ ∈ [-2.5, 2.5]，题目难度 1..5 映射为 b ∈ [-1.7, 1.7]
+            // 启发式 2PL-IRT：优先采用题库实证标定参数 (a, b)，无足量样本时回退默认先验
             double theta = (effectiveMastery - 50.0) / 20.0;
             double b = (rawDifficulty - 3.0) * 0.85;
-            double predictedCorrect = 1.0 / (1.0 + Math.exp(-IRT_DISCRIMINATION * (theta - b)));
-            double fisherInfo = IRT_DISCRIMINATION * IRT_DISCRIMINATION * predictedCorrect * (1.0 - predictedCorrect);
+            double predictedCorrect = 1.0 / (1.0 + Math.exp(-discrimination * (theta - b)));
+            double fisherInfo = discrimination * discrimination * predictedCorrect * (1.0 - predictedCorrect);
             // ZPD 黄金正确率窗适配分：在 P(θ) ≈ 0.66（[0.55, 0.78]）取得最高分
             double zpdFit = Math.max(0.0, 1.0 - Math.abs(predictedCorrect - ZPD_TARGET_PROB) / 0.55);
 

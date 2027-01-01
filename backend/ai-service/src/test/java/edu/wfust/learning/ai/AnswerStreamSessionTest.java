@@ -704,6 +704,56 @@ class AnswerStreamSessionTest {
                 });
     }
 
+    @Test void sseSemanticCacheFastPathHitsEquivalentObjectiveQueryAndRecordsMetrics() throws Exception {
+        var cache = new edu.wfust.learning.ai.cache.SemanticTutorCache();
+        var obsStore = new edu.wfust.learning.ai.agent.AgentObservabilityStore();
+        service.setSemanticTutorCache(cache);
+        service.setObservabilityStore(obsStore);
+        when(python.retrieve(anyString(), anyList(), anyList())).thenReturn(singleFactEvidence());
+        when(model.stream(any(Prompt.class))).thenReturn(Flux.just(text("黑盒测试关注功能规格与输入输出 [1]。")));
+
+        var req1 = new AnswerRequest("请问什么是黑盒测试？", QaMode.RANKED);
+        new AnswerStreamSession(service, req1, emitter, workers, deadlines, Duration.ofSeconds(3)).start();
+        await(emitter.finished);
+        assertThat(emitter.names()).containsExactly("status", "knowledge", "delta", "done");
+
+        var secondEmitter = new RecordingEmitter();
+        var req2 = new AnswerRequest("解释一下黑盒测试", QaMode.RANKED);
+        new AnswerStreamSession(service, req2, secondEmitter, workers, deadlines, Duration.ofSeconds(3)).start();
+        await(secondEmitter.finished);
+
+        assertThat(secondEmitter.names()).containsExactly("status", "knowledge", "delta", "done");
+        AnswerResponse hitDone = (AnswerResponse) secondEmitter.events.getLast().payload();
+        assertThat(hitDone.semanticCacheHit()).isTrue();
+        assertThat(hitDone.answer()).contains("黑盒测试");
+        verify(python, times(1)).retrieve(anyString(), anyList(), anyList());
+        verify(model, times(1)).stream(any(Prompt.class));
+        assertThat(obsStore.getOverview(10).semanticCache().hits()).isEqualTo(1L);
+        assertThat(obsStore.getOverview(10).semanticCache().misses()).isEqualTo(1L);
+    }
+
+    @Test void sseSemanticCacheBypassesSocraticAndMultiTurnRequests() throws Exception {
+        var cache = new edu.wfust.learning.ai.cache.SemanticTutorCache();
+        service.setSemanticTutorCache(cache);
+        when(python.retrieve(anyString(), anyList(), anyList())).thenReturn(singleFactEvidence());
+        when(python.retrieve(anyString(), anyList(), anyList(), anyList())).thenReturn(singleFactEvidence());
+        when(model.stream(any(Prompt.class))).thenReturn(Flux.just(text("你觉得输入边界应该怎么划分？")));
+
+        var socraticReq = new AnswerRequest("请问什么是黑盒测试？", QaMode.RANKED, List.of(), List.of(), List.of(), List.of(), null, true);
+        new AnswerStreamSession(service, socraticReq, emitter, workers, deadlines, Duration.ofSeconds(3)).start();
+        await(emitter.finished);
+        assertThat(emitter.names()).containsExactly("status", "knowledge", "delta", "done");
+
+        var secondEmitter = new RecordingEmitter();
+        var historyReq = new AnswerRequest("请问什么是黑盒测试？", QaMode.RANKED, List.of("上一轮讨论"), List.of());
+        new AnswerStreamSession(service, historyReq, secondEmitter, workers, deadlines, Duration.ofSeconds(3)).start();
+        await(secondEmitter.finished);
+        assertThat(secondEmitter.names()).containsExactly("status", "knowledge", "delta", "done");
+
+        verify(model, times(2)).stream(any(Prompt.class));
+        assertThat(cache.hitCount()).isZero();
+    }
+
     private static class RecordingEmitter extends SseEmitter {
         record Event(String name, Object payload) { }
         final List<Event> events = new CopyOnWriteArrayList<>();

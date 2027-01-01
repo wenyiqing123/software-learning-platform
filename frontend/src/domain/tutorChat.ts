@@ -5,8 +5,10 @@ import type {
   AgentStopReason,
   FaithfulnessAuditView,
   FaithfulnessPatchView,
+  FullTextEvidenceView,
   HitlProposalItem,
   MetacognitiveScaffoldView,
+  PedagogicalRubricView,
   TripleProvenance,
   TutorAgentTraceStep,
   TutorExecutionPlan,
@@ -50,6 +52,9 @@ export interface TutorAnswerResult {
   metacognitiveScaffold?: MetacognitiveScaffoldView | null
   faithfulnessAudit?: FaithfulnessAuditView | null
   faithfulnessPatch?: FaithfulnessPatchView | null
+  semanticCacheHit?: boolean | null
+  pedagogicalRubric?: PedagogicalRubricView | null
+  fullTextEvidence?: FullTextEvidenceView[] | null
 }
 
 export interface TutorLocalFileSummary {

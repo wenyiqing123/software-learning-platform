@@ -115,6 +115,9 @@ final class AnswerStreamSession {
 
     private void run() {
         workerThread = Thread.currentThread();
+        if (tryServeSemanticCacheFastPath()) {
+            return;
+        }
         if (service.shouldUseAgentScope(request)) {
             usingAgentScope = true;
             runAgentScopeStream();
@@ -229,6 +232,51 @@ final class AnswerStreamSession {
         }
     }
 
+    /**
+     * SSE 主通道语义缓存快路径（MeanCache arXiv:2403.02694）：
+     * 命中无个性化客观单轮概念问答时，跳过图谱检索与 LLM 生成直接下发 status/knowledge/delta/done。
+     */
+    private boolean tryServeSemanticCacheFastPath() {
+        if (!service.isSemanticCacheable(request)) {
+            return false;
+        }
+        try {
+            service.requireInteractive(request);
+            var cachedOpt = service.lookupSemanticCache(request);
+            if (cachedOpt.isEmpty()) {
+                return false;
+            }
+            AnswerResponse cached = cachedOpt.get();
+            lock.lock();
+            try {
+                if (terminal) {
+                    return true;
+                }
+                if (!send("status", Map.of("stage", "generating"))) return true;
+                Map<String, Object> knowledgePayload = new java.util.LinkedHashMap<>();
+                knowledgePayload.put("entities", cached.entities());
+                knowledgePayload.put("triples", cached.triples());
+                knowledgePayload.put("hasEvidence", cached.hasEvidence());
+                knowledgePayload.put("knowledgeMatched", Boolean.TRUE.equals(cached.knowledgeMatched()));
+                if (cached.provenance() != null) {
+                    knowledgePayload.put("provenance", cached.provenance());
+                }
+                if (!send("knowledge", knowledgePayload)) return true;
+                if (!send("delta", Map.of("content", cached.answer()))) return true;
+                if (!send("done", cached)) return true;
+                terminal = true;
+                cleanup(false);
+                emitter.complete();
+                return true;
+            } finally {
+                lock.unlock();
+            }
+        } catch (RuntimeException ex) {
+            fail(ex);
+            return true;
+        }
+    }
+
     private void complete() {
         lock.lock();
         try {
@@ -243,6 +291,9 @@ final class AnswerStreamSession {
                     ? service.completedToollessFallback(prepared, userId, answer.toString(), totalMs, genMs,
                             usage, fallbackReason, this::sendAgentTraceEvent)
                     : service.completed(prepared, answer.toString(), totalMs, genMs, usage);
+            if (!usingAgentScope) {
+                service.storeSemanticCache(request, result);
+            }
             if (!send("done", result)) return;
             terminal = true;
             cleanup(false);
@@ -481,6 +532,7 @@ final class AnswerStreamSession {
                 fail(AiFailure.modelEmpty());
                 return;
             }
+            service.storeSemanticCache(request, result);
             if (!send("done", result)) return;
             terminal = true;
             cleanup(false);

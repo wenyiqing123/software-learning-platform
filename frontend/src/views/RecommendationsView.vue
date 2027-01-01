@@ -268,6 +268,7 @@ onBeforeUnmount(() => {
               <span v-if="Number.isFinite(item.score)" class="rec-score" title="仅用于推荐排序，不代表掌握度">排序分 {{ item.score }}</span>
             </div>
             <p class="rec-deck-reason">{{ item.reason }}</p>
+            <p v-if="item.transferPrior?.notice" class="rec-transfer-hint" data-testid="rec-transfer-prior">{{ item.transferPrior.notice }}</p>
             <div class="rec-actions rec-deck-actions">
               <button class="button button-dark button-small" :disabled="pointId(item) === undefined && !item.primaryRoute" @click.stop="primaryAction(item)">{{ item.primaryActionLabel || '针对练习' }} <ArrowRight :size="14" /></button>
               <button
@@ -317,6 +318,7 @@ onBeforeUnmount(() => {
               <span v-if="Number.isFinite(item.score)" class="rec-score" title="仅用于推荐排序，不代表掌握度">排序分 {{ item.score }}</span>
             </div>
             <h3>{{ item.title }}</h3><p>{{ item.reason }}</p>
+            <p v-if="item.transferPrior?.notice" class="rec-transfer-hint" data-testid="rec-transfer-prior">{{ item.transferPrior.notice }}</p>
           </div>
           <div class="rec-actions">
             <button class="button button-dark button-small" :disabled="pointId(item) === undefined && !item.primaryRoute" @click="primaryAction(item)">{{ item.primaryActionLabel || '针对练习' }} <ArrowRight :size="14" /></button>
@@ -374,6 +376,7 @@ onBeforeUnmount(() => {
 .rec-adopt-notice{color:var(--accent-strong);background:var(--accent-soft)}
 .rec-adopt-notice a{color:var(--accent-strong);font-weight:650}
 .rec-adopt-error{color:var(--danger);background:var(--danger-soft)}
+.rec-transfer-hint{margin:4px 0 0;padding:4px 8px;border-radius:var(--radius-xs);background:var(--accent-soft);color:var(--accent-strong);font-size:12px;line-height:1.45}
 .recommend-formula{min-width:0;overflow-wrap:anywhere}
 @media (max-width:620px){
   .recommendation-row{padding:var(--card-padding)}

@@ -1,7 +1,11 @@
 package edu.wfust.learning.platform.notes;
 
+import edu.wfust.learning.platform.entity.KnowledgePointEntity;
+import edu.wfust.learning.platform.knowledge.PythonGraphClient;
+import edu.wfust.learning.platform.mapper.KnowledgePointMapper;
 import edu.wfust.learning.platform.search.LongTextChangedEvent;
 import edu.wfust.learning.platform.search.SearchModels;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
@@ -21,8 +25,43 @@ public class LearningNotesService {
     private final LearningNotesMapper mapper;
     private final ObjectMapper json;
     private ApplicationEventPublisher eventPublisher;
+    private PythonGraphClient graphClient;
+    private KnowledgePointMapper knowledgePointMapper;
+
     public LearningNotesService(LearningNotesMapper mapper, ObjectMapper json){this.mapper=mapper;this.json=json;}
     @Autowired(required = false) void setEventPublisher(ApplicationEventPublisher eventPublisher){this.eventPublisher=eventPublisher;}
+    @Autowired(required = false) void setGraphClient(ObjectProvider<PythonGraphClient> provider){this.graphClient=provider==null?null:provider.getIfAvailable();}
+    @Autowired(required = false) void setKnowledgePointMapper(ObjectProvider<KnowledgePointMapper> provider){this.knowledgePointMapper=provider==null?null:provider.getIfAvailable();}
+
+    /**
+     * 对指定自有笔记执行 Graphusion / TutorQA 图谱概念覆盖度体检（零 Token 成本，离线诚实降级）。
+     */
+    public NoteCoverageAuditor.CoverageAuditResult coverageAudit(long userId, long noteId) {
+        LearningNotesMapper.NoteRow note = owned(userId, noteId);
+        Long kpId = note.getKnowledgePointId();
+        if (kpId == null && note.getSectionId() != null) {
+            kpId = mapper.findKnowledgePointIdBySection(note.getSectionId());
+        }
+        String conceptName = (note.getTitle() == null || note.getTitle().isBlank()) ? "笔记核心概念" : note.getTitle().trim();
+        if (kpId != null && knowledgePointMapper != null) {
+            KnowledgePointEntity kp = knowledgePointMapper.selectById(kpId);
+            if (kp != null) {
+                conceptName = (kp.getGraphEntity() != null && !kp.getGraphEntity().isBlank())
+                        ? kp.getGraphEntity().trim()
+                        : (kp.getName() == null ? conceptName : kp.getName().trim());
+            }
+        }
+        if (graphClient == null) {
+            return NoteCoverageAuditor.audit(noteId, kpId, conceptName, note.getTitle(), note.getContent(), List.of(), false);
+        }
+        try {
+            var response = graphClient.retrieve(conceptName, 12);
+            List<PythonGraphClient.Triple> triples = response == null ? List.of() : response.triples();
+            return NoteCoverageAuditor.audit(noteId, kpId, conceptName, note.getTitle(), note.getContent(), triples, true);
+        } catch (RuntimeException ex) {
+            return NoteCoverageAuditor.audit(noteId, kpId, conceptName, note.getTitle(), note.getContent(), List.of(), false);
+        }
+    }
 
     public List<NoteView> list(long userId, Long sectionId, Long knowledgePointId) {
         if (sectionId != null) requireSection(sectionId);

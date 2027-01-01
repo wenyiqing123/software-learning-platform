@@ -131,6 +131,15 @@ public class RecommendationService {
             for(Long id:missing)prerequisiteFor.computeIfAbsent(id,k->new ArrayList<>()).add(p.getName());
         }
         int maxOutDegree=outDegree.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+        Map<Long, Double> effectiveMasteryMap = new HashMap<>();
+        List<CrossCourseTransferAnalyzer.ConceptProfile> conceptProfiles = new ArrayList<>(all.size());
+        for (var pt : all) {
+            if (pt == null || pt.getId() == null) continue;
+            var snapPt = retentionByPoint.getOrDefault(pt.getId(), MasteryRetentionPolicy.RetentionSnapshot.EMPTY);
+            effectiveMasteryMap.put(pt.getId(), snapPt.effectiveMastery());
+            conceptProfiles.add(new CrossCourseTransferAnalyzer.ConceptProfile(
+                    pt.getId(), pt.getCourseId(), pt.getName(), pt.getGraphEntity()));
+        }
         Map<Long,CognitiveDiagnosisMapper.SectionResourceRow> resourcesByPoint=new HashMap<>();
         if(diagnosisMapper!=null){
             List<CognitiveDiagnosisMapper.SectionResourceRow> rows=diagnosisMapper.sectionResourcesByUser(userId);
@@ -260,8 +269,14 @@ public class RecommendationService {
                     primaryRoute="/practice?knowledgePointId="+p.getId();
                 }
             }
+            CrossCourseTransferAnalyzer.TransferPrior transferPrior = CrossCourseTransferAnalyzer.analyze(
+                    new CrossCourseTransferAnalyzer.ConceptProfile(p.getId(), p.getCourseId(), p.getName(), p.getGraphEntity()),
+                    conceptProfiles,
+                    effectiveMasteryMap
+            );
             return new Recommendation(p.getId(),p.getName(),p.getGraphEntity(),kind,Math.round(Math.min(100,Math.max(0,score))*100)/100.0,reason,peak,learned,days,urgency,
-                    autonomyLevel,autonomyLabel,srlQuadrant,primaryActionType,primaryActionLabel,primaryRoute,resolvedCourseId,resolvedSectionId);
+                    autonomyLevel,autonomyLabel,srlQuadrant,primaryActionType,primaryActionLabel,primaryRoute,resolvedCourseId,resolvedSectionId,
+                    transferPrior);
         }).sorted(Comparator.comparingDouble(Recommendation::score).reversed().thenComparing(Recommendation::id)).limit(12).toList();
         return result;
     }
@@ -284,16 +299,27 @@ public class RecommendationService {
             Double peakMastery,Double effectiveMastery,Long daysSinceLastPractice,String reviewUrgency,
             String autonomyLevel,String autonomyLabel,String srlQuadrant,
             String primaryActionType,String primaryActionLabel,String primaryRoute,
-            Long courseId,Long sectionId
+            Long courseId,Long sectionId,
+            CrossCourseTransferAnalyzer.TransferPrior transferPrior
     ){
+        public Recommendation(
+                Long id,String title,String knowledgePoint,String kind,double score,String reason,
+                Double peakMastery,Double effectiveMastery,Long daysSinceLastPractice,String reviewUrgency,
+                String autonomyLevel,String autonomyLabel,String srlQuadrant,
+                String primaryActionType,String primaryActionLabel,String primaryRoute,
+                Long courseId,Long sectionId
+        ){
+            this(id,title,knowledgePoint,kind,score,reason,peakMastery,effectiveMastery,daysSinceLastPractice,reviewUrgency,
+                    autonomyLevel,autonomyLabel,srlQuadrant,primaryActionType,primaryActionLabel,primaryRoute,courseId,sectionId,null);
+        }
         public Recommendation(Long id,String title,String knowledgePoint,String kind,double score,String reason){
             this(id,title,knowledgePoint,kind,score,reason,null,null,null,null,
-                    null,null,null,null,null,null,null,null);
+                    null,null,null,null,null,null,null,null,null);
         }
         public Recommendation(Long id,String title,String knowledgePoint,String kind,double score,String reason,
                               Double peakMastery,Double effectiveMastery,Long daysSinceLastPractice,String reviewUrgency){
             this(id,title,knowledgePoint,kind,score,reason,peakMastery,effectiveMastery,daysSinceLastPractice,reviewUrgency,
-                    null,null,null,null,null,null,null,null);
+                    null,null,null,null,null,null,null,null,null);
         }
     }
 }

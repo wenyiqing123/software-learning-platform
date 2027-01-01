@@ -7,7 +7,7 @@ import { resetFocusTimer, useFocusTimer } from '../composables/useFocusTimer'
 
 const learning = vi.hoisted(() => ({
   spacedReviewsDue: vi.fn(), spacedReviewsPaused: vi.fn(), submitSpacedReview: vi.fn(),
-  setSpacedReviewState: vi.fn(), studyPlanToday: vi.fn(), generateStudyPlan: vi.fn(), updateStudyPlanTask: vi.fn(),
+  setSpacedReviewState: vi.fn(), studyPlanToday: vi.fn(), studyPlanForecast: vi.fn(), generateStudyPlan: vi.fn(), updateStudyPlanTask: vi.fn(),
 }))
 vi.mock('../api/client', () => ({ learningApi: learning }))
 const card = { wrongQuestionId: 9, questionId: 31, question: '数据流图加工应如何命名？', knowledgePoint: '数据流图', questionType: 'SINGLE', options: [{ key: 'A', text: '动词加宾语' }, { key: 'B', text: '名词短语' }], wrongCount: 2, dueAt: '2026-11-19T08:00:00', previousIntervalMinutes: 10 }
@@ -184,6 +184,31 @@ describe('daily plan page', () => {
     expect(timer.selectedTaskId.value).toBe(4)
     expect(timer.selectedPresetKey.value).toBe('sprint15')
     expect(wrapper.vm.$router.currentRoute.value.fullPath).toBe('/courses?courseId=1&sectionId=101')
+    wrapper.unmount()
+  })
+
+  it('switches to INTERLEAVED schedule mode and renders 7-day forecast bars', async () => {
+    learning.studyPlanForecast.mockResolvedValueOnce({
+      days: 7,
+      totalDueCount: 6,
+      peakDate: '2026-12-20',
+      peakEstimatedMinutes: 25,
+      items: [
+        { date: '2026-12-19', reviewDueCount: 1, flashcardDueCount: 1, totalCount: 2, estimatedMinutes: 8, overloaded: false },
+        { date: '2026-12-20', reviewDueCount: 2, flashcardDueCount: 2, totalCount: 4, estimatedMinutes: 16, overloaded: false },
+      ],
+    })
+    const wrapper = await mountWithRouter(StudyPlanView, '/study-plan')
+    await flushPromises()
+
+    const forecastCard = wrapper.get('[data-testid="study-plan-forecast-card"]')
+    expect(forecastCard.text()).toContain('累计到期 6 项')
+    expect(forecastCard.text()).toContain('12-20')
+
+    await wrapper.get('[data-testid="study-plan-mode-select"]').setValue('INTERLEAVED')
+    await wrapper.findAll('button').find(button => button.text().includes('生成计划'))!.trigger('click')
+    await flushPromises()
+    expect(learning.generateStudyPlan).toHaveBeenCalledWith(45, 'INTERLEAVED')
     wrapper.unmount()
   })
 })

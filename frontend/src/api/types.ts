@@ -98,6 +98,28 @@ export interface SrlProcessModelView {
 }
 export interface LearningReport { from: string; to: string; days: number; courseId?: number; courseName: string; reading: { totalSections: number; completedSections: number; completedInPeriod: number }; practice: { attempts: number; correct: number; accuracy: number }; reviews: { reviews: number; correct: number; accuracy: number }; plans: { totalTasks: number; completedTasks: number; plannedMinutes: number; completedMinutes: number }; dailyActivity: { date: string; attempts: number; correct: number; readingCompleted: number }[]; chapters: { chapterId: number; chapterName: string; totalSections: number; completedSections: number; completedInPeriod: number }[]; knowledge: { pointId: number; pointName: string; mastery: number; attempts: number; correct: number; dueReviewCount: number }[]; diagnosisClosure?: LearningReportDiagnosisClosure | null; wrongRemediation?: LearningReportWrongRemediation | null; srlProcess?: SrlProcessModelView | null }
 export interface LearningNote { id: number; sectionId?: number; knowledgePointId?: number; title: string; content: string; tags: string[]; createdAt?: string; updatedAt?: string }
+export interface NoteCoverageTriplePoint { subject: string; predicate: string; object: string; label: string }
+export interface NoteCoverageAuditResult {
+  noteId: number
+  knowledgePointId?: number | null
+  conceptName: string
+  graphAvailable: boolean
+  coveragePercent: number
+  coveredCount: number
+  totalCount: number
+  coveredPoints: NoteCoverageTriplePoint[]
+  missingPoints: NoteCoverageTriplePoint[]
+  summary: string
+}
+export interface TransferPrior {
+  sourceKnowledgePointId: number
+  sourceKnowledgePointName: string
+  sourceCourseId: number
+  sourceEffectiveMastery: number
+  estimatedPriorPercent: number
+  sharedTerms: string[]
+  notice: string
+}
 export interface LearningBookmark { targetType: 'SECTION' | 'KNOWLEDGE_POINT'; targetId: number; bookmarked: boolean }
 export interface RecommendationItem {
   id: number
@@ -119,6 +141,7 @@ export interface RecommendationItem {
   primaryRoute?: string | null
   courseId?: number | null
   sectionId?: number | null
+  transferPrior?: TransferPrior | null
 }
 export interface LearningBookmarkItem {
   targetType: 'SECTION' | 'KNOWLEDGE_POINT'
@@ -283,7 +306,23 @@ export interface AdminExperimentAssignment { id: number; taskId: number; groupId
 export interface SpacedReviewCard { wrongQuestionId: number; questionId: number; question: string; knowledgePoint?: string; questionType: string; options: { key: string; text: string }[]; wrongCount: number; dueAt: string; previousIntervalMinutes: number; sectionId?: number }
 export interface SpacedReviewResult { attemptId: number; questionId: number; correct: boolean; correctAnswer: string[]; explanation?: string; recallRating: number; intervalMinutes: number; nextDueAt: string; mastered: boolean; consecutiveSuccessfulReviews: number }
 export interface StudyPlanTask { id: number; type: 'REVIEW' | 'READING' | 'PRACTICE'; targetId: number; title: string; detail: string; minutes: number; reason: string; state: 'PENDING' | 'COMPLETED' | 'SKIPPED'; path: string }
-export interface StudyPlan { id: number; date: string; budgetMinutes: number; tasks: StudyPlanTask[] }
+export interface StudyPlan { id: number; date: string; budgetMinutes: number; tasks: StudyPlanTask[]; scheduleMode?: 'BLOCKED' | 'INTERLEAVED' }
+export interface StudyPlanForecastDay { date: string; reviewDueCount: number; flashcardDueCount: number; totalCount: number; estimatedMinutes: number; overloaded: boolean }
+export interface StudyPlanForecast { days: number; totalDueCount: number; peakDate: string; peakEstimatedMinutes: number; items: StudyPlanForecastDay[] }
+export interface QuestionCalibrationItem {
+  questionId: number
+  courseId: number
+  stem: string
+  knowledgePointName?: string | null
+  currentDifficulty: number
+  calibratedDifficulty: number
+  sampleSize: number
+  empiricalPassRate: number
+  pointBiserial: number
+  estimatedDiscrimination: number
+  status: 'LOW_SAMPLE' | 'REVIEW_REQUIRED' | 'TOO_EASY' | 'TOO_HARD' | 'DRIFTED' | 'HEALTHY' | string
+  statusLabel: string
+}
 export interface AdaptivePracticeItem {
   questionId: number
   stem: string
@@ -1693,6 +1732,42 @@ export interface FeynmanTuteeQuizResponse {
   items: FeynmanTuteeQuizItem[]
 }
 
+export interface PedagogicalDimensionView {
+  code: string
+  label: string
+  score: number
+  maxScore: number
+}
+
+export interface PedagogicalRubricView {
+  overallScore: number
+  passed: boolean
+  coachingHint: string
+  dimensions: PedagogicalDimensionView[]
+}
+
+export interface FullTextEvidenceView {
+  docType: string
+  docTypeLabel: string
+  title: string
+  snippet: string
+  score: number
+}
+
+export interface AgentSemanticCacheMetrics {
+  hits: number
+  misses: number
+  hitRate: number
+}
+
+export interface AgentPedagogicalRubricMetrics {
+  auditedRuns: number
+  passedRuns: number
+  avgScore: number
+  passRate: number
+  dimensionAverages: Record<string, number>
+}
+
 export interface AgentObservabilityOverview {
   runtime: AgentObservabilityRuntime
   summary: AgentObservabilitySummary
@@ -1708,6 +1783,8 @@ export interface AgentObservabilityOverview {
   faithfulness?: AgentFaithfulnessMetrics | null
   calibration?: AgentCalibrationMetrics | null
   pedagogyLabStats?: PedagogyLabStat[]
+  semanticCache?: AgentSemanticCacheMetrics | null
+  pedagogicalRubric?: AgentPedagogicalRubricMetrics | null
 }
 
 export type PptPipelineJobStatus =

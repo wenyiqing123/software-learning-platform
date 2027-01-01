@@ -3,7 +3,7 @@ import PomodoroTimer from '../components/PomodoroTimer.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowRight, BookOpenCheck, CalendarDays, CircleAlert, Clock3, RotateCcw, SkipForward, Timer, X } from '@lucide/vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { learningApi, type StudyPlan, type StudyPlanTask } from '../api/client'
+import { learningApi, type StudyPlan, type StudyPlanForecast, type StudyPlanTask } from '../api/client'
 import { useFocusTimer } from '../composables/useFocusTimer'
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
@@ -19,7 +19,9 @@ interface TaskHint {
 const router=useRouter()
 const focusTimer=useFocusTimer()
 const plan=ref<StudyPlan|null>(null)
+const forecast=ref<StudyPlanForecast|null>(null)
 const budget=ref(45)
+const scheduleMode=ref<'BLOCKED'|'INTERLEAVED'>('BLOCKED')
 const loading=ref(true)
 const saving=ref(false)
 const error=ref('')
@@ -65,6 +67,10 @@ async function load(){
     const loaded=await learningApi.studyPlanToday()
     if(seq!==loadSeq) return
     plan.value=loaded;budget.value=loaded.budgetMinutes
+    if(loaded.scheduleMode==='INTERLEAVED'||loaded.scheduleMode==='BLOCKED') scheduleMode.value=loaded.scheduleMode
+    if(typeof learningApi.studyPlanForecast==='function'){
+      learningApi.studyPlanForecast(7).then(res=>{if(seq===loadSeq && res) forecast.value=res}).catch(()=>{})
+    }
   }catch{
     if(seq===loadSeq) error.value='暂时无法读取每日计划，请检查服务连接后重试。'
   }finally{
@@ -76,7 +82,9 @@ async function generate(){
   const seq=++loadSeq
   saving.value=true;error.value='';dismissTaskHint()
   try{
-    const generated=await learningApi.generateStudyPlan(budget.value)
+    const generated = scheduleMode.value === 'INTERLEAVED'
+      ? await learningApi.generateStudyPlan(budget.value, 'INTERLEAVED')
+      : await learningApi.generateStudyPlan(budget.value)
     if(seq===loadSeq) plan.value=generated
   }catch(cause){
     if(seq===loadSeq){const e=cause as {response?:{data?:{message?:string;detail?:string}}};error.value=e.response?.data?.message||e.response?.data?.detail||'计划生成失败，请检查服务连接。'}
@@ -102,6 +110,8 @@ async function action(task:StudyPlanTask,kind:'COMPLETE'|'SKIP'){
     }
   }finally{saving.value=false}
 }
+const forecastMaxMinutes=computed(()=>Math.max(30,...(forecast.value?.items??[]).map(d=>d.estimatedMinutes)))
+function shortDate(dateStr:string){return dateStr.length>=10?dateStr.slice(5):dateStr}
 function label(type:string){return type==='REVIEW'?'间隔复习':type==='READING'?'课程阅读':'针对练习'}
 function startTaskWithFocus(task:StudyPlanTask){
   if(plan.value?.tasks) focusTimer.syncTasks(plan.value.tasks)
@@ -125,7 +135,22 @@ onBeforeUnmount(()=>{
   <div class="page-stack">
     <SectionHeading v-reveal title="每日学习计划" description="按到期复习、未读小节与薄弱题生成；完成对应学习后可标记完成"><button class="button button-outline" :disabled="loading||saving" @click="load"><RotateCcw :size="15"/>刷新</button></SectionHeading>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16"/><span>{{ error }}</span><button class="text-button" @click="load">重试</button></div>
-    <section class="plan-controls workspace-toolbar"><label><Clock3 :size="16"/>每日时间预算<select v-model.number="budget" :disabled="saving"><option :value="15">15 分钟</option><option :value="30">30 分钟</option><option :value="45">45 分钟</option><option :value="60">60 分钟</option><option :value="90">90 分钟</option><option :value="120">120 分钟</option></select></label><button class="button button-dark" :disabled="loading||saving" @click="generate"><CalendarDays :size="15"/>{{ saving?'保存中…':'生成计划' }}</button><div v-if="plan" class="plan-summary"><span>{{ plan.date }}</span><span>已完成 {{ used }} 分钟</span><span>计划 {{ scheduled }} / {{ plan.budgetMinutes }} 分钟</span></div></section>
+    <section class="plan-controls workspace-toolbar"><label><Clock3 :size="16"/>每日时间预算<select v-model.number="budget" :disabled="saving"><option :value="15">15 分钟</option><option :value="30">30 分钟</option><option :value="45">45 分钟</option><option :value="60">60 分钟</option><option :value="90">90 分钟</option><option :value="120">120 分钟</option></select></label><label>编排模式<select v-model="scheduleMode" :disabled="saving" data-testid="study-plan-mode-select"><option value="BLOCKED">集中分块</option><option value="INTERLEAVED">交叉穿插</option></select></label><button class="button button-dark" :disabled="loading||saving" @click="generate"><CalendarDays :size="15"/>{{ saving?'保存中…':'生成计划' }}</button><div v-if="plan" class="plan-summary"><span>{{ plan.date }}</span><span>已完成 {{ used }} 分钟</span><span>计划 {{ scheduled }} / {{ plan.budgetMinutes }} 分钟</span></div></section>
+    <section v-if="forecast?.items?.length" class="plan-forecast-card" data-testid="study-plan-forecast-card">
+      <div class="plan-forecast-head">
+        <strong>未来 {{ forecast.days }} 天复习负荷预测（FSRS-DSR）</strong>
+        <span>累计到期 {{ forecast.totalDueCount }} 项 · 峰值 {{ shortDate(forecast.peakDate) }}（约 {{ forecast.peakEstimatedMinutes }} 分钟）</span>
+      </div>
+      <div class="plan-forecast-bars" role="list" aria-label="未来七天到期负荷">
+        <div v-for="day in forecast.items" :key="day.date" class="plan-forecast-col" role="listitem" :title="`${day.date}：错题 ${day.reviewDueCount} 项，闪卡 ${day.flashcardDueCount} 张，预计 ${day.estimatedMinutes} 分钟`">
+          <span class="plan-forecast-val">{{ day.totalCount }}</span>
+          <div class="plan-forecast-track">
+            <span class="plan-forecast-fill" :class="{ 'is-overloaded': day.overloaded }" :style="{ height: `${Math.max(day.totalCount > 0 ? 12 : 4, Math.round((day.estimatedMinutes / forecastMaxMinutes) * 100))}%` }"></span>
+          </div>
+          <span class="plan-forecast-date">{{ shortDate(day.date) }}</span>
+        </div>
+      </div>
+    </section>
     <section v-if="showReflectionBanner" class="plan-reflection-banner" role="status" data-testid="plan-srl-reflection-banner">
       <span>今日计划阶段任务已完成，前往认知诊断重新评估掌握增益</span>
       <RouterLink class="button button-outline button-small" to="/recommendations">前往再诊断<ArrowRight :size="14"/></RouterLink>
@@ -185,6 +210,16 @@ onBeforeUnmount(()=>{
 .plan-focus-start-btn:hover{background:var(--surface-tint);border-color:var(--border-focus)}
 .plan-adopted-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:var(--radius-pill);background:var(--accent-soft);color:var(--accent-strong);font-size:12px;font-weight:600;white-space:nowrap}
 .plan-reflection-banner{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:12px 16px;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 28%,var(--border-default));border-radius:var(--radius-md);color:var(--accent-strong);font-size:13px;font-weight:600}
+.plan-forecast-card{display:grid;gap:10px;padding:14px 16px;background:var(--surface);border:1px solid var(--border-soft);border-radius:var(--radius-md);font-variant-numeric:tabular-nums}
+.plan-forecast-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px;color:var(--text)}
+.plan-forecast-head span{color:var(--text-muted);font-size:12px}
+.plan-forecast-bars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;align-items:end}
+.plan-forecast-col{display:grid;gap:4px;justify-items:center}
+.plan-forecast-val{font-size:12px;color:var(--text);font-weight:600}
+.plan-forecast-track{width:100%;max-width:34px;height:68px;display:flex;align-items:flex-end;background:var(--surface-soft);border-radius:var(--radius-xs);overflow:hidden}
+.plan-forecast-fill{width:100%;border-radius:var(--radius-xs);background:var(--accent);transition:height var(--motion)}
+.plan-forecast-fill.is-overloaded{background:var(--warning)}
+.plan-forecast-date{font-size:12px;color:var(--text-muted)}
 .plan-hint-toast{position:fixed;right:24px;bottom:24px;z-index:1200;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:12px;width:min(420px,calc(100vw - 32px));padding:12px 16px;color:var(--text);background:var(--surface);border:1px solid color-mix(in srgb,var(--warning) 45%,var(--border-default));border-left:4px solid var(--warning);border-radius:var(--radius-md);box-shadow:var(--shadow-md)}
 .plan-hint-icon{margin-top:2px;color:var(--warning);flex-shrink:0}
 .plan-hint-copy{min-width:0}

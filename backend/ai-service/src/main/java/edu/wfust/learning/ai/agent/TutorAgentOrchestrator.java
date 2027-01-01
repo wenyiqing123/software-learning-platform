@@ -609,6 +609,7 @@ public class TutorAgentOrchestrator {
                     Duration.ofMillis(Math.min(2_500L, Math.max(500L, reqCtx.remainingTimeout().toMillis() / 3)))
             );
             String fullTextBrief = TutorTurnPrefetchService.formatFullTextRecallBlock(prefetched.fullTextHits());
+            reqCtx.setFullTextEvidence(toFullTextEvidenceViews(prefetched.fullTextHits()));
             applyWorkspacePrefetch(reqCtx, prefetched.workspaceFiles());
             boolean hasPersistedHistory = prefetched.hasPersistedHistory();
             if (hasPersistedHistory) {
@@ -899,6 +900,7 @@ public class TutorAgentOrchestrator {
                 Duration.ofMillis(Math.min(2_500L, Math.max(500L, reqCtx.remainingTimeout().toMillis() / 3)))
         );
         final String streamFullTextBrief = TutorTurnPrefetchService.formatFullTextRecallBlock(prefetched.fullTextHits());
+        reqCtx.setFullTextEvidence(toFullTextEvidenceViews(prefetched.fullTextHits()));
         applyWorkspacePrefetch(reqCtx, prefetched.workspaceFiles());
         boolean hasPersistedHistory = prefetched.hasPersistedHistory();
         if (hasPersistedHistory) {
@@ -1723,6 +1725,13 @@ public class TutorAgentOrchestrator {
         } else if (isDocOrLocalWorkspaceTurn(reqCtx.intentRoute(), request)) {
             appendWorkspaceTailDirective(text, request, reqCtx);
         }
+        if (!oneHopHitl && (socraticTurn || (request != null && "SOCRATIC".equalsIgnoreCase(request.pedagogicalOverride())))) {
+            var pressure = edu.wfust.learning.common.pedagogy.ScaffoldingCollapseGuard
+                    .detectPressure(request == null ? "" : request.effectiveQuestion());
+            if (pressure.pressureDetected()) {
+                text.append("\n\n").append(edu.wfust.learning.common.pedagogy.ScaffoldingCollapseGuard.antiCollapseDirective());
+            }
+        }
 
         List<ContentBlock> blocks = new ArrayList<>();
         blocks.add(TextBlock.builder().text(text.toString().trim()).build());
@@ -2223,10 +2232,33 @@ public class TutorAgentOrchestrator {
             }
         }
 
+        boolean antiCollapseActive = reqCtx.socraticMode()
+                || (request != null && "SOCRATIC".equalsIgnoreCase(request.pedagogicalOverride()));
+        String finalVerifiedAnswer = verifiedAnswer;
+        if (antiCollapseActive) {
+            var collapseAudit = edu.wfust.learning.common.pedagogy.ScaffoldingCollapseGuard
+                    .auditReply(verifiedAnswer, true);
+            if (collapseAudit.collapsed()) {
+                finalVerifiedAnswer = verifiedAnswer + edu.wfust.learning.common.pedagogy.ScaffoldingCollapseGuard.recoveryFooter();
+            }
+        }
+
+        AnswerResponse.PedagogicalRubricView pedagogicalRubricView = null;
+        if (!finalState.isResumableState()) {
+            var rubricResult = TutorPostAuditCoordinator.auditPedagogy(request, reqCtx, finalVerifiedAnswer);
+            if (rubricResult != null) {
+                pedagogicalRubricView = AnswerResponse.PedagogicalRubricView.from(rubricResult);
+                if (observabilityStore != null) {
+                    observabilityStore.recordPedagogicalRubric(rubricResult);
+                }
+            }
+        }
+        List<AnswerResponse.FullTextEvidenceView> fullTextEvidence = reqCtx.fullTextEvidence();
+
         return new AnswerResponse(
                 request.question(),
                 request.mode(),
-                verifiedAnswer,
+                finalVerifiedAnswer,
                 reqCtx.entities(),
                 allowedTriples,
                 matched,
@@ -2255,8 +2287,24 @@ public class TutorAgentOrchestrator {
                 finalState.isResumableState(),
                 reqCtx.scaffoldView(),
                 auditView,
-                patchView
+                patchView,
+                null,
+                pedagogicalRubricView,
+                fullTextEvidence.isEmpty() ? null : fullTextEvidence
         );
+    }
+
+    private static List<AnswerResponse.FullTextEvidenceView> toFullTextEvidenceViews(
+            List<LearningContextClient.FullTextRecallHit> hits
+    ) {
+        if (hits == null || hits.isEmpty()) {
+            return List.of();
+        }
+        return hits.stream()
+                .filter(h -> h != null && h.title() != null && !h.title().isBlank())
+                .map(h -> new AnswerResponse.FullTextEvidenceView(
+                        h.docType(), h.docTypeLabel(), h.title(), h.snippet(), h.score()))
+                .toList();
     }
 
     private FaithfulnessModels.FaithfulnessAuditReport auditFaithfulness(

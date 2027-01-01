@@ -200,7 +200,9 @@ const hasAnySample = computed(() => {
   )
   const hasFaithfulnessSamples = Boolean((data.faithfulness?.auditedRuns ?? 0) > 0)
   const hasCalibrationSamples = Boolean((data.calibration?.totalChecks ?? 0) > 0)
-  return data.summary.totalRuns > 0 || data.hitl.totalProposals > 0 || data.recentTraces.length > 0 || hasResilienceSamples || hasScaffoldingSamples || hasFaithfulnessSamples || hasCalibrationSamples
+  const hasSemanticCacheSamples = Boolean(((data.semanticCache?.hits ?? 0) + (data.semanticCache?.misses ?? 0)) > 0)
+  const hasRubricSamples = Boolean((data.pedagogicalRubric?.auditedRuns ?? 0) > 0)
+  return data.summary.totalRuns > 0 || data.hitl.totalProposals > 0 || data.recentTraces.length > 0 || hasResilienceSamples || hasScaffoldingSamples || hasFaithfulnessSamples || hasCalibrationSamples || hasSemanticCacheSamples || hasRubricSamples
 })
 
 const SCAFFOLD_MATRIX_STAGES = [
@@ -299,6 +301,51 @@ function heatmapCellStyle(count: number, maxCount: number) {
     backgroundColor: `color-mix(in srgb, var(--accent) ${intensity}%, var(--surface-soft))`,
   }
 }
+
+const RUBRIC_DIMENSION_LABELS: Record<string, string> = {
+  mistake_identification: '错因识别',
+  mistake_location: '错位定位',
+  providing_guidance: '启发引导',
+  non_spoiler: '防直接泄密',
+  actionability: '行动可执行性',
+  coherence: '逻辑连贯',
+  tone_humanness: '语气与鼓励',
+  grounding_alignment: '证据锚定',
+}
+
+const semanticCachePanel = computed(() => {
+  const raw = overview.value?.semanticCache
+  if (!raw) return null
+  const total = (raw.hits ?? 0) + (raw.misses ?? 0)
+  if (total <= 0) return null
+  return {
+    hits: raw.hits ?? 0,
+    misses: raw.misses ?? 0,
+    total,
+    hitRate: raw.hitRate ?? 0,
+  }
+})
+
+const pedagogicalRubricPanel = computed(() => {
+  const raw = overview.value?.pedagogicalRubric
+  if (!raw || (raw.auditedRuns ?? 0) <= 0) return null
+  const dims = Object.entries(RUBRIC_DIMENSION_LABELS).map(([code, label]) => {
+    const avg = Number(raw.dimensionAverages?.[code] ?? 0)
+    return {
+      code,
+      label,
+      avgText: avg.toFixed(2),
+      pct: Math.max(0, Math.min(100, Math.round((avg / 2) * 100))),
+    }
+  })
+  return {
+    auditedRuns: raw.auditedRuns ?? 0,
+    passedRuns: raw.passedRuns ?? 0,
+    avgScore: raw.avgScore ?? 0,
+    passRate: raw.passRate ?? 0,
+    dims,
+  }
+})
 
 const calibrationPanel = computed(() => {
   const raw = overview.value?.calibration
@@ -1225,8 +1272,47 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
+        <section
+          v-if="showPedagogySection && (pedagogicalRubricPanel || semanticCachePanel)"
+          class="obs-panel"
+          aria-label="教学法八维审计与语义缓存命中"
+          data-testid="agent-obs-rubric-cache-card"
+        >
+          <header class="obs-panel-head">
+            <h2>MRBench 教学法八维审计与 MeanCache 语义缓存</h2>
+            <span v-if="semanticCachePanel" class="obs-feynman-badge">
+              缓存命中 {{ semanticCachePanel.hits }} / {{ semanticCachePanel.total }}（{{ semanticCachePanel.hitRate }}%）
+            </span>
+          </header>
+          <div v-if="pedagogicalRubricPanel" class="obs-rubric-summary-row">
+            <span class="obs-subagent-chip">
+              <strong>在线审计样本</strong>
+              <span>{{ pedagogicalRubricPanel.auditedRuns }} 次</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>平均综合得分</strong>
+              <span>{{ pedagogicalRubricPanel.avgScore }} 分</span>
+            </span>
+            <span class="obs-subagent-chip">
+              <strong>八维达标率</strong>
+              <span>{{ pedagogicalRubricPanel.passRate }}%</span>
+            </span>
+          </div>
+          <div v-if="pedagogicalRubricPanel" class="obs-intent-bars">
+            <div v-for="dim in pedagogicalRubricPanel.dims" :key="dim.code" class="obs-intent-bar-row">
+              <div class="obs-intent-bar-label">
+                <span>{{ dim.label }}</span>
+                <span class="obs-intent-bar-count">{{ dim.avgText }} / 2.00</span>
+              </div>
+              <div class="obs-intent-track">
+                <span class="obs-intent-fill" :style="{ width: `${dim.pct}%` }"></span>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <p
-          v-if="obsSectionTab === 'pedagogy' && !faithfulnessPanel && !scaffoldingPanel && !calibrationPanel"
+          v-if="obsSectionTab === 'pedagogy' && !faithfulnessPanel && !scaffoldingPanel && !calibrationPanel && !pedagogicalRubricPanel && !semanticCachePanel"
           class="obs-panel obs-empty-inline"
         >
           当前快照暂未记录符号忠实度核验与元认知支架样本。
@@ -2453,5 +2539,12 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 600;
   background: var(--surface-soft);
+}
+
+.obs-rubric-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 </style>

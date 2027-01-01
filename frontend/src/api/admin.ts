@@ -19,6 +19,7 @@ import type {
   PptPipelineCommitRequest,
   PptPipelineJobSummary,
   PptPipelineJobView,
+  QuestionCalibrationItem,
   TeacherQaDraftRequest,
   TeacherQaDraftResponse,
   TeacherQaExtractRequest,
@@ -230,4 +231,12 @@ export async function streamPptPipelineJob(
 
 export const getMisconceptionOverlay = (params?: { days?: number; courseId?: number }) =>
   api.get<MisconceptionOverlayResponse>('/admin/teaching-dashboard/misconception-overlay', { params }).then((r) => r.data)
+
+export const fetchQuestionBankCalibration = (courseId?: number) =>
+  api.get<QuestionCalibrationItem[]>('/admin/question-bank/calibration', {
+    params: courseId ? { courseId } : undefined,
+  }).then((r) => r.data)
+
+export const applyQuestionBankCalibration = (questionId: number) =>
+  api.post<QuestionCalibrationItem>(`/admin/question-bank/calibration/${questionId}/apply`).then((r) => r.data)
 

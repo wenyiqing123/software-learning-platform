@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, apiError, type Course, type QuestionBankImportResult, type QuestionBankPreviewQuestion, type QuestionBankVersion } from '../api/client'
+import { api, apiError, type Course, type QuestionBankImportResult, type QuestionBankPreviewQuestion, type QuestionBankVersion, type QuestionCalibrationItem } from '../api/client'
 import { buildQuestionBankTemplateJson, formatFeedbackSourceLabel, hasFeedbackContextSignal, parseTeachingFeedbackQuery } from '../domain/teachingFeedback'
 import SectionHeading from '../components/SectionHeading.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -33,6 +33,54 @@ const previewVersionId = ref<number | null>(null)
 const previewQuestions = ref<QuestionBankPreviewQuestion[]>([])
 const previewLoading = ref(false)
 const previewError = ref('')
+const calibrationItems = ref<QuestionCalibrationItem[]>([])
+const calibrationLoading = ref(false)
+const calibrationBusyId = ref<number | null>(null)
+const calibrationError = ref('')
+const calibrationOpen = ref(false)
+
+async function loadCalibration() {
+  if (!selectedCourseId.value) { calibrationItems.value = []; return }
+  calibrationLoading.value = true
+  calibrationError.value = ''
+  try {
+    const res = await api.get<QuestionCalibrationItem[]>('/admin/question-bank/calibration', {
+      params: { courseId: selectedCourseId.value },
+    })
+    calibrationItems.value = Array.isArray(res?.data) ? res.data : []
+  } catch (cause) {
+    calibrationError.value = apiError(cause, '暂时无法读取题库实证标定结果。')
+  } finally {
+    calibrationLoading.value = false
+  }
+}
+
+async function applyCalibration(questionId: number) {
+  if (calibrationBusyId.value !== null) return
+  calibrationBusyId.value = questionId
+  calibrationError.value = ''
+  try {
+    const res = await api.post<QuestionCalibrationItem>(`/admin/question-bank/calibration/${questionId}/apply`)
+    const updated = res?.data
+    if (updated) {
+      calibrationItems.value = calibrationItems.value.map(item =>
+        item.questionId === questionId ? updated : item,
+      )
+    }
+    notice.value = `题目 #${questionId} 难度已校准并同步影响自适应选题。`
+  } catch (cause) {
+    calibrationError.value = apiError(cause, '难度校准失败。')
+  } finally {
+    calibrationBusyId.value = null
+  }
+}
+
+function toggleCalibrationPanel() {
+  calibrationOpen.value = !calibrationOpen.value
+  if (calibrationOpen.value) {
+    void loadCalibration()
+  }
+}
 const importProgress = useObservableProgress({
   mode: 'determinate',
   delayMs: 150,
@@ -331,7 +379,7 @@ async function readFile(event: Event) {
   }
 }
 
-watch(selectedCourseId, () => { selectedVersionId.value = undefined; importResult.value = undefined; importProgress.reset(); void loadVersions() })
+watch(selectedCourseId, () => { selectedVersionId.value = undefined; importResult.value = undefined; importProgress.reset(); void loadVersions(); if (calibrationOpen.value) void loadCalibration() })
 onMounted(async () => {
   loading.value = true
   await loadCourses()
@@ -419,6 +467,57 @@ onMounted(async () => {
           @fill-import-json="(text) => { questionsJson = text; notice = '已将图谱变式题草稿填入导入区，请人工审校后导入草稿版本。' }"
         />
       </div>
+      <section class="question-bank-panel calibration-panel" data-testid="question-bank-calibration-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">PSYCHOMETRIC CALIBRATION</p>
+            <h2>EduCAT 题库实证标定（通过率 p · 区分度 r_pb）</h2>
+          </div>
+          <button type="button" class="template-button" data-testid="question-bank-calibration-toggle" @click="toggleCalibrationPanel">
+            {{ calibrationOpen ? '收起标定' : '加载标定报告' }}
+          </button>
+        </div>
+        <template v-if="calibrationOpen">
+          <p v-if="calibrationError" class="preview-error">{{ calibrationError }}</p>
+          <p v-else-if="calibrationLoading" class="field-hint">正在汇总真实作答样本计算通过率与点二列区分度…</p>
+          <p v-else-if="!calibrationItems.length" class="field-hint">当前课程暂无启用题目。</p>
+          <div v-else class="calibration-table-wrap">
+            <table class="calibration-table">
+              <thead>
+                <tr>
+                  <th>题目</th>
+                  <th>样本数</th>
+                  <th>通过率 p</th>
+                  <th>区分度 r_pb</th>
+                  <th>当前 / 建议难度</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in calibrationItems" :key="item.questionId">
+                  <td class="calibration-stem">{{ item.stem }}</td>
+                  <td>{{ item.sampleSize }}</td>
+                  <td>{{ Math.round(item.empiricalPassRate * 100) }}%</td>
+                  <td>{{ item.pointBiserial.toFixed(2) }}</td>
+                  <td>{{ item.currentDifficulty }} → {{ item.calibratedDifficulty }}</td>
+                  <td><span class="status-tag" :class="item.status === 'HEALTHY' ? 'published' : (item.status === 'REVIEW_REQUIRED' ? 'archived' : 'draft')">{{ item.statusLabel }}</span></td>
+                  <td>
+                    <button
+                      type="button"
+                      class="text-button"
+                      :disabled="item.sampleSize < 5 || item.currentDifficulty === item.calibratedDifficulty || calibrationBusyId === item.questionId"
+                      @click="applyCalibration(item.questionId)"
+                    >
+                      {{ calibrationBusyId === item.questionId ? '应用中…' : '一键校准' }}
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+      </section>
       <section v-if="workspaceView !== 'import'" class="version-list"><div class="panel-heading"><div><p class="eyebrow">VERSION HISTORY</p><h2>版本记录</h2></div></div><RealProgressBar data-testid="question-bank-publish-progress" :visible="publishing" mode="indeterminate" size="compact" :show-percentage="false" label="正在发布题库版本并归档旧版本…" :detail="`已等待 ${publishElapsed}s`" /><div v-if="!versions.length" class="empty-state">暂无题库版本，请先创建导入草稿。</div><div v-else class="version-table"><div v-for="version in versions" :key="version.id" class="version-row"><div><strong>{{ version.versionName }}</strong><small>{{ version.sourceFilename || '未填写来源文件' }} · {{ version.questionCount }} 条题目</small></div><span :class="['status-tag', version.status.toLowerCase()]">{{ version.status === 'DRAFT' ? '草稿' : version.status === 'PUBLISHED' ? '已发布' : '已归档' }}</span><div class="version-row-actions"><button type="button" class="text-button" :data-testid="'preview-version-' + version.id" @click="togglePreview(version.id)">{{ previewVersionId === version.id ? '收起题目' : '预览题目' }}</button><button v-if="version.status === 'DRAFT'" class="text-button" :aria-label="'发布题库版本 ' + version.id" :disabled="working || version.questionCount === 0" @click="publishVersion(version.id)">发布版本</button></div></div></div>
       <div v-if="previewVersionId !== null" class="version-preview-panel" data-testid="version-preview-panel">
         <h3>版本 #{{ previewVersionId }} 题目明细</h3>
@@ -451,5 +550,5 @@ onMounted(async () => {
 <style scoped>
 .question-bank-page{min-width:0;font-variant-numeric:tabular-nums}
 .variant-factory-anchor{border-radius:var(--radius-md);transition:box-shadow var(--motion)}.variant-factory-anchor.is-highlighted{box-shadow:var(--focus-ring)}.question-bank-toolbar,.question-bank-panel,.version-list,.import-result{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);box-shadow:var(--shadow-sm)}
-.question-bank-toolbar{display:flex;gap:16px;flex-wrap:wrap;align-items:end;padding:16px 20px}.workspace-tabs{display:inline-flex;gap:4px;max-width:100%;overflow-x:auto;margin-left:auto;padding:3px;background:var(--surface-soft);border:1px solid var(--border-default);border-radius:var(--radius-sm)}.workspace-tab{min-height:30px;padding:4px 12px;color:var(--text-muted);background:transparent;border:0;border-radius:var(--radius-xs);font-size:12px;font-weight:600;cursor:pointer}.workspace-tab.active{color:var(--accent-strong);background:var(--surface)}.import-head-actions,.version-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.template-button{min-height:32px;padding:4px 12px;color:var(--accent-strong);background:var(--accent-soft);border:1px solid var(--border-focus);border-radius:var(--radius-sm);font-size:12px;cursor:pointer}.precheck-banner{padding:12px;background:var(--warning-soft);border-radius:var(--radius-sm);font-size:12px;color:var(--warning-strong);overflow-wrap:anywhere}.precheck-banner.ok{background:var(--accent-soft);color:var(--accent-strong)}.precheck-banner ul{margin:6px 0 0;padding-left:20px}.version-preview-panel{margin-top:12px;min-width:0;padding:16px;background:var(--surface-soft);border-radius:var(--radius-sm)}.version-preview-panel h3{margin:0 0 10px;font-size:14px}.preview-error{color:var(--danger);font-size:12px}.preview-question-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}.preview-question-item{display:grid;gap:4px;min-width:0;padding:12px;background:var(--surface);border:1px solid var(--border-soft);border-radius:var(--radius-xs);font-size:13px;overflow-wrap:anywhere}.preview-question-meta{display:flex;flex-wrap:wrap;gap:8px;color:var(--text-muted);font-size:12px}.question-bank-toolbar label,.question-bank-panel label:not(.file-button){display:grid;gap:6px;min-width:0;color:var(--text-muted);font-size:12px}.question-bank-toolbar select,.question-bank-panel input:not([type=file]),.question-bank-panel textarea{border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:inherit;min-width:0;max-width:100%}.question-bank-toolbar select,.question-bank-panel input:not([type=file]){min-height:36px;padding:0 12px}.question-bank-columns{display:grid;grid-template-columns:minmax(260px,.7fr) minmax(380px,1.3fr);gap:16px}.question-bank-panel,.version-list{display:grid;gap:16px;padding:var(--card-padding)}.panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.panel-heading h2,.version-list h2{margin:0;color:var(--text);font-size:15px}.question-bank-panel textarea{width:100%;max-height:240px;overflow-y:auto;resize:vertical;padding:12px;line-height:1.55}.primary-button{min-height:36px;border:0;border-radius:var(--radius-sm);padding:0 16px;background:var(--accent);color:var(--surface);cursor:pointer}.primary-button:hover:not(:disabled){background:var(--accent-strong)}.primary-button:disabled,.text-button:disabled{opacity:.5;cursor:not-allowed}.field-hint{margin:0;color:var(--text-muted);font-size:12px;line-height:1.6}.file-button{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid var(--border-default);border-radius:var(--radius-sm);color:var(--text);cursor:pointer}.file-button:focus-within{outline:2px solid var(--accent);outline-offset:2px}.file-button input{position:absolute;width:1px;height:1px;opacity:0}.import-result{padding:16px;color:var(--text);font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.import-result ul{margin:10px 0 0;padding-left:20px;color:var(--danger)}.version-list{margin-top:16px}.version-table{display:grid}.version-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:16px;min-width:0;padding:12px 0;border-top:1px solid var(--border-soft);overflow-wrap:anywhere}.version-row strong,.version-row small{display:block}.version-row small{margin-top:4px;color:var(--text-muted);font-size:12px}.status-tag{padding:4px 7px;border-radius:var(--radius-sm);font-size:12px}.status-tag.draft{background:var(--warning-soft);color:var(--warning)}.status-tag.published{background:var(--accent-soft);color:var(--accent)}.status-tag.archived{background:var(--surface-soft);color:var(--text-muted)}.text-button{border:0;background:transparent;color:var(--accent);cursor:pointer;font:inherit;font-size:12px}.success{border-color:var(--accent-soft);color:var(--accent)}.bank-feedback-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;padding:12px 16px;background:var(--accent-soft);border:1px solid var(--border-focus);border-radius:var(--radius-sm)}.bank-feedback-copy{display:grid;gap:3px;min-width:0;flex:1 1 260px;overflow-wrap:anywhere}.bank-feedback-copy strong{color:var(--accent-strong);font-size:13px}.bank-feedback-copy span{color:var(--text);font-size:12px}.bank-feedback-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}@media(max-width:1020px){.question-bank-columns{grid-template-columns:1fr}}@media(max-width:760px){.version-row{grid-template-columns:1fr auto}.version-row .text-button{grid-column:1/-1;justify-self:start}}@media(max-width:620px){.question-bank-toolbar,.question-bank-panel,.version-list,.import-result{padding:var(--card-padding)}.question-bank-toolbar label{width:100%}.workspace-tabs{margin-left:0}}
+.question-bank-toolbar{display:flex;gap:16px;flex-wrap:wrap;align-items:end;padding:16px 20px}.workspace-tabs{display:inline-flex;gap:4px;max-width:100%;overflow-x:auto;margin-left:auto;padding:3px;background:var(--surface-soft);border:1px solid var(--border-default);border-radius:var(--radius-sm)}.workspace-tab{min-height:30px;padding:4px 12px;color:var(--text-muted);background:transparent;border:0;border-radius:var(--radius-xs);font-size:12px;font-weight:600;cursor:pointer}.workspace-tab.active{color:var(--accent-strong);background:var(--surface)}.import-head-actions,.version-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.template-button{min-height:32px;padding:4px 12px;color:var(--accent-strong);background:var(--accent-soft);border:1px solid var(--border-focus);border-radius:var(--radius-sm);font-size:12px;cursor:pointer}.precheck-banner{padding:12px;background:var(--warning-soft);border-radius:var(--radius-sm);font-size:12px;color:var(--warning-strong);overflow-wrap:anywhere}.precheck-banner.ok{background:var(--accent-soft);color:var(--accent-strong)}.precheck-banner ul{margin:6px 0 0;padding-left:20px}.version-preview-panel{margin-top:12px;min-width:0;padding:16px;background:var(--surface-soft);border-radius:var(--radius-sm)}.version-preview-panel h3{margin:0 0 10px;font-size:14px}.preview-error{color:var(--danger);font-size:12px}.preview-question-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}.preview-question-item{display:grid;gap:4px;min-width:0;padding:12px;background:var(--surface);border:1px solid var(--border-soft);border-radius:var(--radius-xs);font-size:13px;overflow-wrap:anywhere}.preview-question-meta{display:flex;flex-wrap:wrap;gap:8px;color:var(--text-muted);font-size:12px}.question-bank-toolbar label,.question-bank-panel label:not(.file-button){display:grid;gap:6px;min-width:0;color:var(--text-muted);font-size:12px}.question-bank-toolbar select,.question-bank-panel input:not([type=file]),.question-bank-panel textarea{border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:inherit;min-width:0;max-width:100%}.question-bank-toolbar select,.question-bank-panel input:not([type=file]){min-height:36px;padding:0 12px}.question-bank-columns{display:grid;grid-template-columns:minmax(260px,.7fr) minmax(380px,1.3fr);gap:16px}.question-bank-panel,.version-list{display:grid;gap:16px;padding:var(--card-padding)}.panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.panel-heading h2,.version-list h2{margin:0;color:var(--text);font-size:15px}.question-bank-panel textarea{width:100%;max-height:240px;overflow-y:auto;resize:vertical;padding:12px;line-height:1.55}.primary-button{min-height:36px;border:0;border-radius:var(--radius-sm);padding:0 16px;background:var(--accent);color:var(--surface);cursor:pointer}.primary-button:hover:not(:disabled){background:var(--accent-strong)}.primary-button:disabled,.text-button:disabled{opacity:.5;cursor:not-allowed}.field-hint{margin:0;color:var(--text-muted);font-size:12px;line-height:1.6}.file-button{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid var(--border-default);border-radius:var(--radius-sm);color:var(--text);cursor:pointer}.file-button:focus-within{outline:2px solid var(--accent);outline-offset:2px}.file-button input{position:absolute;width:1px;height:1px;opacity:0}.import-result{padding:16px;color:var(--text);font-size:12px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.import-result ul{margin:10px 0 0;padding-left:20px;color:var(--danger)}.version-list{margin-top:16px}.version-table{display:grid}.version-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:16px;min-width:0;padding:12px 0;border-top:1px solid var(--border-soft);overflow-wrap:anywhere}.version-row strong,.version-row small{display:block}.version-row small{margin-top:4px;color:var(--text-muted);font-size:12px}.status-tag{padding:4px 7px;border-radius:var(--radius-sm);font-size:12px}.status-tag.draft{background:var(--warning-soft);color:var(--warning)}.status-tag.published{background:var(--accent-soft);color:var(--accent)}.status-tag.archived{background:var(--surface-soft);color:var(--text-muted)}.text-button{border:0;background:transparent;color:var(--accent);cursor:pointer;font:inherit;font-size:12px}.success{border-color:var(--accent-soft);color:var(--accent)}.bank-feedback-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;padding:12px 16px;background:var(--accent-soft);border:1px solid var(--border-focus);border-radius:var(--radius-sm)}.bank-feedback-copy{display:grid;gap:3px;min-width:0;flex:1 1 260px;overflow-wrap:anywhere}.bank-feedback-copy strong{color:var(--accent-strong);font-size:13px}.bank-feedback-copy span{color:var(--text);font-size:12px}.bank-feedback-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.calibration-panel{margin-top:16px}.calibration-table-wrap{width:100%;overflow-x:auto}.calibration-table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}.calibration-table th,.calibration-table td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--border-soft);white-space:nowrap}.calibration-table th{color:var(--text-muted);font-weight:600;background:var(--surface-soft)}.calibration-stem{max-width:280px;overflow:hidden;text-overflow:ellipsis}@media(max-width:1020px){.question-bank-columns{grid-template-columns:1fr}}@media(max-width:760px){.version-row{grid-template-columns:1fr auto}.version-row .text-button{grid-column:1/-1;justify-self:start}}@media(max-width:620px){.question-bank-toolbar,.question-bank-panel,.version-list,.import-result{padding:var(--card-padding)}.question-bank-toolbar label{width:100%}.workspace-tabs{margin-left:0}}
 </style>

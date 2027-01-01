@@ -134,6 +134,8 @@ public final class AgentExecutionModels {
         private final CopyOnWriteArrayList<PythonKnowledgeResponse.CommunitySummaryHit> communitySummaries =
                 new CopyOnWriteArrayList<>();
         private final Set<String> communityKeys = ConcurrentHashMap.newKeySet();
+        private final CopyOnWriteArrayList<edu.wfust.learning.ai.AnswerResponse.FullTextEvidenceView> fullTextEvidence =
+                new CopyOnWriteArrayList<>();
 
         public StudentRequestContext(
                 String userId,
@@ -314,6 +316,21 @@ public final class AgentExecutionModels {
 
         public List<PythonKnowledgeResponse.CommunitySummaryHit> communitySummaries() {
             return List.copyOf(communitySummaries);
+        }
+
+        public void setFullTextEvidence(List<edu.wfust.learning.ai.AnswerResponse.FullTextEvidenceView> items) {
+            fullTextEvidence.clear();
+            if (items != null) {
+                for (var item : items) {
+                    if (item != null && item.title() != null && !item.title().isBlank()) {
+                        fullTextEvidence.add(item);
+                    }
+                }
+            }
+        }
+
+        public List<edu.wfust.learning.ai.AnswerResponse.FullTextEvidenceView> fullTextEvidence() {
+            return List.copyOf(fullTextEvidence);
         }
 
         public List<PythonTriple> allowedTriples() {

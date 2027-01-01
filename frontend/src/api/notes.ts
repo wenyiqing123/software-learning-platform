@@ -1,5 +1,5 @@
 import { api } from './http'
-import type { LearningBookmark, LearningBookmarkItem, LearningNote } from './types'
+import type { LearningBookmark, LearningBookmarkItem, LearningNote, NoteCoverageAuditResult } from './types'
 
 export const notes = (params?: { sectionId?: number; knowledgePointId?: number }) =>
   api.get<LearningNote[]>('/learning/notes', { params }).then((r) => r.data)
@@ -18,3 +18,6 @@ export const bookmarksList = () =>
 
 export const setBookmark = (payload: { sectionId?: number; knowledgePointId?: number; bookmarked: boolean }) =>
   api.put<LearningBookmark>('/learning/bookmarks', payload).then((r) => r.data)
+
+export const auditNoteCoverage = (noteId: number) =>
+  api.post<NoteCoverageAuditResult>(`/learning/notes/${noteId}/coverage-audit`).then((r) => r.data)

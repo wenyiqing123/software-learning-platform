@@ -117,6 +117,20 @@ public interface StudyPlanMapper {
           AND (COALESCE(m.peak_mastery, 0) >= 60 OR COALESCE(m.mastery_score, 0) >= 60)
         """)
     List<Long> unlockedKnowledgePointIds(@Param("userId") long userId);
+    @Select("""
+        SELECT s.due_at
+        FROM spaced_review_schedule s
+        JOIN wrong_question w ON w.id = s.wrong_question_id AND w.status <> 'MASTERED'
+        WHERE s.user_id = #{userId} AND s.state = 'ACTIVE' AND s.due_at < #{endExclusive}
+        """)
+    List<LocalDateTime> activeReviewDueDates(@Param("userId") long userId, @Param("endExclusive") LocalDateTime endExclusive);
+    @Select("""
+        SELECT fr.next_due_at
+        FROM flashcard_review_state fr
+        JOIN knowledge_point kp ON kp.id = fr.knowledge_point_id AND kp.enabled = TRUE
+        WHERE fr.user_id = #{userId} AND fr.next_due_at IS NOT NULL AND fr.next_due_at < #{endExclusive}
+        """)
+    List<LocalDateTime> flashcardDueDates(@Param("userId") long userId, @Param("endExclusive") LocalDateTime endExclusive);
     record PlanRow(Long id,Long userId,LocalDate planDate,Integer budgetMinutes) { }
     record TaskRow(Long id,Long planId,Long userId,String type,Long targetId,String title,String detail,Integer minutes,String reason,String state,Integer sortOrder,Long courseId) { }
     class ReviewCandidate {

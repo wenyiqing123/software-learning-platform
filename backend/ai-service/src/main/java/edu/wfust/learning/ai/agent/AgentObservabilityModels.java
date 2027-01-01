@@ -499,6 +499,34 @@ public final class AgentObservabilityModels {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
+    public record SemanticCacheMetrics(
+            long hits,
+            long misses,
+            double hitRate
+    ) {
+        public static SemanticCacheMetrics empty() {
+            return new SemanticCacheMetrics(0L, 0L, 0.0);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PedagogicalRubricMetrics(
+            long auditedRuns,
+            long passedRuns,
+            double avgScore,
+            double passRate,
+            Map<String, Double> dimensionAverages
+    ) {
+        public PedagogicalRubricMetrics {
+            dimensionAverages = dimensionAverages == null ? Map.of() : Map.copyOf(dimensionAverages);
+        }
+
+        public static PedagogicalRubricMetrics empty() {
+            return new PedagogicalRubricMetrics(0L, 0L, 0.0, 0.0, Map.of());
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record OverviewResponse(
             RuntimeHealth runtime,
             SummaryMetrics summary,
@@ -513,7 +541,9 @@ public final class AgentObservabilityModels {
             @JsonInclude(JsonInclude.Include.NON_NULL) ScaffoldingMetrics scaffolding,
             @JsonInclude(JsonInclude.Include.NON_NULL) FaithfulnessMetrics faithfulness,
             @JsonInclude(JsonInclude.Include.NON_NULL) CalibrationMetrics calibration,
-            @JsonInclude(JsonInclude.Include.NON_NULL) List<PedagogyLabStat> pedagogyLabStats
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<PedagogyLabStat> pedagogyLabStats,
+            @JsonInclude(JsonInclude.Include.NON_NULL) SemanticCacheMetrics semanticCache,
+            @JsonInclude(JsonInclude.Include.NON_NULL) PedagogicalRubricMetrics pedagogicalRubric
     ) {
         public OverviewResponse {
             subAgents = subAgents == null ? List.of() : List.copyOf(subAgents);
@@ -521,6 +551,26 @@ public final class AgentObservabilityModels {
             recentTraces = recentTraces == null ? List.of() : List.copyOf(recentTraces);
             intents = intents == null ? List.of() : List.copyOf(intents);
             pedagogyLabStats = pedagogyLabStats == null ? List.of() : List.copyOf(pedagogyLabStats);
+        }
+
+        public OverviewResponse(
+                RuntimeHealth runtime,
+                SummaryMetrics summary,
+                List<SubAgentStat> subAgents,
+                List<ToolStat> tools,
+                HitlMetrics hitl,
+                List<RecentTraceItem> recentTraces,
+                String complianceNotice,
+                String generatedAt,
+                List<IntentStat> intents,
+                RuntimeResilienceMetrics runtimeResilience,
+                ScaffoldingMetrics scaffolding,
+                FaithfulnessMetrics faithfulness,
+                CalibrationMetrics calibration,
+                List<PedagogyLabStat> pedagogyLabStats
+        ) {
+            this(runtime, summary, subAgents, tools, hitl, recentTraces, complianceNotice, generatedAt, intents,
+                    runtimeResilience, scaffolding, faithfulness, calibration, pedagogyLabStats, null, null);
         }
 
         public OverviewResponse(

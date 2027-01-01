@@ -9,6 +9,7 @@ import edu.wfust.learning.ai.agent.scaffold.MetacognitiveScaffoldModels;
 import edu.wfust.learning.ai.client.PythonEntity;
 import edu.wfust.learning.ai.client.PythonTriple;
 import edu.wfust.learning.common.faithfulness.FaithfulnessModels;
+import edu.wfust.learning.common.pedagogy.PedagogicalRubricAuditor;
 import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.model.ChatResponse;
 import java.util.ArrayList;
@@ -36,7 +37,10 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
                              @JsonInclude(JsonInclude.Include.NON_NULL) Boolean resumable,
                              @JsonInclude(JsonInclude.Include.NON_NULL) MetacognitiveScaffoldModels.MetacognitiveScaffoldView metacognitiveScaffold,
                              @JsonInclude(JsonInclude.Include.NON_NULL) FaithfulnessAuditView faithfulnessAudit,
-                             @JsonInclude(JsonInclude.Include.NON_NULL) FaithfulnessPatchView faithfulnessPatch) {
+                             @JsonInclude(JsonInclude.Include.NON_NULL) FaithfulnessPatchView faithfulnessPatch,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) Boolean semanticCacheHit,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) PedagogicalRubricView pedagogicalRubric,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) List<FullTextEvidenceView> fullTextEvidence) {
     public AnswerResponse {
         entities = entities == null ? List.of() : List.copyOf(entities);
         triples = triples == null ? List.of() : List.copyOf(triples);
@@ -45,6 +49,48 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
         }
         agentTrace = agentTrace == null ? null : List.copyOf(agentTrace);
         hitlProposals = hitlProposals == null ? null : List.copyOf(hitlProposals);
+        fullTextEvidence = fullTextEvidence == null ? null : List.copyOf(fullTextEvidence);
+    }
+
+    public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
+                          List<PythonTriple> triples, boolean hasEvidence, long latencyMs,
+                          String prompt, String error, Provenance provenance, Timings timings,
+                          TokenUsage usage, String errorCode, GroundedRankedAnswer.Trace grounding,
+                          String experimentType, String modelVariant, String resultKey,
+                          Boolean knowledgeMatched, String engine, Boolean socraticMode,
+                          List<AgentExecutionModels.AgentTraceStep> agentTrace,
+                          List<HitlProposalModels.HitlProposalView> hitlProposals,
+                          TutorIntentModels.IntentRouteView intentRoute,
+                          TutorPlanModels.ExecutionPlanView executionPlan,
+                          String runId, String finalLoopState, String stopReason,
+                          Integer checkpointCount, Boolean resumable,
+                          MetacognitiveScaffoldModels.MetacognitiveScaffoldView metacognitiveScaffold,
+                          FaithfulnessAuditView faithfulnessAudit,
+                          FaithfulnessPatchView faithfulnessPatch) {
+        this(question, mode, answer, entities, triples, hasEvidence, latencyMs, prompt, error, provenance,
+                timings, usage, errorCode, grounding, experimentType, modelVariant, resultKey,
+                knowledgeMatched, engine, socraticMode, agentTrace, hitlProposals, intentRoute, executionPlan,
+                runId, finalLoopState, stopReason, checkpointCount, resumable, metacognitiveScaffold,
+                faithfulnessAudit, faithfulnessPatch, null, null, null);
+    }
+
+    public AnswerResponse withSemanticCacheHit(Boolean hit) {
+        return new AnswerResponse(question, mode, answer, entities, triples, hasEvidence, latencyMs,
+                prompt, error, provenance, timings, usage, errorCode, grounding,
+                experimentType, modelVariant, resultKey, knowledgeMatched, engine, socraticMode,
+                agentTrace, hitlProposals, intentRoute, executionPlan, runId, finalLoopState,
+                stopReason, checkpointCount, resumable, metacognitiveScaffold, faithfulnessAudit,
+                faithfulnessPatch, hit, pedagogicalRubric, fullTextEvidence);
+    }
+
+    public AnswerResponse withOnlineAudits(PedagogicalRubricView rubric, List<FullTextEvidenceView> evidence) {
+        return new AnswerResponse(question, mode, answer, entities, triples, hasEvidence, latencyMs,
+                prompt, error, provenance, timings, usage, errorCode, grounding,
+                experimentType, modelVariant, resultKey, knowledgeMatched, engine, socraticMode,
+                agentTrace, hitlProposals, intentRoute, executionPlan, runId, finalLoopState,
+                stopReason, checkpointCount, resumable, metacognitiveScaffold, faithfulnessAudit,
+                faithfulnessPatch, semanticCacheHit, rubric,
+                (evidence == null || evidence.isEmpty()) ? null : evidence);
     }
 
     public AnswerResponse(String question, QaMode mode, String answer, List<PythonEntity> entities,
@@ -305,6 +351,42 @@ public record AnswerResponse(String question, QaMode mode, String answer, List<P
             return map;
         }
     }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PedagogicalDimensionView(String code, String label, int score, int maxScore) { }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PedagogicalRubricView(
+            int overallScore,
+            boolean passed,
+            String coachingHint,
+            List<PedagogicalDimensionView> dimensions
+    ) {
+        public PedagogicalRubricView {
+            dimensions = dimensions == null ? List.of() : List.copyOf(dimensions);
+        }
+
+        public static PedagogicalRubricView from(PedagogicalRubricAuditor.RubricAuditResult result) {
+            if (result == null) {
+                return null;
+            }
+            List<PedagogicalDimensionView> dims = result.dimensions() == null
+                    ? List.of()
+                    : result.dimensions().stream()
+                    .map(d -> new PedagogicalDimensionView(d.code(), d.label(), d.score(), d.maxScore()))
+                    .toList();
+            return new PedagogicalRubricView(result.overallScore(), result.passed(), result.coachingHint(), dims);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record FullTextEvidenceView(
+            String docType,
+            String docTypeLabel,
+            String title,
+            String snippet,
+            double score
+    ) { }
 
     public record Provenance(String runId, String comparisonId, String evidenceId, String retrievalId,
                              String evidenceStatus, String promptSource, String promptTemplate, String promptSha256,

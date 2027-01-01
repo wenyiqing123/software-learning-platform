@@ -435,6 +435,15 @@ onBeforeUnmount(() => {
     </div>
 
     <div
+      v-if="item.semanticCacheHit && !item.error"
+      class="tutor-cache-pill"
+      data-testid="tutor-semantic-cache-badge"
+    >
+      <Sparkles :size="12" aria-hidden="true" />
+      <span>快取直出</span>
+    </div>
+
+    <div
       v-if="activeScaffold && !item.error"
       class="tutor-scaffold-badge"
       data-testid="tutor-scaffold-badge"
@@ -735,6 +744,66 @@ onBeforeUnmount(() => {
             <RotateCcw :size="13" aria-hidden="true" />
             <span>按图谱证据修订</span>
           </button>
+        </div>
+      </div>
+    </details>
+
+    <details
+      v-if="!item.error && item.fullTextEvidence?.length"
+      class="evidence-block tutor-fulltext-evidence"
+      data-testid="tutor-fulltext-evidence"
+    >
+      <summary class="evidence-capsule-summary">
+        <Database :size="14" class="evidence-capsule-icon" />
+        <span class="evidence-capsule-label">已参考 {{ item.fullTextEvidence.length }} 条讲义/笔记全文佐证</span>
+        <ChevronDown :size="14" class="evidence-chevron" />
+      </summary>
+      <div class="evidence-panel tutor-fulltext-list">
+        <div
+          v-for="(hit, hIdx) in item.fullTextEvidence"
+          :key="`ft-${hIdx}-${hit.title}`"
+          class="tutor-fulltext-item"
+        >
+          <div class="tutor-fulltext-head">
+            <span class="tutor-fulltext-type">{{ hit.docTypeLabel || hit.docType }}</span>
+            <strong class="tutor-fulltext-title">{{ hit.title }}</strong>
+          </div>
+          <p v-if="hit.snippet" class="tutor-fulltext-snippet">{{ hit.snippet }}</p>
+        </div>
+      </div>
+    </details>
+
+    <details
+      v-if="!item.error && item.pedagogicalRubric"
+      class="tutor-rubric-card"
+      data-testid="tutor-pedagogical-rubric"
+    >
+      <summary class="tutor-rubric-summary">
+        <ShieldCheck v-if="item.pedagogicalRubric.passed" :size="13" aria-hidden="true" />
+        <Info v-else :size="13" aria-hidden="true" />
+        <span>教学法八维评估 {{ item.pedagogicalRubric.overallScore }} 分</span>
+        <span class="tutor-rubric-hint">{{ item.pedagogicalRubric.passed ? '已达标' : '可加强' }}</span>
+        <ChevronDown :size="13" class="tutor-rubric-chevron" aria-hidden="true" />
+      </summary>
+      <div class="tutor-rubric-body">
+        <p v-if="item.pedagogicalRubric.coachingHint" class="tutor-rubric-note">{{ item.pedagogicalRubric.coachingHint }}</p>
+        <div class="tutor-rubric-grid">
+          <div
+            v-for="dim in item.pedagogicalRubric.dimensions"
+            :key="dim.code"
+            class="tutor-rubric-dim"
+          >
+            <div class="tutor-rubric-dim-head">
+              <span>{{ dim.label }}</span>
+              <span>{{ dim.score }}/{{ dim.maxScore }}</span>
+            </div>
+            <div class="tutor-rubric-bar">
+              <span
+                class="tutor-rubric-bar-fill"
+                :style="{ width: `${dim.maxScore > 0 ? Math.round((dim.score / dim.maxScore) * 100) : 0}%` }"
+              ></span>
+            </div>
+          </div>
         </div>
       </div>
     </details>
@@ -2226,5 +2295,143 @@ onBeforeUnmount(() => {
 .tutor-mi-bailout-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.tutor-cache-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  border: 1px solid var(--border-focus);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+  width: fit-content;
+}
+
+.tutor-fulltext-evidence {
+  margin-top: 8px;
+}
+
+.tutor-fulltext-list {
+  display: grid;
+  gap: 8px;
+}
+
+.tutor-fulltext-item {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+}
+
+.tutor-fulltext-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tutor-fulltext-type {
+  font-size: 12px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+}
+
+.tutor-fulltext-title {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.tutor-fulltext-snippet {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.tutor-rubric-card {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+
+.tutor-rubric-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.tutor-rubric-summary::-webkit-details-marker {
+  display: none;
+}
+
+.tutor-rubric-hint {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.tutor-rubric-chevron {
+  color: var(--text-muted);
+  transition: transform var(--motion);
+}
+
+.tutor-rubric-card[open] .tutor-rubric-chevron {
+  transform: rotate(180deg);
+}
+
+.tutor-rubric-body {
+  padding: 8px 11px 11px;
+  border-top: 1px solid var(--border-soft);
+  display: grid;
+  gap: 8px;
+}
+
+.tutor-rubric-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.tutor-rubric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.tutor-rubric-dim {
+  display: grid;
+  gap: 4px;
+}
+
+.tutor-rubric-dim-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.tutor-rubric-bar {
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--border-soft);
+  overflow: hidden;
+}
+
+.tutor-rubric-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
 }
 </style>

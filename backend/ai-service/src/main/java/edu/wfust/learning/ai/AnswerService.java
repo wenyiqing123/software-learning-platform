@@ -35,6 +35,7 @@ public class AnswerService {
     private volatile edu.wfust.learning.ai.agent.AgentScopeProperties agentScopeProperties;
     private volatile edu.wfust.learning.ai.agent.runtime.AgentBulkheadDispatcher bulkheadDispatcher;
     private volatile edu.wfust.learning.ai.cache.SemanticTutorCache semanticTutorCache;
+    private volatile edu.wfust.learning.ai.agent.AgentObservabilityStore observabilityStore;
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AnswerService.class);
     private static final int MAX_CAPABILITY_CACHE_ENTRIES = 32;
     private static final int FALLBACK_HISTORY_LIMIT = 4;
@@ -64,6 +65,38 @@ public class AnswerService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     void setSemanticTutorCache(edu.wfust.learning.ai.cache.SemanticTutorCache semanticTutorCache) {
         this.semanticTutorCache = semanticTutorCache;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setObservabilityStore(edu.wfust.learning.ai.agent.AgentObservabilityStore observabilityStore) {
+        this.observabilityStore = observabilityStore;
+    }
+
+    boolean isSemanticCacheable(AnswerRequest request) {
+        return semanticTutorCache != null && semanticTutorCache.isCacheable(request);
+    }
+
+    java.util.Optional<AnswerResponse> lookupSemanticCache(AnswerRequest request) {
+        if (!isSemanticCacheable(request)) {
+            return java.util.Optional.empty();
+        }
+        var cached = semanticTutorCache.get(request);
+        if (observabilityStore != null) {
+            observabilityStore.recordSemanticCache(cached.isPresent());
+        }
+        return cached.map(resp -> resp.withSemanticCacheHit(true));
+    }
+
+    void storeSemanticCache(AnswerRequest request, AnswerResponse response) {
+        if (!isSemanticCacheable(request) || response == null) {
+            return;
+        }
+        if ((response.error() != null && !response.error().isBlank())
+                || (response.errorCode() != null && !response.errorCode().isBlank())
+                || Boolean.TRUE.equals(response.resumable())) {
+            return;
+        }
+        semanticTutorCache.put(request, response.withSemanticCacheHit(false));
     }
 
     public boolean isAgentScopeEnabled() {
@@ -188,11 +221,9 @@ public class AnswerService {
 
     public AnswerResponse answer(AnswerRequest request, String userId, String authorizationHeader) {
         requireInteractive(request);
-        if (semanticTutorCache != null && semanticTutorCache.isCacheable(request)) {
-            var cached = semanticTutorCache.get(request);
-            if (cached.isPresent()) {
-                return cached.get();
-            }
+        var cached = lookupSemanticCache(request);
+        if (cached.isPresent()) {
+            return cached.get();
         }
         AnswerResponse produced;
         if (shouldUseAgentScope(request)) {
@@ -220,9 +251,7 @@ public class AnswerService {
         } else {
             produced = execution().execute(prepare(request), false);
         }
-        if (semanticTutorCache != null && produced != null) {
-            semanticTutorCache.put(request, produced);
-        }
+        storeSemanticCache(request, produced);
         return produced;
     }
 

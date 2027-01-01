@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ArrowUpRight, Bookmark, BookmarkX, BookOpen, Check, CheckSquare, ChevronLeft, ChevronRight, Copy, Download, Eye, FileText, Layers, List, Network, Pencil, Printer, RotateCcw, Save, Search, Trash2, X } from '@lucide/vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { apiError, type LearningBookmarkItem, type LearningNote } from '../api/client'
+import { api, apiError, type LearningBookmarkItem, type LearningNote, type NoteCoverageAuditResult } from '../api/client'
 import * as notesApi from '../api/notes'
 import { buildNotesMarkdown, triggerMarkdownDownload } from '../domain/studyExport'
 import { parseNoteTags } from '../domain/noteTags'
@@ -36,6 +36,42 @@ const editingNoteId = ref<number | null>(null)
 const confirmDeleteNote = ref<LearningNote | null>(null)
 const viewingNote = ref<LearningNote | null>(null)
 const copiedNoteId = ref<number | null>(null)
+const auditByNoteId = ref<Record<number, NoteCoverageAuditResult>>({})
+const auditBusyId = ref<number | null>(null)
+const flashcardQueuedIds = ref<Record<number, boolean>>({})
+
+async function runCoverageAudit(note: LearningNote) {
+  if (auditBusyId.value !== null) return
+  auditBusyId.value = note.id
+  error.value = ''
+  try {
+    const res = await notesApi.auditNoteCoverage(note.id)
+    auditByNoteId.value = { ...auditByNoteId.value, [note.id]: res }
+  } catch (cause) {
+    error.value = apiError(cause, '笔记图谱覆盖度体检暂不可用，请稍后重试。')
+  } finally {
+    auditBusyId.value = null
+  }
+}
+
+async function queueNoteFlashcard(knowledgePointId?: number | null) {
+  if (!knowledgePointId || flashcardQueuedIds.value[knowledgePointId]) return
+  try {
+    await api.post(`/flashcards/${knowledgePointId}/queue`)
+    flashcardQueuedIds.value = { ...flashcardQueuedIds.value, [knowledgePointId]: true }
+    notice.value = '已将该知识点加入记忆闪卡队列。'
+  } catch (cause) {
+    error.value = apiError(cause, '加入闪卡队列失败，请稍后重试。')
+  }
+}
+
+function buildTutorGapQuery(audit: NoteCoverageAuditResult) {
+  const missingLabels = audit.missingPoints.slice(0, 3).map(p => p.label).join('；')
+  const prompt = missingLabels
+    ? `我在复习「${audit.conceptName}」笔记时漏记了：${missingLabels}，请帮我补齐这些关联并举例说明。`
+    : `请帮我深度拓展「${audit.conceptName}」的核心联系。`
+  return { path: '/tutor', query: { prompt } }
+}
 const isPrinting = ref(false)
 const NOTES_PAGE_SIZE = 9
 const NOTE_PREVIEW_CHAR_LIMIT = 160
@@ -538,8 +574,37 @@ async function printHandout() {
                 #{{ tag }}
               </button>
             </div>
+            <div v-if="auditByNoteId[item.id]" class="note-coverage-box no-print" data-testid="note-coverage-result-deck">
+              <div class="note-coverage-head">
+                <strong>图谱覆盖度 {{ auditByNoteId[item.id].graphAvailable ? `${auditByNoteId[item.id].coveragePercent}%` : '暂不可用' }}</strong>
+                <span>{{ auditByNoteId[item.id].summary }}</span>
+              </div>
+              <div v-if="auditByNoteId[item.id].graphAvailable" class="note-coverage-actions">
+                <button
+                  v-if="auditByNoteId[item.id].knowledgePointId ?? item.knowledgePointId"
+                  type="button"
+                  class="text-button"
+                  :disabled="Boolean(flashcardQueuedIds[(auditByNoteId[item.id].knowledgePointId ?? item.knowledgePointId)!])"
+                  @click.stop="queueNoteFlashcard(auditByNoteId[item.id].knowledgePointId ?? item.knowledgePointId)"
+                >
+                  {{ flashcardQueuedIds[(auditByNoteId[item.id].knowledgePointId ?? item.knowledgePointId)!] ? '已加入闪卡' : '一键加入闪卡补漏' }}
+                </button>
+                <RouterLink class="text-button" :to="buildTutorGapQuery(auditByNoteId[item.id])" @click.stop>
+                  向助教补漏<ArrowUpRight :size="13" />
+                </RouterLink>
+              </div>
+            </div>
             <div class="notes-deck-footer">
               <div class="notes-hub-links">
+                <button
+                  type="button"
+                  class="text-button no-print"
+                  :disabled="auditBusyId === item.id"
+                  data-testid="note-coverage-audit-btn-deck"
+                  @click.stop="runCoverageAudit(item)"
+                >
+                  <Network :size="14" />{{ auditBusyId === item.id ? '体检中…' : '图谱覆盖体检' }}
+                </button>
                 <RouterLink
                   v-if="item.sectionId"
                   class="text-button"
@@ -677,7 +742,41 @@ async function printHandout() {
                   #{{ tag }}
                 </button>
               </div>
+              <div v-if="auditByNoteId[note.id]" class="note-coverage-box no-print" data-testid="note-coverage-result">
+                <div class="note-coverage-head">
+                  <strong>图谱覆盖度 {{ auditByNoteId[note.id].graphAvailable ? `${auditByNoteId[note.id].coveragePercent}%` : '暂不可用' }}</strong>
+                  <span>{{ auditByNoteId[note.id].summary }}</span>
+                </div>
+                <ul v-if="auditByNoteId[note.id].missingPoints?.length" class="note-coverage-missing">
+                  <li v-for="(pt, idx) in auditByNoteId[note.id].missingPoints.slice(0, 5)" :key="`miss-${note.id}-${idx}`">
+                    漏记：{{ pt.label }}
+                  </li>
+                </ul>
+                <div v-if="auditByNoteId[note.id].graphAvailable" class="note-coverage-actions">
+                  <button
+                    v-if="auditByNoteId[note.id].knowledgePointId ?? note.knowledgePointId"
+                    type="button"
+                    class="text-button"
+                    :disabled="Boolean(flashcardQueuedIds[(auditByNoteId[note.id].knowledgePointId ?? note.knowledgePointId)!])"
+                    @click="queueNoteFlashcard(auditByNoteId[note.id].knowledgePointId ?? note.knowledgePointId)"
+                  >
+                    {{ flashcardQueuedIds[(auditByNoteId[note.id].knowledgePointId ?? note.knowledgePointId)!] ? '已加入闪卡' : '一键加入闪卡补漏' }}
+                  </button>
+                  <RouterLink class="text-button" :to="buildTutorGapQuery(auditByNoteId[note.id])">
+                    向助教补漏<ArrowUpRight :size="13" />
+                  </RouterLink>
+                </div>
+              </div>
               <footer class="notes-hub-links">
+                <button
+                  type="button"
+                  class="text-button no-print"
+                  :disabled="auditBusyId === note.id"
+                  data-testid="note-coverage-audit-btn"
+                  @click="runCoverageAudit(note)"
+                >
+                  <Network :size="14" />{{ auditBusyId === note.id ? '体检中…' : '图谱覆盖体检' }}
+                </button>
                 <RouterLink
                   v-if="note.sectionId"
                   class="text-button"
@@ -1467,6 +1566,41 @@ async function printHandout() {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
+}
+
+.note-coverage-box {
+  display: grid;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  font-size: 12px;
+}
+
+.note-coverage-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  color: var(--text);
+}
+
+.note-coverage-head span {
+  color: var(--text-muted);
+}
+
+.note-coverage-missing {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--warning-strong);
+  display: grid;
+  gap: 2px;
+}
+
+.note-coverage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 @media (max-width: 620px) {

@@ -5,17 +5,42 @@ import edu.wfust.learning.ai.agent.AgentExecutionModels.StudentRequestContext;
 import edu.wfust.learning.ai.client.PythonTriple;
 import edu.wfust.learning.common.faithfulness.FaithfulnessModels;
 import edu.wfust.learning.common.faithfulness.KnowledgeFaithfulnessAuditor;
+import edu.wfust.learning.common.pedagogy.PedagogicalRubricAuditor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
- * 纯无状态后置忠实度审计协作者（从超长类 TutorAgentOrchestrator 无损抽离）：
- * 负责将检索三元组与限定词转换后调用纯 JDK 21 KnowledgeFaithfulnessAuditor 完成声明级核验。
+ * 纯无状态后置忠实度与教学法审计协作者（从超长类 TutorAgentOrchestrator 无损抽离）：
+ * 负责将检索三元组与限定词转换后调用纯 JDK 21 KnowledgeFaithfulnessAuditor 与 PedagogicalRubricAuditor 完成在线核验。
  */
 final class TutorPostAuditCoordinator {
+    private static final Pattern REMEDIATION_HINT_PATTERN =
+            Pattern.compile("不对|错了|混淆|误区|理解对吗|对不对|是这样吗|区别|为什么不");
 
     private TutorPostAuditCoordinator() {
+    }
+
+    static PedagogicalRubricAuditor.RubricAuditResult auditPedagogy(
+            AnswerRequest request,
+            StudentRequestContext reqCtx,
+            String verifiedAnswer
+    ) {
+        if (verifiedAnswer == null || verifiedAnswer.isBlank()) {
+            return null;
+        }
+        try {
+            String studentInput = request == null ? "" : request.effectiveQuestion();
+            boolean expectsRemediation = studentInput != null
+                    && REMEDIATION_HINT_PATTERN.matcher(studentInput).find();
+            boolean disallowDirectAnswer = (reqCtx != null && reqCtx.socraticMode())
+                    || (request != null && "SOCRATIC".equalsIgnoreCase(request.pedagogicalOverride()));
+            return PedagogicalRubricAuditor.audit(
+                    studentInput, verifiedAnswer, expectsRemediation, disallowDirectAnswer);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     static FaithfulnessModels.FaithfulnessAuditReport auditFaithfulness(

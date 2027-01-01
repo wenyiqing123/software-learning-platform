@@ -229,6 +229,13 @@ public class AgentObservabilityStore {
     private long calibrationUnderconfidentCount;
     private double calibrationAbsErrorSum;
     private double calibrationBrierSum;
+    private long semanticCacheHits;
+    private long semanticCacheMisses;
+    private long pedagogyAuditedRuns;
+    private long pedagogyPassedRuns;
+    private long pedagogyScoreSum;
+    private final Map<String, Long> pedagogyDimEarnedSum = new LinkedHashMap<>();
+    private final Map<String, Long> pedagogyDimCount = new LinkedHashMap<>();
     private volatile AgentBulkheadDispatcher bulkheadDispatcher;
 
     private final Map<String, Long> subAgentInvocations = new LinkedHashMap<>();
@@ -1252,6 +1259,33 @@ public class AgentObservabilityStore {
                     .map(LabAccumulator::toStat)
                     .toList();
 
+            long totalCacheLookups = semanticCacheHits + semanticCacheMisses;
+            AgentObservabilityModels.SemanticCacheMetrics semanticCache = totalCacheLookups == 0
+                    ? AgentObservabilityModels.SemanticCacheMetrics.empty()
+                    : new AgentObservabilityModels.SemanticCacheMetrics(
+                            semanticCacheHits,
+                            semanticCacheMisses,
+                            roundOneDecimal((semanticCacheHits * 100.0) / totalCacheLookups)
+                    );
+
+            Map<String, Double> dimAvgs = new LinkedHashMap<>();
+            for (var entry : pedagogyDimCount.entrySet()) {
+                long cnt = entry.getValue() == null ? 0L : entry.getValue();
+                if (cnt > 0L) {
+                    long earned = pedagogyDimEarnedSum.getOrDefault(entry.getKey(), 0L);
+                    dimAvgs.put(entry.getKey(), roundFourDecimals((double) earned / cnt));
+                }
+            }
+            AgentObservabilityModels.PedagogicalRubricMetrics pedagogicalRubric = pedagogyAuditedRuns == 0
+                    ? AgentObservabilityModels.PedagogicalRubricMetrics.empty()
+                    : new AgentObservabilityModels.PedagogicalRubricMetrics(
+                            pedagogyAuditedRuns,
+                            pedagogyPassedRuns,
+                            roundOneDecimal((double) pedagogyScoreSum / pedagogyAuditedRuns),
+                            roundOneDecimal((pedagogyPassedRuns * 100.0) / pedagogyAuditedRuns),
+                            dimAvgs
+                    );
+
             return new OverviewResponse(
                     runtime,
                     summary,
@@ -1266,7 +1300,9 @@ public class AgentObservabilityStore {
                     scaffolding,
                     faithfulness,
                     calibration,
-                    labStats
+                    labStats,
+                    semanticCache,
+                    pedagogicalRubric
             );
         }
     }
@@ -1348,6 +1384,60 @@ public class AgentObservabilityStore {
     private String redisOverviewKey() {
         String prefix = properties.getSession() != null ? properties.getSession().getKeyPrefix() : "slp:as:";
         return prefix + "obs:overview";
+    }
+
+    /**
+     * 记录一次语义缓存（MeanCache）查询命中或未命中计数（异常全隔离）。
+     */
+    public void recordSemanticCache(boolean hit) {
+        try {
+            ensureSnapshotLoaded();
+            PersistedSnapshot snapshotToPersist;
+            synchronized (lock) {
+                if (hit) {
+                    semanticCacheHits++;
+                } else {
+                    semanticCacheMisses++;
+                }
+                snapshotToPersist = toPersistedSnapshotLocked();
+            }
+            persistSnapshotQuietly(snapshotToPersist);
+        } catch (Throwable ex) {
+            log.debug("Ignored observability recordSemanticCache error: {}", ex.getMessage());
+        }
+    }
+
+    /**
+     * 记录一次 MRBench 八维教学法在线审计脱敏评分（绝不保存回答原文）。
+     */
+    public void recordPedagogicalRubric(
+            edu.wfust.learning.common.pedagogy.PedagogicalRubricAuditor.RubricAuditResult result
+    ) {
+        if (result == null) {
+            return;
+        }
+        try {
+            ensureSnapshotLoaded();
+            PersistedSnapshot snapshotToPersist;
+            synchronized (lock) {
+                pedagogyAuditedRuns++;
+                if (result.passed()) {
+                    pedagogyPassedRuns++;
+                }
+                pedagogyScoreSum += Math.max(0, Math.min(100, result.overallScore()));
+                if (result.dimensions() != null) {
+                    for (var dim : result.dimensions()) {
+                        if (dim == null || dim.code() == null || dim.code().isBlank()) continue;
+                        pedagogyDimEarnedSum.merge(dim.code(), (long) Math.max(0, dim.score()), Long::sum);
+                        pedagogyDimCount.merge(dim.code(), 1L, Long::sum);
+                    }
+                }
+                snapshotToPersist = toPersistedSnapshotLocked();
+            }
+            persistSnapshotQuietly(snapshotToPersist);
+        } catch (Throwable ex) {
+            log.debug("Ignored observability recordPedagogicalRubric error: {}", ex.getMessage());
+        }
     }
 
     public void recordPedagogyLabRun(
@@ -1450,7 +1540,9 @@ public class AgentObservabilityStore {
             synchronized (lock) {
                 if (this.totalRuns > 0 || this.totalProposals > 0
                         || this.faithfulnessAuditedRuns > 0 || this.calibrationTotalChecks > 0
-                        || this.totalPedagogyLabCalls.get() > 0) {
+                        || this.totalPedagogyLabCalls.get() > 0
+                        || this.semanticCacheHits > 0 || this.semanticCacheMisses > 0
+                        || this.pedagogyAuditedRuns > 0) {
                     return;
                 }
                 this.totalRuns = Math.max(0L, loaded.totalRuns());
@@ -1582,6 +1674,17 @@ public class AgentObservabilityStore {
                                 row.labKey(), k -> new LabAccumulator(row.labKey(), row.labLabel()));
                         acc.restore(row);
                     }
+                }
+                this.semanticCacheHits = Math.max(0L, loaded.semanticCacheHits());
+                this.semanticCacheMisses = Math.max(0L, loaded.semanticCacheMisses());
+                this.pedagogyAuditedRuns = Math.max(0L, loaded.pedagogyAuditedRuns());
+                this.pedagogyPassedRuns = Math.max(0L, loaded.pedagogyPassedRuns());
+                this.pedagogyScoreSum = Math.max(0L, loaded.pedagogyScoreSum());
+                if (loaded.pedagogyDimEarnedSum() != null) {
+                    this.pedagogyDimEarnedSum.putAll(loaded.pedagogyDimEarnedSum());
+                }
+                if (loaded.pedagogyDimCount() != null) {
+                    this.pedagogyDimCount.putAll(loaded.pedagogyDimCount());
                 }
             }
         } catch (Exception ex) {
@@ -1761,7 +1864,14 @@ public class AgentObservabilityStore {
                 compactionAsyncRuns,
                 compactionAsyncSuccesses,
                 compactionAsyncFallbacks,
-                pedagogyLabAccumulators.values().stream().map(LabAccumulator::toPersisted).toList()
+                pedagogyLabAccumulators.values().stream().map(LabAccumulator::toPersisted).toList(),
+                semanticCacheHits,
+                semanticCacheMisses,
+                pedagogyAuditedRuns,
+                pedagogyPassedRuns,
+                pedagogyScoreSum,
+                Map.copyOf(pedagogyDimEarnedSum),
+                Map.copyOf(pedagogyDimCount)
         );
     }
 
@@ -1963,8 +2073,137 @@ public class AgentObservabilityStore {
             long compactionAsyncRuns,
             long compactionAsyncSuccesses,
             long compactionAsyncFallbacks,
-            List<PersistedLab> pedagogyLabs
+            List<PersistedLab> pedagogyLabs,
+            long semanticCacheHits,
+            long semanticCacheMisses,
+            long pedagogyAuditedRuns,
+            long pedagogyPassedRuns,
+            long pedagogyScoreSum,
+            Map<String, Long> pedagogyDimEarnedSum,
+            Map<String, Long> pedagogyDimCount
     ) {
+        public PersistedSnapshot(
+                long totalRuns,
+                long successRuns,
+                long failedRuns,
+                long degradedRuns,
+                long durationSumMs,
+                long totalEstimatedTokens,
+                long socraticRuns,
+                long feynmanRuns,
+                long feynmanConvergedCount,
+                long parallelFanoutRuns,
+                long fanoutWallClockSumMs,
+                long workspaceFileOperations,
+                List<Long> durationSamples,
+                long totalProposals,
+                long pendingCount,
+                long approvedCount,
+                long rejectedCount,
+                long expiredCount,
+                long failedCount,
+                Map<String, Long> subAgentInvocations,
+                List<PersistedTool> tools,
+                List<RecentTraceItem> recentTraces,
+                long routedRuns,
+                long prunedToolCallsTotal,
+                long planRuns,
+                Map<String, Long> intentDistribution,
+                long preValidationRejects,
+                long transientErrors,
+                long validationErrors,
+                long fatalErrors,
+                long toolRetryAttempts,
+                long toolRetrySuccesses,
+                long loopDetections,
+                long circuitBreaks,
+                long offloadCount,
+                long offloadReadCount,
+                long totalOffloadedChars,
+                long checkpointSaves,
+                long steerAppendCount,
+                long steerRedirectCount,
+                long steerAbortCount,
+                long resumeAttempts,
+                long resumeSuccesses,
+                Map<String, Long> stopReasonDistribution,
+                long scaffoldPlanningTurns,
+                long scaffoldMonitoringTurns,
+                long scaffoldAdjustingTurns,
+                long scaffoldFadedTurns,
+                long automationBiasInterceptions,
+                long completedPmaLoops,
+                Map<String, Long> scaffoldStageTransitions,
+                long scaffoldLoadReducedTurns,
+                long scaffoldMisconceptionTargetedTurns,
+                long scaffoldExpertiseFastFadeTurns,
+                long faithfulnessAuditedRuns,
+                long faithfulnessVerifiedRuns,
+                long faithfulnessCautionRuns,
+                long faithfulnessContradictionAlertRuns,
+                double faithfulnessEntailmentSum,
+                double faithfulnessContradictionSum,
+                double faithfulnessNetFidelitySum,
+                double faithfulnessCoverageSum,
+                long faithfulnessDirectionInversionCount,
+                long faithfulnessNegationConflictCount,
+                long faithfulnessQualifierOmittedCount,
+                long faithfulnessUnsupportedNumberCount,
+                Map<String, Long> scaffoldPedagogicalMoves,
+                long scaffoldSelfBridgedLoops,
+                long scaffoldBudgetBailoutLoops,
+                long scaffoldUserDirectSkipLoops,
+                long scaffoldConvergedLoopTurnsSum,
+                long scaffoldConvergedLoopCount,
+                long cragCorrectCount,
+                long cragAmbiguousCount,
+                long cragIncorrectRewrittenCount,
+                long cragIncorrectFallbackCount,
+                long patchTriggeredCount,
+                long patchEmittedCount,
+                long calibrationTotalChecks,
+                long calibrationCorrectCount,
+                long calibrationIllusionCount,
+                long calibrationUnderconfidentCount,
+                double calibrationAbsErrorSum,
+                double calibrationBrierSum,
+                long compactionTriggeredCount,
+                long compactionDroppedMessagesTotal,
+                long compactionCharsBeforeTotal,
+                long compactionCharsAfterTotal,
+                long compactionAsyncRuns,
+                long compactionAsyncSuccesses,
+                long compactionAsyncFallbacks,
+                List<PersistedLab> pedagogyLabs
+        ) {
+            this(
+                    totalRuns, successRuns, failedRuns, degradedRuns, durationSumMs, totalEstimatedTokens,
+                    socraticRuns, feynmanRuns, feynmanConvergedCount, parallelFanoutRuns, fanoutWallClockSumMs,
+                    workspaceFileOperations, durationSamples, totalProposals, pendingCount, approvedCount,
+                    rejectedCount, expiredCount, failedCount, subAgentInvocations, tools, recentTraces,
+                    routedRuns, prunedToolCallsTotal, planRuns, intentDistribution, preValidationRejects,
+                    transientErrors, validationErrors, fatalErrors, toolRetryAttempts, toolRetrySuccesses,
+                    loopDetections, circuitBreaks, offloadCount, offloadReadCount, totalOffloadedChars,
+                    checkpointSaves, steerAppendCount, steerRedirectCount, steerAbortCount, resumeAttempts,
+                    resumeSuccesses, stopReasonDistribution, scaffoldPlanningTurns, scaffoldMonitoringTurns,
+                    scaffoldAdjustingTurns, scaffoldFadedTurns, automationBiasInterceptions, completedPmaLoops,
+                    scaffoldStageTransitions, scaffoldLoadReducedTurns, scaffoldMisconceptionTargetedTurns,
+                    scaffoldExpertiseFastFadeTurns, faithfulnessAuditedRuns, faithfulnessVerifiedRuns,
+                    faithfulnessCautionRuns, faithfulnessContradictionAlertRuns, faithfulnessEntailmentSum,
+                    faithfulnessContradictionSum, faithfulnessNetFidelitySum, faithfulnessCoverageSum,
+                    faithfulnessDirectionInversionCount, faithfulnessNegationConflictCount,
+                    faithfulnessQualifierOmittedCount, faithfulnessUnsupportedNumberCount,
+                    scaffoldPedagogicalMoves, scaffoldSelfBridgedLoops, scaffoldBudgetBailoutLoops,
+                    scaffoldUserDirectSkipLoops, scaffoldConvergedLoopTurnsSum, scaffoldConvergedLoopCount,
+                    cragCorrectCount, cragAmbiguousCount, cragIncorrectRewrittenCount, cragIncorrectFallbackCount,
+                    patchTriggeredCount, patchEmittedCount, calibrationTotalChecks, calibrationCorrectCount,
+                    calibrationIllusionCount, calibrationUnderconfidentCount, calibrationAbsErrorSum,
+                    calibrationBrierSum, compactionTriggeredCount, compactionDroppedMessagesTotal,
+                    compactionCharsBeforeTotal, compactionCharsAfterTotal, compactionAsyncRuns,
+                    compactionAsyncSuccesses, compactionAsyncFallbacks, pedagogyLabs,
+                    0L, 0L, 0L, 0L, 0L, Map.of(), Map.of()
+            );
+        }
         public PersistedSnapshot(
                 long totalRuns,
                 long successRuns,
@@ -2782,7 +3021,14 @@ public class AgentObservabilityStore {
                 @JsonProperty("compactionAsyncRuns") Long compactionAsyncRuns,
                 @JsonProperty("compactionAsyncSuccesses") Long compactionAsyncSuccesses,
                 @JsonProperty("compactionAsyncFallbacks") Long compactionAsyncFallbacks,
-                @JsonProperty("pedagogyLabs") List<PersistedLab> pedagogyLabs
+                @JsonProperty("pedagogyLabs") List<PersistedLab> pedagogyLabs,
+                @JsonProperty("semanticCacheHits") Long semanticCacheHits,
+                @JsonProperty("semanticCacheMisses") Long semanticCacheMisses,
+                @JsonProperty("pedagogyAuditedRuns") Long pedagogyAuditedRuns,
+                @JsonProperty("pedagogyPassedRuns") Long pedagogyPassedRuns,
+                @JsonProperty("pedagogyScoreSum") Long pedagogyScoreSum,
+                @JsonProperty("pedagogyDimEarnedSum") Map<String, Long> pedagogyDimEarnedSum,
+                @JsonProperty("pedagogyDimCount") Map<String, Long> pedagogyDimCount
         ) {
             return new PersistedSnapshot(
                     zeroIfNull(totalRuns),
@@ -2876,7 +3122,14 @@ public class AgentObservabilityStore {
                     zeroIfNull(compactionAsyncRuns),
                     zeroIfNull(compactionAsyncSuccesses),
                     zeroIfNull(compactionAsyncFallbacks),
-                    pedagogyLabs == null ? List.of() : pedagogyLabs
+                    pedagogyLabs == null ? List.of() : pedagogyLabs,
+                    zeroIfNull(semanticCacheHits),
+                    zeroIfNull(semanticCacheMisses),
+                    zeroIfNull(pedagogyAuditedRuns),
+                    zeroIfNull(pedagogyPassedRuns),
+                    zeroIfNull(pedagogyScoreSum),
+                    pedagogyDimEarnedSum == null ? Map.of() : pedagogyDimEarnedSum,
+                    pedagogyDimCount == null ? Map.of() : pedagogyDimCount
             );
         }
 

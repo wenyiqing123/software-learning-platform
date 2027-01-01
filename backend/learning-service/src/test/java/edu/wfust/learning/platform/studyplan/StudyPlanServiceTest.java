@@ -106,4 +106,52 @@ class StudyPlanServiceTest {
         assertThat(regenerated.tasks()).singleElement().satisfies(t -> assertThat(t.id()).isEqualTo(88L));
         verify(plans, times(1)).insertTask(any());
     }
+
+    @Test void interleavesReviewReadingAndPracticeWithoutConsecutiveDuplicates() {
+        var date = clock.instant().atZone(clock.getZone()).toLocalDate();
+        when(plans.findPlan(eq(7L), any())).thenReturn(new StudyPlanMapper.PlanRow(11L, 7L, date, 60));
+        inserted.clear();
+        when(plans.tasks(7L, 11L)).thenReturn(List.of()).thenAnswer(invocation -> inserted.stream()
+                .map(t -> new StudyPlanMapper.TaskRow((long) inserted.indexOf(t) + 1, 11L, 7L, t.type(), t.targetId(),
+                        t.title(), t.detail(), t.minutes(), t.reason(), t.state(), t.sortOrder(), t.courseId())).toList());
+        when(plans.completedMinutes(7L, 11L)).thenReturn(0);
+        var r1 = new StudyPlanMapper.ReviewCandidate(); r1.setTargetId(1L); r1.setTitle("错题1"); r1.setDetail("d"); r1.setCourseId(1L);
+        var r2 = new StudyPlanMapper.ReviewCandidate(); r2.setTargetId(2L); r2.setTitle("错题2"); r2.setDetail("d"); r2.setCourseId(1L);
+        when(plans.reviewCandidates(eq(7L), any())).thenReturn(List.of(r1, r2));
+        var rd1 = new StudyPlanMapper.ReadingCandidate(); rd1.setTargetId(11L); rd1.setTitle("阅读1"); rd1.setDetail("d"); rd1.setCourseId(1L);
+        var rd2 = new StudyPlanMapper.ReadingCandidate(); rd2.setTargetId(12L); rd2.setTitle("阅读2"); rd2.setDetail("d"); rd2.setCourseId(1L);
+        when(plans.readingCandidates(7L)).thenReturn(List.of(rd1, rd2));
+        var p1 = new StudyPlanMapper.PracticeCandidate(); p1.setTargetId(21L); p1.setTitle("练习1"); p1.setDetail("d"); p1.setCourseId(1L); p1.setMastery(20.0);
+        var p2 = new StudyPlanMapper.PracticeCandidate(); p2.setTargetId(22L); p2.setTitle("练习2"); p2.setDetail("d"); p2.setCourseId(1L); p2.setMastery(30.0);
+        when(plans.practiceCandidates(7L)).thenReturn(List.of(p1, p2));
+        when(plans.insertTask(any())).thenAnswer(inv -> { inserted.add(inv.getArgument(0)); return 1; });
+
+        var result = service.generate(7L, 60, StudyPlanService.MODE_INTERLEAVED);
+        assertThat(result.scheduleMode()).isEqualTo(StudyPlanService.MODE_INTERLEAVED);
+        assertThat(result.tasks()).extracting(StudyPlanService.PlanTaskView::type)
+                .containsExactly("REVIEW", "READING", "PRACTICE", "REVIEW", "READING", "PRACTICE");
+    }
+
+    @Test void forecastsSevenDaysAndRollsOverdueItemsIntoToday() {
+        var today = clock.instant().atZone(clock.getZone()).toLocalDate();
+        when(plans.activeReviewDueDates(eq(7L), any())).thenReturn(List.of(
+                today.minusDays(2).atTime(9, 0),
+                today.plusDays(1).atTime(10, 0)
+        ));
+        when(plans.flashcardDueDates(eq(7L), any())).thenReturn(List.of(
+                today.minusDays(1).atTime(8, 0),
+                today.atTime(12, 0),
+                today.plusDays(1).atTime(14, 0)
+        ));
+
+        var forecast = service.forecast(7L, 7);
+        assertThat(forecast.days()).isEqualTo(7);
+        assertThat(forecast.totalDueCount()).isEqualTo(5);
+        assertThat(forecast.items().getFirst().date()).isEqualTo(today);
+        assertThat(forecast.items().getFirst().reviewDueCount()).isEqualTo(1);
+        assertThat(forecast.items().getFirst().flashcardDueCount()).isEqualTo(2);
+        assertThat(forecast.items().getFirst().estimatedMinutes()).isEqualTo(11);
+        assertThat(forecast.items().get(1).date()).isEqualTo(today.plusDays(1));
+        assertThat(forecast.items().get(1).totalCount()).isEqualTo(2);
+    }
 }
