@@ -78,6 +78,23 @@ describe('spaced review page', () => {
     expect(chart.text()).toContain('已暂停 0 题')
     expect(chart.find('[role="img"][aria-label*="未来七天"]').exists()).toBe(true)
     expect(chart.find('[data-testid="export-review-forecast-png"]').exists()).toBe(true)
+    expect(wrapper.find('.review-layout.has-aside').exists()).toBe(true)
+    const sideSummary = wrapper.get('[data-testid="review-side-summary"]')
+    expect(sideSummary.text()).toContain('本轮复习节奏')
+    expect(sideSummary.text()).toContain('1 / 1')
+    expect(sideSummary.text()).toContain('连续 3 次答对且评分为一般/轻松自动标记掌握')
+    wrapper.unmount()
+  })
+
+  it('collapses the review side column when both due and paused queues are empty', async () => {
+    learning.spacedReviewsDue.mockResolvedValue([])
+    learning.spacedReviewsPaused.mockResolvedValue([])
+    const wrapper = await mountWithRouter(ReviewView, '/review')
+    await flushPromises()
+    expect(wrapper.find('.review-layout').exists()).toBe(true)
+    expect(wrapper.find('.review-layout.has-aside').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="review-side-summary"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="review-forecast-chart"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

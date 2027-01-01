@@ -41,8 +41,14 @@ const portfolio = ref<StudyPortfolio | null>(null)
 const loading = ref(true)
 const portfolioLoading = ref(false)
 const exporting = ref(false)
+const ACTIVITY_PAGE_SIZE = 7
+const CHAPTER_PAGE_SIZE = 5
+type ChapterFilterKey = 'all' | 'in_progress' | 'completed' | 'unstarted'
 const knowledgePage = ref(1)
 const knowledgePageSize = ref<10 | 20 | 40>(10)
+const activityPage = ref(1)
+const chapterPage = ref(1)
+const chapterFilter = ref<ChapterFilterKey>('all')
 const isPrinting = ref(false)
 const exportProgress = useObservableProgress({ mode: 'determinate', delayMs: 150, completeHoldMs: 420 })
 const error = ref('')
@@ -239,13 +245,79 @@ const pagedKnowledge = computed(() => {
   const start = (safePage - 1) * knowledgePageSize.value
   return list.slice(start, start + knowledgePageSize.value)
 })
+const dailyActivityTotals = computed(() => {
+  const list = report.value?.dailyActivity ?? []
+  let attempts = 0
+  let correct = 0
+  let readingCompleted = 0
+  for (const day of list) {
+    attempts += Number(day.attempts || 0)
+    correct += Number(day.correct || 0)
+    readingCompleted += Number(day.readingCompleted || 0)
+  }
+  return { attempts, correct, readingCompleted, daysCount: list.length }
+})
+const totalActivityPages = computed(() => {
+  const count = report.value?.dailyActivity?.length ?? 0
+  return Math.max(1, Math.ceil(count / ACTIVITY_PAGE_SIZE))
+})
+const pagedDailyActivity = computed(() => {
+  const list = report.value?.dailyActivity ?? []
+  if (isPrinting.value) return list
+  const safePage = Math.min(Math.max(1, activityPage.value), totalActivityPages.value)
+  const start = (safePage - 1) * ACTIVITY_PAGE_SIZE
+  return list.slice(start, start + ACTIVITY_PAGE_SIZE)
+})
+function resolveChapterStatus(chapter: { totalSections: number; completedSections: number }): Exclude<ChapterFilterKey, 'all'> {
+  if (chapter.totalSections > 0 && chapter.completedSections >= chapter.totalSections) return 'completed'
+  if (chapter.completedSections > 0) return 'in_progress'
+  return 'unstarted'
+}
+const chapterCounts = computed(() => {
+  const list = report.value?.chapters ?? []
+  const counts = { all: list.length, in_progress: 0, completed: 0, unstarted: 0 }
+  for (const chapter of list) {
+    counts[resolveChapterStatus(chapter)] += 1
+  }
+  return counts
+})
+const chapterFilterOptions = computed<Array<{ key: ChapterFilterKey; label: string; count: number }>>(() => [
+  { key: 'all', label: '全部', count: chapterCounts.value.all },
+  { key: 'in_progress', label: '进行中', count: chapterCounts.value.in_progress },
+  { key: 'completed', label: '已完成', count: chapterCounts.value.completed },
+  { key: 'unstarted', label: '未开始', count: chapterCounts.value.unstarted },
+])
+const filteredChapters = computed(() => {
+  const list = report.value?.chapters ?? []
+  if (chapterFilter.value === 'all') return list
+  return list.filter((chapter) => resolveChapterStatus(chapter) === chapterFilter.value)
+})
+const totalChapterPages = computed(() => (
+  Math.max(1, Math.ceil(filteredChapters.value.length / CHAPTER_PAGE_SIZE))
+))
+const pagedChapters = computed(() => {
+  if (isPrinting.value) return report.value?.chapters ?? []
+  const safePage = Math.min(Math.max(1, chapterPage.value), totalChapterPages.value)
+  const start = (safePage - 1) * CHAPTER_PAGE_SIZE
+  return filteredChapters.value.slice(start, start + CHAPTER_PAGE_SIZE)
+})
 watch(knowledgePageSize, () => { knowledgePage.value = 1 })
+watch(chapterFilter, () => { chapterPage.value = 1 })
 watch(totalKnowledgePages, (maxPage) => {
   if (knowledgePage.value > maxPage) knowledgePage.value = maxPage
+})
+watch(totalActivityPages, (maxPage) => {
+  if (activityPage.value > maxPage) activityPage.value = maxPage
+})
+watch(totalChapterPages, (maxPage) => {
+  if (chapterPage.value > maxPage) chapterPage.value = maxPage
 })
 
 function handleFilterChange() {
   knowledgePage.value = 1
+  activityPage.value = 1
+  chapterPage.value = 1
+  chapterFilter.value = 'all'
   if (viewMode.value === 'handout') {
     report.value = null
     void loadPortfolio()
@@ -607,23 +679,124 @@ onBeforeUnmount(() => {
           <LearningAnalyticsCharts :heatmap-days="reportHeatmapDays" :radar-points="reportRadarPoints" />
         </RevealSection>
         <RevealSection tag="section" class="report-columns" :delay="95">
-          <div class="report-panel">
-            <div class="report-panel-heading"><h2 id="report-activity-title">每日学习活动</h2><Target :size="18" /></div>
-            <div v-if="report.dailyActivity.length" class="report-table-wrap">
-              <table class="report-activity" aria-labelledby="report-activity-title">
-                <thead><tr><th scope="col">日期</th><th scope="col">答题</th><th scope="col">答对</th><th scope="col">读完</th></tr></thead>
-                <tbody><tr v-for="day in report.dailyActivity" :key="day.date"><td>{{ day.date }}</td><td>{{ day.attempts }}</td><td>{{ day.correct }}</td><td>{{ day.readingCompleted }}</td></tr></tbody>
-              </table>
+          <div class="report-panel report-column-panel">
+            <div class="report-panel-heading">
+              <h2 id="report-activity-title">每日学习活动</h2>
+              <div class="report-heading-meta">
+                <span>共 {{ report.dailyActivity.length }} 天</span>
+                <Target :size="18" aria-hidden="true" />
+              </div>
             </div>
-            <p v-else class="report-empty">当前范围内暂无学习活动。</p>
+            <div class="report-column-body">
+              <div v-if="report.dailyActivity.length" class="report-table-wrap">
+                <table class="report-activity" aria-labelledby="report-activity-title">
+                  <thead><tr><th scope="col">日期</th><th scope="col">答题</th><th scope="col">答对</th><th scope="col">读完</th></tr></thead>
+                  <tbody><tr v-for="day in pagedDailyActivity" :key="day.date"><td>{{ day.date }}</td><td>{{ day.attempts }}</td><td>{{ day.correct }}</td><td>{{ day.readingCompleted }}</td></tr></tbody>
+                </table>
+              </div>
+              <p v-else class="report-empty">当前范围内暂无学习活动。</p>
+            </div>
+            <footer v-if="report.dailyActivity.length" class="report-column-footer">
+              <span class="report-column-summary" data-testid="report-activity-summary">
+                本周期合计：答题 {{ dailyActivityTotals.attempts }} · 答对 {{ dailyActivityTotals.correct }} · 读完 {{ dailyActivityTotals.readingCompleted }} 节
+              </span>
+              <nav v-if="totalActivityPages > 1" class="report-mini-pager no-print" data-testid="report-activity-pagination" aria-label="每日学习活动分页">
+                <button
+                  type="button"
+                  class="report-mini-pager-btn"
+                  :disabled="activityPage <= 1"
+                  data-testid="report-activity-prev"
+                  aria-label="上一页每日活动"
+                  @click="activityPage = Math.max(1, activityPage - 1)"
+                >
+                  <ChevronLeft :size="14" aria-hidden="true" />
+                </button>
+                <span>{{ activityPage }} / {{ totalActivityPages }}</span>
+                <button
+                  type="button"
+                  class="report-mini-pager-btn"
+                  :disabled="activityPage >= totalActivityPages"
+                  data-testid="report-activity-next"
+                  aria-label="下一页每日活动"
+                  @click="activityPage = Math.min(totalActivityPages, activityPage + 1)"
+                >
+                  <ChevronRight :size="14" aria-hidden="true" />
+                </button>
+              </nav>
+            </footer>
           </div>
-          <div ref="chapterPanelRef" class="report-panel" :class="{ 'is-chart-in-view': chapterInView }">
-            <div class="report-panel-heading"><h2>章节阅读进度</h2><BookOpenCheck :size="18" /></div>
-            <div v-if="report.chapters.length" class="chapter-list"><article v-for="(chapter, cIdx) in report.chapters" :key="chapter.chapterId"><div><strong>{{ chapter.chapterName }}</strong><span><AnimatedNumber :value="chapter.completedSections" :ready="Boolean(report)" :in-view="chapterInView" /> / <AnimatedNumber :value="chapter.totalSections" :ready="Boolean(report)" :in-view="chapterInView" /></span></div><div class="chapter-progress"><i :style="{ width: (chapter.totalSections ? chapter.completedSections / chapter.totalSections * 100 : 0) + '%', '--bar-delay': `${Math.min(cIdx * 45, 270)}ms` }"></i></div><small>本期完成 <AnimatedNumber :value="chapter.completedInPeriod" :ready="Boolean(report)" :in-view="chapterInView" /> 节</small></article></div>
-            <p v-else class="report-empty">当前范围内暂无章节进度。</p>
+          <div ref="chapterPanelRef" class="report-panel report-column-panel" :class="{ 'is-chart-in-view': chapterInView }">
+            <div class="report-panel-heading">
+              <h2>章节阅读进度</h2>
+              <div class="report-heading-meta">
+                <span>已读完 {{ chapterCounts.completed }} / {{ chapterCounts.all }} 章</span>
+                <BookOpenCheck :size="18" aria-hidden="true" />
+              </div>
+            </div>
+            <div v-if="report.chapters.length" class="chapter-filter-bar no-print" role="group" aria-label="按阅读状态筛选章节">
+              <button
+                v-for="item in chapterFilterOptions"
+                :key="item.key"
+                type="button"
+                class="chapter-filter-btn"
+                :class="{ active: chapterFilter === item.key }"
+                :aria-pressed="chapterFilter === item.key"
+                :data-testid="`report-chapter-filter-${item.key}`"
+                @click="chapterFilter = item.key"
+              >
+                {{ item.label }} ({{ item.count }})
+              </button>
+            </div>
+            <div class="report-column-body">
+              <div v-if="pagedChapters.length" :key="`${chapterFilter}-${chapterPage}`" class="chapter-list">
+                <article v-for="(chapter, cIdx) in pagedChapters" :key="chapter.chapterId">
+                  <div>
+                    <strong>{{ chapter.chapterName }}</strong>
+                    <span><AnimatedNumber :value="chapter.completedSections" :ready="Boolean(report)" :in-view="chapterInView" /> / {{ chapter.totalSections }}</span>
+                  </div>
+                  <div class="chapter-progress"><i :style="{ width: (chapter.totalSections ? chapter.completedSections / chapter.totalSections * 100 : 0) + '%', '--bar-delay': `${Math.min(cIdx * 45, 270)}ms` }"></i></div>
+                  <small>本期完成 <AnimatedNumber :value="chapter.completedInPeriod" :ready="Boolean(report)" :in-view="chapterInView" /> 节</small>
+                </article>
+              </div>
+              <div v-else-if="report.chapters.length" class="chapter-filter-empty">
+                <span>当前筛选下暂无匹配章节</span>
+                <button type="button" class="text-button" @click="chapterFilter = 'all'">查看全部章节</button>
+              </div>
+              <p v-else class="report-empty">当前范围内暂无章节进度。</p>
+            </div>
+            <footer v-if="report.chapters.length" class="report-column-footer">
+              <span class="report-column-summary">
+                {{ chapterFilter === 'all'
+                  ? `第 ${chapterPage} / ${totalChapterPages} 页 · 共 ${chapterCounts.all} 章`
+                  : `第 ${chapterPage} / ${totalChapterPages} 页 · 命中 ${filteredChapters.length} / ${chapterCounts.all} 章` }}
+              </span>
+              <nav v-if="totalChapterPages > 1" class="report-mini-pager no-print" data-testid="report-chapter-pagination" aria-label="章节阅读进度分页">
+                <button
+                  type="button"
+                  class="report-mini-pager-btn"
+                  :disabled="chapterPage <= 1"
+                  data-testid="report-chapter-prev"
+                  aria-label="上一页章节进度"
+                  @click="chapterPage = Math.max(1, chapterPage - 1)"
+                >
+                  <ChevronLeft :size="14" aria-hidden="true" />
+                </button>
+                <span>{{ chapterPage }} / {{ totalChapterPages }}</span>
+                <button
+                  type="button"
+                  class="report-mini-pager-btn"
+                  :disabled="chapterPage >= totalChapterPages"
+                  data-testid="report-chapter-next"
+                  aria-label="下一页章节进度"
+                  @click="chapterPage = Math.min(totalChapterPages, chapterPage + 1)"
+                >
+                  <ChevronRight :size="14" aria-hidden="true" />
+                </button>
+              </nav>
+            </footer>
           </div>
         </RevealSection>
-        <RevealSection tag="section" class="report-panel knowledge-report" :delay="125"><div ref="knowledgePanelRef" class="knowledge-panel-inner" :class="{ 'is-chart-in-view': knowledgeInView }"><div class="report-panel-heading"><h2>知识点掌握记录</h2><span>掌握度来自答题统计</span></div><div class="knowledge-report-list"><article v-for="(point, pIdx) in pagedKnowledge" :key="point.pointId"><div class="knowledge-name"><strong>{{ point.pointName }}</strong><span><AnimatedNumber :value="Math.round(point.mastery)" :ready="Boolean(report)" :in-view="knowledgeInView" suffix="%" /></span></div><div class="knowledge-progress"><i :style="{ width: point.mastery + '%', '--bar-delay': `${Math.min(pIdx * 45, 270)}ms` }"></i></div><small>{{ point.correct }} / {{ point.attempts }} 次答对<span v-if="point.dueReviewCount"> · 待复习 {{ point.dueReviewCount }}</span></small><button v-if="point.dueReviewCount || point.mastery < 100" type="button" class="text-button knowledge-wrong-link" @click="goWrongBook(point.pointName)">攻克相关错题 <ArrowRight :size="13" /></button></article></div><nav v-if="totalKnowledgePages > 1" class="report-knowledge-pagination no-print" data-testid="report-knowledge-pagination" aria-label="知识点掌握记录分页"><div class="report-page-btns"><button type="button" class="button button-outline button-small" :disabled="knowledgePage <= 1" data-testid="report-knowledge-prev" @click="knowledgePage = Math.max(1, knowledgePage - 1)"><ChevronLeft :size="14" />上一页</button><button type="button" class="button button-outline button-small" :disabled="knowledgePage >= totalKnowledgePages" data-testid="report-knowledge-next" @click="knowledgePage = Math.min(totalKnowledgePages, knowledgePage + 1)">下一页<ChevronRight :size="14" /></button></div><div class="report-page-meta"><span>第 {{ knowledgePage }} / {{ totalKnowledgePages }} 页 · 共 {{ report.knowledge.length }} 个知识点</span><select v-model.number="knowledgePageSize" aria-label="每页显示知识点数" data-testid="report-knowledge-page-size"><option :value="10">10 条/页</option><option :value="20">20 条/页</option><option :value="40">40 条/页</option></select></div></nav></div></RevealSection>
+        <RevealSection tag="section" class="report-panel knowledge-report" :delay="125"><div ref="knowledgePanelRef" class="knowledge-panel-inner" :class="{ 'is-chart-in-view': knowledgeInView }"><div class="report-panel-heading"><h2>知识点掌握记录</h2><span>掌握度来自答题统计</span></div><div :key="`${knowledgePage}-${knowledgePageSize}`" class="knowledge-report-list"><article v-for="(point, pIdx) in pagedKnowledge" :key="point.pointId"><div class="knowledge-name"><strong>{{ point.pointName }}</strong><span><AnimatedNumber :value="Math.round(point.mastery)" :ready="Boolean(report)" :in-view="knowledgeInView" suffix="%" /></span></div><div class="knowledge-progress"><i :style="{ width: point.mastery + '%', '--bar-delay': `${Math.min(pIdx * 45, 270)}ms` }"></i></div><small>{{ point.correct }} / {{ point.attempts }} 次答对<span v-if="point.dueReviewCount"> · 待复习 {{ point.dueReviewCount }}</span></small><button v-if="point.dueReviewCount || point.mastery < 100" type="button" class="text-button knowledge-wrong-link" @click="goWrongBook(point.pointName)">攻克相关错题 <ArrowRight :size="13" /></button></article></div><nav v-if="totalKnowledgePages > 1" class="report-knowledge-pagination no-print" data-testid="report-knowledge-pagination" aria-label="知识点掌握记录分页"><div class="report-page-btns"><button type="button" class="button button-outline button-small" :disabled="knowledgePage <= 1" data-testid="report-knowledge-prev" @click="knowledgePage = Math.max(1, knowledgePage - 1)"><ChevronLeft :size="14" />上一页</button><button type="button" class="button button-outline button-small" :disabled="knowledgePage >= totalKnowledgePages" data-testid="report-knowledge-next" @click="knowledgePage = Math.min(totalKnowledgePages, knowledgePage + 1)">下一页<ChevronRight :size="14" /></button></div><div class="report-page-meta"><span>第 {{ knowledgePage }} / {{ totalKnowledgePages }} 页 · 共 {{ report.knowledge.length }} 个知识点</span><select v-model.number="knowledgePageSize" aria-label="每页显示知识点数" data-testid="report-knowledge-page-size"><option :value="10">10 条/页</option><option :value="20">20 条/页</option><option :value="40">40 条/页</option></select></div></nav></div></RevealSection>
       </div>
     </AsyncContentBoundary>
     <section
@@ -784,6 +957,21 @@ onBeforeUnmount(() => {
 .report-kpis strong{font-size:var(--fs-display-lg);line-height:1.35;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .report-kpis small{color:var(--text-muted);font-size:var(--fs-caption)}
 .report-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.report-column-panel{display:flex;flex-direction:column;min-width:0;min-height:504px}
+.report-heading-meta{display:inline-flex;align-items:center;gap:8px;color:var(--accent)}
+.report-heading-meta span{color:var(--text-muted);font-size:var(--fs-caption);font-variant-numeric:tabular-nums}
+.report-column-body{flex:1;min-width:0;margin-bottom:12px}
+.chapter-filter-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.chapter-filter-btn{display:inline-flex;align-items:center;min-height:28px;padding:3px 10px;border:1px solid var(--border-default);border-radius:var(--radius-pill);background:var(--surface-soft);color:var(--text-muted);font-size:var(--fs-caption);font-weight:500;font-variant-numeric:tabular-nums;cursor:pointer;transition:color var(--motion),background-color var(--motion),border-color var(--motion)}
+.chapter-filter-btn:hover{color:var(--accent-strong);border-color:var(--border-focus)}
+.chapter-filter-btn.active{color:var(--accent-strong);background:var(--accent-soft);border-color:var(--border-focus);font-weight:600}
+.chapter-filter-empty{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:14px;border-radius:var(--radius-sm);background:var(--surface-soft);color:var(--text-muted);font-size:var(--fs-small)}
+.report-column-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;margin-top:auto;padding-top:12px;border-top:1px solid var(--border-soft)}
+.report-column-summary{color:var(--text-muted);font-size:var(--fs-caption);font-variant-numeric:tabular-nums}
+.report-mini-pager{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-caption);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.report-mini-pager-btn{display:inline-grid;place-items:center;width:28px;height:28px;min-height:28px;padding:0;border:1px solid var(--border-default);border-radius:var(--radius-xs);background:var(--surface);color:var(--text-muted);cursor:pointer;transition:color var(--motion),background-color var(--motion),border-color var(--motion)}
+.report-mini-pager-btn:hover:not(:disabled){color:var(--accent-strong);background:var(--accent-soft);border-color:var(--border-focus)}
+.report-mini-pager-btn:disabled{opacity:0.45;cursor:not-allowed}
 .report-panel{padding:var(--card-padding)}
 .report-panel-heading{justify-content:space-between;margin-bottom:12px;color:var(--accent)}
 .report-panel-heading h2{margin:0;color:var(--text);font-size:var(--fs-title-sm)}
@@ -792,11 +980,14 @@ onBeforeUnmount(() => {
 .report-activity :is(th,td):not(:first-child){text-align:right}
 .chapter-list,.knowledge-report-list{display:grid;gap:12px 20px}
 .chapter-list article,.knowledge-report-list article{display:grid;gap:6px;min-width:0}
+.chapter-list{gap:10px}
+.chapter-list article{gap:5px}
 .chapter-list article>div:first-child,.knowledge-name{display:flex;justify-content:space-between;gap:8px;min-width:0;color:var(--text);font-size:var(--fs-body);overflow-wrap:anywhere}
 .chapter-list article>div:first-child strong,.knowledge-name strong{min-width:0;overflow-wrap:anywhere}
 .chapter-progress,.knowledge-progress{height:5px;overflow:hidden;background:var(--surface-tint);border-radius:var(--radius-pill)}
 .chapter-progress i,.knowledge-progress i{display:block;height:100%;background:var(--accent);border-radius:inherit;transform:scaleX(0);transform-origin:left center;transition:transform 800ms var(--ease-out-expo) var(--bar-delay, 0ms),width 520ms var(--ease-out-expo)}
-.is-chart-in-view .chapter-progress i,.is-chart-in-view .knowledge-progress i{transform:scaleX(1)}
+@keyframes report-bar-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.is-chart-in-view .chapter-progress i,.is-chart-in-view .knowledge-progress i{transform:scaleX(1);animation:report-bar-grow 800ms var(--ease-out-expo) var(--bar-delay, 0ms) both}
 .knowledge-panel-inner{display:grid;min-width:0}
 .knowledge-report-list{grid-template-columns:repeat(2,minmax(0,1fr))}
 .report-closure-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:12px 16px;background:var(--accent-soft);border-radius:var(--radius-md);color:var(--accent-strong);font-size:var(--fs-small);overflow-wrap:anywhere}
@@ -893,12 +1084,14 @@ onBeforeUnmount(() => {
 .report-page-meta{color:var(--text-muted);font-size:var(--fs-small)}
 .report-page-meta select{min-height:32px;padding:0 26px 0 10px;font-size:var(--fs-small)}
 @media(max-width:900px){.remediation-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis article:nth-child(2){border-inline-end:0}.report-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}}
-@media(max-width:900px){.report-columns,.knowledge-report-list{grid-template-columns:1fr}.report-period{width:100%;margin-left:0}.report-panel{padding:var(--card-padding)}.report-activity :is(th,td){padding-inline:8px}}
+@media(max-width:900px){.report-columns,.knowledge-report-list{grid-template-columns:1fr}.report-column-panel{min-height:0}.report-period{width:100%;margin-left:0}.report-panel{padding:var(--card-padding)}.report-activity :is(th,td){padding-inline:8px}}
 @media(max-width:620px){.remediation-kpis,.report-kpis{grid-template-columns:1fr}.report-kpis article{border-inline-end:0}.report-kpis article+article{border-top:1px solid var(--border-soft)}}
-@media(prefers-reduced-motion:reduce){.chapter-progress i,.knowledge-progress i,.error-type-progress i,.report-streak-track i{transform:none;transition:none}.error-type-item{transition:none}}
+@media(prefers-reduced-motion:reduce){.chapter-progress i,.knowledge-progress i,.error-type-progress i,.report-streak-track i{transform:none;transition:none;animation:none}.error-type-item,.chapter-filter-btn,.report-mini-pager-btn{transition:none}}
 @media print{
   .no-print{display:none}
   .report-kpis,.report-panel,.report-streak-strip,.report-checkin-section{box-shadow:none;break-inside:avoid}
+  .report-column-panel{min-height:0}
+  .chapter-progress i,.knowledge-progress i{animation:none;transform:none}
   .report-calendar-box,.report-calendar-cell{box-shadow:none;border-color:var(--border-default)}
   .report-page{gap:12px}
 }

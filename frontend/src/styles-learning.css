@@ -86,7 +86,7 @@
 .saved-experiment-list{display:grid;margin-top:8px}
 .saved-experiment-list button{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;width:100%;padding:10px 8px;color:var(--text);background:transparent;border:0;border-top:1px solid var(--border-soft);text-align:left}
 .saved-experiment-list button small{color:var(--text-muted);font-size:12px}
-.review-workspace{max-width:900px}
+.review-workspace{width:100%}
 .review-progress{justify-content:space-between;padding-bottom:12px;border-bottom:1px solid var(--border-soft);font-size:13px}
 .review-progress span:first-child,.plan-minutes{display:inline-flex;align-items:center;gap:6px}
 .review-context{margin-top:14px;font-size:12px}

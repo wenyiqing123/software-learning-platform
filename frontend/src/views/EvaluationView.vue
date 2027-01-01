@@ -356,6 +356,9 @@ onBeforeUnmount(() => {
             <option value="PMS_PLANNED">任务后规划反思脚手架（PMS）</option>
             <option value="HYBRID_AMS_PMS">AMS + PMS 混合脚手架</option>
             <option value="PAIRS_SRL_GUIDED">自主性分层与学习闭环（PAIRS-SRL）</option>
+            <option value="STRATEGY_ALWAYS_DIRECT">固定直接解释策略</option>
+            <option value="STRATEGY_FIXED_PROBING">固定持续追问策略</option>
+            <option value="STRATEGY_EVIDENCE_ADAPTIVE">理解证据自适应策略</option>
           </select>
         </label>
         <label class="form-field"><span class="form-label">任务编号<span class="form-required" aria-hidden="true">*</span></span><input v-model="taskKey" maxlength="120" /></label>

@@ -363,7 +363,8 @@ onMounted(async () => {
 .self-test-btn span{min-width:0;overflow-wrap:anywhere}
 .self-test-btn:hover,.triple-link-btn:hover{text-decoration:underline}
 .triple-link-btn{display:inline;padding:2px 0;text-align:left;color:var(--accent-strong);font-size:var(--fs-small)}
-.lesson-maskable-zone{display:grid;gap:20px;transition:filter var(--motion),opacity var(--motion)}
+.lesson-maskable-zone{display:grid;min-width:0;gap:20px;transition:filter var(--motion),opacity var(--motion)}
+.lesson-maskable-zone :deep(.markdown-content){max-width:none;width:100%;min-width:0}
 .lesson-maskable-zone.is-jol-masked{filter:blur(7px);opacity:.38;pointer-events:none;user-select:none}
 .evidence-panel{display:grid;gap:12px}
 .lesson-linked-excerpt{margin:0;padding:10px 12px;color:var(--text);background:var(--accent-soft);border-left:3px solid var(--accent);border-radius:var(--radius-xs);font-size:var(--fs-small);line-height:1.55}

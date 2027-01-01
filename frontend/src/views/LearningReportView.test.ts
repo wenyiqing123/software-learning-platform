@@ -382,4 +382,77 @@ describe('learning report page', () => {
     expect(section.find('[data-testid="checkin-badge-grid"]').exists()).toBe(true)
     wrapper.unmount()
   })
+
+  it('paginates daily activity (7/page) and chapters (5/page), supports chapter status filtering, and expands fully on print', async () => {
+    const tenDays = Array.from({ length: 10 }, (_, idx) => ({
+      date: `2026-12-${String(22 + idx).padStart(2, '0')}`,
+      attempts: idx + 1,
+      correct: idx % 2,
+      readingCompleted: idx < 5 ? 1 : 0,
+    }))
+    const eightChapters = [
+      { chapterId: 1, chapterName: '已完成章节一', totalSections: 2, completedSections: 2, completedInPeriod: 1 },
+      { chapterId: 2, chapterName: '已完成章节二', totalSections: 3, completedSections: 3, completedInPeriod: 2 },
+      { chapterId: 3, chapterName: '进行中章节一', totalSections: 4, completedSections: 2, completedInPeriod: 1 },
+      { chapterId: 4, chapterName: '进行中章节二', totalSections: 4, completedSections: 1, completedInPeriod: 1 },
+      { chapterId: 5, chapterName: '未开始章节一', totalSections: 2, completedSections: 0, completedInPeriod: 0 },
+      { chapterId: 6, chapterName: '未开始章节二', totalSections: 2, completedSections: 0, completedInPeriod: 0 },
+      { chapterId: 7, chapterName: '未开始章节三', totalSections: 2, completedSections: 0, completedInPeriod: 0 },
+      { chapterId: 8, chapterName: '未开始章节四', totalSections: 2, completedSections: 0, completedInPeriod: 0 },
+    ]
+    learning.learningReport.mockResolvedValueOnce({
+      from: '2026-12-22',
+      to: '2026-12-31',
+      days: 14,
+      courseName: '全部课程',
+      reading: { totalSections: 21, completedSections: 8, completedInPeriod: 5 },
+      practice: { attempts: 55, correct: 5, accuracy: 9.1 },
+      reviews: { reviews: 0, correct: 0, accuracy: 0 },
+      plans: { totalTasks: 0, completedTasks: 0, plannedMinutes: 0, completedMinutes: 0 },
+      dailyActivity: tenDays,
+      chapters: eightChapters,
+      knowledge: [],
+    })
+
+    const { wrapper } = await mountPage()
+    await flushPromises()
+
+    // 每日学习活动：默认 7 行 + 汇总 + 翻页
+    expect(wrapper.findAll('.report-activity tbody tr')).toHaveLength(7)
+    expect(wrapper.get('[data-testid="report-activity-summary"]').text()).toContain('答题 55 · 答对 5 · 读完 5 节')
+    expect(wrapper.get('[data-testid="report-activity-pagination"]').text()).toContain('1 / 2')
+    await wrapper.get('[data-testid="report-activity-next"]').trigger('click')
+    expect(wrapper.findAll('.report-activity tbody tr')).toHaveLength(3)
+
+    // 章节阅读进度：默认 5 条 + 翻页
+    expect(wrapper.findAll('.chapter-list article')).toHaveLength(5)
+    expect(wrapper.get('[data-testid="report-chapter-pagination"]').text()).toContain('1 / 2')
+    await wrapper.get('[data-testid="report-chapter-next"]').trigger('click')
+    const chapterPage2 = wrapper.findAll('.chapter-list article')
+    expect(chapterPage2).toHaveLength(3)
+    expect(chapterPage2[0].text()).toContain('0 / 2')
+    expect(chapterPage2[0].text()).toContain('本期完成 0 节')
+
+    // 状态筛选：已完成 2 章，切回全部恢复 5 条分页
+    await wrapper.get('[data-testid="report-chapter-filter-completed"]').trigger('click')
+    expect(wrapper.findAll('.chapter-list article')).toHaveLength(2)
+    expect(wrapper.find('[data-testid="report-chapter-pagination"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('已完成章节一')
+    expect(wrapper.text()).not.toContain('未开始章节一')
+    await wrapper.get('[data-testid="report-chapter-filter-all"]').trigger('click')
+    expect(wrapper.findAll('.chapter-list article')).toHaveLength(5)
+
+    // 打印展开：beforeprint 展开全量，afterprint 恢复分页
+    window.dispatchEvent(new Event('beforeprint'))
+    await flushPromises()
+    expect(wrapper.findAll('.report-activity tbody tr')).toHaveLength(10)
+    expect(wrapper.findAll('.chapter-list article')).toHaveLength(8)
+
+    window.dispatchEvent(new Event('afterprint'))
+    await flushPromises()
+    // 每日活动保留打印前的第 2 页（3 行），章节筛选切回全部后处于第 1 页（5 条）
+    expect(wrapper.findAll('.report-activity tbody tr')).toHaveLength(3)
+    expect(wrapper.findAll('.chapter-list article')).toHaveLength(5)
+    wrapper.unmount()
+  })
 })
