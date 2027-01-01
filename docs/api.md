@@ -426,3 +426,33 @@ ROUGE-L 使用小写 Unicode 字母/数字字符序列的最长公共子序列F1
 - **`GET /api/checkin/summary?month=YYYY-MM`**（`learning-service`）：`month` 可选（默认 `Asia/Shanghai` 当月，格式非法返回 `400`）。返回 `today`、`month`、`checkedInToday`、`qualifiedToday`、`qualifiedReason`、`todayPointsEarned`、`totalPoints`、`totalCheckinDays`、`totalQualifiedDays`、`currentStreak`、`longestStreak`、`streakAtRisk`、`dailyTip`（30 条原创内联微贴士）、`days[]`、`weekDays[]`、`badges[]`（6 枚里程碑徽章与进度）与 `nextBadge`。
 - **`POST /api/checkin/today`**（`learning-service`，无请求体）：幂等执行当日主动基础签到（`source=MANUAL`，首次 `+5` 分；重复点击返回 `alreadyCheckedIn=true` 且不双加分），响应 `{ alreadyCheckedIn, pointsAwarded, newlyUnlockedBadges, summary }`。
 - **实质学习金星升级钩子与缓存策略**：经 `TransactionSynchronizationManager.afterCommit` 独立短事务触发（异常兜底不回滚主学习事务，避开 Hikari 连接池嵌套占用）：课程精读「未读 → 已读」（`READING`）、当日累计启用课程/题目作答满 3 题（`QUIZ`）、到期复习 1 次（`REVIEW`）、概念闪卡复习 1 次（`FLASHCARD`）。已手动签者补 `+10` 奖励分；未签者自动记为 `AUTO_STUDY`（`+15` 分）。Redis `db2` 采用版本化单键 `slp:ver:checkin:{userId}` 与 `slp:checkin:summary:{userId}:{ver}:{YYYY-MM}`（TTL 10 分钟），严格仅用 `+get / +set / +del`。
+
+## 2026-12-31 第十三阶段与 2027-01-01 第十四阶段增量接口与能力契约（V25 零新增迁移）
+
+### 第十三阶段（Stage 13，严格维持 V25 / 25 脚本）
+- **间隔重复与先修隐式巩固（FSRS-DSR + FIRe）**：`SpacedReviewPolicy` 与 `MasteryRetentionPolicy` 引入 `DSR` 可提取度曲线 `R(S,S)=0.90`（复习间隔上限 180 天），`FlashcardService` 支持一跳先修隐式巩固系数 `0.35`。
+- **启发式 2PL-IRT 自适应选题（EduCAT）**：`GET /api/adaptive-practice` 结合 Fisher 信息量、ZPD 黄金正确率窗 `[0.55, 0.78]`、先修阻塞降权 `-18` 与知识点曝光惩罚 `-14`。
+- **PCST 剪枝与 ES/MySQL 并发召回**：`python-knowledge-bridge/pcst_pruner.py` 仅作用于 `Space 2/3`；`TutorTurnPrefetchService` 在虚拟线程并行拉取长文本佐证。
+- **MRBench / LearnLM 与 A-MEM / Zep 情景记忆**：`PedagogicalRubricAuditor` 8 维确定性评估与 5 档 `pedagogicalOverride`；情景记忆扩展关联边、解决历史、失效时间与 `RELAPSED` 复发计数。
+- **白盒交互式断点调试实训（`ROLE_STUDENT`）**：`GET /api/ai/debug-lab/cases`、`POST /api/ai/debug-lab/inspect`、`POST /api/ai/debug-lab/verify`（6 套零沙箱病例）；黄金基准扩至 `2026.7-Golden-114`（15 套件 114 例）。
+- **MeanCache 语义缓存**：`SemanticTutorCache` 仅缓存无个性化单轮客观 `CONCEPT_QA`（Redis `db2` `GET / SET EX 15m` + 本地 256 条有界 LRU）。
+
+### 第十四阶段（Stage 14：方案 I + 方案 II 综合落地，零新增迁移）
+- **SSE 语义缓存快路径与观测台指标（`ai-service`）**：
+  - `AnswerStreamSession` 在 `run()` 顶部接通 `SemanticTutorCache` 快路径（命中直发 `status(generating) → knowledge → delta → done` 且 `semanticCacheHit=true`），在成功终结路径回填缓存；苏格拉底、多轮历史、个性化问句与附件请求严格绕过；
+  - `GET /api/ai/admin/agent-observability/overview` 向后兼容追加可选 `semanticCache`（`hits`、`misses`、`hitRate`）与 `pedagogicalRubric`（`auditedRuns`、`passedRuns`、`avgScore`、`passRate`、`dimensionAverages`）。
+- **MRBench 在线审计与 ES 佐证透出（`ai-service`）**：
+  - `AnswerResponse` 向后兼容末尾追加 `@JsonInclude(NON_NULL)` 字段 `semanticCacheHit`、`pedagogicalRubric`（8 维得分与建议）、`fullTextEvidence`（ES/MySQL 召回佐证列表），并同步渲染于 `TutorAnswerCard.vue` 与 `AdminAgentObservabilityView.vue`。
+- **EduCAT 题库实证标定（`learning-service`，`@PreAuthorize("hasRole('ADMIN')")`）**：
+  - `GET /api/admin/question-bank/calibration?courseId=`：计算每题 `sampleSize`、`empiricalPassRate`（经验通过率 `p`）、留一法 `pointBiserial`（区分度 `r_pb`，无 `NaN`/低样本保护）、`calibratedDifficulty`（1–5）、`estimatedDiscrimination` 与状态分级（`LOW_SAMPLE | REVIEW_REQUIRED | TOO_EASY | TOO_HARD | DRIFTED | HEALTHY`）；
+  - `POST /api/admin/question-bank/calibration/{questionId}/apply`：作答样本 `>= 5` 时回写 `quiz_question.difficulty`（不足返回 `409`）并反哺 `AdaptivePracticeService`。
+- **FSRS-DSR 未来 7 天负荷预测与交叉穿插计划（`learning-service`，`ROLE_STUDENT`）**：
+  - `GET /api/study-plans/forecast?days=7`（范围 `1..14`）：汇总活跃错题到期与闪卡到期（逾期统一归并至今日），返回每日 `reviewDueCount`、`flashcardDueCount`、`totalCount`、`estimatedMinutes`、`overloaded` 及 `peakDate`；
+  - `POST /api/study-plans` 请求体可选追加 `scheduleMode`（`BLOCKED | INTERLEAVED`，默认 `BLOCKED`），响应 `PlanView` 追加 `scheduleMode`。
+- **防支架崩塌与抗盲从护栏 + 黄金基准升级（`learning-common` / `ai-service`）**：
+  - `ScaffoldingCollapseGuard` 对催答案/迎合诱导前置注入强化约束并在苏格拉底模式后置检出泄密/盲从时追加温和纠偏尾注；
+  - `GoldenEvalHarnessService` 升级至 **`2026.8-Golden-126`（16 套件 126 例，0 Token）**。
+- **TransKT 跨课程迁移先验（`learning-service`）**：
+  - `GET /api/recommendations` 每条 `Recommendation` 末尾可选追加只读 `transferPrior`（`sourceKnowledgePointId`、`sourceKnowledgePointName`、`sourceCourseId`、`sourceEffectiveMastery`、`estimatedPriorPercent`、`sharedTerms`、`notice`），仅对冷启动低掌握概念提示“不替代本课测验”，不修改正式掌握度。
+- **笔记图谱覆盖度体检闭环（`learning-service`，`ROLE_STUDENT`）**：
+  - `POST /api/learning/notes/{id}/coverage-audit`：严格校验笔记归属权（跨生返回 `404`），支持小节笔记自动反查 `knowledge_point_id`，返回 `graphAvailable`、`coveragePercent`、`coveredCount`、`totalCount`、`coveredPoints`、`missingPoints`、`summary`；前端联动一键加入闪卡队列（`POST /api/flashcards/{knowledgePointId}/queue`）与跳转 `/tutor` 补漏。
