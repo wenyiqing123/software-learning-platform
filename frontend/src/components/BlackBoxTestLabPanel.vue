@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { AlertCircle, CheckCircle2, FlaskConical, Plus, RotateCcw, Send, Trash2 } from '@lucide/vue'
 import ContentSkeleton from './ContentSkeleton.vue'
+import ContentSwapStage from './ContentSwapStage.vue'
 import { apiError, learningApi } from '../api/client'
 import type { BlackBoxCasePublicView, BlackBoxEvaluateResponse } from '../api/types'
 
@@ -18,6 +19,7 @@ let loadSeq = 0
 let submitSeq = 0
 
 const activeCase = computed(() => cases.value.find((c) => c.caseId === activeCaseId.value) ?? null)
+const caseIds = computed(() => cases.value.map((c) => c.caseId))
 const validRowCount = computed(() => rows.value.filter((r) => r.inputText.trim().length > 0).length)
 
 async function loadCases() {
@@ -166,8 +168,13 @@ onBeforeUnmount(() => {
 
     <ContentSkeleton v-if="loading && !cases.length" variant="cards" :delay-ms="0" label="正在加载黑盒测试规格…" />
 
-    <template v-else-if="activeCase">
-      <article class="bb-spec-card">
+    <ContentSwapStage
+      v-else-if="activeCase"
+      :swap-key="activeCaseId"
+      :order="caseIds"
+    >
+      <div class="bb-case-stage">
+        <article class="bb-spec-card">
         <div class="bb-spec-meta">
           <span class="bb-badge">{{ activeCase.difficulty }}</span>
           <span class="bb-badge">有效类 {{ activeCase.validPartitionCount }}</span>
@@ -284,7 +291,8 @@ onBeforeUnmount(() => {
         </div>
         <p class="bb-coaching">{{ result.coachingNote }}</p>
       </div>
-    </template>
+      </div>
+    </ContentSwapStage>
   </section>
 </template>
 
@@ -345,6 +353,11 @@ onBeforeUnmount(() => {
   gap: 8px;
   color: var(--danger);
   font-size: var(--fs-caption);
+}
+.bb-case-stage {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
 }
 .bb-spec-card {
   display: grid;

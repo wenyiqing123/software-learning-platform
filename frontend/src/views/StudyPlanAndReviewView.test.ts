@@ -219,8 +219,13 @@ describe('daily plan page', () => {
     await flushPromises()
 
     const forecastCard = wrapper.get('[data-testid="study-plan-forecast-card"]')
+    expect(forecastCard.classes()).toContain('is-chart-in-view')
     expect(forecastCard.text()).toContain('累计到期 6 项')
     expect(forecastCard.text()).toContain('12-20')
+    const bars = forecastCard.findAll('.plan-forecast-fill')
+    expect(bars).toHaveLength(2)
+    expect((bars[0]!.element as HTMLElement).style.getPropertyValue('--bar-delay')).toBe('0ms')
+    expect((bars[1]!.element as HTMLElement).style.getPropertyValue('--bar-delay')).toBe('55ms')
 
     await wrapper.get('[data-testid="study-plan-mode-select"]').setValue('INTERLEAVED')
     await wrapper.findAll('button').find(button => button.text().includes('生成计划'))!.trigger('click')

@@ -14,6 +14,7 @@ import RealProgressBar from '../components/RealProgressBar.vue'
 import StudyPortfolioHandoutPanel from '../components/StudyPortfolioHandoutPanel.vue'
 import DialogueTrajectoryPanel from '../components/DialogueTrajectoryPanel.vue'
 import CheckinBadgeGrid from '../components/CheckinBadgeGrid.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import { useCheckinState } from '../composables/useCheckinState'
 import {
   WEEKDAY_HEADERS,
@@ -26,7 +27,9 @@ import {
 } from '../domain/checkinCalendar'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { useObservableProgress } from '../composables/useObservableProgress'
+import { prefersReducedMotion } from '../composables/useScrollReveal'
 import { vReveal } from '../directives/vReveal'
+import { vSquashTrack } from '../directives/vSquashTrack'
 import { computeStudyStreak, daysUntilExam, readStudyGoalPrefs, saveStudyGoalPrefs } from '../domain/studyStreak'
 
 interface Course { id: number; name: string; term: string }
@@ -35,6 +38,7 @@ const route = useRoute()
 const courses = ref<Course[]>([])
 const courseId = ref<number | undefined>()
 const days = ref(7)
+const REPORT_VIEW_MODE_ORDER: ReadonlyArray<'analytics' | 'handout'> = ['analytics', 'handout']
 const viewMode = ref<'analytics' | 'handout'>(route?.query?.mode === 'handout' ? 'handout' : 'analytics')
 const report = ref<LearningReport | null>(null)
 const portfolio = ref<StudyPortfolio | null>(null)
@@ -43,9 +47,20 @@ const portfolioLoading = ref(false)
 const exporting = ref(false)
 const ACTIVITY_PAGE_SIZE = 7
 const CHAPTER_PAGE_SIZE = 5
+const KNOWLEDGE_SCROLL_MAX_HEIGHT = 460
 type ChapterFilterKey = 'all' | 'in_progress' | 'completed' | 'unstarted'
 const knowledgePage = ref(1)
 const knowledgePageSize = ref<10 | 20 | 40>(10)
+const knowledgeListHostRef = ref<HTMLElement | null>(null)
+const knowledgeHostHeight = ref('')
+const knowledgeHeightAnimating = ref(false)
+const knowledgeHostStyle = computed(() => (
+  knowledgeHostHeight.value ? { height: knowledgeHostHeight.value } : undefined
+))
+let knowledgeHeightAnimSeq = 0
+let knowledgeHeightRafId: number | null = null
+let knowledgeHeightTimerId: ReturnType<typeof setTimeout> | null = null
+let pendingKnowledgeFromHeight: number | null = null
 const activityPage = ref(1)
 const chapterPage = ref(1)
 const chapterFilter = ref<ChapterFilterKey>('all')
@@ -88,7 +103,20 @@ const checkinMonthKey = computed(() => formatMonthKey(checkinMonthParts.value.ye
 const checkinMonthLabel = computed(() => formatMonthLabel(checkinMonthParts.value.year, checkinMonthParts.value.month))
 const checkinTodayMonthKey = computed(() => resolveTodayMonthKey(checkin.summary.value ?? checkinSummary.value))
 const checkinIsCurrentOrFutureMonth = computed(() => checkinMonthKey.value >= checkinTodayMonthKey.value)
-const checkinCalendarWeeks = computed(() => buildCalendarWeeks(checkinSummary.value))
+// 记录切月方向：上一月向右滑出/左侧滑入，下一月向左滑出/右侧滑入
+const reportMonthSlideDirection = ref<'prev' | 'next'>('next')
+watch(checkinMonthKey, (nextKey, prevKey) => {
+  if (!prevKey || nextKey === prevKey) return
+  reportMonthSlideDirection.value = nextKey < prevKey ? 'prev' : 'next'
+})
+const reportMonthTransitionName = computed(() => (
+  reportMonthSlideDirection.value === 'prev' ? 'report-slide-prev' : 'report-slide-next'
+))
+const reportMonthLabelTransitionName = computed(() => (
+  reportMonthSlideDirection.value === 'prev' ? 'report-label-prev' : 'report-label-next'
+))
+// 固定按 6 周 42 格渲染，防止不同月份星期行数不一致导致页面跳动
+const checkinCalendarWeeks = computed(() => buildCalendarWeeks(checkinSummary.value, { fixedWeeks: 6 }))
 
 function clearReportCalendarMonthState() {
   reportCalendarSeq++
@@ -105,6 +133,7 @@ async function changeCheckinMonth(delta: number) {
   const baseSummary = checkinSummary.value
   if (!baseSummary || checkinCalendarLoading.value) return
   if (delta > 0 && checkinIsCurrentOrFutureMonth.value) return
+  reportMonthSlideDirection.value = delta < 0 ? 'prev' : 'next'
   const targetMonth = shiftMonthKey(checkinMonthKey.value, delta, baseSummary.today)
   if (checkin.summary.value && targetMonth === resolveTodayMonthKey(checkin.summary.value)) {
     clearReportCalendarMonthState()
@@ -301,7 +330,107 @@ const pagedChapters = computed(() => {
   const start = (safePage - 1) * CHAPTER_PAGE_SIZE
   return filteredChapters.value.slice(start, start + CHAPTER_PAGE_SIZE)
 })
+function cancelKnowledgeHeightAnimation() {
+  knowledgeHeightAnimSeq++
+  if (knowledgeHeightRafId !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+    window.cancelAnimationFrame(knowledgeHeightRafId)
+  }
+  knowledgeHeightRafId = null
+  if (knowledgeHeightTimerId !== null) {
+    clearTimeout(knowledgeHeightTimerId)
+    knowledgeHeightTimerId = null
+  }
+  pendingKnowledgeFromHeight = null
+  knowledgeHostHeight.value = ''
+  knowledgeHeightAnimating.value = false
+}
+
+function finishKnowledgeHeightAnimation(seq: number) {
+  if (seq !== knowledgeHeightAnimSeq) return
+  if (knowledgeHeightTimerId !== null) {
+    clearTimeout(knowledgeHeightTimerId)
+    knowledgeHeightTimerId = null
+  }
+  knowledgeHeightRafId = null
+  knowledgeHostHeight.value = ''
+  knowledgeHeightAnimating.value = false
+}
+
+function onKnowledgeHeightTransitionEnd(event: TransitionEvent) {
+  if (event.target !== knowledgeListHostRef.value || event.propertyName !== 'height') return
+  finishKnowledgeHeightAnimation(knowledgeHeightAnimSeq)
+}
+
 watch(knowledgePageSize, () => { knowledgePage.value = 1 })
+watch([knowledgePage, knowledgePageSize], async () => {
+  const host = knowledgeListHostRef.value
+  if (host && pendingKnowledgeFromHeight === null) {
+    const measured = host.getBoundingClientRect().height
+    if (measured > 0) {
+      pendingKnowledgeFromHeight = measured
+    }
+  }
+  const seq = ++knowledgeHeightAnimSeq
+  if (knowledgeHeightRafId !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+    window.cancelAnimationFrame(knowledgeHeightRafId)
+    knowledgeHeightRafId = null
+  }
+  if (knowledgeHeightTimerId !== null) {
+    clearTimeout(knowledgeHeightTimerId)
+    knowledgeHeightTimerId = null
+  }
+  await nextTick()
+  if (seq !== knowledgeHeightAnimSeq) return
+  const fromHeight = pendingKnowledgeFromHeight
+  pendingKnowledgeFromHeight = null
+  const updatedHost = knowledgeListHostRef.value
+  if (!updatedHost) {
+    knowledgeHostHeight.value = ''
+    knowledgeHeightAnimating.value = false
+    return
+  }
+  updatedHost.scrollTop = 0
+  if (
+    fromHeight === null
+    || isPrinting.value
+    || prefersReducedMotion()
+    || typeof window === 'undefined'
+    || typeof window.requestAnimationFrame !== 'function'
+  ) {
+    knowledgeHostHeight.value = ''
+    knowledgeHeightAnimating.value = false
+    return
+  }
+  const inner = updatedHost.querySelector<HTMLElement>('.knowledge-report-list')
+  if (!inner) {
+    knowledgeHostHeight.value = ''
+    knowledgeHeightAnimating.value = false
+    return
+  }
+  const rawHeight = Math.ceil(inner.getBoundingClientRect().height)
+  const extraPad = knowledgePageSize.value > 10 ? 8 : 0
+  const targetHeight = knowledgePageSize.value > 10
+    ? Math.min(rawHeight + extraPad, KNOWLEDGE_SCROLL_MAX_HEIGHT)
+    : rawHeight
+  if (Math.abs(targetHeight - fromHeight) < 2) {
+    knowledgeHostHeight.value = ''
+    knowledgeHeightAnimating.value = false
+    return
+  }
+  knowledgeHostHeight.value = `${Math.round(fromHeight)}px`
+  knowledgeHeightAnimating.value = true
+  await nextTick()
+  if (seq !== knowledgeHeightAnimSeq) return
+  void updatedHost.offsetHeight
+  knowledgeHeightRafId = window.requestAnimationFrame(() => {
+    if (seq !== knowledgeHeightAnimSeq) return
+    knowledgeHeightRafId = null
+    knowledgeHostHeight.value = `${targetHeight}px`
+    knowledgeHeightTimerId = setTimeout(() => {
+      finishKnowledgeHeightAnimation(seq)
+    }, 320)
+  })
+}, { flush: 'pre' })
 watch(chapterFilter, () => { chapterPage.value = 1 })
 watch(totalKnowledgePages, (maxPage) => {
   if (knowledgePage.value > maxPage) knowledgePage.value = maxPage
@@ -360,7 +489,10 @@ async function download() {
     exportProgress.fail('报告导出失败', msg)
   } finally { exporting.value = false }
 }
-function onBeforePrint() { isPrinting.value = true }
+function onBeforePrint() {
+  cancelKnowledgeHeightAnimation()
+  isPrinting.value = true
+}
 function onAfterPrint() { isPrinting.value = false }
 async function printReport() {
   if (typeof window === 'undefined' || typeof window.print !== 'function') return
@@ -390,6 +522,7 @@ onMounted(async () => {
   }
 })
 onBeforeUnmount(() => {
+  cancelKnowledgeHeightAnimation()
   if (typeof window !== 'undefined') {
     window.removeEventListener('beforeprint', onBeforePrint)
     window.removeEventListener('afterprint', onAfterPrint)
@@ -402,7 +535,7 @@ onBeforeUnmount(() => {
   <div class="page-stack report-page">
     <SectionHeading v-reveal class="no-print" title="阶段性学习报告" description="按周期汇总阅读、练习、复习与计划执行数据">
       <div class="report-actions">
-        <div class="report-mode-tabs" role="tablist" aria-label="报告视图模式">
+        <div v-squash-track="{ variant: 'surface' }" class="report-mode-tabs" role="tablist" aria-label="报告视图模式">
           <button
             type="button"
             role="tab"
@@ -444,6 +577,13 @@ onBeforeUnmount(() => {
     <div v-if="viewMode === 'analytics' && error" class="inline-notice no-print" role="alert"><CircleAlert :size="16" />{{ error }}<button class="text-button" @click="load">重试</button></div>
     <div v-if="viewMode === 'handout' && portfolioError" class="inline-notice no-print" role="alert"><CircleAlert :size="16" />{{ portfolioError }}<button class="text-button" @click="loadPortfolio">重试</button></div>
     <section class="report-controls workspace-toolbar no-print"><label><BarChart3 :size="15" />统计范围<select v-model.number="days" data-testid="report-days" @change="handleFilterChange"><option :value="7">近 7 天</option><option :value="14">近 14 天</option><option :value="30">近 30 天</option></select></label><label><BookOpenCheck :size="15" />课程<select v-model.number="courseId" data-testid="report-course" @change="handleFilterChange"><option :value="undefined">全部课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><span v-if="viewMode === 'analytics' && report" class="report-period">{{ report.from }} 至 {{ report.to }} · {{ report.courseName }}</span><span v-else-if="viewMode === 'handout' && portfolio" class="report-period">{{ portfolio.from }} 至 {{ portfolio.to }} · {{ portfolio.courseName }}</span></section>
+    <ContentSwapStage
+      :swap-key="viewMode"
+      :order="REPORT_VIEW_MODE_ORDER"
+      variant="slide"
+      :disabled="isPrinting"
+    >
+      <div class="page-stack">
     <AsyncContentBoundary
       v-if="viewMode === 'handout'"
       :loading="portfolioLoading"
@@ -688,13 +828,20 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <div class="report-column-body">
-              <div v-if="report.dailyActivity.length" class="report-table-wrap">
-                <table class="report-activity" aria-labelledby="report-activity-title">
-                  <thead><tr><th scope="col">日期</th><th scope="col">答题</th><th scope="col">答对</th><th scope="col">读完</th></tr></thead>
-                  <tbody><tr v-for="day in pagedDailyActivity" :key="day.date"><td>{{ day.date }}</td><td>{{ day.attempts }}</td><td>{{ day.correct }}</td><td>{{ day.readingCompleted }}</td></tr></tbody>
-                </table>
-              </div>
-              <p v-else class="report-empty">当前范围内暂无学习活动。</p>
+              <ContentSwapStage
+                :swap-key="activityPage"
+                variant="rise"
+                :disabled="isPrinting"
+                :clip="false"
+              >
+                <div v-if="report.dailyActivity.length" class="report-table-wrap">
+                  <table class="report-activity" aria-labelledby="report-activity-title">
+                    <thead><tr><th scope="col">日期</th><th scope="col">答题</th><th scope="col">答对</th><th scope="col">读完</th></tr></thead>
+                    <tbody><tr v-for="day in pagedDailyActivity" :key="day.date"><td>{{ day.date }}</td><td>{{ day.attempts }}</td><td>{{ day.correct }}</td><td>{{ day.readingCompleted }}</td></tr></tbody>
+                  </table>
+                </div>
+                <p v-else class="report-empty">当前范围内暂无学习活动。</p>
+              </ContentSwapStage>
             </div>
             <footer v-if="report.dailyActivity.length" class="report-column-footer">
               <span class="report-column-summary" data-testid="report-activity-summary">
@@ -748,21 +895,28 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <div class="report-column-body">
-              <div v-if="pagedChapters.length" :key="`${chapterFilter}-${chapterPage}`" class="chapter-list">
-                <article v-for="(chapter, cIdx) in pagedChapters" :key="chapter.chapterId">
-                  <div>
-                    <strong>{{ chapter.chapterName }}</strong>
-                    <span><AnimatedNumber :value="chapter.completedSections" :ready="Boolean(report)" :in-view="chapterInView" /> / {{ chapter.totalSections }}</span>
-                  </div>
-                  <div class="chapter-progress"><i :style="{ width: (chapter.totalSections ? chapter.completedSections / chapter.totalSections * 100 : 0) + '%', '--bar-delay': `${Math.min(cIdx * 45, 270)}ms` }"></i></div>
-                  <small>本期完成 <AnimatedNumber :value="chapter.completedInPeriod" :ready="Boolean(report)" :in-view="chapterInView" /> 节</small>
-                </article>
-              </div>
-              <div v-else-if="report.chapters.length" class="chapter-filter-empty">
-                <span>当前筛选下暂无匹配章节</span>
-                <button type="button" class="text-button" @click="chapterFilter = 'all'">查看全部章节</button>
-              </div>
-              <p v-else class="report-empty">当前范围内暂无章节进度。</p>
+              <ContentSwapStage
+                :swap-key="`${chapterFilter}-${chapterPage}`"
+                variant="rise"
+                :disabled="isPrinting"
+                :clip="false"
+              >
+                <div v-if="pagedChapters.length" :key="`${chapterFilter}-${chapterPage}`" class="chapter-list">
+                  <article v-for="(chapter, cIdx) in pagedChapters" :key="chapter.chapterId">
+                    <div>
+                      <strong>{{ chapter.chapterName }}</strong>
+                      <span><AnimatedNumber :value="chapter.completedSections" :ready="Boolean(report)" :in-view="chapterInView" /> / {{ chapter.totalSections }}</span>
+                    </div>
+                    <div class="chapter-progress"><i :style="{ width: (chapter.totalSections ? chapter.completedSections / chapter.totalSections * 100 : 0) + '%', '--bar-delay': `${Math.min(cIdx * 45, 270)}ms` }"></i></div>
+                    <small>本期完成 <AnimatedNumber :value="chapter.completedInPeriod" :ready="Boolean(report)" :in-view="chapterInView" /> 节</small>
+                  </article>
+                </div>
+                <div v-else-if="report.chapters.length" class="chapter-filter-empty">
+                  <span>当前筛选下暂无匹配章节</span>
+                  <button type="button" class="text-button" @click="chapterFilter = 'all'">查看全部章节</button>
+                </div>
+                <p v-else class="report-empty">当前范围内暂无章节进度。</p>
+              </ContentSwapStage>
             </div>
             <footer v-if="report.chapters.length" class="report-column-footer">
               <span class="report-column-summary">
@@ -796,7 +950,81 @@ onBeforeUnmount(() => {
             </footer>
           </div>
         </RevealSection>
-        <RevealSection tag="section" class="report-panel knowledge-report" :delay="125"><div ref="knowledgePanelRef" class="knowledge-panel-inner" :class="{ 'is-chart-in-view': knowledgeInView }"><div class="report-panel-heading"><h2>知识点掌握记录</h2><span>掌握度来自答题统计</span></div><div :key="`${knowledgePage}-${knowledgePageSize}`" class="knowledge-report-list"><article v-for="(point, pIdx) in pagedKnowledge" :key="point.pointId"><div class="knowledge-name"><strong>{{ point.pointName }}</strong><span><AnimatedNumber :value="Math.round(point.mastery)" :ready="Boolean(report)" :in-view="knowledgeInView" suffix="%" /></span></div><div class="knowledge-progress"><i :style="{ width: point.mastery + '%', '--bar-delay': `${Math.min(pIdx * 45, 270)}ms` }"></i></div><small>{{ point.correct }} / {{ point.attempts }} 次答对<span v-if="point.dueReviewCount"> · 待复习 {{ point.dueReviewCount }}</span></small><button v-if="point.dueReviewCount || point.mastery < 100" type="button" class="text-button knowledge-wrong-link" @click="goWrongBook(point.pointName)">攻克相关错题 <ArrowRight :size="13" /></button></article></div><nav v-if="totalKnowledgePages > 1" class="report-knowledge-pagination no-print" data-testid="report-knowledge-pagination" aria-label="知识点掌握记录分页"><div class="report-page-btns"><button type="button" class="button button-outline button-small" :disabled="knowledgePage <= 1" data-testid="report-knowledge-prev" @click="knowledgePage = Math.max(1, knowledgePage - 1)"><ChevronLeft :size="14" />上一页</button><button type="button" class="button button-outline button-small" :disabled="knowledgePage >= totalKnowledgePages" data-testid="report-knowledge-next" @click="knowledgePage = Math.min(totalKnowledgePages, knowledgePage + 1)">下一页<ChevronRight :size="14" /></button></div><div class="report-page-meta"><span>第 {{ knowledgePage }} / {{ totalKnowledgePages }} 页 · 共 {{ report.knowledge.length }} 个知识点</span><select v-model.number="knowledgePageSize" aria-label="每页显示知识点数" data-testid="report-knowledge-page-size"><option :value="10">10 条/页</option><option :value="20">20 条/页</option><option :value="40">40 条/页</option></select></div></nav></div></RevealSection>
+        <RevealSection tag="section" class="report-panel knowledge-report" :delay="125">
+          <div ref="knowledgePanelRef" class="knowledge-panel-inner" :class="{ 'is-chart-in-view': knowledgeInView }">
+            <div class="report-panel-heading knowledge-panel-head">
+              <div class="knowledge-head-title">
+                <h2>知识点掌握记录</h2>
+                <span>掌握度来自答题统计</span>
+              </div>
+              <nav
+                v-if="report.knowledge.length > 10"
+                class="report-knowledge-pagination no-print"
+                data-testid="report-knowledge-pagination"
+                aria-label="知识点掌握记录分页"
+              >
+                <span class="report-knowledge-page-meta">第 {{ knowledgePage }} / {{ totalKnowledgePages }} 页 · 共 {{ report.knowledge.length }} 个知识点</span>
+                <select v-model.number="knowledgePageSize" aria-label="每页显示知识点数" data-testid="report-knowledge-page-size">
+                  <option :value="10">10 条/页</option>
+                  <option :value="20">20 条/页</option>
+                  <option :value="40">40 条/页</option>
+                </select>
+                <div class="report-mini-pager">
+                  <button
+                    type="button"
+                    class="report-mini-pager-btn"
+                    :disabled="knowledgePage <= 1"
+                    data-testid="report-knowledge-prev"
+                    aria-label="上一页知识点"
+                    @click="knowledgePage = Math.max(1, knowledgePage - 1)"
+                  >
+                    <ChevronLeft :size="14" aria-hidden="true" />
+                  </button>
+                  <span>{{ knowledgePage }} / {{ totalKnowledgePages }}</span>
+                  <button
+                    type="button"
+                    class="report-mini-pager-btn"
+                    :disabled="knowledgePage >= totalKnowledgePages"
+                    data-testid="report-knowledge-next"
+                    aria-label="下一页知识点"
+                    @click="knowledgePage = Math.min(totalKnowledgePages, knowledgePage + 1)"
+                  >
+                    <ChevronRight :size="14" aria-hidden="true" />
+                  </button>
+                </div>
+              </nav>
+            </div>
+            <div
+              ref="knowledgeListHostRef"
+              class="knowledge-list-host"
+              :class="{ 'is-scrollable': knowledgePageSize > 10, 'is-animating': knowledgeHeightAnimating }"
+              :style="knowledgeHostStyle"
+              :role="knowledgePageSize > 10 ? 'region' : undefined"
+              :tabindex="knowledgePageSize > 10 ? 0 : undefined"
+              :aria-label="knowledgePageSize > 10 ? '知识点掌握记录列表' : undefined"
+              @transitionend="onKnowledgeHeightTransitionEnd"
+            >
+              <ContentSwapStage
+                :swap-key="`${knowledgePage}-${knowledgePageSize}`"
+                variant="rise"
+                :disabled="isPrinting"
+                :clip="false"
+              >
+                <div :key="`${knowledgePage}-${knowledgePageSize}`" class="knowledge-report-list">
+                  <article v-for="(point, pIdx) in pagedKnowledge" :key="point.pointId">
+                    <div class="knowledge-name">
+                      <strong>{{ point.pointName }}</strong>
+                      <span><AnimatedNumber :value="Math.round(point.mastery)" :ready="Boolean(report)" :in-view="knowledgeInView" suffix="%" /></span>
+                    </div>
+                    <div class="knowledge-progress"><i :style="{ width: point.mastery + '%', '--bar-delay': `${Math.min(pIdx * 45, 270)}ms` }"></i></div>
+                    <small>{{ point.correct }} / {{ point.attempts }} 次答对<span v-if="point.dueReviewCount"> · 待复习 {{ point.dueReviewCount }}</span></small>
+                    <button v-if="point.dueReviewCount || point.mastery < 100" type="button" class="text-button knowledge-wrong-link" @click="goWrongBook(point.pointName)">攻克相关错题 <ArrowRight :size="13" /></button>
+                  </article>
+                </div>
+              </ContentSwapStage>
+            </div>
+          </div>
+        </RevealSection>
       </div>
     </AsyncContentBoundary>
     <section
@@ -838,7 +1066,11 @@ onBeforeUnmount(() => {
       </div>
 
       <template v-else-if="checkinSummary">
-        <div class="report-calendar-box" :aria-busy="checkinCalendarLoading">
+        <div
+          class="report-calendar-box"
+          :aria-busy="checkinCalendarLoading"
+          :data-slide-direction="reportMonthSlideDirection"
+        >
           <div class="report-calendar-bar">
             <button
               type="button"
@@ -850,7 +1082,11 @@ onBeforeUnmount(() => {
             >
               <ChevronLeft :size="16" aria-hidden="true" />
             </button>
-            <strong class="report-month-label">{{ checkinMonthLabel }}</strong>
+            <div class="report-month-label-viewport">
+              <Transition :name="reportMonthLabelTransitionName">
+                <strong :key="checkinMonthKey" class="report-month-label">{{ checkinMonthLabel }}</strong>
+              </Transition>
+            </div>
             <button
               type="button"
               class="report-month-btn no-print"
@@ -875,40 +1111,46 @@ onBeforeUnmount(() => {
                 {{ weekday }}
               </span>
             </div>
-            <div
-              v-for="(week, weekIdx) in checkinCalendarWeeks"
-              :key="`week-${weekIdx}`"
-              class="report-calendar-week"
-              role="row"
-            >
-              <template v-for="slot in week" :key="slot.kind === 'spacer' ? slot.key : slot.date">
-                <span
-                  v-if="slot.kind === 'spacer'"
-                  class="report-calendar-spacer"
-                  role="gridcell"
-                  aria-disabled="true"
-                  :data-spacer="slot.position"
-                ></span>
-                <div
-                  v-else
-                  role="gridcell"
-                  class="report-calendar-cell"
-                  :class="[
-                    `is-${slot.state}`,
-                    { 'is-today': slot.isToday, 'is-future': slot.isFuture },
-                  ]"
-                  :data-date="slot.date"
-                  :aria-current="slot.isToday ? 'date' : undefined"
-                  :aria-label="slot.ariaLabel"
-                >
-                  <span class="report-calendar-num">{{ slot.day }}</span>
-                  <span class="report-calendar-mark" aria-hidden="true">
-                    <Star v-if="slot.state === 'golden'" :size="12" />
-                    <Check v-else-if="slot.state === 'manual'" :size="12" />
-                    <span v-else class="report-calendar-dot"></span>
-                  </span>
+            <div class="report-calendar-viewport">
+              <Transition :name="reportMonthTransitionName">
+                <div :key="checkinMonthKey" class="report-calendar-weeks" role="rowgroup">
+                  <div
+                    v-for="(week, weekIdx) in checkinCalendarWeeks"
+                    :key="`${checkinMonthKey}-week-${weekIdx}`"
+                    class="report-calendar-week"
+                    role="row"
+                  >
+                    <template v-for="slot in week" :key="slot.kind === 'spacer' ? slot.key : slot.date">
+                      <span
+                        v-if="slot.kind === 'spacer'"
+                        class="report-calendar-spacer"
+                        role="gridcell"
+                        aria-disabled="true"
+                        :data-spacer="slot.position"
+                      ></span>
+                      <div
+                        v-else
+                        role="gridcell"
+                        class="report-calendar-cell"
+                        :class="[
+                          `is-${slot.state}`,
+                          { 'is-today': slot.isToday, 'is-future': slot.isFuture },
+                        ]"
+                        :data-date="slot.date"
+                        :aria-current="slot.isToday ? 'date' : undefined"
+                        :aria-label="slot.ariaLabel"
+                      >
+                        <span class="report-calendar-num">{{ slot.day }}</span>
+                        <span class="report-calendar-mark" aria-hidden="true">
+                          <Star v-if="slot.state === 'golden'" :size="12" />
+                          <Check v-else-if="slot.state === 'manual'" :size="12" />
+                          <span v-else class="report-calendar-dot"></span>
+                        </span>
+                      </div>
+                    </template>
+                  </div>
                 </div>
-              </template>
+              </Transition>
             </div>
           </div>
 
@@ -936,6 +1178,8 @@ onBeforeUnmount(() => {
         <CheckinBadgeGrid :badges="checkinSummary.badges" />
       </template>
     </section>
+      </div>
+    </ContentSwapStage>
   </div>
 </template>
 
@@ -989,7 +1233,17 @@ onBeforeUnmount(() => {
 @keyframes report-bar-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 .is-chart-in-view .chapter-progress i,.is-chart-in-view .knowledge-progress i{transform:scaleX(1);animation:report-bar-grow 800ms var(--ease-out-expo) var(--bar-delay, 0ms) both}
 .knowledge-panel-inner{display:grid;min-width:0}
-.knowledge-report-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+.knowledge-panel-head{align-items:center;justify-content:space-between;gap:8px 16px}
+.knowledge-head-title{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;min-width:0}
+.knowledge-list-host{min-width:0}
+.knowledge-list-host.is-animating{overflow:hidden;transition:height 260ms var(--ease-out-expo)}
+.knowledge-list-host.is-scrollable{max-height:460px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:4px 6px 4px 0;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
+.knowledge-list-host.is-scrollable:focus-visible{outline:2px solid var(--border-focus);outline-offset:2px;border-radius:var(--radius-xs)}
+.knowledge-list-host.is-scrollable::-webkit-scrollbar{width:6px}
+.knowledge-list-host.is-scrollable::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:var(--radius-pill)}
+.knowledge-list-host.is-scrollable::-webkit-scrollbar-thumb:hover{background:var(--text-subtle)}
+.knowledge-list-host.is-scrollable::-webkit-scrollbar-track{background:transparent}
+.knowledge-report-list{grid-template-columns:repeat(2,minmax(0,1fr));align-content:start}
 .report-closure-strip{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:12px 16px;background:var(--accent-soft);border-radius:var(--radius-md);color:var(--accent-strong);font-size:var(--fs-small);overflow-wrap:anywhere}
 .report-streak-strip{display:grid;gap:10px;padding:12px 16px;background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-md)}
 .report-streak-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;font-size:var(--fs-small);color:var(--text-muted);font-variant-numeric:tabular-nums}
@@ -1012,15 +1266,31 @@ onBeforeUnmount(() => {
 .report-checkin-stat.is-golden{color:var(--warning-strong);background:var(--warning-soft);border-color:color-mix(in srgb,var(--warning) 36%,transparent)}
 .report-calendar-box{display:grid;gap:10px;padding:14px;background:var(--surface-soft);border:1px solid var(--border-soft);border-radius:var(--radius-md);min-width:0}
 .report-calendar-bar{display:flex;align-items:center;justify-content:center;gap:16px}
-.report-month-label{color:var(--text);font-size:var(--fs-body);font-weight:650;font-variant-numeric:tabular-nums}
-.report-month-btn{display:grid;place-items:center;width:30px;height:30px;padding:0;color:var(--text-muted);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);cursor:pointer;transition:color var(--motion),border-color var(--motion),background-color var(--motion)}
+.report-month-label-viewport{position:relative;width:112px;height:24px;display:grid;place-items:center;overflow:hidden}
+.report-month-label{color:var(--text);font-size:var(--fs-body);font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.report-month-btn{display:grid;place-items:center;width:30px;height:30px;padding:0;color:var(--text-muted);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);cursor:pointer;transition:color var(--motion),border-color var(--motion),background-color var(--motion),transform 150ms ease-out}
 .report-month-btn:hover:not(:disabled){color:var(--accent-strong);background:var(--accent-soft);border-color:var(--border-focus)}
+.report-month-btn:not(:disabled):active{transform:scale(0.96)}
 .report-month-btn:disabled{opacity:0.45;cursor:not-allowed}
 .report-calendar-grid{display:grid;gap:6px;min-width:0}
+.report-calendar-viewport{position:relative;overflow:hidden;padding-bottom:1px;min-width:0}
+.report-calendar-weeks{display:grid;grid-template-rows:repeat(6,44px);gap:6px;width:100%;min-width:0}
+.report-slide-prev-enter-active,.report-slide-prev-leave-active,.report-slide-next-enter-active,.report-slide-next-leave-active{transition:transform 280ms var(--ease-out-expo,cubic-bezier(0.22,1,0.36,1)),opacity 220ms ease-out}
+.report-slide-prev-leave-active,.report-slide-next-leave-active{position:absolute;top:0;left:0;width:100%;pointer-events:none}
+.report-slide-prev-enter-from{transform:translateX(calc(-100% - 12px));opacity:0.65}
+.report-slide-prev-leave-to{transform:translateX(calc(100% + 12px));opacity:0.65}
+.report-slide-next-enter-from{transform:translateX(calc(100% + 12px));opacity:0.65}
+.report-slide-next-leave-to{transform:translateX(calc(-100% - 12px));opacity:0.65}
+.report-label-prev-enter-active,.report-label-prev-leave-active,.report-label-next-enter-active,.report-label-next-leave-active{transition:transform 240ms var(--ease-out-expo,cubic-bezier(0.22,1,0.36,1)),opacity 180ms ease-out}
+.report-label-prev-leave-active,.report-label-next-leave-active{position:absolute;pointer-events:none}
+.report-label-prev-enter-from{transform:translateX(-18px);opacity:0}
+.report-label-prev-leave-to{transform:translateX(18px);opacity:0}
+.report-label-next-enter-from{transform:translateX(18px);opacity:0}
+.report-label-next-leave-to{transform:translateX(-18px);opacity:0}
 .report-calendar-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;min-width:0}
-.report-calendar-weekday{text-align:center;color:var(--text-subtle);font-size:var(--fs-caption);font-weight:600;padding:2px 0}
-.report-calendar-spacer{min-width:0}
-.report-calendar-cell{display:grid;justify-items:center;align-content:center;gap:3px;min-width:0;min-height:42px;padding:5px 4px;border-radius:var(--radius-sm);background:var(--surface);border:1px solid var(--border-soft);color:var(--text-subtle);font-variant-numeric:tabular-nums}
+.report-calendar-weekday{display:grid;place-items:center;text-align:center;color:var(--text-subtle);font-size:var(--fs-caption);font-weight:600;padding:2px 0}
+.report-calendar-spacer{min-width:0;min-height:44px;box-sizing:border-box}
+.report-calendar-cell{display:grid;justify-items:center;align-content:center;gap:3px;min-width:0;min-height:44px;box-sizing:border-box;padding:5px 4px;border-radius:var(--radius-sm);background:var(--surface);border:1px solid var(--border-soft);color:var(--text-subtle);font-variant-numeric:tabular-nums}
 .report-calendar-cell.is-future{background:transparent;border-style:dashed}
 .report-calendar-cell.is-manual{color:var(--accent-strong);background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 28%,transparent)}
 .report-calendar-cell.is-golden{color:var(--warning-strong);background:var(--warning-soft);border-color:color-mix(in srgb,var(--warning) 36%,transparent)}
@@ -1078,19 +1348,19 @@ onBeforeUnmount(() => {
 .srl-transition-meta{display:inline-flex;align-items:baseline;gap:4px;flex-shrink:0;color:var(--text)}
 .srl-transition-meta small{color:var(--text-muted);font-size:var(--fs-caption)}
 @media(max-width:1180px){.srl-stage-pills{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:620px){.srl-stage-pills{grid-template-columns:repeat(2,minmax(0,1fr))}.report-calendar-box{padding:10px}.report-calendar-grid,.report-calendar-week{gap:4px}.report-calendar-cell{min-height:38px;padding:4px 2px}}
-.report-knowledge-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 16px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border-soft)}
-.report-page-btns,.report-page-meta{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px}
-.report-page-meta{color:var(--text-muted);font-size:var(--fs-small)}
-.report-page-meta select{min-height:32px;padding:0 26px 0 10px;font-size:var(--fs-small)}
+@media(max-width:620px){.srl-stage-pills{grid-template-columns:repeat(2,minmax(0,1fr))}.report-calendar-box{padding:10px}.report-calendar-grid,.report-calendar-weeks,.report-calendar-week{gap:4px}.report-calendar-weeks{grid-template-rows:repeat(6,42px)}.report-calendar-spacer,.report-calendar-cell{min-height:42px}.report-calendar-cell{padding:4px 2px}}
+.report-knowledge-pagination{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px 10px;margin-left:auto}
+.report-knowledge-page-meta{color:var(--text-muted);font-size:var(--fs-caption);font-variant-numeric:tabular-nums;white-space:nowrap}
+.report-knowledge-pagination select{min-height:28px;height:28px;padding:0 24px 0 8px;font-size:var(--fs-caption)}
 @media(max-width:900px){.remediation-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-kpis article:nth-child(2){border-inline-end:0}.report-kpis article:nth-child(n+3){border-top:1px solid var(--border-soft)}}
-@media(max-width:900px){.report-columns,.knowledge-report-list{grid-template-columns:1fr}.report-column-panel{min-height:0}.report-period{width:100%;margin-left:0}.report-panel{padding:var(--card-padding)}.report-activity :is(th,td){padding-inline:8px}}
+@media(max-width:900px){.report-columns,.knowledge-report-list{grid-template-columns:1fr}.report-column-panel{min-height:0}.report-knowledge-pagination{margin-left:0}.report-period{width:100%;margin-left:0}.report-panel{padding:var(--card-padding)}.report-activity :is(th,td){padding-inline:8px}}
 @media(max-width:620px){.remediation-kpis,.report-kpis{grid-template-columns:1fr}.report-kpis article{border-inline-end:0}.report-kpis article+article{border-top:1px solid var(--border-soft)}}
-@media(prefers-reduced-motion:reduce){.chapter-progress i,.knowledge-progress i,.error-type-progress i,.report-streak-track i{transform:none;transition:none;animation:none}.error-type-item,.chapter-filter-btn,.report-mini-pager-btn{transition:none}}
+@media(prefers-reduced-motion:reduce){.chapter-progress i,.knowledge-progress i,.error-type-progress i,.report-streak-track i{transform:none;transition:none;animation:none}.knowledge-list-host.is-animating,.error-type-item,.chapter-filter-btn,.report-mini-pager-btn,.report-month-btn{transition:none}.report-slide-prev-enter-active,.report-slide-prev-leave-active,.report-slide-next-enter-active,.report-slide-next-leave-active,.report-label-prev-enter-active,.report-label-prev-leave-active,.report-label-next-enter-active,.report-label-next-leave-active{transition:opacity 150ms ease-out}.report-slide-prev-enter-from,.report-slide-prev-leave-to,.report-slide-next-enter-from,.report-slide-next-leave-to,.report-label-prev-enter-from,.report-label-prev-leave-to,.report-label-next-enter-from,.report-label-next-leave-to{transform:none;opacity:0}}
 @media print{
   .no-print{display:none}
   .report-kpis,.report-panel,.report-streak-strip,.report-checkin-section{box-shadow:none;break-inside:avoid}
   .report-column-panel{min-height:0}
+  .knowledge-list-host,.knowledge-list-host.is-scrollable{height:auto;max-height:none;overflow:visible;padding:0}
   .chapter-progress i,.knowledge-progress i{animation:none;transform:none}
   .report-calendar-box,.report-calendar-cell{box-shadow:none;border-color:var(--border-default)}
   .report-page{gap:12px}

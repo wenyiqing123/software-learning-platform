@@ -6,6 +6,7 @@ import { adminCourseApi, adminQuestionBankApi } from '../api/domainServices'
 import { buildQuestionBankTemplateJson, formatFeedbackSourceLabel, hasFeedbackContextSignal, parseTeachingFeedbackQuery } from '../domain/teachingFeedback'
 import SectionHeading from '../components/SectionHeading.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
 import QuestionBankVariantFactoryPanel from '../components/QuestionBankVariantFactoryPanel.vue'
@@ -30,6 +31,7 @@ const publishElapsed = ref(0)
 let publishTimer: ReturnType<typeof setInterval> | null = null
 const confirmPublishVersionId = ref<number | null>(null)
 const workspaceView = ref<'all' | 'import' | 'versions'>('all')
+const WORKSPACE_VIEW_ORDER = ['all', 'import', 'versions'] as const
 const previewVersionId = ref<number | null>(null)
 const previewQuestions = ref<QuestionBankPreviewQuestion[]>([])
 const previewLoading = ref(false)
@@ -415,120 +417,129 @@ onMounted(async () => {
           <button type="button" role="tab" class="workspace-tab" :class="{ active: workspaceView === 'versions' }" :aria-selected="workspaceView === 'versions'" @click="workspaceView = 'versions'">版本历史</button>
         </div>
       </section>
-      <section v-if="workspaceView !== 'versions'" class="question-bank-columns">
-        <article class="question-bank-panel">
-          <div class="panel-heading"><h2>创建导入草稿</h2></div>
-          <label class="form-field"><span class="form-label">版本名称<span class="form-required" aria-hidden="true">*</span></span><input data-testid="version-name" v-model="versionName" maxlength="120" placeholder="例如：2026 秋季第一次题库" /></label>
-          <label class="form-field"><span class="form-label">来源文件名</span><input data-testid="source-filename" v-model="sourceFilename" maxlength="255" placeholder="questions.json" /></label>
-          <button class="primary-button" aria-label="创建题库草稿" :disabled="working" @click="createVersion">{{ working ? '正在处理…' : '创建草稿' }}</button>
-        </article>
-        <article class="question-bank-panel">
-          <div class="panel-heading"><h2>导入题目 JSON</h2><div class="import-head-actions"><button type="button" class="template-button" data-testid="download-bank-template" @click="downloadTemplate">下载 JSON 模板</button><label class="file-button">选择文件<input type="file" accept=".json,application/json" @change="readFile" /></label></div></div>
-          <textarea data-testid="questions-json" v-model="questionsJson" rows="12" placeholder="粘贴题目数组，或上传 JSON 文件"></textarea>
-          <div v-if="jsonPrecheck" class="precheck-banner" :class="{ ok: jsonPrecheck.valid }" data-testid="json-precheck">
-            <strong v-if="jsonPrecheck.valid">预检通过：已识别 {{ jsonPrecheck.total }} 道题目结构</strong>
-            <template v-else>
-              <strong>前端预检提示（共 {{ jsonPrecheck.total }} 行）：</strong>
-              <ul><li v-for="(msg, i) in jsonPrecheck.errors" :key="i">{{ msg }}</li></ul>
-              <span v-if="jsonPrecheck.extraErrorCount">另有 {{ jsonPrecheck.extraErrorCount }} 处格式提醒</span>
-            </template>
-          </div>
-          <RealProgressBar
-            data-testid="question-bank-import-progress"
-            :visible="importProgress.visible.value"
-            :mode="importProgress.mode.value"
-            :status="importProgress.status.value"
-            :value="importProgress.displayProgress.value"
-            :segments="importProgress.segments.value"
-            :label="importProgress.label.value"
-            :detail="importProgress.detail.value"
-            size="compact"
-          />
-          <button class="primary-button" aria-label="导入题目" :disabled="working || !selectedVersionId" @click="importQuestions">导入到当前草稿</button>
-          <p class="field-hint">每行题目需要包含 courseId、knowledgePointId、type、stem、options、answer、explanation 和 difficulty。错误行不会阻断同批合法题目。</p>
-        </article>
-      </section>
-      <section v-if="importResult" class="import-result" aria-live="polite"><strong>本批次：共 {{ importResult.totalRows }} 条，成功 {{ importResult.successCount }} 条，错误 {{ importResult.errorCount }} 条</strong><ul><li v-for="item in importResult.errors" :key="item.rowNumber">第 {{ item.rowNumber }} 行：{{ item.message }}</li></ul></section>
-      <div
-        v-if="workspaceView !== 'versions'"
-        ref="variantFactoryWrap"
-        class="variant-factory-anchor"
-        :class="{ 'is-highlighted': variantFactoryHighlighted }"
+      <ContentSwapStage
+        :swap-key="workspaceView"
+        :filter-key="selectedCourseId"
+        :order="WORKSPACE_VIEW_ORDER"
+        variant="slide"
       >
-        <QuestionBankVariantFactoryPanel
-          :course-id="selectedCourseId"
-          :initial-knowledge-point-id="initialVariantKpId"
-          :initial-topic="initialVariantTopic"
-          :disabled="working"
-          @fill-import-json="(text) => { questionsJson = text; notice = '已将图谱变式题草稿填入导入区，请人工审校后导入草稿版本。' }"
-        />
-      </div>
-      <section class="question-bank-panel calibration-panel" data-testid="question-bank-calibration-panel">
-        <div class="panel-heading">
-          <div>
-            <p class="eyebrow">PSYCHOMETRIC CALIBRATION</p>
-            <h2>EduCAT 题库实证标定（通过率 p · 区分度 r_pb）</h2>
+        <div class="question-bank-stage-stack">
+          <section v-if="workspaceView !== 'versions'" class="question-bank-columns">
+            <article class="question-bank-panel">
+              <div class="panel-heading"><h2>创建导入草稿</h2></div>
+              <label class="form-field"><span class="form-label">版本名称<span class="form-required" aria-hidden="true">*</span></span><input data-testid="version-name" v-model="versionName" maxlength="120" placeholder="例如：2026 秋季第一次题库" /></label>
+              <label class="form-field"><span class="form-label">来源文件名</span><input data-testid="source-filename" v-model="sourceFilename" maxlength="255" placeholder="questions.json" /></label>
+              <button class="primary-button" aria-label="创建题库草稿" :disabled="working" @click="createVersion">{{ working ? '正在处理…' : '创建草稿' }}</button>
+            </article>
+            <article class="question-bank-panel">
+              <div class="panel-heading"><h2>导入题目 JSON</h2><div class="import-head-actions"><button type="button" class="template-button" data-testid="download-bank-template" @click="downloadTemplate">下载 JSON 模板</button><label class="file-button">选择文件<input type="file" accept=".json,application/json" @change="readFile" /></label></div></div>
+              <textarea data-testid="questions-json" v-model="questionsJson" rows="12" placeholder="粘贴题目数组，或上传 JSON 文件"></textarea>
+              <div v-if="jsonPrecheck" class="precheck-banner" :class="{ ok: jsonPrecheck.valid }" data-testid="json-precheck">
+                <strong v-if="jsonPrecheck.valid">预检通过：已识别 {{ jsonPrecheck.total }} 道题目结构</strong>
+                <template v-else>
+                  <strong>前端预检提示（共 {{ jsonPrecheck.total }} 行）：</strong>
+                  <ul><li v-for="(msg, i) in jsonPrecheck.errors" :key="i">{{ msg }}</li></ul>
+                  <span v-if="jsonPrecheck.extraErrorCount">另有 {{ jsonPrecheck.extraErrorCount }} 处格式提醒</span>
+                </template>
+              </div>
+              <RealProgressBar
+                data-testid="question-bank-import-progress"
+                :visible="importProgress.visible.value"
+                :mode="importProgress.mode.value"
+                :status="importProgress.status.value"
+                :value="importProgress.displayProgress.value"
+                :segments="importProgress.segments.value"
+                :label="importProgress.label.value"
+                :detail="importProgress.detail.value"
+                size="compact"
+              />
+              <button class="primary-button" aria-label="导入题目" :disabled="working || !selectedVersionId" @click="importQuestions">导入到当前草稿</button>
+              <p class="field-hint">每行题目需要包含 courseId、knowledgePointId、type、stem、options、answer、explanation 和 difficulty。错误行不会阻断同批合法题目。</p>
+            </article>
+          </section>
+          <section v-if="importResult" class="import-result" aria-live="polite"><strong>本批次：共 {{ importResult.totalRows }} 条，成功 {{ importResult.successCount }} 条，错误 {{ importResult.errorCount }} 条</strong><ul><li v-for="item in importResult.errors" :key="item.rowNumber">第 {{ item.rowNumber }} 行：{{ item.message }}</li></ul></section>
+          <div
+            v-if="workspaceView !== 'versions'"
+            ref="variantFactoryWrap"
+            class="variant-factory-anchor"
+            :class="{ 'is-highlighted': variantFactoryHighlighted }"
+          >
+            <QuestionBankVariantFactoryPanel
+              :course-id="selectedCourseId"
+              :initial-knowledge-point-id="initialVariantKpId"
+              :initial-topic="initialVariantTopic"
+              :disabled="working"
+              @fill-import-json="(text) => { questionsJson = text; notice = '已将图谱变式题草稿填入导入区，请人工审校后导入草稿版本。' }"
+            />
           </div>
-          <button type="button" class="template-button" data-testid="question-bank-calibration-toggle" @click="toggleCalibrationPanel">
-            {{ calibrationOpen ? '收起标定' : '加载标定报告' }}
-          </button>
+          <section class="question-bank-panel calibration-panel" data-testid="question-bank-calibration-panel">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">PSYCHOMETRIC CALIBRATION</p>
+                <h2>EduCAT 题库实证标定（通过率 p · 区分度 r_pb）</h2>
+              </div>
+              <button type="button" class="template-button" data-testid="question-bank-calibration-toggle" @click="toggleCalibrationPanel">
+                {{ calibrationOpen ? '收起标定' : '加载标定报告' }}
+              </button>
+            </div>
+            <template v-if="calibrationOpen">
+              <p v-if="calibrationError" class="preview-error">{{ calibrationError }}</p>
+              <p v-else-if="calibrationLoading" class="field-hint">正在汇总真实作答样本计算通过率与点二列区分度…</p>
+              <p v-else-if="!calibrationItems.length" class="field-hint">当前课程暂无启用题目。</p>
+              <div v-else class="calibration-table-wrap">
+                <table class="calibration-table">
+                  <thead>
+                    <tr>
+                      <th>题目</th>
+                      <th>样本数</th>
+                      <th>通过率 p</th>
+                      <th>区分度 r_pb</th>
+                      <th>当前 / 建议难度</th>
+                      <th>状态</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="item in calibrationItems" :key="item.questionId">
+                      <td class="calibration-stem">{{ item.stem }}</td>
+                      <td>{{ item.sampleSize }}</td>
+                      <td>{{ Math.round(item.empiricalPassRate * 100) }}%</td>
+                      <td>{{ item.pointBiserial.toFixed(2) }}</td>
+                      <td>{{ item.currentDifficulty }} → {{ item.calibratedDifficulty }}</td>
+                      <td><span class="status-tag" :class="item.status === 'HEALTHY' ? 'published' : (item.status === 'REVIEW_REQUIRED' ? 'archived' : 'draft')">{{ item.statusLabel }}</span></td>
+                      <td>
+                        <button
+                          type="button"
+                          class="text-button"
+                          :disabled="item.sampleSize < 5 || item.currentDifficulty === item.calibratedDifficulty || calibrationBusyId === item.questionId"
+                          @click="applyCalibration(item.questionId)"
+                        >
+                          {{ calibrationBusyId === item.questionId ? '应用中…' : '一键校准' }}
+                        </button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </template>
+          </section>
+          <section v-if="workspaceView !== 'import'" class="version-list"><div class="panel-heading"><div><p class="eyebrow">VERSION HISTORY</p><h2>版本记录</h2></div></div><RealProgressBar data-testid="question-bank-publish-progress" :visible="publishing" mode="indeterminate" size="compact" :show-percentage="false" label="正在发布题库版本并归档旧版本…" :detail="`已等待 ${publishElapsed}s`" /><div v-if="!versions.length" class="empty-state">暂无题库版本，请先创建导入草稿。</div><div v-else class="version-table"><div v-for="version in versions" :key="version.id" class="version-row"><div><strong>{{ version.versionName }}</strong><small>{{ version.sourceFilename || '未填写来源文件' }} · {{ version.questionCount }} 条题目</small></div><span :class="['status-tag', version.status.toLowerCase()]">{{ version.status === 'DRAFT' ? '草稿' : version.status === 'PUBLISHED' ? '已发布' : '已归档' }}</span><div class="version-row-actions"><button type="button" class="text-button" :data-testid="'preview-version-' + version.id" @click="togglePreview(version.id)">{{ previewVersionId === version.id ? '收起题目' : '预览题目' }}</button><button v-if="version.status === 'DRAFT'" class="text-button" :aria-label="'发布题库版本 ' + version.id" :disabled="working || version.questionCount === 0" @click="publishVersion(version.id)">发布版本</button></div></div></div>
+          <div v-if="previewVersionId !== null" class="version-preview-panel" data-testid="version-preview-panel">
+            <h3>版本 #{{ previewVersionId }} 题目明细</h3>
+            <p v-if="previewLoading" class="field-hint">正在读取题目列表…</p>
+            <p v-else-if="previewError" class="preview-error">{{ previewError }}</p>
+            <p v-else-if="!previewQuestions.length" class="field-hint">该版本下暂无已导入题目。</p>
+            <ul v-else class="preview-question-list">
+              <li v-for="q in previewQuestions" :key="q.id" class="preview-question-item">
+                <div class="preview-question-meta"><span>{{ q.type }}</span><span>难度 {{ q.difficulty }}</span><span>答案：{{ q.answer.join('、') }}</span><span>{{ q.enabled ? '已启用' : '未启用' }}</span></div>
+                <strong>{{ q.stem }}</strong>
+                <small>{{ q.explanation }}</small>
+              </li>
+            </ul>
+          </div>
+          </section>
         </div>
-        <template v-if="calibrationOpen">
-          <p v-if="calibrationError" class="preview-error">{{ calibrationError }}</p>
-          <p v-else-if="calibrationLoading" class="field-hint">正在汇总真实作答样本计算通过率与点二列区分度…</p>
-          <p v-else-if="!calibrationItems.length" class="field-hint">当前课程暂无启用题目。</p>
-          <div v-else class="calibration-table-wrap">
-            <table class="calibration-table">
-              <thead>
-                <tr>
-                  <th>题目</th>
-                  <th>样本数</th>
-                  <th>通过率 p</th>
-                  <th>区分度 r_pb</th>
-                  <th>当前 / 建议难度</th>
-                  <th>状态</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="item in calibrationItems" :key="item.questionId">
-                  <td class="calibration-stem">{{ item.stem }}</td>
-                  <td>{{ item.sampleSize }}</td>
-                  <td>{{ Math.round(item.empiricalPassRate * 100) }}%</td>
-                  <td>{{ item.pointBiserial.toFixed(2) }}</td>
-                  <td>{{ item.currentDifficulty }} → {{ item.calibratedDifficulty }}</td>
-                  <td><span class="status-tag" :class="item.status === 'HEALTHY' ? 'published' : (item.status === 'REVIEW_REQUIRED' ? 'archived' : 'draft')">{{ item.statusLabel }}</span></td>
-                  <td>
-                    <button
-                      type="button"
-                      class="text-button"
-                      :disabled="item.sampleSize < 5 || item.currentDifficulty === item.calibratedDifficulty || calibrationBusyId === item.questionId"
-                      @click="applyCalibration(item.questionId)"
-                    >
-                      {{ calibrationBusyId === item.questionId ? '应用中…' : '一键校准' }}
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </template>
-      </section>
-      <section v-if="workspaceView !== 'import'" class="version-list"><div class="panel-heading"><div><p class="eyebrow">VERSION HISTORY</p><h2>版本记录</h2></div></div><RealProgressBar data-testid="question-bank-publish-progress" :visible="publishing" mode="indeterminate" size="compact" :show-percentage="false" label="正在发布题库版本并归档旧版本…" :detail="`已等待 ${publishElapsed}s`" /><div v-if="!versions.length" class="empty-state">暂无题库版本，请先创建导入草稿。</div><div v-else class="version-table"><div v-for="version in versions" :key="version.id" class="version-row"><div><strong>{{ version.versionName }}</strong><small>{{ version.sourceFilename || '未填写来源文件' }} · {{ version.questionCount }} 条题目</small></div><span :class="['status-tag', version.status.toLowerCase()]">{{ version.status === 'DRAFT' ? '草稿' : version.status === 'PUBLISHED' ? '已发布' : '已归档' }}</span><div class="version-row-actions"><button type="button" class="text-button" :data-testid="'preview-version-' + version.id" @click="togglePreview(version.id)">{{ previewVersionId === version.id ? '收起题目' : '预览题目' }}</button><button v-if="version.status === 'DRAFT'" class="text-button" :aria-label="'发布题库版本 ' + version.id" :disabled="working || version.questionCount === 0" @click="publishVersion(version.id)">发布版本</button></div></div></div>
-      <div v-if="previewVersionId !== null" class="version-preview-panel" data-testid="version-preview-panel">
-        <h3>版本 #{{ previewVersionId }} 题目明细</h3>
-        <p v-if="previewLoading" class="field-hint">正在读取题目列表…</p>
-        <p v-else-if="previewError" class="preview-error">{{ previewError }}</p>
-        <p v-else-if="!previewQuestions.length" class="field-hint">该版本下暂无已导入题目。</p>
-        <ul v-else class="preview-question-list">
-          <li v-for="q in previewQuestions" :key="q.id" class="preview-question-item">
-            <div class="preview-question-meta"><span>{{ q.type }}</span><span>难度 {{ q.difficulty }}</span><span>答案：{{ q.answer.join('、') }}</span><span>{{ q.enabled ? '已启用' : '未启用' }}</span></div>
-            <strong>{{ q.stem }}</strong>
-            <small>{{ q.explanation }}</small>
-          </li>
-        </ul>
-      </div>
-      </section>
+      </ContentSwapStage>
     </template>
     <ConfirmDialog
       :open="confirmPublishVersionId !== null"
@@ -545,6 +556,7 @@ onMounted(async () => {
 
 <style scoped>
 .question-bank-page{min-width:0;font-variant-numeric:tabular-nums}
+.question-bank-stage-stack{display:flex;flex-direction:column;gap:16px;min-width:0}
 .variant-factory-anchor{border-radius:var(--radius-md);transition:box-shadow var(--motion)}.variant-factory-anchor.is-highlighted{box-shadow:var(--focus-ring)}.question-bank-toolbar,.question-bank-panel,.version-list,.import-result{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);box-shadow:var(--shadow-sm)}
 .question-bank-toolbar{display:flex;gap:16px;flex-wrap:wrap;align-items:end;padding:16px 20px}.workspace-tabs{display:inline-flex;gap:4px;max-width:100%;overflow-x:auto;margin-left:auto;padding:3px;background:var(--surface-soft);border:1px solid var(--border-default);border-radius:var(--radius-sm)}.workspace-tab{min-height:30px;padding:4px 12px;color:var(--text-muted);background:transparent;border:0;border-radius:var(--radius-xs);font-size:var(--fs-caption);font-weight:600;cursor:pointer}.workspace-tab.active{color:var(--accent-strong);background:var(--surface)}.import-head-actions,.version-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.template-button{min-height:32px;padding:4px 12px;color:var(--accent-strong);background:var(--accent-soft);border:1px solid var(--border-focus);border-radius:var(--radius-sm);font-size:var(--fs-caption);cursor:pointer}.precheck-banner{padding:12px;background:var(--warning-soft);border-radius:var(--radius-sm);font-size:var(--fs-caption);color:var(--warning-strong);overflow-wrap:anywhere}.precheck-banner.ok{background:var(--accent-soft);color:var(--accent-strong)}.precheck-banner ul{margin:6px 0 0;padding-left:20px}.version-preview-panel{margin-top:12px;min-width:0;padding:16px;background:var(--surface-soft);border-radius:var(--radius-sm)}.version-preview-panel h3{margin:0 0 10px;font-size:var(--fs-body)}.preview-error{color:var(--danger);font-size:var(--fs-caption)}.preview-question-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}.preview-question-item{display:grid;gap:4px;min-width:0;padding:12px;background:var(--surface);border:1px solid var(--border-soft);border-radius:var(--radius-xs);font-size:var(--fs-small);overflow-wrap:anywhere}.preview-question-meta{display:flex;flex-wrap:wrap;gap:8px;color:var(--text-muted);font-size:var(--fs-caption)}.question-bank-toolbar label,.question-bank-panel label:not(.file-button){display:grid;gap:6px;min-width:0;color:var(--text-muted);font-size:var(--fs-caption)}.question-bank-toolbar select,.question-bank-panel input:not([type=file]),.question-bank-panel textarea{border:1px solid var(--border-default);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:inherit;min-width:0;max-width:100%}.question-bank-toolbar select,.question-bank-panel input:not([type=file]){min-height:36px;padding:0 12px}.question-bank-columns{display:grid;grid-template-columns:minmax(260px,.7fr) minmax(380px,1.3fr);gap:16px}.question-bank-panel,.version-list{display:grid;gap:16px;padding:var(--card-padding)}.panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.panel-heading h2,.version-list h2{margin:0;color:var(--text);font-size:var(--fs-reading)}.question-bank-panel textarea{width:100%;max-height:240px;overflow-y:auto;resize:vertical;padding:12px;line-height:1.55}.primary-button{min-height:36px;border:0;border-radius:var(--radius-sm);padding:0 16px;background:var(--accent);color:var(--surface);cursor:pointer}.primary-button:hover:not(:disabled){background:var(--accent-strong)}.primary-button:disabled,.text-button:disabled{opacity:.5;cursor:not-allowed}.field-hint{margin:0;color:var(--text-muted);font-size:var(--fs-caption);line-height:1.6}.file-button{display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border:1px solid var(--border-default);border-radius:var(--radius-sm);color:var(--text);cursor:pointer}.file-button:focus-within{outline:2px solid var(--accent);outline-offset:2px}.file-button input{position:absolute;width:1px;height:1px;opacity:0}.import-result{padding:16px;color:var(--text);font-size:var(--fs-caption);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.import-result ul{margin:10px 0 0;padding-left:20px;color:var(--danger)}.version-list{margin-top:16px}.version-table{display:grid}.version-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:16px;min-width:0;padding:12px 0;border-top:1px solid var(--border-soft);overflow-wrap:anywhere}.version-row strong,.version-row small{display:block}.version-row small{margin-top:4px;color:var(--text-muted);font-size:var(--fs-caption)}.status-tag{padding:4px 7px;border-radius:var(--radius-sm);font-size:var(--fs-caption)}.status-tag.draft{background:var(--warning-soft);color:var(--warning)}.status-tag.published{background:var(--accent-soft);color:var(--accent)}.status-tag.archived{background:var(--surface-soft);color:var(--text-muted)}.text-button{border:0;background:transparent;color:var(--accent);cursor:pointer;font:inherit;font-size:var(--fs-caption)}.success{border-color:var(--accent-soft);color:var(--accent)}.bank-feedback-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px;padding:12px 16px;background:var(--accent-soft);border:1px solid var(--border-focus);border-radius:var(--radius-sm)}.bank-feedback-copy{display:grid;gap:3px;min-width:0;flex:1 1 260px;overflow-wrap:anywhere}.bank-feedback-copy strong{color:var(--accent-strong);font-size:var(--fs-small)}.bank-feedback-copy span{color:var(--text);font-size:var(--fs-caption)}.bank-feedback-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.calibration-panel{margin-top:16px}.calibration-table-wrap{width:100%;overflow-x:auto}.calibration-table{width:100%;border-collapse:collapse;font-size:var(--fs-caption);font-variant-numeric:tabular-nums}.calibration-table th,.calibration-table td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--border-soft);white-space:nowrap}.calibration-table th{color:var(--text-muted);font-weight:600;background:var(--surface-soft)}.calibration-stem{max-width:280px;overflow:hidden;text-overflow:ellipsis}@media(max-width:1180px){.question-bank-columns{grid-template-columns:1fr}}@media(max-width:900px){.version-row{grid-template-columns:1fr auto}.version-row .text-button{grid-column:1/-1;justify-self:start}}@media(max-width:620px){.question-bank-toolbar,.question-bank-panel,.version-list,.import-result{padding:var(--card-padding)}.question-bank-toolbar label{width:100%}.workspace-tabs{margin-left:0}}
 </style>

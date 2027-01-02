@@ -11,6 +11,7 @@ import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import RevealSection from '../components/RevealSection.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import CycleExpandCards from '../components/CycleExpandCards.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import WrongQuestionWorkbenchModal from '../components/WrongQuestionWorkbenchModal.vue'
 import FadedWorkedExampleModal from '../components/FadedWorkedExampleModal.vue'
 import type { RemediationStatus } from '../api/types'
@@ -160,6 +161,38 @@ const pagedWrongItems = computed(() => {
   return items.value.slice(start, start + wrongPageSize.value)
 })
 const displayedListItems = computed(() => (isPrinting.value ? items.value : pagedWrongItems.value))
+
+const VIEW_MODE_ORDER: ReadonlyArray<'deck' | 'list'> = ['deck', 'list']
+const FILTER_STATUS_ORDER: ReadonlyArray<'UNMASTERED' | 'MASTERED' | 'ALL'> = ['UNMASTERED', 'MASTERED', 'ALL']
+const wrongListSwapDir = ref<1 | -1>(1)
+const wrongListSwapKey = computed(() =>
+  `${viewMode.value}::${filterStatus.value}::${selectedKnowledgePoint.value}::${wrongPage.value}::${wrongPageSize.value}`,
+)
+const wrongSearchFilterKey = computed(() => search.value.trim().toLocaleLowerCase())
+
+watch(
+  [viewMode, filterStatus, selectedKnowledgePoint, wrongPage, wrongPageSize],
+  ([nextMode, nextStatus, nextKp, nextPage], [prevMode, prevStatus, prevKp, prevPage]) => {
+    if (nextMode !== prevMode) {
+      wrongListSwapDir.value = VIEW_MODE_ORDER.indexOf(nextMode) >= VIEW_MODE_ORDER.indexOf(prevMode) ? 1 : -1
+      return
+    }
+    if (nextStatus !== prevStatus) {
+      wrongListSwapDir.value = FILTER_STATUS_ORDER.indexOf(nextStatus) >= FILTER_STATUS_ORDER.indexOf(prevStatus) ? 1 : -1
+      return
+    }
+    if (nextKp !== prevKp) {
+      wrongListSwapDir.value = 1
+      return
+    }
+    if (nextPage !== prevPage) {
+      wrongListSwapDir.value = nextPage > prevPage ? 1 : -1
+      return
+    }
+    wrongListSwapDir.value = 1
+  },
+  { flush: 'sync' },
+)
 
 watch([filterStatus, selectedKnowledgePoint, search, wrongPageSize], () => {
   wrongPage.value = 1
@@ -389,12 +422,19 @@ async function printHandout() {
         <template #skeleton="{ exiting }">
           <ContentSkeleton variant="list" :rows="3" :delay-ms="0" :exiting="exiting" label="正在加载错题" />
         </template>
+        <ContentSwapStage
+          :swap-key="wrongListSwapKey"
+          :filter-key="wrongSearchFilterKey"
+          :direction="wrongListSwapDir"
+          :disabled="isPrinting"
+        >
         <div v-if="loadError" class="empty-state"><CircleAlert :size="24" /><strong>暂时无法读取错题</strong><span>连接恢复后再查看真实待复习记录。</span><button class="text-button" @click="load()">重试加载 <RotateCcw :size="14" /></button></div>
         <template v-else-if="items.length">
           <CycleExpandCards
             v-if="viewMode === 'deck' && !isPrinting"
             :items="items"
             :item-key="(item) => item.id"
+            :reset-key="`${filterStatus}::${selectedKnowledgePoint}::${search.trim()}`"
             :expanded-height="264"
             :enable-wheel="true"
             aria-label="错题滚轮聚焦卡片组"
@@ -426,25 +466,24 @@ async function printHandout() {
               </div>
             </template>
           </CycleExpandCards>
-          <template v-else>
-            <div class="wrong-list" :class="{ 'is-refreshing': loading && loaded }"><article v-for="item in displayedListItems" :key="item.id" class="wrong-row"><span class="wrong-mark"><CircleAlert :size="18" /></span><div class="wrong-content"><strong>{{ item.question }}</strong><div><span v-if="item.knowledgePoint" class="topic-chip">{{ item.knowledgePoint }}</span><span class="remediation-chip" :class="remediationBadgeClass(item)">{{ remediationBadgeText(item) }}</span><span class="wrong-meta"><RotateCcw :size="13" />答错 {{ item.wrongCount }} 次</span></div><LearningContextActions compact :context="{ entity: item.knowledgePoint }" /></div><div class="wrong-row-actions"><button type="button" class="button button-dark button-small" :data-testid="`wrong-workbench-${item.questionId}`" @click="openWorkbench(item)"><Sparkles :size="14" />闭环攻克</button><button type="button" class="wrong-ask-tutor-btn" :data-testid="`wrong-ask-tutor-${item.id}`" @click="askTutorWithStem(item)"><MessageSquarePlus :size="14" />带题干问助教</button><button v-if="item.status !== 'MASTERED'" class="button button-outline button-small" :disabled="busyId !== null" @click="review(item)">重新练习 <ArrowRight :size="14" /></button><button v-else class="button button-outline button-small" :disabled="busyId !== null" data-testid="wrong-reopen" @click="reopenWrong(item.id)">重新加入待复习</button></div><button v-if="item.status !== 'MASTERED'" class="icon-button mastered-button" :disabled="busyId !== null" :aria-label="'标记为已掌握：' + item.question" :title="busyId === item.id ? '正在保存' : '标记为已掌握'" @click="markMastered(item.id)"><Check :size="17" /></button></article></div>
-            <nav v-if="totalWrongPages > 1" class="wrong-pagination no-print" data-testid="wrong-pagination" aria-label="错题列表分页">
-              <div class="wrong-page-btns">
-                <button type="button" class="button button-outline button-small" :disabled="wrongPage <= 1" data-testid="wrong-page-prev" @click="wrongPage = Math.max(1, wrongPage - 1)"><ChevronLeft :size="14" />上一页</button>
-                <button type="button" class="button button-outline button-small" :disabled="wrongPage >= totalWrongPages" data-testid="wrong-page-next" @click="wrongPage = Math.min(totalWrongPages, wrongPage + 1)">下一页<ChevronRight :size="14" /></button>
-              </div>
-              <div class="wrong-page-meta">
-                <span>第 {{ wrongPage }} / {{ totalWrongPages }} 页 · 共 {{ items.length }} 道错题</span>
-                <select v-model.number="wrongPageSize" aria-label="每页显示错题数" data-testid="wrong-page-size">
-                  <option :value="8">8 条/页</option>
-                  <option :value="16">16 条/页</option>
-                  <option :value="32">32 条/页</option>
-                </select>
-              </div>
-            </nav>
-          </template>
+          <div v-else class="wrong-list" :class="{ 'is-refreshing': loading && loaded }"><article v-for="item in displayedListItems" :key="item.id" class="wrong-row"><span class="wrong-mark"><CircleAlert :size="18" /></span><div class="wrong-content"><strong>{{ item.question }}</strong><div><span v-if="item.knowledgePoint" class="topic-chip">{{ item.knowledgePoint }}</span><span class="remediation-chip" :class="remediationBadgeClass(item)">{{ remediationBadgeText(item) }}</span><span class="wrong-meta"><RotateCcw :size="13" />答错 {{ item.wrongCount }} 次</span></div><LearningContextActions compact :context="{ entity: item.knowledgePoint }" /></div><div class="wrong-row-actions"><button type="button" class="button button-dark button-small" :data-testid="`wrong-workbench-${item.questionId}`" @click="openWorkbench(item)"><Sparkles :size="14" />闭环攻克</button><button type="button" class="wrong-ask-tutor-btn" :data-testid="`wrong-ask-tutor-${item.id}`" @click="askTutorWithStem(item)"><MessageSquarePlus :size="14" />带题干问助教</button><button v-if="item.status !== 'MASTERED'" class="button button-outline button-small" :disabled="busyId !== null" @click="review(item)">重新练习 <ArrowRight :size="14" /></button><button v-else class="button button-outline button-small" :disabled="busyId !== null" data-testid="wrong-reopen" @click="reopenWrong(item.id)">重新加入待复习</button></div><button v-if="item.status !== 'MASTERED'" class="icon-button mastered-button" :disabled="busyId !== null" :aria-label="'标记为已掌握：' + item.question" :title="busyId === item.id ? '正在保存' : '标记为已掌握'" @click="markMastered(item.id)"><Check :size="17" /></button></article></div>
         </template>
         <div v-else class="empty-state"><span class="empty-check"><BookOpenCheck :size="24" /></span><strong>{{ search || selectedKnowledgePoint ? '没有匹配的错题' : filterStatus === 'MASTERED' ? '暂无已掌握的历史错题' : '当前没有待复习错题' }}</strong><span>{{ search || selectedKnowledgePoint ? '调整搜索词或清除知识点筛选。' : filterStatus === 'MASTERED' ? '已确认掌握的错题会保留在此。' : '答错的题目会自动整理到这里。' }}</span><button v-if="search || selectedKnowledgePoint" type="button" class="text-button" @click="clearWrongFilters">重置筛选条件</button><button v-else class="text-button" @click="router.push('/practice')">去做练习 <ArrowRight :size="14" /></button></div>
+        </ContentSwapStage>
+        <nav v-if="!loadError && items.length && (viewMode !== 'deck' || isPrinting) && totalWrongPages > 1" class="wrong-pagination no-print" data-testid="wrong-pagination" aria-label="错题列表分页">
+          <div class="wrong-page-btns">
+            <button type="button" class="button button-outline button-small" :disabled="wrongPage <= 1" data-testid="wrong-page-prev" @click="wrongPage = Math.max(1, wrongPage - 1)"><ChevronLeft :size="14" />上一页</button>
+            <button type="button" class="button button-outline button-small" :disabled="wrongPage >= totalWrongPages" data-testid="wrong-page-next" @click="wrongPage = Math.min(totalWrongPages, wrongPage + 1)">下一页<ChevronRight :size="14" /></button>
+          </div>
+          <div class="wrong-page-meta">
+            <span>第 {{ wrongPage }} / {{ totalWrongPages }} 页 · 共 {{ items.length }} 道错题</span>
+            <select v-model.number="wrongPageSize" aria-label="每页显示错题数" data-testid="wrong-page-size">
+              <option :value="8">8 条/页</option>
+              <option :value="16">16 条/页</option>
+              <option :value="32">32 条/页</option>
+            </select>
+          </div>
+        </nav>
       </SkeletonCrossfade>
     </section>
     <WrongQuestionWorkbenchModal

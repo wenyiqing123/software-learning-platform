@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, CircleX, ListChecks } from '@lucide/vue'
 import { apiError } from '../api/client'
 import { courseDomainApi } from '../api/domainServices'
+import ContentSwapStage from './ContentSwapStage.vue'
 
 interface QuizOption {
   key: string
@@ -200,6 +201,12 @@ async function submitCurrent() {
           </button>
         </div>
 
+        <ContentSwapStage
+          class="inline-quiz-stage"
+          :swap-key="currentIdx"
+          :disabled="loading"
+          variant="slide"
+        >
         <div class="inline-quiz-question">
           <p class="inline-quiz-stem">
             <span class="inline-quiz-type">{{ isMultiple ? '多选' : (currentQuestion.type === 'SINGLE' ? '单选' : '判断') }}</span>
@@ -269,6 +276,7 @@ async function submitCurrent() {
             <ArrowRight :size="13" aria-hidden="true" />
           </button>
         </div>
+        </ContentSwapStage>
       </template>
     </div>
   </section>
@@ -314,6 +322,13 @@ async function submitCurrent() {
   gap: 12px;
   padding-top: 10px;
   border-top: 1px solid var(--border-soft);
+}
+.inline-quiz-stage {
+  min-width: 0;
+}
+.inline-quiz-stage :deep(.content-swap-body) {
+  display: grid;
+  gap: 12px;
 }
 .inline-quiz-tabs {
   display: flex;

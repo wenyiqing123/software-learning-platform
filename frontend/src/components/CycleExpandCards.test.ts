@@ -325,4 +325,91 @@ describe('CycleExpandCards', () => {
     expect(w.emitted('update:modelValue')?.at(-1)).toEqual([1])
     w.unmount()
   })
+
+  it('resets active index immediately to 0 when resetKey changes even if item count stays the same', async () => {
+    const groupA: DemoCard[] = [
+      { id: 1, title: '标签A-1', body: '内容A1' },
+      { id: 2, title: '标签A-2', body: '内容A2' },
+    ]
+    const groupB: DemoCard[] = [
+      { id: 3, title: '标签B-1', body: '内容B1' },
+      { id: 4, title: '标签B-2', body: '内容B2' },
+    ]
+
+    const w = mountDeck(groupA, { resetKey: 'tag-a' })
+    await w.get('[data-testid="cycle-deck-next"]').trigger('click')
+    flushSpringFrames()
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('1')
+    expect(w.get('.cycle-card.is-active').text()).toContain('标签A-2')
+
+    // 切换为条数相同但 resetKey 不同的筛选结果，应同步复位到新集合首项
+    await w.setProps({ items: groupB, resetKey: 'tag-b' })
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('0')
+    expect(w.get('.cycle-card.is-active').text()).toContain('标签B-1')
+    expect(w.emitted('update:modelValue')?.at(-1)).toEqual([0])
+    w.unmount()
+  })
+
+  it('triggers wheel switch on inactive capsules and lets scrollable card bodies consume wheel until boundary', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(25_000)
+    setupManualRaf()
+
+    const w = mount(CycleExpandCards as any, {
+      attachTo: document.body,
+      props: {
+        items: makeCards(6),
+        ariaLabel: '滚轮边界测试',
+        enableWheel: true,
+      },
+      slots: {
+        header: ({ item }: { item: DemoCard }) => h('span', { class: 'test-card-title' }, item.title),
+        body: ({ item }: { item: DemoCard }) => h('div', {
+          class: 'test-scroll-body',
+          style: 'overflow-y: auto; max-height: 120px;',
+        }, item.body),
+      },
+    })
+
+    // 1. 激活卡片内部可滚动容器尚未到底部时，向下滚轮留给正文滚动，不拦截也不切卡
+    const scrollBody = w.get('.cycle-card.is-active .test-scroll-body').element as HTMLElement
+    Object.defineProperty(scrollBody, 'scrollHeight', { value: 300, configurable: true })
+    Object.defineProperty(scrollBody, 'clientHeight', { value: 120, configurable: true })
+    scrollBody.scrollTop = 0
+
+    const insideWheel = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true })
+    const insidePrevent = vi.spyOn(insideWheel, 'preventDefault')
+    scrollBody.dispatchEvent(insideWheel)
+    await nextTick()
+    expect(insidePrevent).not.toHaveBeenCalled()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('0')
+
+    // 2. 滚到底部后再次向下滚轮，平滑切到第 2 张
+    scrollBody.scrollTop = 180
+    const bottomWheel = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true })
+    const bottomPrevent = vi.spyOn(bottomWheel, 'preventDefault')
+    scrollBody.dispatchEvent(bottomWheel)
+    await nextTick()
+    expect(bottomPrevent).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(120)
+    flushSpringFrames()
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('1')
+
+    // 3. 在下一张滚动胶囊上直接滚动滚轮，可正常冒泡触发切卡（1 -> 2）
+    const nextCapsule = w.get('.cycle-card[data-slot="1"]').element
+    const capsuleWheel = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true })
+    const capsulePrevent = vi.spyOn(capsuleWheel, 'preventDefault')
+    nextCapsule.dispatchEvent(capsuleWheel)
+    await nextTick()
+    expect(capsulePrevent).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(120)
+    flushSpringFrames()
+    await nextTick()
+    expect(w.get('.cycle-card.is-active').attributes('data-index')).toBe('2')
+
+    w.unmount()
+  })
 })

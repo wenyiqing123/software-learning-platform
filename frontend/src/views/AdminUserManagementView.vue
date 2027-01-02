@@ -5,6 +5,7 @@ import { apiError, learningApi } from '../api/client'
 import type { AdminUserProfile, AdminUserSummary } from '../api/types'
 import { useSession } from '../state/session'
 import SectionHeading from '../components/SectionHeading.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import AdminUserProfileDrawer from '../components/AdminUserProfileDrawer.vue'
 import SpringModal from '../components/SpringModal.vue'
@@ -25,8 +26,10 @@ const page = ref(0)
 const pageSize = 20
 
 const keyword = ref('')
+const appliedKeyword = ref('')
 const roleFilter = ref<'ALL' | 'STUDENT' | 'ADMIN'>('ALL')
 const statusFilter = ref<'ALL' | 'ENABLED' | 'DISABLED'>('ALL')
+const pageDir = ref<1 | -1>(1)
 
 // 独立画像抽屉状态
 const profileOpen = ref(false)
@@ -117,17 +120,21 @@ function upsertUserRow(updated: AdminUserSummary) {
 
 async function loadUsers(targetPage = page.value, silent = false) {
   const showFullLoader = !silent && initialLoading.value && !users.value.length
+  const nextDir: 1 | -1 = targetPage < page.value ? -1 : 1
   if (!showFullLoader) refreshing.value = true
   error.value = ''
   try {
     const enabled = statusFilter.value === 'ALL' ? undefined : statusFilter.value === 'ENABLED'
+    const nextKeyword = keyword.value.trim()
     const data = await learningApi.listAdminUsers({
-      keyword: keyword.value.trim() || undefined,
+      keyword: nextKeyword || undefined,
       role: roleFilter.value,
       enabled,
       page: targetPage,
       size: pageSize,
     })
+    pageDir.value = nextDir
+    appliedKeyword.value = nextKeyword
     users.value = data.items
     total.value = data.total
     page.value = data.page
@@ -433,71 +440,79 @@ onBeforeUnmount(() => {
     <FeedbackState v-if="initialLoading" :loading="true" :delay-ms="150" skeleton="list" :skeleton-rows="5" min-height="320px" loading-title="正在加载用户与学习概览" loading-text="正在读取账号目录及汇总进度数据。" />
     <FeedbackState v-else-if="!users.length" :empty="true" empty-title="没有匹配的用户记录" empty-text="尝试调整搜索关键词或角色筛选条件。" action-label="新建用户" @action="openCreateModal" />
     <section v-else class="user-table-card" :class="{ 'is-refreshing': refreshing }">
-      <div class="user-table-wrap">
-        <table class="user-table" aria-label="平台用户管理表">
-          <thead>
-            <tr>
-              <th scope="col">用户账号</th>
-              <th scope="col">角色</th>
-              <th scope="col">状态与会话</th>
-              <th scope="col">学习与掌握概况</th>
-              <th scope="col">最近学习</th>
-              <th scope="col">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="user in users" :key="user.id" :data-testid="`user-row-${user.id}`">
-              <td>
-                <div class="user-identity-cell">
-                  <div class="user-name-line">
-                    <strong>{{ user.displayName }}</strong>
-                    <span v-if="user.id === currentUserId" class="self-badge">当前账号</span>
+      <ContentSwapStage
+        :swap-key="`${roleFilter}-${statusFilter}-${page}`"
+        :filter-key="appliedKeyword"
+        :direction="pageDir"
+        variant="rise"
+        :clip="false"
+      >
+        <div class="user-table-wrap">
+          <table class="user-table" aria-label="平台用户管理表">
+            <thead>
+              <tr>
+                <th scope="col">用户账号</th>
+                <th scope="col">角色</th>
+                <th scope="col">状态与会话</th>
+                <th scope="col">学习与掌握概况</th>
+                <th scope="col">最近学习</th>
+                <th scope="col">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="user in users" :key="user.id" :data-testid="`user-row-${user.id}`">
+                <td>
+                  <div class="user-identity-cell">
+                    <div class="user-name-line">
+                      <strong>{{ user.displayName }}</strong>
+                      <span v-if="user.id === currentUserId" class="self-badge">当前账号</span>
+                    </div>
+                    <small>@{{ user.username }} · #{{ user.id }}</small>
                   </div>
-                  <small>@{{ user.username }} · #{{ user.id }}</small>
-                </div>
-              </td>
-              <td>
-                <span class="role-badge" :class="user.role === 'ADMIN' ? 'is-admin' : 'is-student'">
-                  {{ user.role === 'ADMIN' ? '管理员' : '学生' }}
-                </span>
-              </td>
-              <td>
-                <div class="user-status-cell">
-                  <span class="status-pill" :class="user.enabled ? 'is-enabled' : 'is-disabled'">
-                    {{ user.enabled ? '已启用' : '已停用' }}
+                </td>
+                <td>
+                  <span class="role-badge" :class="user.role === 'ADMIN' ? 'is-admin' : 'is-student'">
+                    {{ user.role === 'ADMIN' ? '管理员' : '学生' }}
                   </span>
-                  <small>活跃会话 {{ user.activeTokenCount }}</small>
-                </div>
-              </td>
-              <td>
-                <div class="user-learning-cell">
-                  <span>已读 {{ user.completedSections }} 节 · 掌握度 {{ user.averageMastery }}%</span>
-                  <small>答题 {{ user.correctCount }}/{{ user.attemptCount }} ({{ user.accuracy }}%) · 错题 {{ user.openWrongCount }} · 待复习 {{ user.dueReviewCount }}</small>
-                </div>
-              </td>
-              <td>{{ formatTime(user.lastActiveAt) }}</td>
-              <td>
-                <div class="user-row-actions">
-                  <button type="button" class="button button-outline button-small" :data-testid="`user-profile-btn-${user.id}`" @click="openProfile(user)">学情画像</button>
-                  <button type="button" class="icon-button" title="编辑资料与角色" aria-label="编辑用户" @click="openEditModal(user)"><UserCog :size="15" /></button>
-                  <button type="button" class="icon-button" title="重置密码" aria-label="重置密码" @click="openPasswordModal(user)"><KeyRound :size="15" /></button>
-                  <button
-                    type="button"
-                    class="icon-button"
-                    :disabled="user.id === currentUserId"
-                    :title="user.id === currentUserId ? '不能停用当前登录账号' : (user.enabled ? '停用账号' : '启用账号')"
-                    :aria-label="user.enabled ? '停用账号' : '启用账号'"
-                    @click="requestToggleEnabled(user)"
-                  >
-                    <UserX v-if="user.enabled" :size="15" />
-                    <UserCheck v-else :size="15" />
-                  </button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+                </td>
+                <td>
+                  <div class="user-status-cell">
+                    <span class="status-pill" :class="user.enabled ? 'is-enabled' : 'is-disabled'">
+                      {{ user.enabled ? '已启用' : '已停用' }}
+                    </span>
+                    <small>活跃会话 {{ user.activeTokenCount }}</small>
+                  </div>
+                </td>
+                <td>
+                  <div class="user-learning-cell">
+                    <span>已读 {{ user.completedSections }} 节 · 掌握度 {{ user.averageMastery }}%</span>
+                    <small>答题 {{ user.correctCount }}/{{ user.attemptCount }} ({{ user.accuracy }}%) · 错题 {{ user.openWrongCount }} · 待复习 {{ user.dueReviewCount }}</small>
+                  </div>
+                </td>
+                <td>{{ formatTime(user.lastActiveAt) }}</td>
+                <td>
+                  <div class="user-row-actions">
+                    <button type="button" class="button button-outline button-small" :data-testid="`user-profile-btn-${user.id}`" @click="openProfile(user)">学情画像</button>
+                    <button type="button" class="icon-button" title="编辑资料与角色" aria-label="编辑用户" @click="openEditModal(user)"><UserCog :size="15" /></button>
+                    <button type="button" class="icon-button" title="重置密码" aria-label="重置密码" @click="openPasswordModal(user)"><KeyRound :size="15" /></button>
+                    <button
+                      type="button"
+                      class="icon-button"
+                      :disabled="user.id === currentUserId"
+                      :title="user.id === currentUserId ? '不能停用当前登录账号' : (user.enabled ? '停用账号' : '启用账号')"
+                      :aria-label="user.enabled ? '停用账号' : '启用账号'"
+                      @click="requestToggleEnabled(user)"
+                    >
+                      <UserX v-if="user.enabled" :size="15" />
+                      <UserCheck v-else :size="15" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </ContentSwapStage>
 
       <footer v-if="totalPages > 1" class="user-pagination">
         <span>第 {{ page + 1 }} / {{ totalPages }} 页</span>

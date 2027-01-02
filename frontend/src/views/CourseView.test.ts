@@ -617,6 +617,88 @@ describe('CourseView', () => {
       wrapper.unmount()
     }
   })
+
+  it('switches courses through the styled custom dropdown menu and updates route query cleanly', async () => {
+    const secondCourseStudy = {
+      courseId: 2,
+      name: 'MySQL与数据库',
+      code: 'DB201',
+      term: '2026 秋季',
+      description: '索引、事务与执行计划分析',
+      totalSections: 1,
+      completedSections: 0,
+      chapters: [
+        {
+          id: 20,
+          name: '存储与索引',
+          description: 'B+ 树与聚簇索引',
+          sections: [
+            {
+              id: 201,
+              knowledgePointId: 21,
+              knowledgePointName: 'MySQL索引',
+              graphEntity: 'MySQL索引',
+              title: 'InnoDB B+ 树结构',
+              objectives: ['理解聚簇索引与回表'],
+              content: [{ heading: '核心原理', paragraphs: ['InnoDB 按主键组织 B+ 树。'] }],
+              resources: [],
+              completed: false,
+            },
+          ],
+        },
+      ],
+    }
+
+    http.get.mockImplementation(async (path: string) => {
+      if (path === '/courses') {
+        return {
+          data: [
+            { id: 1, name: '软件工程导论', term: '2026秋', description: '软件工程核心基础' },
+            { id: 2, name: 'MySQL与数据库', term: '2026 秋季', description: '索引、事务与执行计划分析' },
+          ],
+        }
+      }
+      if (path === '/courses/1/study') return { data: structuredClone(mockStudyData) }
+      if (path === '/courses/2/study') return { data: structuredClone(secondCourseStudy) }
+      if (path === '/learning/notes') return { data: [] }
+      if (path === '/learning/bookmarks') return { data: { bookmarked: false } }
+      throw new Error('unexpected path: ' + path)
+    })
+
+    const { wrapper, router } = await mountCourseView({ courseId: '1', sectionId: '101' })
+    try {
+      const trigger = wrapper.get('[data-testid="course-picker-trigger"]')
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+      expect(trigger.text()).toContain('软件工程导论')
+      expect(wrapper.find('[data-testid="course-picker-menu"]').exists()).toBe(false)
+
+      await trigger.trigger('click')
+      await flushPromises()
+
+      expect(trigger.attributes('aria-expanded')).toBe('true')
+      const menu = wrapper.get('[data-testid="course-picker-menu"]')
+      expect(menu.attributes('role')).toBe('listbox')
+      expect(wrapper.get('[data-testid="course-picker-option-1"]').attributes('aria-selected')).toBe('true')
+      expect(wrapper.get('[data-testid="course-picker-option-2"]').attributes('aria-selected')).toBe('false')
+
+      await wrapper.get('[data-testid="course-picker-option-2"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="course-picker-menu"]').exists()).toBe(false)
+      expect(String(router.currentRoute.value.query.courseId)).toBe('2')
+      expect(trigger.text()).toContain('MySQL与数据库')
+      expect(wrapper.text()).toContain('InnoDB B+ 树结构')
+      // 切换已有课程时保持触发器可用不闪灰，且不插入会顶推文档流的 async-boundary-bar
+      expect((trigger.element as HTMLButtonElement).disabled).toBe(false)
+      expect(wrapper.find('.async-boundary-bar').exists()).toBe(false)
+      // 切换课程后触发由下向上的渐显动画，且动画收敛后恢复静止态
+      const stack = wrapper.get('.course-study-stack')
+      expect(stack.attributes('data-course-reveal')).toBe('a')
+      expect(stack.classes()).toContain('is-course-rise-a')
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })
 
 afterEach(() => {

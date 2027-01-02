@@ -15,6 +15,7 @@ import {
   peakMasteryPercent,
   retentionAlertLabel,
 } from '../domain/masteryRetention'
+import ContentSwapStage from './ContentSwapStage.vue'
 import FlipCard3D from './FlipCard3D.vue'
 import { vSquashTrack } from '../directives/vSquashTrack'
 
@@ -52,6 +53,7 @@ const boardRef = ref<HTMLElement | null>(null)
 const rowsPerPage = ref<1 | 2>(2)
 const stageColumns = ref<1 | 2 | 3>(3)
 const stagePages = ref<Record<number, number>>({})
+const stageSwapDirs = ref<Record<number, 1 | -1>>({})
 const flippedIds = ref<Record<number, boolean>>({})
 const localFlipResetEpoch = ref(0)
 
@@ -99,14 +101,22 @@ function getStagePage(stageIndex: number) {
 }
 
 function setStagePage(stageIndex: number, nextPage: number, totalPages: number) {
+  const prevPage = getStagePage(stageIndex)
   const clamped = Math.min(Math.max(1, nextPage), Math.max(1, totalPages))
-  if (getStagePage(stageIndex) === clamped) return
+  if (prevPage === clamped) return
+  stageSwapDirs.value = { ...stageSwapDirs.value, [stageIndex]: clamped > prevPage ? 1 : -1 }
   stagePages.value = { ...stagePages.value, [stageIndex]: clamped }
   resetAllFlips()
 }
 
 function setRowsPerPage(next: 1 | 2) {
   if (rowsPerPage.value === next) return
+  const dir: 1 | -1 = next > rowsPerPage.value ? 1 : -1
+  const nextDirs: Record<number, 1 | -1> = {}
+  for (const stage of props.stages) {
+    nextDirs[stage.stageIndex] = dir
+  }
+  stageSwapDirs.value = nextDirs
   rowsPerPage.value = next
   stagePages.value = {}
   resetAllFlips()
@@ -179,7 +189,9 @@ function disconnectObserver() {
 
 function bindObserver() {
   if (typeof window === 'undefined' || typeof ResizeObserver === 'undefined') return
-  const cardsEl = boardRef.value?.querySelector('.roadmap-stage-cards') ?? null
+  const cardsEl = boardRef.value?.querySelector('.roadmap-stage-main')
+    ?? boardRef.value?.querySelector('.roadmap-stage-cards')
+    ?? null
   const target = cardsEl ?? boardRef.value
   if (!target) {
     disconnectObserver()
@@ -354,10 +366,16 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="roadmap-stage-main">
-            <div
-              class="roadmap-stage-cards"
-              :style="{ '--roadmap-cols': String(stageColumns) }"
+            <ContentSwapStage
+              :swap-key="`${rowsPerPage}-${entry.paged.page}`"
+              :direction="stageSwapDirs[entry.stage.stageIndex] ?? 1"
+              variant="slide"
+              :disabled="isPrinting"
             >
+              <div
+                class="roadmap-stage-cards"
+                :style="{ '--roadmap-cols': String(stageColumns) }"
+              >
               <FlipCard3D
                 v-for="node in entry.paged.items"
                 :key="node.id"
@@ -424,7 +442,8 @@ onBeforeUnmount(() => {
                   </div>
                 </template>
               </FlipCard3D>
-            </div>
+              </div>
+            </ContentSwapStage>
 
             <nav
               v-if="!isPrinting && entry.paged.totalPages > 1"

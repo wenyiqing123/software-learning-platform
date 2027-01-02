@@ -27,6 +27,7 @@ import BlurReveal from '../components/BlurReveal.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { vReveal } from '../directives/vReveal'
 import { vSquashTrack } from '../directives/vSquashTrack'
@@ -44,6 +45,8 @@ const route = useRoute()
 const host = ref<HTMLElement | null>(null)
 const courses = ref<Course[]>([])
 const courseId = ref<number | undefined>(Number(route.query.courseId) || undefined)
+const MAP_VIEW_MODE_ORDER: ReadonlyArray<'graph' | 'roadmap' | 'builder'> = ['graph', 'roadmap', 'builder']
+const STATUS_FILTER_ORDER: ReadonlyArray<'ALL' | 'WEAK' | 'DUE' | 'BLOCKED' | 'MASTERED'> = ['ALL', 'WEAK', 'DUE', 'BLOCKED', 'MASTERED']
 const statusFilter = ref<'ALL' | 'WEAK' | 'DUE' | 'BLOCKED' | 'MASTERED'>('ALL')
 const map = ref<MasteryMap | null>(null)
 const mapRenderSeq = ref(0)
@@ -58,6 +61,23 @@ const roadmapResetEpoch = ref(0)
 const masteryListRef = ref<HTMLElement | null>(null)
 const pageSize = ref<6 | 10 | 20>(6)
 const currentPage = ref(1)
+const listSwapDir = ref<1 | -1>(1)
+const listSwapKey = computed(() => `${statusFilter.value}::${currentPage.value}::${pageSize.value}`)
+watch(
+  [statusFilter, currentPage, pageSize],
+  ([nextStatus, nextPage], [prevStatus, prevPage]) => {
+    if (nextStatus !== prevStatus) {
+      listSwapDir.value = STATUS_FILTER_ORDER.indexOf(nextStatus) >= STATUS_FILTER_ORDER.indexOf(prevStatus) ? 1 : -1
+      return
+    }
+    if (nextPage !== prevPage) {
+      listSwapDir.value = nextPage > prevPage ? 1 : -1
+      return
+    }
+    listSwapDir.value = 1
+  },
+  { flush: 'sync' },
+)
 const isPrinting = ref(false)
 const exportNotice = ref('')
 
@@ -381,7 +401,14 @@ onBeforeUnmount(() => {
         <ContentSkeleton variant="graph-mastery" :delay-ms="0" :exiting="exiting" label="正在汇总个人掌握记录" />
       </template>
       <div v-if="map" class="page-stack">
-        <ConceptMapBuilderPanel v-if="mapViewMode === 'builder'" :course-id="courseId" :default-topic="map.nodes[0]?.name || '需求分析'" />
+        <ContentSwapStage
+          :swap-key="mapViewMode"
+          :order="MAP_VIEW_MODE_ORDER"
+          variant="slide"
+          :disabled="isPrinting"
+          :clip="!isFullscreen"
+        >
+        <ConceptMapBuilderPanel v-if="mapViewMode === 'builder'" :course-id="courseId" :default-topic="map.nodes[0]?.name || '需求分析'" auto-start />
         <BlurReveal v-else-if="mapViewMode === 'roadmap'" :active="Boolean(map) && !loading" :reveal-key="mapRenderSeq" :blur-px="14" :duration-ms="700">
           <MasteryRoadmapBoard
             :stages="roadmapStages"
@@ -430,6 +457,7 @@ onBeforeUnmount(() => {
             </article>
           </template>
         </VisualizationViewport>
+        </ContentSwapStage>
         <BlurReveal :active="Boolean(map) && !loading" :reveal-key="mapRenderSeq" :blur-px="10" :duration-ms="560" :delay-ms="110">
           <div class="page-stack">
             <GraphEvidenceDrawer v-model="evidenceOpen" :node="selectedNode?.name || ''" title="掌握图谱证据" empty-text="掌握图谱只使用当前账户的 MySQL 学习记录和课程先修配置；本视图不伪造 NebulaGraph 证据。" />
@@ -437,9 +465,13 @@ onBeforeUnmount(() => {
             <div v-squash-track="{ itemSelector: '.mastery-filter-chip', variant: 'accent-soft-bordered' }" v-floating-dock="{ itemSelector: '.mastery-filter-chip', variant: 'pill' }" class="mastery-filter-bar" role="tablist" aria-label="知识点状态筛选">
               <button v-for="tab in [{ id: 'ALL', label: '全部节点' }, { id: 'WEAK', label: '薄弱待巩固' }, { id: 'DUE', label: '遗忘预警/待复习' }, { id: 'BLOCKED', label: '先修阻塞' }, { id: 'MASTERED', label: '已掌握' }]" :key="tab.id" type="button" role="tab" class="mastery-filter-chip" :class="{ active: statusFilter === tab.id }" :aria-selected="statusFilter === tab.id" :data-testid="`mastery-filter-${tab.id}`" @click="statusFilter = tab.id as any"><span class="dock-label">{{ tab.label }}</span></button>
             </div>
-            <div v-if="!filteredNodes.length" class="empty-state"><strong>当前筛选条件下暂无知识点</strong><button class="text-button" @click="statusFilter = 'ALL'">查看全部节点</button></div>
-            <template v-else>
-              <section ref="masteryListRef" class="mastery-node-list" :class="{ 'is-chart-in-view': masteryListInView }">
+            <ContentSwapStage
+              :swap-key="listSwapKey"
+              :direction="listSwapDir"
+              :disabled="isPrinting"
+            >
+              <div v-if="!filteredNodes.length" class="empty-state"><strong>当前筛选条件下暂无知识点</strong><button class="text-button" @click="statusFilter = 'ALL'">查看全部节点</button></div>
+              <section v-else ref="masteryListRef" class="mastery-node-list" :class="{ 'is-chart-in-view': masteryListInView }">
                 <article v-for="(node, mIdx) in displayedNodes" :key="node.id" role="button" tabindex="0" class="mastery-node" :class="[statusClass(node.status), { selected: selectedNodeId === node.id }]" @click="selectedNodeId = node.id; evidenceOpen = true" @keydown.enter.prevent="selectedNodeId = node.id; evidenceOpen = true" @keydown.space.prevent="selectedNodeId = node.id; evidenceOpen = true">
                   <div class="mastery-node-main">
                     <div class="mastery-node-top">
@@ -479,76 +511,76 @@ onBeforeUnmount(() => {
                   </div>
                 </article>
               </section>
-              <FadedWorkedExampleModal :open="fadedOpen" :topic="fadedTopic" @close="fadedOpen = false" />
+            </ContentSwapStage>
 
-              <nav
-                v-if="totalPages > 1"
-                class="mastery-pagination no-print"
-                data-testid="mastery-pagination"
-                aria-label="掌握知识点列表分页"
-              >
-                <div class="mastery-page-controls">
-                  <button
-                    type="button"
-                    class="button button-outline button-small"
-                    :disabled="currentPage <= 1"
-                    data-testid="mastery-page-prev"
-                    @click="goToPage(currentPage - 1)"
-                  >
-                    <ChevronLeft :size="14" />上一页
-                  </button>
-                  <div
-                    v-squash-track="{ itemSelector: '.mastery-page-num', variant: 'accent-soft-bordered' }"
-                    class="mastery-page-numbers"
-                  >
-                    <template v-for="item in visiblePageItems" :key="item.key">
-                      <button
-                        v-if="item.page !== null"
-                        type="button"
-                        class="mastery-page-num"
-                        :class="{ active: item.page === currentPage }"
-                        :aria-current="item.page === currentPage ? 'page' : undefined"
-                        :data-testid="`mastery-page-btn-${item.page}`"
-                        @click="goToPage(item.page)"
-                      >
-                        {{ item.label }}
-                      </button>
-                      <span v-else class="mastery-page-ellipsis" aria-hidden="true">{{ item.label }}</span>
-                    </template>
-                  </div>
-                  <button
-                    type="button"
-                    class="button button-outline button-small"
-                    :disabled="currentPage >= totalPages"
-                    data-testid="mastery-page-next"
-                    @click="goToPage(currentPage + 1)"
-                  >
-                    下一页<ChevronRight :size="14" />
-                  </button>
-                </div>
-
-                <div class="mastery-pagination-meta">
-                  <span class="mastery-pagination-status">
-                    第 {{ currentPage }} / {{ totalPages }} 页 · 共 {{ filteredNodes.length }} 个知识点
-                  </span>
-                  <label class="mastery-page-size-picker">
-                    <select
-                      v-model.number="pageSize"
-                      aria-label="每页显示知识点数"
-                      data-testid="mastery-page-size"
+            <nav
+              v-if="filteredNodes.length && totalPages > 1"
+              class="mastery-pagination no-print"
+              data-testid="mastery-pagination"
+              aria-label="掌握知识点列表分页"
+            >
+              <div class="mastery-page-controls">
+                <button
+                  type="button"
+                  class="button button-outline button-small"
+                  :disabled="currentPage <= 1"
+                  data-testid="mastery-page-prev"
+                  @click="goToPage(currentPage - 1)"
+                >
+                  <ChevronLeft :size="14" />上一页
+                </button>
+                <div
+                  v-squash-track="{ itemSelector: '.mastery-page-num', variant: 'accent-soft-bordered' }"
+                  class="mastery-page-numbers"
+                >
+                  <template v-for="item in visiblePageItems" :key="item.key">
+                    <button
+                      v-if="item.page !== null"
+                      type="button"
+                      class="mastery-page-num"
+                      :class="{ active: item.page === currentPage }"
+                      :aria-current="item.page === currentPage ? 'page' : undefined"
+                      :data-testid="`mastery-page-btn-${item.page}`"
+                      @click="goToPage(item.page)"
                     >
-                      <option :value="6">6 条/页</option>
-                      <option :value="10">10 条/页</option>
-                      <option :value="20">20 条/页</option>
-                    </select>
-                  </label>
+                      {{ item.label }}
+                    </button>
+                    <span v-else class="mastery-page-ellipsis" aria-hidden="true">{{ item.label }}</span>
+                  </template>
                 </div>
-              </nav>
-            </template>
+                <button
+                  type="button"
+                  class="button button-outline button-small"
+                  :disabled="currentPage >= totalPages"
+                  data-testid="mastery-page-next"
+                  @click="goToPage(currentPage + 1)"
+                >
+                  下一页<ChevronRight :size="14" />
+                </button>
+              </div>
+
+              <div class="mastery-pagination-meta">
+                <span class="mastery-pagination-status">
+                  第 {{ currentPage }} / {{ totalPages }} 页 · 共 {{ filteredNodes.length }} 个知识点
+                </span>
+                <label class="mastery-page-size-picker">
+                  <select
+                    v-model.number="pageSize"
+                    aria-label="每页显示知识点数"
+                    data-testid="mastery-page-size"
+                  >
+                    <option :value="6">6 条/页</option>
+                    <option :value="10">10 条/页</option>
+                    <option :value="20">20 条/页</option>
+                  </select>
+                </label>
+              </div>
+            </nav>
           </div>
         </BlurReveal>
       </div>
     </SkeletonCrossfade>
+    <FadedWorkedExampleModal :open="fadedOpen" :topic="fadedTopic" @close="fadedOpen = false" />
   </div>
 </template>
 

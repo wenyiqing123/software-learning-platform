@@ -15,6 +15,7 @@ import SpringModal from '../components/SpringModal.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import { useDeckViewMode } from '../composables/useDeckViewMode'
+import { useHorizontalHoverScroll } from '../composables/useHorizontalHoverScroll'
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import { vReveal } from '../directives/vReveal'
 import { vSquashTrack } from '../directives/vSquashTrack'
@@ -85,12 +86,90 @@ let notesLoadSeq = 0
 let lastAppliedNoteQuery = ''
 let copyResetTimer: ReturnType<typeof setTimeout> | null = null
 
+type StageTransitionMode = 'swap' | 'filter'
+const stageTransitionPhase = ref<'idle' | 'a' | 'b'>('idle')
+const stageTransitionMode = ref<StageTransitionMode>('swap')
+const stageTransitionDir = ref<1 | -1>(1)
+let stageTransitionToggle: 'a' | 'b' = 'b'
+let stageTransitionTimer: ReturnType<typeof setTimeout> | null = null
+let lastKeywordNotesSig = ''
+let lastKeywordBookmarksSig = ''
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  } catch {
+    return false
+  }
+}
+
+function clearStageTransition() {
+  if (stageTransitionTimer) {
+    clearTimeout(stageTransitionTimer)
+    stageTransitionTimer = null
+  }
+  stageTransitionPhase.value = 'idle'
+}
+
+function triggerStageTransition(mode: StageTransitionMode, dir: 1 | -1 = 1) {
+  if (!hasLoadedOnce.value || isPrinting.value || prefersReducedMotion()) {
+    clearStageTransition()
+    return
+  }
+  stageTransitionToggle = stageTransitionToggle === 'a' ? 'b' : 'a'
+  stageTransitionMode.value = mode
+  stageTransitionDir.value = dir
+  stageTransitionPhase.value = stageTransitionToggle
+  if (stageTransitionTimer) clearTimeout(stageTransitionTimer)
+  const settleMs = mode === 'swap' ? 500 : 220
+  stageTransitionTimer = setTimeout(() => {
+    stageTransitionPhase.value = 'idle'
+    stageTransitionTimer = null
+  }, settleMs)
+}
+
+const stageTransitionClasses = computed(() => {
+  if (stageTransitionPhase.value === 'idle') return {}
+  if (stageTransitionMode.value === 'filter') {
+    return {
+      'is-notes-filter-a': stageTransitionPhase.value === 'a',
+      'is-notes-filter-b': stageTransitionPhase.value === 'b',
+    }
+  }
+  return {
+    'is-notes-swap-a': stageTransitionPhase.value === 'a',
+    'is-notes-swap-b': stageTransitionPhase.value === 'b',
+  }
+})
+
+const stageTransitionStyle = computed<Record<string, string> | undefined>(() => (
+  stageTransitionPhase.value === 'idle'
+    ? undefined
+    : { '--notes-swap-dir': String(stageTransitionDir.value) }
+))
+
+function cardStaggerStyle(index: number): Record<string, string> | undefined {
+  if (stageTransitionPhase.value === 'idle' || stageTransitionMode.value !== 'swap') return undefined
+  return { '--note-stagger': `${Math.min(index * 32, 160)}ms` }
+}
+
 const isEditDirty = computed(() =>
   editingNoteId.value !== null
   && editBaseline !== null
   && (editDraft.title !== editBaseline.title || editDraft.content !== editBaseline.content || editDraft.tags !== editBaseline.tags),
 )
 useUnsavedChanges(isEditDirty, { message: '当前正在编辑的笔记尚未保存，确定要离开吗？' })
+
+const tagBarRef = ref<HTMLElement | null>(null)
+const {
+  canScrollLeft: tagCanScrollLeft,
+  canScrollRight: tagCanScrollRight,
+  syncScrollState: syncTagBarScrollState,
+  onMouseMove: onTagBarMouseMove,
+  onMouseLeave: onTagBarMouseLeave,
+  onWheel: onTagBarWheel,
+} = useHorizontalHoverScroll(tagBarRef, { itemSelector: '.notes-tag-pill' })
 
 const allTags = computed(() => {
   const counts = new Map<string, number>()
@@ -145,10 +224,70 @@ const pagedBookmarks = computed(() => {
   return filteredBookmarks.value.slice(start, start + NOTES_PAGE_SIZE)
 })
 
-watch([keyword, activeTag], () => {
+const filteredNotesSignature = computed(() => filteredNotes.value.map((item) => item.id).join(','))
+const filteredBookmarksSignature = computed(() => filteredBookmarks.value.map((item) => `${item.targetType}:${item.targetId}`).join(','))
+const notesDeckResetKey = computed(() => `${activeTag.value}::${keyword.value.trim()}`)
+const bookmarksDeckResetKey = computed(() => keyword.value.trim())
+
+watch(activeTag, (nextTag, prevTag) => {
   notesPage.value = 1
   bookmarksPage.value = 1
+  lastKeywordNotesSig = filteredNotesSignature.value
+  const tagOrder = ['', ...allTags.value.map((item) => item.tag)]
+  const prevIdx = tagOrder.indexOf(prevTag)
+  const nextIdx = tagOrder.indexOf(nextTag)
+  const dir: 1 | -1 = prevIdx === -1 || nextIdx === -1 ? 1 : (nextIdx >= prevIdx ? 1 : -1)
+  triggerStageTransition('swap', dir)
+  void nextTick(() => {
+    const activePill = tagBarRef.value?.querySelector<HTMLElement>('.notes-tag-pill.active')
+    activePill?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+    syncTagBarScrollState()
+  })
 })
+
+watch(keyword, () => {
+  notesPage.value = 1
+  bookmarksPage.value = 1
+  const nextSig = activeTab.value === 'notes' ? filteredNotesSignature.value : filteredBookmarksSignature.value
+  const prevSig = activeTab.value === 'notes' ? lastKeywordNotesSig : lastKeywordBookmarksSig
+  lastKeywordNotesSig = filteredNotesSignature.value
+  lastKeywordBookmarksSig = filteredBookmarksSignature.value
+  if (nextSig !== prevSig) {
+    triggerStageTransition('filter', 1)
+  }
+})
+
+watch(activeTab, (nextTab) => {
+  lastKeywordNotesSig = filteredNotesSignature.value
+  lastKeywordBookmarksSig = filteredBookmarksSignature.value
+  triggerStageTransition('swap', nextTab === 'bookmarks' ? 1 : -1)
+})
+
+watch(viewMode, (nextMode) => {
+  triggerStageTransition('swap', nextMode === 'list' ? 1 : -1)
+})
+
+function goNotesPage(delta: -1 | 1) {
+  const next = Math.min(totalNotePages.value, Math.max(1, notesPage.value + delta))
+  if (next === notesPage.value) return
+  notesPage.value = next
+  triggerStageTransition('swap', delta)
+}
+
+function goBookmarksPage(delta: -1 | 1) {
+  const next = Math.min(totalBookmarkPages.value, Math.max(1, bookmarksPage.value + delta))
+  if (next === bookmarksPage.value) return
+  bookmarksPage.value = next
+  triggerStageTransition('swap', delta)
+}
+
+watch(
+  [allTags, activeTab],
+  () => {
+    void nextTick(syncTagBarScrollState)
+  },
+  { flush: 'post' },
+)
 
 watch(totalNotePages, (maxPage) => {
   if (notesPage.value > maxPage) notesPage.value = maxPage
@@ -248,6 +387,8 @@ async function loadAll() {
     if (activeTag.value && !allTags.value.some((item) => item.tag === activeTag.value)) {
       activeTag.value = ''
     }
+    lastKeywordNotesSig = filteredNotesSignature.value
+    lastKeywordBookmarksSig = filteredBookmarksSignature.value
     hasLoadedOnce.value = true
     applyRouteDeepLink()
   } catch (cause) {
@@ -322,6 +463,7 @@ async function unbookmark(item: LearningBookmarkItem) {
 
 function onBeforePrint() {
   isPrinting.value = true
+  clearStageTransition()
 }
 
 function onAfterPrint() {
@@ -337,6 +479,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearStageTransition()
   if (copyResetTimer) {
     clearTimeout(copyResetTimer)
     copyResetTimer = null
@@ -382,6 +525,7 @@ function exportHandout() {
 async function printHandout() {
   if (typeof window === 'undefined' || typeof window.print !== 'function') return
   isPrinting.value = true
+  clearStageTransition()
   if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '')) {
     window.print()
     isPrinting.value = false
@@ -512,29 +656,82 @@ async function printHandout() {
       <template #skeleton="{ exiting }">
         <ContentSkeleton variant="notes" :rows="4" :delay-ms="0" :exiting="exiting" label="正在整理个人笔记与收藏" />
       </template>
-      <template v-if="activeTab === 'notes'">
-      <div v-if="allTags.length" v-squash-track="{ itemSelector: '.notes-tag-pill', variant: 'surface' }" v-floating-dock="{ itemSelector: '.notes-tag-pill', variant: 'pill' }" class="notes-tag-bar" aria-label="按标签筛选">
-        <button
-          type="button"
-          class="notes-tag-pill"
-          :class="{ active: activeTag === '' }"
-          @click="activeTag = ''"
-        >
-          <span class="dock-label">全部（{{ notes.length }}）</span>
-        </button>
-        <button
-          v-for="item in allTags"
-          :key="item.tag"
-          type="button"
-          class="notes-tag-pill"
-          :class="{ active: activeTag === item.tag }"
-          @click="activeTag = activeTag === item.tag ? '' : item.tag"
-        >
-          <span class="dock-label">#{{ item.tag }}（{{ item.count }}）</span>
-        </button>
+      <div
+        v-if="allTags.length"
+        class="notes-tag-collapse no-print"
+        :class="{ 'is-collapsed': activeTab !== 'notes' }"
+        :aria-hidden="activeTab !== 'notes' ? 'true' : undefined"
+        :inert="activeTab !== 'notes' ? true : undefined"
+        data-testid="notes-tag-collapse"
+      >
+        <div class="notes-tag-collapse-inner">
+          <div
+            class="notes-tag-shell"
+            :class="{ 'has-scroll-left': tagCanScrollLeft, 'has-scroll-right': tagCanScrollRight }"
+          >
+            <span
+              v-if="tagCanScrollLeft"
+              class="notes-tag-cue is-left"
+              aria-hidden="true"
+              data-testid="notes-tag-cue-left"
+            >
+              <ChevronLeft :size="14" />
+            </span>
+            <div
+              ref="tagBarRef"
+              v-squash-track="{ itemSelector: '.notes-tag-pill', variant: 'surface' }"
+              v-floating-dock="{ itemSelector: '.notes-tag-pill', variant: 'pill' }"
+              class="notes-tag-bar"
+              aria-label="按标签筛选"
+              data-testid="notes-tag-bar"
+              @mousemove="onTagBarMouseMove"
+              @mouseleave="onTagBarMouseLeave"
+              @scroll="syncTagBarScrollState"
+              @wheel="onTagBarWheel"
+            >
+              <button
+                type="button"
+                class="notes-tag-pill"
+                :class="{ active: activeTag === '' }"
+                @focusin="($event.currentTarget as HTMLElement)?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })"
+                @click="activeTag = ''"
+              >
+                <span class="dock-label">全部（{{ notes.length }}）</span>
+              </button>
+              <button
+                v-for="item in allTags"
+                :key="item.tag"
+                type="button"
+                class="notes-tag-pill"
+                :class="{ active: activeTag === item.tag }"
+                @focusin="($event.currentTarget as HTMLElement)?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })"
+                @click="activeTag = activeTag === item.tag ? '' : item.tag"
+              >
+                <span class="dock-label">#{{ item.tag }}（{{ item.count }}）</span>
+              </button>
+            </div>
+            <span
+              v-if="tagCanScrollRight"
+              class="notes-tag-cue is-right"
+              aria-hidden="true"
+              data-testid="notes-tag-cue-right"
+            >
+              <ChevronRight :size="14" />
+            </span>
+          </div>
+        </div>
       </div>
 
-      <div v-if="!filteredNotes.length" class="feedback-state feedback-empty">
+      <div
+        class="notes-stage-clip"
+        :class="stageTransitionClasses"
+        :style="stageTransitionStyle"
+        :data-notes-transition="stageTransitionPhase"
+        :data-notes-transition-mode="stageTransitionMode"
+        data-testid="notes-stage-surface"
+      >
+      <template v-if="activeTab === 'notes'">
+      <div v-if="!filteredNotes.length" class="feedback-state feedback-empty notes-stage-enter">
         <FileText :size="24" class="feedback-icon" />
         <strong>{{ notes.length ? '没有匹配的笔记' : '还没有保存任何学习笔记' }}</strong>
         <span>
@@ -547,8 +744,10 @@ async function printHandout() {
 
       <CycleExpandCards
         v-else-if="viewMode === 'deck' && !isPrinting"
+        class="notes-stage-enter"
         :items="filteredNotes"
         :item-key="(note) => note.id"
+        :reset-key="notesDeckResetKey"
         :expanded-height="268"
         :enable-wheel="true"
         aria-label="学习笔记滚轮聚焦卡片组"
@@ -675,7 +874,13 @@ async function printHandout() {
 
       <template v-else>
         <div class="notes-hub-grid" :class="{ 'is-refreshing': loading && hasLoadedOnce }">
-          <article v-for="note in (isPrinting ? filteredNotes : pagedNotes)" :key="note.id" class="notes-hub-card" data-testid="notes-hub-card">
+          <article
+            v-for="(note, noteIdx) in (isPrinting ? filteredNotes : pagedNotes)"
+            :key="note.id"
+            class="notes-hub-card"
+            :style="cardStaggerStyle(noteIdx)"
+            data-testid="notes-hub-card"
+          >
             <template v-if="editingNoteId === note.id">
               <form class="notes-hub-edit-form" @submit.prevent="saveEdit(note)">
                 <input v-model="editDraft.title" aria-label="编辑笔记标题" maxlength="160" placeholder="标题（可选）" />
@@ -824,7 +1029,7 @@ async function printHandout() {
             class="button button-outline button-small"
             :disabled="notesPage <= 1"
             data-testid="notes-page-prev"
-            @click="notesPage = Math.max(1, notesPage - 1)"
+            @click="goNotesPage(-1)"
           >
             <ChevronLeft :size="14" />上一页
           </button>
@@ -836,7 +1041,7 @@ async function printHandout() {
             class="button button-outline button-small"
             :disabled="notesPage >= totalNotePages"
             data-testid="notes-page-next"
-            @click="notesPage = Math.min(totalNotePages, notesPage + 1)"
+            @click="goNotesPage(1)"
           >
             下一页<ChevronRight :size="14" />
           </button>
@@ -845,7 +1050,7 @@ async function printHandout() {
     </template>
 
     <template v-else>
-      <div v-if="!filteredBookmarks.length" class="feedback-state feedback-empty">
+      <div v-if="!filteredBookmarks.length" class="feedback-state feedback-empty notes-stage-enter">
         <Bookmark :size="24" class="feedback-icon" />
         <strong>{{ bookmarks.length ? '没有匹配的收藏内容' : '还没有收藏小节或知识点' }}</strong>
         <span>
@@ -858,8 +1063,10 @@ async function printHandout() {
 
       <CycleExpandCards
         v-else-if="viewMode === 'deck' && !isPrinting"
+        class="notes-stage-enter"
         :items="filteredBookmarks"
         :item-key="(item) => item.targetType + '-' + item.targetId"
+        :reset-key="bookmarksDeckResetKey"
         :expanded-height="216"
         :enable-wheel="true"
         aria-label="收藏内容滚轮聚焦卡片组"
@@ -922,9 +1129,10 @@ async function printHandout() {
       <template v-else>
         <div class="bookmarks-hub-grid">
           <article
-            v-for="item in (isPrinting ? filteredBookmarks : pagedBookmarks)"
+            v-for="(item, bookmarkIdx) in (isPrinting ? filteredBookmarks : pagedBookmarks)"
             :key="item.targetType + '-' + item.targetId"
             class="notes-hub-card bookmark-hub-card"
+            :style="cardStaggerStyle(bookmarkIdx)"
             data-testid="bookmark-hub-card"
           >
             <header class="notes-hub-card-head">
@@ -983,7 +1191,7 @@ async function printHandout() {
             type="button"
             class="button button-outline button-small"
             :disabled="bookmarksPage <= 1"
-            @click="bookmarksPage = Math.max(1, bookmarksPage - 1)"
+            @click="goBookmarksPage(-1)"
           >
             <ChevronLeft :size="14" />上一页
           </button>
@@ -994,13 +1202,14 @@ async function printHandout() {
             type="button"
             class="button button-outline button-small"
             :disabled="bookmarksPage >= totalBookmarkPages"
-            @click="bookmarksPage = Math.min(totalBookmarkPages, bookmarksPage + 1)"
+            @click="goBookmarksPage(1)"
           >
             下一页<ChevronRight :size="14" />
           </button>
         </nav>
       </template>
       </template>
+      </div>
     </SkeletonCrossfade>
 
     <SpringModal
@@ -1230,17 +1439,110 @@ async function printHandout() {
   caret-color: var(--text);
 }
 
-.notes-tag-bar {
+.notes-tag-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  min-width: 0;
+  margin: -12px -6px 8px;
+}
+
+.notes-tag-collapse.is-collapsed {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .notes-tag-collapse {
+    transition:
+      grid-template-rows 240ms var(--ease-out-expo),
+      opacity 180ms var(--ease-out-expo),
+      margin-top 240ms var(--ease-out-expo),
+      margin-bottom 240ms var(--ease-out-expo),
+      visibility 0ms linear 0ms;
+  }
+
+  .notes-tag-collapse.is-collapsed {
+    transition:
+      grid-template-rows 220ms var(--ease-out-expo),
+      opacity 150ms var(--ease-out-expo),
+      margin-top 220ms var(--ease-out-expo),
+      margin-bottom 220ms var(--ease-out-expo),
+      visibility 0ms linear 220ms;
+  }
+}
+
+.notes-tag-collapse-inner {
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.notes-tag-shell {
+  position: relative;
+  min-width: 0;
+}
+
+.notes-tag-bar,
+.notes-tag-bar.dock-track[data-dock-variant="pill"][data-dock-layout="row"] {
   display: flex;
   flex-wrap: nowrap;
   gap: 8px;
-  padding: 12px 6px 8px;
-  margin: -12px -6px 8px;
+  width: 100%;
+  max-width: 100%;
+  padding: 12px 14px 8px;
+  margin: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
+.notes-tag-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.notes-tag-shell.has-scroll-left:not(.has-scroll-right) .notes-tag-bar {
+  mask-image: linear-gradient(to right, transparent, var(--text) 24px);
+}
+
+.notes-tag-shell.has-scroll-right:not(.has-scroll-left) .notes-tag-bar {
+  mask-image: linear-gradient(to left, transparent, var(--text) 24px);
+}
+
+.notes-tag-shell.has-scroll-left.has-scroll-right .notes-tag-bar {
+  mask-image: linear-gradient(to right, transparent, var(--text) 24px, var(--text) calc(100% - 24px), transparent);
+}
+
+.notes-tag-cue {
+  position: absolute;
+  top: 50%;
+  z-index: 18;
+  width: 22px;
+  height: 22px;
+  transform: translateY(-44%);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  color: var(--text-subtle);
+  box-shadow: var(--shadow-xs);
+  pointer-events: none;
+}
+
+.notes-tag-cue.is-left {
+  left: 4px;
+}
+
+.notes-tag-cue.is-right {
+  right: 4px;
+}
+
 .notes-tag-pill {
+  flex-shrink: 0;
   min-height: 30px;
   padding: 4px 12px;
   color: var(--text-muted);
@@ -1249,6 +1551,7 @@ async function printHandout() {
   border-radius: var(--radius-pill);
   font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -1264,6 +1567,111 @@ async function printHandout() {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
   gap: 16px;
+}
+
+.notes-stage-clip {
+  padding: 12px 6px;
+  margin: -12px -6px;
+  overflow: clip;
+  min-width: 0;
+}
+
+.notes-stage-enter {
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .notes-stage-clip.is-notes-swap-a .notes-stage-enter {
+    animation: notes-stage-swap-a 320ms var(--ease-out-expo) backwards;
+  }
+
+  .notes-stage-clip.is-notes-swap-b .notes-stage-enter {
+    animation: notes-stage-swap-b 320ms var(--ease-out-expo) backwards;
+  }
+
+  .notes-stage-clip.is-notes-swap-a .notes-hub-card {
+    animation: notes-card-swap-a 320ms var(--ease-out-expo) var(--note-stagger, 0ms) backwards;
+  }
+
+  .notes-stage-clip.is-notes-swap-b .notes-hub-card {
+    animation: notes-card-swap-b 320ms var(--ease-out-expo) var(--note-stagger, 0ms) backwards;
+  }
+
+  .notes-stage-clip.is-notes-filter-a .notes-stage-enter,
+  .notes-stage-clip.is-notes-filter-a .notes-hub-card {
+    animation: notes-stage-filter-a 160ms var(--ease-out-expo) backwards;
+  }
+
+  .notes-stage-clip.is-notes-filter-b .notes-stage-enter,
+  .notes-stage-clip.is-notes-filter-b .notes-hub-card {
+    animation: notes-stage-filter-b 160ms var(--ease-out-expo) backwards;
+  }
+}
+
+@keyframes notes-stage-swap-a {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--notes-swap-dir, 1) * 8px), 10px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes notes-stage-swap-b {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--notes-swap-dir, 1) * 8px), 10px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes notes-card-swap-a {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--notes-swap-dir, 1) * 8px), 12px, 0) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes notes-card-swap-b {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--notes-swap-dir, 1) * 8px), 12px, 0) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes notes-stage-filter-a {
+  from {
+    opacity: 0.45;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes notes-stage-filter-b {
+  from {
+    opacity: 0.45;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 .notes-hub-card {
@@ -1626,6 +2034,11 @@ async function printHandout() {
 }
 
 @media print {
+  .notes-stage-clip {
+    overflow: visible;
+    padding: 0;
+    margin: 0;
+  }
   .notes-hub-card {
     box-shadow: none;
     break-inside: avoid;

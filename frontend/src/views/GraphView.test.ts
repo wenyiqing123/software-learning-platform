@@ -209,6 +209,27 @@ describe('knowledge graph view modes', () => {
     expect(wrapper.get('[data-testid="compare-col-exclusive"]').text()).toContain('数据流图DFD')
     expect(wrapper.get('[data-testid="compare-col-exclusive"]').text()).toContain('用例图')
 
+    // 点击交换按钮原地零闪烁对调：不触发冗余图谱请求且矩阵零卸载，独有关系顺序精准互换
+    const callsBeforeSwap = graphApi.graph.mock.calls.length
+    const matrixElBeforeSwap = wrapper.get('[data-testid="compare-matrix"]').element
+    await wrapper.get('[data-testid="compare-swap-btn"]').trigger('click')
+    await flushPromises()
+    expect(graphApi.graph.mock.calls.length).toBe(callsBeforeSwap)
+    expect(wrapper.get('[data-testid="compare-matrix"]').element).toBe(matrixElBeforeSwap)
+    expect((wrapper.get('[data-testid="compare-left-input"]').element as HTMLInputElement).value).toBe('面向对象分析OOA')
+    expect((wrapper.get('[data-testid="compare-right-input"]').element as HTMLInputElement).value).toBe('结构化分析SA')
+    expect(wrapper.get('[data-testid="compare-col-exclusive"]').findAll('h4').map((h) => h.text())).toEqual([
+      '面向对象分析OOA 独有（1）',
+      '结构化分析SA 独有（1）',
+    ])
+
+    // 再次点击交换恢复原序，同样零重请求且矩阵零卸载
+    await wrapper.get('[data-testid="compare-swap-btn"]').trigger('click')
+    await flushPromises()
+    expect(graphApi.graph.mock.calls.length).toBe(callsBeforeSwap)
+    expect((wrapper.get('[data-testid="compare-left-input"]').element as HTMLInputElement).value).toBe('结构化分析SA')
+    expect((wrapper.get('[data-testid="compare-right-input"]').element as HTMLInputElement).value).toBe('面向对象分析OOA')
+
     // 同概念校验拦截，不触发图谱请求
     const callsBeforeSame = graphApi.graph.mock.calls.length
     await wrapper.get('[data-testid="compare-right-input"]').setValue('结构化分析SA')
@@ -283,10 +304,20 @@ describe('knowledge graph view modes', () => {
     await flushPromises()
 
     expect(richWrapper.find('[data-testid="kg-quiz-card"]').exists()).toBe(true)
+    const pillsTrack = richWrapper.get('.kg-quiz-pills')
+    expect(pillsTrack.attributes('data-squash-variant')).toBe('nav-sub')
+    expect(pillsTrack.attributes('data-floating-dock')).toBe('ready')
+    const step1 = richWrapper.get('[data-testid="kg-quiz-step-1"]')
+    expect(step1.attributes('aria-current')).toBe('step')
+    expect(step1.find('.dock-label').text()).toBe('01')
+
     await richWrapper.get('[data-testid="kg-quiz-option-A"]').trigger('click')
+    expect(step1.classes()).toContain('draft')
     await richWrapper.get('[data-testid="kg-quiz-submit"]').trigger('click')
     await flushPromises()
 
+    expect(step1.classes()).not.toContain('draft')
+    expect(step1.classes().some((cls) => cls === 'correct' || cls === 'wrong')).toBe(true)
     expect(richWrapper.get('[data-testid="kg-quiz-feedback"]').text()).toContain('溯源三元组：')
     expect(richWrapper.get('[data-testid="kg-quiz-score"]').text()).toContain('已核对 1/')
 

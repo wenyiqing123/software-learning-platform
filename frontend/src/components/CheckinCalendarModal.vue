@@ -742,6 +742,7 @@ function onTabKeydown(event: KeyboardEvent) {
 .checkin-tab-panels {
   display: grid;
   min-width: 0;
+  overflow-x: clip;
 }
 
 .checkin-tab-panel {
@@ -749,13 +750,37 @@ function onTabKeydown(event: KeyboardEvent) {
   min-width: 0;
   opacity: 1;
   visibility: visible;
-  transition: opacity 150ms ease-out;
+  transform: none;
 }
 
 .checkin-tab-panel.is-hidden {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .checkin-tab-panel {
+    transition:
+      opacity 220ms var(--ease-out-expo),
+      transform 260ms var(--ease-out-expo),
+      visibility 0s linear 0s;
+  }
+
+  .checkin-tab-panel.is-hidden {
+    transition:
+      opacity 180ms var(--ease-out-expo),
+      transform 220ms var(--ease-out-expo),
+      visibility 0s linear 220ms;
+  }
+
+  .checkin-calendar-panel.is-hidden {
+    transform: translate3d(-12px, 0, 0);
+  }
+
+  .checkin-badges-section.is-hidden {
+    transform: translate3d(12px, 0, 0);
+  }
 }
 
 .checkin-calendar-panel {

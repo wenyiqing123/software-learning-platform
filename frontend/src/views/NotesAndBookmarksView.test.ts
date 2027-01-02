@@ -252,4 +252,121 @@ describe('NotesAndBookmarksView', () => {
     bookmarkWrapper.unmount()
     vi.restoreAllMocks()
   })
+
+  it('plays alternating directional stage transitions on tag/view/keyword switches, settles back to idle, and respects reduced motion', async () => {
+    vi.useFakeTimers()
+    apiMock.notes.mockResolvedValue([
+      {
+        id: 21,
+        sectionId: 5,
+        title: '边界值分析笔记',
+        content: '聚焦等价类与边界条件设计。',
+        tags: ['工作区产物'],
+        updatedAt: '2026-12-01T10:00:00',
+      },
+      {
+        id: 22,
+        sectionId: 6,
+        title: '黑盒实战案例',
+        content: '结合电商下单链路演示决策表。',
+        tags: ['工作区产物', '实战案例'],
+        updatedAt: '2026-12-02T10:00:00',
+      },
+      {
+        id: 23,
+        sectionId: 7,
+        title: '白盒路径覆盖',
+        content: '语句、分支、条件与路径覆盖对比。',
+        tags: ['实战案例'],
+        updatedAt: '2026-12-03T10:00:00',
+      },
+    ])
+
+    const { wrapper } = await mountPage()
+    await flushPromises()
+
+    // 首屏加载完毕不叠播筛选切换动画，初始保持 idle
+    const stage = () => wrapper.get('[data-testid="notes-stage-surface"]')
+    expect(stage().attributes('data-notes-transition')).toBe('idle')
+
+    // 切至滚轮聚焦模式后，点击右侧标签筛选条件触发 swap-a 且方向为正向 (+1)
+    await wrapper.get('[data-testid="notes-mode-deck"]').trigger('click')
+    expect(stage().attributes('data-notes-transition')).toBe('a')
+    expect(stage().attributes('data-notes-transition-mode')).toBe('swap')
+
+    // 切回全部列表再切至滚轮聚焦，方向应分别呈现正向 (+1) 与反向 (-1)
+    await wrapper.get('[data-testid="notes-mode-list"]').trigger('click')
+    expect(stage().attributes('data-notes-transition')).toBe('b')
+    expect((stage().element as HTMLElement).style.getPropertyValue('--notes-swap-dir')).toBe('1')
+    await wrapper.get('[data-testid="notes-mode-deck"]').trigger('click')
+    expect(stage().attributes('data-notes-transition')).toBe('a')
+    expect((stage().element as HTMLElement).style.getPropertyValue('--notes-swap-dir')).toBe('-1')
+
+    // 切换「学习笔记 ↔ 收藏内容」：舞台方向翻转且标签栏平滑折叠/展开
+    expect(wrapper.get('[data-testid="notes-tag-collapse"]').classes()).not.toContain('is-collapsed')
+    await wrapper.get('[data-testid="notes-hub-tab-bookmarks"]').trigger('click')
+    expect(stage().attributes('data-notes-transition')).toBe('b')
+    expect((stage().element as HTMLElement).style.getPropertyValue('--notes-swap-dir')).toBe('1')
+    expect(wrapper.get('[data-testid="notes-tag-collapse"]').classes()).toContain('is-collapsed')
+    await wrapper.get('[data-testid="notes-hub-tab-notes"]').trigger('click')
+    expect(stage().attributes('data-notes-transition')).toBe('a')
+    expect((stage().element as HTMLElement).style.getPropertyValue('--notes-swap-dir')).toBe('-1')
+    expect(wrapper.get('[data-testid="notes-tag-collapse"]').classes()).not.toContain('is-collapsed')
+
+    const workspaceTag = wrapper.findAll('.notes-tag-pill').find((btn) => btn.text().includes('#工作区产物'))
+    const caseTag = wrapper.findAll('.notes-tag-pill').find((btn) => btn.text().includes('#实战案例'))
+    const allTag = wrapper.findAll('.notes-tag-pill').find((btn) => btn.text().includes('全部'))
+    expect(workspaceTag && caseTag && allTag).toBeTruthy()
+
+    await workspaceTag!.trigger('click')
+    expect(stage().attributes('data-notes-transition')).toBe('b')
+    expect(stage().attributes('data-notes-transition-mode')).toBe('swap')
+    expect((stage().element as HTMLElement).style.getPropertyValue('--notes-swap-dir')).toBe('1')
+
+    // 连点下一个标签应交替为 a，且同长度卡组（2 -> 2）同步聚焦新标签首项
+    await caseTag!.trigger('click')
+    expect(stage().attributes('data-notes-transition')).toBe('a')
+    expect(wrapper.get('.cycle-card.is-active').text()).toContain('黑盒实战案例')
+
+    // 往左切回「全部」时，方向应翻转为 -1
+    await allTag!.trigger('click')
+    expect(stage().attributes('data-notes-transition')).toBe('b')
+    expect((stage().element as HTMLElement).style.getPropertyValue('--notes-swap-dir')).toBe('-1')
+
+    // 动效收敛后自动回到 idle 并清掉内联变量，不残留动画状态
+    vi.advanceTimersByTime(520)
+    await flushPromises()
+    expect(stage().attributes('data-notes-transition')).toBe('idle')
+    expect((stage().element as HTMLElement).style.getPropertyValue('--notes-swap-dir')).toBe('')
+
+    // 关键词过滤导致结果集变化时启用轻量 filter 模式
+    await wrapper.get('.notes-hub-search input').setValue('路径覆盖')
+    expect(stage().attributes('data-notes-transition')).toBe('a')
+    expect(stage().attributes('data-notes-transition-mode')).toBe('filter')
+    vi.advanceTimersByTime(240)
+    await flushPromises()
+    expect(stage().attributes('data-notes-transition')).toBe('idle')
+
+    // 结果集未改变的冗余输入不应重播过渡
+    await wrapper.get('.notes-hub-search input').setValue('路径覆盖对比')
+    expect(stage().attributes('data-notes-transition')).toBe('idle')
+
+    // prefers-reduced-motion: reduce 场景下严禁触发切换动画
+    const originalMatchMedia = window.matchMedia
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockReturnValue({ matches: true }),
+    })
+    await workspaceTag!.trigger('click')
+    expect(stage().attributes('data-notes-transition')).toBe('idle')
+
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: originalMatchMedia,
+    })
+    vi.useRealTimers()
+    wrapper.unmount()
+  })
 })

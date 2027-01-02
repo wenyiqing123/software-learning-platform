@@ -21,6 +21,7 @@ import ContentSkeleton from '../components/ContentSkeleton.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { useObservableProgress } from '../composables/useObservableProgress'
 import { vSquashTrack } from '../directives/vSquashTrack'
@@ -30,6 +31,7 @@ const graphHost = ref<HTMLElement | null>(null)
 const graphRenderSeq = ref(0)
 const route = useRoute()
 const router = useRouter()
+const GRAPH_MODE_ORDER: ReadonlyArray<'graph' | 'path' | 'compare' | 'quiz'> = ['graph', 'path', 'compare', 'quiz']
 const mode = ref<'graph' | 'path' | 'compare' | 'quiz'>(
   route.query.view === 'path'
     ? 'path'
@@ -558,6 +560,12 @@ onBeforeUnmount(() => {
       ><Sparkles :size="16" />围绕此知识提问</RouterLink>
     </SectionHeading>
     <div v-squash-track="{ variant: 'surface' }" class="graph-mode-switch" role="tablist" aria-label="知识关系视图"><button :class="{ active: mode === 'graph' }" role="tab" aria-label="图谱浏览" :aria-selected="mode === 'graph'" aria-controls="knowledge-graph-panel" @click="switchMode('graph')">图谱浏览</button><button :class="{ active: mode === 'path' }" role="tab" aria-label="先修学习路径" :aria-selected="mode === 'path'" aria-controls="prerequisite-path-panel" @click="switchMode('path')">先修学习路径</button><button :class="{ active: mode === 'compare' }" role="tab" aria-label="概念对比" :aria-selected="mode === 'compare'" aria-controls="concept-comparison-panel" data-testid="graph-mode-compare" @click="switchMode('compare')">概念对比</button><button :class="{ active: mode === 'quiz' }" role="tab" aria-label="关系辨析" :aria-selected="mode === 'quiz'" aria-controls="kg-triple-quiz-panel" data-testid="graph-mode-quiz" @click="switchMode('quiz')">关系辨析</button></div>
+    <ContentSwapStage
+      :swap-key="mode"
+      :order="GRAPH_MODE_ORDER"
+      variant="slide"
+      :clip="!isFullscreen"
+    >
     <PrerequisitePathPanel v-if="mode === 'path'" id="prerequisite-path-panel" role="tabpanel" :course-id="courseId" :initial-target-id="pathTargetId" @target-change="setPathEntity" />
     <ConceptComparisonPanel v-else-if="mode === 'compare'" id="concept-comparison-panel" role="tabpanel" :course-points="coursePoints" :initial-left="selectedNode" @focus-entity="focusComparedEntity" @ask-tutor="askTutorComparison" />
     <GraphTripleQuizPanel v-else-if="mode === 'quiz'" id="kg-triple-quiz-panel" role="tabpanel" :graph-data="graphData" :selected-entity="selectedNode" :graph-error="error" :expanding="expandingHop" :loading="loading" @expand-hop="expandSelectedNode" @focus-entity="focusComparedEntity" @retry="searchEntity()" />
@@ -648,18 +656,20 @@ onBeforeUnmount(() => {
             <ContentSkeleton variant="graph-sidebar" :delay-ms="0" :exiting="exiting" label="正在整理实体关联与证据三元组" />
           </template>
           <div v-if="!loading" ref="entityPanelRef" class="entity-panel-body" :class="{ 'is-chart-in-view': entityPanelInView }">
-            <WeakEdgeRepairPanel
-              v-if="weakModeOpen"
-              :loading="weakEdgesLoading"
-              :error="weakEdgesError"
-              :items="weakEdgeItems"
-              :selected-edge-id="selectedWeakEdgeId"
-              :repaired-ids="repairedWeakEdgeIds"
-              @select="selectedWeakEdgeId = $event"
-              @repaired="handleWeakEdgeRepaired"
-              @retry="loadWeakEdges(selectedNode)"
-              @focus-entity="searchEntity($event)"
-            />
+            <ContentSwapStage :swap-key="weakModeOpen" variant="rise" :clip="false">
+              <WeakEdgeRepairPanel
+                v-if="weakModeOpen"
+                :loading="weakEdgesLoading"
+                :error="weakEdgesError"
+                :items="weakEdgeItems"
+                :selected-edge-id="selectedWeakEdgeId"
+                :repaired-ids="repairedWeakEdgeIds"
+                @select="selectedWeakEdgeId = $event"
+                @repaired="handleWeakEdgeRepaired"
+                @retry="loadWeakEdges(selectedNode)"
+                @focus-entity="searchEntity($event)"
+              />
+            </ContentSwapStage>
             <BlurReveal :active="!loading" :reveal-key="graphRenderSeq" :blur-px="10" :duration-ms="540" :delay-ms="80">
               <p class="eyebrow">{{ graphData.available ? '当前选中实体' : '查询实体' }}</p><h2>{{ selectedNode }}</h2><span v-if="graphData.available" class="entity-type">课程知识点</span>
               <div class="entity-stats"><div><strong><AnimatedNumber :value="selectedRelations.length" :ready="!loading" :in-view="entityPanelInView" /></strong><span>关联关系</span></div><div><strong><AnimatedNumber :value="graphData.evidence.length" :ready="!loading" :in-view="entityPanelInView" /></strong><span>证据三元组</span></div></div>
@@ -727,6 +737,7 @@ onBeforeUnmount(() => {
       </aside>
     </section>
     </div>
+    </ContentSwapStage>
   </div>
 </template>
 

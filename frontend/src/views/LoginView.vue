@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight, GraduationCap, LockKeyhole, Moon, Sun, UserRound } from '@lucide/vue'
 import { learningApi } from '../api/client'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import { useTheme } from '../composables/useTheme'
 
 const router = useRouter()
@@ -52,9 +53,26 @@ async function submit() {
       <small class="login-boundary">基于真实课程材料与图谱证据，服务不可用时会明确提示，不以示例数据代替。</small>
     </section>
     <section class="login-panel" aria-labelledby="login-title">
-      <p class="eyebrow">多学科 · 课程学习空间</p><h2 id="login-title">{{ mode === 'login' ? '欢迎回来' : '创建学习账户' }}</h2><p class="login-subtitle">{{ mode === 'login' ? '继续你的课程、图谱与练习记录。' : '注册后即可保存个人学习进度与答题记录。' }}</p>
+      <p class="eyebrow">多学科 · 课程学习空间</p>
+      <ContentSwapStage
+        :swap-key="mode"
+        :order="['login', 'register']"
+        variant="slide"
+      >
+        <h2 id="login-title">{{ mode === 'login' ? '欢迎回来' : '创建学习账户' }}</h2>
+        <p class="login-subtitle">{{ mode === 'login' ? '继续你的课程、图谱与练习记录。' : '注册后即可保存个人学习进度与答题记录。' }}</p>
+      </ContentSwapStage>
       <form class="login-form" @submit.prevent="submit">
-        <label v-if="mode === 'register'" class="login-field form-field"><span class="form-label">显示名称<span class="form-required" aria-hidden="true">*</span></span><div><UserRound :size="17" aria-hidden="true" /><input v-model="displayName" required maxlength="80" autocomplete="nickname" :aria-invalid="Boolean(error)" :aria-describedby="error ? 'login-error-alert' : undefined" placeholder="你的称呼" /></div></label>
+        <div
+          class="login-field-collapse"
+          :class="{ 'is-expanded': mode === 'register' }"
+          :aria-hidden="mode !== 'register' ? 'true' : undefined"
+          :inert="mode !== 'register' ? true : undefined"
+        >
+          <div class="login-field-collapse-inner">
+            <label class="login-field form-field"><span class="form-label">显示名称<span class="form-required" aria-hidden="true">*</span></span><div><UserRound :size="17" aria-hidden="true" /><input v-model="displayName" :required="mode === 'register'" :disabled="mode !== 'register'" maxlength="80" autocomplete="nickname" :aria-invalid="Boolean(error)" :aria-describedby="error ? 'login-error-alert' : undefined" placeholder="你的称呼" /></div></label>
+          </div>
+        </div>
         <label class="login-field form-field"><span class="form-label">用户名<span class="form-required" aria-hidden="true">*</span></span><div><UserRound :size="17" aria-hidden="true" /><input v-model="username" required minlength="3" maxlength="60" autocomplete="username" autocapitalize="off" spellcheck="false" :aria-invalid="Boolean(error)" :aria-describedby="error ? 'login-error-alert' : undefined" placeholder="3–60 位用户名" /></div></label>
         <label class="login-field form-field"><span class="form-label">密码<span class="form-required" aria-hidden="true">*</span></span><div><LockKeyhole :size="17" aria-hidden="true" /><input v-model="password" required :minlength="mode === 'register' ? 8 : 1" maxlength="72" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" spellcheck="false" :aria-invalid="Boolean(error)" :aria-describedby="error ? 'login-error-alert' : undefined" type="password" :placeholder="mode === 'register' ? '至少 8 位' : '输入密码'" /></div></label>
         <div class="form-error-slot" :class="{ 'is-visible': Boolean(error) }" aria-live="polite">
@@ -100,6 +118,14 @@ async function submit() {
 .login-panel h2{margin:10px 0 8px;color:var(--text);font-size:var(--fs-display-lg)}
 .login-subtitle{margin:0 0 26px;color:var(--text-muted);font-size:var(--fs-small);line-height:1.7}
 .login-form{display:grid;gap:16px}
+.login-field-collapse{display:grid;grid-template-rows:0fr;opacity:0;min-width:0;margin:0 -4px -16px;visibility:hidden;pointer-events:none}
+.login-field-collapse.is-expanded{grid-template-rows:1fr;opacity:1;margin:0 -4px -4px;visibility:visible;pointer-events:auto}
+@media(prefers-reduced-motion:no-preference){
+  .login-field-collapse{transition:grid-template-rows 220ms var(--ease-out-expo),opacity 150ms var(--ease-out-expo),margin-bottom 220ms var(--ease-out-expo),visibility 0ms linear 220ms}
+  .login-field-collapse.is-expanded{transition:grid-template-rows 240ms var(--ease-out-expo),opacity 180ms var(--ease-out-expo),margin-bottom 240ms var(--ease-out-expo),visibility 0ms linear 0ms}
+}
+.login-field-collapse-inner{min-height:0;min-width:0;overflow:hidden}
+.login-field-collapse-inner>.login-field{padding:0 4px 4px}
 .login-field{display:grid;gap:7px;min-width:0;color:var(--text-muted);font-size:var(--fs-small)}
 .login-field>div{display:flex;align-items:center;flex-wrap:nowrap;gap:9px;min-height:44px;padding:0 12px;color:var(--accent-strong);background:var(--surface);border:1px solid var(--border-default);border-radius:var(--radius-sm);transition:border-color 150ms cubic-bezier(0.2,0,0,1),box-shadow 150ms cubic-bezier(0.2,0,0,1)}
 .login-field>div:hover{border-color:var(--border-strong)}

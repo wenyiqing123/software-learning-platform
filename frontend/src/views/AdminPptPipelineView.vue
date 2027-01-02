@@ -25,6 +25,7 @@ import type {
   PptPipelineReviewDraft,
 } from '../api/types'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
 import SectionHeading from '../components/SectionHeading.vue'
@@ -271,6 +272,13 @@ const exportablePendingTriples = computed(() => {
   if (job.commitOutcome?.pendingExportTriples?.length) return job.commitOutcome.pendingExportTriples
   return []
 })
+
+const hasJobResultOrReview = computed(() => Boolean(
+  (selectedJob.value
+    && (selectedJob.value.status === 'COMPLETED' || selectedJob.value.status === 'DEGRADED_EXPORT_PENDING')
+    && selectedJob.value.commitOutcome)
+  || (selectedJob.value?.status === 'PENDING_REVIEW' && editableDraft.value),
+))
 
 function validatePptxFile(file: File | null): string {
   if (!file) return '请先选择 .pptx 课件文件。'
@@ -964,42 +972,48 @@ onBeforeUnmount(() => {
         />
 
         <template v-else>
-          <div v-if="selectedJob" class="ppt-active-progress" data-testid="ppt-active-progress">
-            <div class="ppt-progress-meta">
-              <strong data-testid="ppt-active-filename">{{ selectedJob.sourceFilename }}</strong>
-              <span v-if="selectedJob.traceId" class="ppt-mono">traceId: {{ selectedJob.traceId }}</span>
+          <ContentSwapStage
+            v-show="Boolean(selectedJob)"
+            :swap-key="selectedJob?.jobId ?? ''"
+            variant="rise"
+          >
+            <div v-if="selectedJob" class="ppt-active-progress" data-testid="ppt-active-progress">
+              <div class="ppt-progress-meta">
+                <strong data-testid="ppt-active-filename">{{ selectedJob.sourceFilename }}</strong>
+                <span v-if="selectedJob.traceId" class="ppt-mono">traceId: {{ selectedJob.traceId }}</span>
+              </div>
+
+              <RealProgressBar
+                :visible="true"
+                mode="determinate"
+                :status="progressBarStatus"
+                :value="selectedJob.progressPercent"
+                :label="statusLabel(selectedJob.status)"
+                :detail="selectedJob.stageMessage"
+              />
+
+              <RealProgressBar
+                :visible="true"
+                mode="stepped"
+                :milestones="stageMilestones"
+                size="compact"
+              />
+
+              <div class="ppt-actions">
+                <button
+                  v-if="selectedJob.status !== 'COMPLETED' && selectedJob.status !== 'DEGRADED_EXPORT_PENDING' && selectedJob.status !== 'CANCELLED'"
+                  type="button"
+                  class="button button-outline button-small"
+                  data-testid="ppt-cancel-btn"
+                  :disabled="cancelling"
+                  @click="cancelSelectedJob"
+                >
+                  <Trash2 :size="14" aria-hidden="true" />
+                  <span>{{ cancelling ? '取消中…' : '取消任务' }}</span>
+                </button>
+              </div>
             </div>
-
-            <RealProgressBar
-              :visible="true"
-              mode="determinate"
-              :status="progressBarStatus"
-              :value="selectedJob.progressPercent"
-              :label="statusLabel(selectedJob.status)"
-              :detail="selectedJob.stageMessage"
-            />
-
-            <RealProgressBar
-              :visible="true"
-              mode="stepped"
-              :milestones="stageMilestones"
-              size="compact"
-            />
-
-            <div class="ppt-actions">
-              <button
-                v-if="selectedJob.status !== 'COMPLETED' && selectedJob.status !== 'DEGRADED_EXPORT_PENDING' && selectedJob.status !== 'CANCELLED'"
-                type="button"
-                class="button button-outline button-small"
-                data-testid="ppt-cancel-btn"
-                :disabled="cancelling"
-                @click="cancelSelectedJob"
-              >
-                <Trash2 :size="14" aria-hidden="true" />
-                <span>{{ cancelling ? '取消中…' : '取消任务' }}</span>
-              </button>
-            </div>
-          </div>
+          </ContentSwapStage>
 
           <div v-if="jobs.length" class="ppt-job-list" aria-label="近期建课任务">
             <button
@@ -1019,12 +1033,17 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
-    <!-- 3. 提交结果与诚实降级导出卡片 -->
-    <section
-      v-if="selectedJob && (selectedJob.status === 'COMPLETED' || selectedJob.status === 'DEGRADED_EXPORT_PENDING') && selectedJob.commitOutcome"
-      class="content-section ppt-outcome-card"
-      data-testid="ppt-outcome-card"
+    <ContentSwapStage
+      v-show="hasJobResultOrReview"
+      :swap-key="selectedJob?.jobId ?? ''"
+      variant="rise"
     >
+      <!-- 3. 提交结果与诚实降级导出卡片 -->
+      <section
+        v-if="selectedJob && (selectedJob.status === 'COMPLETED' || selectedJob.status === 'DEGRADED_EXPORT_PENDING') && selectedJob.commitOutcome"
+        class="content-section ppt-outcome-card"
+        data-testid="ppt-outcome-card"
+      >
       <div class="ppt-card-head">
         <div>
           <h2>{{ selectedJob.status === 'DEGRADED_EXPORT_PENDING' ? '课程已入库（图谱写入已降级待补录）' : '受控建课与图谱写入完成' }}</h2>
@@ -1393,6 +1412,7 @@ onBeforeUnmount(() => {
         </button>
       </footer>
     </section>
+    </ContentSwapStage>
 
     <ConfirmDialog
       :open="Boolean(confirmState)"

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { AlertCircle, CheckCircle2, Code2, GitCompare, RotateCcw, Send } from '@lucide/vue'
 import ContentSkeleton from './ContentSkeleton.vue'
+import ContentSwapStage from './ContentSwapStage.vue'
 import { apiError, learningApi } from '../api/client'
 import type { ClinicCasePublicView, ClinicEvaluateResponse } from '../api/types'
 
@@ -15,6 +16,7 @@ const selectedPrinciple = ref('')
 const refactorIdea = ref('')
 const result = ref<ClinicEvaluateResponse | null>(null)
 const activeCase = computed(() => cases.value.find((c) => c.caseId === activeCaseId.value) ?? null)
+const caseIds = computed(() => cases.value.map((c) => c.caseId))
 let loadSeq = 0
 let submitSeq = 0
 
@@ -137,8 +139,13 @@ onBeforeUnmount(() => {
     </div>
     <ContentSkeleton v-if="loading && !cases.length" variant="cards" :delay-ms="0" label="正在加载软件工程代码走查案例…" />
 
-    <template v-else-if="activeCase">
-      <div class="clinic-scenario">
+    <ContentSwapStage
+      v-else-if="activeCase"
+      :swap-key="activeCaseId"
+      :order="caseIds"
+    >
+      <div class="clinic-case-stage">
+        <div class="clinic-scenario">
         <span class="clinic-meta-tag">{{ activeCase.difficulty }} · {{ activeCase.language }}</span>
         <span>{{ activeCase.scenario }}</span>
       </div>
@@ -228,7 +235,8 @@ onBeforeUnmount(() => {
           <span v-for="(ev, idx) in result.evidenceTriples" :key="idx" class="clinic-ev-pill">{{ ev }}</span>
         </div>
       </section>
-    </template>
+      </div>
+    </ContentSwapStage>
   </section>
 </template>
 
@@ -310,6 +318,11 @@ onBeforeUnmount(() => {
   margin: 0;
   color: var(--text-muted);
   font-size: var(--fs-small);
+}
+.clinic-case-stage {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
 }
 .clinic-scenario {
   display: flex;

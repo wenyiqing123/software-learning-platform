@@ -6,6 +6,7 @@ import { type ConfiguredQuizDiagnosis } from '../api/client'
 import { adminCourseApi, adminDiagnosisApi } from '../api/domainServices'
 import { formatFeedbackSourceLabel, hasFeedbackContextSignal, parseTeachingFeedbackQuery } from '../domain/teachingFeedback'
 import SectionHeading from '../components/SectionHeading.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
 import { useObservableProgress } from '../composables/useObservableProgress'
@@ -306,20 +307,22 @@ watch(feedbackContext, async (next) => {
       </section>
       <section class="diagnosis-admin-panel">
         <div class="diagnosis-filters"><label>课程<select :value="courseId" :disabled="saving" aria-label="错因课程" @change="onCourseSelect"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><label>题目<select :value="questionId" :disabled="saving" aria-label="错因题目" @change="onQuestionSelect"><option v-for="question in questions" :key="question.id" :value="question.id">#{{ question.id }} · {{ question.stem }}</option></select></label></div>
-        <div v-if="!selectedQuestion" class="admin-empty">当前课程没有可配置的启用题目。</div>
-        <template v-else>
-          <div class="diagnosis-question"><p class="eyebrow">{{ selectedQuestion.options.length - selectedQuestion.answer.length }} 个可配置干扰项</p><h2>{{ selectedQuestion.stem }}</h2><p>正确答案：{{ selectedQuestion.answer.join('、') }}。不要把正确答案配置为错因。</p></div>
-          <div class="diagnosis-draft-list">
-            <article v-for="(draft, index) in drafts" :key="index" class="diagnosis-draft">
-              <div class="diagnosis-draft-heading"><strong>错因 {{ index + 1 }}</strong><button class="icon-button" :aria-label="'删除错因关联 ' + (index + 1)" :disabled="saving" @click="removeDraft(index)"><Trash2 :size="15" /></button></div>
-              <label>干扰项<select v-model="draft.optionKey" :aria-label="'错因选项 ' + (index + 1)"><option v-for="option in distractors" :key="option.key" :value="option.key">{{ option.key }} · {{ option.text }}</option></select></label>
-              <label>混淆知识点<select v-model.number="draft.knowledgePointId" :aria-label="'混淆知识点 ' + (index + 1)"><option :value="null" disabled>请选择知识点</option><option v-for="point in availablePoints" :key="point.id" :value="point.id">{{ point.name }}</option></select></label>
-              <label>错因匹配依据<textarea v-model.trim="draft.rationale" :aria-label="'错因匹配依据 ' + (index + 1)" maxlength="500" rows="3" placeholder="说明该干扰项对应的混淆概念以及判断依据"></textarea></label>
-            </article>
-          </div>
-          <div class="diagnosis-admin-actions"><button class="button button-outline" aria-label="添加错因关联" :disabled="saving || drafts.length >= distractors.length" @click="addDraft"><Plus :size="15" />添加关联</button><button class="button button-dark" aria-label="保存错因关联" :disabled="saving" @click="save"><Save :size="15" />{{ saving ? '保存中…' : '保存配置' }}</button></div>
-          <p v-if="!drafts.length" class="form-hint">当前没有配置。未配置的干扰项不会在学生端被解释为确定性错因。</p>
-        </template>
+        <ContentSwapStage :swap-key="`${courseId ?? ''}-${questionId ?? ''}`" variant="rise">
+          <div v-if="!selectedQuestion" class="admin-empty">当前课程没有可配置的启用题目。</div>
+          <template v-else>
+            <div class="diagnosis-question"><p class="eyebrow">{{ selectedQuestion.options.length - selectedQuestion.answer.length }} 个可配置干扰项</p><h2>{{ selectedQuestion.stem }}</h2><p>正确答案：{{ selectedQuestion.answer.join('、') }}。不要把正确答案配置为错因。</p></div>
+            <div class="diagnosis-draft-list">
+              <article v-for="(draft, index) in drafts" :key="index" class="diagnosis-draft">
+                <div class="diagnosis-draft-heading"><strong>错因 {{ index + 1 }}</strong><button class="icon-button" :aria-label="'删除错因关联 ' + (index + 1)" :disabled="saving" @click="removeDraft(index)"><Trash2 :size="15" /></button></div>
+                <label>干扰项<select v-model="draft.optionKey" :aria-label="'错因选项 ' + (index + 1)"><option v-for="option in distractors" :key="option.key" :value="option.key">{{ option.key }} · {{ option.text }}</option></select></label>
+                <label>混淆知识点<select v-model.number="draft.knowledgePointId" :aria-label="'混淆知识点 ' + (index + 1)"><option :value="null" disabled>请选择知识点</option><option v-for="point in availablePoints" :key="point.id" :value="point.id">{{ point.name }}</option></select></label>
+                <label>错因匹配依据<textarea v-model.trim="draft.rationale" :aria-label="'错因匹配依据 ' + (index + 1)" maxlength="500" rows="3" placeholder="说明该干扰项对应的混淆概念以及判断依据"></textarea></label>
+              </article>
+            </div>
+            <div class="diagnosis-admin-actions"><button class="button button-outline" aria-label="添加错因关联" :disabled="saving || drafts.length >= distractors.length" @click="addDraft"><Plus :size="15" />添加关联</button><button class="button button-dark" aria-label="保存错因关联" :disabled="saving" @click="save"><Save :size="15" />{{ saving ? '保存中…' : '保存配置' }}</button></div>
+            <p v-if="!drafts.length" class="form-hint">当前没有配置。未配置的干扰项不会在学生端被解释为确定性错因。</p>
+          </template>
+        </ContentSwapStage>
       </section>
     </template>
   </div>

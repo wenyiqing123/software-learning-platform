@@ -5,6 +5,7 @@ import { BookmarkPlus, CheckCircle2, Clock3, Layers, MessageCircleQuestion, Rota
 import { createTeacherQaFlashcard, createTeacherQaNote } from '../api/tutor'
 import type { StudentUnresolvedQuestion, UnresolvedQuestionStatus } from '../api/types'
 import ContentSkeleton from './ContentSkeleton.vue'
+import ContentSwapStage from './ContentSwapStage.vue'
 import MarkdownContent from './MarkdownContent.vue'
 
 const props = withDefaults(defineProps<{
@@ -26,6 +27,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const QA_STATUS_ORDER = ['ALL', 'PENDING', 'RESOLVED'] as const
 const statusFilter = ref<'ALL' | UnresolvedQuestionStatus>('ALL')
 const keyword = ref('')
 const activeId = ref<number | null>(props.selectedQuestionId ?? null)
@@ -223,40 +225,51 @@ function formatDateTime(value?: string | null): string {
 
     <ContentSkeleton v-if="loading && !items.length" :rows="4" />
 
-    <div v-else-if="!filteredItems.length" class="teacher-qa-empty" data-testid="teacher-qa-empty">
-      <MessageCircleQuestion :size="24" aria-hidden="true" />
-      <strong>{{ items.length ? '没有匹配筛选条件的提问' : '暂无转交教师的未解决问题' }}</strong>
-      <small>在「自由答疑」中提问课程知识图谱尚未覆盖的问题后，系统会自动为你建立教师答疑工单。</small>
-    </div>
+    <ContentSwapStage
+      v-else
+      :swap-key="statusFilter"
+      :order="QA_STATUS_ORDER"
+      variant="slide"
+    >
+      <div v-if="!filteredItems.length" class="teacher-qa-empty" data-testid="teacher-qa-empty">
+        <MessageCircleQuestion :size="24" aria-hidden="true" />
+        <strong>{{ items.length ? '没有匹配筛选条件的提问' : '暂无转交教师的未解决问题' }}</strong>
+        <small>在「自由答疑」中提问课程知识图谱尚未覆盖的问题后，系统会自动为你建立教师答疑工单。</small>
+      </div>
 
-    <div v-else class="teacher-qa-split">
-      <aside class="teacher-qa-list" aria-label="我的教师答疑工单">
-        <button
-          v-for="item in filteredItems"
-          :key="item.id"
-          type="button"
-          class="teacher-qa-item"
-          :class="{ active: selectedItem?.id === item.id }"
-          :data-testid="`teacher-qa-item-${item.id}`"
-          @click="selectQuestion(item)"
+      <div v-else class="teacher-qa-split">
+        <aside class="teacher-qa-list" aria-label="我的教师答疑工单">
+          <button
+            v-for="item in filteredItems"
+            :key="item.id"
+            type="button"
+            class="teacher-qa-item"
+            :class="{ active: selectedItem?.id === item.id }"
+            :data-testid="`teacher-qa-item-${item.id}`"
+            @click="selectQuestion(item)"
+          >
+            <div class="teacher-qa-item-head">
+              <span class="status-tag" :class="item.status === 'RESOLVED' ? 'completed' : 'draft'">
+                <CheckCircle2 v-if="item.status === 'RESOLVED'" :size="12" aria-hidden="true" />
+                <Clock3 v-else :size="12" aria-hidden="true" />
+                <span>{{ item.status === 'RESOLVED' ? '已解答' : '待解答' }}</span>
+              </span>
+              <span v-if="item.status === 'RESOLVED' && !item.studentRead" class="teacher-qa-unread-dot" data-testid="teacher-qa-unread-pill">
+                未读回复
+              </span>
+              <small>{{ formatDateTime(item.updatedAt || item.createdAt) }}</small>
+            </div>
+            <strong class="teacher-qa-item-title">{{ item.questionText }}</strong>
+            <small v-if="item.knowledgePointHint" class="teacher-qa-item-topic">关联知识点：{{ item.knowledgePointHint }}</small>
+          </button>
+        </aside>
+
+        <ContentSwapStage
+          v-if="selectedItem"
+          :swap-key="activeId"
+          variant="rise"
         >
-          <div class="teacher-qa-item-head">
-            <span class="status-tag" :class="item.status === 'RESOLVED' ? 'completed' : 'draft'">
-              <CheckCircle2 v-if="item.status === 'RESOLVED'" :size="12" aria-hidden="true" />
-              <Clock3 v-else :size="12" aria-hidden="true" />
-              <span>{{ item.status === 'RESOLVED' ? '已解答' : '待解答' }}</span>
-            </span>
-            <span v-if="item.status === 'RESOLVED' && !item.studentRead" class="teacher-qa-unread-dot" data-testid="teacher-qa-unread-pill">
-              未读回复
-            </span>
-            <small>{{ formatDateTime(item.updatedAt || item.createdAt) }}</small>
-          </div>
-          <strong class="teacher-qa-item-title">{{ item.questionText }}</strong>
-          <small v-if="item.knowledgePointHint" class="teacher-qa-item-topic">关联知识点：{{ item.knowledgePointHint }}</small>
-        </button>
-      </aside>
-
-      <article v-if="selectedItem" class="teacher-qa-detail" data-testid="teacher-qa-detail">
+          <article class="teacher-qa-detail" data-testid="teacher-qa-detail">
         <header class="teacher-qa-detail-head">
           <span class="status-tag" :class="selectedItem.status === 'RESOLVED' ? 'completed' : 'draft'">
             {{ selectedItem.status === 'RESOLVED' ? '教师已解答' : '等待教师回复' }}
@@ -321,8 +334,10 @@ function formatDateTime(value?: string | null): string {
           <button type="button" class="text-button" @click="goTarget(seedNotice.route)">{{ seedNotice.label }}</button>
         </p>
         <p v-if="seedError" class="admin-message error" role="alert">{{ seedError }}</p>
-      </article>
-    </div>
+          </article>
+        </ContentSwapStage>
+      </div>
+    </ContentSwapStage>
   </section>
 </template>
 

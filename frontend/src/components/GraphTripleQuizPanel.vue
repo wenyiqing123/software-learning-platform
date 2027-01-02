@@ -6,6 +6,9 @@ import { buildDeterministicKgTripleQuiz } from '../domain/kgTripleQuiz'
 import BlurReveal from './BlurReveal.vue'
 import ContentSkeleton from './ContentSkeleton.vue'
 import SkeletonCrossfade from './SkeletonCrossfade.vue'
+import ContentSwapStage from './ContentSwapStage.vue'
+import { vSquashTrack } from '../directives/vSquashTrack'
+import { vFloatingDock } from '../directives/vFloatingDock'
 
 const props = defineProps<{
   graphData: GraphResponse
@@ -147,7 +150,27 @@ function resetQuiz() {
       >
         <div class="kg-quiz-body">
           <div class="kg-quiz-progress-bar">
-            <div class="kg-quiz-pills">
+            <div
+              v-squash-track="{ itemSelector: '.kg-quiz-pill', activeClass: 'active', variant: 'nav-sub', durationMs: 320 }"
+              v-floating-dock="{
+                itemSelector: '.kg-quiz-pill',
+                variant: 'pill',
+                axis: 'x',
+                multiRow: true,
+                expandContainer: false,
+                neighborMode: 'adjacent',
+                itemOrigin: 'center center',
+                singleRowScroll: false,
+                maxScale: 1.18,
+                maxLiftPx: 3.5,
+                radiusPx: 24.5,
+                maxMarginBonusPx: 1.1,
+                maxTotalExpandPx: 8,
+              }"
+              class="kg-quiz-pills"
+              role="group"
+              aria-label="关系辨析题号导航"
+            >
               <button
                 v-for="(item, idx) in quizResult.questions"
                 :key="item.id"
@@ -155,13 +178,17 @@ function resetQuiz() {
                 class="kg-quiz-pill"
                 :class="{
                   active: idx === currentIdx,
+                  'is-active': idx === currentIdx,
+                  draft: !checkedByQuestion[item.id] && Boolean(selectedKeyByQuestion[item.id]),
                   correct: Boolean(checkedByQuestion[item.id] && item.options.find(o => o.key === selectedKeyByQuestion[item.id])?.value === item.correctValue),
                   wrong: Boolean(checkedByQuestion[item.id] && item.options.find(o => o.key === selectedKeyByQuestion[item.id])?.value !== item.correctValue),
                 }"
+                :aria-current="idx === currentIdx ? 'step' : undefined"
+                :aria-label="`第 ${idx + 1} 题`"
                 :data-testid="`kg-quiz-step-${idx + 1}`"
                 @click="currentIdx = idx"
               >
-                {{ String(idx + 1).padStart(2, '0') }}
+                <span class="dock-label">{{ String(idx + 1).padStart(2, '0') }}</span>
               </button>
             </div>
             <span class="kg-quiz-score" data-testid="kg-quiz-score">
@@ -169,6 +196,7 @@ function resetQuiz() {
             </span>
           </div>
 
+          <ContentSwapStage :swap-key="currentIdx" variant="slide">
           <article class="kg-quiz-card" data-testid="kg-quiz-card">
             <span class="kg-quiz-kind-badge">
               {{ currentQuestion.kind === 'object' ? '补全目标实体（Subject — Predicate — ?）' : '辨析知识关系（Subject — ? — Object）' }}
@@ -261,6 +289,7 @@ function resetQuiz() {
               </div>
             </div>
           </article>
+          </ContentSwapStage>
 
           <p class="kg-quiz-disclaimer">
             题目与干扰项全部确定性抽取自当前在线图谱子图的真实三元组，仅作知识关联自测，不写入成绩。
@@ -367,12 +396,16 @@ function resetQuiz() {
 .kg-quiz-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 7px;
 }
 
 .kg-quiz-pill {
-  min-width: 34px;
-  height: 30px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  height: 32px;
   padding: 0 8px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
@@ -380,25 +413,86 @@ function resetQuiz() {
   color: var(--text-muted);
   font-size: var(--fs-caption);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition:
+    scale 120ms cubic-bezier(0.2, 0, 0, 1),
+    background-color 150ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 150ms cubic-bezier(0.2, 0, 0, 1),
+    color 150ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 180ms var(--ease-out-expo);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kg-quiz-pill:not(:disabled):active {
+    scale: 0.96;
+  }
+}
+
+.kg-quiz-pills.dock-track.squash-track[data-floating-dock="ready"] > :deep(.squash-thumb) {
+  background: var(--dock-selected-bg);
+  border: 1.5px solid var(--accent);
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+
+.kg-quiz-pills.dock-track[data-floating-dock="ready"] .kg-quiz-pill:hover:not([data-dock-selected="true"]),
+.kg-quiz-pills.dock-track[data-floating-dock="ready"] .kg-quiz-pill:focus-visible:not([data-dock-selected="true"]) {
+  color: var(--dock-selected-text);
+  background: color-mix(in srgb, var(--accent-soft) 52%, var(--surface));
+  border-color: color-mix(in srgb, var(--dock-selected-border) 68%, var(--border-default));
+  box-shadow: var(--shadow-sm);
+}
+
+.kg-quiz-pill.draft,
+.kg-quiz-pills.dock-track[data-floating-dock="ready"].squash-track[data-squash-positioned="true"] .kg-quiz-pill.draft[data-dock-selected="true"] {
+  background: var(--info-soft);
+  color: var(--info);
+  border-color: var(--info);
+}
+
+.kg-quiz-pills.dock-track[data-floating-dock="ready"] .kg-quiz-pill.draft:hover:not([data-dock-selected="true"]),
+.kg-quiz-pills.dock-track[data-floating-dock="ready"] .kg-quiz-pill.draft:focus-visible:not([data-dock-selected="true"]) {
+  border-color: var(--info);
+  background: color-mix(in srgb, var(--info-soft) 80%, var(--info) 20%);
+  color: var(--info-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.kg-quiz-pill.correct,
+.kg-quiz-pills.dock-track[data-floating-dock="ready"].squash-track[data-squash-positioned="true"] .kg-quiz-pill.correct[data-dock-selected="true"] {
+  background: var(--accent-soft);
+  border-color: var(--border-focus);
+  color: var(--accent-strong);
+}
+
+.kg-quiz-pills.dock-track[data-floating-dock="ready"] .kg-quiz-pill.correct:hover:not([data-dock-selected="true"]),
+.kg-quiz-pills.dock-track[data-floating-dock="ready"] .kg-quiz-pill.correct:focus-visible:not([data-dock-selected="true"]) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 78%, var(--accent) 22%);
+  color: var(--accent-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.kg-quiz-pill.wrong,
+.kg-quiz-pills.dock-track[data-floating-dock="ready"].squash-track[data-squash-positioned="true"] .kg-quiz-pill.wrong[data-dock-selected="true"] {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.kg-quiz-pills.dock-track[data-floating-dock="ready"] .kg-quiz-pill.wrong:hover:not([data-dock-selected="true"]),
+.kg-quiz-pills.dock-track[data-floating-dock="ready"] .kg-quiz-pill.wrong:focus-visible:not([data-dock-selected="true"]) {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger-soft) 80%, var(--danger) 20%);
+  color: var(--danger-strong);
+  box-shadow: var(--shadow-sm);
 }
 
 .kg-quiz-pill.active {
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
   color: var(--text);
-}
-
-.kg-quiz-pill.correct {
-  background: var(--accent-soft);
-  border-color: var(--border-focus);
-  color: var(--accent-strong);
-}
-
-.kg-quiz-pill.wrong {
-  background: var(--danger-soft);
-  border-color: var(--danger-border);
-  color: var(--danger);
 }
 
 .kg-quiz-score {
@@ -561,6 +655,12 @@ function resetQuiz() {
 @media (max-width: 620px) {
   .kg-quiz-card {
     padding: var(--card-padding);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kg-quiz-pill {
+    transition: none;
   }
 }
 </style>

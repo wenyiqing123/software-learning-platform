@@ -407,4 +407,41 @@ describe('vSquashTrack directive', () => {
       wrapper.unmount()
     }
   })
+
+  it('re-aligns thumb silently after a descendant entrance animation finishes (animationend)', async () => {
+    const DemoNav = defineComponent({
+      directives: { squashTrack: vSquashTrack },
+      template: `
+        <div class="nav-group-items" v-squash-track="{ itemSelector: '.nav-item', variant: 'nav-primary' }">
+          <div class="nav-wrap"><button role="menuitem" class="nav-item">概览</button></div>
+          <div class="nav-wrap"><button role="menuitem" class="nav-item active">计划与推荐</button></div>
+        </div>
+      `,
+    })
+
+    const wrapper = mount(DemoNav, { attachTo: document.body })
+    const trackEl = wrapper.element as HTMLElement
+    try {
+      // 模拟首帧入场动画期间 translateY(+8px) 造成的偏下坐标
+      mockSegmentGeometry(trackEl, [
+        { left: 0, top: 8, width: 180, height: 38 },
+        { left: 0, top: 50, width: 180, height: 38 },
+      ], 0, 0)
+      window.dispatchEvent(new Event('resize'))
+      await flushPromises()
+      const thumb = trackEl.querySelector('[data-testid="squash-thumb"]') as HTMLElement
+      expect(thumb.style.top).toBe('50px')
+
+      // 入场动画结束后按钮回到真实位置 (top: 42)，派发 animationend 应自动无动画精准归位
+      mockSegmentGeometry(trackEl, [
+        { left: 0, top: 0, width: 180, height: 38 },
+        { left: 0, top: 42, width: 180, height: 38 },
+      ], 0, 0)
+      wrapper.findAll('.nav-wrap')[1]!.element.dispatchEvent(new Event('animationend', { bubbles: false }))
+      await flushPromises()
+      expect(thumb.style.top).toBe('42px')
+    } finally {
+      wrapper.unmount()
+    }
+  })
 })

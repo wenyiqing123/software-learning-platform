@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Network, Plus, Trash2, CheckCircle2, AlertCircle, Send } from '@lucide/vue'
 import { apiError, learningApi } from '../api/client'
 import type { ConceptMapChallengeResponse, ConceptMapEvaluationResponse, ConceptMapStudentEdge } from '../api/types'
+import ContentSkeleton from './ContentSkeleton.vue'
+import SkeletonCrossfade from './SkeletonCrossfade.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   courseId?: number
   defaultTopic?: string
-}>()
+  /** 挂载时是否自动生成默认主题的概念图并展示扫光骨架屏 */
+  autoStart?: boolean
+}>(), {
+  autoStart: false,
+})
 
 const topicInput = ref(props.defaultTopic || '需求分析')
 const loadingChallenge = ref(false)
@@ -178,9 +184,27 @@ function onSessionChanged() {
   error.value = ''
 }
 
+watch(
+  () => props.defaultTopic,
+  (nextTopic, prevTopic) => {
+    const trimmedNext = (nextTopic || '').trim()
+    const trimmedPrev = (prevTopic || '需求分析').trim()
+    if (!trimmedNext || trimmedNext === trimmedPrev) return
+    if (topicInput.value.trim() === trimmedPrev) {
+      topicInput.value = trimmedNext
+      if (props.autoStart && !loadingChallenge.value) {
+        void startChallenge()
+      }
+    }
+  },
+)
+
 onMounted(() => {
   window.addEventListener('keydown', onGlobalEsc)
   window.addEventListener('session:changed', onSessionChanged)
+  if (props.autoStart && topicInput.value.trim()) {
+    void startChallenge()
+  }
 })
 
 onBeforeUnmount(() => {
@@ -227,8 +251,9 @@ async function syncToDiagnosis() {
           aria-label="概念图主题"
           data-testid="cm-topic-input"
         />
-        <button type="button" class="cm-btn-primary" :disabled="loadingChallenge || !topicInput.trim()" data-testid="cm-start-btn" @click="startChallenge">
-          {{ loadingChallenge ? '加载中…' : '开启概念图自检' }}
+        <button type="button" class="cm-btn-primary cm-start-btn" :disabled="loadingChallenge || !topicInput.trim()" data-testid="cm-start-btn" @click="startChallenge">
+          <span v-if="loadingChallenge" class="button-spinner" aria-hidden="true"></span>
+          <span>{{ loadingChallenge ? '生成概念图中…' : '开启概念图自检' }}</span>
         </button>
       </div>
     </header>
@@ -238,14 +263,31 @@ async function syncToDiagnosis() {
       <span>{{ error }}</span>
     </p>
 
-    <div v-if="!challenge" class="cm-empty">
-      输入任意课程知识点并点击「开启概念图自检」，系统将从知识图谱抽取核心概念节点（不展示标准连线），由你亲手组织概念网络。
-    </div>
-    <div v-else-if="!challenge.available" class="cm-empty">
-      {{ challenge.notice }}
-    </div>
-    <template v-else>
-      <div class="cm-layout">
+    <SkeletonCrossfade
+      :loading="loadingChallenge"
+      :has-content="!loadingChallenge"
+      :delay-ms="0"
+      :crossfade-ms="240"
+      min-height="332px"
+      label="正在从知识图谱抽取核心概念并生成概念图…"
+    >
+      <template #skeleton="{ exiting }">
+        <ContentSkeleton
+          variant="concept-map-builder"
+          :delay-ms="0"
+          :exiting="exiting"
+          label="正在从知识图谱抽取核心概念并生成概念图…"
+        />
+      </template>
+
+      <div v-if="!challenge" class="cm-empty">
+        输入任意课程知识点并点击「开启概念图自检」，系统将从知识图谱抽取核心概念节点（不展示标准连线），由你亲手组织概念网络。
+      </div>
+      <div v-else-if="!challenge.available" class="cm-empty">
+        {{ challenge.notice }}
+      </div>
+      <div v-else class="cm-content-stack">
+        <div class="cm-layout">
         <div class="cm-canvas-wrap">
           <svg viewBox="0 0 520 280" class="cm-svg" role="img" aria-label="学生自建概念图画布">
             <defs>
@@ -358,14 +400,15 @@ async function syncToDiagnosis() {
             <span>{{ v.source }} → {{ v.target }}（{{ v.relation }}）：{{ v.suggestion }}</span>
           </li>
         </ul>
-        <div v-if="evaluation.evaluation.missingKeyEdges.length" class="cm-missing-box">
-          <strong>建议补充的核心关系：</strong>
-          <span v-for="(m, idx) in evaluation.evaluation.missingKeyEdges" :key="idx" class="cm-missing-pill">
-            {{ m.subject }} — {{ m.predicate }} → {{ m.object }}
-          </span>
+          <div v-if="evaluation.evaluation.missingKeyEdges.length" class="cm-missing-box">
+            <strong>建议补充的核心关系：</strong>
+            <span v-for="(m, idx) in evaluation.evaluation.missingKeyEdges" :key="idx" class="cm-missing-pill">
+              {{ m.subject }} — {{ m.predicate }} → {{ m.object }}
+            </span>
+          </div>
         </div>
       </div>
-    </template>
+    </SkeletonCrossfade>
   </section>
 </template>
 
@@ -460,6 +503,18 @@ async function syncToDiagnosis() {
   border: 1px solid var(--accent);
   background: var(--accent);
   color: var(--on-accent);
+}
+
+.cm-start-btn {
+  min-width: 126px;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.cm-content-stack {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
 }
 
 .cm-btn-outline {

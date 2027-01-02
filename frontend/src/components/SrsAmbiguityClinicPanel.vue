@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { AlertCircle, CheckCircle2, FileSearch, RotateCcw, Send } from '@lucide/vue'
 import ContentSkeleton from './ContentSkeleton.vue'
+import ContentSwapStage from './ContentSwapStage.vue'
 import { apiError, learningApi } from '../api/client'
 import type { SrsCasePublicView, SrsEvaluateResponse } from '../api/types'
 
@@ -17,6 +18,7 @@ let loadSeq = 0
 let submitSeq = 0
 
 const activeCase = computed(() => cases.value.find((c) => c.caseId === activeCaseId.value) ?? null)
+const caseIds = computed(() => cases.value.map((c) => c.caseId))
 
 const tagLabelMap = computed(() => {
   const m = new Map<string, string>()
@@ -142,8 +144,13 @@ onBeforeUnmount(() => {
 
     <ContentSkeleton v-if="loading && !cases.length" variant="cards" :delay-ms="0" label="正在加载需求歧义病例…" />
 
-    <template v-else-if="activeCase">
-      <article class="srs-raw-box">
+    <ContentSwapStage
+      v-else-if="activeCase"
+      :swap-key="activeCaseId"
+      :order="caseIds"
+    >
+      <div class="srs-case-stage">
+        <article class="srs-raw-box">
         <div class="srs-raw-meta">
           <span class="srs-badge">{{ activeCase.difficulty }}</span>
           <span class="srs-context">{{ activeCase.contextNote }}</span>
@@ -228,7 +235,8 @@ onBeforeUnmount(() => {
         </div>
         <p class="srs-coaching">{{ result.coachingNote }}</p>
       </div>
-    </template>
+      </div>
+    </ContentSwapStage>
   </section>
 </template>
 
@@ -289,6 +297,11 @@ onBeforeUnmount(() => {
   gap: 8px;
   color: var(--danger);
   font-size: var(--fs-caption);
+}
+.srs-case-stage {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
 }
 .srs-raw-box {
   display: grid;

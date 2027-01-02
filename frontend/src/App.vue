@@ -23,16 +23,18 @@ import {
   resolveSubItemTo,
   type SectionItem,
 } from './domain/navigation'
+import BackToTopCapsule from './components/BackToTopCapsule.vue'
 import ChangePasswordDialog from './components/ChangePasswordDialog.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import CheckinCalendarModal from './components/CheckinCalendarModal.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import ContentSkeleton, { type SkeletonVariant } from './components/ContentSkeleton.vue'
 import FocusTimerFloatingWidget from './components/FocusTimerFloatingWidget.vue'
+import GlobalSelectOverlay from './components/GlobalSelectOverlay.vue'
 import HoverMenu from './components/HoverMenu.vue'
 import KeyboardShortcutsModal from './components/KeyboardShortcutsModal.vue'
 import { clearRouteLoadError, routeLoadError } from './router'
-import { resetFocusTimer } from './composables/useFocusTimer'
+import { resetFocusTimer, useFocusTimer } from './composables/useFocusTimer'
 import { registerGlobalUnsavedConfirm } from './composables/useUnsavedChanges'
 import { prefetchRoute, prefetchRoutes } from './domain/routePrefetch'
 import { isEditableShortcutContext } from './domain/shortcuts'
@@ -189,6 +191,13 @@ function closeCheckinModal() {
     void nextTick(() => checkinTriggerRef.value?.focus())
   }
 }
+const focusTimer = useFocusTimer()
+const focusWidgetDockMode = computed<'none' | 'pill' | 'card'>(() => {
+  if (!isStudent.value || activePath.value === '/login') return 'none'
+  if (focusTimer.hasVisibleInlineHost.value || !focusTimer.isActiveSession.value) return 'none'
+  if (focusTimer.customPosition.value) return 'none'
+  return focusTimer.collapsed.value ? 'pill' : 'card'
+})
 const activeNavPath = computed(() => activePath.value === '/experiments' ? '/admin/experiments' : activePath.value)
 const currentStudentGroupId = computed(() => {
   if (!isStudent.value) return null
@@ -768,13 +777,13 @@ const currentYear = new Date().getFullYear()
               maxCrossExpandPx: isSidebarCollapsed ? 8 : 10,
               singleRowScroll: false,
             }"
-            class="nav-group-items"
+            class="nav-group-items sidebar-nav-enter"
           >
             <div
               v-for="(item, navIdx) in activeNavGroups"
               :key="item.id"
               :data-nav-group-id="item.id"
-              class="nav-group-wrap sidebar-nav-enter"
+              class="nav-group-wrap"
               :style="{ '--nav-index': navIdx }"
             >
               <button
@@ -1218,6 +1227,13 @@ const currentYear = new Date().getFullYear()
     :enabled="isStudent && activePath !== '/login'"
     :avoid-bottom-toast="Boolean(teacherNotifications.latestToast.value)"
   />
+  <BackToTopCapsule
+    :enabled="activePath !== '/login'"
+    :avoid-bottom-toast="Boolean(isStudent && teacherNotifications.latestToast.value)"
+    :avoid-focus-mode="focusWidgetDockMode"
+    :is-on-tutor="activePath === '/tutor'"
+  />
+  <GlobalSelectOverlay />
   <Teleport to="body">
     <aside
       v-if="isStudent && activePath !== '/login' && teacherNotifications.latestToast.value"

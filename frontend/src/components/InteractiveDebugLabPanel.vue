@@ -10,6 +10,7 @@ import {
   type DebugLabVerifyResponse,
 } from '../api/tutor'
 import { apiError } from '../api/http'
+import ContentSwapStage from './ContentSwapStage.vue'
 
 const cases = ref<DebugLabCaseSummary[]>([])
 const selectedCaseId = ref('')
@@ -24,6 +25,7 @@ const verifyResult = ref<DebugLabVerifyResponse | null>(null)
 const verifying = ref(false)
 
 const currentCase = computed(() => cases.value.find((item) => item.caseId === selectedCaseId.value) ?? cases.value[0] ?? null)
+const caseIds = computed(() => cases.value.map((item) => item.caseId))
 
 function selectCase(caseId: string) {
   selectedCaseId.value = caseId
@@ -124,7 +126,11 @@ onMounted(() => {
         </button>
       </div>
 
-      <article class="debug-lab-card">
+      <ContentSwapStage
+        :swap-key="selectedCaseId"
+        :order="caseIds"
+      >
+        <article class="debug-lab-card">
         <header class="debug-lab-head">
           <div>
             <h3>{{ currentCase.title }}</h3>
@@ -234,7 +240,8 @@ onMounted(() => {
           <strong>{{ verifyResult.passed ? '排障通过' : '仍需排查' }} · {{ verifyResult.score }} 分</strong>
           <p>{{ verifyResult.feedback }}</p>
         </div>
-      </article>
+        </article>
+      </ContentSwapStage>
     </template>
   </section>
 </template>

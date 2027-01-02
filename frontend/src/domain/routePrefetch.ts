@@ -23,6 +23,7 @@ export const ROUTE_VIEW_LOADERS = {
   '/micro-lessons': () => import('../views/MicroLessonView.vue'),
   '/evaluation': () => import('../views/EvaluationView.vue'),
   '/learning-report': () => import('../views/LearningReportView.vue'),
+  '/demo/handout-flip': () => import('../views/HandoutFlipDemoView.vue'),
   '/recommendations': () => import('../views/RecommendationsView.vue'),
   '/experiment-tasks': () => import('../views/ExperimentTasksView.vue'),
   '/experiment-run': () => import('../views/ExperimentsView.vue'),

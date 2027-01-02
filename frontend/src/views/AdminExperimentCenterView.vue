@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, type Component } from 'vue'
 import { useRoute } from 'vue-router'
 import AsyncTabError from '../components/AsyncTabError.vue'
 import AsyncTabLoading from '../components/AsyncTabLoading.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 
 const asyncTab = (loader: () => Promise<Component>) => defineAsyncComponent({
@@ -25,6 +26,7 @@ const tabs = [
   { key: 'evaluation', label: '评价统计', component: EvaluationAdminView },
   { key: 'agent-observability', label: '智能体观测台', component: AdminAgentObservabilityView },
 ]
+const tabOrder = tabs.map(tab => tab.key)
 const activeKey = computed(() => tabs.some(tab => tab.key === route.query.tab) ? String(route.query.tab) : 'comparison')
 const activeTab = computed(() => tabs.find(tab => tab.key === activeKey.value) || tabs[0])
 </script>
@@ -32,9 +34,11 @@ const activeTab = computed(() => tabs.find(tab => tab.key === activeKey.value) |
 <template>
   <div class="page-stack admin-center-page">
     <SectionHeading title="实验与评价中心" description="问答对照、实验任务、去标识化评估与智能体观测" />
-    <KeepAlive>
-      <component :is="activeTab.component" embedded />
-    </KeepAlive>
+    <ContentSwapStage :swap-key="activeKey" :order="tabOrder" variant="slide">
+      <KeepAlive>
+        <component :is="activeTab.component" embedded />
+      </KeepAlive>
+    </ContentSwapStage>
   </div>
 </template>
 

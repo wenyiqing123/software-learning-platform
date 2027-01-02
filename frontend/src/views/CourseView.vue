@@ -10,11 +10,14 @@ import LearningContextActions from '../components/LearningContextActions.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
 import CourseSelectionGraphPopover from '../components/CourseSelectionGraphPopover.vue'
 import CourseInlineQuizCard from '../components/CourseInlineQuizCard.vue'
+import CourseSelectDropdown from '../components/CourseSelectDropdown.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import { vReveal } from '../directives/vReveal'
 import { vSquashTrack } from '../directives/vSquashTrack'
 import { vFloatingDock } from '../directives/vFloatingDock'
+import { useHorizontalHoverScroll } from '../composables/useHorizontalHoverScroll'
+import { useDelayedLoading } from '../composables/useDelayedLoading'
 import { rememberLearningContext } from '../domain/learningContext'
 
 interface Course { id: number; name: string; term: string; description: string }
@@ -29,7 +32,10 @@ const courseId = ref<number | null>(null)
 const study = ref<Study | null>(null)
 const activeId = ref<number | null>(null)
 const loading = ref(true)
-const isCourseRefreshing = computed(() => loading.value && Boolean(study.value))
+const { showLoading: isCourseRefreshing } = useDelayedLoading(
+  () => loading.value && Boolean(study.value),
+  { delayMs: 120, minDisplayMs: 180 },
+)
 const saving = ref(false)
 const error = ref('')
 const progressError = ref('')
@@ -38,8 +44,16 @@ const readingProgressPct = ref(0)
 const activeAnchorId = ref('anchor-objectives')
 const readingArticleRef = ref<HTMLElement | null>(null)
 const sectionTocRef = ref<HTMLElement | null>(null)
-const tocCanScrollLeft = ref(false)
-const tocCanScrollRight = ref(false)
+const {
+  canScrollLeft: tocCanScrollLeft,
+  canScrollRight: tocCanScrollRight,
+  syncScrollState: syncTocScrollState,
+  stopAutoScroll: stopTocAutoScroll,
+  onMouseMove: onTocMouseMove,
+  onMouseLeave: onTocMouseLeave,
+  onWheel: onTocWheel,
+  resetScroll: resetTocScroll,
+} = useHorizontalHoverScroll(sectionTocRef, { itemSelector: '.section-toc-item' })
 const notesPanelRef = ref<{
   prefillExcerpt: (payload: { text: string; title?: string }) => Promise<void> | void
   toggleBookmark: () => Promise<boolean>
@@ -74,6 +88,61 @@ let lockedAnchorId: string | null = null
 let articleResizeObserver: ResizeObserver | null = null
 let shouldResetSectionScroll = false
 const suppressedAutoReadIds = new Set<number>()
+type CourseRevealPhase = 'idle' | 'a' | 'b'
+const courseRevealPhase = ref<CourseRevealPhase>('idle')
+let courseRevealTimer: ReturnType<typeof setTimeout> | null = null
+type SectionRevealPhase = 'idle' | 'a' | 'b'
+const sectionRevealPhase = ref<SectionRevealPhase>('idle')
+const sectionRevealDir = ref<1 | -1>(1)
+let sectionRevealTimer: ReturnType<typeof setTimeout> | null = null
+let lastActiveCourseId: number | null = null
+function clearCourseRevealTimer() {
+  if (courseRevealTimer !== null) {
+    clearTimeout(courseRevealTimer)
+    courseRevealTimer = null
+  }
+}
+function clearSectionRevealTimer() {
+  if (sectionRevealTimer !== null) {
+    clearTimeout(sectionRevealTimer)
+    sectionRevealTimer = null
+  }
+}
+function triggerCourseRiseReveal() {
+  clearCourseRevealTimer()
+  clearSectionRevealTimer()
+  sectionRevealPhase.value = 'idle'
+  const reduced = typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (reduced) {
+    courseRevealPhase.value = 'idle'
+    return
+  }
+  courseRevealPhase.value = courseRevealPhase.value === 'a' ? 'b' : 'a'
+  courseRevealTimer = setTimeout(() => {
+    courseRevealTimer = null
+    courseRevealPhase.value = 'idle'
+  }, 490)
+}
+function triggerSectionSwapReveal(dir: 1 | -1) {
+  clearSectionRevealTimer()
+  clearCourseRevealTimer()
+  courseRevealPhase.value = 'idle'
+  const reduced = typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (reduced) {
+    sectionRevealPhase.value = 'idle'
+    return
+  }
+  sectionRevealDir.value = dir
+  sectionRevealPhase.value = sectionRevealPhase.value === 'a' ? 'b' : 'a'
+  sectionRevealTimer = setTimeout(() => {
+    sectionRevealTimer = null
+    sectionRevealPhase.value = 'idle'
+  }, 380)
+}
 function failure(cause: unknown) { const e = cause as { response?: { status?: number; data?: { message?: string; detail?: string } } }; return e.response?.data?.message || e.response?.data?.detail || (e.response?.status === 404 ? '课程不存在或已停用，请选择其他课程。' : '课程内容暂时无法加载，请重试。') }
 function safeUrl(value: string) { try { const url = new URL(value); return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined } catch { return undefined } }
 async function loadCourse(id: number) {
@@ -82,7 +151,11 @@ async function loadCourse(id: number) {
   try {
     const data = await courseDomainApi.getCourseStudy<Study>(id)
     if (version !== requestVersion) return
+    const prevCourseId = study.value?.courseId
     study.value = data
+    if (prevCourseId !== undefined && prevCourseId !== data.courseId) {
+      triggerCourseRiseReveal()
+    }
     const availableSections = data.chapters.flatMap(ch => ch.sections)
     const requested = Number(route.query.sectionId)
     const requestedPoint = Number(route.query.knowledgePointId)
@@ -200,202 +273,6 @@ function updateReadingScrollIndicators(metrics: { viewportHeight: number; scroll
     }
   }
   activeAnchorId.value = current
-}
-let tocScrollRafId: number | null = null
-let tocScrollDir: 'left' | 'right' | null = null
-let tocScrollTarget = 0
-let lastTocPointerX: number | null = null
-
-function syncTocScrollState() {
-  const el = sectionTocRef.value
-  if (!el) {
-    tocCanScrollLeft.value = false
-    tocCanScrollRight.value = false
-    return
-  }
-  const items = el.querySelectorAll<HTMLElement>('.section-toc-item')
-  const first = items[0]
-  const last = items[items.length - 1]
-  const rect = el.getBoundingClientRect()
-  if (first && last && rect.width > 0) {
-    tocCanScrollLeft.value = first.getBoundingClientRect().left < rect.left - 1
-    tocCanScrollRight.value = last.getBoundingClientRect().right > rect.right + 1
-    return
-  }
-  const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth)
-  tocCanScrollLeft.value = el.scrollLeft > 2
-  tocCanScrollRight.value = maxScroll > 2 && el.scrollLeft < maxScroll - 2
-}
-
-function stopTocAutoScroll() {
-  if (tocScrollRafId !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
-    window.cancelAnimationFrame(tocScrollRafId)
-  }
-  tocScrollRafId = null
-  tocScrollDir = null
-}
-
-function startSmoothTocScroll(el: HTMLElement, targetScrollLeft: number, direction: 'left' | 'right') {
-  const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth)
-  const clampedTarget = Math.min(maxScroll, Math.max(0, Math.round(targetScrollLeft)))
-  if (Math.abs(clampedTarget - el.scrollLeft) <= 2) return
-
-  if (tocScrollRafId !== null && tocScrollDir === direction) {
-    if (direction === 'right' && clampedTarget <= tocScrollTarget + 4) return
-    if (direction === 'left' && clampedTarget >= tocScrollTarget - 4) return
-  }
-
-  stopTocAutoScroll()
-
-  const reducedMotion = typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-  if (reducedMotion || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
-    el.scrollLeft = clampedTarget
-    syncTocScrollState()
-    return
-  }
-
-  const startScroll = el.scrollLeft
-  const distance = clampedTarget - startScroll
-  const durationMs = Math.min(300, Math.max(170, Math.round(Math.abs(distance) * 1.4)))
-  const startTime = typeof performance !== 'undefined' ? performance.now() : Date.now()
-  tocScrollDir = direction
-  tocScrollTarget = clampedTarget
-
-  const step = (now: number) => {
-    const curEl = sectionTocRef.value
-    if (!curEl || curEl !== el || !el.isConnected) {
-      stopTocAutoScroll()
-      return
-    }
-    const elapsed = Math.max(0, now - startTime)
-    const t = Math.min(1, elapsed / durationMs)
-    const eased = 1 - Math.pow(1 - t, 3)
-    el.scrollLeft = startScroll + distance * eased
-    syncTocScrollState()
-    if (t < 1) {
-      tocScrollRafId = window.requestAnimationFrame(step)
-    } else {
-      el.scrollLeft = clampedTarget
-      stopTocAutoScroll()
-      syncTocScrollState()
-    }
-  }
-
-  tocScrollRafId = window.requestAnimationFrame(step)
-}
-
-function onTocMouseMove(event: MouseEvent) {
-  const el = sectionTocRef.value
-  if (!el) return
-  if ('pointerType' in event && (event as PointerEvent).pointerType === 'touch') return
-
-  const clientW = el.clientWidth
-  const maxScroll = Math.max(0, el.scrollWidth - clientW)
-  if (clientW <= 0 || maxScroll <= 2) {
-    lastTocPointerX = event.clientX
-    return
-  }
-
-  const rect = el.getBoundingClientRect()
-  const curScroll = el.scrollLeft
-  const pointerRelX = event.clientX - rect.left
-  const prevX = lastTocPointerX
-  lastTocPointerX = event.clientX
-  const dx = prevX !== null ? event.clientX - prevX : 0
-  const edgeZone = Math.min(76, Math.max(36, Math.round(clientW * 0.2)))
-
-  const items = Array.from(el.querySelectorAll<HTMLElement>('.section-toc-item'))
-  if (!items.length) return
-
-  const boxes = items.map((item) => {
-    const rawW = item.offsetWidth > 0 ? item.offsetWidth : item.getBoundingClientRect().width
-    const rawL = item.offsetWidth > 0 ? item.offsetLeft : (item.getBoundingClientRect().left - rect.left + curScroll)
-    return { left: rawL, right: rawL + rawW, width: rawW }
-  })
-
-  const hoveredBtn = event.target instanceof Element ? event.target.closest<HTMLElement>('.section-toc-item') : null
-  const hoveredIdx = hoveredBtn ? items.indexOf(hoveredBtn) : -1
-
-  // 1. 鼠标移向右侧边缘或悬停到右侧临边/被遮挡按钮：自动右滚使目标按钮完整露出，并将下一按钮露出一大部分
-  if (curScroll < maxScroll - 2) {
-    const hoveredNearRight = hoveredIdx >= 0 && boxes[hoveredIdx]!.right > curScroll + clientW - 26
-    const inRightZone = pointerRelX >= clientW - edgeZone && dx >= -2
-    if (hoveredNearRight || inRightZone) {
-      let focusIdx = hoveredNearRight
-        ? hoveredIdx
-        : boxes.findIndex(b => b.right > curScroll + clientW - 26)
-      if (focusIdx < 0) focusIdx = boxes.length - 1
-
-      let desiredScroll = maxScroll
-      if (focusIdx + 1 < boxes.length) {
-        const nextBox = boxes[focusIdx + 1]!
-        const revealNextPx = Math.min(nextBox.width, Math.max(Math.round(nextBox.width * 0.78), 54))
-        const desiredRight = Math.max(boxes[focusIdx]!.right + 18, nextBox.left + revealNextPx)
-        const candidate = Math.min(maxScroll, Math.ceil(desiredRight - clientW))
-        desiredScroll = (focusIdx + 1 === boxes.length - 1 && maxScroll - candidate <= 28)
-          ? maxScroll
-          : candidate
-      }
-
-      if (desiredScroll > curScroll + 2) {
-        startSmoothTocScroll(el, desiredScroll, 'right')
-        return
-      }
-    }
-  }
-
-  // 2. 对称支持鼠标移向左侧边缘时回滚：露出目标按钮并预露上一个按钮一大部分
-  if (curScroll > 2) {
-    const hoveredNearLeft = hoveredIdx >= 0 && boxes[hoveredIdx]!.left < curScroll + 26
-    const inLeftZone = pointerRelX <= edgeZone && dx <= 2
-    if (hoveredNearLeft || inLeftZone) {
-      let focusIdx = hoveredNearLeft ? hoveredIdx : -1
-      if (focusIdx < 0) {
-        for (let i = boxes.length - 1; i >= 0; i--) {
-          if (boxes[i]!.left < curScroll + 26) {
-            focusIdx = i
-            break
-          }
-        }
-      }
-      if (focusIdx < 0) focusIdx = 0
-
-      let desiredScroll = 0
-      if (focusIdx - 1 >= 0) {
-        const prevBox = boxes[focusIdx - 1]!
-        const revealPrevPx = Math.min(prevBox.width, Math.max(Math.round(prevBox.width * 0.78), 54))
-        const desiredLeft = Math.min(boxes[focusIdx]!.left - 18, prevBox.right - revealPrevPx)
-        desiredScroll = (focusIdx - 1 === 0 && desiredLeft <= 48)
-          ? 0
-          : Math.max(0, Math.floor(desiredLeft))
-      }
-
-      if (desiredScroll < curScroll - 2) {
-        startSmoothTocScroll(el, desiredScroll, 'left')
-      }
-    }
-  }
-}
-
-function onTocMouseLeave() {
-  lastTocPointerX = null
-}
-
-function onTocWheel(event: WheelEvent) {
-  const el = sectionTocRef.value
-  if (!el || el.scrollWidth <= el.clientWidth + 2) return
-  if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return
-  const maxScroll = el.scrollWidth - el.clientWidth
-  const next = Math.min(maxScroll, Math.max(0, el.scrollLeft + event.deltaY))
-  if (Math.abs(next - el.scrollLeft) > 0.5) {
-    event.preventDefault()
-    stopTocAutoScroll()
-    el.scrollLeft = next
-    syncTocScrollState()
-  }
 }
 
 function jumpToAnchor(id: string, event?: MouseEvent) {
@@ -590,6 +467,24 @@ function onWindowScroll() {
 }
 const outlineOpen = ref(typeof window === 'undefined' ? true : window.innerWidth > 760)
 watch(activeId, (next, prev) => {
+  const currentCourseId = study.value?.courseId ?? null
+  if (
+    prev !== null
+    && next !== null
+    && next !== prev
+    && currentCourseId !== null
+    && lastActiveCourseId === currentCourseId
+  ) {
+    const list = sections.value
+    const prevIdx = list.findIndex(s => s.id === prev)
+    const nextIdx = list.findIndex(s => s.id === next)
+    const dir: 1 | -1 = prevIdx !== -1 && nextIdx !== -1 && nextIdx < prevIdx ? -1 : 1
+    triggerSectionSwapReveal(dir)
+  } else {
+    clearSectionRevealTimer()
+    sectionRevealPhase.value = 'idle'
+  }
+  lastActiveCourseId = next !== null ? currentCourseId : null
   autoReadNotice.value = ''
   bookmarkNotice.value = ''
   sectionBookmarked.value = false
@@ -599,9 +494,7 @@ watch(activeId, (next, prev) => {
   lockedAnchorId = null
   anchorJumpLockUntil = 0
   activeAnchorId.value = 'anchor-objectives'
-  lastTocPointerX = null
-  stopTocAutoScroll()
-  if (sectionTocRef.value) sectionTocRef.value.scrollLeft = 0
+  resetTocScroll()
   const metrics = getWindowScrollMetrics()
   lastScrollTop = metrics?.scrollTop ?? 0
   // 不得仅凭 section.completed 强制写死 100%，切换小节后结合实际滚动位置重算真实阅读百分比
@@ -689,6 +582,8 @@ onBeforeUnmount(() => {
   articleResizeObserver?.disconnect()
   articleResizeObserver = null
   stopTocAutoScroll()
+  clearCourseRevealTimer()
+  clearSectionRevealTimer()
   if (scrollRafId !== null && typeof window.cancelAnimationFrame === 'function') {
     window.cancelAnimationFrame(scrollRafId)
     scrollRafId = null
@@ -699,7 +594,13 @@ onBeforeUnmount(() => {
 <template>
   <div class="page-stack">
     <SectionHeading v-reveal title="课程学习" description="按章节阅读课件并衔接图谱与练习">
-      <label class="course-picker">当前课程 <select v-model="courseId" aria-label="当前课程" :disabled="loading || saving" @change="chooseCourse"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label>
+      <CourseSelectDropdown
+        v-model="courseId"
+        :courses="courses"
+        :disabled="(loading && !study) || saving"
+        label="当前课程"
+        @change="chooseCourse"
+      />
     </SectionHeading>
     <div v-if="error" class="study-notice" role="alert">{{ error }} <button class="text-button" @click="loadCourses">重新加载</button></div>
     <SkeletonCrossfade
@@ -714,11 +615,16 @@ onBeforeUnmount(() => {
         <ContentSkeleton variant="reading" :delay-ms="0" :exiting="exiting" label="正在加载课程与阅读进度…" />
       </template>
       <div v-if="!courses.length && !error && !loading" class="study-empty">暂无可学习的课程。课程启用后会显示在这里。</div>
-      <template v-else-if="study">
-      <div v-if="isCourseRefreshing" class="async-boundary-bar" aria-hidden="true"></div>
+      <div
+        v-else-if="study"
+        class="course-study-stack"
+        :class="{ 'is-course-rise-a': courseRevealPhase === 'a', 'is-course-rise-b': courseRevealPhase === 'b' }"
+        :data-course-reveal="courseRevealPhase"
+      >
       <section class="study-summary" :class="{ 'is-refreshing': isCourseRefreshing }" aria-label="课程阅读进度">
-        <div><p class="eyebrow">{{ study.code }} · {{ study.term }}</p><h2>{{ study.name }}</h2><p>{{ study.description }}</p></div>
-        <div class="study-progress" v-if="study.totalSections">
+        <div v-if="isCourseRefreshing" class="course-refresh-bar" aria-hidden="true"></div>
+        <div class="study-summary-copy course-rise-item" style="--rise-delay: 0ms"><p class="eyebrow">{{ study.code }} · {{ study.term }}</p><h2>{{ study.name }}</h2><p>{{ study.description }}</p></div>
+        <div class="study-progress course-rise-item" style="--rise-delay: 25ms" v-if="study.totalSections">
           <span>阅读进度 <strong>{{ study.completedSections }} / {{ study.totalSections }} 小节</strong></span>
           <progress :value="study.completedSections" :max="study.totalSections" aria-label="阅读完成进度"></progress>
           <span>{{ progress }}% 已完成</span>
@@ -727,7 +633,7 @@ onBeforeUnmount(() => {
       <FeedbackState v-if="!sections.length" empty empty-title="本课程的阅读内容正在准备中。" empty-text="可先查看课程知识关系。" empty-action-label="浏览知识图谱" @action="router.push({ path: '/knowledge', query: { courseId } })" />
       <div v-else class="study-layout" :class="{ 'is-refreshing': isCourseRefreshing }">
         <div class="study-rail">
-          <details id="course-outline" class="study-outline" :open="outlineOpen" @toggle="outlineOpen = ($event.target as HTMLDetailsElement).open" aria-label="章节目录"><summary class="outline-heading"><h2>章节目录</h2><span>{{ sections.length }} 节</span></summary><div v-squash-track="{ itemSelector: '.outline-item', variant: 'nav-primary' }" v-floating-dock="{ itemSelector: '.outline-item', variant: 'menu', axis: 'y', maxScale: 1.045, maxLiftPx: 2, radiusPx: 118, maxMarginBonusPx: 3.5, maxTotalExpandPx: 12, maxCrossExpandPx: 10, singleRowScroll: false }" class="outline-track"><section v-for="(chapter, index) in study.chapters" :key="chapter.id"><h3>{{ String(index + 1).padStart(2, '0') }} {{ chapter.name }}</h3><p>{{ chapter.description }}</p><button v-for="section in chapter.sections" :key="section.id" class="outline-item" :class="{ active: active?.id === section.id }" :aria-current="active?.id === section.id ? 'page' : undefined" :aria-controls="'section-' + section.id" @click="chooseSection(section)"><span class="outline-status" aria-hidden="true">{{ section.completed ? '✓' : '○' }}</span><span class="dock-label">{{ section.title }}<small>{{ section.completed ? '已完成阅读' : section.knowledgePointName }}</small></span></button></section></div></details>
+          <details id="course-outline" class="study-outline" :open="outlineOpen" @toggle="outlineOpen = ($event.target as HTMLDetailsElement).open" aria-label="章节目录"><summary class="outline-heading"><h2>章节目录</h2><span>{{ sections.length }} 节</span></summary><div v-squash-track="{ itemSelector: '.outline-item', variant: 'nav-primary' }" v-floating-dock="{ itemSelector: '.outline-item', variant: 'menu', axis: 'y', maxScale: 1.045, maxLiftPx: 2, radiusPx: 118, maxMarginBonusPx: 3.5, maxTotalExpandPx: 12, maxCrossExpandPx: 10, singleRowScroll: false }" class="outline-track course-rise-item" style="--rise-delay: 45ms"><section v-for="(chapter, index) in study.chapters" :key="chapter.id"><h3>{{ String(index + 1).padStart(2, '0') }} {{ chapter.name }}</h3><p>{{ chapter.description }}</p><button v-for="section in chapter.sections" :key="section.id" class="outline-item" :class="{ active: active?.id === section.id }" :aria-current="active?.id === section.id ? 'page' : undefined" :aria-controls="'section-' + section.id" @click="chooseSection(section)"><span class="outline-status" aria-hidden="true">{{ section.completed ? '✓' : '○' }}</span><span class="dock-label">{{ section.title }}<small>{{ section.completed ? '已完成阅读' : section.knowledgePointName }}</small></span></button></section></div></details>
           <LearningNotesPanel v-if="active" ref="notesPanelRef" :section-id="active.id" :knowledge-point-id="active.knowledgePointId" :knowledge-point-name="active.knowledgePointName" :section-title="active.title" start-collapsed @bookmark-change="onPanelBookmarkChange" @notes-count-change="onPanelNotesCountChange" />
         </div>
         <article v-if="active" ref="readingArticleRef" :id="'section-' + active.id" class="study-reading reading-flow" :aria-labelledby="'section-title-' + active.id" @mouseup="inspectTextSelection">
@@ -735,6 +641,12 @@ onBeforeUnmount(() => {
             <span class="reading-progress-track"><i class="reading-progress-fill" :style="{ width: readingProgressPct + '%' }"></i></span>
             <small class="reading-progress-text">本节阅读 {{ readingProgressPct }}%</small>
           </div>
+          <div
+            class="reading-article-body course-rise-item"
+            :class="{ 'is-section-swap-a': sectionRevealPhase === 'a', 'is-section-swap-b': sectionRevealPhase === 'b' }"
+            :style="sectionRevealPhase === 'idle' ? { '--rise-delay': '80ms' } : { '--rise-delay': '80ms', '--section-swap-dir': String(sectionRevealDir) }"
+            :data-section-reveal="sectionRevealPhase"
+          >
           <div class="reading-section-header">
             <div>
               <p class="eyebrow">小节 {{ position + 1 }} / {{ sections.length }} · {{ active.knowledgePointName }}</p>
@@ -797,6 +709,7 @@ onBeforeUnmount(() => {
              @next-section="sections[position + 1] && chooseSection(sections[position + 1]!)"
            />
            <footer class="study-footer"><div><p>滚动至页面底部自动标记本节已读；阅读记录与练习掌握度分别统计。</p><span v-if="autoReadNotice" class="auto-read-status" role="status">{{ autoReadNotice }}</span></div><div class="section-paging"><button class="text-button" :disabled="position <= 0" @click="sections[position - 1] && chooseSection(sections[position - 1]!)">上一节</button><button class="text-button" :disabled="position >= sections.length - 1" @click="sections[position + 1] && chooseSection(sections[position + 1]!)">下一节 →</button></div></footer>
+          </div>
         </article>
         <aside
           v-if="active"
@@ -804,6 +717,12 @@ onBeforeUnmount(() => {
           aria-label="本节快捷学习操作"
           data-testid="course-floating-actions"
         >
+          <div class="study-floating-clip">
+          <div
+            class="study-floating-inner course-rise-item"
+            :class="{ 'is-section-swap-a': sectionRevealPhase === 'a', 'is-section-swap-b': sectionRevealPhase === 'b' }"
+            :style="sectionRevealPhase === 'idle' ? { '--rise-delay': '55ms' } : { '--rise-delay': '55ms', '--section-swap-dir': String(sectionRevealDir) }"
+          >
           <div class="study-floating-group">
             <p class="eyebrow study-floating-title">学习操作</p>
             <div class="study-floating-buttons">
@@ -856,9 +775,11 @@ onBeforeUnmount(() => {
             class="study-floating-context"
             :context="{ courseId: courseId ?? undefined, sectionId: active.id, knowledgePointId: active.knowledgePointId, entity: active.graphEntity }"
           />
+          </div>
+          </div>
         </aside>
       </div>
-      </template>
+      </div>
     </SkeletonCrossfade>
     <Teleport to="body">
       <div
@@ -923,9 +844,28 @@ onBeforeUnmount(() => {
 .study-floating-context :deep(.context-breadcrumbs){gap:6px}
 .study-floating-context :deep(.context-links){flex-direction:column;align-items:stretch;gap:6px}
 .study-floating-context :deep(.context-action){width:100%;justify-content:flex-start}
-.course-picker{display:grid;gap:6px;color:var(--text-muted);font-size:var(--fs-caption);min-width:0}
-.study-summary{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px 24px;border-radius:var(--radius-md);background:var(--surface-tint);font-variant-numeric:tabular-nums}
-.study-summary>div:first-child{min-width:0}
+.course-study-stack{position:relative;display:grid;gap:16px;min-width:0}
+.study-summary{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:108px;padding:16px 24px;border-radius:var(--radius-md);background:var(--surface-tint);font-variant-numeric:tabular-nums;transition:opacity 180ms var(--ease-out-expo)}
+.course-refresh-bar{position:absolute;inset:0 0 auto 0;z-index:2;height:2px;overflow:hidden;background:color-mix(in srgb,var(--accent) 16%,transparent);pointer-events:none}
+.course-refresh-bar::after{content:'';display:block;width:36%;height:100%;background:var(--accent);border-radius:var(--radius-pill)}
+@media(prefers-reduced-motion:no-preference){.course-refresh-bar::after{animation:course-bar-slide 1.1s var(--ease-out-expo) infinite}}
+@keyframes course-bar-slide{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}
+.study-summary-copy{min-width:0}
+.reading-article-body{min-width:0}
+.study-floating-clip{overflow:clip;min-width:0}
+.study-floating-inner{display:grid;gap:12px;min-width:0}
+.course-rise-item{min-width:0}
+.is-course-rise-a .study-outline,.is-course-rise-b .study-outline{overflow:clip}
+@media(prefers-reduced-motion:no-preference){
+  .is-course-rise-a .course-rise-item{animation:course-rise-in-a 380ms var(--ease-out-expo) var(--rise-delay,0ms) backwards}
+  .is-course-rise-b .course-rise-item{animation:course-rise-in-b 380ms var(--ease-out-expo) var(--rise-delay,0ms) backwards}
+  .reading-article-body.is-section-swap-a,.study-floating-inner.is-section-swap-a{animation:section-swap-in-a 300ms var(--ease-out-expo) backwards}
+  .reading-article-body.is-section-swap-b,.study-floating-inner.is-section-swap-b{animation:section-swap-in-b 300ms var(--ease-out-expo) backwards}
+}
+@keyframes course-rise-in-a{from{opacity:0;transform:translate3d(0,16px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes course-rise-in-b{from{opacity:0;transform:translate3d(0,16px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes section-swap-in-a{from{opacity:0;transform:translate3d(calc(var(--section-swap-dir,1)*8px),10px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes section-swap-in-b{from{opacity:0;transform:translate3d(calc(var(--section-swap-dir,1)*8px),10px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
 .study-summary h2,.outline-heading h2{margin:0;font-size:var(--fs-title-sm);overflow-wrap:anywhere}
 .study-summary p:not(.eyebrow){margin:4px 0 0;color:var(--text-muted);font-size:var(--fs-small);overflow-wrap:anywhere}
 .study-progress{display:grid;gap:6px;min-width:min(100%,180px);color:var(--text-muted);font-size:var(--fs-caption);font-variant-numeric:tabular-nums}
@@ -973,7 +913,7 @@ onBeforeUnmount(() => {
 .study-notice{color:var(--danger);background:var(--danger-soft)}
 .study-empty{color:var(--text-muted);text-align:center;background:var(--surface);border:1px solid var(--border-default);box-shadow:var(--shadow-xs)}
 @media(min-width:901px){
-  .study-rail{position:sticky;top:calc(var(--topbar-height) + 16px);max-height:calc(100dvh - var(--topbar-height) - 32px);overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+  .study-rail{position:sticky;top:calc(var(--topbar-height) + 16px);max-height:calc(100dvh - var(--topbar-height) - 32px);overflow-y:auto;overscroll-behavior-y:auto;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent;padding-right:2px}
   .study-outline{max-height:none;overflow:visible}
   .study-outline summary{cursor:default;pointer-events:none}
 }
@@ -988,7 +928,7 @@ onBeforeUnmount(() => {
 @media(min-width:1181px){
   .study-layout{grid-template-columns:190px minmax(0,1fr) 188px;gap:14px}
   .study-reading{padding:24px 22px}
-  .study-floating-actions{position:sticky;top:calc(var(--topbar-height) + 16px);max-height:calc(100dvh - var(--topbar-height) - 32px);overflow-y:auto;overscroll-behavior:contain}
+  .study-floating-actions{position:sticky;top:calc(var(--topbar-height) + 16px);max-height:calc(100dvh - var(--topbar-height) - 32px);overflow-y:auto;overscroll-behavior-y:auto;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
 }
 @media(min-width:1360px){
   .study-layout{grid-template-columns:192px minmax(0,1fr) 188px;gap:14px}

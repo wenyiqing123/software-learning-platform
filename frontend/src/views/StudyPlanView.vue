@@ -6,8 +6,11 @@ import { RouterLink, useRouter } from 'vue-router'
 import { learningApi, type StudyPlan, type StudyPlanForecast, type StudyPlanTask } from '../api/client'
 import { useFocusTimer } from '../composables/useFocusTimer'
 import SectionHeading from '../components/SectionHeading.vue'
+import AnimatedNumber from '../components/AnimatedNumber.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
+import { useInViewOnce } from '../composables/useInViewOnce'
 import { vReveal } from '../directives/vReveal'
 interface TaskHint {
   taskId: number
@@ -20,11 +23,14 @@ const router=useRouter()
 const focusTimer=useFocusTimer()
 const plan=ref<StudyPlan|null>(null)
 const forecast=ref<StudyPlanForecast|null>(null)
+const forecastCardRef=ref<HTMLElement|null>(null)
+const { inView: forecastInView }=useInViewOnce(forecastCardRef)
 const budget=ref(45)
 const scheduleMode=ref<'BLOCKED'|'INTERLEAVED'>('BLOCKED')
 const loading=ref(true)
 const saving=ref(false)
 const error=ref('')
+const planRegenSeq=ref(0)
 const taskHint=ref<TaskHint|null>(null)
 let hintTimer:ReturnType<typeof setTimeout>|null=null
 let loadSeq=0
@@ -85,7 +91,10 @@ async function generate(){
     const generated = scheduleMode.value === 'INTERLEAVED'
       ? await learningApi.generateStudyPlan(budget.value, 'INTERLEAVED')
       : await learningApi.generateStudyPlan(budget.value)
-    if(seq===loadSeq) plan.value=generated
+    if(seq===loadSeq){
+      plan.value=generated
+      planRegenSeq.value++
+    }
   }catch(cause){
     if(seq===loadSeq){const e=cause as {response?:{data?:{message?:string;detail?:string}}};error.value=e.response?.data?.message||e.response?.data?.detail||'计划生成失败，请检查服务连接。'}
   }finally{saving.value=false}
@@ -136,16 +145,29 @@ onBeforeUnmount(()=>{
     <SectionHeading v-reveal title="每日学习计划" description="按到期复习、未读小节与薄弱题生成；完成对应学习后可标记完成"><button class="button button-outline" :disabled="loading||saving" @click="load"><RotateCcw :size="15"/>刷新</button></SectionHeading>
     <div v-if="error" class="inline-notice" role="alert"><CircleAlert :size="16"/><span>{{ error }}</span><button class="text-button" @click="load">重试</button></div>
     <section class="plan-controls workspace-toolbar"><label><Clock3 :size="16"/>每日时间预算<select v-model.number="budget" :disabled="saving"><option :value="15">15 分钟</option><option :value="30">30 分钟</option><option :value="45">45 分钟</option><option :value="60">60 分钟</option><option :value="90">90 分钟</option><option :value="120">120 分钟</option></select></label><label>编排模式<select v-model="scheduleMode" :disabled="saving" data-testid="study-plan-mode-select"><option value="BLOCKED">集中分块</option><option value="INTERLEAVED">交叉穿插</option></select></label><button class="button button-dark" :disabled="loading||saving" @click="generate"><CalendarDays :size="15"/>{{ saving?'保存中…':'生成计划' }}</button><div v-if="plan" class="plan-summary"><span>{{ plan.date }}</span><span>已完成 {{ used }} 分钟</span><span>计划 {{ scheduled }} / {{ plan.budgetMinutes }} 分钟</span></div></section>
-    <section v-if="forecast?.items?.length" class="plan-forecast-card" data-testid="study-plan-forecast-card">
+    <section
+      v-if="forecast?.items?.length"
+      ref="forecastCardRef"
+      class="plan-forecast-card"
+      :class="{ 'is-chart-in-view': forecastInView }"
+      data-testid="study-plan-forecast-card"
+    >
       <div class="plan-forecast-head">
         <strong>未来 {{ forecast.days }} 天复习负荷预测（FSRS-DSR）</strong>
-        <span>累计到期 {{ forecast.totalDueCount }} 项 · 峰值 {{ shortDate(forecast.peakDate) }}（约 {{ forecast.peakEstimatedMinutes }} 分钟）</span>
+        <span>累计到期 <AnimatedNumber :value="forecast.totalDueCount" :ready="Boolean(forecast)" :in-view="forecastInView" /> 项 · 峰值 {{ shortDate(forecast.peakDate) }}（约 <AnimatedNumber :value="forecast.peakEstimatedMinutes" :ready="Boolean(forecast)" :in-view="forecastInView" /> 分钟）</span>
       </div>
       <div class="plan-forecast-bars" role="list" aria-label="未来七天到期负荷">
-        <div v-for="day in forecast.items" :key="day.date" class="plan-forecast-col" role="listitem" :title="`${day.date}：错题 ${day.reviewDueCount} 项，闪卡 ${day.flashcardDueCount} 张，预计 ${day.estimatedMinutes} 分钟`">
-          <span class="plan-forecast-val">{{ day.totalCount }}</span>
+        <div v-for="(day, dayIdx) in forecast.items" :key="day.date" class="plan-forecast-col" role="listitem" :title="`${day.date}：错题 ${day.reviewDueCount} 项，闪卡 ${day.flashcardDueCount} 张，预计 ${day.estimatedMinutes} 分钟`">
+          <span class="plan-forecast-val"><AnimatedNumber :value="day.totalCount" :ready="Boolean(forecast)" :in-view="forecastInView" /></span>
           <div class="plan-forecast-track">
-            <span class="plan-forecast-fill" :class="{ 'is-overloaded': day.overloaded }" :style="{ height: `${Math.max(day.totalCount > 0 ? 12 : 4, Math.round((day.estimatedMinutes / forecastMaxMinutes) * 100))}%` }"></span>
+            <span
+              class="plan-forecast-fill"
+              :class="{ 'is-overloaded': day.overloaded }"
+              :style="{
+                height: `${Math.max(day.totalCount > 0 ? 12 : 4, Math.round((day.estimatedMinutes / forecastMaxMinutes) * 100))}%`,
+                '--bar-delay': `${Math.min(dayIdx * 55, 330)}ms`,
+              }"
+            ></span>
           </div>
           <span class="plan-forecast-date">{{ shortDate(day.date) }}</span>
         </div>
@@ -167,9 +189,11 @@ onBeforeUnmount(()=>{
       empty-title="今日没有可安排任务"
       empty-text="练习错题或新增课程进度后可以重新生成计划。"
     >
-      <StaggerGroup v-if="plan?.tasks.length" tag="section" class="plan-task-list" :step-ms="40" :max-delay-ms="200">
-        <article v-for="(task,index) in plan.tasks" :key="task.id" class="plan-task" :class="['task-'+task.state.toLowerCase(), { 'is-prereq-blocked': taskHint?.taskId===task.id }]"><div class="plan-index">{{ String(index+1).padStart(2,'0') }}</div><div class="plan-task-copy"><div class="plan-task-top"><span class="eyebrow">{{ label(task.type) }}</span><span v-if="isAdoptedTask(task)" class="plan-adopted-badge" data-testid="plan-adopted-badge">已采纳推荐</span><span class="plan-minutes"><Clock3 :size="13"/>{{ task.minutes }} 分钟</span></div><h2>{{ task.title }}</h2><p>{{ task.detail }}</p><small>{{ task.reason }}</small></div><div class="plan-task-actions"><button v-if="task.state==='PENDING'" type="button" class="button button-outline button-small plan-focus-start-btn" title="自动开启番茄专注计时并前往该学习任务" data-testid="plan-task-focus-start" @click="startTaskWithFocus(task)"><Timer :size="14"/><span>专注开始</span></button><RouterLink class="button button-outline button-small" :to="task.path">开始<ArrowRight :size="14"/></RouterLink><button v-if="task.state==='PENDING'" class="icon-button" title="跳过任务" aria-label="跳过任务" :disabled="saving" @click="action(task,'SKIP')"><SkipForward :size="16"/></button><button v-if="task.state==='PENDING'" type="button" class="button button-outline button-small plan-complete-btn" title="完成任务（需先完成对应学习行为）" :disabled="saving" @click="action(task,'COMPLETE')"><BookOpenCheck :size="14"/><span>标记完成</span></button><span v-else class="task-state-label">{{ task.state==='COMPLETED'?'已完成':'已跳过' }}</span></div></article>
-      </StaggerGroup>
+      <ContentSwapStage v-if="plan?.tasks.length" :swap-key="planRegenSeq" variant="rise">
+        <StaggerGroup tag="section" class="plan-task-list" :step-ms="40" :max-delay-ms="200">
+          <article v-for="(task,index) in plan.tasks" :key="task.id" class="plan-task" :class="['task-'+task.state.toLowerCase(), { 'is-prereq-blocked': taskHint?.taskId===task.id }]"><div class="plan-index">{{ String(index+1).padStart(2,'0') }}</div><div class="plan-task-copy"><div class="plan-task-top"><span class="eyebrow">{{ label(task.type) }}</span><span v-if="isAdoptedTask(task)" class="plan-adopted-badge" data-testid="plan-adopted-badge">已采纳推荐</span><span class="plan-minutes"><Clock3 :size="13"/>{{ task.minutes }} 分钟</span></div><h2>{{ task.title }}</h2><p>{{ task.detail }}</p><small>{{ task.reason }}</small></div><div class="plan-task-actions"><button v-if="task.state==='PENDING'" type="button" class="button button-outline button-small plan-focus-start-btn" title="自动开启番茄专注计时并前往该学习任务" data-testid="plan-task-focus-start" @click="startTaskWithFocus(task)"><Timer :size="14"/><span>专注开始</span></button><RouterLink class="button button-outline button-small" :to="task.path">开始<ArrowRight :size="14"/></RouterLink><button v-if="task.state==='PENDING'" class="icon-button" title="跳过任务" aria-label="跳过任务" :disabled="saving" @click="action(task,'SKIP')"><SkipForward :size="16"/></button><button v-if="task.state==='PENDING'" type="button" class="button button-outline button-small plan-complete-btn" title="完成任务（需先完成对应学习行为）" :disabled="saving" @click="action(task,'COMPLETE')"><BookOpenCheck :size="14"/><span>标记完成</span></button><span v-else class="task-state-label">{{ task.state==='COMPLETED'?'已完成':'已跳过' }}</span></div></article>
+        </StaggerGroup>
+      </ContentSwapStage>
     </AsyncContentBoundary>
     <Transition name="plan-toast-fade">
       <div
@@ -217,7 +241,8 @@ onBeforeUnmount(()=>{
 .plan-forecast-col{display:grid;gap:4px;justify-items:center}
 .plan-forecast-val{font-size:var(--fs-caption);color:var(--text);font-weight:600}
 .plan-forecast-track{width:100%;max-width:34px;height:68px;display:flex;align-items:flex-end;background:var(--surface-soft);border-radius:var(--radius-xs);overflow:hidden}
-.plan-forecast-fill{width:100%;border-radius:var(--radius-xs);background:var(--accent);transition:height var(--motion)}
+.plan-forecast-fill{width:100%;border-radius:var(--radius-xs);background:var(--accent);transform:scaleY(0);transform-origin:bottom center;transition:transform 800ms var(--ease-out-expo) var(--bar-delay,0ms),height 520ms var(--ease-out-expo)}
+.is-chart-in-view .plan-forecast-fill{transform:scaleY(1)}
 .plan-forecast-fill.is-overloaded{background:var(--warning)}
 .plan-forecast-date{font-size:var(--fs-caption);color:var(--text-muted)}
 .plan-hint-toast{position:fixed;right:24px;bottom:24px;z-index:var(--z-toast);display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:12px;width:min(420px,calc(100vw - 32px));padding:12px 16px;color:var(--text);background:var(--surface);border:1px solid color-mix(in srgb,var(--warning) 45%,var(--border-default));border-left:4px solid var(--warning);border-radius:var(--radius-md);box-shadow:var(--shadow-md)}
@@ -237,6 +262,7 @@ onBeforeUnmount(()=>{
   .plan-hint-toast{right:14px;left:14px;bottom:76px;width:auto}
 }
 @media (prefers-reduced-motion:reduce){
-  .plan-task,.plan-toast-fade-enter-active,.plan-toast-fade-leave-active{transition:none}
+  .plan-task,.plan-forecast-fill,.plan-toast-fade-enter-active,.plan-toast-fade-leave-active{transition:none}
+  .plan-forecast-fill{transform:scaleY(1)}
 }
 </style>

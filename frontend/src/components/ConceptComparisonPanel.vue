@@ -6,6 +6,7 @@ import {
   buildConceptCompareTutorPrompt,
   compareConcepts,
   CONCEPT_COMPARISON_PRESETS,
+  swapComparisonResult,
   type ComparisonPreset,
   type ConceptComparisonResult,
 } from '../domain/conceptComparison'
@@ -43,7 +44,10 @@ const sameEntityWarning = ref('')
 const serviceError = ref('')
 const comparison = ref<ConceptComparisonResult | null>(null)
 const compareSeq = ref(0)
+const swapSpinDeg = ref(0)
 const compareProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
+const isInitialLoading = computed(() => loading.value && !comparison.value)
+const isRefreshingMatrix = computed(() => loading.value && Boolean(comparison.value))
 
 let requestSeq = 0
 let active = true
@@ -164,9 +168,27 @@ function applyPreset(preset: ComparisonPreset) {
 }
 
 function swapConcepts() {
+  const prevLeft = leftInput.value.trim()
+  const prevRight = rightInput.value.trim()
   const temp = leftInput.value
   leftInput.value = rightInput.value
   rightInput.value = temp
+  swapSpinDeg.value += 180
+
+  const current = comparison.value
+  if (
+    !loading.value
+    && !serviceError.value
+    && current
+    && !current.sameEntity
+    && current.leftEntity === prevLeft
+    && current.rightEntity === prevRight
+  ) {
+    sameEntityWarning.value = ''
+    comparison.value = swapComparisonResult(current)
+    return
+  }
+
   void runComparison()
 }
 
@@ -231,7 +253,11 @@ onBeforeUnmount(() => {
           data-testid="compare-swap-btn"
           @click="swapConcepts"
         >
-          <ArrowLeftRight :size="16" />
+          <ArrowLeftRight
+            class="compare-swap-icon"
+            :size="16"
+            :style="{ transform: `rotate(${swapSpinDeg}deg)` }"
+          />
         </button>
         <label class="compare-field">
           <span>概念 B</span>
@@ -274,39 +300,43 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <RealProgressBar
-      data-testid="compare-real-progress"
-      :visible="compareProgress.visible.value"
-      :mode="compareProgress.mode.value"
-      :status="compareProgress.status.value"
-      :value="compareProgress.displayProgress.value"
-      :current-step="compareProgress.completedSteps.value"
-      :total-steps="compareProgress.totalSteps.value"
-      :label="compareProgress.label.value"
-      :detail="compareProgress.detail.value"
-      size="thin"
-    />
+    <div class="compare-stage">
+      <div v-if="compareProgress.visible.value" class="compare-progress-overlay">
+        <RealProgressBar
+          data-testid="compare-real-progress"
+          :visible="compareProgress.visible.value"
+          :mode="compareProgress.mode.value"
+          :status="compareProgress.status.value"
+          :value="compareProgress.displayProgress.value"
+          :current-step="compareProgress.completedSteps.value"
+          :total-steps="compareProgress.totalSteps.value"
+          :label="compareProgress.label.value"
+          :detail="compareProgress.detail.value"
+          size="thin"
+        />
+      </div>
 
-    <SkeletonCrossfade
-      :loading="loading"
-      :has-content="!loading"
-      :delay-ms="140"
-      :min-display-ms="220"
-      min-height="260px"
-      label="正在查询两侧图谱并计算关系交并集"
-    >
-      <template #skeleton="{ exiting }">
-        <ContentSkeleton variant="graph-compare" :delay-ms="0" :exiting="exiting" label="正在查询两侧图谱并计算关系交并集" />
-      </template>
-
-      <BlurReveal
-        v-if="canShowMatrix && comparison"
-        :active="!loading && canShowMatrix"
-        :reveal-key="compareSeq"
-        :blur-px="14"
-        :duration-ms="700"
+      <SkeletonCrossfade
+        :loading="isInitialLoading"
+        :has-content="Boolean(comparison) || !loading"
+        :delay-ms="140"
+        :min-display-ms="220"
+        min-height="260px"
+        label="正在查询两侧图谱并计算关系交并集"
       >
-        <div class="compare-matrix-grid" data-testid="compare-matrix">
+        <template #skeleton="{ exiting }">
+          <ContentSkeleton variant="graph-compare" :delay-ms="0" :exiting="exiting" label="正在查询两侧图谱并计算关系交并集" />
+        </template>
+
+        <BlurReveal
+          v-if="canShowMatrix && comparison"
+          :active="canShowMatrix"
+          :reveal-key="compareSeq"
+          :blur-px="14"
+          :duration-ms="700"
+        >
+          <div class="compare-result-stack" :class="{ 'is-refreshing': isRefreshingMatrix }">
+            <div class="compare-matrix-grid" data-testid="compare-matrix">
           <article class="compare-column-card" data-testid="compare-col-direct">
             <header class="compare-col-head">
               <div>
@@ -394,21 +424,23 @@ onBeforeUnmount(() => {
           </article>
         </div>
 
-        <footer class="compare-footer-bar">
-          <div class="compare-footer-focus">
-            <button type="button" class="button button-outline button-small" @click="emit('focus-entity', comparison.leftEntity)">
-              <Network :size="14" />在主图谱聚焦「{{ comparison.leftEntity }}」
-            </button>
-            <button type="button" class="button button-outline button-small" @click="emit('focus-entity', comparison.rightEntity)">
-              <Network :size="14" />在主图谱聚焦「{{ comparison.rightEntity }}」
-            </button>
+            <footer class="compare-footer-bar">
+              <div class="compare-footer-focus">
+                <button type="button" class="button button-outline button-small" @click="emit('focus-entity', comparison.leftEntity)">
+                  <Network :size="14" />在主图谱聚焦「{{ comparison.leftEntity }}」
+                </button>
+                <button type="button" class="button button-outline button-small" @click="emit('focus-entity', comparison.rightEntity)">
+                  <Network :size="14" />在主图谱聚焦「{{ comparison.rightEntity }}」
+                </button>
+              </div>
+              <button type="button" class="button button-dark button-small" data-testid="compare-ask-tutor" @click="triggerAskTutor">
+                <Sparkles :size="14" /><span>带对比上下文问助教</span>
+              </button>
+            </footer>
           </div>
-          <button type="button" class="button button-dark button-small" data-testid="compare-ask-tutor" @click="triggerAskTutor">
-            <Sparkles :size="14" /><span>带对比上下文问助教</span>
-          </button>
-        </footer>
-      </BlurReveal>
-    </SkeletonCrossfade>
+        </BlurReveal>
+      </SkeletonCrossfade>
+    </div>
   </section>
 </template>
 
@@ -537,8 +569,41 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
 }
 
+.compare-swap-icon {
+  transition: transform 280ms var(--ease-out-expo);
+}
+
 .compare-submit-btn {
+  min-width: 124px;
   min-height: 36px;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.compare-stage {
+  position: relative;
+  min-width: 0;
+}
+
+.compare-progress-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.compare-result-stack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  transition: opacity 180ms var(--ease-out-expo);
+}
+
+.compare-result-stack.is-refreshing {
+  opacity: 0.62;
+  pointer-events: none;
 }
 
 .compare-matrix-grid {
@@ -729,6 +794,13 @@ onBeforeUnmount(() => {
 @media (max-width: 620px) {
   .compare-column-card {
     padding: var(--card-padding);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .compare-swap-icon,
+  .compare-result-stack {
+    transition: none;
   }
 }
 </style>

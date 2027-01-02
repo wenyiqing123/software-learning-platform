@@ -5,6 +5,7 @@ import { apiError, type Course, type MicroLessonDraft } from '../api/client'
 import { adminCourseApi, adminMicroLessonApi } from '../api/domainServices'
 import { buildMicroLessonAppendDraft, formatFeedbackSourceLabel, hasFeedbackContextSignal, parseTeachingFeedbackQuery } from '../domain/teachingFeedback'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
@@ -268,52 +269,58 @@ onBeforeUnmount(() => {
         </label>
         <button class="primary-button" aria-label="生成证据微课草稿" :disabled="working || !sectionId" @click="generate">生成草稿</button>
       </section>
-      <section class="micro-source" v-if="sections.find(section => section.id === sectionId)">
-        <strong>{{ sections.find(section => section.id === sectionId)?.title }}</strong>
-        <span>{{ sections.find(section => section.id === sectionId)?.knowledgePointName || '课程知识点' }}</span>
-        <small>生成结果独立保存，不覆盖课程正文。</small>
-      </section>
-      <section class="draft-list">
-        <div class="panel-heading">
-          <h2>草稿记录</h2>
+      <ContentSwapStage :swap-key="`${courseId ?? ''}-${sectionId ?? ''}`" variant="rise">
+        <div class="micro-stage-stack">
+          <section class="micro-source" v-if="sections.find(section => section.id === sectionId)">
+            <strong>{{ sections.find(section => section.id === sectionId)?.title }}</strong>
+            <span>{{ sections.find(section => section.id === sectionId)?.knowledgePointName || '课程知识点' }}</span>
+            <small>生成结果独立保存，不覆盖课程正文。</small>
+          </section>
+          <section class="draft-list">
+            <div class="panel-heading">
+              <h2>草稿记录</h2>
+            </div>
+            <div v-if="!drafts.length" class="empty-state">当前课程还没有微课草稿。</div>
+            <article v-for="draft in drafts" :key="draft.id" class="draft-card">
+              <div class="draft-heading">
+                <div>
+                  <strong>{{ draft.title }}</strong>
+                  <small>图谱证据 {{ draft.evidence?.tripleCount || 0 }} 条 · {{ draft.evidence?.graphEntity || '未返回实体' }}</small>
+                </div>
+                <span :class="['status-tag', draft.status.toLowerCase()]">{{ draft.status === 'DRAFT' ? '草稿' : draft.status === 'PUBLISHED' ? '已发布' : '已归档' }}</span>
+              </div>
+              <ContentSwapStage :swap-key="editingDraftId === draft.id ? 'edit' : 'view'" variant="rise">
+                <form v-if="editingDraftId === draft.id" class="draft-editor" @submit.prevent="saveEditDraft">
+                  <label>微课标题<input v-model="editTitle" :aria-label="'编辑微课标题 ' + draft.id" maxlength="160" :disabled="working" /></label>
+                  <label>微课正文（Markdown）<textarea v-model="editGeneratedText" :aria-label="'编辑微课正文 ' + draft.id" rows="6" maxlength="12000" :disabled="working"></textarea></label>
+                  <div class="draft-editor-actions">
+                    <button
+                      v-if="hasFeedbackContextSignal(feedbackContext)"
+                      type="button"
+                      class="text-button"
+                      data-testid="micro-lesson-append-feedback"
+                      :disabled="working"
+                      @click="appendFeedbackToDraft"
+                    >
+                      追加盲区参考到正文（不自动保存）
+                    </button>
+                    <button type="button" class="text-button" :disabled="working" @click="cancelEditDraft">取消</button>
+                    <button type="submit" class="primary-button" :disabled="working || !editTitle.trim() || !editGeneratedText.trim()">保存修改</button>
+                  </div>
+                </form>
+                <div v-else class="draft-markdown">
+                  <MarkdownContent :content="draft.generatedText" />
+                </div>
+              </ContentSwapStage>
+              <div class="draft-actions">
+                <button v-if="draft.status === 'DRAFT' && editingDraftId !== draft.id" type="button" class="text-button" :aria-label="'编辑微课 ' + draft.id" :disabled="working" @click="startEditDraft(draft)">编辑草稿</button>
+                <button v-if="draft.status === 'DRAFT'" class="text-button" :aria-label="'发布微课 ' + draft.id" :disabled="working" @click="publish(draft.id)">发布微课</button>
+                <span v-else class="published-note">学生可见</span>
+              </div>
+            </article>
+          </section>
         </div>
-        <div v-if="!drafts.length" class="empty-state">当前课程还没有微课草稿。</div>
-        <article v-for="draft in drafts" :key="draft.id" class="draft-card">
-          <div class="draft-heading">
-            <div>
-              <strong>{{ draft.title }}</strong>
-              <small>图谱证据 {{ draft.evidence?.tripleCount || 0 }} 条 · {{ draft.evidence?.graphEntity || '未返回实体' }}</small>
-            </div>
-            <span :class="['status-tag', draft.status.toLowerCase()]">{{ draft.status === 'DRAFT' ? '草稿' : draft.status === 'PUBLISHED' ? '已发布' : '已归档' }}</span>
-          </div>
-          <form v-if="editingDraftId === draft.id" class="draft-editor" @submit.prevent="saveEditDraft">
-            <label>微课标题<input v-model="editTitle" :aria-label="'编辑微课标题 ' + draft.id" maxlength="160" :disabled="working" /></label>
-            <label>微课正文（Markdown）<textarea v-model="editGeneratedText" :aria-label="'编辑微课正文 ' + draft.id" rows="6" maxlength="12000" :disabled="working"></textarea></label>
-            <div class="draft-editor-actions">
-              <button
-                v-if="hasFeedbackContextSignal(feedbackContext)"
-                type="button"
-                class="text-button"
-                data-testid="micro-lesson-append-feedback"
-                :disabled="working"
-                @click="appendFeedbackToDraft"
-              >
-                追加盲区参考到正文（不自动保存）
-              </button>
-              <button type="button" class="text-button" :disabled="working" @click="cancelEditDraft">取消</button>
-              <button type="submit" class="primary-button" :disabled="working || !editTitle.trim() || !editGeneratedText.trim()">保存修改</button>
-            </div>
-          </form>
-          <div v-else class="draft-markdown">
-            <MarkdownContent :content="draft.generatedText" />
-          </div>
-          <div class="draft-actions">
-            <button v-if="draft.status === 'DRAFT' && editingDraftId !== draft.id" type="button" class="text-button" :aria-label="'编辑微课 ' + draft.id" :disabled="working" @click="startEditDraft(draft)">编辑草稿</button>
-            <button v-if="draft.status === 'DRAFT'" class="text-button" :aria-label="'发布微课 ' + draft.id" :disabled="working" @click="publish(draft.id)">发布微课</button>
-            <span v-else class="published-note">学生可见</span>
-          </div>
-        </article>
-      </section>
+      </ContentSwapStage>
     </template>
     <ConfirmDialog
       :open="confirmPublishLessonId !== null"
@@ -332,6 +339,13 @@ onBeforeUnmount(() => {
 .micro-lesson-admin-page {
   min-width: 0;
   font-variant-numeric: tabular-nums;
+}
+
+.micro-stage-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 
 .micro-toolbar,

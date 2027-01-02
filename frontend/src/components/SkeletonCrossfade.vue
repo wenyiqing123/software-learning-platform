@@ -39,14 +39,20 @@ const shouldRenderSkeleton = computed(() => (
 const skeletonMounted = ref(shouldRenderSkeleton.value)
 const skeletonExiting = ref(false)
 const contentEntering = ref(false)
+const fastRising = ref(false)
 
 let exitTimer: ReturnType<typeof setTimeout> | null = null
+let fastRiseTimer: ReturnType<typeof setTimeout> | null = null
 let rafId: number | null = null
 
 function clearTransitionTimers() {
   if (exitTimer !== null) {
     clearTimeout(exitTimer)
     exitTimer = null
+  }
+  if (fastRiseTimer !== null) {
+    clearTimeout(fastRiseTimer)
+    fastRiseTimer = null
   }
   if (rafId !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
     window.cancelAnimationFrame(rafId)
@@ -65,16 +71,18 @@ function prefersReducedMotion(): boolean {
 
 watch(
   [shouldRenderSkeleton, () => Boolean(props.hasContent), () => Boolean(props.loading)],
-  ([showSkel, ready, rawLoading]) => {
+  ([showSkel, ready, rawLoading], [_prevSkel, prevReady, prevLoading]) => {
     clearTransitionTimers()
     if (showSkel) {
       skeletonMounted.value = true
       skeletonExiting.value = false
       contentEntering.value = false
+      fastRising.value = false
       return
     }
 
     if (!rawLoading && skeletonMounted.value && ready) {
+      fastRising.value = false
       if (prefersReducedMotion() || props.crossfadeMs <= 0) {
         skeletonMounted.value = false
         skeletonExiting.value = false
@@ -101,10 +109,27 @@ watch(
       return
     }
 
+    // 快响应分流：请求在 delayMs 内完成、骨架屏未显现，改走轻量由下向上渐显入场
+    if (!rawLoading && !skeletonMounted.value && ready && (prevLoading || !prevReady)) {
+      skeletonExiting.value = false
+      contentEntering.value = false
+      if (!prefersReducedMotion()) {
+        fastRising.value = true
+        fastRiseTimer = setTimeout(() => {
+          fastRiseTimer = null
+          fastRising.value = false
+        }, 360)
+      } else {
+        fastRising.value = false
+      }
+      return
+    }
+
     if (!rawLoading && skeletonMounted.value && !ready) {
       skeletonMounted.value = false
       skeletonExiting.value = false
       contentEntering.value = false
+      fastRising.value = false
       return
     }
 
@@ -134,7 +159,8 @@ const containerStyle = computed(() => {
     <div
       v-if="hasContent"
       class="skeleton-crossfade-layer skeleton-crossfade-content"
-      :class="{ 'is-entering': contentEntering }"
+      :class="{ 'is-entering': contentEntering, 'is-fast-rise': fastRising }"
+      :data-load-reveal="fastRising ? 'fast-rise' : skeletonExiting ? 'skeleton-crossfade' : 'settled'"
     >
       <slot />
     </div>

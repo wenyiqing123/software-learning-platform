@@ -88,4 +88,61 @@ describe('adaptive practice page', () => {
     expect(remounted.get('[data-testid="adaptive-mode-list"]').attributes('aria-pressed')).toBe('true')
     remounted.unmount()
   })
+
+  it('paginates full list view with continuous ranking indices, keeps page-size selector visible when totalPages becomes 1, and preserves full batch start', async () => {
+    const tenItems = Array.from({ length: 10 }, (_, idx) => ({
+      questionId: 100 + idx,
+      stem: `自适应题目 ${idx + 1}`,
+      knowledgePointId: 4,
+      knowledgePointName: '动态规划',
+      difficulty: 2,
+      mastery: 20,
+      wrongCount: 1,
+      due: true,
+      score: 90 - idx,
+      reason: `排序原因 ${idx + 1}`,
+    }))
+    learning.adaptivePractice.mockResolvedValue(tenItems)
+
+    const { wrapper, router } = await mountPage()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="adaptive-mode-list"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="adaptive-list-item"]')).toHaveLength(5)
+    expect(wrapper.get('[data-testid="adaptive-page-status"]').text()).toBe('第 1 / 2 页 · 共 10 题')
+    expect(wrapper.findAll('.adaptive-index').map(n => n.text())).toEqual(['01', '02', '03', '04', '05'])
+
+    // 翻至第 2 页：序号延续 06..10，舞台方向为正向 (+1)
+    await wrapper.get('[data-testid="adaptive-page-next"]').trigger('click')
+    expect(wrapper.findAll('[data-testid="adaptive-list-item"]')).toHaveLength(5)
+    expect(wrapper.get('[data-testid="adaptive-page-status"]').text()).toBe('第 2 / 2 页 · 共 10 题')
+    expect(wrapper.findAll('.adaptive-index').map(n => n.text())).toEqual(['06', '07', '08', '09', '10'])
+    expect(wrapper.get('.content-swap-stage').attributes('data-swap-dir')).toBe('1')
+
+    // 切回第 1 页方向为反向 (-1)
+    await wrapper.get('[data-testid="adaptive-page-prev"]').trigger('click')
+    expect(wrapper.findAll('.adaptive-index').map(n => n.text())).toEqual(['01', '02', '03', '04', '05'])
+    expect(wrapper.get('.content-swap-stage').attributes('data-swap-dir')).toBe('-1')
+
+    // 切换为 10 题/页：总页数变为 1，但每页条数下拉仍保留可见便于切回 5 题/页
+    await wrapper.get('[data-testid="adaptive-page-size"]').setValue('10')
+    expect(wrapper.findAll('[data-testid="adaptive-list-item"]')).toHaveLength(10)
+    expect(wrapper.get('[data-testid="adaptive-page-status"]').text()).toBe('第 1 / 1 页 · 共 10 题')
+    expect(wrapper.find('[data-testid="adaptive-page-prev"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="adaptive-page-size"]').exists()).toBe(true)
+
+    // 切回 5 题/页并翻到第 2 页后刷新重新生成题单，应自动复位回第 1 页
+    await wrapper.get('[data-testid="adaptive-page-size"]').setValue('5')
+    await wrapper.get('[data-testid="adaptive-page-next"]').trigger('click')
+    expect(wrapper.get('[data-testid="adaptive-page-status"]').text()).toContain('第 2 / 2 页')
+    await wrapper.get('button[aria-label="刷新专项练习"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="adaptive-page-status"]').text()).toContain('第 1 / 2 页')
+
+    // 顶部连续练习按钮仍携带全部 10 道题
+    await wrapper.get('[data-testid="start-adaptive-batch"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.questionIds).toBe(tenItems.map(i => i.questionId).join(','))
+    wrapper.unmount()
+  })
 })

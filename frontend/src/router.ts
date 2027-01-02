@@ -95,6 +95,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/micro-lessons', component: ROUTE_VIEW_LOADERS['/micro-lessons'], meta: { roles: ['STUDENT'] } },
   { path: '/evaluation', component: ROUTE_VIEW_LOADERS['/evaluation'], meta: { roles: ['STUDENT'] } },
   { path: '/learning-report', component: ROUTE_VIEW_LOADERS['/learning-report'], meta: { roles: ['STUDENT'] } },
+  { path: '/demo/handout-flip', component: ROUTE_VIEW_LOADERS['/demo/handout-flip'], meta: { roles: ['STUDENT', 'ADMIN'] } },
   { path: '/recommendations', component: ROUTE_VIEW_LOADERS['/recommendations'], meta: { roles: ['STUDENT'] } },
   { path: '/experiment-tasks', component: ROUTE_VIEW_LOADERS['/experiment-tasks'], meta: { roles: ['STUDENT'] } },
   { path: '/experiment-run', component: ROUTE_VIEW_LOADERS['/experiment-run'], props: { studentTaskMode: true }, meta: { roles: ['STUDENT'] } },
@@ -115,8 +116,9 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({
   history: createWebHistory(),
-  scrollBehavior(to) {
+  scrollBehavior(to, from) {
     if (to.hash) return { el: to.hash, top: 84, behavior: 'smooth' }
+    if (to.path === from.path) return false
     return { top: 0, left: 0, behavior: 'instant' }
   },
   routes,

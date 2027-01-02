@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { AlertCircle, CheckCircle2, Sparkles, Wrench } from '@lucide/vue'
 import { learningApi, type WeakEdgeQuestionOption, type WeakKnowledgeEdgeItem } from '../api/client'
+import ContentSwapStage from './ContentSwapStage.vue'
 
 const props = defineProps<{
   loading: boolean
@@ -46,6 +47,7 @@ watch(
 )
 
 const isActiveRepaired = computed(() => Boolean(activeItem.value && repairedSet.value.has(activeItem.value.id)))
+const repairSwapOrder = computed(() => props.items.flatMap((i) => [`${i.id}-false`, `${i.id}-true`]))
 
 const normalizedQuestionOptions = computed<WeakEdgeQuestionOption[]>(() => {
   const q = activeItem.value?.verificationQuestion
@@ -189,7 +191,13 @@ function selectNextUnrepaired() {
         </button>
       </div>
 
-      <div v-if="activeItem" class="weak-repair-workspace">
+      <ContentSwapStage
+        v-if="activeItem"
+        :swap-key="`${props.selectedEdgeId ?? ''}-${isActiveRepaired}`"
+        :order="repairSwapOrder"
+        variant="slide"
+      >
+        <div class="weak-repair-workspace">
         <div class="weak-repair-meta">
           <div class="weak-repair-kp-row">
             <span class="weak-repair-kp">关联知识点：{{ activeItem.knowledgePointName }}</span>
@@ -297,7 +305,8 @@ function selectNextUnrepaired() {
             </p>
           </div>
         </template>
-      </div>
+        </div>
+      </ContentSwapStage>
     </template>
   </section>
 </template>

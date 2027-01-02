@@ -5,6 +5,7 @@ import type { AdminUserProfile } from '../api/types'
 import FeedbackState from './FeedbackState.vue'
 import ContentSkeleton from './ContentSkeleton.vue'
 import SkeletonCrossfade from './SkeletonCrossfade.vue'
+import ContentSwapStage from './ContentSwapStage.vue'
 import AnimatedNumber from './AnimatedNumber.vue'
 import { useInViewOnce } from '../composables/useInViewOnce'
 import { vSquashTrack } from '../directives/vSquashTrack'
@@ -32,6 +33,7 @@ const emit = defineEmits<{
 }>()
 
 type ProfileTab = 'overview' | 'mastery' | 'wrong' | 'ai'
+const PROFILE_TAB_ORDER: readonly ProfileTab[] = ['overview', 'mastery', 'wrong', 'ai']
 const activeTab = ref<ProfileTab>('overview')
 const courseListRef = ref<HTMLElement | null>(null)
 const { inView: courseListInView } = useInViewOnce(courseListRef, { threshold: 0.2 })
@@ -164,6 +166,11 @@ function coursePercent(completed: number, total: number) {
               </button>
             </nav>
 
+            <ContentSwapStage
+              :swap-key="activeTab"
+              :order="PROFILE_TAB_ORDER"
+              variant="slide"
+            >
             <section v-if="activeTab === 'overview'" class="profile-tab-panel" role="tabpanel">
               <div class="profile-section-card">
                 <div class="profile-section-head">
@@ -323,6 +330,7 @@ function coursePercent(completed: number, total: number) {
                 <p v-else class="drawer-empty-copy">该账号尚未在 AI 学习助教发起对话。</p>
               </div>
             </section>
+            </ContentSwapStage>
           </template>
           </SkeletonCrossfade>
         </div>

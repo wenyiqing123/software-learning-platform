@@ -23,6 +23,8 @@ const props = withDefaults(defineProps<{
   maxBlurPx?: number
   /** 是否开启舞台内滚轮切卡（默认关闭，避免抢占页面正常纵向滚动） */
   enableWheel?: boolean
+  /** 筛选或数据源上下文键；变化时立即停掉旧弹簧并复位到首张卡片 */
+  resetKey?: string | number
 }>(), {
   itemKey: undefined,
   modelValue: 0,
@@ -33,6 +35,7 @@ const props = withDefaults(defineProps<{
   gap: 12,
   maxBlurPx: 2.4,
   enableWheel: false,
+  resetKey: undefined,
 })
 
 const emit = defineEmits<{
@@ -303,6 +306,21 @@ watch(
 )
 
 watch(
+  () => props.resetKey,
+  (next, prev) => {
+    if (next === undefined || next === prev) return
+    const prevActive = activeIndex.value
+    stopAnimation()
+    currentPos.value = 0
+    targetPos.value = 0
+    lastEmittedIndex = 0
+    if (prevActive !== 0 || props.modelValue !== 0) {
+      emit('update:modelValue', 0)
+    }
+  },
+)
+
+watch(
   () => props.items.length,
   (len, oldLen) => {
     stopAnimation()
@@ -417,6 +435,25 @@ function onStageKeydown(event: KeyboardEvent) {
   }
 }
 
+function canScrollableChildConsumeWheel(
+  target: EventTarget | null,
+  boundary: EventTarget | null,
+  deltaY: number,
+): boolean {
+  if (!(target instanceof HTMLElement) || !(boundary instanceof HTMLElement)) return false
+  let node: HTMLElement | null = target
+  while (node && node !== boundary) {
+    const overflowY = typeof window !== 'undefined' ? window.getComputedStyle(node).overflowY : ''
+    const isScrollable = overflowY === 'auto' || overflowY === 'scroll'
+    if (isScrollable && node.scrollHeight - node.clientHeight > 1) {
+      if (deltaY > 0 && node.scrollTop + node.clientHeight < node.scrollHeight - 1) return true
+      if (deltaY < 0 && node.scrollTop > 1) return true
+    }
+    node = node.parentElement
+  }
+  return false
+}
+
 function onStageWheel(event: WheelEvent) {
   if (!props.enableWheel || props.items.length <= 1) return
   if (event.ctrlKey || event.metaKey) return
@@ -428,6 +465,7 @@ function onStageWheel(event: WheelEvent) {
       ? event.deltaY * 180
       : event.deltaY
   if (Math.abs(rawPx) < 0.5) return
+  if (canScrollableChildConsumeWheel(event.target, event.currentTarget, rawPx)) return
 
   event.preventDefault()
 
@@ -882,6 +920,12 @@ onBeforeUnmount(stopAnimation)
   overflow: hidden;
   outline: none;
   touch-action: pan-x pinch-zoom;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cycle-deck-stage {
+    transition: height 280ms var(--ease-out-expo);
+  }
 }
 
 .cycle-deck-stage.is-wheel-enabled {

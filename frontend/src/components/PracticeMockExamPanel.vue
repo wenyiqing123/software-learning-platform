@@ -27,6 +27,7 @@ import {
   type MockExamQuestion,
   type MockExamSummary,
 } from '../domain/mockExam'
+import ContentSwapStage from './ContentSwapStage.vue'
 
 interface CourseOption {
   id: number
@@ -44,6 +45,7 @@ const router = useRouter()
 const hasPresetQuestions = computed(() => Array.isArray(props.presetQuestionIds) && props.presetQuestionIds.length > 0)
 const effectivePresetTitle = computed(() => (props.presetTitle || '').trim() || '错题专测')
 
+const PHASE_ORDER = ['setup', 'running', 'grading', 'result'] as const
 const phase = ref<'setup' | 'running' | 'grading' | 'result'>('setup')
 const courses = ref<CourseOption[]>([])
 const loadingCourses = ref(false)
@@ -391,6 +393,12 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="mock-exam-shell" data-testid="mock-exam-panel" aria-label="课程限时模拟考场">
+    <ContentSwapStage
+      class="mock-phase-stage"
+      :swap-key="phase"
+      :order="PHASE_ORDER"
+      variant="slide"
+    >
     <div v-if="phase === 'setup'" class="mock-setup-card">
       <div class="mock-setup-head">
         <h2>{{ hasPresetQuestions ? `${effectivePresetTitle}（共 ${props.presetQuestionIds!.length} 题）` : '课程限时模拟自测' }}</h2>
@@ -512,6 +520,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <ContentSwapStage :swap-key="currentIndex" variant="slide">
       <article class="mock-question-card">
         <div class="mock-q-head">
           <div class="mock-q-badges">
@@ -577,6 +586,7 @@ onBeforeUnmount(() => {
           </button>
         </footer>
       </article>
+      </ContentSwapStage>
     </template>
 
     <div v-else-if="phase === 'grading'" class="mock-grading-card" role="status">
@@ -638,6 +648,7 @@ onBeforeUnmount(() => {
       </div>
       <p v-else class="mock-perfect-note">太棒了！本轮模拟考全部题目均答对。</p>
     </div>
+    </ContentSwapStage>
   </section>
 </template>
 
@@ -646,6 +657,13 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 14px;
   min-width: 0;
+}
+.mock-phase-stage {
+  min-width: 0;
+}
+.mock-phase-stage :deep(.content-swap-body) {
+  display: grid;
+  gap: 14px;
 }
 .mock-setup-card,
 .mock-question-card,

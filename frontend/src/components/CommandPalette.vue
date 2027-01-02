@@ -43,6 +43,7 @@ import { courseHref, readLastLearningContext, type LearningContext } from '../do
 import { ADMIN_SECTIONS, STUDENT_SECTIONS } from '../domain/navigation'
 import SpringModal from './SpringModal.vue'
 import RealProgressBar from './RealProgressBar.vue'
+import ContentSwapStage from './ContentSwapStage.vue'
 
 type PaletteItemKind =
   | 'route'
@@ -177,6 +178,8 @@ const categoryTabs = computed<PaletteCategoryTab[]>(() => {
     { key: 'session', label: '助教会话', match: (item) => item.kind === 'session' },
   ]
 })
+
+const categoryOrder = computed(() => categoryTabs.value.map((tab) => tab.key))
 
 function clearFullTextState() {
   if (fullTextDebounceTimer !== null) {
@@ -1121,6 +1124,13 @@ onBeforeUnmount(() => {
       />
 
       <div ref="listRef" class="command-palette-list" role="listbox" aria-label="匹配结果">
+        <ContentSwapStage
+          class="command-palette-list-stage"
+          :swap-key="activeCategory"
+          :order="categoryOrder"
+          variant="slide"
+          :clip="false"
+        >
         <div v-if="!filteredItems.length" class="command-palette-empty">
           {{
             query.trim()
@@ -1174,6 +1184,7 @@ onBeforeUnmount(() => {
           <span v-if="item.actionTag" class="command-palette-action-tag">{{ item.actionTag }}</span>
           <span class="command-palette-item-group">{{ item.group }}</span>
         </button>
+        </ContentSwapStage>
       </div>
 
       <div class="command-palette-foot">
@@ -1328,8 +1339,19 @@ onBeforeUnmount(() => {
 .command-palette-list {
   flex: 1;
   overflow-y: auto;
+  overflow-x: clip;
   overscroll-behavior: contain;
   padding: 8px;
+  display: flex;
+  flex-direction: column;
+}
+
+.command-palette-list-stage {
+  width: 100%;
+  min-width: 0;
+}
+
+.command-palette-list-stage :deep(.content-swap-body) {
   display: flex;
   flex-direction: column;
   gap: 4px;

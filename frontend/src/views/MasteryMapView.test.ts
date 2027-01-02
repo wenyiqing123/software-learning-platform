@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import MasteryMapView from './MasteryMapView.vue'
 
-const learning = vi.hoisted(() => ({ masteryMap: vi.fn() }))
+const learning = vi.hoisted(() => ({ masteryMap: vi.fn(), getConceptMapChallenge: vi.fn() }))
 const http = vi.hoisted(() => ({ get: vi.fn() }))
 const graphApi = vi.hoisted(() => ({ instances: [] as Array<{ render: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn>; on: ReturnType<typeof vi.fn> }> }))
 vi.mock('@antv/g6', () => ({ Graph: class {
@@ -314,6 +314,66 @@ describe('personal mastery map', () => {
     await wrapper.get('[data-testid="mastery-filter-MASTERED"]').trigger('click')
     expect(wrapper.find('[data-testid="roadmap-stage-pagination-1"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="roadmap-stage-progress-1"]').text()).toContain('100%')
+
+    wrapper.unmount()
+  })
+
+  it('shows shimmer skeleton while generating concept map builder challenge and hides it once ready', async () => {
+    let resolveFirst!: (value: unknown) => void
+    let resolveSecond!: (value: unknown) => void
+    learning.getConceptMapChallenge
+      .mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve }))
+      .mockReturnValueOnce(new Promise((resolve) => { resolveSecond = resolve }))
+
+    const { wrapper } = await mountPage()
+    await flushPromises()
+
+    // 点击顶部「概念图自建」按钮：立即开启扫光骨架屏
+    await wrapper.get('[data-testid="mastery-view-builder"]').trigger('click')
+    await wrapper.vm.$nextTick()
+
+    const panel = wrapper.get('[data-testid="concept-map-builder-panel"]')
+    expect(learning.getConceptMapChallenge).toHaveBeenCalledWith('需求分析', 6)
+    expect(panel.find('[data-testid="content-skeleton"]').exists()).toBe(true)
+    expect(panel.find('.skeleton-cm-layout').exists()).toBe(true)
+
+    // 首次生成完成：关闭扫光骨架屏并展示真实概念节点画布
+    resolveFirst({
+      available: true,
+      challengeId: 'cm-1',
+      topic: '需求分析',
+      conceptNodes: ['需求分析', '用例图', '数据流图'],
+      suggestedRelations: ['包含', '前置于'],
+      referenceEdgeCount: 3,
+      notice: '',
+    })
+    await flushPromises()
+
+    expect(panel.find('[data-testid="content-skeleton"]').exists()).toBe(false)
+    expect(panel.find('.cm-svg').exists()).toBe(true)
+    expect(panel.text()).toContain('用例图')
+
+    // 更换主题再次点击「开启概念图自检」按钮：再次开启扫光骨架屏，生成好后关闭
+    await panel.get('[data-testid="cm-topic-input"]').setValue('黑盒测试')
+    await panel.get('[data-testid="cm-start-btn"]').trigger('click')
+    await wrapper.vm.$nextTick()
+
+    expect(learning.getConceptMapChallenge).toHaveBeenNthCalledWith(2, '黑盒测试', 6)
+    expect(panel.find('[data-testid="content-skeleton"]').exists()).toBe(true)
+
+    resolveSecond({
+      available: true,
+      challengeId: 'cm-2',
+      topic: '黑盒测试',
+      conceptNodes: ['黑盒测试', '等价类划分', '边界值分析'],
+      suggestedRelations: ['包含', '用于'],
+      referenceEdgeCount: 4,
+      notice: '',
+    })
+    await flushPromises()
+
+    expect(panel.find('[data-testid="content-skeleton"]').exists()).toBe(false)
+    expect(panel.text()).toContain('等价类划分')
 
     wrapper.unmount()
   })

@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { ArrowRight, Clock3, Layers, List, RotateCcw, Target, TriangleAlert } from '@lucide/vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { ArrowRight, ChevronLeft, ChevronRight, Clock3, Layers, List, RotateCcw, Target, TriangleAlert } from '@lucide/vue'
 import { useRouter } from 'vue-router'
 import { apiError, learningApi, type AdaptivePracticeItem } from '../api/client'
 import { courseDomainApi } from '../api/domainServices'
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import CycleExpandCards from '../components/CycleExpandCards.vue'
-import StaggerGroup from '../components/StaggerGroup.vue'
 import { useDeckViewMode } from '../composables/useDeckViewMode'
 import { vReveal } from '../directives/vReveal'
 import { vSquashTrack } from '../directives/vSquashTrack'
@@ -25,9 +25,59 @@ const courseLoading = ref(true)
 const error = ref('')
 const courseError = ref('')
 const requestVersion = ref(0)
+const batchVersion = ref(0)
+const hasLoadedCandidates = ref(false)
+const swapVariant = ref<'default' | 'rise'>('default')
+const swapDirection = ref<1 | -1>(1)
+const page = ref(1)
+const pageSize = ref(5)
+const MIN_PAGE_SIZE = 5
+
+watch(
+  viewMode,
+  (next, prev) => {
+    if (next === prev) return
+    swapVariant.value = 'default'
+    swapDirection.value = next === 'list' ? 1 : -1
+  },
+  { flush: 'sync' },
+)
 
 const hasItems = computed(() => items.value.length > 0)
 const selectedCourseName = computed(() => courses.value.find(course => course.id === courseId.value)?.name)
+const totalPages = computed(() => Math.max(1, Math.ceil(items.value.length / pageSize.value)))
+const pagedItems = computed(() => {
+  const safePage = Math.min(Math.max(1, page.value), totalPages.value)
+  const start = (safePage - 1) * pageSize.value
+  return items.value.slice(start, start + pageSize.value)
+})
+const pageOffset = computed(() => {
+  const safePage = Math.min(Math.max(1, page.value), totalPages.value)
+  return (safePage - 1) * pageSize.value
+})
+const listSwapKey = computed(() => (
+  viewMode.value === 'deck'
+    ? `deck-${batchVersion.value}`
+    : `list-${batchVersion.value}-${page.value}-${pageSize.value}`
+))
+
+watch(pageSize, () => {
+  page.value = 1
+  swapVariant.value = 'rise'
+  swapDirection.value = 1
+}, { flush: 'sync' })
+
+watch(totalPages, (maxPage) => {
+  if (page.value > maxPage) page.value = maxPage
+})
+
+function goToPage(nextRaw: number) {
+  const next = Math.min(totalPages.value, Math.max(1, nextRaw))
+  if (next === page.value) return
+  swapVariant.value = 'default'
+  swapDirection.value = next > page.value ? 1 : -1
+  page.value = next
+}
 
 async function loadCourses() {
   courseLoading.value = true
@@ -49,7 +99,16 @@ async function loadCandidates() {
   if (courseId.value !== undefined) params.courseId = courseId.value
   try {
     const result = await learningApi.adaptivePractice(params)
-    if (version === requestVersion.value) items.value = Array.isArray(result) ? result : []
+    if (version === requestVersion.value) {
+      items.value = Array.isArray(result) ? result : []
+      page.value = 1
+      if (hasLoadedCandidates.value) {
+        swapVariant.value = 'rise'
+        swapDirection.value = 1
+        batchVersion.value++
+      }
+      hasLoadedCandidates.value = true
+    }
   } catch (cause) {
     if (version === requestVersion.value) error.value = apiError(cause, '专项练习暂时无法生成，请稍后重试。')
   } finally {
@@ -149,63 +208,106 @@ onMounted(() => {
       empty-text="完成更多课程练习或切换筛选条件后再试。"
       @retry="loadCandidates"
     >
-      <CycleExpandCards
-        v-if="hasItems && viewMode === 'deck'"
-        :items="items"
-        :item-key="(item) => item.questionId"
-        :expanded-height="252"
-        :enable-wheel="true"
-        aria-label="自适应专项题单滚轮聚焦卡片组"
+      <ContentSwapStage
+        :swap-key="listSwapKey"
+        :direction="swapDirection"
+        :variant="swapVariant"
       >
-        <template #header="{ item, index }">
-          <div class="adaptive-deck-head">
-            <span class="adaptive-deck-index">{{ String(index + 1).padStart(2, '0') }}</span>
-            <span class="adaptive-deck-kp">{{ item.knowledgePointName || '课程知识点' }}</span>
-            <strong class="adaptive-deck-summary">{{ item.stem }}</strong>
-            <div class="adaptive-deck-head-meta">
-              <span v-if="item.due" class="due-label"><Clock3 :size="12" />已到期</span>
-              <span class="adaptive-score">排序分 {{ item.score }}</span>
+        <CycleExpandCards
+          v-if="hasItems && viewMode === 'deck'"
+          :items="items"
+          :item-key="(item) => item.questionId"
+          :reset-key="`${courseId ?? ''}-${limit}-${batchVersion}`"
+          :expanded-height="252"
+          :enable-wheel="true"
+          aria-label="自适应专项题单滚轮聚焦卡片组"
+        >
+          <template #header="{ item, index }">
+            <div class="adaptive-deck-head">
+              <span class="adaptive-deck-index">{{ String(index + 1).padStart(2, '0') }}</span>
+              <span class="adaptive-deck-kp">{{ item.knowledgePointName || '课程知识点' }}</span>
+              <strong class="adaptive-deck-summary">{{ item.stem }}</strong>
+              <div class="adaptive-deck-head-meta">
+                <span v-if="item.due" class="due-label"><Clock3 :size="12" />已到期</span>
+                <span class="adaptive-score">排序分 {{ item.score }}</span>
+              </div>
             </div>
-          </div>
-        </template>
-        <template #body="{ item }">
-          <div class="adaptive-deck-body">
-            <h2 class="adaptive-deck-stem">{{ item.stem }}</h2>
-            <div class="adaptive-meta">
-              <span>{{ reasonLabel(item) }}</span>
-              <span>掌握度 {{ mastery(item) }}%</span>
-              <span>答错 {{ item.wrongCount }} 次</span>
-              <span>{{ difficulty(item.difficulty) }}</span>
-              <span v-if="predictedRateText(item)">{{ predictedRateText(item) }}</span>
-              <span v-if="item.due" class="due-label"><Clock3 :size="12" />已到期</span>
+          </template>
+          <template #body="{ item }">
+            <div class="adaptive-deck-body">
+              <h2 class="adaptive-deck-stem">{{ item.stem }}</h2>
+              <div class="adaptive-meta">
+                <span>{{ reasonLabel(item) }}</span>
+                <span>掌握度 {{ mastery(item) }}%</span>
+                <span>答错 {{ item.wrongCount }} 次</span>
+                <span>{{ difficulty(item.difficulty) }}</span>
+                <span v-if="predictedRateText(item)">{{ predictedRateText(item) }}</span>
+                <span v-if="item.due" class="due-label"><Clock3 :size="12" />已到期</span>
+              </div>
+              <p class="adaptive-deck-reason">{{ item.reason }}</p>
+              <div class="adaptive-deck-actions">
+                <button
+                  type="button"
+                  class="button button-dark button-small"
+                  :data-testid="'adaptive-start-' + item.questionId"
+                  @click.stop="start(item)"
+                >
+                  开始练习<ArrowRight :size="14" />
+                </button>
+              </div>
             </div>
-            <p class="adaptive-deck-reason">{{ item.reason }}</p>
-            <div class="adaptive-deck-actions">
-              <button
-                type="button"
-                class="button button-dark button-small"
-                :data-testid="'adaptive-start-' + item.questionId"
-                @click.stop="start(item)"
-              >
-                开始练习<ArrowRight :size="14" />
-              </button>
-            </div>
-          </div>
-        </template>
-      </CycleExpandCards>
+          </template>
+        </CycleExpandCards>
 
-      <StaggerGroup v-else-if="hasItems" tag="section" class="adaptive-list" :step-ms="40" :max-delay-ms="200">
-        <article v-for="(item, index) in items" :key="item.questionId" class="adaptive-item">
-          <div class="adaptive-index">{{ String(index + 1).padStart(2, '0') }}</div>
-          <div class="adaptive-copy">
-            <div class="adaptive-top"><span class="eyebrow">{{ item.knowledgePointName || '课程知识点' }}</span><span class="adaptive-score">排序分 {{ item.score }}</span></div>
-            <h2>{{ item.stem }}</h2>
-            <div class="adaptive-meta"><span>{{ reasonLabel(item) }}</span><span>掌握度 {{ mastery(item) }}%</span><span>答错 {{ item.wrongCount }} 次</span><span>{{ difficulty(item.difficulty) }}</span><span v-if="predictedRateText(item)">{{ predictedRateText(item) }}</span><span v-if="item.due" class="due-label"><Clock3 :size="12" />已到期</span></div>
-          <p>{{ item.reason }}</p>
-          </div>
-          <button class="button button-dark button-small" :data-testid="'adaptive-start-' + item.questionId" @click="start(item)">开始练习<ArrowRight :size="14" /></button>
-        </article>
-      </StaggerGroup>
+        <section v-else-if="hasItems" class="adaptive-list" data-testid="adaptive-list">
+          <article v-for="(item, index) in pagedItems" :key="item.questionId" class="adaptive-item" data-testid="adaptive-list-item">
+            <div class="adaptive-index">{{ String(pageOffset + index + 1).padStart(2, '0') }}</div>
+            <div class="adaptive-copy">
+              <div class="adaptive-top"><span class="eyebrow">{{ item.knowledgePointName || '课程知识点' }}</span><span class="adaptive-score">排序分 {{ item.score }}</span></div>
+              <h2>{{ item.stem }}</h2>
+              <div class="adaptive-meta"><span>{{ reasonLabel(item) }}</span><span>掌握度 {{ mastery(item) }}%</span><span>答错 {{ item.wrongCount }} 次</span><span>{{ difficulty(item.difficulty) }}</span><span v-if="predictedRateText(item)">{{ predictedRateText(item) }}</span><span v-if="item.due" class="due-label"><Clock3 :size="12" />已到期</span></div>
+            <p>{{ item.reason }}</p>
+            </div>
+            <button class="button button-dark button-small" :data-testid="'adaptive-start-' + item.questionId" @click="start(item)">开始练习<ArrowRight :size="14" /></button>
+          </article>
+        </section>
+      </ContentSwapStage>
+
+      <nav
+        v-if="hasItems && viewMode === 'list' && items.length > MIN_PAGE_SIZE"
+        class="adaptive-pagination"
+        data-testid="adaptive-pagination"
+        aria-label="自适应专项题单分页"
+      >
+        <div v-if="totalPages > 1" class="adaptive-page-btns">
+          <button
+            type="button"
+            class="button button-outline button-small"
+            :disabled="page <= 1"
+            data-testid="adaptive-page-prev"
+            @click="goToPage(page - 1)"
+          >
+            <ChevronLeft :size="14" />上一页
+          </button>
+          <button
+            type="button"
+            class="button button-outline button-small"
+            :disabled="page >= totalPages"
+            data-testid="adaptive-page-next"
+            @click="goToPage(page + 1)"
+          >
+            下一页<ChevronRight :size="14" />
+          </button>
+        </div>
+        <div class="adaptive-page-meta">
+          <span data-testid="adaptive-page-status">第 {{ page }} / {{ totalPages }} 页 · 共 {{ items.length }} 题</span>
+          <select v-model.number="pageSize" aria-label="每页显示题数" data-testid="adaptive-page-size">
+            <option :value="5">5 题/页</option>
+            <option :value="10">10 题/页</option>
+            <option :value="20">20 题/页</option>
+          </select>
+        </div>
+      </nav>
     </AsyncContentBoundary>
   </div>
 </template>
@@ -304,6 +406,34 @@ onMounted(() => {
   gap: 8px;
   margin-top: auto;
 }
+.adaptive-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+  font-variant-numeric: tabular-nums;
+}
+.adaptive-page-btns,
+.adaptive-page-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.adaptive-page-meta {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+}
+.adaptive-page-meta select {
+  min-height: 32px;
+  padding: 0 28px 0 10px;
+  font-size: var(--fs-small);
+}
 @media (max-width: 620px) {
   .adaptive-controls,
   .adaptive-item {
@@ -311,6 +441,9 @@ onMounted(() => {
   }
   .adaptive-deck-head-meta {
     display: none;
+  }
+  .adaptive-page-meta {
+    margin-left: 0;
   }
 }
 </style>

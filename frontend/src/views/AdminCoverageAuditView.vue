@@ -8,6 +8,7 @@ import { apiError } from '../api/http'
 import type { Course, CoverageAuditGap, CoverageAuditItem, CoverageAuditReport, CoverageGapCode } from '../api/types'
 import { buildTeachingFeedbackRoute, type TeachingFeedbackTargetTab } from '../domain/teachingFeedback'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import { vSquashTrack } from '../directives/vSquashTrack'
@@ -65,6 +66,34 @@ const pagedItems = computed<CoverageAuditItem[]>(() => {
   const start = (safePage - 1) * pageSize.value
   return filteredItems.value.slice(start, start + pageSize.value)
 })
+
+const GAP_FILTER_ORDER: ReadonlyArray<'ALL' | CoverageGapCode> = [
+  'ALL',
+  'NO_QUESTIONS',
+  'NO_DIAGNOSIS',
+  'NO_MICRO_LESSON',
+  'NO_FLASHCARD',
+]
+const coverageSwapDir = ref<1 | -1>(1)
+const coverageSwapKey = computed(
+  () => `${selectedCourseId.value ?? 'all'}::${gapFilter.value}::${currentPage.value}::${pageSize.value}`,
+)
+
+watch(gapFilter, (next, prev) => {
+  const nextIdx = GAP_FILTER_ORDER.indexOf(next)
+  const prevIdx = GAP_FILTER_ORDER.indexOf(prev)
+  coverageSwapDir.value = nextIdx !== -1 && prevIdx !== -1 && nextIdx < prevIdx ? -1 : 1
+}, { flush: 'sync' })
+
+watch(currentPage, (next, prev) => {
+  if (next !== prev) {
+    coverageSwapDir.value = next > prev ? 1 : -1
+  }
+}, { flush: 'sync' })
+
+watch([selectedCourseId, pageSize], () => {
+  coverageSwapDir.value = 1
+}, { flush: 'sync' })
 
 watch([gapFilter, search, pageSize], () => {
   currentPage.value = 1
@@ -255,79 +284,92 @@ onBeforeUnmount(() => {
           <ContentSkeleton variant="list" :rows="4" :delay-ms="0" :exiting="exiting" label="正在执行只读覆盖度统计" />
         </template>
 
-        <div v-if="filteredItems.length" class="coverage-table-wrap" :class="{ 'is-refreshing': loading && Boolean(report) }">
-          <table class="coverage-table" data-testid="coverage-audit-table">
-          <thead>
-            <tr>
-              <th>知识点与所属章节</th>
-              <th>小节 / 闪卡</th>
-              <th>启用练习题</th>
-              <th>错因诊断</th>
-              <th>已发布微课</th>
-              <th>确定性缺口与补录入口</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="item in pagedItems" :key="item.knowledgePointId" :data-testid="`coverage-row-${item.knowledgePointId}`">
-              <td>
-                <div class="coverage-point-cell">
-                  <strong>{{ item.knowledgePointName }}</strong>
-                  <span class="coverage-point-meta">{{ item.courseName }} · {{ item.chapterName || '未分章节' }} · {{ item.graphEntity }}</span>
-                </div>
-              </td>
-              <td>
-                <span :class="item.flashcardReady ? 'coverage-ok-text' : 'coverage-warn-text'">
-                  {{ item.flashcardReady ? `就绪（复习 ${item.flashcardReviewCount} 次）` : '缺小节/摘要' }}
-                </span>
-              </td>
-              <td class="coverage-num-cell">{{ item.questionCount }}</td>
-              <td class="coverage-num-cell">{{ item.diagnosisCount }}</td>
-              <td class="coverage-num-cell">
-                <span>{{ item.publishedMicroLessonCount }}</span>
-                <small v-if="item.draftMicroLessonCount > 0" class="coverage-draft-hint">（草稿 {{ item.draftMicroLessonCount }}）</small>
-              </td>
-              <td>
-                <div v-if="item.gaps.length" class="coverage-gap-list">
-                  <div v-for="gap in item.gaps" :key="gap.code" class="coverage-gap-item">
-                    <span class="coverage-gap-tag">{{ gap.label }}</span>
-                    <button
-                      type="button"
-                      class="coverage-fix-btn"
-                      :data-testid="`coverage-fix-${item.knowledgePointId}-${gap.code}`"
-                      @click="jumpToFix(item, gap)"
-                    >
-                      <span>{{ gap.actionLabel }}</span>
-                      <ArrowRight :size="12" />
-                    </button>
-                  </div>
-                  <div class="coverage-feedback-bar" :data-testid="`coverage-feedback-bar-${item.knowledgePointId}`">
-                    <button
-                      type="button"
-                      class="coverage-feedback-btn"
-                      :data-testid="`coverage-feedback-micro-${item.knowledgePointId}`"
-                      @click="jumpToFeedbackWorkflow(item, 'micro')"
-                    >
-                      草拟针对性微课
-                    </button>
-                    <button
-                      type="button"
-                      class="coverage-feedback-btn"
-                      :data-testid="`coverage-feedback-bank-${item.knowledgePointId}`"
-                      @click="jumpToFeedbackWorkflow(item, 'bank')"
-                    >
-                      补充题库 / 错因
-                    </button>
-                  </div>
-                </div>
-                <span v-else class="coverage-ok-badge">
-                  <CheckCircle2 :size="13" aria-hidden="true" />
-                  <span>四维资源已覆盖</span>
-                </span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+        <ContentSwapStage
+          :swap-key="coverageSwapKey"
+          :filter-key="search.trim()"
+          :direction="coverageSwapDir"
+          variant="slide"
+        >
+          <div v-if="filteredItems.length" class="coverage-table-wrap" :class="{ 'is-refreshing': loading && Boolean(report) }">
+            <table class="coverage-table" data-testid="coverage-audit-table">
+              <thead>
+                <tr>
+                  <th>知识点与所属章节</th>
+                  <th>小节 / 闪卡</th>
+                  <th>启用练习题</th>
+                  <th>错因诊断</th>
+                  <th>已发布微课</th>
+                  <th>确定性缺口与补录入口</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in pagedItems" :key="item.knowledgePointId" :data-testid="`coverage-row-${item.knowledgePointId}`">
+                  <td>
+                    <div class="coverage-point-cell">
+                      <strong>{{ item.knowledgePointName }}</strong>
+                      <span class="coverage-point-meta">{{ item.courseName }} · {{ item.chapterName || '未分章节' }} · {{ item.graphEntity }}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <span :class="item.flashcardReady ? 'coverage-ok-text' : 'coverage-warn-text'">
+                      {{ item.flashcardReady ? `就绪（复习 ${item.flashcardReviewCount} 次）` : '缺小节/摘要' }}
+                    </span>
+                  </td>
+                  <td class="coverage-num-cell">{{ item.questionCount }}</td>
+                  <td class="coverage-num-cell">{{ item.diagnosisCount }}</td>
+                  <td class="coverage-num-cell">
+                    <span>{{ item.publishedMicroLessonCount }}</span>
+                    <small v-if="item.draftMicroLessonCount > 0" class="coverage-draft-hint">（草稿 {{ item.draftMicroLessonCount }}）</small>
+                  </td>
+                  <td>
+                    <div v-if="item.gaps.length" class="coverage-gap-list">
+                      <div v-for="gap in item.gaps" :key="gap.code" class="coverage-gap-item">
+                        <span class="coverage-gap-tag">{{ gap.label }}</span>
+                        <button
+                          type="button"
+                          class="coverage-fix-btn"
+                          :data-testid="`coverage-fix-${item.knowledgePointId}-${gap.code}`"
+                          @click="jumpToFix(item, gap)"
+                        >
+                          <span>{{ gap.actionLabel }}</span>
+                          <ArrowRight :size="12" />
+                        </button>
+                      </div>
+                      <div class="coverage-feedback-bar" :data-testid="`coverage-feedback-bar-${item.knowledgePointId}`">
+                        <button
+                          type="button"
+                          class="coverage-feedback-btn"
+                          :data-testid="`coverage-feedback-micro-${item.knowledgePointId}`"
+                          @click="jumpToFeedbackWorkflow(item, 'micro')"
+                        >
+                          草拟针对性微课
+                        </button>
+                        <button
+                          type="button"
+                          class="coverage-feedback-btn"
+                          :data-testid="`coverage-feedback-bank-${item.knowledgePointId}`"
+                          @click="jumpToFeedbackWorkflow(item, 'bank')"
+                        >
+                          补充题库 / 错因
+                        </button>
+                      </div>
+                    </div>
+                    <span v-else class="coverage-ok-badge">
+                      <CheckCircle2 :size="13" aria-hidden="true" />
+                      <span>四维资源已覆盖</span>
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-else-if="!loading" class="empty-state" data-testid="coverage-empty-state">
+            <ClipboardCheck :size="24" />
+            <strong>{{ items.length ? '当前筛选条件下没有匹配知识点' : '当前课程暂无可统计知识点' }}</strong>
+            <span>{{ items.length ? '可切换缺口筛选或清空关键词。' : '请先在「课程与知识点」中维护章节与知识点。' }}</span>
+            <button v-if="gapFilter !== 'ALL' || search" type="button" class="text-button" @click="gapFilter = 'ALL'; search = ''">重置筛选条件</button>
+          </div>
+        </ContentSwapStage>
 
         <nav
           v-if="totalPages > 1"
@@ -368,13 +410,6 @@ onBeforeUnmount(() => {
             </select>
           </div>
         </nav>
-
-        <div v-else-if="!filteredItems.length && !loading" class="empty-state" data-testid="coverage-empty-state">
-          <ClipboardCheck :size="24" />
-          <strong>{{ items.length ? '当前筛选条件下没有匹配知识点' : '当前课程暂无可统计知识点' }}</strong>
-          <span>{{ items.length ? '可切换缺口筛选或清空关键词。' : '请先在「课程与知识点」中维护章节与知识点。' }}</span>
-          <button v-if="gapFilter !== 'ALL' || search" type="button" class="text-button" @click="gapFilter = 'ALL'; search = ''">重置筛选条件</button>
-        </div>
       </SkeletonCrossfade>
     </section>
   </div>

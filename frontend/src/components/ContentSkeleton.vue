@@ -19,6 +19,7 @@ export type SkeletonVariant =
   | 'graph-compare'
   | 'graph-path'
   | 'graph-quiz'
+  | 'concept-map-builder'
 
 const props = withDefaults(
   defineProps<{
@@ -379,6 +380,31 @@ const skeletonStyle = computed(() => ({
           <span v-for="idx in 4" :key="idx" class="skeleton-block sk-outline-item"></span>
         </div>
         <span class="skeleton-block sk-btn"></span>
+      </div>
+    </div>
+
+    <div v-else-if="variant === 'concept-map-builder'" class="skeleton-cm-layout">
+      <div class="skeleton-cm-canvas">
+        <div class="skeleton-cm-stage">
+          <span class="skeleton-block sk-cm-node sk-cm-node-1"></span>
+          <span class="skeleton-block sk-cm-node sk-cm-node-2"></span>
+          <span class="skeleton-block sk-cm-node sk-cm-node-3"></span>
+          <span class="skeleton-block sk-cm-node sk-cm-node-4"></span>
+          <span class="skeleton-block sk-cm-node sk-cm-node-5"></span>
+          <span class="skeleton-block sk-cm-node sk-cm-node-6"></span>
+        </div>
+        <span class="skeleton-block sk-line sk-cm-tip"></span>
+      </div>
+      <div class="skeleton-cm-side">
+        <span class="skeleton-block sk-line sk-medium"></span>
+        <div class="skeleton-cm-form">
+          <span class="skeleton-block sk-cm-select"></span>
+          <span class="skeleton-block sk-cm-select"></span>
+          <span class="skeleton-block sk-cm-select"></span>
+          <span class="skeleton-block sk-cm-action"></span>
+        </div>
+        <span class="skeleton-block sk-line sk-short"></span>
+        <span class="skeleton-block sk-cm-primary"></span>
       </div>
     </div>
 
@@ -871,8 +897,76 @@ const skeletonStyle = computed(() => ({
   gap: 10px;
 }
 
+.skeleton-cm-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 1.3fr) minmax(260px, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.skeleton-cm-canvas {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+}
+
+.skeleton-cm-stage {
+  position: relative;
+  min-height: 276px;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+}
+
+.sk-cm-node {
+  position: absolute;
+  width: min(116px, 34%);
+  height: 34px;
+  border-radius: var(--radius-sm);
+}
+
+.sk-cm-node-1 { top: 10%; left: 50%; transform: translateX(-50%); }
+.sk-cm-node-2 { top: 30%; right: 8%; }
+.sk-cm-node-3 { bottom: 30%; right: 8%; }
+.sk-cm-node-4 { bottom: 10%; left: 50%; transform: translateX(-50%); }
+.sk-cm-node-5 { bottom: 30%; left: 8%; }
+.sk-cm-node-6 { top: 30%; left: 8%; }
+
+.sk-cm-tip {
+  width: 68%;
+  height: 12px;
+}
+
+.skeleton-cm-side {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.skeleton-cm-form {
+  display: grid;
+  gap: 8px;
+}
+
+.sk-cm-select,
+.sk-cm-action {
+  width: 100%;
+  height: 34px;
+  border-radius: var(--radius-sm);
+}
+
+.sk-cm-primary {
+  width: 100%;
+  height: 36px;
+  border-radius: var(--radius-sm);
+}
+
 @media (max-width: 900px) {
-  .skeleton-compare-grid {
+  .skeleton-compare-grid,
+  .skeleton-cm-layout {
     grid-template-columns: 1fr;
   }
 }

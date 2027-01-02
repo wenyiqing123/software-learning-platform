@@ -75,8 +75,10 @@ const TutorTeacherQaPanel = defineAsyncComponent(() => import('../components/Tut
 const TutorWorkspaceDrawer = defineAsyncComponent(() => import('../components/TutorWorkspaceDrawer.vue'))
 import TutorEpisodicMemoryPopover from '../components/TutorEpisodicMemoryPopover.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 
 type TutorActivity = 'chat' | 'feynman' | 'teacher' | 'debate'
+const TUTOR_ACTIVITY_ORDER: ReadonlyArray<TutorActivity> = ['chat', 'feynman', 'teacher', 'debate']
 
 const route = useRoute()
 const router = useRouter()
@@ -326,6 +328,7 @@ const sessions = ref<TutorSession[]>([])
 const sessionsLoading = ref(true)
 const sessionMessagesLoading = ref(false)
 const sessionId = ref<number | null>(null)
+const sessionSwapSeq = ref(0)
 const messages = ref<TutorChatMessage[]>([])
 const historyError = ref('')
 const hintLoading = ref(false)
@@ -1538,16 +1541,21 @@ async function selectSession() {
 }
 
 function selectSessionById(id: number) {
+  const switched = sessionId.value !== id
   pendingHappyAfterSpeech.value = false
   speech.stop()
   activeActivity.value = 'chat'
   sessionId.value = id
+  if (switched) {
+    sessionSwapSeq.value += 1
+  }
   inspectedCitation.value = null
   mobileDrawerOpen.value = false
   void selectSession()
 }
 
 function newSession() {
+  const hadActiveContent = sessionId.value !== null || messages.value.length > 0
   sessionLoadSeq++
   sessionEpoch++
   abortController?.abort()
@@ -1556,6 +1564,9 @@ function newSession() {
   pendingHappyAfterSpeech.value = false
   speech.stop()
   sessionId.value = null
+  if (hadActiveContent) {
+    sessionSwapSeq.value += 1
+  }
   inspectedCitation.value = null
   draftStepHint.value = false
   unlockedL3HintKeys.value = []
@@ -2708,7 +2719,7 @@ function handleExpandSidebarClick() {
               ref="episodicPopoverRef"
               :snapshot="episodicMemory"
               :busy="episodicMemoryBusy"
-              @open-ledger="loadEpisodicMemory"
+              @open-ledger="tutorMoreMenuOpen = false; loadEpisodicMemory()"
               @remove-entry="removeEpisodicMemoryEntry"
               @clear-all="clearAllEpisodicMemory"
               @prefill-practice="handlePrefillReply"
@@ -2764,6 +2775,8 @@ function handleExpandSidebarClick() {
               menu-test-id="tutor-topbar-more-menu"
               :open-delay="120"
               :close-delay="210"
+              @open="episodicPopoverRef?.closePanel()"
+              @close="tutorMoreMenuOpen = false"
             >
               <template #trigger="{ isOpen, toggle, onTriggerKeydown }">
                 <button
@@ -2810,145 +2823,160 @@ function handleExpandSidebarClick() {
           </div>
         </header>
 
-        <template v-if="activeActivity === 'chat'">
-          <TutorMessageList
-            ref="messageListRef"
-            :messages="messages"
-            :loading-history="sessionMessagesLoading"
-            :streaming-answer="streamingAnswer"
-            :streaming-evidence="streamingEvidence"
-            :streaming-stage="streamingStage"
-            :streaming-hint-text="streamingHintText"
-            :streaming-hint-level="streamingHintLevel"
-            :streaming-hint-stage="streamingHintStage"
-            :streaming-hint-evidence-count="streamingHintEvidenceCount"
-            :streaming-agent-trace="streamingAgentTrace"
-            :streaming-intent-route="streamingIntentRoute"
-            :streaming-execution-plan="streamingExecutionPlan"
-            :streaming-socratic-mode="socraticMode"
-            :streaming-scaffold="streamingScaffold"
-            :require-l3-self-check-gate="requireL3SelfCheckGate"
-            :unlocked-l3-hint-keys="unlockedL3HintKeys"
-            :expanded-l3-analysis-keys="expandedL3AnalysisKeys"
-            :streaming-hitl-proposals="streamingHitlProposals"
-            :streaming-run-id="activeRunId"
-            :streaming-loop-state="streamingLoopState"
-            :streaming-stop-reason="streamingStopReason"
-            :streaming-loop-transitions="streamingLoopTransitions"
-            :streaming-checkpoints="streamingCheckpoints"
-            :streaming-steer-notice="steerFeedback"
-            :checkpoints-by-run-id="checkpointsByRunId"
-            :checkpoints-loading-by-run-id="checkpointsLoadingByRunId"
-            :checkpoints-error-by-run-id="checkpointsErrorByRunId"
-            :resuming-run-id="resumingRunId"
-            :resume-error-by-run-id="resumeErrorByRunId"
-            :hitl-proposal-overrides="hitlProposalOverrides"
-            :hitl-busy-ids="hitlBusyIds"
-            :hitl-error-by-id="hitlErrorById"
-            :loading="loading"
-            :error="error"
-            :retry-question="failedQuestion"
-            :can-retry="Boolean(failedQuestion.trim() || failedAttachments.length || failedLocalFiles.length)"
-            :quick-prompts="quickPrompts"
-            :hint-loading="hintLoading"
-            :unresolved-by-key="unresolvedByKey"
-            :triage-by-key="localTriageResults"
-            :escalation-busy-keys="escalationBusyKeys"
-            :escalation-error-keys="escalationErrorKeys"
-            :speaking-message-key="speech.activeMessageKey.value"
-            :auto-speak="speech.autoSpeak.value"
-            :is-speaking="speech.isSpeaking.value"
-            :is-syncing-text="speech.isSyncingText.value"
-            :is-waiting-for-first-audio="speech.isWaitingForFirstAudio.value"
-            :synced-message-key="speech.syncedMessageKey.value"
-            :synced-text="speech.syncedText.value"
-            :speech-fallback-notice="speech.speechFallbackNotice.value"
-            @retry="retryQuestion"
-            @copy="copyAnswer"
-            @regenerate="regenerateQuestion"
-            @rerun-intent="rerunWithIntent"
-            @revise-by-evidence="reviseByEvidence"
-            @request-hint="requestHint"
-            @open-graph="openGraph"
-            @quick-prompt="selectQuickPrompt"
-            @inspect-citation="openCitationInspector"
-            @open-teacher-qa="openTeacherQaPanel"
-            @retry-escalate="retryEscalation"
-            @manual-escalate="manualEscalate"
-            @mark-escalation-read="markQuestionAsRead"
-            @speak-message="({ key, text }) => speech.speakMessage(key, text)"
-            @toggle-sound="handleMessageSoundToggle"
-            @approve-hitl="handleApproveHitl"
-            @reject-hitl="handleRejectHitl"
-            @open-hitl-target="openHitlTarget"
-            @load-checkpoints="handleLoadCheckpoints"
-            @resume-run="handleResumeRun"
-            @unlock-hint-gate="handleUnlockHintGate"
-            @streaming-hint-analysis-toggle="streamingHintAnalysisOpen = $event"
-            @bailout-explain="handleBailoutExplain"
-            @prefill-reply="handlePrefillReply"
-            @probe-missing-link="handleProbeMissingLink"
-          />
+        <ContentSwapStage
+          class="tutor-activity-stage"
+          :swap-key="activeActivity"
+          :order="TUTOR_ACTIVITY_ORDER"
+          variant="slide"
+          :clip="false"
+        >
+          <template v-if="activeActivity === 'chat'">
+            <ContentSwapStage
+              class="tutor-messages-stage"
+              :swap-key="sessionSwapSeq"
+              variant="rise"
+              :clip="false"
+            >
+              <TutorMessageList
+                ref="messageListRef"
+                :messages="messages"
+                :loading-history="sessionMessagesLoading"
+                :streaming-answer="streamingAnswer"
+                :streaming-evidence="streamingEvidence"
+                :streaming-stage="streamingStage"
+                :streaming-hint-text="streamingHintText"
+                :streaming-hint-level="streamingHintLevel"
+                :streaming-hint-stage="streamingHintStage"
+                :streaming-hint-evidence-count="streamingHintEvidenceCount"
+                :streaming-agent-trace="streamingAgentTrace"
+                :streaming-intent-route="streamingIntentRoute"
+                :streaming-execution-plan="streamingExecutionPlan"
+                :streaming-socratic-mode="socraticMode"
+                :streaming-scaffold="streamingScaffold"
+                :require-l3-self-check-gate="requireL3SelfCheckGate"
+                :unlocked-l3-hint-keys="unlockedL3HintKeys"
+                :expanded-l3-analysis-keys="expandedL3AnalysisKeys"
+                :streaming-hitl-proposals="streamingHitlProposals"
+                :streaming-run-id="activeRunId"
+                :streaming-loop-state="streamingLoopState"
+                :streaming-stop-reason="streamingStopReason"
+                :streaming-loop-transitions="streamingLoopTransitions"
+                :streaming-checkpoints="streamingCheckpoints"
+                :streaming-steer-notice="steerFeedback"
+                :checkpoints-by-run-id="checkpointsByRunId"
+                :checkpoints-loading-by-run-id="checkpointsLoadingByRunId"
+                :checkpoints-error-by-run-id="checkpointsErrorByRunId"
+                :resuming-run-id="resumingRunId"
+                :resume-error-by-run-id="resumeErrorByRunId"
+                :hitl-proposal-overrides="hitlProposalOverrides"
+                :hitl-busy-ids="hitlBusyIds"
+                :hitl-error-by-id="hitlErrorById"
+                :loading="loading"
+                :error="error"
+                :retry-question="failedQuestion"
+                :can-retry="Boolean(failedQuestion.trim() || failedAttachments.length || failedLocalFiles.length)"
+                :quick-prompts="quickPrompts"
+                :hint-loading="hintLoading"
+                :unresolved-by-key="unresolvedByKey"
+                :triage-by-key="localTriageResults"
+                :escalation-busy-keys="escalationBusyKeys"
+                :escalation-error-keys="escalationErrorKeys"
+                :speaking-message-key="speech.activeMessageKey.value"
+                :auto-speak="speech.autoSpeak.value"
+                :is-speaking="speech.isSpeaking.value"
+                :is-syncing-text="speech.isSyncingText.value"
+                :is-waiting-for-first-audio="speech.isWaitingForFirstAudio.value"
+                :synced-message-key="speech.syncedMessageKey.value"
+                :synced-text="speech.syncedText.value"
+                :speech-fallback-notice="speech.speechFallbackNotice.value"
+                @retry="retryQuestion"
+                @copy="copyAnswer"
+                @regenerate="regenerateQuestion"
+                @rerun-intent="rerunWithIntent"
+                @revise-by-evidence="reviseByEvidence"
+                @request-hint="requestHint"
+                @open-graph="openGraph"
+                @quick-prompt="selectQuickPrompt"
+                @inspect-citation="openCitationInspector"
+                @open-teacher-qa="openTeacherQaPanel"
+                @retry-escalate="retryEscalation"
+                @manual-escalate="manualEscalate"
+                @mark-escalation-read="markQuestionAsRead"
+                @speak-message="({ key, text }) => speech.speakMessage(key, text)"
+                @toggle-sound="handleMessageSoundToggle"
+                @approve-hitl="handleApproveHitl"
+                @reject-hitl="handleRejectHitl"
+                @open-hitl-target="openHitlTarget"
+                @load-checkpoints="handleLoadCheckpoints"
+                @resume-run="handleResumeRun"
+                @unlock-hint-gate="handleUnlockHintGate"
+                @streaming-hint-analysis-toggle="streamingHintAnalysisOpen = $event"
+                @bailout-explain="handleBailoutExplain"
+                @prefill-reply="handlePrefillReply"
+                @probe-missing-link="handleProbeMissingLink"
+              />
+            </ContentSwapStage>
 
-          <div class="tutor-composer-dock">
-            <TutorComposer
-              ref="composerRef"
-              :question="question"
-              :loading="loading"
-              :hint-loading="hintLoading"
-              :uploading-files="uploadingFiles"
-              :step-hint-enabled="stepHintEnabled"
-              :socratic-mode="socraticMode"
-              :pedagogical-style="pedagogicalStyle"
-              :intent-hint="intentHint"
-              :context="context"
-              :attachments="pendingAttachments"
-              :local-files="localDirectory.attachedLocalFiles.value"
-              :upload-error="uploadError"
-              :active-run-id="activeRunId"
-              :active-loop-state="streamingLoopState"
-              :active-loop-step="streamingLoopStep"
-              :steer-busy="steerBusy"
-              :steer-feedback="steerFeedback"
-              :steer-error="steerError"
-              @update:question="question = $event"
-              @update:step-hint-enabled="toggleStepHintEnabled"
-              @update:socratic-mode="toggleSocraticMode"
-              @update:pedagogical-style="pedagogicalStyle = $event"
-              @update:intent-hint="intentHint = $event"
-              @add-files="handleAddFiles"
-              @remove-attachment="handleRemoveAttachment"
-              @remove-local-file="localDirectory.detachLocalFile"
-              @submit="submit()"
-              @stop="stopGenerating"
-              @steer="handleSteerRun"
-              @dismiss-context="contextDismissed = true"
+            <div class="tutor-composer-dock">
+              <TutorComposer
+                ref="composerRef"
+                :question="question"
+                :loading="loading"
+                :hint-loading="hintLoading"
+                :uploading-files="uploadingFiles"
+                :step-hint-enabled="stepHintEnabled"
+                :socratic-mode="socraticMode"
+                :pedagogical-style="pedagogicalStyle"
+                :intent-hint="intentHint"
+                :context="context"
+                :attachments="pendingAttachments"
+                :local-files="localDirectory.attachedLocalFiles.value"
+                :upload-error="uploadError"
+                :active-run-id="activeRunId"
+                :active-loop-state="streamingLoopState"
+                :active-loop-step="streamingLoopStep"
+                :steer-busy="steerBusy"
+                :steer-feedback="steerFeedback"
+                :steer-error="steerError"
+                @update:question="question = $event"
+                @update:step-hint-enabled="toggleStepHintEnabled"
+                @update:socratic-mode="toggleSocraticMode"
+                @update:pedagogical-style="pedagogicalStyle = $event"
+                @update:intent-hint="intentHint = $event"
+                @add-files="handleAddFiles"
+                @remove-attachment="handleRemoveAttachment"
+                @remove-local-file="localDirectory.detachLocalFile"
+                @submit="submit()"
+                @stop="stopGenerating"
+                @steer="handleSteerRun"
+                @dismiss-context="contextDismissed = true"
+              />
+            </div>
+          </template>
+
+          <KeepAlive>
+            <FeynmanTeachBackPanel
+              v-if="activeActivity === 'feynman'"
+              :initial-knowledge-point="initialFeynmanTopic"
+              :course-id="resolvedCourseId"
+              :reference-excerpt="feynmanReferenceExcerpt"
+              @open-graph="openGraph"
             />
-          </div>
-        </template>
-
-        <KeepAlive>
-          <FeynmanTeachBackPanel
-            v-if="activeActivity === 'feynman'"
-            :initial-knowledge-point="initialFeynmanTopic"
-            :course-id="resolvedCourseId"
-            :reference-excerpt="feynmanReferenceExcerpt"
-            @open-graph="openGraph"
+          </KeepAlive>
+          <TutorTeacherQaPanel
+            v-if="activeActivity === 'teacher'"
+            :items="myUnresolvedQuestions"
+            :loading="unresolvedLoading"
+            :error="unresolvedError"
+            :selected-question-id="selectedUnresolvedId"
+            @refresh="loadMyUnresolvedQuestions"
+            @mark-read="markQuestionAsRead"
+            @ask-followup="askFollowupFromTeacherQa"
           />
-        </KeepAlive>
-        <TutorTeacherQaPanel
-          v-if="activeActivity === 'teacher'"
-          :items="myUnresolvedQuestions"
-          :loading="unresolvedLoading"
-          :error="unresolvedError"
-          :selected-question-id="selectedUnresolvedId"
-          @refresh="loadMyUnresolvedQuestions"
-          @mark-read="markQuestionAsRead"
-          @ask-followup="askFollowupFromTeacherQa"
-        />
-        <KeepAlive>
-          <TutorDebateSandboxPanel v-if="activeActivity === 'debate'" />
-        </KeepAlive>
+          <KeepAlive>
+            <TutorDebateSandboxPanel v-if="activeActivity === 'debate'" />
+          </KeepAlive>
+        </ContentSwapStage>
         <div
           v-if="copyFeedback"
           class="tutor-copy-toast"
@@ -2960,13 +2988,15 @@ function handleExpandSidebarClick() {
         </div>
       </div>
 
-      <TutorCitationDrawer
-        v-if="activeActivity === 'chat' && inspectedCitation"
-        :citation="inspectedCitation"
-        @close="closeCitationInspector"
-        @ask="askAboutInspectedEntity"
-        @open-graph="openGraph"
-      />
+      <Transition name="citation-drawer-slide">
+        <TutorCitationDrawer
+          v-if="activeActivity === 'chat' && inspectedCitation"
+          :citation="inspectedCitation"
+          @close="closeCitationInspector"
+          @ask="askAboutInspectedEntity"
+          @open-graph="openGraph"
+        />
+      </Transition>
 
       <Transition name="ws-backdrop-fade">
         <div
@@ -3133,6 +3163,39 @@ function handleExpandSidebarClick() {
   background: var(--surface);
 }
 
+.tutor-activity-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: clip;
+}
+
+.tutor-activity-stage :deep(.content-swap-body) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tutor-messages-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tutor-messages-stage :deep(.content-swap-body) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
 .tutor-workspace-backdrop {
   position: fixed;
   inset: 0;
@@ -3154,14 +3217,32 @@ function handleExpandSidebarClick() {
   opacity: 0;
 }
 
+:global(.citation-drawer-slide-enter-active) {
+  transition: transform 320ms cubic-bezier(0.2, 0, 0, 1), opacity 220ms ease-out;
+}
+
+:global(.citation-drawer-slide-leave-active) {
+  transition: transform 180ms ease-out, opacity 150ms ease-out;
+}
+
+:global(.citation-drawer-slide-enter-from),
+:global(.citation-drawer-slide-leave-to) {
+  transform: translate3d(100%, 0, 0);
+  opacity: 0.92;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ws-backdrop-fade-enter-active,
-  .ws-backdrop-fade-leave-active {
+  .ws-backdrop-fade-leave-active,
+  :global(.citation-drawer-slide-enter-active),
+  :global(.citation-drawer-slide-leave-active) {
     transition: none;
   }
 }
 
 .tutor-canvas-header {
+  position: relative;
+  z-index: var(--z-popover);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3219,18 +3300,13 @@ function handleExpandSidebarClick() {
 .tutor-topbar-right {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 6px;
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
   margin-left: auto;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.tutor-topbar-right::-webkit-scrollbar {
-  display: none;
+  overflow: visible;
 }
 
 .tutor-topbar-context-wrap {

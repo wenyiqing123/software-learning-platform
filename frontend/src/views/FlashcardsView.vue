@@ -12,6 +12,7 @@ import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import KbdBadge from '../components/KbdBadge.vue'
 import FlipCard3D from '../components/FlipCard3D.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import { vReveal } from '../directives/vReveal'
 import { vSquashTrack } from '../directives/vSquashTrack'
 
@@ -23,6 +24,22 @@ const router = useRouter()
 const courses = ref<Course[]>([])
 const courseId = ref<number | undefined>(Number(route.query.courseId) || undefined)
 const dueOnly = ref(false)
+const scopeSwapKey = computed(() => `${dueOnly.value}-${courseId.value ?? ''}`)
+const scopeSwapDir = ref<1 | -1>(1)
+const cardSlideDir = ref<1 | -1>(1)
+watch(
+  [dueOnly, courseId],
+  ([nextDue, nextCourse], [prevDue, prevCourse]) => {
+    if (nextDue !== prevDue) {
+      scopeSwapDir.value = nextDue ? 1 : -1
+      return
+    }
+    if (nextCourse !== prevCourse) {
+      scopeSwapDir.value = 1
+    }
+  },
+  { flush: 'sync' },
+)
 const cards = ref<FlashcardItem[]>([])
 const currentIndex = ref(0)
 const flipped = ref(false)
@@ -191,12 +208,14 @@ function toggleFlip() {
 
 function goPrev() {
   if (!cards.value.length) return
+  cardSlideDir.value = -1
   currentIndex.value = (currentIndex.value - 1 + cards.value.length) % cards.value.length
   resetCardToFront()
 }
 
 function goNext() {
   if (!cards.value.length) return
+  cardSlideDir.value = 1
   currentIndex.value = (currentIndex.value + 1) % cards.value.length
   resetCardToFront()
 }
@@ -226,6 +245,7 @@ async function submitRecall(rating: 0 | 1 | 2 | 3) {
     feedbackNotice.value = `已记录「${card.name}」回忆评价，FSRS-DSR 安排于 ${scheduleText} 再次复习${fireText}`
 
     if (dueOnly.value && !updated.due) {
+      cardSlideDir.value = 1
       cards.value = cards.value.filter((item) => item.knowledgePointId !== card.knowledgePointId)
       if (currentIndex.value >= cards.value.length) {
         currentIndex.value = 0
@@ -419,6 +439,11 @@ onBeforeUnmount(() => {
         <ContentSkeleton variant="flashcard" :delay-ms="0" :exiting="exiting" label="正在整理知识点闪卡" />
       </template>
 
+      <ContentSwapStage
+        :swap-key="scopeSwapKey"
+        :direction="scopeSwapDir"
+        variant="slide"
+      >
       <FeedbackState
         v-if="!currentCard"
         :empty="true"
@@ -436,6 +461,12 @@ onBeforeUnmount(() => {
         </span>
       </div>
 
+      <ContentSwapStage
+        :swap-key="currentCard?.knowledgePointId ?? currentIndex"
+        :direction="cardSlideDir"
+        variant="slide"
+        :clip="false"
+      >
       <FlipCard3D
         v-model:flipped="flipped"
         class="flashcard-card"
@@ -577,38 +608,48 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </FlipCard3D>
+      </ContentSwapStage>
 
       <div class="flashcard-controls">
         <button type="button" class="button button-outline" :disabled="cards.length <= 1" data-testid="flashcard-prev" @click="goPrev">
           <ArrowLeft :size="15" />上一张
         </button>
 
-        <div v-if="!flipped" class="flashcard-reveal-wrap">
-          <button type="button" class="button button-dark" data-testid="flashcard-flip-btn" @click="toggleFlip">
-            <Eye :size="15" />显示答案并自评
-          </button>
-        </div>
-        <div v-else class="flashcard-rating-grid" role="group" aria-label="主动回忆自评反馈">
-          <button
-            v-for="item in ratingPreviews"
-            :key="item.rating"
-            type="button"
-            class="flashcard-rate-btn"
-            :class="`rate-${item.rating}`"
-            :disabled="submitting"
-            :data-testid="`flashcard-rate-${item.rating}`"
-            @click="submitRecall(item.rating)"
-          >
-            <strong>{{ item.rating + 1 }}. {{ item.label }}</strong>
-            <small>{{ item.correctText }}</small>
-          </button>
-        </div>
+        <ContentSwapStage
+          class="flashcard-action-stage"
+          :class="{ 'is-rating': flipped }"
+          :swap-key="flipped"
+          variant="rise"
+          :clip="false"
+        >
+          <div v-if="!flipped" class="flashcard-reveal-wrap">
+            <button type="button" class="button button-dark" data-testid="flashcard-flip-btn" @click="toggleFlip">
+              <Eye :size="15" />显示答案并自评
+            </button>
+          </div>
+          <div v-else class="flashcard-rating-grid" role="group" aria-label="主动回忆自评反馈">
+            <button
+              v-for="item in ratingPreviews"
+              :key="item.rating"
+              type="button"
+              class="flashcard-rate-btn"
+              :class="`rate-${item.rating}`"
+              :disabled="submitting"
+              :data-testid="`flashcard-rate-${item.rating}`"
+              @click="submitRecall(item.rating)"
+            >
+              <strong>{{ item.rating + 1 }}. {{ item.label }}</strong>
+              <small>{{ item.correctText }}</small>
+            </button>
+          </div>
+        </ContentSwapStage>
 
         <button type="button" class="button button-outline" :disabled="cards.length <= 1" data-testid="flashcard-next" @click="goNext">
           下一张<ArrowRight :size="15" />
         </button>
       </div>
       </section>
+      </ContentSwapStage>
     </SkeletonCrossfade>
   </div>
 </template>
@@ -715,6 +756,7 @@ onBeforeUnmount(() => {
 .flashcard-back-hint { margin-left: auto; color: var(--text-subtle); font-size: var(--fs-caption); }
 
 .flashcard-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.flashcard-action-stage { flex: 1; min-width: 0; }
 .flashcard-reveal-wrap { flex: 1; display: flex; justify-content: center; }
 .flashcard-rating-grid { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .flashcard-rate-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 54px; padding: 8px; border: 1px solid var(--border-default); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums; cursor: pointer; transition: border-color var(--motion), background-color var(--motion); }
@@ -727,7 +769,8 @@ onBeforeUnmount(() => {
 
 @media (max-width: 900px) {
   .flashcard-shortcut-hint { width: 100%; margin-left: 0; }
-  .flashcard-rating-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; order: -1; }
+  .flashcard-action-stage.is-rating { width: 100%; flex-basis: 100%; order: -1; }
+  .flashcard-rating-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .flashcard-back-hint { width: 100%; margin-left: 0; }
 }
 @media (max-width: 620px) {

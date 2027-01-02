@@ -11,6 +11,7 @@ import {
 import SectionHeading from '../components/SectionHeading.vue'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
 import CognitivePathwayPanel from '../components/CognitivePathwayPanel.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import GoalSkillGapPanel from '../components/GoalSkillGapPanel.vue'
 import CycleExpandCards from '../components/CycleExpandCards.vue'
 import RevealSection from '../components/RevealSection.vue'
@@ -222,123 +223,128 @@ onBeforeUnmount(() => {
       @retry="reload"
       @action="router.push('/practice')"
     >
-      <CycleExpandCards
-        v-if="viewMode === 'deck'"
-        :items="cards"
-        :item-key="(item) => item.id"
-        :expanded-height="232"
-        :enable-wheel="true"
-        aria-label="学习建议聚焦卡片组"
+      <ContentSwapStage
+        :swap-key="viewMode"
+        :order="['deck', 'list']"
       >
-        <template #header="{ item, index, isActive }">
-          <div class="rec-deck-head">
-            <span class="rec-deck-icon"><component :is="icons[index % icons.length]" :size="17" /></span>
-            <span
-              v-if="item.autonomyLevel"
-              class="rec-autonomy-badge"
-              :class="autonomyClass(item.autonomyLevel)"
-              :data-testid="`rec-autonomy-${item.id}`"
-            >
-              {{ item.autonomyLabel || '自主调节' }}
-            </span>
-            <span class="recommend-kind">{{ item.kind || '学习建议' }}</span>
-            <h3 class="rec-deck-title">{{ item.title }}</h3>
-            <div class="rec-deck-head-meta">
+        <CycleExpandCards
+          v-if="viewMode === 'deck'"
+          :items="cards"
+          :item-key="(item) => item.id"
+          :expanded-height="232"
+          :enable-wheel="true"
+          aria-label="学习建议聚焦卡片组"
+        >
+          <template #header="{ item, index, isActive }">
+            <div class="rec-deck-head">
+              <span class="rec-deck-icon"><component :is="icons[index % icons.length]" :size="17" /></span>
               <span
-                v-if="retentionAlertLabel(item)"
-                class="rec-retention-badge"
-                :class="'urgency-' + normalizeReviewUrgency(item).toLowerCase()"
+                v-if="item.autonomyLevel"
+                class="rec-autonomy-badge"
+                :class="autonomyClass(item.autonomyLevel)"
+                :data-testid="`rec-autonomy-${item.id}`"
               >
-                <Clock3 :size="12" aria-hidden="true" />
-                {{ retentionAlertLabel(item) }}
+                {{ item.autonomyLabel || '自主调节' }}
               </span>
-              <span v-if="!isActive && typeof item.effectiveMastery === 'number'" class="rec-retention-meta">
-                保持 {{ effectiveMasteryPercent(item) }}%
-              </span>
+              <span class="recommend-kind">{{ item.kind || '学习建议' }}</span>
+              <h3 class="rec-deck-title">{{ item.title }}</h3>
+              <div class="rec-deck-head-meta">
+                <span
+                  v-if="retentionAlertLabel(item)"
+                  class="rec-retention-badge"
+                  :class="'urgency-' + normalizeReviewUrgency(item).toLowerCase()"
+                >
+                  <Clock3 :size="12" aria-hidden="true" />
+                  {{ retentionAlertLabel(item) }}
+                </span>
+                <span v-if="!isActive && typeof item.effectiveMastery === 'number'" class="rec-retention-meta">
+                  保持 {{ effectiveMasteryPercent(item) }}%
+                </span>
+              </div>
             </div>
-          </div>
-        </template>
+          </template>
 
-        <template #body="{ item }">
-          <div class="rec-deck-body">
-            <div class="rec-deck-metrics">
-              <span v-if="typeof item.effectiveMastery === 'number'" class="rec-retention-meta">
-                保持 {{ effectiveMasteryPercent(item) }}% / 峰值 {{ peakMasteryPercent(item) }}%
-              </span>
-              <span v-if="Number.isFinite(item.score)" class="rec-score" title="仅用于推荐排序，不代表掌握度">排序分 {{ item.score }}</span>
+          <template #body="{ item }">
+            <div class="rec-deck-body">
+              <div class="rec-deck-metrics">
+                <span v-if="typeof item.effectiveMastery === 'number'" class="rec-retention-meta">
+                  保持 {{ effectiveMasteryPercent(item) }}% / 峰值 {{ peakMasteryPercent(item) }}%
+                </span>
+                <span v-if="Number.isFinite(item.score)" class="rec-score" title="仅用于推荐排序，不代表掌握度">排序分 {{ item.score }}</span>
+              </div>
+              <p class="rec-deck-reason">{{ item.reason }}</p>
+              <p v-if="item.transferPrior?.notice" class="rec-transfer-hint" data-testid="rec-transfer-prior">{{ item.transferPrior.notice }}</p>
+              <div class="rec-actions rec-deck-actions">
+                <button class="button button-dark button-small" :disabled="pointId(item) === undefined && !item.primaryRoute" @click.stop="primaryAction(item)">{{ item.primaryActionLabel || '针对练习' }} <ArrowRight :size="14" /></button>
+                <button
+                  type="button"
+                  class="button button-outline button-small"
+                  :disabled="Boolean(adoptBusyIds[item.id] || adoptedIds[item.id])"
+                  :data-testid="`rec-adopt-plan-${item.id}`"
+                  @click.stop="adoptRecommendationToPlan(item)"
+                >
+                  <Check v-if="adoptedIds[item.id]" :size="14" aria-hidden="true" />
+                  <CalendarPlus v-else :size="14" aria-hidden="true" />
+                  <span>{{ adoptedIds[item.id] ? '已加入今日计划' : (adoptBusyIds[item.id] ? '加入中…' : '加入今日计划') }}</span>
+                </button>
+                <RouterLink v-if="adoptedIds[item.id]" class="rec-plan-go-link" :data-testid="`rec-goto-plan-${item.id}`" to="/study-plan" @click.stop>去执行 →</RouterLink>
+                <button class="button button-outline button-small" :disabled="!item.knowledgePoint" @click.stop="graph(item)">查看图谱 <Network :size="14" /></button>
+                <RouterLink v-if="normalizeReviewUrgency(item) !== 'FRESH'" class="button button-outline button-small" to="/review" @click.stop>间隔复习</RouterLink>
+              </div>
             </div>
-            <p class="rec-deck-reason">{{ item.reason }}</p>
-            <p v-if="item.transferPrior?.notice" class="rec-transfer-hint" data-testid="rec-transfer-prior">{{ item.transferPrior.notice }}</p>
-            <div class="rec-actions rec-deck-actions">
-              <button class="button button-dark button-small" :disabled="pointId(item) === undefined && !item.primaryRoute" @click.stop="primaryAction(item)">{{ item.primaryActionLabel || '针对练习' }} <ArrowRight :size="14" /></button>
+          </template>
+        </CycleExpandCards>
+
+        <StaggerGroup v-else tag="section" class="recommendation-list" :step-ms="45" :max-delay-ms="225" aria-label="学习建议">
+          <article v-for="(item, index) in cards" :key="item.id" class="recommendation-row">
+            <span class="rec-icon"><component :is="icons[index % icons.length]" :size="18" /></span>
+            <div class="rec-copy">
+              <div>
+                <span
+                  v-if="item.autonomyLevel"
+                  class="rec-autonomy-badge"
+                  :class="autonomyClass(item.autonomyLevel)"
+                  :data-testid="`rec-autonomy-list-${item.id}`"
+                >
+                  {{ item.autonomyLabel || '自主调节' }}
+                </span>
+                <span class="recommend-kind">{{ item.kind || '学习建议' }}</span>
+                <span
+                  v-if="retentionAlertLabel(item)"
+                  class="rec-retention-badge"
+                  :class="'urgency-' + normalizeReviewUrgency(item).toLowerCase()"
+                >
+                  <Clock3 :size="12" aria-hidden="true" />
+                  {{ retentionAlertLabel(item) }}
+                </span>
+                <span v-if="typeof item.effectiveMastery === 'number'" class="rec-retention-meta">
+                  保持 {{ effectiveMasteryPercent(item) }}% / 峰值 {{ peakMasteryPercent(item) }}%
+                </span>
+                <span v-if="Number.isFinite(item.score)" class="rec-score" title="仅用于推荐排序，不代表掌握度">排序分 {{ item.score }}</span>
+              </div>
+              <h3>{{ item.title }}</h3><p>{{ item.reason }}</p>
+              <p v-if="item.transferPrior?.notice" class="rec-transfer-hint" data-testid="rec-transfer-prior">{{ item.transferPrior.notice }}</p>
+            </div>
+            <div class="rec-actions">
+              <button class="button button-dark button-small" :disabled="pointId(item) === undefined && !item.primaryRoute" @click="primaryAction(item)">{{ item.primaryActionLabel || '针对练习' }} <ArrowRight :size="14" /></button>
               <button
                 type="button"
                 class="button button-outline button-small"
                 :disabled="Boolean(adoptBusyIds[item.id] || adoptedIds[item.id])"
                 :data-testid="`rec-adopt-plan-${item.id}`"
-                @click.stop="adoptRecommendationToPlan(item)"
+                @click="adoptRecommendationToPlan(item)"
               >
                 <Check v-if="adoptedIds[item.id]" :size="14" aria-hidden="true" />
                 <CalendarPlus v-else :size="14" aria-hidden="true" />
                 <span>{{ adoptedIds[item.id] ? '已加入今日计划' : (adoptBusyIds[item.id] ? '加入中…' : '加入今日计划') }}</span>
               </button>
-              <RouterLink v-if="adoptedIds[item.id]" class="rec-plan-go-link" :data-testid="`rec-goto-plan-${item.id}`" to="/study-plan" @click.stop>去执行 →</RouterLink>
-              <button class="button button-outline button-small" :disabled="!item.knowledgePoint" @click.stop="graph(item)">查看图谱 <Network :size="14" /></button>
-              <RouterLink v-if="normalizeReviewUrgency(item) !== 'FRESH'" class="button button-outline button-small" to="/review" @click.stop>间隔复习</RouterLink>
+              <RouterLink v-if="adoptedIds[item.id]" class="rec-plan-go-link" :data-testid="`rec-goto-plan-${item.id}`" to="/study-plan">去执行 →</RouterLink>
+              <button class="button button-outline button-small" :disabled="!item.knowledgePoint" @click="graph(item)">查看图谱 <Network :size="14" /></button>
+              <RouterLink v-if="normalizeReviewUrgency(item) !== 'FRESH'" class="button button-outline button-small" to="/review">间隔复习</RouterLink>
             </div>
-          </div>
-        </template>
-      </CycleExpandCards>
-
-      <StaggerGroup v-else tag="section" class="recommendation-list" :step-ms="45" :max-delay-ms="225" aria-label="学习建议">
-        <article v-for="(item, index) in cards" :key="item.id" class="recommendation-row">
-          <span class="rec-icon"><component :is="icons[index % icons.length]" :size="18" /></span>
-          <div class="rec-copy">
-            <div>
-              <span
-                v-if="item.autonomyLevel"
-                class="rec-autonomy-badge"
-                :class="autonomyClass(item.autonomyLevel)"
-                :data-testid="`rec-autonomy-list-${item.id}`"
-              >
-                {{ item.autonomyLabel || '自主调节' }}
-              </span>
-              <span class="recommend-kind">{{ item.kind || '学习建议' }}</span>
-              <span
-                v-if="retentionAlertLabel(item)"
-                class="rec-retention-badge"
-                :class="'urgency-' + normalizeReviewUrgency(item).toLowerCase()"
-              >
-                <Clock3 :size="12" aria-hidden="true" />
-                {{ retentionAlertLabel(item) }}
-              </span>
-              <span v-if="typeof item.effectiveMastery === 'number'" class="rec-retention-meta">
-                保持 {{ effectiveMasteryPercent(item) }}% / 峰值 {{ peakMasteryPercent(item) }}%
-              </span>
-              <span v-if="Number.isFinite(item.score)" class="rec-score" title="仅用于推荐排序，不代表掌握度">排序分 {{ item.score }}</span>
-            </div>
-            <h3>{{ item.title }}</h3><p>{{ item.reason }}</p>
-            <p v-if="item.transferPrior?.notice" class="rec-transfer-hint" data-testid="rec-transfer-prior">{{ item.transferPrior.notice }}</p>
-          </div>
-          <div class="rec-actions">
-            <button class="button button-dark button-small" :disabled="pointId(item) === undefined && !item.primaryRoute" @click="primaryAction(item)">{{ item.primaryActionLabel || '针对练习' }} <ArrowRight :size="14" /></button>
-            <button
-              type="button"
-              class="button button-outline button-small"
-              :disabled="Boolean(adoptBusyIds[item.id] || adoptedIds[item.id])"
-              :data-testid="`rec-adopt-plan-${item.id}`"
-              @click="adoptRecommendationToPlan(item)"
-            >
-              <Check v-if="adoptedIds[item.id]" :size="14" aria-hidden="true" />
-              <CalendarPlus v-else :size="14" aria-hidden="true" />
-              <span>{{ adoptedIds[item.id] ? '已加入今日计划' : (adoptBusyIds[item.id] ? '加入中…' : '加入今日计划') }}</span>
-            </button>
-            <RouterLink v-if="adoptedIds[item.id]" class="rec-plan-go-link" :data-testid="`rec-goto-plan-${item.id}`" to="/study-plan">去执行 →</RouterLink>
-            <button class="button button-outline button-small" :disabled="!item.knowledgePoint" @click="graph(item)">查看图谱 <Network :size="14" /></button>
-            <RouterLink v-if="normalizeReviewUrgency(item) !== 'FRESH'" class="button button-outline button-small" to="/review">间隔复习</RouterLink>
-          </div>
-        </article>
-      </StaggerGroup>
+          </article>
+        </StaggerGroup>
+      </ContentSwapStage>
     </AsyncContentBoundary>
     <p v-if="adoptNotice" class="rec-adopt-notice" role="status" data-testid="rec-adopt-notice">
       <span>{{ adoptNotice }}</span>

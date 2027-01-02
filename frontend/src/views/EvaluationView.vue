@@ -5,6 +5,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { apiError, learningApi, type EvaluationSession } from '../api/client'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import { vReveal } from '../directives/vReveal'
@@ -335,6 +336,11 @@ onBeforeUnmount(() => {
         <ContentSkeleton variant="report" :delay-ms="0" :exiting="exiting" label="正在读取评估会话" />
       </template>
 
+      <ContentSwapStage
+        :swap-key="Boolean(session)"
+        :order="[false, true]"
+        variant="slide"
+      >
       <section v-if="!session" class="content-section evaluation-consent">
       <div class="evaluation-consent-copy">
         <p class="eyebrow">开始前说明</p>
@@ -382,16 +388,20 @@ onBeforeUnmount(() => {
         <article class="evaluation-card" :class="{ 'step-blocked': !isPreDone }">
           <p class="eyebrow">2 · 当前任务</p><h3>完成课程学习或问答任务</h3>
           <p>可返回课程、知识图谱、练习或 AI 助教完成任务；用时由系统计时。</p>
-          <span v-if="!isPreDone" class="step-blocked-hint">请先完成并保存前测，再解锁此任务。</span>
-          <RouterLink v-else-if="route.query.taskId" class="button button-outline button-small" :to="{ path: '/experiment-run', query: { taskId: String(route.query.taskId), assignmentId: assignmentId ? String(assignmentId) : (route.query.assignmentId ? String(route.query.assignmentId) : undefined) } }">进入问答任务</RouterLink>
+          <ContentSwapStage v-if="!isPreDone || Boolean(route.query.taskId)" :swap-key="isPreDone" variant="rise">
+            <span v-if="!isPreDone" class="step-blocked-hint">请先完成并保存前测，再解锁此任务。</span>
+            <RouterLink v-else-if="route.query.taskId" class="button button-outline button-small" :to="{ path: '/experiment-run', query: { taskId: String(route.query.taskId), assignmentId: assignmentId ? String(assignmentId) : (route.query.assignmentId ? String(route.query.assignmentId) : undefined) } }">进入问答任务</RouterLink>
+          </ContentSwapStage>
         </article>
         <article class="evaluation-card" :class="{ 'step-blocked': !isPreDone }">
           <p class="eyebrow">3 · 后测</p><h3>完成任务后填写</h3>
-          <span v-if="!isPreDone" class="step-blocked-hint">请先完成前测与任务。</span>
-          <template v-else>
-            <label>得分（0–100）<input v-model.number="postScore" type="number" min="0" max="100" :disabled="isPostDone || saving" /></label>
-            <button class="button button-outline button-small" :disabled="saving || postScore === null || isPostDone" @click="measure('POST')">{{ isPostDone ? '后测已保存' : '保存后测' }}</button>
-          </template>
+          <ContentSwapStage :swap-key="isPreDone" variant="rise">
+            <span v-if="!isPreDone" class="step-blocked-hint">请先完成前测与任务。</span>
+            <div v-else class="evaluation-post-fields">
+              <label>得分（0–100）<input v-model.number="postScore" type="number" min="0" max="100" :disabled="isPostDone || saving" /></label>
+              <button class="button button-outline button-small" :disabled="saving || postScore === null || isPostDone" @click="measure('POST')">{{ isPostDone ? '后测已保存' : '保存后测' }}</button>
+            </div>
+          </ContentSwapStage>
         </article>
       </div>
       <section class="content-section evaluation-complete" :class="{ 'step-blocked': !isPostDone }">
@@ -455,6 +465,7 @@ onBeforeUnmount(() => {
         <button class="button button-outline button-small" :disabled="saving || delayedScore === null" @click="measure('DELAYED')">保存延后测验</button>
       </section>
     </section>
+      </ContentSwapStage>
     </SkeletonCrossfade>
 
     <ConfirmDialog
@@ -713,6 +724,18 @@ onBeforeUnmount(() => {
 .evaluation-card {
   gap: 8px;
   padding: var(--card-padding);
+  transition: opacity var(--motion);
+}
+
+.evaluation-post-fields {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.evaluation-post-fields > .button {
+  justify-self: start;
 }
 
 .evaluation-card + .evaluation-card {

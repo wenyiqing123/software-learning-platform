@@ -208,11 +208,29 @@ describe('learning report page', () => {
 
     expect(wrapper.text()).not.toContain('BY KNOWLEDGE POINT')
     expect(wrapper.findAll('.knowledge-report-list article')).toHaveLength(10)
-    expect(wrapper.get('[data-testid="report-knowledge-pagination"]').text()).toContain('第 1 / 2 页')
+    const knowledgeHeader = wrapper.get('.knowledge-panel-head')
+    expect(knowledgeHeader.find('[data-testid="report-knowledge-pagination"]').exists()).toBe(true)
+    expect(knowledgeHeader.get('[data-testid="report-knowledge-pagination"]').text()).toContain('第 1 / 2 页')
+    expect(wrapper.get('.knowledge-list-host').classes()).not.toContain('is-scrollable')
 
     await wrapper.get('[data-testid="report-knowledge-next"]').trigger('click')
     expect(wrapper.findAll('.knowledge-report-list article')).toHaveLength(4)
     expect(wrapper.text()).toContain('报告知识点-14')
+
+    // 切换为 20 条/页：开启限高滚动容器，且顶部翻页控件保持可见以便随时切回 10 条/页
+    await wrapper.get('[data-testid="report-knowledge-page-size"]').setValue('20')
+    await flushPromises()
+    const scrollHost = wrapper.get('.knowledge-list-host')
+    expect(scrollHost.classes()).toContain('is-scrollable')
+    expect(scrollHost.attributes('role')).toBe('region')
+    expect(scrollHost.attributes('tabindex')).toBe('0')
+    expect(wrapper.findAll('.knowledge-report-list article')).toHaveLength(14)
+    expect(wrapper.find('[data-testid="report-knowledge-pagination"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="report-knowledge-page-size"]').setValue('10')
+    await flushPromises()
+    expect(wrapper.get('.knowledge-list-host').classes()).not.toContain('is-scrollable')
+    expect(wrapper.findAll('.knowledge-report-list article')).toHaveLength(10)
     wrapper.unmount()
   })
 
@@ -335,7 +353,8 @@ describe('learning report page', () => {
     expect(section.find('[role="grid"]').exists()).toBe(true)
     expect(section.findAll('[role="columnheader"]')).toHaveLength(7)
     const rows = section.findAll('[role="row"]')
-    expect(rows.length).toBeGreaterThanOrEqual(5)
+    // 固定 1 行表头 + 6 行周网格（共 42 格），防止切月时星期行数变化引发页面跳动
+    expect(rows).toHaveLength(7)
     for (const row of rows.slice(1)) {
       expect(row.findAll('[role="gridcell"]')).toHaveLength(7)
     }
@@ -364,10 +383,22 @@ describe('learning report page', () => {
       badges: [],
       nextBadge: null,
     })
+    expect(section.find('.report-calendar-viewport').exists()).toBe(true)
+    expect(section.find('.report-month-label-viewport').exists()).toBe(true)
     await section.get('[data-testid="report-checkin-prev-month"]').trigger('click')
     await flushPromises()
     expect(learning.checkinSummary).toHaveBeenLastCalledWith('2026-11')
+    expect(section.get('.report-calendar-box').attributes('data-slide-direction')).toBe('prev')
     expect(section.text()).toContain('2026年11月')
+    const novRows = section.findAll('[role="row"]')
+    expect(novRows).toHaveLength(7)
+    for (const row of novRows.slice(1)) {
+      expect(row.findAll('[role="gridcell"]')).toHaveLength(7)
+    }
+    await section.get('[data-testid="report-checkin-next-month"]').trigger('click')
+    await flushPromises()
+    expect(section.get('.report-calendar-box').attributes('data-slide-direction')).toBe('next')
+    expect(section.text()).toContain('2026年12月')
     expect(useCheckinState().summary.value?.month).toBe('2026-12')
     wrapper.unmount()
   })
@@ -453,6 +484,268 @@ describe('learning report page', () => {
     // 每日活动保留打印前的第 2 页（3 行），章节筛选切回全部后处于第 1 页（5 条）
     expect(wrapper.findAll('.report-activity tbody tr')).toHaveLength(3)
     expect(wrapper.findAll('.chapter-list article')).toHaveLength(5)
+    wrapper.unmount()
+  })
+
+  it('renders fixed-height scrollable regions for handout sections 2, 3, and 5 without truncating items', async () => {
+    learning.learningPortfolio.mockResolvedValueOnce({
+      from: '2026-12-01',
+      to: '2026-12-31',
+      days: 30,
+      courseName: '全部启用课程',
+      generatedAt: '2026-12-31T12:00:00',
+      reading: { totalSections: 20, completedSections: 10, completedInPeriod: 5 },
+      practice: { attempts: 30, correct: 20, accuracy: 66.7 },
+      reviews: { reviews: 10, correct: 8, accuracy: 80 },
+      plans: { totalTasks: 6, completedTasks: 4, plannedMinutes: 90, completedMinutes: 60 },
+      diagnosis: null,
+      retentionWarnings: Array.from({ length: 8 }, (_, idx) => ({
+        pointId: idx + 1,
+        pointName: `预警知识点-${idx + 1}`,
+        currentMastery: 60,
+        peakMastery: 80,
+        effectiveMastery: 45,
+        daysSinceLastPractice: 10 + idx,
+        reviewUrgency: idx % 2 === 0 ? 'DUE' : 'FADING',
+        attempts: 4,
+        correct: 2,
+        dueReviewCount: 1,
+      })),
+      wrongQuestions: Array.from({ length: 5 }, (_, idx) => ({
+        wrongId: idx + 1,
+        questionId: idx + 101,
+        courseId: 1,
+        courseName: '软件工程',
+        pointId: idx + 1,
+        pointName: `知识点-${idx + 1}`,
+        questionType: 'SINGLE',
+        stem: `错题题干-${idx + 1}`,
+        wrongCount: 2,
+        status: 'UNMASTERED',
+        errorType: '概念混淆',
+        rootCause: `根因-${idx + 1}`,
+        conceptContrast: `辨析-${idx + 1}`,
+        relatedTriples: [],
+      })),
+      feynmanRecords: [],
+      notes: Array.from({ length: 6 }, (_, idx) => ({
+        noteId: idx + 1,
+        title: `笔记-${idx + 1}`,
+        content: idx === 0
+          ? '**题干摘要**：软件测试核心目标与 `边界值` 分析。'
+          : `笔记内容-${idx + 1}`,
+        tags: ['重点'],
+        courseId: 1,
+        courseName: '软件工程',
+        targetName: `章节-${idx + 1}`,
+      })),
+      bookmarks: Array.from({ length: 4 }, (_, idx) => ({
+        targetType: 'SECTION',
+        targetId: idx + 1,
+        title: `收藏小节-${idx + 1}`,
+        courseId: 1,
+        courseName: '软件工程',
+        pointName: `知识点-${idx + 1}`,
+        graphEntity: `实体-${idx + 1}`,
+      })),
+    })
+
+    const { wrapper } = await mountPage('/learning-report?mode=handout')
+    await flushPromises()
+
+    const retentionScroll = wrapper.get('[data-testid="handout-retention-scroll"]')
+    expect(retentionScroll.classes()).toContain('handout-hidden-scroll')
+    expect(retentionScroll.attributes('role')).toBe('region')
+    expect(retentionScroll.attributes('tabindex')).toBe('0')
+    expect(retentionScroll.findAll('tbody tr')).toHaveLength(8)
+    expect(wrapper.get('[data-testid="handout-section-retention"]').text()).toContain('共 8 项')
+
+    // 方案 B：优先级筛选（急需复习 4 项）
+    await wrapper.get('[data-testid="handout-retention-filter-DUE"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="handout-retention-scroll"]').findAll('tbody tr')).toHaveLength(4)
+    await wrapper.get('[data-testid="handout-retention-filter-all"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="handout-retention-scroll"]').findAll('tbody tr')).toHaveLength(8)
+
+    // 方案 C：错题本采用 5 槽位横向连续轮播弹簧轨道 + 3D 翻转自测卡，支持翻面、滚动边界保护、物理滑移切卡与防泄密
+    // 以真实当前时间戳为起点向后推进，避免小于 Vue 事件监听挂载时间戳导致 click 被忽略
+    let fakeNow = Date.now()
+    const dateNowSpy = vi.spyOn(Date, 'now').mockImplementation(() => fakeNow)
+    let rafQueue: FrameRequestCallback[] = []
+    let nowMs = 0
+    vi.stubGlobal('performance', { ...performance, now: () => nowMs })
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafQueue.push(cb)
+      return rafQueue.length
+    })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    const flushWrongSpring = (maxSteps = 120) => {
+      for (let i = 0; i < maxSteps && rafQueue.length > 0; i++) {
+        nowMs += 16
+        const batch = rafQueue.splice(0, rafQueue.length)
+        for (const cb of batch) cb(nowMs)
+      }
+    }
+
+    const wrongDeck = wrapper.get('[data-testid="handout-wrong-deck"]')
+    expect(wrongDeck.find('[data-testid="wrong-flip-card"]').exists()).toBe(true)
+    expect(wrongDeck.get('[data-testid="wrong-deck-counter"]').text()).toBe('1 / 5')
+    expect(wrongDeck.get('[data-testid="wrong-flip-card"]').attributes('aria-pressed')).toBe('false')
+    expect(wrongDeck.text()).toContain('滚轮 / 点击邻卡 / 方向键切卡')
+
+    // 点击翻面查看核心归因与概念辨析
+    await wrongDeck.get('[data-testid="wrong-flip-card"]').trigger('click')
+    await flushPromises()
+    expect(wrongDeck.get('[data-testid="wrong-flip-card"]').attributes('aria-pressed')).toBe('true')
+    expect(wrongDeck.get('[data-testid="wrong-flip-back"]').text()).toContain('核心根因')
+
+    // 背面内部可滚动正文未到边界时，向下滚轮留给正文滚动，不拦截也不切卡
+    const wrongBackScroll = wrongDeck.get('[data-testid="wrong-flip-back"] .handout-wrong-scroll').element as HTMLElement
+    // JSDOM 不加载 SFC scoped CSS，显式设置 overflow-y 模拟真实浏览器计算样式
+    wrongBackScroll.style.overflowY = 'auto'
+    Object.defineProperty(wrongBackScroll, 'scrollHeight', { value: 280, configurable: true })
+    Object.defineProperty(wrongBackScroll, 'clientHeight', { value: 120, configurable: true })
+    wrongBackScroll.scrollTop = 0
+    const innerWheel = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true })
+    const innerPrevent = vi.spyOn(innerWheel, 'preventDefault')
+    wrongBackScroll.dispatchEvent(innerWheel)
+    await flushPromises()
+    expect(innerPrevent).not.toHaveBeenCalled()
+    expect(wrongDeck.get('[data-testid="wrong-deck-counter"]').text()).toBe('1 / 5')
+
+    // 标记已记住后启动连续弹簧滑移：校验中间态旧主卡向左滑、右邻卡向中央滑（非原地换字）
+    await wrongDeck.get('[data-testid="wrong-mark-known"]').trigger('click')
+    expect(rafQueue.length).toBeGreaterThan(0)
+    for (let i = 0; i < 4; i++) {
+      nowMs += 16
+      const batch = rafQueue.splice(0, rafQueue.length)
+      for (const cb of batch) cb(nowMs)
+    }
+    await flushPromises()
+    const card0Transform = (wrongDeck.get('.handout-wrong-slot[data-index="0"]').element as HTMLElement).style.transform
+    const card1Transform = (wrongDeck.get('.handout-wrong-slot[data-index="1"]').element as HTMLElement).style.transform
+    const matchX = (t: string) => parseFloat(t.match(/translate3d\((-?[\d.]+)px/)?.[1] ?? '0')
+    expect(matchX(card0Transform)).toBeLessThan(0)
+    expect(matchX(card1Transform)).toBeGreaterThan(0)
+    expect(matchX(card1Transform)).toBeLessThan(344)
+
+    flushWrongSpring()
+    await flushPromises()
+    expect(wrongDeck.get('[data-testid="wrong-deck-counter"]').text()).toBe('2 / 5')
+    expect(wrongDeck.get('[data-testid="wrong-flip-card"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-testid="wrong-known-count"]').text()).toContain('1 / 5')
+
+    // 在舞台（连续轮播轨道）上触发滚轮向下切至第 3 题，并验证冷却窗后可继续滚动回第 2 题
+    const shelfStage = wrongDeck.get('.handout-wrong-carousel').element
+    expect(wrongDeck.findAll('.handout-wrong-slot')).toHaveLength(5)
+    expect(wrongDeck.get('[data-testid="wrong-peek-next"]').attributes('data-index')).toBe('2')
+    const nextWheel = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true })
+    const nextPrevent = vi.spyOn(nextWheel, 'preventDefault')
+    shelfStage.dispatchEvent(nextWheel)
+    flushWrongSpring()
+    await flushPromises()
+    expect(nextPrevent).toHaveBeenCalledTimes(1)
+    expect(wrongDeck.get('[data-testid="wrong-deck-counter"]').text()).toBe('3 / 5')
+    expect(wrongDeck.get('[data-testid="wrong-peek-prev"]').attributes('data-index')).toBe('1')
+    expect(wrongDeck.get('[data-testid="wrong-peek-next"]').attributes('data-index')).toBe('3')
+
+    fakeNow += 320
+    const prevWheel = new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true })
+    shelfStage.dispatchEvent(prevWheel)
+    flushWrongSpring()
+    await flushPromises()
+    expect(wrongDeck.get('[data-testid="wrong-deck-counter"]').text()).toBe('2 / 5')
+    dateNowSpy.mockRestore()
+    vi.unstubAllGlobals()
+
+    expect(wrapper.get('[data-testid="handout-section-wrongQuestions"]').text()).toContain('共 5 题')
+
+    // 方案 D：学习笔记主从双栏阅读器 + 活页书签索引分页（3 条/叠）+ Markdown 渲染 + 重点收藏标签排
+    const notesReader = wrapper.get('[data-testid="handout-notes-reader"]')
+    expect(notesReader.findAll('.handout-note-toc-item')).toHaveLength(3)
+    expect(notesReader.get('[data-testid="handout-note-toc-range"]').text()).toBe('01–03 / 06')
+    expect(notesReader.findAll('.handout-spine-tab')).toHaveLength(2)
+    expect(notesReader.get('[data-testid="handout-note-counter"]').text()).toBe('1 / 6')
+    const firstNoteMd = notesReader.find('[data-testid="handout-note-markdown"]')
+    expect(firstNoteMd.find('strong').text()).toBe('题干摘要')
+    expect(firstNoteMd.find('code').text()).toBe('边界值')
+    expect(firstNoteMd.text()).not.toContain('**')
+    // 手动翻至第 2 叠目录：左侧切为 04–06，同时第 1 个书签签片保留“当前阅读所在页”标记且不中断右侧正文
+    await notesReader.get('[data-testid="handout-note-toc-tab-1"]').trigger('click')
+    await flushPromises()
+    expect(notesReader.get('[data-testid="handout-note-toc-range"]').text()).toBe('04–06 / 06')
+    expect(notesReader.get('[data-testid="handout-note-toc-tab-0"]').classes()).toContain('has-active-note')
+    expect(notesReader.get('[data-testid="handout-note-counter"]').text()).toBe('1 / 6')
+    // 回到第 1 叠并选择第 3 条，再点右侧“下一条”跨页时左侧自动联动翻至第 2 叠
+    await notesReader.get('[data-testid="handout-note-toc-prev"]').trigger('click')
+    await flushPromises()
+    await notesReader.get('[data-testid="handout-note-toc-2"]').trigger('click')
+    await flushPromises()
+    expect(notesReader.get('[data-testid="handout-note-counter"]').text()).toBe('3 / 6')
+    expect(notesReader.get('[data-testid="handout-note-head-content"]').text()).toContain('笔记-3')
+    expect(notesReader.get('[data-testid="handout-note-reader-pane"]').text()).toContain('笔记-3')
+    await notesReader.get('[data-testid="handout-note-next"]').trigger('click')
+    await flushPromises()
+    expect(notesReader.get('[data-testid="handout-note-counter"]').text()).toBe('4 / 6')
+    expect(notesReader.get('[data-testid="handout-note-head-content"]').text()).toContain('笔记-4')
+    expect(notesReader.get('[data-testid="handout-note-toc-range"]').text()).toBe('04–06 / 06')
+    expect(notesReader.get('[data-testid="handout-note-toc-3"]').classes()).toContain('active')
+    expect(wrapper.get('[data-testid="handout-bookmarks-strip"]').findAll('li')).toHaveLength(4)
+    expect(wrapper.get('[data-testid="handout-section-notes"]').text()).toContain('笔记 6 · 收藏 4')
+    wrapper.unmount()
+  })
+
+  it('animates wrong-book pagination dots with stable item keys and sliding track for > 7 items', async () => {
+    learning.learningPortfolio.mockResolvedValueOnce({
+      from: '2026-12-01',
+      to: '2026-12-31',
+      days: 30,
+      courseName: '全部启用课程',
+      generatedAt: '2026-12-31T12:00:00',
+      reading: { totalSections: 20, completedSections: 10, completedInPeriod: 5 },
+      practice: { attempts: 30, correct: 20, accuracy: 66.7 },
+      reviews: { reviews: 10, correct: 8, accuracy: 80 },
+      plans: { totalTasks: 6, completedTasks: 4, plannedMinutes: 90, completedMinutes: 60 },
+      diagnosis: null,
+      retentionWarnings: [],
+      wrongQuestions: Array.from({ length: 12 }, (_, idx) => ({
+        wrongId: idx + 1,
+        questionId: idx + 201,
+        courseId: 1,
+        courseName: '软件工程',
+        pointId: idx + 1,
+        pointName: `知识点-${idx + 1}`,
+        questionType: 'SINGLE',
+        stem: `错题题干-${idx + 1}`,
+        wrongCount: 1,
+        status: 'UNMASTERED',
+        errorType: '概念混淆',
+        rootCause: `根因-${idx + 1}`,
+        conceptContrast: `辨析-${idx + 1}`,
+        relatedTriples: [],
+      })),
+      feynmanRecords: [],
+      notes: [],
+      bookmarks: [],
+    })
+
+    const { wrapper } = await mountPage('/learning-report?mode=handout')
+    await flushPromises()
+
+    const wrongDeck = wrapper.get('[data-testid="handout-wrong-deck"]')
+    const track = wrongDeck.get('[data-testid="wrong-dots-track"]')
+    expect(wrongDeck.find('.handout-wrong-dots-viewport.is-windowed').exists()).toBe(true)
+    expect(track.findAll('.handout-wrong-dot')).toHaveLength(12)
+    expect((track.element as HTMLElement).style.transform).toBe('translate3d(-0px, 0, 0)')
+
+    // 跳转到第 6 题（index 5）：激活点切到真实第 6 个圆点且滑轨向左平移 2 格（-28px）
+    await wrongDeck.get('[data-testid="wrong-dot-5"]').trigger('click')
+    await flushPromises()
+    expect(wrongDeck.get('[data-testid="wrong-deck-counter"]').text()).toBe('6 / 12')
+    expect(wrongDeck.get('[data-testid="wrong-dot-5"]').classes()).toContain('active')
+    expect((track.element as HTMLElement).style.transform).toBe('translate3d(-28px, 0, 0)')
+
     wrapper.unmount()
   })
 })

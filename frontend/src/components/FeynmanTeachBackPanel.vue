@@ -33,6 +33,7 @@ import MarkdownContent from './MarkdownContent.vue'
 import RealProgressBar from './RealProgressBar.vue'
 import FeynmanMindStateCard from './FeynmanMindStateCard.vue'
 import FeynmanBuddyQuizPanel from './FeynmanBuddyQuizPanel.vue'
+import ContentSwapStage from './ContentSwapStage.vue'
 import { useDelayedLoading } from '../composables/useDelayedLoading'
 import { vSquashTrack } from '../directives/vSquashTrack'
 import { vFloatingDock } from '../directives/vFloatingDock'
@@ -123,6 +124,7 @@ const diagnosisSynced = ref<{ knowledgePointName: string; comprehensionScore: nu
 const rounds = ref<FeynmanRoundSnapshot[]>([])
 const explanationRef = ref<HTMLTextAreaElement | null>(null)
 
+const FEYNMAN_MODE_ORDER = ['examiner', 'tutee'] as const
 const feynmanMode = ref<'examiner' | 'tutee'>('examiner')
 const tuteeSessionId = ref('')
 const tuteeLoading = ref(false)
@@ -755,7 +757,12 @@ async function continueTeachingFromQuiz() {
         </div>
       </header>
 
-      <template v-if="feynmanMode === 'examiner'">
+      <ContentSwapStage
+        :swap-key="feynmanMode"
+        :order="FEYNMAN_MODE_ORDER"
+        variant="slide"
+      >
+      <div v-if="feynmanMode === 'examiner'" class="feynman-examiner-stack">
       <form class="feynman-form-surface" @submit.prevent="submit">
         <div class="feynman-field-row">
           <label class="feynman-field-label" for="feynman-topic-input">目标知识点</label>
@@ -1084,7 +1091,7 @@ async function continueTeachingFromQuiz() {
           基于当前课程知识图谱三元组对照生成的辅助自检建议，仅供学习参考，不作为正式成绩评定。
         </p>
       </section>
-      </template>
+      </div>
 
       <section v-else class="feynman-tutee-stack" aria-label="给学伴挑错迷思纠偏区" data-testid="feynman-tutee-panel">
         <div class="feynman-form-surface">
@@ -1304,6 +1311,7 @@ async function continueTeachingFromQuiz() {
           @continue-teach="continueTeachingFromQuiz"
         />
       </section>
+      </ContentSwapStage>
     </div>
   </section>
 </template>
@@ -1383,9 +1391,11 @@ async function continueTeachingFromQuiz() {
   border-color: var(--border-default);
 }
 
+.feynman-examiner-stack,
 .feynman-tutee-stack {
   display: grid;
   gap: 16px;
+  min-width: 0;
 }
 
 .feynman-tutee-card,

@@ -301,4 +301,170 @@ describe('design system source contracts', () => {
     expect(navGroupItems).toContain('min-width:0')
     expect(mobilePrimaryNav).toContain('overflow-x:auto')
   })
+
+  it('keeps handout print-only fallback hidden on screen after card-stack layout rules', () => {
+    const handoutSfc = style('components/StudyPortfolioHandoutPanel.vue')
+    const cardStackRuleIdx = handoutSfc.indexOf('.handout-card-stack {')
+    const hideMatch = handoutSfc.match(/\.handout-print-only\s*\{\s*display\s*:\s*none;?\s*\}/)
+    const mediaPrintIdx = handoutSfc.indexOf('@media print {')
+
+    expect(cardStackRuleIdx).toBeGreaterThan(-1)
+    expect(hideMatch?.index).toBeGreaterThan(cardStackRuleIdx)
+    expect(hideMatch?.index).toBeLessThan(mediaPrintIdx)
+  })
+
+  it('prevents wheel dead-lock inside handout note reader pane by locking grid row height and allowing vertical overscroll chaining', () => {
+    const handoutSfc = style('components/StudyPortfolioHandoutPanel.vue')
+    const notesReaderBlock = extractCssBlock(handoutSfc, /\.handout-notes-reader\s*\{/).replace(/\s+/g, '')
+    const notePaneBlock = extractCssBlock(handoutSfc, /\.handout-note-pane\s*\{/).replace(/\s+/g, '')
+    const noteBodyBlock = extractCssBlock(handoutSfc, /\.handout-note-pane-body\s*\{/).replace(/\s+/g, '')
+
+    expect(notesReaderBlock).toContain('grid-template-rows:minmax(0,1fr)')
+    expect(notePaneBlock).toContain('height:100%')
+    expect(notePaneBlock).toContain('overflow:hidden')
+    expect(noteBodyBlock).toContain('overscroll-behavior-y:auto')
+  })
+
+  it('enforces handout spine-tab WCAG hit area with GPU scaleY, variable thead fade offset, and carousel layout containment', () => {
+    const handoutSfc = style('components/StudyPortfolioHandoutPanel.vue')
+    const fadeAfterThead = extractCssBlock(handoutSfc, /\.handout-fade-edge\.is-top\.is-after-thead\s*\{/).replace(/\s+/g, '')
+    const tableTh = extractCssBlock(handoutSfc, /\.handout-table\s+th\s*\{/).replace(/\s+/g, '')
+    const carouselBlock = extractCssBlock(handoutSfc, /\.handout-wrong-carousel\s*\{/).replace(/\s+/g, '')
+    const spineTab = extractCssBlock(handoutSfc, /\.handout-spine-tab\s*\{/).replace(/\s+/g, '')
+    const spineTabBefore = extractCssBlock(handoutSfc, /\.handout-spine-tab::before\s*\{/).replace(/\s+/g, '')
+
+    expect(fadeAfterThead).toContain('top:var(--handout-thead-height,38px)')
+    expect(tableTh).toContain('white-space:nowrap')
+    expect(carouselBlock).toContain('contain:layoutstyle')
+    expect(spineTab).toContain('min-width:24px')
+    expect(spineTab).toContain('min-height:28px')
+    expect(spineTabBefore).toContain('transform-origin:bottomcenter')
+    expect(spineTabBefore).toContain('scaleY(0.5)')
+    expect(spineTabBefore).not.toMatch(/transition:[^;]*(?:width|height)/)
+  })
+
+  it('removes default blue underline styling on dashboard mastery path-row and text-button links', () => {
+    const styles = style('styles.css')
+    const textButtonBlock = extractCssBlock(styles, /\.text-button\s*\{/).replace(/\s+/g, '')
+    const pathRowBlock = extractCssBlock(styles, /\.path-row\s*\{/).replace(/\s+/g, '')
+    const pathMainStrongBlock = extractCssBlock(styles, /(?:^|[\r\n])\.path-main\s+strong\s*\{/).replace(/\s+/g, '')
+
+    expect(textButtonBlock).toContain('text-decoration:none')
+    expect(pathRowBlock).toContain('text-decoration:none')
+    expect(pathRowBlock).toContain('color:var(--text)')
+    expect(pathMainStrongBlock).toContain('color:var(--text)')
+  })
+
+  it('uses unified deep-green accent tokens on dashboard daily activity bars', () => {
+    const styles = style('styles.css')
+    const barFillBlock = extractCssBlock(styles, /\.bar-track\s+i\s*\{/).replace(/\s+/g, '')
+    const barTodayBlock = extractCssBlock(styles, /\.bar-track\s+i\.today\s*\{/).replace(/\s+/g, '')
+
+    expect(barFillBlock).toContain('background:var(--accent)')
+    expect(barTodayBlock).toContain('background:var(--accent-strong)')
+  })
+
+  it('unifies native single-select trigger styling across themes and keeps async refresh bars out of layout flow', () => {
+    const ds = style('styles-design-system.css')
+    const rootBlock = extractCssBlock(ds, /:root\s*\{/)
+    const darkBlock = extractCssBlock(ds, /html\[data-theme="dark"\]\s*\{/)
+    const refreshBarBlock = extractCssBlock(ds, /\.async-boundary-bar\s*\{/).replace(/\s+/g, '')
+
+    expect(rootBlock).toContain('--z-select:')
+    expect(rootBlock).toContain('--select-chevron:')
+    expect(rootBlock).toContain('--select-chevron-open:')
+    expect(darkBlock).toContain('--select-chevron:')
+    expect(darkBlock).toContain('--select-chevron-open:')
+    expect(ds).toContain(':root select:not([multiple]):not([size]):not([data-native-select])')
+    expect(ds).toContain('[data-select-open="true"]')
+    expect(ds).not.toMatch(/:where\([^)]*\bselect\b[^)]*\):focus-visible\{outline:2px/)
+    expect(refreshBarBlock).toContain('position:absolute')
+    expect(refreshBarBlock).not.toContain('margin-bottom:')
+  })
+
+  it('prevents wheel scroll lock on CourseView floating actions dock and animates course switches upward safely', () => {
+    const courseSfc = style('views/CourseView.vue')
+    const desktopDockMatch = courseSfc.match(/@media\(min-width:1181px\)\{[\s\S]*?\.study-floating-actions\{([^}]*)\}/)
+    expect(desktopDockMatch).not.toBeNull()
+    const dockRule = desktopDockMatch![1].replace(/\s+/g, '')
+    expect(dockRule).toContain('overscroll-behavior-y:auto')
+    expect(dockRule).not.toContain('overscroll-behavior:contain')
+    expect(courseSfc).toContain('.study-floating-clip{overflow:clip;')
+    expect(courseSfc).toContain('.is-course-rise-a .study-outline,.is-course-rise-b .study-outline{overflow:clip}')
+    expect(courseSfc).toContain('course-rise-in-a')
+    expect(courseSfc).toContain('translate3d(0,16px,0)')
+
+    const handoutSfc = style('components/StudyPortfolioHandoutPanel.vue')
+    const noteBodyClip = extractCssBlock(handoutSfc, /\.handout-note-body-clip\s*\{/).replace(/\s+/g, '')
+    expect(noteBodyClip).toContain('overflow:clip')
+
+    const navSublist = extractCssBlock(style('styles.css'), /\.nav-sublist\s*\{/).replace(/\s+/g, '')
+    expect(navSublist).toContain('overflow-y:clip')
+
+    const notesSfc = style('views/NotesAndBookmarksView.vue')
+    const notesStageClip = extractCssBlock(notesSfc, /\.notes-stage-clip\s*\{/).replace(/\s+/g, '')
+    expect(notesStageClip).toContain('overflow:clip')
+    expect(notesSfc).toContain('notes-stage-swap-a')
+    expect(notesSfc).toContain('notes-stage-swap-b')
+    expect(notesSfc).toContain('@media (prefers-reduced-motion: no-preference)')
+
+    const cycleDeckSfc = style('components/CycleExpandCards.vue')
+    expect(cycleDeckSfc).toContain('transition: height 280ms var(--ease-out-expo)')
+  })
+
+  it('guards ContentSwapStage contract and ensures every tablist and deck view switch uses animated transitions', () => {
+    const swapSfc = style('components/ContentSwapStage.vue')
+    expect(swapSfc).toContain('overflow: clip')
+    expect(swapSfc).toContain('@media (prefers-reduced-motion: no-preference)')
+    expect(swapSfc).not.toMatch(/!important/i)
+    expect(swapSfc).not.toMatch(/transition\s*:\s*all\b/i)
+
+    const srcDir = resolve(process.cwd(), 'src')
+    const offenders: string[] = []
+    for (const file of collectFiles(srcDir, ['.vue'])) {
+      const content = readFileSync(file, 'utf8')
+      const hasSwitch = content.includes('role="tablist"') || content.includes('useDeckViewMode')
+      if (!hasSwitch) continue
+      const hasTransition = /ContentSwapStage|notes-stage-swap|deck-slide-|checkin-tab-panel|cycle-deck-stage/.test(content)
+      if (!hasTransition) {
+        offenders.push(relative(srcDir, file))
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('keeps sidebar entrance on nav-group-items container, animates StudyPlan forecast bars via scaleY, and supports fast-rise fallback in SkeletonCrossfade', () => {
+    const appSfc = style('App.vue')
+    expect(appSfc).toContain('class="nav-group-items sidebar-nav-enter"')
+    expect(appSfc).not.toContain('class="nav-group-wrap sidebar-nav-enter"')
+
+    const squashDirective = style('directives/vSquashTrack.ts')
+    expect(squashDirective).toContain("addEventListener('animationend', runtime.onMotionEnd, true)")
+    expect(squashDirective).toContain('document.fonts?.ready')
+
+    const planSfc = style('views/StudyPlanView.vue')
+    expect(planSfc).toContain('transform:scaleY(0)')
+    expect(planSfc).toContain('.is-chart-in-view .plan-forecast-fill{transform:scaleY(1)}')
+
+    const crossfadeSfc = style('components/SkeletonCrossfade.vue')
+    expect(crossfadeSfc).toContain('is-fast-rise')
+    expect(style('styles-design-system.css')).toContain('@keyframes skeleton-fast-rise')
+  })
+
+  it('keeps TutorView topbar containers unclipped so episodic memory popover and more HoverMenu remain visible', () => {
+    const tutorSfc = style('views/TutorView.vue')
+    const headerBlock = extractCssBlock(tutorSfc, /\.tutor-canvas-header\s*\{/).replace(/\s+/g, '')
+    const topbarRightBlock = extractCssBlock(tutorSfc, /\.tutor-topbar-right\s*\{/).replace(/\s+/g, '')
+
+    expect(headerBlock).toContain('position:relative')
+    expect(headerBlock).toContain('z-index:var(--z-popover)')
+    expect(topbarRightBlock).toContain('overflow:visible')
+    expect(topbarRightBlock).not.toMatch(/overflow(?:-[xy])?\s*:\s*(?:hidden|clip|auto|scroll)/)
+  })
+
+  it('prevents double focus rings on native text inputs and textareas across all pages', () => {
+    const ds = style('styles-design-system.css')
+    expect(ds).not.toMatch(/:where\([^)]*\b(?:input|textarea)\b(?!:is\([^)]*checkbox)[^)]*\):focus-visible\{outline:2px/)
+    expect(ds).toContain(':where(:is(.app-shell,.login-page) :is(input:not([type=checkbox],[type=radio],[type=range],[type=hidden],[type=file]),select,textarea)):is(:focus,:focus-visible){border-color:var(--accent);box-shadow:var(--focus-ring-soft);outline:none;outline-offset:0}')
+  })
 })

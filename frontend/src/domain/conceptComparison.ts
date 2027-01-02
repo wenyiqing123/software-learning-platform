@@ -229,6 +229,33 @@ export function compareConcepts(
   }
 }
 
+/**
+ * 原地对调已有双概念对比结果（与重新以对调顺序执行 compareConcepts 数学等价），
+ * 避免对调已查概念时触发冗余网络请求与矩阵卸载造成的页面抖动。
+ */
+export function swapComparisonResult(result: ConceptComparisonResult): ConceptComparisonResult {
+  return {
+    leftEntity: result.rightEntity,
+    rightEntity: result.leftEntity,
+    sameEntity: result.sameEntity,
+    leftAvailable: result.rightAvailable,
+    rightAvailable: result.leftAvailable,
+    directLinks: result.directLinks.map((edge) => ({
+      ...edge,
+      direction: edge.direction === 'left-to-right' ? 'right-to-left' : 'left-to-right',
+    })),
+    sharedNeighbors: result.sharedNeighbors.map((item) => ({
+      entity: item.entity,
+      leftPredicates: [...item.rightPredicates],
+      rightPredicates: [...item.leftPredicates],
+    })),
+    leftExclusive: result.rightExclusive.map((rel) => ({ ...rel })),
+    rightExclusive: result.leftExclusive.map((rel) => ({ ...rel })),
+    leftTripleCount: result.rightTripleCount,
+    rightTripleCount: result.leftTripleCount,
+  }
+}
+
 export function buildConceptCompareTutorPrompt(comparison: ConceptComparisonResult): string {
   const summaryParts = [
     `直接关联 ${comparison.directLinks.length} 条`,

@@ -5,9 +5,11 @@ import BlackBoxTestLabPanel from './BlackBoxTestLabPanel.vue'
 import InteractiveDebugLabPanel from './InteractiveDebugLabPanel.vue'
 import SrsAmbiguityClinicPanel from './SrsAmbiguityClinicPanel.vue'
 import KgParsonsPuzzlePanel from './KgParsonsPuzzlePanel.vue'
+import ContentSwapStage from './ContentSwapStage.vue'
 import { vSquashTrack } from '../directives/vSquashTrack'
 
 export type SeStudioSubTab = 'blackbox-test' | 'srs-clinic' | 'parsons' | 'debug-lab'
+const SUB_TAB_ORDER: readonly SeStudioSubTab[] = ['blackbox-test', 'srs-clinic', 'parsons', 'debug-lab']
 
 const props = withDefaults(
   defineProps<{
@@ -99,12 +101,14 @@ watch(
     </header>
 
     <div class="se-studio-body">
-      <KeepAlive>
-        <BlackBoxTestLabPanel v-if="activeSubTab === 'blackbox-test'" />
-        <SrsAmbiguityClinicPanel v-else-if="activeSubTab === 'srs-clinic'" />
-        <InteractiveDebugLabPanel v-else-if="activeSubTab === 'debug-lab'" />
-        <KgParsonsPuzzlePanel v-else />
-      </KeepAlive>
+      <ContentSwapStage :swap-key="activeSubTab" :order="SUB_TAB_ORDER">
+        <KeepAlive>
+          <BlackBoxTestLabPanel v-if="activeSubTab === 'blackbox-test'" />
+          <SrsAmbiguityClinicPanel v-else-if="activeSubTab === 'srs-clinic'" />
+          <InteractiveDebugLabPanel v-else-if="activeSubTab === 'debug-lab'" />
+          <KgParsonsPuzzlePanel v-else />
+        </KeepAlive>
+      </ContentSwapStage>
     </div>
   </section>
 </template>

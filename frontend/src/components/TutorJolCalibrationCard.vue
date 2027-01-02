@@ -4,6 +4,7 @@ import { CheckCircle2, EyeOff, RotateCcw, ShieldAlert, Sparkles } from '@lucide/
 import { learningApi } from '../api/client'
 import type { JolCalibrationResponse } from '../api/types'
 import { buildSingleTurnCalibrationCheck, type GraphTripleFact } from '../domain/kgTripleQuiz'
+import ContentSwapStage from './ContentSwapStage.vue'
 
 const props = withDefaults(defineProps<{
   knowledgePoint?: string
@@ -23,6 +24,7 @@ const emit = defineEmits<{
 }>()
 
 const CONFIDENCE_LEVELS = [25, 50, 75, 100] as const
+const JOL_PHASE_ORDER = ['idle', 'masked-quiz', 'done'] as const
 
 const phase = ref<'idle' | 'masked-quiz' | 'done'>('idle')
 const selectedConfidence = ref<number | null>(null)
@@ -181,7 +183,12 @@ onBeforeUnmount(() => {
     data-testid="tutor-jol-calibration-card"
     aria-label="学习判断脱辅微校准"
   >
-    <div v-if="phase === 'idle'" class="jol-idle-bar">
+    <ContentSwapStage
+      :swap-key="phase"
+      :order="JOL_PHASE_ORDER"
+      variant="rise"
+    >
+      <div v-if="phase === 'idle'" class="jol-idle-bar">
       <span class="jol-idle-title">
         <Sparkles :size="13" aria-hidden="true" />
         <span>10 秒脱辅自测 · 先评估你对本段核心联系的把握度：</span>
@@ -272,6 +279,7 @@ onBeforeUnmount(() => {
       </p>
       <p class="jol-result-feedback">{{ calibrationResult.feedbackMessage }}</p>
     </div>
+    </ContentSwapStage>
   </section>
 </template>
 

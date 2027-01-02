@@ -6,6 +6,7 @@ import { ArrowRight, BookOpen, Check } from '@lucide/vue'
 import { apiError, type Course, type MicroLessonDraft } from '../api/client'
 import { courseDomainApi } from '../api/domainServices'
 import AsyncContentBoundary from '../components/AsyncContentBoundary.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import LearningContextActions from '../components/LearningContextActions.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
 import MicroLessonEvidenceTopology from '../components/MicroLessonEvidenceTopology.vue'
@@ -38,8 +39,9 @@ const activeTripleIndex = ref<number | null>(0)
 const lessonMasked = ref(false)
 let lessonLoadSeq = 0
 let loadedLessonKey = ''
-let hydrating = true
+const hydrating = ref(true)
 const initProgress = useObservableProgress({ mode: 'stepped', delayMs: 150, completeHoldMs: 360 })
+const sectionOrder = computed(() => sections.value.map(s => s.id))
 const currentSection = computed(() => sections.value.find(s => s.id === sectionId.value))
 const sectionCompleted = computed(() => Boolean(currentSection.value?.completed))
 const activeTriple = computed(() => {
@@ -94,7 +96,7 @@ async function loadLesson() {
     lesson.value = undefined
     loadedLessonKey = ''
     error.value = ''
-    if (!hydrating) loading.value = false
+    if (!hydrating.value) loading.value = false
     return
   }
   const targetCourseId = courseId.value
@@ -104,7 +106,7 @@ async function loadLesson() {
     lesson.value = undefined
     loadedLessonKey = ''
   }
-  if (!hydrating) {
+  if (!hydrating.value) {
     loading.value = true
   }
   try {
@@ -124,7 +126,7 @@ async function loadLesson() {
     }
     error.value = apiError(cause, '证据微课暂时无法加载，请稍后重试。')
   } finally {
-    if (seq === lessonLoadSeq && !hydrating) {
+    if (seq === lessonLoadSeq && !hydrating.value) {
       loading.value = false
     }
   }
@@ -185,7 +187,7 @@ watch(() => [route?.query?.courseId, route?.query?.sectionId, route?.query?.know
   }
 })
 watch(courseId, async (next, prev) => {
-  if (hydrating) return
+  if (hydrating.value) return
   lessonMasked.value = false
   activeTripleIndex.value = 0
   if (prev !== undefined && next !== prev) sectionId.value = undefined
@@ -195,7 +197,7 @@ watch(courseId, async (next, prev) => {
   await loadLesson()
 })
 watch(sectionId, () => {
-  if (hydrating) return
+  if (hydrating.value) return
   lessonMasked.value = false
   activeTripleIndex.value = 0
   completeNotice.value = ''
@@ -216,7 +218,7 @@ onMounted(async () => {
     initProgress.setSteps(3, 3, '证据微课加载完成')
     initProgress.complete({ label: '证据微课加载完成' })
   } finally {
-    hydrating = false
+    hydrating.value = false
     loading.value = false
   }
 })
@@ -237,109 +239,121 @@ onMounted(async () => {
       size="thin"
     />
     <section class="micro-selector"><label>课程<select v-model.number="courseId" aria-label="微课课程"><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.name }} · {{ course.term }}</option></select></label><label>小节<select v-model.number="sectionId" aria-label="微课小节"><option v-for="section in sections" :key="section.id" :value="section.id">{{ section.title }}</option></select></label></section>
-    <AsyncContentBoundary
-      :loading="loading"
-      :has-data="Boolean(lesson)"
-      :error="error"
-      :empty="!loading && !lesson && !error"
-      skeleton="lesson"
-      min-height="340px"
-      loading-title="正在加载证据微课"
-      loading-text="正在读取已发布的课程微课和图谱证据，请稍候。"
-      empty-title="本小节暂未发布证据微课"
-      empty-text="请切换其他课程小节，或先阅读本节课程原文。"
-      empty-action-label="查看本小节课程原文"
-      @retry="loadLesson"
-      @action="openCourseSection"
+    <ContentSwapStage
+      :swap-key="lesson?.sectionId ?? sectionId"
+      :order="sectionOrder"
+      variant="slide"
+      :disabled="hydrating"
     >
-      <article v-if="lesson" class="content-section lesson-content">
-        <header class="lesson-heading">
-          <p class="eyebrow">{{ lesson.status === 'PUBLISHED' ? '已发布' : lesson.status }}</p>
-          <h2>{{ lesson.title }}</h2>
-        </header>
-        <section class="lesson-grid">
-          <div><h3>学习目标</h3><ul><li v-for="item in lesson.objectives" :key="item">{{ item }}</li></ul></div>
-          <div><h3>先修知识</h3><ul v-if="lesson.prerequisites.length"><li v-for="item in lesson.prerequisites" :key="item.id">{{ item.name }}</li></ul><p v-else>暂无先修知识记录。</p></div>
-        </section>
-        <div
-          class="lesson-maskable-zone"
-          :class="{ 'is-jol-masked': lessonMasked }"
-          data-testid="micro-lesson-maskable"
-        >
-          <MarkdownContent :content="lesson.generatedText" />
-          <section class="evidence-panel">
-            <div class="lesson-evidence-heading"><h3>关键三元组</h3><span>来源图谱实体：{{ lesson.evidence?.graphEntity }} · {{ lesson.evidence?.tripleCount || 0 }} 条（点击定位图谱）</span></div>
-            <MicroLessonEvidenceTopology
-              v-if="lesson.triples.length"
-              :graph-entity="lesson.evidence?.graphEntity"
-              :triples="lesson.triples"
-              :active-index="activeTripleIndex"
-              @select-triple="activeTripleIndex = $event"
-              @open-graph="openTripleInGraph"
-            />
-            <p
-              v-if="linkedLessonExcerpt && activeTriple"
-              class="lesson-linked-excerpt"
-              data-testid="micro-lesson-linked-excerpt"
-            >
-              <strong>正文证据联动（{{ activeTriple.subject }} → {{ activeTriple.predicate }} → {{ activeTriple.object }}）：</strong>
-              <span>「{{ linkedLessonExcerpt }}。」</span>
-            </p>
-            <ul>
-              <li
-                v-for="(item, idx) in lesson.triples"
-                :key="item.subject + item.predicate + item.object"
-                class="lesson-triple-item"
-                :class="{ 'is-active': activeTripleIndex === idx }"
-              >
-                <button type="button" class="text-button triple-link-btn" @click="activeTripleIndex = idx; openTripleInGraph(item.subject)">
-                  {{ item.subject }} — {{ item.predicate }} — {{ item.object }}
-                </button>
-              </li>
-            </ul>
+      <AsyncContentBoundary
+        :loading="loading"
+        :has-data="Boolean(lesson)"
+        :error="error"
+        :empty="!loading && !lesson && !error"
+        skeleton="lesson"
+        min-height="340px"
+        loading-title="正在加载证据微课"
+        loading-text="正在读取已发布的课程微课和图谱证据，请稍候。"
+        empty-title="本小节暂未发布证据微课"
+        empty-text="请切换其他课程小节，或先阅读本节课程原文。"
+        empty-action-label="查看本小节课程原文"
+        @retry="loadLesson"
+        @action="openCourseSection"
+      >
+        <article v-if="lesson" class="content-section lesson-content">
+          <header class="lesson-heading">
+            <p class="eyebrow">{{ lesson.status === 'PUBLISHED' ? '已发布' : lesson.status }}</p>
+            <h2>{{ lesson.title }}</h2>
+          </header>
+          <section class="lesson-grid">
+            <div><h3>学习目标</h3><ul><li v-for="item in lesson.objectives" :key="item">{{ item }}</li></ul></div>
+            <div><h3>先修知识</h3><ul v-if="lesson.prerequisites.length"><li v-for="item in lesson.prerequisites" :key="item.id">{{ item.name }}</li></ul><p v-else>暂无先修知识记录。</p></div>
           </section>
-        </div>
-        <section v-if="lesson.commonErrors.length || lesson.selfTests.length" class="lesson-grid lesson-callout-grid">
-          <div v-if="lesson.commonErrors.length"><h3>常见错误</h3><ul><li v-for="item in lesson.commonErrors" :key="item.stem">{{ item.stem }}<small>{{ item.explanation }}</small></li></ul></div>
-          <div v-if="lesson.selfTests.length"><h3>自测题</h3><ul class="self-test-list"><li v-for="item in lesson.selfTests" :key="item.questionId"><button type="button" class="text-button self-test-btn" @click="openSelfTest(item.questionId)"><span>{{ item.stem }}</span><ArrowRight :size="13" aria-hidden="true" /></button></li></ul></div>
-        </section>
-        <footer class="lesson-closure-footer">
-          <TutorJolCalibrationCard
-            v-if="lesson.triples.length >= 2"
-            :knowledge-point="lesson.title"
-            :triples="lesson.triples"
-            :seed="`ml-${lesson.id}`"
-            @mask-change="lessonMasked = $event"
-          />
-          <div class="lesson-closure-actions">
-            <button
-              type="button"
-              class="button button-small"
-              :class="sectionCompleted ? 'button-outline' : 'button-dark'"
-              :disabled="completing"
-              data-testid="micro-lesson-complete-btn"
-              @click="completeMicroLesson"
-            >
-              <Check :size="14" aria-hidden="true" />
-              <span>{{ completing ? '保存中…' : (sectionCompleted ? '已完成本节微课学习' : '完成本节微课学习') }}</span>
-            </button>
-            <button type="button" class="button button-outline button-small" data-testid="micro-lesson-back-course" @click="openCourseSection">
-              <BookOpen :size="14" aria-hidden="true" />
-              <span>返回课程小节原文</span>
-            </button>
+          <div
+            class="lesson-maskable-zone"
+            :class="{ 'is-jol-masked': lessonMasked }"
+            data-testid="micro-lesson-maskable"
+          >
+            <MarkdownContent :content="lesson.generatedText" />
+            <section class="evidence-panel">
+              <div class="lesson-evidence-heading"><h3>关键三元组</h3><span>来源图谱实体：{{ lesson.evidence?.graphEntity }} · {{ lesson.evidence?.tripleCount || 0 }} 条（点击定位图谱）</span></div>
+              <MicroLessonEvidenceTopology
+                v-if="lesson.triples.length"
+                :graph-entity="lesson.evidence?.graphEntity"
+                :triples="lesson.triples"
+                :active-index="activeTripleIndex"
+                @select-triple="activeTripleIndex = $event"
+                @open-graph="openTripleInGraph"
+              />
+              <ContentSwapStage
+                v-if="linkedLessonExcerpt && activeTriple"
+                :swap-key="activeTripleIndex"
+                variant="rise"
+              >
+                <p
+                  class="lesson-linked-excerpt"
+                  data-testid="micro-lesson-linked-excerpt"
+                >
+                  <strong>正文证据联动（{{ activeTriple.subject }} → {{ activeTriple.predicate }} → {{ activeTriple.object }}）：</strong>
+                  <span>「{{ linkedLessonExcerpt }}。」</span>
+                </p>
+              </ContentSwapStage>
+              <ul>
+                <li
+                  v-for="(item, idx) in lesson.triples"
+                  :key="item.subject + item.predicate + item.object"
+                  class="lesson-triple-item"
+                  :class="{ 'is-active': activeTripleIndex === idx }"
+                >
+                  <button type="button" class="text-button triple-link-btn" @click="activeTripleIndex = idx; openTripleInGraph(item.subject)">
+                    {{ item.subject }} — {{ item.predicate }} — {{ item.object }}
+                  </button>
+                </li>
+              </ul>
+            </section>
           </div>
-          <p v-if="completeNotice" class="lesson-complete-notice" role="status" data-testid="micro-lesson-complete-notice">{{ completeNotice }}</p>
-          <LearningContextActions
-            :context="{
-              courseId,
-              sectionId,
-              knowledgePointId: lesson.evidence?.knowledgePointId ?? currentSection?.knowledgePointId,
-              entity: lesson.evidence?.graphEntity ?? currentSection?.graphEntity
-            }"
-          />
-        </footer>
-      </article>
-    </AsyncContentBoundary>
+          <section v-if="lesson.commonErrors.length || lesson.selfTests.length" class="lesson-grid lesson-callout-grid">
+            <div v-if="lesson.commonErrors.length"><h3>常见错误</h3><ul><li v-for="item in lesson.commonErrors" :key="item.stem">{{ item.stem }}<small>{{ item.explanation }}</small></li></ul></div>
+            <div v-if="lesson.selfTests.length"><h3>自测题</h3><ul class="self-test-list"><li v-for="item in lesson.selfTests" :key="item.questionId"><button type="button" class="text-button self-test-btn" @click="openSelfTest(item.questionId)"><span>{{ item.stem }}</span><ArrowRight :size="13" aria-hidden="true" /></button></li></ul></div>
+          </section>
+          <footer class="lesson-closure-footer">
+            <TutorJolCalibrationCard
+              v-if="lesson.triples.length >= 2"
+              :knowledge-point="lesson.title"
+              :triples="lesson.triples"
+              :seed="`ml-${lesson.id}`"
+              @mask-change="lessonMasked = $event"
+            />
+            <div class="lesson-closure-actions">
+              <button
+                type="button"
+                class="button button-small"
+                :class="sectionCompleted ? 'button-outline' : 'button-dark'"
+                :disabled="completing"
+                data-testid="micro-lesson-complete-btn"
+                @click="completeMicroLesson"
+              >
+                <Check :size="14" aria-hidden="true" />
+                <span>{{ completing ? '保存中…' : (sectionCompleted ? '已完成本节微课学习' : '完成本节微课学习') }}</span>
+              </button>
+              <button type="button" class="button button-outline button-small" data-testid="micro-lesson-back-course" @click="openCourseSection">
+                <BookOpen :size="14" aria-hidden="true" />
+                <span>返回课程小节原文</span>
+              </button>
+            </div>
+            <p v-if="completeNotice" class="lesson-complete-notice" role="status" data-testid="micro-lesson-complete-notice">{{ completeNotice }}</p>
+            <LearningContextActions
+              :context="{
+                courseId,
+                sectionId,
+                knowledgePointId: lesson.evidence?.knowledgePointId ?? currentSection?.knowledgePointId,
+                entity: lesson.evidence?.graphEntity ?? currentSection?.graphEntity
+              }"
+            />
+          </footer>
+        </article>
+      </AsyncContentBoundary>
+    </ContentSwapStage>
   </div>
 </template>
 

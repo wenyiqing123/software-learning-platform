@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import ContentSwapStage from './ContentSwapStage.vue'
 
 const props = defineProps<{ courses: any[]; selectedCourse: any; courseId: number | null; courseLoading: boolean; saving: boolean; points: any[]; questions: any[]; filteredQuestions: any[]; pointNames: Map<number, string>; types: Record<string, string>; search: string; editQuestionId: number | null; questionDraft: any }>()
 const emit = defineEmits<{ selectCourse: [value: number]; updateSearch: [value: string]; editQuestion: [question: any]; toggleQuestion: [question: any]; resetQuestion: []; changeType: []; toggleAnswer: [key: string]; removeOption: [key: string]; addOption: []; saveQuestion: [] }>()
@@ -43,7 +44,15 @@ watch(() => props.courseId, () => {
         <select v-model="pointFilter" aria-label="按知识点筛选"><option value="ALL">全部知识点</option><option v-for="point in points" :key="point.id" :value="point.id">{{ point.name }}</option></select>
         <select v-model="statusFilter" aria-label="按状态筛选"><option value="ALL">全部状态</option><option value="ENABLED">仅已启用</option><option value="DISABLED">仅已停用</option></select>
       </div>
-      <p class="form-hint">共 {{ questions.length }} 题 · 筛选命中 {{ refinedQuestions.length }} 题 · {{ points.filter(p => p.enabled).length }} 个可用知识点</p><div v-if="!pagedQuestions.length" class="admin-empty">{{ search || typeFilter !== 'ALL' || pointFilter !== 'ALL' || statusFilter !== 'ALL' ? '未找到匹配题目。' : '当前课程暂无题目。' }}</div><article v-for="question in pagedQuestions" :key="question.id" class="question-row"><div class="question-meta"><span>{{ types[question.type] || question.type }}</span><span>难度 {{ question.difficulty }}</span><span>{{ pointNames.get(question.knowledgePointId) || '未映射知识点' }}</span><span class="status-label" :class="{ disabled: !question.enabled }">{{ question.enabled ? '启用' : '停用' }}</span></div><h3>{{ question.stem }}</h3><p>答案：{{ question.answer.join('、') }}</p><div class="row-actions"><button class="text-button" :disabled="saving || !selectedCourse.enabled" @click="emit('editQuestion', question)">编辑题目</button><button class="text-button" :disabled="saving || (!question.enabled && !selectedCourse.enabled)" @click="emit('toggleQuestion', question)">{{ question.enabled ? '停用' : '启用' }}</button></div></article>
+      <p class="form-hint">共 {{ questions.length }} 题 · 筛选命中 {{ refinedQuestions.length }} 题 · {{ points.filter(p => p.enabled).length }} 个可用知识点</p>
+      <ContentSwapStage
+        :swap-key="`${typeFilter}-${pointFilter}-${statusFilter}-${currentPage}`"
+        :filter-key="search.trim()"
+        variant="rise"
+      >
+        <div v-if="!pagedQuestions.length" class="admin-empty">{{ search || typeFilter !== 'ALL' || pointFilter !== 'ALL' || statusFilter !== 'ALL' ? '未找到匹配题目。' : '当前课程暂无题目。' }}</div>
+        <article v-for="question in pagedQuestions" :key="question.id" class="question-row"><div class="question-meta"><span>{{ types[question.type] || question.type }}</span><span>难度 {{ question.difficulty }}</span><span>{{ pointNames.get(question.knowledgePointId) || '未映射知识点' }}</span><span class="status-label" :class="{ disabled: !question.enabled }">{{ question.enabled ? '启用' : '停用' }}</span></div><h3>{{ question.stem }}</h3><p>答案：{{ question.answer.join('、') }}</p><div class="row-actions"><button class="text-button" :disabled="saving || !selectedCourse.enabled" @click="emit('editQuestion', question)">编辑题目</button><button class="text-button" :disabled="saving || (!question.enabled && !selectedCourse.enabled)" @click="emit('toggleQuestion', question)">{{ question.enabled ? '停用' : '启用' }}</button></div></article>
+      </ContentSwapStage>
       <div v-if="totalPages > 1" class="question-pagination" data-testid="question-pagination">
         <span>第 {{ currentPage }} / {{ totalPages }} 页</span>
         <button type="button" class="button button-outline button-small" :disabled="currentPage <= 1" @click="currentPage--">上一页</button>

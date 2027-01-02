@@ -5,6 +5,7 @@ import { Download, Flame, Sparkles } from '@lucide/vue'
 import type { MisconceptionOverlayNode, MisconceptionOverlayResponse } from '../api/types'
 import { triggerMarkdownDownload } from '../domain/studyExport'
 import { buildTeachingFeedbackRoute } from '../domain/teachingFeedback'
+import ContentSwapStage from './ContentSwapStage.vue'
 
 const props = defineProps<{
   overlay: MisconceptionOverlayResponse
@@ -15,10 +16,12 @@ const selectedId = ref<number | null>(null)
 const markerId = `overlay-arrow-${Math.random().toString(36).slice(2, 8)}`
 
 const topNodes = computed(() => props.overlay.nodes.slice(0, 8))
+const nodeIds = computed(() => topNodes.value.map((n) => n.knowledgePointId))
 const selectedNode = computed<MisconceptionOverlayNode | null>(() => {
   if (!topNodes.value.length) return null
   return topNodes.value.find((n) => n.knowledgePointId === selectedId.value) ?? topNodes.value[0]
 })
+const activeNodeId = computed(() => selectedNode.value?.knowledgePointId ?? selectedId.value)
 
 function nodePosition(idx: number, total: number) {
   const cols = Math.min(4, Math.max(1, total))
@@ -152,7 +155,14 @@ function exportBrief() {
         </g>
       </svg>
 
-      <article v-if="selectedNode" class="overlay-detail" data-testid="overlay-selected-detail">
+      <ContentSwapStage
+        v-if="selectedNode"
+        class="overlay-detail-stage"
+        :swap-key="activeNodeId"
+        :order="nodeIds"
+        variant="slide"
+      >
+        <article class="overlay-detail" data-testid="overlay-selected-detail">
         <div class="overlay-detail-head">
           <strong>{{ selectedNode.knowledgePointName }}</strong>
           <span class="overlay-heat-pill" :class="heatClass(selectedNode.heatScore)">风险热度 {{ selectedNode.heatScore }}</span>
@@ -170,7 +180,8 @@ function exportBrief() {
             <span>直达变式题工厂</span>
           </button>
         </div>
-      </article>
+        </article>
+      </ContentSwapStage>
     </div>
 
     <p v-if="!overlay.edges.length" class="overlay-edge-hint">当前高频薄弱知识点间暂无直接先修传导边（仅展示真实先修拓扑关系）。</p>
@@ -300,7 +311,17 @@ function exportBrief() {
   font-size: var(--fs-caption);
   fill: var(--text-muted);
 }
+.overlay-detail-stage {
+  display: flex;
+  min-width: 0;
+}
+.overlay-detail-stage :deep(.content-swap-body) {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
 .overlay-detail {
+  flex: 1;
   display: grid;
   align-content: start;
   gap: 8px;

@@ -7,6 +7,7 @@ import SectionHeading from '../components/SectionHeading.vue'
 import { experimentCsv, experimentJson, type ExperimentExportRun } from '../domain/experimentExport'
 import CycleExpandCards from '../components/CycleExpandCards.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import ExperimentComparisonCharts from '../components/ExperimentComparisonCharts.vue'
 import ExperimentResultGrid from '../components/ExperimentResultGrid.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
@@ -167,6 +168,9 @@ watch(batchElapsedSeconds, () => {
 
 // Tab 分段支持：run（实验与结果）、summary（个人统计）、history（实验历史）
 type ExperimentTab = 'run' | 'summary' | 'history'
+const EXPERIMENT_TAB_ORDER: ReadonlyArray<ExperimentTab> = ['run', 'summary', 'history']
+const HISTORY_VIEW_ORDER = ['list', 'deck'] as const
+const fixedCasesFilterKey = computed(() => fixedSuite.value?.cases?.map(c => c.caseId).join(',') ?? '')
 const { viewMode: historyViewMode } = useDeckViewMode('slp-view-mode-exp-history', 'list')
 const activeTab = ref<ExperimentTab>(
   typeof route?.query?.expTab === 'string' && ['run', 'summary', 'history'].includes(route.query.expTab)
@@ -672,6 +676,12 @@ defineExpose({
       </button>
     </div>
 
+    <ContentSwapStage
+      :swap-key="activeTab"
+      :order="EXPERIMENT_TAB_ORDER"
+      variant="slide"
+      :disabled="isStudentMode"
+    >
     <!-- 选项卡 1：对比实验输入与本次结果 -->
     <div v-show="isStudentMode || activeTab === 'run'" role="tabpanel" :aria-labelledby="isStudentMode ? undefined : 'tab-btn-run'" class="tab-panel-container">
       <details v-if="!isStudentMode" class="experiment-methods">
@@ -695,44 +705,50 @@ defineExpose({
           </div>
         </div>
 
-        <ContentSkeleton v-if="fixedSuiteLoading" variant="cards" :rows="2" :delay-ms="150" label="正在加载固定实验案例目录" />
-        <div v-else-if="fixedSuiteError" class="inline-notice" role="alert">
-          <CircleHelp :size="16" />
-          <span>{{ fixedSuiteError }}</span>
-          <button type="button" class="text-button retry-btn" @click="loadFixedSuite">重试加载</button>
-        </div>
-        <div v-else-if="fixedSuite && fixedSuite.cases.length" class="fixed-cases-grid">
-          <div
-            v-for="item in fixedSuite.cases"
-            :key="item.caseId"
-            class="fixed-case-card"
-            :class="{ selected: isCaseSelected(item.caseId) }"
-          >
-            <div class="case-card-header">
-              <label class="case-select-label">
-                <input
-                  type="checkbox"
-                  v-model="selectedCaseIds"
-                  :value="item.caseId"
-                  :disabled="batchRunning"
-                />
-                <span class="case-id">{{ item.caseId }}</span>
-              </label>
-              <span class="case-meta-tag">{{ item.sourceSection }} · {{ item.knowledgePoint }}<template v-if="item.factCountTier"> · {{ item.factCountTier }}</template><template v-if="formatLearnerScenarioLabel(item.learnerScenarioState)"> · {{ formatLearnerScenarioLabel(item.learnerScenarioState) }}</template></span>
-            </div>
-            <p class="case-question">{{ item.question }}</p>
-            <div class="case-card-actions">
-              <button
-                type="button"
-                class="text-button fill-btn"
-                title="将该题目填入单题实验输入框"
-                @click="fillSingleRun(item)"
-              >
-                填入单题输入
-              </button>
+        <ContentSwapStage
+          :swap-key="experimentType"
+          :filter-key="fixedCasesFilterKey"
+          variant="rise"
+        >
+          <ContentSkeleton v-if="fixedSuiteLoading" variant="cards" :rows="2" :delay-ms="150" label="正在加载固定实验案例目录" />
+          <div v-else-if="fixedSuiteError" class="inline-notice" role="alert">
+            <CircleHelp :size="16" />
+            <span>{{ fixedSuiteError }}</span>
+            <button type="button" class="text-button retry-btn" @click="loadFixedSuite">重试加载</button>
+          </div>
+          <div v-else-if="fixedSuite && fixedSuite.cases.length" class="fixed-cases-grid">
+            <div
+              v-for="item in fixedSuite.cases"
+              :key="item.caseId"
+              class="fixed-case-card"
+              :class="{ selected: isCaseSelected(item.caseId) }"
+            >
+              <div class="case-card-header">
+                <label class="case-select-label">
+                  <input
+                    type="checkbox"
+                    v-model="selectedCaseIds"
+                    :value="item.caseId"
+                    :disabled="batchRunning"
+                  />
+                  <span class="case-id">{{ item.caseId }}</span>
+                </label>
+                <span class="case-meta-tag">{{ item.sourceSection }} · {{ item.knowledgePoint }}<template v-if="item.factCountTier"> · {{ item.factCountTier }}</template><template v-if="formatLearnerScenarioLabel(item.learnerScenarioState)"> · {{ formatLearnerScenarioLabel(item.learnerScenarioState) }}</template></span>
+              </div>
+              <p class="case-question">{{ item.question }}</p>
+              <div class="case-card-actions">
+                <button
+                  type="button"
+                  class="text-button fill-btn"
+                  title="将该题目填入单题实验输入框"
+                  @click="fillSingleRun(item)"
+                >
+                  填入单题输入
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </ContentSwapStage>
 
         <!-- 批量运行控制条与结果进度 -->
         <div class="batch-runner-toolbar">
@@ -1005,48 +1021,50 @@ defineExpose({
             </div>
           </div>
           <template v-if="history.length">
-            <CycleExpandCards
-              v-if="historyViewMode === 'deck'"
-              :items="history"
-              :item-key="(run) => run.id"
-              :expanded-height="216"
-              :enable-wheel="true"
-              aria-label="实验历史聚焦卡片组"
-            >
-              <template #header="{ item, index }">
-                <div class="exp-history-deck-head">
-                  <span class="exp-history-deck-index">{{ String(index + 1).padStart(2, '0') }}</span>
-                  <strong class="exp-history-deck-title">{{ item.question }}</strong>
-                  <small class="exp-history-deck-time">{{ new Date(item.createdAt).toLocaleString('zh-CN') }}</small>
-                </div>
-              </template>
-              <template #body="{ item }">
-                <div class="exp-history-deck-body">
-                  <p class="exp-history-deck-question">{{ item.question }}</p>
-                  <div class="exp-history-deck-meta">
-                    <span>{{ item.evaluation?.experimentType === 'QWEN_MATRIX' ? 'Qwen 矩阵实验' : item.evaluation?.experimentType === 'KG_LITERATURE' ? '文献四臂消融' : item.evaluation?.experimentType === 'PEDAGOGICAL_STRATEGY' ? '追问—解释三臂对照' : '方法对比实验' }}</span>
-                    <span>共 {{ item.results?.length || 0 }} 组对比条件</span>
-                    <span>{{ new Date(item.createdAt).toLocaleString('zh-CN') }}</span>
+            <ContentSwapStage :swap-key="historyViewMode" :order="HISTORY_VIEW_ORDER">
+              <CycleExpandCards
+                v-if="historyViewMode === 'deck'"
+                :items="history"
+                :item-key="(run) => run.id"
+                :expanded-height="216"
+                :enable-wheel="true"
+                aria-label="实验历史聚焦卡片组"
+              >
+                <template #header="{ item, index }">
+                  <div class="exp-history-deck-head">
+                    <span class="exp-history-deck-index">{{ String(index + 1).padStart(2, '0') }}</span>
+                    <strong class="exp-history-deck-title">{{ item.question }}</strong>
+                    <small class="exp-history-deck-time">{{ new Date(item.createdAt).toLocaleString('zh-CN') }}</small>
                   </div>
-                  <div class="exp-history-deck-actions">
-                    <button
-                      type="button"
-                      class="button button-dark button-small"
-                      data-testid="exp-history-deck-open"
-                      @click.stop="selectRun(item)"
-                    >
-                      查看本次结果
-                    </button>
+                </template>
+                <template #body="{ item }">
+                  <div class="exp-history-deck-body">
+                    <p class="exp-history-deck-question">{{ item.question }}</p>
+                    <div class="exp-history-deck-meta">
+                      <span>{{ item.evaluation?.experimentType === 'QWEN_MATRIX' ? 'Qwen 矩阵实验' : item.evaluation?.experimentType === 'KG_LITERATURE' ? '文献四臂消融' : item.evaluation?.experimentType === 'PEDAGOGICAL_STRATEGY' ? '追问—解释三臂对照' : '方法对比实验' }}</span>
+                      <span>共 {{ item.results?.length || 0 }} 组对比条件</span>
+                      <span>{{ new Date(item.createdAt).toLocaleString('zh-CN') }}</span>
+                    </div>
+                    <div class="exp-history-deck-actions">
+                      <button
+                        type="button"
+                        class="button button-dark button-small"
+                        data-testid="exp-history-deck-open"
+                        @click.stop="selectRun(item)"
+                      >
+                        查看本次结果
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </template>
-            </CycleExpandCards>
-            <div v-else class="saved-experiment-list">
-              <button v-for="run in history" :key="run.id" @click="selectRun(run)">
-                <span>{{ run.question }}</span>
-                <small>{{ new Date(run.createdAt).toLocaleString('zh-CN') }}</small>
-              </button>
-            </div>
+                </template>
+              </CycleExpandCards>
+              <div v-else class="saved-experiment-list">
+                <button v-for="run in history" :key="run.id" @click="selectRun(run)">
+                  <span>{{ run.question }}</span>
+                  <small>{{ new Date(run.createdAt).toLocaleString('zh-CN') }}</small>
+                </button>
+              </div>
+            </ContentSwapStage>
           </template>
           <div v-else class="empty-state compact-empty">
             <FlaskConical :size="24" />
@@ -1056,6 +1074,7 @@ defineExpose({
         </section>
       </div>
     </template>
+    </ContentSwapStage>
   </div>
 </template>
 

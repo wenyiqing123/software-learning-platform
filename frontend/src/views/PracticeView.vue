@@ -16,6 +16,7 @@ import type { SeStudioSubTab } from '../components/SeLifecycleStudioPanel.vue'
 const SeLifecycleStudioPanel = defineAsyncComponent(() => import('../components/SeLifecycleStudioPanel.vue'))
 import ContentSkeleton from '../components/ContentSkeleton.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import {
   buildNavigatorSlots,
   computeReviewMatrix,
@@ -89,6 +90,18 @@ const isWrongBookTimedExam = computed(
 )
 const showFilterToolbar = computed(() => !targeted.value && !isBatch.value && route.query.knowledgePointId === undefined)
 type PracticeMode = 'drill' | 'exam' | 'case-rubric' | 'code-clinic' | 'se-studio'
+const PRACTICE_MODE_ORDER: ReadonlyArray<PracticeMode> = ['drill', 'exam', 'case-rubric', 'code-clinic', 'se-studio']
+const BATCH_VIEW_ORDER: ReadonlyArray<boolean> = [false, true]
+const REVIEW_FILTER_ORDER: ReadonlyArray<PracticeReviewFilter> = ['all', 'wrong', 'flagged']
+const questionSwapDir = ref<1 | -1>(1)
+const drillFilterKey = computed(() =>
+  `${selectedCourseId.value}::${selectedKpFilter.value}::${selectedTypeFilter.value}::${selectedStatusFilter.value}`,
+)
+watch(index, (nextIdx, prevIdx) => {
+  if (nextIdx !== prevIdx) {
+    questionSwapDir.value = nextIdx > prevIdx ? 1 : -1
+  }
+}, { flush: 'sync' })
 function resolvePracticeModeFromQuery(raw: unknown): PracticeMode {
   if (raw === 'exam' || raw === 'case-rubric' || raw === 'code-clinic' || raw === 'se-studio') {
     return raw
@@ -409,6 +422,7 @@ function persistDraftForCurrent() {
 
 function goToQuestion(targetIndex: number) {
   if (submitting.value || targetIndex < 0 || targetIndex >= questions.value.length) return
+  questionSwapDir.value = targetIndex >= index.value ? 1 : -1
   persistDraftForCurrent()
   workbenchOpen.value = false
   batchCompleted.value = false
@@ -644,16 +658,20 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </SectionHeading>
-    <PracticeMockExamPanel
-      v-if="isWrongBookTimedExam"
-      :preset-question-ids="batchIds"
-      preset-title="错题专测"
-    />
-    <PracticeMockExamPanel v-else-if="showFilterToolbar && practiceMode === 'exam'" />
-    <CaseRubricPracticePanel v-else-if="showFilterToolbar && practiceMode === 'case-rubric'" :default-topic="kpFilterOptions[0] || undefined" />
-    <CodeReviewClinicPanel v-else-if="showFilterToolbar && practiceMode === 'code-clinic'" />
-    <SeLifecycleStudioPanel v-else-if="showFilterToolbar && practiceMode === 'se-studio'" :initial-sub-tab="seStudioInitialTab" />
-    <template v-else>
+    <ContentSwapStage
+      :swap-key="practiceMode"
+      :order="PRACTICE_MODE_ORDER"
+    >
+      <PracticeMockExamPanel
+        v-if="isWrongBookTimedExam"
+        :preset-question-ids="batchIds"
+        preset-title="错题专测"
+      />
+      <PracticeMockExamPanel v-else-if="showFilterToolbar && practiceMode === 'exam'" />
+      <CaseRubricPracticePanel v-else-if="showFilterToolbar && practiceMode === 'case-rubric'" :default-topic="kpFilterOptions[0] || undefined" />
+      <CodeReviewClinicPanel v-else-if="showFilterToolbar && practiceMode === 'code-clinic'" />
+      <SeLifecycleStudioPanel v-else-if="showFilterToolbar && practiceMode === 'se-studio'" :initial-sub-tab="seStudioInitialTab" />
+      <div v-else class="page-stack">
     <section
       v-if="showFilterToolbar && (courses.length > 0 || rawQuestions.length > 1)"
       class="practice-filter-bar workspace-toolbar"
@@ -725,6 +743,11 @@ onBeforeUnmount(() => {
       <template #skeleton="{ exiting }">
         <ContentSkeleton variant="cards" :rows="1" :delay-ms="0" :exiting="exiting" label="正在加载练习题目" />
       </template>
+      <ContentSwapStage
+        :swap-key="batchCompleted"
+        :order="BATCH_VIEW_ORDER"
+        :filter-key="drillFilterKey"
+      >
       <section v-if="batchCompleted" class="content-section practice-batch-summary" data-testid="practice-batch-summary">
       <div class="batch-summary-header">
         <h2>本轮题单复盘与知识点巩固</h2>
@@ -770,42 +793,47 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-if="!reviewEntries.length" class="practice-review-empty">当前筛选条件下暂无题目。</div>
-        <div v-else class="practice-review-list">
-          <article
-            v-for="entry in reviewEntries"
-            :key="entry.questionId"
-            class="practice-review-item"
-            :data-testid="`review-entry-${entry.questionId}`"
-          >
-            <div class="review-item-meta">
-              <span class="review-index-tag">Q{{ entry.numberLabel }}</span>
-              <span v-if="entry.knowledgePoint" class="review-kp-tag">{{ entry.knowledgePoint }}</span>
-              <span v-if="entry.flagged" class="review-flag-tag"><Flag :size="11" aria-hidden="true" /> 存疑</span>
-              <span
-                class="review-status-badge"
-                :class="!entry.outcome ? 'is-pending' : entry.outcome.correct ? 'is-correct' : 'is-wrong'"
-              >
-                {{ !entry.outcome ? '未提交' : entry.outcome.correct ? '回答正确' : '回答有误' }}
-              </span>
-            </div>
-            <p class="review-item-stem">{{ entry.stem }}</p>
-            <div v-if="entry.outcome" class="review-item-detail">
-              <span>我的选择：<strong>{{ entry.outcome.selected.join('、') }}</strong></span>
-              <span>正确答案：<strong>{{ entry.outcome.correctAnswer.join('、') }}</strong></span>
-              <p v-if="entry.outcome.explanation" class="review-item-explanation">{{ entry.outcome.explanation }}</p>
-            </div>
-            <p v-else class="review-item-pending-note">本题尚未提交判分，提交后才会展示参考答案与解析。</p>
-            <div class="review-item-actions">
-              <button type="button" class="text-button" @click="goToQuestion(entry.index)">
-                {{ entry.outcome ? '回看本题' : '去作答此题' }}
-              </button>
-              <button v-if="entry.outcome" type="button" class="text-button" @click="askTutorForQuestion(entry)">
-                <Sparkles :size="13" aria-hidden="true" />带题干问助教
-              </button>
-            </div>
-          </article>
-        </div>
+        <ContentSwapStage
+          :swap-key="reviewFilter"
+          :order="REVIEW_FILTER_ORDER"
+        >
+          <div v-if="!reviewEntries.length" class="practice-review-empty">当前筛选条件下暂无题目。</div>
+          <div v-else class="practice-review-list">
+            <article
+              v-for="entry in reviewEntries"
+              :key="entry.questionId"
+              class="practice-review-item"
+              :data-testid="`review-entry-${entry.questionId}`"
+            >
+              <div class="review-item-meta">
+                <span class="review-index-tag">Q{{ entry.numberLabel }}</span>
+                <span v-if="entry.knowledgePoint" class="review-kp-tag">{{ entry.knowledgePoint }}</span>
+                <span v-if="entry.flagged" class="review-flag-tag"><Flag :size="11" aria-hidden="true" /> 存疑</span>
+                <span
+                  class="review-status-badge"
+                  :class="!entry.outcome ? 'is-pending' : entry.outcome.correct ? 'is-correct' : 'is-wrong'"
+                >
+                  {{ !entry.outcome ? '未提交' : entry.outcome.correct ? '回答正确' : '回答有误' }}
+                </span>
+              </div>
+              <p class="review-item-stem">{{ entry.stem }}</p>
+              <div v-if="entry.outcome" class="review-item-detail">
+                <span>我的选择：<strong>{{ entry.outcome.selected.join('、') }}</strong></span>
+                <span>正确答案：<strong>{{ entry.outcome.correctAnswer.join('、') }}</strong></span>
+                <p v-if="entry.outcome.explanation" class="review-item-explanation">{{ entry.outcome.explanation }}</p>
+              </div>
+              <p v-else class="review-item-pending-note">本题尚未提交判分，提交后才会展示参考答案与解析。</p>
+              <div class="review-item-actions">
+                <button type="button" class="text-button" @click="goToQuestion(entry.index)">
+                  {{ entry.outcome ? '回看本题' : '去作答此题' }}
+                </button>
+                <button v-if="entry.outcome" type="button" class="text-button" @click="askTutorForQuestion(entry)">
+                  <Sparkles :size="13" aria-hidden="true" />带题干问助教
+                </button>
+              </div>
+            </article>
+          </div>
+        </ContentSwapStage>
       </section>
 
       <div class="batch-summary-actions">
@@ -815,7 +843,7 @@ onBeforeUnmount(() => {
         <button class="text-button" @click="router.push('/recommendations')">查看学习建议 <ArrowRight :size="14" /></button>
       </div>
     </section>
-    <template v-else-if="question">
+    <div v-else-if="question" class="page-stack">
       <section v-if="questions.length > 1" class="practice-navigator" data-testid="practice-navigator" aria-label="答题卡题号导航">
         <div class="navigator-head">
           <div class="navigator-legend">
@@ -885,6 +913,10 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </section>
+      <ContentSwapStage
+        :swap-key="question?.id ?? index"
+        :direction="questionSwapDir"
+      >
       <section class="quiz-layout">
         <PracticeQuestionCard
           :question="question"
@@ -915,10 +947,13 @@ onBeforeUnmount(() => {
         />
         <aside class="quiz-side"><div class="quiz-side-mark"><Lightbulb :size="19" /></div><p class="eyebrow">学习提示</p><h3>{{ question.knowledgePoint || '先理解，再作答' }}</h3><p>先独立作答，再查看服务端返回的正确答案与解析。需要补充概念时，可以打开关联知识图谱。</p><button v-if="result && !result.correct" type="button" class="button button-dark button-small" data-testid="practice-open-workbench" @click="workbenchOpen = true">立即 AI 归因并做同类变式题</button><button class="text-button" @click="openKnowledge">查看相关知识 <ArrowRight :size="14" /></button><LearningContextActions compact :context="{ knowledgePointId: Number(route.query.knowledgePointId) || undefined, entity: question.knowledgePoint }" /><div class="side-separator"></div><div class="side-stat"><span>本次正确率</span><strong>{{ sessionAccuracy }}</strong></div><div class="side-stat"><span>本次已保存</span><strong>{{ submissions.length }} 次</strong></div><div class="side-stat"><span>待复习错题</span><strong>{{ overview?.wrongCount ?? '—' }}</strong></div></aside>
       </section>
-    </template>
+      </ContentSwapStage>
+    </div>
     <div v-else-if="!serviceError" class="empty-state"><CircleHelp :size="24" /><strong>当前范围暂无可用题目</strong><span>可返回课程列表选择其他知识点。</span><button class="text-button" @click="router.push('/courses')">查看课程 <ArrowRight :size="14" /></button></div>
+      </ContentSwapStage>
     </SkeletonCrossfade>
-    </template>
+      </div>
+    </ContentSwapStage>
     <WrongQuestionWorkbenchModal
       :open="workbenchOpen"
       :question-id="question?.id ?? null"

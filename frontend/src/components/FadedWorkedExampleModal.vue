@@ -4,6 +4,7 @@ import { routerKey } from 'vue-router'
 import { AlertCircle, ArrowRight, CheckCircle2, Layers, X } from '@lucide/vue'
 import SpringModal from './SpringModal.vue'
 import ContentSkeleton from './ContentSkeleton.vue'
+import ContentSwapStage from './ContentSwapStage.vue'
 import { apiError, learningApi } from '../api/client'
 import type { FadedExampleGenerateResponse, FadedExampleVerifyResponse } from '../api/types'
 
@@ -21,6 +22,7 @@ const loading = ref(false)
 const verifying = ref(false)
 const error = ref('')
 const data = ref<FadedExampleGenerateResponse | null>(null)
+const STAGE_ORDER = [1, 2, 3] as const
 const currentStage = ref<1 | 2 | 3>(1)
 const stage2Choice = ref('')
 const stage3Choice = ref('')
@@ -205,6 +207,11 @@ onBeforeUnmount(() => {
         </div>
 
         <template v-else-if="data">
+          <ContentSwapStage
+            :swap-key="currentStage"
+            :order="STAGE_ORDER"
+            variant="slide"
+          >
           <div v-if="currentStage === 1" id="fade-panel-1" role="tabpanel" aria-labelledby="fade-tab-1" class="fade-stage">
             <p class="fade-intro">先通读以下锚点推导链，把握概念间的方向与承接关系：</p>
             <ol class="fade-chain">
@@ -294,6 +301,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
+          </ContentSwapStage>
 
           <p class="fade-note">{{ data.academicNote }}</p>
         </template>

@@ -66,6 +66,7 @@ interface SquashTrackRuntime {
   onFocusOut: (e: FocusEvent) => void
   onScroll: () => void
   onWindowResize: () => void
+  onMotionEnd: (e: Event) => void
   onDockSettled: () => void
 }
 
@@ -440,6 +441,11 @@ function setupRuntime(trackEl: HTMLElement, opts: NormalizedOptions) {
       if (trackEl.dataset.dockActive === 'true') return
       scheduleSync(trackEl, false)
     },
+    onMotionEnd: (e: Event) => {
+      if (e.target === thumb || trackEl.dataset.dockActive === 'true') return
+      if (trackEl.dataset.squashAnimating === 'true') return
+      scheduleSync(trackEl, false)
+    },
     onDockSettled: () => {
       if (trackEl.dataset.squashAnimating === 'true') return
       runtime.thumb.style.transformOrigin = 'center center'
@@ -457,10 +463,20 @@ function setupRuntime(trackEl: HTMLElement, opts: NormalizedOptions) {
   trackEl.addEventListener('mouseleave', runtime.onMouseLeave, { passive: true })
   trackEl.addEventListener('focusin', runtime.onFocusIn, { passive: true })
   trackEl.addEventListener('focusout', runtime.onFocusOut, { passive: true })
+  trackEl.addEventListener('animationend', runtime.onMotionEnd, true)
+  trackEl.addEventListener('transitionend', runtime.onMotionEnd, true)
   trackEl.addEventListener('dock:settled', runtime.onDockSettled)
 
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', runtime.onWindowResize, { passive: true })
+  }
+
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    void document.fonts.ready.then(() => {
+      if (!trackEl.isConnected || runtimeMap.get(trackEl) !== runtime) return
+      if (trackEl.dataset.dockActive === 'true' || trackEl.dataset.squashAnimating === 'true') return
+      scheduleSync(trackEl, false)
+    })
   }
 
   if (typeof MutationObserver !== 'undefined') {
@@ -501,6 +517,8 @@ function cleanupRuntime(trackEl: HTMLElement) {
   trackEl.removeEventListener('mouseleave', runtime.onMouseLeave)
   trackEl.removeEventListener('focusin', runtime.onFocusIn)
   trackEl.removeEventListener('focusout', runtime.onFocusOut)
+  trackEl.removeEventListener('animationend', runtime.onMotionEnd, true)
+  trackEl.removeEventListener('transitionend', runtime.onMotionEnd, true)
   trackEl.removeEventListener('dock:settled', runtime.onDockSettled)
 
   if (typeof window !== 'undefined') {

@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { MessageSquareText, Send, AlertCircle, RotateCcw } from '@lucide/vue'
 import ContentSkeleton from './ContentSkeleton.vue'
+import ContentSwapStage from './ContentSwapStage.vue'
 import { apiError, learningApi } from '../api/client'
 import type { DebateTopicOption, DebateVerdictResponse, StartDebateResponse } from '../api/types'
 
@@ -148,8 +149,13 @@ onBeforeUnmount(() => {
     <div v-else-if="!session" class="db-empty">
       请选择上方任一经典软件工程权衡议题，开启双角色循证微研讨。
     </div>
-    <template v-else>
-      <div class="db-columns">
+    <ContentSwapStage
+      v-else
+      :swap-key="session?.debateId ?? ''"
+      variant="slide"
+    >
+      <div class="db-session-stage">
+        <div class="db-columns">
         <article class="db-speaker-card pro">
           <div class="db-speaker-head">
             <strong>{{ session.advocate.roleName }}</strong>
@@ -198,7 +204,8 @@ onBeforeUnmount(() => {
         </div>
         <p class="db-fb-text">{{ verdict.feedback }}</p>
       </div>
-    </template>
+      </div>
+    </ContentSwapStage>
   </section>
 </template>
 
@@ -294,6 +301,12 @@ onBeforeUnmount(() => {
   background: var(--surface-soft);
   color: var(--text-muted);
   font-size: var(--fs-small);
+}
+
+.db-session-stage {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
 }
 
 .db-columns {

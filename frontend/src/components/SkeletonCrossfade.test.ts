@@ -46,6 +46,13 @@ describe('ShimmerSkeleton & SkeletonCrossfade', () => {
     await nextTick()
     expect(fast.find('[data-testid="sk"]').exists()).toBe(false)
     expect(fast.find('[data-testid="real"]').exists()).toBe(true)
+    expect(fast.get('.skeleton-crossfade-content').classes()).toContain('is-fast-rise')
+    expect(fast.get('.skeleton-crossfade-content').attributes('data-load-reveal')).toBe('fast-rise')
+
+    vi.advanceTimersByTime(380)
+    await nextTick()
+    expect(fast.get('.skeleton-crossfade-content').classes()).not.toContain('is-fast-rise')
+    expect(fast.get('.skeleton-crossfade-content').attributes('data-load-reveal')).toBe('settled')
     fast.unmount()
 
     // 2. 慢响应（200ms 后显示骨架）：触发最短停留与交叉淡出，结束后移除骨架 DOM
@@ -71,6 +78,8 @@ describe('ShimmerSkeleton & SkeletonCrossfade', () => {
     expect(slow.find('.skeleton-crossfade-skeleton.is-exiting').exists()).toBe(true)
     expect(slow.find('[data-testid="sk"]').attributes('data-exiting')).toBe('true')
     expect(slow.find('[data-testid="real"]').exists()).toBe(true)
+    expect(slow.get('.skeleton-crossfade-content').classes()).not.toContain('is-fast-rise')
+    expect(slow.get('.skeleton-crossfade-content').attributes('data-load-reveal')).toBe('skeleton-crossfade')
 
     // crossfadeMs + 24ms 后骨架彻底从 DOM 移除
     vi.advanceTimersByTime(270)

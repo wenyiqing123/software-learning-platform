@@ -17,6 +17,7 @@ import { exportChartAsPng, safeDisposeChart, syncChartInstance } from '../domain
 import { buildPaasEfficiencyScatterOption, extractPaasQuadrantPoints } from '../domain/paasEfficiencyChart'
 import { useTheme } from '../composables/useTheme'
 import SectionHeading from '../components/SectionHeading.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
 import { useObservableProgress } from '../composables/useObservableProgress'
@@ -25,6 +26,7 @@ defineProps<{ embedded?: boolean }>()
 
 const rows = ref<EvaluationSummary[]>([])
 const condition = ref('')
+const appliedCondition = ref('')
 const knownConditions = ref<string[]>([
   'METHODS',
   'QWEN_MATRIX',
@@ -46,6 +48,11 @@ const compareConditionB = ref('')
 const compareLoading = ref(false)
 const compareError = ref('')
 const compareReport = ref<EvaluationComparisonReport | null>(null)
+const compareTableSwapKey = computed(() => (
+  compareReport.value
+    ? `${compareReport.value.conditionA}-${compareReport.value.conditionB}`
+    : `${compareConditionA.value}-${compareConditionB.value}`
+))
 const calibrationReport = ref<EvaluationLoadCalibrationReport | null>(null)
 const { isDark } = useTheme()
 const paasChartHost = ref<HTMLElement | null>(null)
@@ -207,6 +214,7 @@ async function load() {
       calibrationPromise,
     ])
     if (seq !== loadSeq) return
+    appliedCondition.value = condition.value
     rows.value = nextRows
     calibrationReport.value = nextCalibration
     const merged = new Set(knownConditions.value)
@@ -374,53 +382,55 @@ onBeforeUnmount(() => {
       </label>
       <span>成绩、心理努力与用时分开呈现。</span>
     </section>
-    <FeedbackState
-      v-if="loading"
-      loading
-      :delay-ms="150"
-      skeleton="list"
-      :skeleton-rows="4"
-      min-height="240px"
-      loading-title="正在读取汇总"
-    />
-    <div v-else-if="rows.length" class="evaluation-table" role="region" aria-label="按条件统计" tabindex="0">
-      <table>
-        <caption>去标识化学习评估分组描述性统计（均值/中位数，SD 标准差，IQR 四分位距）</caption>
-        <thead>
-          <tr>
-            <th scope="col">实验条件</th>
-            <th scope="col">样本量</th>
-            <th scope="col">前测 (0–100)</th>
-            <th scope="col">后测 (0–100)</th>
-            <th scope="col">前后测增益</th>
-            <th scope="col">延后测验 (0–100)</th>
-            <th scope="col">Paas 心理努力 (1–9)</th>
-            <th scope="col">ICL 均值 (1–7)</th>
-            <th scope="col">ECL 均值 (1–7)</th>
-            <th scope="col">GCL 均值 (1–7)</th>
-            <th scope="col">用时 (秒)</th>
-            <th scope="col">反馈数</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in rows" :key="row.conditionKey">
-            <th scope="row">{{ conditionLabel(row.conditionKey) }}<small>{{ row.conditionKey }}</small></th>
-            <td>{{ row.sampleCount }}</td>
-            <td>{{ row.meanPreScore ?? '—' }} / {{ row.medianPreScore ?? '—' }}<small>SD {{ row.stddevPreScore ?? '—' }} · IQR {{ row.iqrPreScore ?? '—' }}</small></td>
-            <td>{{ row.meanPostScore ?? '—' }} / {{ row.medianPostScore ?? '—' }}<small>SD {{ row.stddevPostScore ?? '—' }} · IQR {{ row.iqrPostScore ?? '—' }}</small></td>
-            <td>{{ row.meanGain != null ? (row.meanGain > 0 ? '+' : '') + row.meanGain : '—' }}</td>
-            <td>{{ row.meanDelayedScore ?? '—' }} / {{ row.medianDelayedScore ?? '—' }}<small>SD {{ row.stddevDelayedScore ?? '—' }} · IQR {{ row.iqrDelayedScore ?? '—' }}</small></td>
-            <td>{{ row.meanEffort ?? '—' }} / {{ row.medianEffort ?? '—' }}<small>SD {{ row.stddevEffort ?? '—' }} · IQR {{ row.iqrEffort ?? '—' }}</small></td>
-            <td>{{ row.meanIcl ?? '—' }}</td>
-            <td>{{ row.meanEcl ?? '—' }}</td>
-            <td>{{ row.meanGcl ?? '—' }}</td>
-            <td>{{ row.meanElapsedSeconds ?? '—' }} / {{ row.medianElapsedSeconds ?? '—' }} 秒<small>SD {{ row.stddevElapsedSeconds ?? '—' }} · IQR {{ row.iqrElapsedSeconds ?? '—' }}</small></td>
-            <td>{{ row.feedbackCount }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <FeedbackState v-else-if="!error" empty empty-title="暂无已完成评估" empty-text="完成评估会进入匿名聚合汇总。" />
+    <ContentSwapStage :swap-key="appliedCondition" variant="rise">
+      <FeedbackState
+        v-if="loading"
+        loading
+        :delay-ms="150"
+        skeleton="list"
+        :skeleton-rows="4"
+        min-height="240px"
+        loading-title="正在读取汇总"
+      />
+      <div v-else-if="rows.length" class="evaluation-table" role="region" aria-label="按条件统计" tabindex="0">
+        <table>
+          <caption>去标识化学习评估分组描述性统计（均值/中位数，SD 标准差，IQR 四分位距）</caption>
+          <thead>
+            <tr>
+              <th scope="col">实验条件</th>
+              <th scope="col">样本量</th>
+              <th scope="col">前测 (0–100)</th>
+              <th scope="col">后测 (0–100)</th>
+              <th scope="col">前后测增益</th>
+              <th scope="col">延后测验 (0–100)</th>
+              <th scope="col">Paas 心理努力 (1–9)</th>
+              <th scope="col">ICL 均值 (1–7)</th>
+              <th scope="col">ECL 均值 (1–7)</th>
+              <th scope="col">GCL 均值 (1–7)</th>
+              <th scope="col">用时 (秒)</th>
+              <th scope="col">反馈数</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in rows" :key="row.conditionKey">
+              <th scope="row">{{ conditionLabel(row.conditionKey) }}<small>{{ row.conditionKey }}</small></th>
+              <td>{{ row.sampleCount }}</td>
+              <td>{{ row.meanPreScore ?? '—' }} / {{ row.medianPreScore ?? '—' }}<small>SD {{ row.stddevPreScore ?? '—' }} · IQR {{ row.iqrPreScore ?? '—' }}</small></td>
+              <td>{{ row.meanPostScore ?? '—' }} / {{ row.medianPostScore ?? '—' }}<small>SD {{ row.stddevPostScore ?? '—' }} · IQR {{ row.iqrPostScore ?? '—' }}</small></td>
+              <td>{{ row.meanGain != null ? (row.meanGain > 0 ? '+' : '') + row.meanGain : '—' }}</td>
+              <td>{{ row.meanDelayedScore ?? '—' }} / {{ row.medianDelayedScore ?? '—' }}<small>SD {{ row.stddevDelayedScore ?? '—' }} · IQR {{ row.iqrDelayedScore ?? '—' }}</small></td>
+              <td>{{ row.meanEffort ?? '—' }} / {{ row.medianEffort ?? '—' }}<small>SD {{ row.stddevEffort ?? '—' }} · IQR {{ row.iqrEffort ?? '—' }}</small></td>
+              <td>{{ row.meanIcl ?? '—' }}</td>
+              <td>{{ row.meanEcl ?? '—' }}</td>
+              <td>{{ row.meanGcl ?? '—' }}</td>
+              <td>{{ row.meanElapsedSeconds ?? '—' }} / {{ row.medianElapsedSeconds ?? '—' }} 秒<small>SD {{ row.stddevElapsedSeconds ?? '—' }} · IQR {{ row.iqrElapsedSeconds ?? '—' }}</small></td>
+              <td>{{ row.feedbackCount }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <FeedbackState v-else-if="!error" empty empty-title="暂无已完成评估" empty-text="完成评估会进入匿名聚合汇总。" />
+    </ContentSwapStage>
     <p class="evaluation-admin-note">单元格依次列出均值与中位数；SD 为标准差，IQR 为四分位距。统计为描述性结果，不作因果结论。</p>
 
     <section v-if="rows.length" class="eval-iestat-section" data-testid="eval-iestat-section" aria-label="Paas 相对教学效率与双条件非参数统计检验">
@@ -602,49 +612,51 @@ onBeforeUnmount(() => {
               B 顺序 {{ compareReport.orderBalance.conditionBOrderAB }}/{{ compareReport.orderBalance.conditionBOrderBA }} · {{ orderBalanceLabel(compareReport.orderBalance.conditionBBalanceStatus) }}
             </span>
           </div>
-          <div class="eval-compare-table-wrap" role="region" aria-label="双条件非参数检验结果" tabindex="0">
-            <table class="eval-compare-table">
-              <thead>
-                <tr>
-                  <th scope="col">观测维度</th>
-                  <th scope="col">nA / nB</th>
-                  <th scope="col">中位数差</th>
-                  <th scope="col">Mann-Whitney U / p</th>
-                  <th scope="col">Cliff's δ</th>
-                  <th scope="col">Hedges' g</th>
-                  <th scope="col">配对 Wilcoxon (W / p)</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="m in compareReport.metrics" :key="m.metricKey">
-                  <th scope="row">{{ m.metricLabel }}</th>
-                  <td>{{ m.nA }} / {{ m.nB }}</td>
-                  <td>{{ formatNum(m.medianDiff, 2) }}</td>
-                  <td>
-                    <span
-                      v-if="m.status === 'INSUFFICIENT_SAMPLE'"
-                      class="eval-insufficient-badge"
-                      data-testid="eval-insufficient-badge"
-                    >
-                      样本不足 (n &lt; 3)
-                    </span>
-                    <span v-else>{{ formatNum(m.mannWhitneyU, 2) }} / p={{ formatPValue(m.mannWhitneyPValue) }}</span>
-                  </td>
-                  <td>
-                    <span v-if="m.status === 'INSUFFICIENT_SAMPLE' || m.cliffsDelta == null">—</span>
-                    <span v-else>{{ formatNum(m.cliffsDelta, 3) }}<small v-if="cliffsMagnitudeLabel(m.cliffsMagnitude)">{{ cliffsMagnitudeLabel(m.cliffsMagnitude) }}</small></span>
-                  </td>
-                  <td>{{ m.status === 'INSUFFICIENT_SAMPLE' ? '—' : formatNum(m.hedgesG, 3) }}</td>
-                  <td>
-                    <span v-if="m.pairedN >= 5 && m.wilcoxonPValue != null">
-                      {{ formatNum(m.wilcoxonW, 2) }} / p={{ formatPValue(m.wilcoxonPValue) }}
-                    </span>
-                    <span v-else class="eval-muted-text">配对样本不足 ({{ m.pairedN }})</span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          <ContentSwapStage :swap-key="compareTableSwapKey" variant="rise">
+            <div class="eval-compare-table-wrap" role="region" aria-label="双条件非参数检验结果" tabindex="0">
+              <table class="eval-compare-table">
+                <thead>
+                  <tr>
+                    <th scope="col">观测维度</th>
+                    <th scope="col">nA / nB</th>
+                    <th scope="col">中位数差</th>
+                    <th scope="col">Mann-Whitney U / p</th>
+                    <th scope="col">Cliff's δ</th>
+                    <th scope="col">Hedges' g</th>
+                    <th scope="col">配对 Wilcoxon (W / p)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="m in compareReport.metrics" :key="m.metricKey">
+                    <th scope="row">{{ m.metricLabel }}</th>
+                    <td>{{ m.nA }} / {{ m.nB }}</td>
+                    <td>{{ formatNum(m.medianDiff, 2) }}</td>
+                    <td>
+                      <span
+                        v-if="m.status === 'INSUFFICIENT_SAMPLE'"
+                        class="eval-insufficient-badge"
+                        data-testid="eval-insufficient-badge"
+                      >
+                        样本不足 (n &lt; 3)
+                      </span>
+                      <span v-else>{{ formatNum(m.mannWhitneyU, 2) }} / p={{ formatPValue(m.mannWhitneyPValue) }}</span>
+                    </td>
+                    <td>
+                      <span v-if="m.status === 'INSUFFICIENT_SAMPLE' || m.cliffsDelta == null">—</span>
+                      <span v-else>{{ formatNum(m.cliffsDelta, 3) }}<small v-if="cliffsMagnitudeLabel(m.cliffsMagnitude)">{{ cliffsMagnitudeLabel(m.cliffsMagnitude) }}</small></span>
+                    </td>
+                    <td>{{ m.status === 'INSUFFICIENT_SAMPLE' ? '—' : formatNum(m.hedgesG, 3) }}</td>
+                    <td>
+                      <span v-if="m.pairedN >= 5 && m.wilcoxonPValue != null">
+                        {{ formatNum(m.wilcoxonW, 2) }} / p={{ formatPValue(m.wilcoxonPValue) }}
+                      </span>
+                      <span v-else class="eval-muted-text">配对样本不足 ({{ m.pairedN }})</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </ContentSwapStage>
           <p class="evaluation-admin-note" data-testid="eval-compare-compliance">
             {{ compareReport.complianceNotice || '仅反映当前已采集样本的条件分布与统计检验结果，不构成普遍因果结论。' }}
           </p>

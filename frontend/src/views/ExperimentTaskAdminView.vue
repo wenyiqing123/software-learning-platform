@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { apiError, type AdminExperimentAssignment, type AdminUserSummary, type ExperimentGroup, type ExperimentTask } from '../api/client'
 import { adminExperimentTaskApi } from '../api/domainServices'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import RealProgressBar from '../components/RealProgressBar.vue'
 import { useObservableProgress } from '../composables/useObservableProgress'
@@ -598,30 +599,42 @@ onMounted(load)
                       {{ pickerTaskId === task.id ? '收起学生名单' : '挑选学生账号' }}
                     </button>
                   </div>
-                  <div v-if="pickerTaskId === task.id" class="student-picker-panel" :data-testid="`student-picker-${task.id}`">
-                    <div class="student-picker-bar">
-                      <input v-model="pickerKeyword" type="search" class="form-input" placeholder="按姓名、用户名或 ID 筛选学生" />
-                      <button type="button" class="secondary-button" :disabled="!pickerSelectedIds.length" @click="applyPickedStudents(task.id)">
-                        填入已选 ({{ pickerSelectedIds.length }})
-                      </button>
-                      <button type="button" class="secondary-button" :disabled="pickerLoading" @click="fetchPickerUsers(1, pickerKeyword)">
-                        检索服务端
-                      </button>
+                  <ContentSwapStage
+                    v-show="pickerTaskId === task.id"
+                    :swap-key="pickerTaskId === task.id"
+                    variant="rise"
+                  >
+                    <div v-if="pickerTaskId === task.id" class="student-picker-panel" :data-testid="`student-picker-${task.id}`">
+                      <div class="student-picker-bar">
+                        <input v-model="pickerKeyword" type="search" class="form-input" placeholder="按姓名、用户名或 ID 筛选学生" />
+                        <button type="button" class="secondary-button" :disabled="!pickerSelectedIds.length" @click="applyPickedStudents(task.id)">
+                          填入已选 ({{ pickerSelectedIds.length }})
+                        </button>
+                        <button type="button" class="secondary-button" :disabled="pickerLoading" @click="fetchPickerUsers(1, pickerKeyword)">
+                          检索服务端
+                        </button>
+                      </div>
+                      <ContentSwapStage
+                        :swap-key="pickerPage"
+                        :filter-key="pickerKeyword.trim()"
+                        variant="rise"
+                      >
+                        <p v-if="pickerLoading" class="help-text">正在加载启用中的学生账号...</p>
+                        <div v-else-if="filteredPickerUsers.length" class="student-picker-list">
+                          <label v-for="stu in filteredPickerUsers" :key="stu.id" class="student-picker-item">
+                            <input type="checkbox" :checked="pickerSelectedIds.includes(stu.id)" @change="togglePickerUser(stu.id)" />
+                            <span>{{ stu.displayName }} (@{{ stu.username }}) · #{{ stu.id }}</span>
+                          </label>
+                        </div>
+                        <p v-else class="help-text">未找到匹配的启用学生账号。</p>
+                      </ContentSwapStage>
+                      <div v-if="pickerTotal > pickerSize" class="picker-pagination">
+                        <span>第 {{ pickerPage }} 页 · 共 {{ pickerTotal }} 人</span>
+                        <button type="button" class="secondary-button" :disabled="pickerPage <= 1 || pickerLoading" @click="fetchPickerUsers(pickerPage - 1, pickerKeyword)">上一页</button>
+                        <button type="button" class="secondary-button" :disabled="pickerPage * pickerSize >= pickerTotal || pickerLoading" @click="fetchPickerUsers(pickerPage + 1, pickerKeyword)">下一页</button>
+                      </div>
                     </div>
-                    <p v-if="pickerLoading" class="help-text">正在加载启用中的学生账号...</p>
-                    <div v-else-if="filteredPickerUsers.length" class="student-picker-list">
-                      <label v-for="stu in filteredPickerUsers" :key="stu.id" class="student-picker-item">
-                        <input type="checkbox" :checked="pickerSelectedIds.includes(stu.id)" @change="togglePickerUser(stu.id)" />
-                        <span>{{ stu.displayName }} (@{{ stu.username }}) · #{{ stu.id }}</span>
-                      </label>
-                    </div>
-                    <p v-else class="help-text">未找到匹配的启用学生账号。</p>
-                    <div v-if="pickerTotal > pickerSize" class="picker-pagination">
-                      <span>第 {{ pickerPage }} 页 · 共 {{ pickerTotal }} 人</span>
-                      <button type="button" class="secondary-button" :disabled="pickerPage <= 1 || pickerLoading" @click="fetchPickerUsers(pickerPage - 1, pickerKeyword)">上一页</button>
-                      <button type="button" class="secondary-button" :disabled="pickerPage * pickerSize >= pickerTotal || pickerLoading" @click="fetchPickerUsers(pickerPage + 1, pickerKeyword)">下一页</button>
-                    </div>
-                  </div>
+                  </ContentSwapStage>
                   <textarea
                     data-testid="assign-student-ids"
                     v-model="getActionState(task.id).assignStudentIdsText"
@@ -654,24 +667,30 @@ onMounted(load)
               </button>
             </div>
 
-            <div v-if="openAssignmentsTaskId === task.id" class="assignments-table-wrap" :data-testid="`assignments-list-${task.id}`">
-              <p v-if="assignmentsLoadingId === task.id" class="help-text">正在读取参与者状态…</p>
-              <p v-else-if="!assignmentsMap[task.id]?.length" class="empty-hint">暂无已派发学生记录。</p>
-              <table v-else class="assignments-table">
-                <thead>
-                  <tr><th>学生</th><th>实验组</th><th>顺序</th><th>状态</th><th>运行次数</th></tr>
-                </thead>
-                <tbody>
-                  <tr v-for="row in assignmentsMap[task.id]" :key="row.id">
-                    <td>{{ row.displayName }} (@{{ row.username }})</td>
-                    <td>{{ row.groupName }} ({{ row.conditionKey }})</td>
-                    <td>{{ row.taskOrder || '—' }}</td>
-                    <td>{{ row.status === 'COMPLETED' ? '已完成' : row.status === 'IN_PROGRESS' ? '进行中' : '待开始' }}</td>
-                    <td>{{ row.runCount }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <ContentSwapStage
+              v-show="openAssignmentsTaskId === task.id"
+              :swap-key="`${openAssignmentsTaskId === task.id}-${assignmentsLoadingId === task.id ? 'loading' : 'ready'}`"
+              variant="rise"
+            >
+              <div v-if="openAssignmentsTaskId === task.id" class="assignments-table-wrap" :data-testid="`assignments-list-${task.id}`">
+                <p v-if="assignmentsLoadingId === task.id" class="help-text">正在读取参与者状态…</p>
+                <p v-else-if="!assignmentsMap[task.id]?.length" class="empty-hint">暂无已派发学生记录。</p>
+                <table v-else class="assignments-table">
+                  <thead>
+                    <tr><th>学生</th><th>实验组</th><th>顺序</th><th>状态</th><th>运行次数</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="row in assignmentsMap[task.id]" :key="row.id">
+                      <td>{{ row.displayName }} (@{{ row.username }})</td>
+                      <td>{{ row.groupName }} ({{ row.conditionKey }})</td>
+                      <td>{{ row.taskOrder || '—' }}</td>
+                      <td>{{ row.status === 'COMPLETED' ? '已完成' : row.status === 'IN_PROGRESS' ? '进行中' : '待开始' }}</td>
+                      <td>{{ row.runCount }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </ContentSwapStage>
           </div>
 
           <div class="task-actions">

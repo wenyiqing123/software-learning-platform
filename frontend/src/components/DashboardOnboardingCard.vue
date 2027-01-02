@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowRight, BookOpen, CalendarCheck, CheckCircle2, CircleX, Compass, Sparkles, X } from '@lucide/vue'
 import { learningApi, type Course } from '../api/client'
 import { rememberLearningContext } from '../domain/learningContext'
+import ContentSwapStage from './ContentSwapStage.vue'
 
 interface OnboardingPoint {
   id: number
@@ -50,6 +51,7 @@ const loadingQuestions = ref(false)
 const questionsError = ref('')
 const starterQuestions = ref<OnboardingQuestion[]>([])
 const currentIdx = ref(0)
+const questionDir = ref<1 | -1>(1)
 const selectedById = ref<Record<number, string[]>>({})
 const outcomesById = ref<Record<number, SubmitOutcome>>({})
 const submitting = ref(false)
@@ -71,6 +73,22 @@ const displayCourses = computed<Course[]>(() => {
   }
   return Array.from(map.values())
 })
+
+watch(
+  [selectedCourseId, currentIdx],
+  ([nextCourseId, nextIdx], [prevCourseId, prevIdx]) => {
+    if (nextCourseId !== prevCourseId) {
+      const nextPos = displayCourses.value.findIndex((c) => c.id === nextCourseId)
+      const prevPos = displayCourses.value.findIndex((c) => c.id === prevCourseId)
+      questionDir.value = nextPos !== -1 && prevPos !== -1 && nextPos < prevPos ? -1 : 1
+      return
+    }
+    if (nextIdx !== prevIdx) {
+      questionDir.value = nextIdx > prevIdx ? 1 : -1
+    }
+  },
+  { flush: 'sync' },
+)
 
 const selectedCourse = computed(() =>
   displayCourses.value.find((c) => c.id === selectedCourseId.value) ?? null,
@@ -284,6 +302,12 @@ onMounted(() => {
         </div>
       </div>
 
+      <ContentSwapStage
+        class="onboarding-quiz-stage"
+        :swap-key="`${selectedCourseId ?? ''}-${currentIdx}`"
+        :direction="questionDir"
+        variant="slide"
+      >
       <p v-if="loadingQuestions" class="onboarding-muted">正在抽选该课程核心定级真题…</p>
       <p v-else-if="questionsError" class="onboarding-error" role="alert">{{ questionsError }}</p>
       <template v-else-if="currentQuestion">
@@ -366,6 +390,7 @@ onMounted(() => {
           </button>
         </div>
       </template>
+      </ContentSwapStage>
     </div>
   </section>
 </template>
@@ -442,6 +467,13 @@ onMounted(() => {
   background: var(--surface-soft);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
+}
+.onboarding-quiz-stage {
+  min-width: 0;
+}
+.onboarding-quiz-stage :deep(.content-swap-body) {
+  display: grid;
+  gap: 10px;
 }
 .onboarding-step-head {
   display: flex;

@@ -25,6 +25,7 @@ import MarkdownContent from './MarkdownContent.vue'
 import MermaidDiagram from './MermaidDiagram.vue'
 import MermaidModelingDiagnosticPanel from './MermaidModelingDiagnosticPanel.vue'
 import TutorWorkspaceNoteForm from './TutorWorkspaceNoteForm.vue'
+import ContentSwapStage from './ContentSwapStage.vue'
 import {
   buildLocalSplitDiffRows,
   formatWorkspaceFileSize,
@@ -131,11 +132,14 @@ const emit = defineEmits<{
 }>()
 
 const drawerRef = ref<HTMLElement | null>(null)
+const DRAWER_VIEW_ORDER = [false, true] as const
+const LOCAL_DIFF_LAYOUT_ORDER = ['unified', 'split'] as const
 const selectedFilename = ref('')
 const viewTab = ref<'preview' | 'diff'>('preview')
 const localDiffLayout = ref<'unified' | 'split'>('unified')
 const selectedRevisionNum = ref<number | null>(null)
 const confirmDeleteFilename = ref('')
+const previewSwapDir = ref<1 | -1>(1)
 
 const saveFormOpen = ref(false)
 const chosenCourseId = ref<number | undefined>(props.defaultCourseId)
@@ -581,6 +585,26 @@ watch(
   { immediate: true },
 )
 
+watch(
+  [selectedFilename, viewTab],
+  ([nextFile, nextTab], [prevFile, prevTab]) => {
+    if (nextFile === prevFile && nextTab !== prevTab) {
+      previewSwapDir.value = nextTab === 'diff' ? 1 : -1
+      return
+    }
+    if (nextFile !== prevFile) {
+      const nextIdx = files.value.findIndex((f) => f.filename === nextFile)
+      const prevIdx = files.value.findIndex((f) => f.filename === prevFile)
+      if (nextIdx !== -1 && prevIdx !== -1 && nextIdx !== prevIdx) {
+        previewSwapDir.value = nextIdx > prevIdx ? 1 : -1
+        return
+      }
+    }
+    previewSwapDir.value = 1
+  },
+  { flush: 'sync' },
+)
+
 watch(selectedFilename, (next, prev) => {
   if (confirmDeleteFilename.value && confirmDeleteFilename.value !== next) {
     confirmDeleteFilename.value = ''
@@ -874,6 +898,13 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="ws-drawer-body">
+      <ContentSwapStage
+        class="ws-drawer-view-stage"
+        :swap-key="Boolean(pendingLocalWrite)"
+        :order="DRAWER_VIEW_ORDER"
+        variant="slide"
+        :clip="false"
+      >
       <section
         v-if="pendingLocalWrite"
         class="ws-local-review-view"
@@ -986,6 +1017,12 @@ onBeforeUnmount(() => {
 
         <div class="ws-review-canvas">
           <template v-if="pendingLocalWrite.diff.changed && pendingLocalWrite.diff.lines.length">
+            <ContentSwapStage
+              class="ws-review-diff-stage"
+              :swap-key="localDiffLayout"
+              :order="LOCAL_DIFF_LAYOUT_ORDER"
+              variant="slide"
+            >
             <div v-if="localDiffLayout === 'unified'" class="ws-diff-lines ws-review-unified">
               <div
                 v-for="line in pendingLocalWrite.diff.lines"
@@ -1021,6 +1058,7 @@ onBeforeUnmount(() => {
                 </template>
               </div>
             </div>
+            </ContentSwapStage>
           </template>
           <p v-else class="ws-review-empty">内容与本机版本一致，确认后将保持并刷新时间戳。</p>
         </div>
@@ -1460,6 +1498,12 @@ onBeforeUnmount(() => {
           />
 
           <div class="ws-editor-scroll">
+            <ContentSwapStage
+              class="ws-editor-swap-stage"
+              :swap-key="`${selectedFilename}::${viewTab}`"
+              :direction="previewSwapDir"
+              variant="slide"
+            >
             <div
               v-if="viewTab === 'preview'"
               class="ws-preview-surface"
@@ -1510,25 +1554,33 @@ onBeforeUnmount(() => {
                   v{{ rev.revision }} · {{ rev.action === 'PATCHED' ? '局部修订' : rev.action === 'UPDATED' ? '全量更新' : '初始创建' }}
                 </button>
               </div>
-              <p v-if="activeRevision?.summary" class="ws-rev-note">
-                v{{ activeRevision.revision }} 说明：{{ activeRevision.summary }}
-              </p>
-              <div v-if="activeDiffLines.length" class="ws-diff-lines">
-                <div
-                  v-for="line in activeDiffLines"
-                  :key="line.id"
-                  class="ws-diff-line"
-                  :class="`is-${line.kind}`"
-                >
-                  {{ line.text }}
+              <ContentSwapStage
+                class="ws-rev-swap-stage"
+                :swap-key="activeRevision?.revision ?? selectedRevisionNum"
+                variant="rise"
+              >
+                <p v-if="activeRevision?.summary" class="ws-rev-note">
+                  v{{ activeRevision.revision }} 说明：{{ activeRevision.summary }}
+                </p>
+                <div v-if="activeDiffLines.length" class="ws-diff-lines">
+                  <div
+                    v-for="line in activeDiffLines"
+                    :key="line.id"
+                    class="ws-diff-line"
+                    :class="`is-${line.kind}`"
+                  >
+                    {{ line.text }}
+                  </div>
                 </div>
-              </div>
-              <p v-else class="ws-diff-empty">当前版本暂无行级变化记录。</p>
+                <p v-else class="ws-diff-empty">当前版本暂无行级变化记录。</p>
+              </ContentSwapStage>
             </div>
+            </ContentSwapStage>
           </div>
         </section>
       </div>
       </template>
+      </ContentSwapStage>
     </div>
   </aside>
 </template>
@@ -1666,6 +1718,20 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.ws-drawer-view-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ws-drawer-view-stage :deep(.content-swap-body) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .ws-local-dir-band {
@@ -2010,6 +2076,19 @@ onBeforeUnmount(() => {
   overflow: auto;
   padding: 14px 16px;
   background: var(--surface);
+}
+
+.ws-review-diff-stage {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.ws-review-diff-stage :deep(.content-swap-body) {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .ws-review-unified {
@@ -2628,6 +2707,12 @@ onBeforeUnmount(() => {
   overscroll-behavior: contain;
   padding: 16px;
   background: var(--surface);
+}
+
+.ws-editor-swap-stage,
+.ws-rev-swap-stage {
+  min-width: 0;
+  width: 100%;
 }
 
 .ws-preview-surface,

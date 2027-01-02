@@ -7,12 +7,14 @@ import { buildGoldenEvalLatexTable, buildGoldenEvalMarkdown } from '../domain/go
 import ObservabilitySimulacraPanel from '../components/ObservabilitySimulacraPanel.vue'
 import { downloadBlobDelayed, triggerMarkdownDownload } from '../domain/studyExport'
 import SectionHeading from '../components/SectionHeading.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import FeedbackState from '../components/FeedbackState.vue'
 import { vSquashTrack } from '../directives/vSquashTrack'
 
 defineProps<{ embedded?: boolean }>()
 
 type ObsSectionTab = 'routing' | 'runtime' | 'pedagogy' | 'all'
+const OBS_SECTION_ORDER: ReadonlyArray<ObsSectionTab> = ['routing', 'runtime', 'pedagogy', 'all']
 const OBS_SECTION_TABS: ReadonlyArray<{ id: ObsSectionTab; label: string }> = [
   { id: 'routing', label: '总览与路由追踪' },
   { id: 'runtime', label: '运行时舱壁与容错' },
@@ -596,6 +598,11 @@ const showRoutingSection = computed(() => obsSectionTab.value === 'routing' || o
 const showRuntimeSection = computed(() => obsSectionTab.value === 'runtime' || obsSectionTab.value === 'all')
 const showPedagogySection = computed(() => obsSectionTab.value === 'pedagogy' || obsSectionTab.value === 'all')
 const showTracesSection = computed(() => obsSectionTab.value !== 'pedagogy')
+const traceSwapKey = computed(() => {
+  const f = activeTraceFilter.value
+  const filterSig = f ? `${f.type}:${f.value}` : ''
+  return `${filterSig}::${tracePage.value}::${limit.value}`
+})
 
 watch(totalTracePages, (maxPage) => {
   if (tracePage.value > maxPage) tracePage.value = maxPage
@@ -858,12 +865,18 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <section
-          v-if="showRoutingSection"
-          class="obs-panel"
-          aria-label="意图路由与多步规划分布"
-          data-testid="agent-obs-intent-panel"
+        <ContentSwapStage
+          :swap-key="obsSectionTab"
+          :order="OBS_SECTION_ORDER"
+          variant="slide"
         >
+          <div class="obs-section-stage-stack">
+            <section
+              v-if="showRoutingSection"
+              class="obs-panel"
+              aria-label="意图路由与多步规划分布"
+              data-testid="agent-obs-intent-panel"
+            >
           <header class="obs-panel-head">
             <h2>混合意图路由与多步规划分布</h2>
             <span class="obs-feynman-badge">
@@ -1430,65 +1443,68 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <ul v-if="filteredRecentTraces.length" class="obs-trace-list">
-            <li
-              v-for="(item, idx) in pagedRecentTraces"
-              :key="`${item.traceId}-${idx}`"
-              class="obs-trace-row"
-              data-testid="agent-obs-trace-row"
-            >
-              <div class="obs-trace-main">
-                <div class="obs-trace-badges">
-                  <span class="obs-status-badge" :class="statusClass(item.status)">{{ statusLabel(item.status) }}</span>
-                  <span class="obs-activity-tag">{{ activityLabel(item.activityType) }}</span>
-                  <span v-if="item.routedIntent" class="obs-intent-tag" data-testid="agent-obs-trace-intent">
-                    {{ INTENT_LABELS[item.routedIntent] || item.routedIntent }}
-                    <template v-if="item.routeSource"> · {{ ROUTE_SOURCE_LABELS[item.routeSource] || item.routeSource }}</template>
-                  </span>
-                  <span v-if="item.prunedToolCount && item.prunedToolCount > 0" class="obs-pruned-tag">
-                    已裁剪 {{ item.prunedToolCount }} 工具
-                  </span>
-                  <span v-if="item.planStatus" class="obs-plan-tag">
-                    多步规划·{{ PLAN_STATUS_LABELS[item.planStatus] || item.planStatus }}
-                  </span>
-                  <span v-if="item.stopReason" class="obs-pruned-tag" data-testid="agent-obs-trace-stop-reason">
-                    {{ formatStopReasonLabel(item.stopReason) }}
-                  </span>
-                  <span v-if="item.socraticMode" class="obs-socratic-tag">苏格拉底引导</span>
-                  <span v-if="item.hitlActionType" class="obs-hitl-tag">
-                    {{ HITL_ACTION_LABELS[item.hitlActionType] || item.hitlActionType }}
-                    <template v-if="item.hitlOutcome">· {{ HITL_OUTCOME_LABELS[item.hitlOutcome] || item.hitlOutcome }}</template>
-                  </span>
+          <ContentSwapStage :swap-key="traceSwapKey" variant="rise">
+            <ul v-if="filteredRecentTraces.length" class="obs-trace-list">
+              <li
+                v-for="(item, idx) in pagedRecentTraces"
+                :key="`${item.traceId}-${idx}`"
+                class="obs-trace-row"
+                data-testid="agent-obs-trace-row"
+              >
+                <div class="obs-trace-main">
+                  <div class="obs-trace-badges">
+                    <span class="obs-status-badge" :class="statusClass(item.status)">{{ statusLabel(item.status) }}</span>
+                    <span class="obs-activity-tag">{{ activityLabel(item.activityType) }}</span>
+                    <span v-if="item.routedIntent" class="obs-intent-tag" data-testid="agent-obs-trace-intent">
+                      {{ INTENT_LABELS[item.routedIntent] || item.routedIntent }}
+                      <template v-if="item.routeSource"> · {{ ROUTE_SOURCE_LABELS[item.routeSource] || item.routeSource }}</template>
+                    </span>
+                    <span v-if="item.prunedToolCount && item.prunedToolCount > 0" class="obs-pruned-tag">
+                      已裁剪 {{ item.prunedToolCount }} 工具
+                    </span>
+                    <span v-if="item.planStatus" class="obs-plan-tag">
+                      多步规划·{{ PLAN_STATUS_LABELS[item.planStatus] || item.planStatus }}
+                    </span>
+                    <span v-if="item.stopReason" class="obs-pruned-tag" data-testid="agent-obs-trace-stop-reason">
+                      {{ formatStopReasonLabel(item.stopReason) }}
+                    </span>
+                    <span v-if="item.socraticMode" class="obs-socratic-tag">苏格拉底引导</span>
+                    <span v-if="item.hitlActionType" class="obs-hitl-tag">
+                      {{ HITL_ACTION_LABELS[item.hitlActionType] || item.hitlActionType }}
+                      <template v-if="item.hitlOutcome">· {{ HITL_OUTCOME_LABELS[item.hitlOutcome] || item.hitlOutcome }}</template>
+                    </span>
+                  </div>
+                  <div class="obs-trace-meta">
+                    <span>会话 {{ item.anonSessionTag }}</span>
+                    <span v-if="item.runId">{{ item.runId }}</span>
+                    <span v-if="item.delegatedAgents.length">委派 {{ item.delegatedAgents.join(' / ') }}</span>
+                    <span>工具 {{ item.toolCount }} 步</span>
+                    <span>{{ item.durationMs }} ms</span>
+                    <span v-if="item.estimatedTokens > 0">{{ item.estimatedTokens }} tok</span>
+                    <span>{{ formatTime(item.timestamp) }}</span>
+                  </div>
                 </div>
-                <div class="obs-trace-meta">
-                  <span>会话 {{ item.anonSessionTag }}</span>
-                  <span v-if="item.runId">{{ item.runId }}</span>
-                  <span v-if="item.delegatedAgents.length">委派 {{ item.delegatedAgents.join(' / ') }}</span>
-                  <span>工具 {{ item.toolCount }} 步</span>
-                  <span>{{ item.durationMs }} ms</span>
-                  <span v-if="item.estimatedTokens > 0">{{ item.estimatedTokens }} tok</span>
-                  <span>{{ formatTime(item.timestamp) }}</span>
+                <div v-if="item.traceId" class="obs-trace-id-box">
+                  <code class="obs-trace-id">{{ item.traceId }}</code>
+                  <button
+                    type="button"
+                    class="obs-copy-btn"
+                    data-testid="agent-obs-copy-trace"
+                    :aria-label="`复制链路标识 ${item.traceId}`"
+                    @click="copyTraceId(item.traceId)"
+                  >
+                    <Check v-if="copiedTraceId === item.traceId" :size="13" aria-hidden="true" />
+                    <Copy v-else :size="13" aria-hidden="true" />
+                    <span>{{ copiedTraceId === item.traceId ? '已复制' : '复制' }}</span>
+                  </button>
                 </div>
-              </div>
-              <div v-if="item.traceId" class="obs-trace-id-box">
-                <code class="obs-trace-id">{{ item.traceId }}</code>
-                <button
-                  type="button"
-                  class="obs-copy-btn"
-                  data-testid="agent-obs-copy-trace"
-                  :aria-label="`复制链路标识 ${item.traceId}`"
-                  @click="copyTraceId(item.traceId)"
-                >
-                  <Check v-if="copiedTraceId === item.traceId" :size="13" aria-hidden="true" />
-                  <Copy v-else :size="13" aria-hidden="true" />
-                  <span>{{ copiedTraceId === item.traceId ? '已复制' : '复制' }}</span>
-                </button>
-              </div>
-            </li>
-          </ul>
-          <p v-else-if="activeTraceFilter" class="obs-empty-inline" data-testid="agent-obs-filtered-empty">
-            当前筛选条件下暂无脱敏轨迹记录，可点击「清除筛选」查看全部。
-          </p>
+              </li>
+            </ul>
+            <p v-else-if="activeTraceFilter" class="obs-empty-inline" data-testid="agent-obs-filtered-empty">
+              当前筛选条件下暂无脱敏轨迹记录，可点击「清除筛选」查看全部。
+            </p>
+            <p v-else-if="!overview.recentTraces.length" class="obs-empty-inline">暂无最近追踪记录。</p>
+          </ContentSwapStage>
           <nav
             v-if="totalTracePages > 1"
             class="obs-traces-pagination no-print"
@@ -1517,8 +1533,9 @@ onBeforeUnmount(() => {
               下一页<ChevronRight :size="14" />
             </button>
           </nav>
-          <p v-else-if="!overview.recentTraces.length" class="obs-empty-inline">暂无最近追踪记录。</p>
         </section>
+          </div>
+        </ContentSwapStage>
       </template>
 
       <section
@@ -1761,6 +1778,13 @@ onBeforeUnmount(() => {
   color: var(--text-subtle);
   font-size: var(--fs-caption);
   line-height: 1.4;
+}
+
+.obs-section-stage-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 
 .obs-section-tabs {

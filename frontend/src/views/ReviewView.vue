@@ -12,6 +12,7 @@ import LearningContextActions from '../components/LearningContextActions.vue'
 import WrongQuestionWorkbenchModal from '../components/WrongQuestionWorkbenchModal.vue'
 import AnimatedNumber from '../components/AnimatedNumber.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import SkeletonCrossfade from '../components/SkeletonCrossfade.vue'
 import { vReveal } from '../directives/vReveal'
 import { useInViewOnce } from '../composables/useInViewOnce'
@@ -34,6 +35,8 @@ const error = ref('')
 let loadSeq = 0
 const cards = computed(() => showingPaused.value ? pausedCards.value : dueCards.value)
 const current = computed(() => cards.value[index.value])
+const reviewStageDir = ref<1 | -1>(1)
+const reviewStageKey = computed(() => `${showingPaused.value ? 'paused' : 'due'}:${current.value?.wrongQuestionId ?? 'empty'}`)
 const answers = computed(() => result.value?.correctAnswer ?? [])
 const ratingPreviews = getSpacedRatingPreviews()
 const showReviewAside = computed(() => !loading.value && Boolean(dueCards.value.length || pausedCards.value.length))
@@ -122,6 +125,7 @@ async function load() {
     if (seq !== loadSeq) return
     dueCards.value = due
     pausedCards.value = paused
+    reviewStageDir.value = showingPaused.value ? -1 : 1
     showingPaused.value = false
     index.value = 0
     workbenchOpen.value = false
@@ -134,8 +138,8 @@ async function load() {
   }
 }
 
-function showPaused() { if (submitting.value) return; showingPaused.value=true; index.value=0; workbenchOpen.value=false; clearAnswer() }
-function showDue() { if (submitting.value) return; showingPaused.value=false; index.value=0; workbenchOpen.value=false; clearAnswer() }
+function showPaused() { if (submitting.value) return; reviewStageDir.value = 1; showingPaused.value=true; index.value=0; workbenchOpen.value=false; clearAnswer() }
+function showDue() { if (submitting.value) return; reviewStageDir.value = -1; showingPaused.value=false; index.value=0; workbenchOpen.value=false; clearAnswer() }
 
 function toggle(key: string) {
   if (!current.value || result.value || showingPaused.value || submitting.value) return
@@ -186,6 +190,7 @@ function next() {
   if (submitting.value) return
   workbenchOpen.value = false
   if (index.value + 1 < cards.value.length) {
+    reviewStageDir.value = 1
     index.value++
     clearAnswer()
   } else {
@@ -245,6 +250,11 @@ onBeforeUnmount(() => {
           <template #skeleton="{ exiting }">
             <ContentSkeleton variant="flashcard" :rows="1" :delay-ms="0" :exiting="exiting" label="正在读取复习题" />
           </template>
+          <ContentSwapStage
+            :swap-key="reviewStageKey"
+            :direction="reviewStageDir"
+            :disabled="!hasLoadedOnce"
+          >
           <section v-if="current" class="review-workspace" :class="{ 'is-refreshing': loading && hasLoadedOnce }">
           <div class="review-progress"><span><Clock3 :size="15" />{{ showingPaused ? '已暂停' : '到期' }} {{ cards.length }} 题</span><span>{{ index + 1 }} / {{ cards.length }}</span></div>
           <div class="review-context"><span class="eyebrow">{{ current.knowledgePoint || '课程知识点' }}</span><span>此前答错 {{ current.wrongCount }} 次</span><span>上次间隔 {{ current.previousIntervalMinutes || 0 }} 分钟</span></div>
@@ -256,27 +266,34 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <div v-if="showingPaused" class="review-actions"><button class="button button-outline" @click="showDue">返回到期队列</button><button class="button button-dark" :disabled="submitting" @click="setState('ACTIVE')">恢复并立即安排<RotateCcw :size="15" /></button></div>
-          <template v-else-if="!result">
-            <fieldset class="recall-rating">
-              <legend>不看提示，刚才回忆答案的难度</legend>
-              <label v-for="item in ratingPreviews" :key="item.rating" class="rating-choice">
-                <input v-model="rating" type="radio" name="recall-rating" :value="item.rating" />
-                <span>{{ item.label }}</span>
-                <small class="rating-interval-preview" data-testid="review-interval-preview">答对 {{ item.correctText }}</small>
-              </label>
-              <small>答题错误时，下次间隔固定缩短到 10 分钟；评分仅用于按既定固定间隔（10分钟/1天/3天/7天）安排下次复习。</small>
-            </fieldset>
-            <div class="review-actions"><button class="button button-outline" :disabled="submitting" @click="setState('PAUSED')"><Pause :size="15" />暂停此题</button><button class="button button-dark" :disabled="!selected.length || rating === null || submitting" @click="submit">{{ submitting ? '提交中…' : '提交复习' }}<ArrowRight :size="15" /></button></div>
-          </template>
-          <div v-else class="review-result" :class="result.correct ? 'result-correct' : 'result-wrong'">
-            <strong>{{ result.correct ? '回答正确' : '本次回答有误' }}</strong><p>{{ result.explanation || '服务端暂未提供解析。' }}</p>
-            <p>下一次复习：{{ result.intervalMinutes }} 分钟后 · {{ new Date(result.nextDueAt).toLocaleString('zh-CN') }}</p>
-            <p>连续达到“正确且一般/轻松”：{{ result.consecutiveSuccessfulReviews }} / 3{{ result.mastered ? '，已达到复习掌握条件' : '' }}</p>
-            <div class="review-actions">
-              <button v-if="!result.correct" type="button" class="button button-dark button-small" data-testid="review-open-workbench" @click="workbenchOpen = true">立即 AI 归因并做同类变式题</button>
-              <button class="button button-dark" @click="next">{{ index + 1 < cards.length ? '下一道题' : '完成' }}<ArrowRight :size="15" /></button>
+          <ContentSwapStage
+            v-else
+            :key="current.wrongQuestionId"
+            :swap-key="Boolean(result)"
+            variant="rise"
+          >
+            <template v-if="!result">
+              <fieldset class="recall-rating">
+                <legend>不看提示，刚才回忆答案的难度</legend>
+                <label v-for="item in ratingPreviews" :key="item.rating" class="rating-choice">
+                  <input v-model="rating" type="radio" name="recall-rating" :value="item.rating" />
+                  <span>{{ item.label }}</span>
+                  <small class="rating-interval-preview" data-testid="review-interval-preview">答对 {{ item.correctText }}</small>
+                </label>
+                <small>答题错误时，下次间隔固定缩短到 10 分钟；评分仅用于按既定固定间隔（10分钟/1天/3天/7天）安排下次复习。</small>
+              </fieldset>
+              <div class="review-actions"><button class="button button-outline" :disabled="submitting" @click="setState('PAUSED')"><Pause :size="15" />暂停此题</button><button class="button button-dark" :disabled="!selected.length || rating === null || submitting" @click="submit">{{ submitting ? '提交中…' : '提交复习' }}<ArrowRight :size="15" /></button></div>
+            </template>
+            <div v-else class="review-result" :class="result.correct ? 'result-correct' : 'result-wrong'">
+              <strong>{{ result.correct ? '回答正确' : '本次回答有误' }}</strong><p>{{ result.explanation || '服务端暂未提供解析。' }}</p>
+              <p>下一次复习：{{ result.intervalMinutes }} 分钟后 · {{ new Date(result.nextDueAt).toLocaleString('zh-CN') }}</p>
+              <p>连续达到“正确且一般/轻松”：{{ result.consecutiveSuccessfulReviews }} / 3{{ result.mastered ? '，已达到复习掌握条件' : '' }}</p>
+              <div class="review-actions">
+                <button v-if="!result.correct" type="button" class="button button-dark button-small" data-testid="review-open-workbench" @click="workbenchOpen = true">立即 AI 归因并做同类变式题</button>
+                <button class="button button-dark" @click="next">{{ index + 1 < cards.length ? '下一道题' : '完成' }}<ArrowRight :size="15" /></button>
+              </div>
             </div>
-          </div>
+          </ContentSwapStage>
           <div v-if="!showingPaused" class="review-footer">
             <RouterLink
               v-if="current.sectionId"
@@ -291,6 +308,7 @@ onBeforeUnmount(() => {
           </div>
         </section>
         <section v-else class="empty-state"><CircleCheck :size="25" /><strong>{{ showingPaused ? '没有暂停的错题' : dueCards.length ? '本次到期复习已完成' : '目前没有到期复习' }}</strong><span>{{ dueCards.length ? '稍后刷新查看新到期任务。' : '错题答错后会进入复习队列。' }}</span><button v-if="showingPaused" class="button button-outline" @click="showDue">返回到期队列</button><button v-else class="button button-outline" @click="router.push('/study-plan')">查看每日计划<ArrowRight :size="15" /></button></section>
+          </ContentSwapStage>
         </SkeletonCrossfade>
       </div>
       <aside v-if="showReviewAside" class="review-aside">

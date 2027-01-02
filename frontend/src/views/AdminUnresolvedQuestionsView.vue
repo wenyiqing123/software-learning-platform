@@ -14,6 +14,7 @@ import { buildTeachingFeedbackRoute, type TeachingFeedbackTargetTab } from '../d
 import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ContentSkeleton from '../components/ContentSkeleton.vue'
+import ContentSwapStage from '../components/ContentSwapStage.vue'
 import MarkdownContent from '../components/MarkdownContent.vue'
 import SectionHeading from '../components/SectionHeading.vue'
 import StaggerGroup from '../components/StaggerGroup.vue'
@@ -28,6 +29,7 @@ const router = useRouter()
 const route = useRoute()
 
 const statusFilter = ref<'ALL' | UnresolvedQuestionStatus>('ALL')
+const STATUS_FILTER_ORDER: ReadonlyArray<'ALL' | UnresolvedQuestionStatus> = ['ALL', 'PENDING', 'RESOLVED']
 const keyword = ref('')
 const keywordInput = ref('')
 const loading = ref(true)
@@ -638,43 +640,54 @@ onBeforeUnmount(() => {
       {{ error }}
     </p>
 
-    <ContentSkeleton v-if="loading && !summary.items.length" :rows="4" />
+    <ContentSwapStage
+      :swap-key="statusFilter"
+      :filter-key="keyword.trim()"
+      :order="STATUS_FILTER_ORDER"
+      variant="slide"
+    >
+      <ContentSkeleton v-if="loading && !summary.items.length" :rows="4" />
 
-    <div v-else-if="!summary.items.length" class="admin-empty" data-testid="admin-unresolved-empty">
-      <MessageCircleQuestion :size="24" aria-hidden="true" />
-      <strong>暂无符合条件的学生未解决问题</strong>
-      <small>当学生在 AI 助教提问遇到知识图谱未覆盖概念时，系统会自动将问题推送至此工作台。</small>
-    </div>
+      <div v-else-if="!summary.items.length" class="admin-empty" data-testid="admin-unresolved-empty">
+        <MessageCircleQuestion :size="24" aria-hidden="true" />
+        <strong>暂无符合条件的学生未解决问题</strong>
+        <small>当学生在 AI 助教提问遇到知识图谱未覆盖概念时，系统会自动将问题推送至此工作台。</small>
+      </div>
 
-    <div v-else class="unresolved-workbench" :class="{ 'is-refreshing': loading && summary.items.length > 0 }">
-      <aside class="unresolved-queue-pane" aria-label="待办问题队列">
-        <button
-          v-for="item in summary.items"
-          :key="item.id"
-          type="button"
-          class="unresolved-queue-item"
-          :class="{ active: selectedItem?.id === item.id }"
-          :disabled="submitting"
-          :data-testid="`admin-unresolved-item-${item.id}`"
-          @click="selectItem(item)"
+      <div v-else class="unresolved-workbench" :class="{ 'is-refreshing': loading && summary.items.length > 0 }">
+        <aside class="unresolved-queue-pane" aria-label="待办问题队列">
+          <button
+            v-for="item in summary.items"
+            :key="item.id"
+            type="button"
+            class="unresolved-queue-item"
+            :class="{ active: selectedItem?.id === item.id }"
+            :disabled="submitting"
+            :data-testid="`admin-unresolved-item-${item.id}`"
+            @click="selectItem(item)"
+          >
+            <div class="unresolved-queue-head">
+              <span class="status-tag" :class="item.status === 'RESOLVED' ? 'completed' : 'draft'">
+                <CheckCircle2 v-if="item.status === 'RESOLVED'" :size="12" aria-hidden="true" />
+                <Clock3 v-else :size="12" aria-hidden="true" />
+                <span>{{ item.status === 'RESOLVED' ? '已解答' : '待处理' }}</span>
+              </span>
+              <span class="unresolved-queue-time">{{ formatDateTime(item.createdAt) }}</span>
+            </div>
+            <strong class="unresolved-queue-title">{{ item.questionText }}</strong>
+            <div class="unresolved-queue-meta">
+              <span>{{ item.studentDisplayName }} (@{{ item.studentUsername }})</span>
+              <span v-if="item.knowledgePointHint" class="unresolved-topic-pill">{{ item.knowledgePointHint }}</span>
+            </div>
+          </button>
+        </aside>
+
+        <ContentSwapStage
+          :swap-key="selectedId"
+          variant="rise"
+          class="unresolved-detail-stage"
         >
-          <div class="unresolved-queue-head">
-            <span class="status-tag" :class="item.status === 'RESOLVED' ? 'completed' : 'draft'">
-              <CheckCircle2 v-if="item.status === 'RESOLVED'" :size="12" aria-hidden="true" />
-              <Clock3 v-else :size="12" aria-hidden="true" />
-              <span>{{ item.status === 'RESOLVED' ? '已解答' : '待处理' }}</span>
-            </span>
-            <span class="unresolved-queue-time">{{ formatDateTime(item.createdAt) }}</span>
-          </div>
-          <strong class="unresolved-queue-title">{{ item.questionText }}</strong>
-          <div class="unresolved-queue-meta">
-            <span>{{ item.studentDisplayName }} (@{{ item.studentUsername }})</span>
-            <span v-if="item.knowledgePointHint" class="unresolved-topic-pill">{{ item.knowledgePointHint }}</span>
-          </div>
-        </button>
-      </aside>
-
-      <article v-if="selectedItem" class="unresolved-detail-pane" data-testid="admin-unresolved-detail">
+          <article v-if="selectedItem" class="unresolved-detail-pane" data-testid="admin-unresolved-detail">
         <header class="unresolved-detail-header">
           <div class="unresolved-detail-title-group">
             <span class="status-tag" :class="selectedItem.status === 'RESOLVED' ? 'completed' : 'draft'">
@@ -990,8 +1003,10 @@ onBeforeUnmount(() => {
             </button>
           </footer>
         </section>
-      </article>
-    </div>
+          </article>
+        </ContentSwapStage>
+      </div>
+    </ContentSwapStage>
     <ConfirmDialog
       :open="Boolean(confirmDialogState)"
       :title="confirmDialogState?.title || ''"
@@ -1184,6 +1199,10 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   font-size: var(--fs-caption);
   font-weight: 500;
+}
+
+.unresolved-detail-stage {
+  min-width: 0;
 }
 
 .unresolved-detail-pane {
